@@ -231,8 +231,12 @@
   }
 
   .overview-portrait-dashboard {
+    .overview-portrait-summary {
+      @apply min-w-0 overflow-hidden rounded-xl border border-border bg-workspace-detail;
+    }
+
     .overview-portrait-banner {
-      @apply relative min-w-0 space-y-3 overflow-hidden rounded-xl border border-border bg-workspace-detail p-4;
+      @apply relative min-w-0 space-y-3 overflow-hidden border-b border-border bg-workspace-detail p-4;
       background-image: linear-gradient(
         110deg,
         color-mix(in oklab, var(--primary) 12%, var(--workspace-detail)),
@@ -250,7 +254,82 @@
     }
 
     .overview-abilities {
-      @apply px-3 pt-3;
+      @apply px-4 pt-3;
+    }
+
+    .overview-portrait-passives {
+      @apply mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border py-2.5;
+
+      dl {
+        @apply flex flex-1 flex-wrap justify-evenly gap-x-5 gap-y-1;
+      }
+
+      dl > div {
+        @apply flex min-w-0 items-baseline gap-2 text-sm;
+      }
+
+      dd {
+        @apply font-semibold text-primary tabular-nums;
+      }
+    }
+
+    .overview-attention[data-tone="required"] {
+      border-color: color-mix(in oklab, var(--warning) 36%, var(--border));
+      border-inline-start-color: var(--warning);
+
+      .overview-attention-header {
+        @apply bg-warning/12;
+
+        > p {
+          @apply rounded-full border border-warning/30 bg-background/65 px-2.5 py-0.5 text-xs font-semibold;
+        }
+      }
+    }
+
+    .overview-panels > aside {
+      @apply border-t border-border pt-2;
+    }
+
+    .overview-adjustments {
+      @apply rounded-none border-0 bg-transparent;
+
+      > :first-child {
+        @apply border-0 bg-transparent px-0 pt-2 pb-1;
+      }
+
+      .overview-adjustment-tabs {
+        @apply mx-0 mt-1;
+      }
+
+      .overview-adjustment-tab {
+        @apply px-0;
+      }
+    }
+
+    .overview-portrait-details {
+      @apply min-w-0 pt-2;
+    }
+
+    .overview-portrait-detail-tabs {
+      @apply h-auto w-full flex-wrap justify-start gap-x-1 gap-y-1 rounded-none border-0 border-b border-border bg-transparent p-0;
+
+      > button {
+        @apply h-auto flex-none rounded-none border-x-0 border-t-0 border-b-2 px-2.5 py-2;
+      }
+
+      > [data-state="active"] {
+        @apply border-b-primary bg-primary/8 text-foreground shadow-none;
+      }
+    }
+
+    .overview-portrait-detail-panel {
+      @apply min-w-0 py-3 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary;
+    }
+
+    @container (min-width: 46rem) {
+      .overview-panels > aside {
+        @apply border-t-0 border-l pl-4 pt-0;
+      }
     }
 
     @container (min-width: 47rem) {
@@ -274,12 +353,6 @@
 
       .overview-identity h2 {
         @apply text-4xl;
-      }
-    }
-
-    @container (min-width: 66rem) {
-      .overview-highlights {
-        @apply grid-cols-4;
       }
     }
   }

@@ -34,6 +34,14 @@ test('Overview comparison uses live data and keeps long setup lists out of both 
         equipped: true,
         description: 'A simple melee weapon.',
       },
+      {
+        id: 'overview-lantern',
+        name: 'Lantern',
+        type: 'G',
+        quantity: 1,
+        equipped: false,
+        description: 'Lights the way.',
+      },
     ],
     features: [
       { id: 'overview-flight', name: 'Flight', source: 'PHB', description: 'Fly 30 ft.' },
@@ -109,12 +117,36 @@ test('Overview comparison uses live data and keeps long setup lists out of both 
     await expect(attention.getByRole('listitem')).toHaveCount(3)
     await expect(manual.getByRole('button', { name: /Add a level to/ })).toHaveCount(3)
     await expect(summary.getByRole('region', { name: 'Passive scores' })).toBeVisible()
-    for (const name of ['Skills', 'Spells', 'Equipment', 'Traits & features']) {
-      await expect(details.getByRole('heading', { name, exact: true })).toBeVisible()
+    if (option === portrait) {
+      const tabs = details.getByRole('tablist', { name: 'Character detail sections' })
+      const skills = tabs.getByRole('tab', { name: 'Skills', exact: true })
+      await expect(skills).toHaveAttribute('aria-selected', 'true')
+      const passiveBand = summary.getByRole('region', { name: 'Passive scores' })
+      await expect(passiveBand.getByRole('heading', { name: 'Passive checks' })).toBeVisible()
+      await expect(passiveBand.getByRole('term')).toHaveCount(3)
+      await skills.focus()
+      await page.keyboard.press('ArrowRight')
+      const spells = details.getByRole('tabpanel', { name: 'Spells', exact: true })
+      await expect(spells.getByRole('button', { name: /Minor Illusion, Human/ })).toBeVisible()
+      await expect(
+        spells.getByRole('button', { name: /Minor Illusion, Bonus Spells/ }),
+      ).toBeVisible()
+      await tabs.getByRole('tab', { name: 'Equipment', exact: true }).click()
+      const inventory = details.getByRole('tabpanel', { name: 'Equipment', exact: true })
+      await expect(inventory.getByRole('button', { name: 'Lantern ×1', exact: true })).toBeVisible()
+      await expect(inventory.getByText('28 GP')).toBeVisible()
+      await expect(inventory.locator('details')).toHaveCount(0)
+      await tabs.getByRole('tab', { name: 'Sources', exact: true }).click()
+      await expect(details.getByRole('button', { name: 'Configure sources' })).toBeVisible()
+      await skills.click()
+    } else {
+      for (const name of ['Skills', 'Spells', 'Equipment', 'Traits & features']) {
+        await expect(details.getByRole('heading', { name, exact: true })).toBeVisible()
+      }
+      const spells = details.getByRole('region', { name: 'Spells', exact: true })
+      await expect(spells.getByText(/Minor Illusion · Human/)).toBeVisible()
+      await expect(spells.getByText(/Minor Illusion · Bonus Spells/)).toBeVisible()
     }
-    const spells = details.getByRole('region', { name: 'Spells', exact: true })
-    await expect(spells.getByText(/Minor Illusion · Human/)).toBeVisible()
-    await expect(spells.getByText(/Minor Illusion · Bonus Spells/)).toBeVisible()
     await page.screenshot({
       animations: 'disabled',
       path: testInfo.outputPath(`${screenshot}.png`),
@@ -156,8 +188,14 @@ test('Overview comparison uses live data and keeps long setup lists out of both 
   await expect(manual.getByText('Level 4 · PHB')).toBeVisible()
 
   await page.setViewportSize({ width: 960, height: 720 })
-  await dossier.click()
+  await expect(details.getByRole('tab', { name: 'Equipment', exact: true })).toBeVisible()
+  await details.getByRole('tab', { name: 'Equipment', exact: true }).click()
+  await expect(details.getByRole('button', { name: 'Lantern ×1', exact: true })).toBeVisible()
   const body = page.locator('[data-slot="workspace-body"]')
+  await expect
+    .poll(() => body.evaluate((element) => element.scrollWidth <= element.clientWidth))
+    .toBe(true)
+  await dossier.click()
   await expect
     .poll(() => body.evaluate((element) => element.scrollWidth <= element.clientWidth))
     .toBe(true)

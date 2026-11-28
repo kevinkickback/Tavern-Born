@@ -20,6 +20,7 @@ import { getSpellPreviewDescriptor } from '@/components/editor/rulesPreviewRefer
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useClassResources } from '@/hooks/character/useClassResources'
 import { useSavingThrows } from '@/hooks/character/useSavingThrows'
 import { useSkills } from '@/hooks/character/useSkills'
@@ -136,13 +137,17 @@ function OverviewSection({
   count,
   children,
   preview,
+  inline,
 }: {
   title: string
   icon: Icon
   count?: number
   children: ReactNode
   preview?: { title: string; rows: Array<{ id: string; label: string; value?: string }> }
+  inline?: boolean
 }) {
+  if (inline) return children
+
   if (preview) {
     return (
       <section className="overview-highlight min-w-0" aria-label={preview.title}>
@@ -500,7 +505,8 @@ export function CharacterOverview({
     effectiveClassChoiceSelections.map(({ label }) => ({ name: label })),
   )
 
-  const showHighlights = layout !== 'current'
+  const showHighlights = layout === 'dossier'
+  const inlineDetails = layout === 'portrait'
   const trainedSkills = skills.filter((skill) => skill.proficient || skill.expertise)
   const skillPreview = (trainedSkills.length ? trainedSkills : skills)
     .slice(0, HIGHLIGHT_LIMIT)
@@ -642,17 +648,38 @@ export function CharacterOverview({
           </div>
         ))}
       </div>
-      <section aria-label="Passive scores" className="overview-passives">
-        <span>Passive:</span>
-        <span className="whitespace-nowrap">Perception {passivePerception}</span>
-        <span className="whitespace-nowrap">Investigation {passiveInvestigation}</span>
-        <span className="whitespace-nowrap">Insight {passiveInsight}</span>
-      </section>
+      {layout === 'portrait' ? (
+        <section aria-label="Passive scores" className="overview-portrait-passives">
+          <h3 className="text-xs font-semibold text-muted-foreground">Passive checks</h3>
+          <dl>
+            <div>
+              <dt>Perception</dt>
+              <dd>{passivePerception}</dd>
+            </div>
+            <div>
+              <dt>Investigation</dt>
+              <dd>{passiveInvestigation}</dd>
+            </div>
+            <div>
+              <dt>Insight</dt>
+              <dd>{passiveInsight}</dd>
+            </div>
+          </dl>
+        </section>
+      ) : (
+        <section aria-label="Passive scores" className="overview-passives">
+          <span>Passive:</span>
+          <span className="whitespace-nowrap">Perception {passivePerception}</span>
+          <span className="whitespace-nowrap">Investigation {passiveInvestigation}</span>
+          <span className="whitespace-nowrap">Insight {passiveInsight}</span>
+        </section>
+      )}
     </div>
   )
 
   const skillsSection = (
     <OverviewSection
+      inline={inlineDetails}
       preview={showHighlights ? { title: 'Skills', rows: skillPreview } : undefined}
       title="Proficiencies & skills"
       icon={Certificate}
@@ -707,7 +734,12 @@ export function CharacterOverview({
   )
 
   const actionsSection = (
-    <OverviewSection title="Attacks & actions" icon={Sword} count={nonSpellActions.length}>
+    <OverviewSection
+      inline={inlineDetails}
+      title="Attacks & actions"
+      icon={Sword}
+      count={nonSpellActions.length}
+    >
       {nonSpellActions.length ? (
         <div className="space-y-4">
           {ACTION_GROUPS.map(({ kind, label }) => {
@@ -748,6 +780,7 @@ export function CharacterOverview({
 
   const traitsSection = (
     <OverviewSection
+      inline={inlineDetails}
       preview={showHighlights ? { title: 'Traits & features', rows: featurePreview } : undefined}
       title="Traits & features"
       icon={Sparkle}
@@ -897,7 +930,7 @@ export function CharacterOverview({
   )
 
   const featsSection = (
-    <OverviewSection title="Feats" icon={Star} count={selectedFeats.length}>
+    <OverviewSection inline={inlineDetails} title="Feats" icon={Star} count={selectedFeats.length}>
       {selectedFeats.length ? (
         <ul className={DETAIL_GRID}>
           {selectedFeats.map((feat) => {
@@ -934,6 +967,7 @@ export function CharacterOverview({
 
   const spellsSection = (
     <OverviewSection
+      inline={inlineDetails}
       preview={showHighlights ? { title: 'Spells', rows: spellPreview } : undefined}
       title="Spells & spellcasting"
       icon={MagicWand}
@@ -1011,6 +1045,7 @@ export function CharacterOverview({
 
   const equipmentSection = (
     <OverviewSection
+      inline={inlineDetails}
       preview={showHighlights ? { title: 'Equipment', rows: equipmentPreview } : undefined}
       title="Equipment"
       icon={Backpack}
@@ -1081,7 +1116,7 @@ export function CharacterOverview({
   )
 
   const resourcesSection = (
-    <OverviewSection title="Resources & conditions" icon={Heartbeat}>
+    <OverviewSection inline={inlineDetails} title="Resources & conditions" icon={Heartbeat}>
       <div className="space-y-4 text-sm">
         {hitDicePools.length > 0 && (
           <div>
@@ -1149,7 +1184,12 @@ export function CharacterOverview({
   )
 
   const sourcesSection = (
-    <OverviewSection title="Content sources" icon={Books} count={sources.length}>
+    <OverviewSection
+      inline={inlineDetails}
+      title="Content sources"
+      icon={Books}
+      count={sources.length}
+    >
       <ul className="space-y-1.5 text-sm">
         {sources.map(({ id, name, unavailable }) => (
           <li
@@ -1206,9 +1246,20 @@ export function CharacterOverview({
   }
 
   if (layout === 'portrait') {
+    const detailTabs = [
+      { id: 'skills', label: 'Skills', icon: Certificate, panel: skillsSection },
+      { id: 'spells', label: 'Spells', icon: MagicWand, panel: spellsSection },
+      { id: 'equipment', label: 'Equipment', icon: Backpack, panel: equipmentSection },
+      { id: 'traits', label: 'Traits', icon: Sparkle, panel: traitsSection },
+      { id: 'actions', label: 'Attacks & actions', icon: Sword, panel: actionsSection },
+      { id: 'resources', label: 'Resources', icon: Heartbeat, panel: resourcesSection },
+      { id: 'feats', label: 'Feats', icon: Star, panel: featsSection },
+      { id: 'sources', label: 'Sources', icon: Books, panel: sourcesSection },
+    ]
+
     return (
       <div className="overview-layout-variant overview-portrait-dashboard">
-        <section aria-label="Character overview" className="min-w-0">
+        <section aria-label="Character overview" className="overview-portrait-summary">
           <div
             className="overview-portrait-banner"
             data-has-portrait={!!character.portrait || undefined}
@@ -1222,7 +1273,27 @@ export function CharacterOverview({
           {attention}
           {manualAdjustments}
         </div>
-        {showcaseDetails}
+        <section aria-label="Character details" className="overview-portrait-details">
+          <h2 className="text-lg font-semibold">Character details</h2>
+          <Tabs defaultValue="skills" className="mt-2 gap-0">
+            <TabsList
+              aria-label="Character detail sections"
+              className="overview-portrait-detail-tabs"
+            >
+              {detailTabs.map(({ id, label, icon: Icon }) => (
+                <TabsTrigger key={id} value={id}>
+                  <Icon aria-hidden />
+                  {label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+            {detailTabs.map(({ id, panel }) => (
+              <TabsContent key={id} value={id} className="overview-portrait-detail-panel">
+                {panel}
+              </TabsContent>
+            ))}
+          </Tabs>
+        </section>
       </div>
     )
   }
