@@ -111,6 +111,11 @@ test('Portrait Overview uses live data and keeps long setup lists bounded', asyn
     ],
   })
   await page.reload()
+  const primary = page.getByRole('navigation', { name: 'Primary workspaces' })
+  const library = primary.getByRole('button', { name: 'Characters', exact: true })
+  const builder = primary.getByRole('button', { name: 'Builder', exact: true })
+  await expect(builder).toHaveAttribute('aria-disabled', 'true')
+  await expect(builder).not.toHaveAttribute('aria-busy', 'true')
   await openCharacterFromHome(page, actor.name)
 
   let overviewRequested = false
@@ -131,13 +136,27 @@ test('Portrait Overview uses live data and keeps long setup lists bounded', asyn
       )
     const changes = new MutationObserver(() => {
       if (fallback()) document.body.dataset.overviewFallbackShown = 'true'
+      if (document.querySelector('[aria-label="Character overview"]')?.getClientRects().length) {
+        changes.disconnect()
+      }
     })
     changes.observe(document.body, { subtree: true, childList: true, characterData: true })
   })
   try {
-    await page.getByRole('button', { name: 'Builder', exact: true }).click()
+    await builder.click()
     await expect.poll(() => overviewRequested).toBe(true)
+    await expect(builder).toHaveAttribute('aria-busy', 'true')
+    await expect(builder).not.toHaveAttribute('aria-current', 'page')
+    await expect(library).toHaveAttribute('aria-current', 'page')
     await expect(page.getByRole('heading', { name: actor.name, level: 3 })).toBeVisible()
+
+    await library.click()
+    await expect(primary.locator('[aria-busy="true"]')).toHaveCount(0)
+    await expect(library).toHaveAttribute('aria-current', 'page')
+
+    await builder.press('Enter')
+    await expect(builder).toHaveAttribute('aria-busy', 'true')
+    await expect(builder).toBeFocused()
   } finally {
     releaseOverview()
   }
@@ -149,6 +168,47 @@ test('Portrait Overview uses live data and keeps long setup lists bounded', asyn
   const body = page.locator('[data-slot="workspace-body"]')
   const allActions = page.getByRole('dialog', { name: 'Character setup' })
 
+  await expect(summary.getByRole('heading', { name: actor.name })).toBeVisible()
+  await expect(builder).toHaveAttribute('aria-current', 'page')
+  await expect(primary.locator('[aria-busy="true"]')).toHaveCount(0)
+
+  const requested = new Set<string>()
+  let releaseDeferredRoutes!: () => void
+  const holdDeferredRoutes = new Promise<void>((resolve) => {
+    releaseDeferredRoutes = resolve
+  })
+  await page.route(
+    /\/src\/pages\/(?:rules\/RulesPage|build\/race\/RacePage|SettingsPage)\.tsx(?:\?|$)/,
+    async (route) => {
+      requested.add(new URL(route.request().url()).pathname.split('/').pop()!)
+      await holdDeferredRoutes
+      await route.continue()
+    },
+  )
+  const rules = primary.getByRole('button', { name: 'Rules', exact: true })
+  const settings = primary.getByRole('button', { name: 'Settings', exact: true })
+  try {
+    await rules.click()
+    await expect.poll(() => requested.has('RulesPage.tsx')).toBe(true)
+    await expect(rules).toHaveAttribute('aria-busy', 'true')
+
+    await page.getByRole('link', { name: 'Race', exact: true }).click()
+    await expect.poll(() => requested.has('RacePage.tsx')).toBe(true)
+    await expect(primary.locator('[aria-busy="true"]')).toHaveCount(0)
+    await expect(summary.getByRole('heading', { name: actor.name })).toBeVisible()
+
+    await settings.click()
+    await expect.poll(() => requested.has('SettingsPage.tsx')).toBe(true)
+    await expect(settings).toHaveAttribute('aria-busy', 'true')
+
+    await page.evaluate(() => history.back())
+    await expect(page).toHaveURL(/#\/build\/race$/)
+    await expect(primary.locator('[aria-busy="true"]')).toHaveCount(0)
+  } finally {
+    releaseDeferredRoutes()
+  }
+  await expect(page.getByRole('heading', { name: 'Available races', exact: true })).toBeVisible()
+  await builder.click()
   await expect(summary.getByRole('heading', { name: actor.name })).toBeVisible()
   await expect(page.locator('body')).not.toHaveAttribute('data-overview-fallback-shown', 'true')
   await expect(page.getByRole('group', { name: 'Overview layout' })).toHaveCount(0)
