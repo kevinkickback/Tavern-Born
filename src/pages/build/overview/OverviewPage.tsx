@@ -14,6 +14,7 @@ import {
 } from '@/lib/character/additionalContentAvailability'
 import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import { getImplicitSource } from '@/lib/sourcePresets'
+import { cn } from '@/lib/utils'
 import { type OverviewLayout, useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -72,7 +73,9 @@ export function BuildOverviewPage() {
 
   return (
     <WorkspacePage>
-      <WorkspaceBody className="bg-workspace-pane p-4">
+      <WorkspaceBody
+        className={cn('bg-workspace-pane p-4', layout === 'portrait' && 'overview-stable-scroll')}
+      >
         <div className="@container mx-auto flex w-full max-w-7xl flex-col gap-3">
           <fieldset
             aria-label="Overview layout"
@@ -117,7 +120,10 @@ export function BuildOverviewPage() {
             sources={sources}
             manualAdjustments={
               <aside aria-label="Manual Adjustments" className="grid min-w-0 grid-rows-1">
-                <ManualAdjustments neutralNotes={layout === 'dossier'} />
+                <ManualAdjustments
+                  neutralNotes={layout === 'dossier'}
+                  statTiles={layout === 'portrait'}
+                />
               </aside>
             }
             attention={

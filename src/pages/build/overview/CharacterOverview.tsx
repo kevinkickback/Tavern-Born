@@ -507,6 +507,13 @@ export function CharacterOverview({
 
   const showHighlights = layout === 'dossier'
   const inlineDetails = layout === 'portrait'
+  const spellcastingProfiles = [
+    ...spellcasting.spellcastingDetails.map((detail) => ({
+      ...detail,
+      sourceName: detail.className,
+    })),
+    ...spellcasting.racialSpellcastingDetails,
+  ]
   const trainedSkills = skills.filter((skill) => skill.proficient || skill.expertise)
   const skillPreview = (trainedSkills.length ? trainedSkills : skills)
     .slice(0, HIGHLIGHT_LIMIT)
@@ -684,14 +691,14 @@ export function CharacterOverview({
       title="Proficiencies & skills"
       icon={Certificate}
     >
-      <div className="divide-y divide-border">
+      <div className={inlineDetails ? 'overview-skills-layout' : 'divide-y divide-border'}>
         <div className="overview-proficiencies">
           <ProficiencyList label="Armor" values={character.proficiencies.armor} />
           <ProficiencyList label="Weapons" values={character.proficiencies.weapons} />
           <ProficiencyList label="Tools" values={character.proficiencies.tools} />
           <ProficiencyList label="Languages" values={character.proficiencies.languages} />
         </div>
-        <div className="py-2">
+        <div className="overview-saving-throws py-2">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Saving throws
           </h3>
@@ -706,7 +713,7 @@ export function CharacterOverview({
             ))}
           </div>
         </div>
-        <div className="py-2">
+        <div className="overview-skill-list py-2">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Skills
           </h3>
@@ -728,7 +735,9 @@ export function CharacterOverview({
             ))}
           </div>
         </div>
-        <p className="pt-2 text-center text-xs text-muted-foreground">◆ Expertise · ● Proficient</p>
+        <p className="overview-skill-legend pt-2 text-center text-xs text-muted-foreground">
+          ◆ Expertise · ● Proficient
+        </p>
       </div>
     </OverviewSection>
   )
@@ -750,7 +759,7 @@ export function CharacterOverview({
                 <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   {label}
                 </h3>
-                <ul className="space-y-2">
+                <ul className="overview-action-entries space-y-2">
                   {grouped.map((action) => (
                     <DetailEntry
                       key={action.id}
@@ -793,7 +802,7 @@ export function CharacterOverview({
         conditionalNotes.length
       }
     >
-      <div className="space-y-4">
+      <div className="overview-trait-groups space-y-4">
         <section>
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Species traits
@@ -973,41 +982,40 @@ export function CharacterOverview({
       icon={MagicWand}
       count={spells.length}
     >
-      <div className="divide-y divide-border">
-        {[
-          ...spellcasting.spellcastingDetails.map((detail) => ({
-            ...detail,
-            sourceName: detail.className,
-          })),
-          ...spellcasting.racialSpellcastingDetails,
-        ].map((detail) => (
-          <div key={detail.profileId} className="py-2 text-sm first:pt-0">
-            <strong>{detail.sourceName}</strong>
-            <p className="text-muted-foreground">
-              {capitalizeLabel(detail.spellcastingAbility ?? 'Unselected ability')} · Save DC{' '}
-              {detail.spellSaveDC ?? '—'} · Spell attack{' '}
-              {detail.spellAttackBonus == null ? '—' : formatModifier(detail.spellAttackBonus)}
-              {'preparedSpellLimit' in detail && detail.preparedSpellLimit != null
-                ? ` · Prepared limit ${detail.preparedSpellLimit}`
-                : ''}
-            </p>
-          </div>
-        ))}
-        {spellcasting.slots.length > 0 && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 first:pt-0">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Spell slots
-            </h3>
-            <div className="flex flex-wrap gap-1.5">
-              {spellcasting.slots.map((slot) => (
-                <Badge
-                  key={`${slot.isPactMagic ? 'pact' : 'shared'}-${slot.level}`}
-                  variant="outline"
-                >
-                  {slot.isPactMagic ? 'Pact ' : ''}Level {slot.level}: {slot.available}/{slot.max}
-                </Badge>
-              ))}
-            </div>
+      <div className="overview-spells-layout divide-y divide-border">
+        {(spellcastingProfiles.length > 0 || spellcasting.slots.length > 0) && (
+          <div className="overview-spellcasting divide-y divide-border">
+            {spellcastingProfiles.map((detail) => (
+              <div key={detail.profileId} className="py-2 text-sm first:pt-0">
+                <strong>{detail.sourceName}</strong>
+                <p className="text-muted-foreground">
+                  {capitalizeLabel(detail.spellcastingAbility ?? 'Unselected ability')} · Save DC{' '}
+                  {detail.spellSaveDC ?? '—'} · Spell attack{' '}
+                  {detail.spellAttackBonus == null ? '—' : formatModifier(detail.spellAttackBonus)}
+                  {'preparedSpellLimit' in detail && detail.preparedSpellLimit != null
+                    ? ` · Prepared limit ${detail.preparedSpellLimit}`
+                    : ''}
+                </p>
+              </div>
+            ))}
+            {spellcasting.slots.length > 0 && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 first:pt-0">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Spell slots
+                </h3>
+                <div className="flex flex-wrap gap-1.5">
+                  {spellcasting.slots.map((slot) => (
+                    <Badge
+                      key={`${slot.isPactMagic ? 'pact' : 'shared'}-${slot.level}`}
+                      variant="outline"
+                    >
+                      {slot.isPactMagic ? 'Pact ' : ''}Level {slot.level}: {slot.available}/
+                      {slot.max}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
         {spells.length ? (
@@ -1133,7 +1141,7 @@ export function CharacterOverview({
           </div>
         )}
         {(resources.length > 0 || unlimitedWildShape) && (
-          <ul className="space-y-2">
+          <ul className="overview-resource-list space-y-2">
             {unlimitedWildShape && (
               <DetailEntry name="Wild Shape" source="Druid">
                 <p>Unlimited uses · Archdruid</p>
@@ -1190,7 +1198,7 @@ export function CharacterOverview({
       icon={Books}
       count={sources.length}
     >
-      <ul className="space-y-1.5 text-sm">
+      <ul className="overview-source-list space-y-1.5 text-sm">
         {sources.map(({ id, name, unavailable }) => (
           <li
             key={id}

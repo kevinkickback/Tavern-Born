@@ -133,6 +133,10 @@
     @apply grid-rows-[auto_minmax(0,1fr)];
   }
 
+  .overview-stable-scroll {
+    scrollbar-gutter: stable both-edges;
+  }
+
   .overview-layout-variant {
     @apply grid min-w-0 gap-4 pb-4;
 
@@ -306,6 +310,34 @@
       }
     }
 
+    .overview-stats-tab {
+      container: overview-stats / inline-size;
+    }
+
+    .overview-stat-controls {
+      > button {
+        @apply h-auto min-h-11 min-w-0 whitespace-normal rounded-lg py-2 hover:border-primary/65 hover:bg-primary/8;
+
+        > svg {
+          @apply size-7;
+        }
+      }
+    }
+
+    @container overview-stats (min-width: 17.5rem) {
+      .overview-stat-controls {
+        grid-template-columns: repeat(3, minmax(0, 8.5rem));
+
+        > button {
+          @apply aspect-square min-h-0 flex-col gap-2 text-center leading-tight has-[>svg]:px-1;
+
+          > span {
+            @apply max-w-[11.5ch] text-balance;
+          }
+        }
+      }
+    }
+
     .overview-portrait-details {
       @apply min-w-0 pt-2;
     }
@@ -326,9 +358,86 @@
       @apply min-w-0 py-3 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary;
     }
 
+    .overview-skills-layout {
+      @apply divide-y divide-border;
+    }
+
+    .overview-source-list > li {
+      @apply min-w-0 wrap-anywhere;
+
+      > [data-slot="badge"] {
+        @apply max-w-full whitespace-normal;
+      }
+    }
+
     @container (min-width: 46rem) {
       .overview-panels > aside {
         @apply border-t-0 border-l pl-4 pt-0;
+      }
+
+      .overview-skills-layout {
+        @apply grid gap-x-5;
+        grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+        grid-template-rows: auto 1fr auto;
+
+        .overview-proficiencies {
+          @apply grid-cols-2;
+        }
+
+        .overview-saving-throws {
+          @apply border-b-0;
+          grid-area: 2 / 1;
+
+          > div {
+            @apply grid-cols-2;
+          }
+        }
+
+        .overview-skill-list,
+        .overview-skill-legend {
+          @apply border-l border-border pl-5;
+        }
+
+        .overview-skill-list {
+          @apply border-b-0 pt-0;
+          grid-area: 1 / 2 / span 2;
+        }
+
+        .overview-skill-legend {
+          @apply pt-0 text-left;
+          grid-area: 3 / 2;
+        }
+      }
+
+      .overview-spells-layout:has(> .overview-spellcasting) {
+        @apply grid gap-x-5;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+
+        > .overview-spellcasting {
+          @apply border-b-0 wrap-anywhere;
+        }
+
+        > :last-child {
+          @apply border-l border-border pt-0 pl-5;
+        }
+      }
+
+      .overview-action-entries,
+      .overview-trait-groups,
+      .overview-resource-list,
+      .overview-source-list {
+        @apply grid items-start gap-x-5 gap-y-3 space-y-0;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+      }
+
+      .overview-trait-groups {
+        @apply grid-cols-2 gap-y-5;
+      }
+    }
+
+    @container (min-width: 59rem) {
+      .overview-portrait-detail-tabs > button {
+        flex: 1 0 auto;
       }
     }
 

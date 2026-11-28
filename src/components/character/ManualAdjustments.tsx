@@ -3,6 +3,7 @@ import {
   Heart,
   Lightning,
   Minus,
+  PersonSimpleRun,
   Plus,
   Scroll,
   Shield,
@@ -103,7 +104,13 @@ const REMOVE_LEVEL_CONFIRMATION = 'quick-actions-remove-level'
 const CLASS_PREVIEW_LIMIT = 3
 const TAB_BODY_CLASS = 'overview-adjustment-tab'
 
-export function ManualAdjustments({ neutralNotes = false }: { neutralNotes?: boolean }) {
+export function ManualAdjustments({
+  neutralNotes = false,
+  statTiles = false,
+}: {
+  neutralNotes?: boolean
+  statTiles?: boolean
+}) {
   const character = useCharacterStore((s) => s.activeCharacter)
   const calculationContext = useCharacterCalculationContext(character)
   const updateCharacter = useCharacterStore((s) => s.updateCharacter)
@@ -127,6 +134,7 @@ export function ManualAdjustments({ neutralNotes = false }: { neutralNotes?: boo
   const dialogOpener = useRef<HTMLButtonElement>(null)
   const ignoreRestrictionsId = useId()
   const skipConfirmationId = useId()
+  const MovementIcon = statTiles ? PersonSimpleRun : Lightning
 
   if (!character || !calculationContext) return null
 
@@ -678,16 +686,20 @@ export function ManualAdjustments({ neutralNotes = false }: { neutralNotes?: boo
               forceMount
               inert={tab !== 'stats'}
               aria-hidden={tab !== 'stats'}
-              className={TAB_BODY_CLASS}
+              className={`${TAB_BODY_CLASS} overview-stats-tab`}
             >
-              <div className="space-y-2">
+              <div className="overview-stat-controls grid gap-2">
                 <HitPointsModal
                   open={openStat === 'hp'}
                   onOpenChange={(open) => setOpenStat(open ? 'hp' : null)}
                   trigger={
                     <Button variant="outline" size="sm" className="w-full">
-                      <Heart className="text-red-600 dark:text-red-400" weight="fill" aria-hidden />
-                      Manage Hit Points
+                      <Heart
+                        className={statTiles ? 'text-primary' : 'text-red-600 dark:text-red-400'}
+                        weight={statTiles ? 'regular' : 'fill'}
+                        aria-hidden
+                      />
+                      <span>Manage Hit Points</span>
                     </Button>
                   }
                 />
@@ -696,8 +708,12 @@ export function ManualAdjustments({ neutralNotes = false }: { neutralNotes?: boo
                   onOpenChange={(open) => setOpenStat(open ? 'ac' : null)}
                   trigger={
                     <Button variant="outline" size="sm" className="w-full">
-                      <Shield className="text-primary" weight="fill" aria-hidden />
-                      Manage Armor Class
+                      <Shield
+                        className="text-primary"
+                        weight={statTiles ? 'regular' : 'fill'}
+                        aria-hidden
+                      />
+                      <span>Manage Armor Class</span>
                     </Button>
                   }
                 />
@@ -706,8 +722,12 @@ export function ManualAdjustments({ neutralNotes = false }: { neutralNotes?: boo
                   onOpenChange={(open) => setOpenStat(open ? 'movement' : null)}
                   trigger={
                     <Button variant="outline" size="sm" className="w-full">
-                      <Lightning className="text-primary" weight="fill" aria-hidden />
-                      Manage Movement
+                      <MovementIcon
+                        className="text-primary"
+                        weight={statTiles ? 'regular' : 'fill'}
+                        aria-hidden
+                      />
+                      <span>Manage Movement</span>
                     </Button>
                   }
                 />

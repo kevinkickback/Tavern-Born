@@ -101,6 +101,7 @@ test('Overview comparison uses live data and keeps long setup lists out of both 
   const manual = page.getByRole('complementary', { name: 'Manual Adjustments' })
   const summary = page.getByRole('region', { name: 'Character overview' })
   const details = page.getByRole('region', { name: 'Character details' })
+  const body = page.locator('[data-slot="workspace-body"]')
   const allActions = page.getByRole('dialog', { name: 'Character setup' })
 
   await expect(picker.getByRole('button', { name: 'Current' })).toHaveAttribute(
@@ -121,6 +122,15 @@ test('Overview comparison uses live data and keeps long setup lists out of both 
       const tabs = details.getByRole('tablist', { name: 'Character detail sections' })
       const skills = tabs.getByRole('tab', { name: 'Skills', exact: true })
       await expect(skills).toHaveAttribute('aria-selected', 'true')
+      const skillsPanel = details.getByRole('tabpanel', { name: 'Skills', exact: true })
+      const armorHeading = await skillsPanel
+        .getByRole('heading', { name: 'Armor', exact: true })
+        .boundingBox()
+      const skillHeading = await skillsPanel
+        .getByRole('heading', { name: 'Skills', exact: true })
+        .boundingBox()
+      expect(skillHeading!.x).toBeGreaterThan(armorHeading!.x + armorHeading!.width)
+      expect(skillHeading!.y).toBeCloseTo(armorHeading!.y, 0)
       const passiveBand = summary.getByRole('region', { name: 'Passive scores' })
       await expect(passiveBand.getByRole('heading', { name: 'Passive checks' })).toBeVisible()
       await expect(passiveBand.getByRole('term')).toHaveCount(3)
@@ -139,6 +149,28 @@ test('Overview comparison uses live data and keeps long setup lists out of both 
       await tabs.getByRole('tab', { name: 'Sources', exact: true }).click()
       await expect(details.getByRole('button', { name: 'Configure sources' })).toBeVisible()
       await skills.click()
+      const adjustmentTabs = manual.getByRole('tablist', { name: 'Manual Adjustments' })
+      const statsTab = adjustmentTabs.getByRole('tab', { name: 'Stats' })
+      await expect(statsTab.locator('svg')).toBeVisible()
+      await statsTab.click()
+      const stats = manual.getByRole('tabpanel', { name: 'Stats' })
+      const names = ['Manage Hit Points', 'Manage Armor Class', 'Manage Movement']
+      const tileBoxes = []
+      for (const name of names) {
+        const tile = stats.getByRole('button', { name, exact: true })
+        const box = (await tile.boundingBox())!
+        expect(box.width).toBeCloseTo(box.height, 0)
+        expect(box.width).toBeGreaterThanOrEqual(72)
+        tileBoxes.push(box)
+        await expect(tile.locator('svg')).toHaveCSS('width', '28px')
+        await tile.click()
+        await expect(page.getByRole('dialog', { name })).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(tile).toBeFocused()
+      }
+      expect(tileBoxes[2].x).toBeGreaterThan(tileBoxes[1].x)
+      expect(tileBoxes[2].y).toBe(tileBoxes[0].y)
+      await adjustmentTabs.getByRole('tab', { name: 'Levels' }).click()
     } else {
       for (const name of ['Skills', 'Spells', 'Equipment', 'Traits & features']) {
         await expect(details.getByRole('heading', { name, exact: true })).toBeVisible()
@@ -187,11 +219,42 @@ test('Overview comparison uses live data and keeps long setup lists out of both 
   await expect(portrait).toHaveAttribute('aria-pressed', 'true')
   await expect(manual.getByText('Level 4 · PHB')).toBeVisible()
 
+  await page.setViewportSize({ width: 1420, height: 1040 })
+  await expect(body).toHaveCSS('scrollbar-gutter', 'stable both-edges')
+  const skillTab = details.getByRole('tab', { name: 'Skills', exact: true })
+  const sourcesTab = details.getByRole('tab', { name: 'Sources', exact: true })
+  const workspaceHeight = () => body.evaluate((element) => element.clientHeight)
+  const contentHeight = () =>
+    body.evaluate((element) => {
+      const { paddingTop, paddingBottom } = getComputedStyle(element)
+      return (
+        element.firstElementChild!.getBoundingClientRect().height +
+        Number.parseFloat(paddingTop) +
+        Number.parseFloat(paddingBottom)
+      )
+    })
+  await skillTab.click()
+  const skillContentHeight = await contentHeight()
+  await sourcesTab.click()
+  const sourceContentHeight = await contentHeight()
+  const availableHeight = Math.round((skillContentHeight + sourceContentHeight) / 2)
+  await page.setViewportSize({
+    width: 1420,
+    height: 1040 - (await workspaceHeight()) + availableHeight,
+  })
+  const overflows = () => body.evaluate((element) => element.scrollHeight > element.clientHeight)
+  await expect.poll(overflows).toBe(false)
+  const shortPanelSummary = (await summary.boundingBox())!
+  await skillTab.click()
+  await expect.poll(overflows).toBe(true)
+  const tallPanelSummary = (await summary.boundingBox())!
+  expect(tallPanelSummary.x).toBe(shortPanelSummary.x)
+  expect(tallPanelSummary.width).toBe(shortPanelSummary.width)
+
   await page.setViewportSize({ width: 960, height: 720 })
   await expect(details.getByRole('tab', { name: 'Equipment', exact: true })).toBeVisible()
   await details.getByRole('tab', { name: 'Equipment', exact: true }).click()
   await expect(details.getByRole('button', { name: 'Lantern ×1', exact: true })).toBeVisible()
-  const body = page.locator('[data-slot="workspace-body"]')
   await expect
     .poll(() => body.evaluate((element) => element.scrollWidth <= element.clientWidth))
     .toBe(true)
