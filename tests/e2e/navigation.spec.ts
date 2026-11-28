@@ -139,7 +139,7 @@ for (const { appearance, accent, background, perimeter } of startupThemes) {
   })
 }
 
-for (const initialHash of ['', '#/build']) {
+for (const initialHash of ['', '#/build', '#/build/overview']) {
   test(`keeps the startup overlay visible until the Character Library is ready (${initialHash || 'home'})`, async ({
     page,
   }) => {

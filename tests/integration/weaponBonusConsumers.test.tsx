@@ -58,7 +58,7 @@ test('actual Actions hook, Overview and three PDF mappings share fixed totals ac
       <BuildOverviewPage />
     </MemoryRouter>,
   )
-  fireEvent.click(screen.getByText('Attacks & actions'))
+  fireEvent.keyDown(screen.getByRole('tab', { name: 'Attacks & actions' }), { key: 'Enter' })
   expect(screen.getByText(/\+6 to hit/)).toBeTruthy()
   await act(() => publish([{ ...venom, source: 'XDMG', bonusWeapon: '+3' }]))
   expect(hook.result.current.find((action) => action.id === 'weapon:owned-0')?.attackBonus).toBe(5)
@@ -103,7 +103,7 @@ test('unsupported weapon note is visible in source effects and Overview and warn
       </RulesPreviewManager>
     </MemoryRouter>,
   )
-  fireEvent.click(screen.getByText('Traits & features'))
+  fireEvent.keyDown(screen.getByRole('tab', { name: 'Traits' }), { key: 'Enter' })
   const conditional = within(screen.getByText('Conditional notes').closest('section')!)
   fireEvent.click(conditional.getByRole('button', { name: /Hazirawn/i }))
   const preview = within(await screen.findByRole('dialog', { name: /Hazirawn.*preview/i }))

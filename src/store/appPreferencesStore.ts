@@ -15,7 +15,6 @@ export const UI_SCALE_OPTIONS = [80, 90, 100, 110, 120] as const
 export type UiScale = (typeof UI_SCALE_OPTIONS)[number]
 const DEFAULT_UI_SCALE: UiScale = 100
 type CharacterViewMode = 'gallery' | 'list'
-export type OverviewLayout = 'current' | 'portrait' | 'dossier'
 
 export function applyUiScale(scale: UiScale) {
   document.documentElement.style.fontSize = `${scale}%`
@@ -49,7 +48,6 @@ interface AppPreferencesState {
   secondarySidebarOpen: boolean
   compendiumFiltersOpen: boolean
   characterViewMode: CharacterViewMode
-  overviewLayout: OverviewLayout
   setHomeCardSize: (size: number) => void
   setThemeAccent: (accent: AccentTheme) => void
   setThemeAppearance: (appearance: AppearanceTheme) => void
@@ -59,7 +57,6 @@ interface AppPreferencesState {
   toggleSecondarySidebar: () => void
   setCompendiumFiltersOpen: (open: boolean) => void
   setCharacterViewMode: (mode: CharacterViewMode) => void
-  setOverviewLayout: (layout: OverviewLayout) => void
 }
 
 export const useAppPreferencesStore = create<AppPreferencesState>()(
@@ -74,14 +71,12 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       secondarySidebarOpen: true,
       compendiumFiltersOpen: true,
       characterViewMode: 'gallery',
-      overviewLayout: 'current',
 
       setHomeCardSize: (size) => set({ homeCardSize: clampHomeCardSize(size) }),
       toggleSecondarySidebar: () =>
         set((state) => ({ secondarySidebarOpen: !state.secondarySidebarOpen })),
       setCompendiumFiltersOpen: (open) => set({ compendiumFiltersOpen: open }),
       setCharacterViewMode: (mode) => set({ characterViewMode: mode }),
-      setOverviewLayout: (layout) => set({ overviewLayout: layout }),
 
       setUiScale: (scale) => set({ uiScale: scale }),
 
@@ -106,7 +101,6 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         secondarySidebarOpen: state.secondarySidebarOpen,
         compendiumFiltersOpen: state.compendiumFiltersOpen,
         characterViewMode: state.characterViewMode,
-        overviewLayout: state.overviewLayout,
       }),
       onRehydrateStorage: () => (state) => {
         if (!state) {
@@ -121,9 +115,6 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         state.secondarySidebarOpen = state.secondarySidebarOpen !== false
         state.compendiumFiltersOpen = state.compendiumFiltersOpen !== false
         state.characterViewMode = state.characterViewMode === 'list' ? 'list' : 'gallery'
-        if (state.overviewLayout !== 'portrait' && state.overviewLayout !== 'dossier') {
-          state.overviewLayout = 'current'
-        }
         const validScales: number[] = [...UI_SCALE_OPTIONS]
         state.uiScale = validScales.includes(state.uiScale) ? state.uiScale : DEFAULT_UI_SCALE
       },

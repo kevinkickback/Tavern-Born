@@ -465,7 +465,7 @@ test('Overview retains raw Canny detail context with an explicit source-unavaila
     saved = { ...configured(f), allowedSources: ['PHB'] }
   mount(f, saved, '/build/overview')
   const before = JSON.stringify(active())
-  fireEvent.click(screen.getByText('Traits & features', { selector: 'span' }).closest('summary')!)
+  fireEvent.keyDown(screen.getByRole('tab', { name: 'Traits' }), { key: 'Enter' })
   fireEvent.click(screen.getByRole('button', { name: /^Canny expertise$/ }))
   const expertise = within(await screen.findByRole('dialog', { name: 'Canny expertise preview' }))
   expect(expertise.getByText('Source unavailable')).toBeTruthy()

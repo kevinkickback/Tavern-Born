@@ -7,14 +7,12 @@ interface CharacterReadinessBadgeProps {
   character: Character
   className?: string
   compact?: boolean
-  accent?: boolean
 }
 
 export function CharacterReadinessBadge({
   character,
   className,
   compact = false,
-  accent = false,
 }: CharacterReadinessBadgeProps) {
   const readiness = useCharacterReadiness(character)
   if (!readiness) return null
@@ -24,10 +22,7 @@ export function CharacterReadinessBadge({
     <Badge
       variant={ready ? 'default' : 'outline'}
       className={cn(
-        !ready &&
-          (accent
-            ? 'border-primary/50 bg-background/80 text-primary'
-            : 'border-warning/50 bg-background/80 text-warning-foreground'),
+        !ready && 'border-warning/50 bg-background/80 text-warning-foreground',
         className,
       )}
       aria-label={

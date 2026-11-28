@@ -2,7 +2,6 @@ import {
   ArrowRight,
   Backpack,
   Books,
-  CaretRight,
   Certificate,
   Coin,
   Heartbeat,
@@ -12,14 +11,13 @@ import {
   Star,
   Sword,
 } from '@phosphor-icons/react'
-import { type ReactNode, useMemo } from 'react'
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { GameContent } from '@/components/editor/GameContent'
 import { RulesPreviewButton } from '@/components/editor/RulesPreviewButton'
 import { getSpellPreviewDescriptor } from '@/components/editor/rulesPreviewReferences'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useClassResources } from '@/hooks/character/useClassResources'
 import { useSavingThrows } from '@/hooks/character/useSavingThrows'
@@ -67,7 +65,6 @@ import {
   type RecursiveLookup,
 } from '@/lib/renderer/recursiveTooltip'
 import { cn } from '@/lib/utils'
-import type { OverviewLayout } from '@/store/appPreferencesStore'
 import type { Spell5e } from '@/types/5etools'
 import type { CharacterAction } from '@/types/actions'
 import type { Feat, Feature } from '@/types/character'
@@ -83,7 +80,6 @@ const ACTION_GROUPS: Array<{ kind: CharacterAction['kind']; label: string }> = [
 
 const PRIMARY_MOVEMENT = ['walk', 'swim', 'fly', 'climb']
 const DETAIL_GRID = 'overview-detail-grid'
-const HIGHLIGHT_LIMIT = 2
 
 const CURRENCY = [
   ['cp', 'Copper pieces', 'text-orange-600 dark:text-orange-400'],
@@ -128,85 +124,6 @@ function OverviewStat({
         {value}
       </div>
     </div>
-  )
-}
-
-function OverviewSection({
-  title,
-  icon: SectionIcon,
-  count,
-  children,
-  preview,
-  inline,
-}: {
-  title: string
-  icon: Icon
-  count?: number
-  children: ReactNode
-  preview?: { title: string; rows: Array<{ id: string; label: string; value?: string }> }
-  inline?: boolean
-}) {
-  if (inline) return children
-
-  if (preview) {
-    return (
-      <section className="overview-highlight min-w-0" aria-label={preview.title}>
-        <h3 className="flex items-center gap-2 text-base font-semibold">
-          <SectionIcon className="size-5 shrink-0 text-primary" aria-hidden />
-          {preview.title}
-        </h3>
-        {preview.rows.length ? (
-          <dl className="mt-2 text-sm">
-            {preview.rows.map(({ id, label, value }) => (
-              <div
-                key={id}
-                className="flex items-baseline justify-between gap-2 border-t border-border py-1.5"
-              >
-                <dt className="min-w-0 break-words">{label}</dt>
-                {value && (
-                  <dd className="shrink-0 text-xs tabular-nums text-muted-foreground">{value}</dd>
-                )}
-              </div>
-            ))}
-          </dl>
-        ) : (
-          <p className="mt-2 border-t border-border py-1.5 text-sm text-muted-foreground">
-            None recorded
-          </p>
-        )}
-        <details className="group border-t border-border">
-          <summary className="overview-detail-trigger overview-highlight-trigger">
-            <span>View {title.toLowerCase()}</span>
-            <CaretRight
-              aria-hidden
-              className="size-3 shrink-0 transition-transform group-open:rotate-90"
-            />
-          </summary>
-          <div className="border-t border-border py-2.5">{children}</div>
-        </details>
-      </section>
-    )
-  }
-
-  return (
-    <details className="group min-w-0 border-b border-border">
-      <summary className="overview-detail-trigger">
-        <span className="flex min-w-0 items-center gap-2.5">
-          <span className="flex size-6 shrink-0 items-center justify-center text-primary">
-            <SectionIcon className="size-[18px]" weight="regular" aria-hidden="true" />
-          </span>
-          {title}
-        </span>
-        <span className="flex items-center gap-2 text-xs text-muted-foreground">
-          {count !== undefined && <span className="tabular-nums">{count}</span>}
-          <CaretRight
-            aria-hidden="true"
-            className="size-3 transition-transform group-open:rotate-90"
-          />
-        </span>
-      </summary>
-      <div className="mx-4 border-t border-border pt-2.5 pb-3">{children}</div>
-    </details>
   )
 }
 
@@ -353,8 +270,76 @@ function FeatureList({
   )
 }
 
+function OverviewDetails({
+  tabs,
+}: {
+  tabs: readonly { id: string; label: string; icon: Icon; panel: ReactNode }[]
+}) {
+  const panelsRef = useRef<HTMLDivElement>(null)
+  const [tab, setTab] = useState<{ value: string; minBlockSize?: number }>({ value: 'skills' })
+
+  useEffect(() => {
+    if (!tab.minBlockSize) return
+    const panels = panelsRef.current
+    const workspace = panels?.closest('[data-slot="workspace-body"]')
+    const active = panels?.querySelector<HTMLElement>(':scope > [data-state="active"]')
+    if (!panels || !workspace || !active) return
+
+    const releaseSpace = () => {
+      const extraHeight = panels.offsetHeight - active.offsetHeight
+      const remainingScroll = workspace.scrollHeight - workspace.clientHeight - workspace.scrollTop
+      if (workspace.scrollTop === 0 || remainingScroll >= extraHeight) {
+        setTab((current) => (current === tab ? { value: tab.value } : current))
+      }
+    }
+    workspace.addEventListener('scroll', releaseSpace, { passive: true })
+    releaseSpace()
+    return () => workspace.removeEventListener('scroll', releaseSpace)
+  }, [tab])
+
+  const selectTab = (value: string) => {
+    const panels = panelsRef.current
+    const workspace = panels?.closest('[data-slot="workspace-body"]')
+    if (!panels || !workspace?.scrollTop) {
+      setTab({ value })
+      return
+    }
+
+    // A shorter panel can shrink the scroll range and push the tab strip down.
+    // Reserve only the height needed to retain the current scroll offset.
+    const remainingScroll = workspace.scrollHeight - workspace.clientHeight - workspace.scrollTop
+    const minBlockSize = Math.max(
+      0,
+      Math.ceil(panels.getBoundingClientRect().height - remainingScroll),
+    )
+    setTab({ value, minBlockSize })
+  }
+
+  return (
+    <section aria-label="Character details" className="overview-portrait-details">
+      <h2 className="text-lg font-semibold">Character details</h2>
+      <Tabs value={tab.value} onValueChange={selectTab} className="mt-2 gap-0">
+        <TabsList aria-label="Character detail sections" className="overview-portrait-detail-tabs">
+          {tabs.map(({ id, label, icon: SectionIcon }) => (
+            <TabsTrigger key={id} value={id}>
+              <SectionIcon aria-hidden />
+              {label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        <div ref={panelsRef} style={{ minBlockSize: tab.minBlockSize }}>
+          {tabs.map(({ id, panel }) => (
+            <TabsContent key={id} value={id} className="overview-portrait-detail-panel">
+              {panel}
+            </TabsContent>
+          ))}
+        </div>
+      </Tabs>
+    </section>
+  )
+}
+
 export function CharacterOverview({
-  layout,
   calculation,
   actions,
   effectiveAC,
@@ -364,7 +349,6 @@ export function CharacterOverview({
   attention,
   manualAdjustments,
 }: {
-  layout: OverviewLayout
   calculation: CharacterCalculationContext
   actions: CharacterAction[]
   effectiveAC: number
@@ -505,8 +489,6 @@ export function CharacterOverview({
     effectiveClassChoiceSelections.map(({ label }) => ({ name: label })),
   )
 
-  const showHighlights = layout === 'dossier'
-  const inlineDetails = layout === 'portrait'
   const spellcastingProfiles = [
     ...spellcasting.spellcastingDetails.map((detail) => ({
       ...detail,
@@ -514,54 +496,6 @@ export function CharacterOverview({
     })),
     ...spellcasting.racialSpellcastingDetails,
   ]
-  const trainedSkills = skills.filter((skill) => skill.proficient || skill.expertise)
-  const skillPreview = (trainedSkills.length ? trainedSkills : skills)
-    .slice(0, HIGHLIGHT_LIMIT)
-    .map((skill) => ({
-      id: skill.name,
-      label: formatProficiencyLabel(skill.name),
-      value: skill.modifierString,
-    }))
-  const spellPreview = spells.slice(0, HIGHLIGHT_LIMIT).map((spell) => ({
-    id: spell.key,
-    label: repeatedSpells.has(normalizeKey(spell.name))
-      ? `${spell.name} · ${spell.sourceLabel}`
-      : spell.name,
-    value: !spell.resolved
-      ? 'Unresolved'
-      : spell.sourceUnavailable
-        ? 'Source unavailable'
-        : spell.resolved.level > 0
-          ? `Level ${spell.resolved.level}`
-          : 'Cantrip',
-  }))
-  const equipmentPreview = calculation.equipment.all.slice(0, HIGHLIGHT_LIMIT).map((item) => ({
-    id: item.id,
-    label: repeatedItems.has(normalizeKey(item.name))
-      ? [item.name, item.source].filter(Boolean).join(' · ')
-      : item.name,
-    value: `×${item.quantity}`,
-  }))
-  const featurePreview = [
-    ...racialFeatures.map((feature) => ({ id: feature.id, label: feature.name, value: 'Species' })),
-    ...raceTraits.map((trait) => ({ id: trait.key, label: trait.name, value: 'Species' })),
-    ...otherFeatures.map((feature) => ({
-      id: feature.id,
-      label: feature.name,
-      value: feature.source,
-    })),
-    ...adoptedFeatures.map(({ owner, target, level: gain, feature }) => ({
-      id: JSON.stringify([owner, target, gain]),
-      label: feature.name,
-      value: feature.source,
-    })),
-    ...effectiveClassChoiceSelections.map((choice) => ({
-      id: choice.choiceId,
-      label: choice.label,
-      value: choice.className,
-    })),
-  ].slice(0, HIGHLIGHT_LIMIT)
-
   const identity = (
     <div className="overview-identity flex min-w-0 items-center gap-3">
       {character.portrait && (
@@ -655,43 +589,29 @@ export function CharacterOverview({
           </div>
         ))}
       </div>
-      {layout === 'portrait' ? (
-        <section aria-label="Passive scores" className="overview-portrait-passives">
-          <h3 className="text-xs font-semibold text-muted-foreground">Passive checks</h3>
-          <dl>
-            <div>
-              <dt>Perception</dt>
-              <dd>{passivePerception}</dd>
-            </div>
-            <div>
-              <dt>Investigation</dt>
-              <dd>{passiveInvestigation}</dd>
-            </div>
-            <div>
-              <dt>Insight</dt>
-              <dd>{passiveInsight}</dd>
-            </div>
-          </dl>
-        </section>
-      ) : (
-        <section aria-label="Passive scores" className="overview-passives">
-          <span>Passive:</span>
-          <span className="whitespace-nowrap">Perception {passivePerception}</span>
-          <span className="whitespace-nowrap">Investigation {passiveInvestigation}</span>
-          <span className="whitespace-nowrap">Insight {passiveInsight}</span>
-        </section>
-      )}
+      <section aria-label="Passive scores" className="overview-portrait-passives">
+        <h3 className="text-xs font-semibold text-muted-foreground">Passive checks</h3>
+        <dl>
+          <div>
+            <dt>Perception</dt>
+            <dd>{passivePerception}</dd>
+          </div>
+          <div>
+            <dt>Investigation</dt>
+            <dd>{passiveInvestigation}</dd>
+          </div>
+          <div>
+            <dt>Insight</dt>
+            <dd>{passiveInsight}</dd>
+          </div>
+        </dl>
+      </section>
     </div>
   )
 
   const skillsSection = (
-    <OverviewSection
-      inline={inlineDetails}
-      preview={showHighlights ? { title: 'Skills', rows: skillPreview } : undefined}
-      title="Proficiencies & skills"
-      icon={Certificate}
-    >
-      <div className={inlineDetails ? 'overview-skills-layout' : 'divide-y divide-border'}>
+    <>
+      <div className="overview-skills-layout">
         <div className="overview-proficiencies">
           <ProficiencyList label="Armor" values={character.proficiencies.armor} />
           <ProficiencyList label="Weapons" values={character.proficiencies.weapons} />
@@ -739,16 +659,11 @@ export function CharacterOverview({
           ◆ Expertise · ● Proficient
         </p>
       </div>
-    </OverviewSection>
+    </>
   )
 
   const actionsSection = (
-    <OverviewSection
-      inline={inlineDetails}
-      title="Attacks & actions"
-      icon={Sword}
-      count={nonSpellActions.length}
-    >
+    <>
       {nonSpellActions.length ? (
         <div className="space-y-4">
           {ACTION_GROUPS.map(({ kind, label }) => {
@@ -784,24 +699,11 @@ export function CharacterOverview({
       ) : (
         <p className="text-sm text-muted-foreground">No actions are currently available.</p>
       )}
-    </OverviewSection>
+    </>
   )
 
   const traitsSection = (
-    <OverviewSection
-      inline={inlineDetails}
-      preview={showHighlights ? { title: 'Traits & features', rows: featurePreview } : undefined}
-      title="Traits & features"
-      icon={Sparkle}
-      count={
-        racialFeatures.length +
-        raceTraits.length +
-        otherFeatures.length +
-        adoptedFeatures.length +
-        (character.classChoiceSelections?.length ?? 0) +
-        conditionalNotes.length
-      }
-    >
+    <>
       <div className="overview-trait-groups space-y-4">
         <section>
           <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -935,11 +837,11 @@ export function CharacterOverview({
           </section>
         )}
       </div>
-    </OverviewSection>
+    </>
   )
 
   const featsSection = (
-    <OverviewSection inline={inlineDetails} title="Feats" icon={Star} count={selectedFeats.length}>
+    <>
       {selectedFeats.length ? (
         <ul className={DETAIL_GRID}>
           {selectedFeats.map((feat) => {
@@ -971,17 +873,11 @@ export function CharacterOverview({
       ) : (
         <p className="text-sm text-muted-foreground">No feats selected.</p>
       )}
-    </OverviewSection>
+    </>
   )
 
   const spellsSection = (
-    <OverviewSection
-      inline={inlineDetails}
-      preview={showHighlights ? { title: 'Spells', rows: spellPreview } : undefined}
-      title="Spells & spellcasting"
-      icon={MagicWand}
-      count={spells.length}
-    >
+    <>
       <div className="overview-spells-layout divide-y divide-border">
         {(spellcastingProfiles.length > 0 || spellcasting.slots.length > 0) && (
           <div className="overview-spellcasting divide-y divide-border">
@@ -1048,17 +944,11 @@ export function CharacterOverview({
           <p className="pt-2 text-sm text-muted-foreground first:pt-0">No spells selected.</p>
         )}
       </div>
-    </OverviewSection>
+    </>
   )
 
   const equipmentSection = (
-    <OverviewSection
-      inline={inlineDetails}
-      preview={showHighlights ? { title: 'Equipment', rows: equipmentPreview } : undefined}
-      title="Equipment"
-      icon={Backpack}
-      count={calculation.equipment.all.length}
-    >
+    <>
       {calculation.equipment.all.length ? (
         <ul className={DETAIL_GRID}>
           {calculation.equipment.all.map((item, index) => {
@@ -1108,7 +998,7 @@ export function CharacterOverview({
           <ul className="mt-1.5 flex flex-wrap gap-1.5">
             {CURRENCY.map(([coin, label, color]) => (
               <li key={coin}>
-                <Badge variant="outline" className={cn('overview-currency tabular-nums', color)}>
+                <Badge variant="outline" className={cn('tabular-nums', color)}>
                   <Coin weight="fill" aria-hidden />
                   {character.currency?.[coin] ?? 0}{' '}
                   <abbr title={label} className="no-underline">
@@ -1120,11 +1010,11 @@ export function CharacterOverview({
           </ul>
         </div>
       )}
-    </OverviewSection>
+    </>
   )
 
   const resourcesSection = (
-    <OverviewSection inline={inlineDetails} title="Resources & conditions" icon={Heartbeat}>
+    <>
       <div className="space-y-4 text-sm">
         {hitDicePools.length > 0 && (
           <div>
@@ -1188,16 +1078,11 @@ export function CharacterOverview({
           <ProficiencyList label="Condition immunities" values={defenses.conditionImmunities} />
         )}
       </div>
-    </OverviewSection>
+    </>
   )
 
   const sourcesSection = (
-    <OverviewSection
-      inline={inlineDetails}
-      title="Content sources"
-      icon={Books}
-      count={sources.length}
-    >
+    <>
       <ul className="overview-source-list space-y-1.5 text-sm">
         {sources.map(({ id, name, unavailable }) => (
           <li
@@ -1215,129 +1100,37 @@ export function CharacterOverview({
       <Button className="mt-3" variant="outline" size="sm" onClick={() => navigate('/sources')}>
         Configure sources <ArrowRight />
       </Button>
-    </OverviewSection>
+    </>
   )
 
-  const showcaseDetails = (
-    <section aria-label="Character details" className="overview-showcase-details">
-      {layout === 'dossier' && <h2 className="mb-3 text-xl font-semibold">Character details</h2>}
-      <div className="overview-highlights">
-        {skillsSection}
-        {spellsSection}
-        {equipmentSection}
-        {traitsSection}
-      </div>
-      <div className="overview-more-details">
-        {actionsSection}
-        {resourcesSection}
-        {featsSection}
-        {sourcesSection}
-      </div>
-    </section>
-  )
-
-  if (layout === 'dossier') {
-    return (
-      <div className="overview-layout-variant overview-field-dossier">
-        <div className="overview-dossier-attention">{attention}</div>
-        <aside aria-label="Character profile" className="overview-dossier-profile">
-          {identity}
-          {manualAdjustments}
-        </aside>
-        <section aria-label="Character overview" className="overview-dossier-summary">
-          {combat}
-          {abilities}
-        </section>
-        <div className="overview-dossier-details">{showcaseDetails}</div>
-      </div>
-    )
-  }
-
-  if (layout === 'portrait') {
-    const detailTabs = [
-      { id: 'skills', label: 'Skills', icon: Certificate, panel: skillsSection },
-      { id: 'spells', label: 'Spells', icon: MagicWand, panel: spellsSection },
-      { id: 'equipment', label: 'Equipment', icon: Backpack, panel: equipmentSection },
-      { id: 'traits', label: 'Traits', icon: Sparkle, panel: traitsSection },
-      { id: 'actions', label: 'Attacks & actions', icon: Sword, panel: actionsSection },
-      { id: 'resources', label: 'Resources', icon: Heartbeat, panel: resourcesSection },
-      { id: 'feats', label: 'Feats', icon: Star, panel: featsSection },
-      { id: 'sources', label: 'Sources', icon: Books, panel: sourcesSection },
-    ]
-
-    return (
-      <div className="overview-layout-variant overview-portrait-dashboard">
-        <section aria-label="Character overview" className="overview-portrait-summary">
-          <div
-            className="overview-portrait-banner"
-            data-has-portrait={!!character.portrait || undefined}
-          >
-            {identity}
-            {combat}
-          </div>
-          {abilities}
-        </section>
-        <div className="overview-panels">
-          {attention}
-          {manualAdjustments}
-        </div>
-        <section aria-label="Character details" className="overview-portrait-details">
-          <h2 className="text-lg font-semibold">Character details</h2>
-          <Tabs defaultValue="skills" className="mt-2 gap-0">
-            <TabsList
-              aria-label="Character detail sections"
-              className="overview-portrait-detail-tabs"
-            >
-              {detailTabs.map(({ id, label, icon: Icon }) => (
-                <TabsTrigger key={id} value={id}>
-                  <Icon aria-hidden />
-                  {label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            {detailTabs.map(({ id, panel }) => (
-              <TabsContent key={id} value={id} className="overview-portrait-detail-panel">
-                {panel}
-              </TabsContent>
-            ))}
-          </Tabs>
-        </section>
-      </div>
-    )
-  }
+  const detailTabs = [
+    { id: 'skills', label: 'Skills', icon: Certificate, panel: skillsSection },
+    { id: 'spells', label: 'Spells', icon: MagicWand, panel: spellsSection },
+    { id: 'equipment', label: 'Equipment', icon: Backpack, panel: equipmentSection },
+    { id: 'traits', label: 'Traits', icon: Sparkle, panel: traitsSection },
+    { id: 'actions', label: 'Attacks & actions', icon: Sword, panel: actionsSection },
+    { id: 'resources', label: 'Resources', icon: Heartbeat, panel: resourcesSection },
+    { id: 'feats', label: 'Feats', icon: Star, panel: featsSection },
+    { id: 'sources', label: 'Sources', icon: Books, panel: sourcesSection },
+  ]
 
   return (
-    <div className="flex min-w-0 flex-col gap-4 pb-4">
-      <Card
-        role="region"
-        aria-label="Character overview"
-        className="overview-summary grid min-w-0 items-center gap-3 p-3 shadow-none"
-      >
-        {identity}
-        {combat}
+    <div className="overview-portrait-dashboard">
+      <section aria-label="Character overview" className="overview-portrait-summary">
+        <div
+          className="overview-portrait-banner"
+          data-has-portrait={!!character.portrait || undefined}
+        >
+          {identity}
+          {combat}
+        </div>
         {abilities}
-      </Card>
+      </section>
       <div className="overview-panels">
         {attention}
         {manualAdjustments}
       </div>
-      <section aria-label="Character details" className="pt-3">
-        <h2 className="mb-2 text-lg font-semibold">Character details</h2>
-        <div className="overview-details">
-          <div className="min-w-0">
-            {skillsSection}
-            {actionsSection}
-            {traitsSection}
-            {featsSection}
-          </div>
-          <div className="min-w-0">
-            {spellsSection}
-            {equipmentSection}
-            {resourcesSection}
-            {sourcesSection}
-          </div>
-        </div>
-      </section>
+      <OverviewDetails tabs={detailTabs} />
     </div>
   )
 }

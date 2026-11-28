@@ -22,18 +22,16 @@ import { useBackgroundStartingEquipment } from '@/pages/build/background/model/u
 import type { Background5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 
-const ACTION_PREVIEW_LIMIT = 4
+const ACTION_PREVIEW_LIMIT = 3
 
 export function OverviewAttention({
   character,
   background,
   readiness,
-  compact = false,
 }: {
   character: Character
   background: Background5e | undefined
   readiness: CharacterReadinessResult
-  compact?: boolean
 }) {
   const [editing, setEditing] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -69,7 +67,6 @@ export function OverviewAttention({
   const issues = [...blockingIssues, ...readiness.recommendations]
   const needsAttention = blockingIssues.length > 0
   const hasSuggestions = readiness.recommendations.length > 0
-  const previewLimit = compact || !needsAttention ? ACTION_PREVIEW_LIMIT - 1 : ACTION_PREVIEW_LIMIT
   const setEquipmentDialogOpen = (open: boolean) => {
     if (!open) resetDraft()
     setEditing(open)
@@ -98,7 +95,7 @@ export function OverviewAttention({
             <span
               className={cn(
                 'block text-xs text-muted-foreground',
-                preview && (compact && required ? 'sr-only' : 'truncate'),
+                preview && (required ? 'sr-only' : 'truncate'),
               )}
               title={preview ? issue.explanation : undefined}
             >
@@ -166,7 +163,6 @@ export function OverviewAttention({
   return (
     <Card
       data-testid="overview-attention"
-      data-compact={compact || undefined}
       className="overview-attention @container/attention min-w-0 gap-0 overflow-hidden border-l-4 bg-workspace-detail py-0 shadow-none"
       data-tone={needsAttention ? 'required' : hasSuggestions ? 'suggestions' : 'clear'}
     >
@@ -204,11 +200,11 @@ export function OverviewAttention({
       )}
       {issues.length > 0 && (
         <div className="overview-attention-preview px-3 pt-2.5 pb-1">
-          {renderIssues(issues.slice(0, previewLimit), true)}
+          {renderIssues(issues.slice(0, ACTION_PREVIEW_LIMIT), true)}
         </div>
       )}
       <Dialog>
-        {issues.length > previewLimit && (
+        {issues.length > ACTION_PREVIEW_LIMIT && (
           <DialogTrigger asChild>
             <Button
               size="sm"
@@ -225,7 +221,7 @@ export function OverviewAttention({
         <DialogContent
           className="overview-list-dialog min-h-0"
           onCloseAutoFocus={(event) => {
-            if (issues.length <= previewLimit) {
+            if (issues.length <= ACTION_PREVIEW_LIMIT) {
               event.preventDefault()
               heading.current?.focus()
             }

@@ -131,7 +131,7 @@ test('command-produced equipped shields share Overview and Compendium rules with
     activeCharacterId: current.id,
   })
   show(<BuildOverviewPage />)
-  fireEvent.click(screen.getByText('Equipment'))
+  fireEvent.keyDown(screen.getByRole('tab', { name: 'Equipment' }), { key: 'Enter' })
   fireEvent.click(screen.getByRole('button', { name: '+2 Shield ×2' }))
   const preview = await screen.findByRole('dialog', { name: '+2 Shield ×2 preview' })
   expect(within(preview).getByText('While holding this shield, gain +2 AC.')).toBeTruthy()

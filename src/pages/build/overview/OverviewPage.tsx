@@ -1,7 +1,6 @@
 import { useMemo } from 'react'
 import { AdditionalContentBadge } from '@/components/character/AdditionalContentBadge'
 import { ManualAdjustments } from '@/components/character/ManualAdjustments'
-import { Button } from '@/components/ui/button'
 import { WorkspaceBody, WorkspacePage } from '@/components/workspace'
 import { useArmorClass } from '@/hooks/character/useArmorClass'
 import { useCharacterActions } from '@/hooks/character/useCharacterActions'
@@ -14,24 +13,14 @@ import {
 } from '@/lib/character/additionalContentAvailability'
 import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import { getImplicitSource } from '@/lib/sourcePresets'
-import { cn } from '@/lib/utils'
-import { type OverviewLayout, useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { CharacterOverview } from './CharacterOverview'
 import { OverviewAttention } from './OverviewAttention'
 import './overview.css'
 
-const OVERVIEW_LAYOUTS = {
-  current: 'Current',
-  portrait: 'Portrait Dashboard',
-  dossier: 'Field Dossier',
-} satisfies Record<OverviewLayout, string>
-
 export function BuildOverviewPage() {
   const character = useCharacterStore((state) => state.activeCharacter)
-  const layout = useAppPreferencesStore((state) => state.overviewLayout)
-  const setLayout = useAppPreferencesStore((state) => state.setOverviewLayout)
   const calculation = useCharacterCalculationContext(character)
   const readiness = useCharacterReadiness(character)
   const actions = useCharacterActions(character)
@@ -73,30 +62,8 @@ export function BuildOverviewPage() {
 
   return (
     <WorkspacePage>
-      <WorkspaceBody
-        className={cn('bg-workspace-pane p-4', layout === 'portrait' && 'overview-stable-scroll')}
-      >
+      <WorkspaceBody className="overview-stable-scroll bg-workspace-pane p-4">
         <div className="@container mx-auto flex w-full max-w-7xl flex-col gap-3">
-          <fieldset
-            aria-label="Overview layout"
-            className="flex flex-wrap items-center justify-end gap-1"
-          >
-            <span className="mr-1 text-xs text-muted-foreground" aria-hidden="true">
-              Layout
-            </span>
-            {(Object.keys(OVERVIEW_LAYOUTS) as OverviewLayout[]).map((option) => (
-              <Button
-                key={option}
-                type="button"
-                size="sm"
-                variant={layout === option ? 'default' : 'ghost'}
-                aria-pressed={layout === option}
-                onClick={() => setLayout(option)}
-              >
-                {OVERVIEW_LAYOUTS[option]}
-              </Button>
-            ))}
-          </fieldset>
           {hasUnavailableContent && (
             <aside
               aria-label="Unavailable saved content"
@@ -111,7 +78,6 @@ export function BuildOverviewPage() {
           )}
           <CharacterOverview
             key={character.id}
-            layout={layout}
             calculation={calculation}
             actions={actions}
             effectiveAC={effectiveAC}
@@ -120,10 +86,7 @@ export function BuildOverviewPage() {
             sources={sources}
             manualAdjustments={
               <aside aria-label="Manual Adjustments" className="grid min-w-0 grid-rows-1">
-                <ManualAdjustments
-                  neutralNotes={layout === 'dossier'}
-                  statTiles={layout === 'portrait'}
-                />
+                <ManualAdjustments />
               </aside>
             }
             attention={
@@ -135,7 +98,6 @@ export function BuildOverviewPage() {
                 character={character}
                 background={calculation.background}
                 readiness={readiness}
-                compact={layout !== 'current'}
               />
             }
           />

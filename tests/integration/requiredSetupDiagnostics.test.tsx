@@ -95,7 +95,9 @@ test('Overview navigates to the offered shared ancestry selector at the earned l
       </Routes>
     </MemoryRouter>,
   )
-  const issue = screen.getByRole('link', { name: /^Finish Dragon Ancestor/ })
+  fireEvent.click(screen.getByRole('button', { name: /View all .* actions/ }))
+  const setup = within(screen.getByRole('dialog', { name: 'Character setup' }))
+  const issue = setup.getByRole('link', { name: /^Finish Dragon Ancestor/ })
   expect(issue).toBeTruthy()
   fireEvent.click(issue)
   const route = screen.getByLabelText('Current route').textContent!
@@ -306,12 +308,15 @@ test.each([
       </Routes>
     </MemoryRouter>,
   )
-  expect(screen.getByText(`Restore or clear ${name}`)).toBeTruthy()
+  const all = () => screen.getByRole('button', { name: /View all .* actions/ })
+  fireEvent.click(all())
+  const setup = () => within(screen.getByRole('dialog', { name: 'Character setup' }))
+  expect(setup().getByText(`Restore or clear ${name}`)).toBeTruthy()
   await act(async () => {
     useGameDataStore.setState({ gameData: exact })
   })
   expect(screen.queryByText(`Restore or clear ${name}`)).toBeNull()
-  fireEvent.click(screen.getByRole('link', { name: /^Finish Canny expertise/ }))
+  fireEvent.click(setup().getByRole('link', { name: /^Finish Canny expertise/ }))
   expect(await screen.findByRole('heading', { name: 'Choose Canny expertise' })).toBeTruthy()
   fireEvent.click(within(screen.getByRole('dialog')).getByText('Cancel', { selector: 'button' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())

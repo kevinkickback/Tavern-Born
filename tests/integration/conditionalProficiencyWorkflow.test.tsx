@@ -98,7 +98,7 @@ test('Overview conditional notes follow source suppression and exact restoration
   f.character = f.select(['Fire Rune'])
   const note = deriveConditionalProficiencyNotes(f.character, f.catalogs)[0]
   mount(f, 'overview')
-  fireEvent.click(screen.getByText('Traits & features', { exact: true }))
+  fireEvent.keyDown(screen.getByRole('tab', { name: 'Traits' }), { key: 'Enter' })
   expect(screen.getByText('Conditional notes')).toBeTruthy()
   const openNote = () => fireEvent.click(screen.getByRole('button', { name: note.label }))
   const description = note.operation.kind === 'conditional-note' ? note.operation.note : ''

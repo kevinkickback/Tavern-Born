@@ -1,7 +1,6 @@
 import {
   ArrowRight,
   Heart,
-  Lightning,
   Minus,
   PersonSimpleRun,
   Plus,
@@ -104,13 +103,7 @@ const REMOVE_LEVEL_CONFIRMATION = 'quick-actions-remove-level'
 const CLASS_PREVIEW_LIMIT = 3
 const TAB_BODY_CLASS = 'overview-adjustment-tab'
 
-export function ManualAdjustments({
-  neutralNotes = false,
-  statTiles = false,
-}: {
-  neutralNotes?: boolean
-  statTiles?: boolean
-}) {
+export function ManualAdjustments() {
   const character = useCharacterStore((s) => s.activeCharacter)
   const calculationContext = useCharacterCalculationContext(character)
   const updateCharacter = useCharacterStore((s) => s.updateCharacter)
@@ -134,7 +127,6 @@ export function ManualAdjustments({
   const dialogOpener = useRef<HTMLButtonElement>(null)
   const ignoreRestrictionsId = useId()
   const skipConfirmationId = useId()
-  const MovementIcon = statTiles ? PersonSimpleRun : Lightning
 
   if (!character || !calculationContext) return null
 
@@ -494,9 +486,7 @@ export function ManualAdjustments({
               Level {entry.levels} · {entry.source || 'Unknown source'}
             </p>
             {!resolveClassProgressionRules(entry, allClasses) && (
-              <p className="overview-class-source-note text-xs text-warning">
-                Restore the original rules to add a level.
-              </p>
+              <p className="text-xs text-warning">Restore the original rules to add a level.</p>
             )}
           </div>
           <div className="flex shrink-0 gap-1">
@@ -694,11 +684,7 @@ export function ManualAdjustments({
                   onOpenChange={(open) => setOpenStat(open ? 'hp' : null)}
                   trigger={
                     <Button variant="outline" size="sm" className="w-full">
-                      <Heart
-                        className={statTiles ? 'text-primary' : 'text-red-600 dark:text-red-400'}
-                        weight={statTiles ? 'regular' : 'fill'}
-                        aria-hidden
-                      />
+                      <Heart className="text-primary" weight="regular" aria-hidden />
                       <span>Manage Hit Points</span>
                     </Button>
                   }
@@ -708,11 +694,7 @@ export function ManualAdjustments({
                   onOpenChange={(open) => setOpenStat(open ? 'ac' : null)}
                   trigger={
                     <Button variant="outline" size="sm" className="w-full">
-                      <Shield
-                        className="text-primary"
-                        weight={statTiles ? 'regular' : 'fill'}
-                        aria-hidden
-                      />
+                      <Shield className="text-primary" weight="regular" aria-hidden />
                       <span>Manage Armor Class</span>
                     </Button>
                   }
@@ -722,11 +704,7 @@ export function ManualAdjustments({
                   onOpenChange={(open) => setOpenStat(open ? 'movement' : null)}
                   trigger={
                     <Button variant="outline" size="sm" className="w-full">
-                      <MovementIcon
-                        className="text-primary"
-                        weight={statTiles ? 'regular' : 'fill'}
-                        aria-hidden
-                      />
+                      <PersonSimpleRun className="text-primary" weight="regular" aria-hidden />
                       <span>Manage Movement</span>
                     </Button>
                   }
@@ -828,13 +806,7 @@ export function ManualAdjustments({
               </div>
 
               {maximumOverride != null && (
-                <p
-                  className={
-                    neutralNotes
-                      ? 'text-xs text-muted-foreground'
-                      : 'text-xs text-warning-foreground'
-                  }
-                >
+                <p className="text-xs text-warning-foreground">
                   This character has an exact maximum-HP override of {maximumOverride}. The average
                   will be saved, but that override remains authoritative.
                 </p>

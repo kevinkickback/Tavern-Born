@@ -61,7 +61,7 @@ test('Overview derives passive adopted roots/earned children and suspends them w
       </RulesPreviewManager>
     </MemoryRouter>,
   )
-  await user.click(screen.getByText('Traits & features'))
+  await user.click(screen.getByRole('tab', { name: 'Traits' }))
   const section = within(screen.getByText('Class, subclass & other features').closest('section')!)
   expect(section.getByText('Favored Foe')).toBeTruthy()
   expect(section.getByText('Spellcasting Focus')).toBeTruthy()
@@ -150,7 +150,7 @@ test('Overview renders and removes independently selected same-label complete fe
       </RulesPreviewManager>
     </MemoryRouter>,
   )
-  await user.click(screen.getByText('Traits & features'))
+  await user.click(screen.getByRole('tab', { name: 'Traits' }))
   const section = within(screen.getByText('Feature choices').closest('section')!)
   const training = section.getByRole('button', { name: 'Training' })
   await user.click(training)

@@ -176,7 +176,9 @@ test.each([
   if (kind === 'class') missing.data.classes = []
   mount(missing, saved, '/build/overview')
   const before = JSON.stringify(active())
-  fireEvent.click(screen.getByRole('link', { name: /^Restore or remove Natural Explorer/ }))
+  fireEvent.click(
+    (await overviewActions()).getByRole('link', { name: /^Restore or remove Natural Explorer/ }),
+  )
   await screen.findByRole('dialog')
   expect(dialog().getByRole('heading', { name: 'Review saved Natural Explorer' })).toBeTruthy()
   await confirm()
@@ -321,7 +323,7 @@ test.skipIf(!existsSync('data/class/class-ranger.json'))(
       provenance: adoption.provenanceUpdate,
     })
     mount(f, saved, '/build/overview')
-    fireEvent.click(screen.getByText('Traits & features', { exact: true }))
+    fireEvent.keyDown(screen.getByRole('tab', { name: 'Traits' }), { key: 'Enter' })
     const checkInactive = async () => {
       const choices = within(screen.getByText('Feature choices').closest('section')!)
       fireEvent.click(choices.getByRole('button', { name: /^Natural Explorer$/ }))
@@ -345,13 +347,22 @@ test.skipIf(!existsSync('data/class/class-ranger.json'))(
     await act(async () => {
       await useGameDataStore.setState({ gameData: missing.data })
     })
-    expect(screen.getByText('Restore or clear Deft Explorer')).toBeTruthy()
+    const missingAction = async () => {
+      const actions = await overviewActions()
+      const issue = actions.queryByText('Restore or clear Deft Explorer')
+      if (screen.queryByRole('dialog', { name: 'Character setup' })) {
+        fireEvent.keyDown(document.body, { key: 'Escape' })
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      }
+      return issue
+    }
+    expect(await missingAction()).toBeTruthy()
     await checkInactive()
     expect(JSON.stringify(active())).toBe(before)
     await act(async () => {
       useGameDataStore.setState({ gameData: f.data })
     })
-    expect(screen.queryByText('Restore or clear Deft Explorer')).toBeNull()
+    expect(await missingAction()).toBeNull()
     await checkInactive()
     expect(JSON.stringify(active())).toBe(before)
   },
