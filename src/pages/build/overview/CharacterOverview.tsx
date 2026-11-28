@@ -66,6 +66,7 @@ import {
   type RecursiveLookup,
 } from '@/lib/renderer/recursiveTooltip'
 import { cn } from '@/lib/utils'
+import type { OverviewLayout } from '@/store/appPreferencesStore'
 import type { Spell5e } from '@/types/5etools'
 import type { CharacterAction } from '@/types/actions'
 import type { Feat, Feature } from '@/types/character'
@@ -81,6 +82,7 @@ const ACTION_GROUPS: Array<{ kind: CharacterAction['kind']; label: string }> = [
 
 const PRIMARY_MOVEMENT = ['walk', 'swim', 'fly', 'climb']
 const DETAIL_GRID = 'overview-detail-grid'
+const HIGHLIGHT_LIMIT = 2
 
 const CURRENCY = [
   ['cp', 'Copper pieces', 'text-orange-600 dark:text-orange-400'],
@@ -133,12 +135,54 @@ function OverviewSection({
   icon: SectionIcon,
   count,
   children,
+  preview,
 }: {
   title: string
   icon: Icon
   count?: number
   children: ReactNode
+  preview?: { title: string; rows: Array<{ id: string; label: string; value?: string }> }
 }) {
+  if (preview) {
+    return (
+      <section className="overview-highlight min-w-0" aria-label={preview.title}>
+        <h3 className="flex items-center gap-2 text-base font-semibold">
+          <SectionIcon className="size-5 shrink-0 text-primary" aria-hidden />
+          {preview.title}
+        </h3>
+        {preview.rows.length ? (
+          <dl className="mt-2 text-sm">
+            {preview.rows.map(({ id, label, value }) => (
+              <div
+                key={id}
+                className="flex items-baseline justify-between gap-2 border-t border-border py-1.5"
+              >
+                <dt className="min-w-0 break-words">{label}</dt>
+                {value && (
+                  <dd className="shrink-0 text-xs tabular-nums text-muted-foreground">{value}</dd>
+                )}
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p className="mt-2 border-t border-border py-1.5 text-sm text-muted-foreground">
+            None recorded
+          </p>
+        )}
+        <details className="group border-t border-border">
+          <summary className="overview-detail-trigger overview-highlight-trigger">
+            <span>View {title.toLowerCase()}</span>
+            <CaretRight
+              aria-hidden
+              className="size-3 shrink-0 transition-transform group-open:rotate-90"
+            />
+          </summary>
+          <div className="border-t border-border py-2.5">{children}</div>
+        </details>
+      </section>
+    )
+  }
+
   return (
     <details className="group min-w-0 border-b border-border">
       <summary className="overview-detail-trigger">
@@ -305,6 +349,7 @@ function FeatureList({
 }
 
 export function CharacterOverview({
+  layout,
   calculation,
   actions,
   effectiveAC,
@@ -314,6 +359,7 @@ export function CharacterOverview({
   attention,
   manualAdjustments,
 }: {
+  layout: OverviewLayout
   calculation: CharacterCalculationContext
   actions: CharacterAction[]
   effectiveAC: number
@@ -410,15 +456,21 @@ export function CharacterOverview({
         seen.add(key)
         const resolved = resolveSpellReference(reference, spellLookup)
         const separator = reference.lastIndexOf('|')
+        const source =
+          resolved?.source ?? (separator < 0 ? undefined : reference.slice(separator + 1))
+        const sourceLabel = [
+          getSpellProfileDisplayLabel(profile),
+          profile.classSource !== source ? profile.classSource : undefined,
+          source,
+        ]
+          .filter(Boolean)
+          .join(' · ')
         return [
           {
             key,
             name: resolved?.name ?? (separator < 0 ? reference : reference.slice(0, separator)),
-            source:
-              resolved?.source ?? (separator < 0 ? undefined : reference.slice(separator + 1)),
+            sourceLabel,
             resolved,
-            profile: getSpellProfileDisplayLabel(profile),
-            castingSource: profile.classSource,
             status: profile.cantrips.includes(reference)
               ? 'Cantrip'
               : profile.preparedSpells.includes(reference) ||
@@ -448,6 +500,733 @@ export function CharacterOverview({
     effectiveClassChoiceSelections.map(({ label }) => ({ name: label })),
   )
 
+  const showHighlights = layout !== 'current'
+  const trainedSkills = skills.filter((skill) => skill.proficient || skill.expertise)
+  const skillPreview = (trainedSkills.length ? trainedSkills : skills)
+    .slice(0, HIGHLIGHT_LIMIT)
+    .map((skill) => ({
+      id: skill.name,
+      label: formatProficiencyLabel(skill.name),
+      value: skill.modifierString,
+    }))
+  const spellPreview = spells.slice(0, HIGHLIGHT_LIMIT).map((spell) => ({
+    id: spell.key,
+    label: repeatedSpells.has(normalizeKey(spell.name))
+      ? `${spell.name} · ${spell.sourceLabel}`
+      : spell.name,
+    value: !spell.resolved
+      ? 'Unresolved'
+      : spell.sourceUnavailable
+        ? 'Source unavailable'
+        : spell.resolved.level > 0
+          ? `Level ${spell.resolved.level}`
+          : 'Cantrip',
+  }))
+  const equipmentPreview = calculation.equipment.all.slice(0, HIGHLIGHT_LIMIT).map((item) => ({
+    id: item.id,
+    label: repeatedItems.has(normalizeKey(item.name))
+      ? [item.name, item.source].filter(Boolean).join(' · ')
+      : item.name,
+    value: `×${item.quantity}`,
+  }))
+  const featurePreview = [
+    ...racialFeatures.map((feature) => ({ id: feature.id, label: feature.name, value: 'Species' })),
+    ...raceTraits.map((trait) => ({ id: trait.key, label: trait.name, value: 'Species' })),
+    ...otherFeatures.map((feature) => ({
+      id: feature.id,
+      label: feature.name,
+      value: feature.source,
+    })),
+    ...adoptedFeatures.map(({ owner, target, level: gain, feature }) => ({
+      id: JSON.stringify([owner, target, gain]),
+      label: feature.name,
+      value: feature.source,
+    })),
+    ...effectiveClassChoiceSelections.map((choice) => ({
+      id: choice.choiceId,
+      label: choice.label,
+      value: choice.className,
+    })),
+  ].slice(0, HIGHLIGHT_LIMIT)
+
+  const identity = (
+    <div className="overview-identity flex min-w-0 items-center gap-3">
+      {character.portrait && (
+        <div className="overview-portrait">
+          <img
+            src={resolvePortraitSrc(character.portrait)}
+            alt={`${character.name || 'Character'} portrait`}
+            className="block h-full w-full object-cover object-[50%_25%]"
+          />
+        </div>
+      )}
+      <div className="min-w-0 flex-1">
+        <h2 className="break-words text-xl font-bold leading-tight">
+          {character.name || 'Unnamed Character'}
+        </h2>
+        <p className="mt-1 break-words text-sm text-muted-foreground">
+          Level {level} ·{' '}
+          {getRaceDisplayName(character.race, character.subrace) || 'Species undecided'}
+        </p>
+        <p className="mt-1 break-words text-sm">
+          {classes
+            .slice(0, 3)
+            .map(({ name, subclass }) => (subclass ? `${name} (${subclass})` : name))
+            .join(' / ') || 'Class undecided'}
+          {classes.length > 3 && ` +${classes.length - 3} more`}
+        </p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {character.background || 'Background undecided'} · {character.originSystem} rules
+        </p>
+      </div>
+    </div>
+  )
+
+  const combat = (
+    <div data-slot="overview-combat-stats" className="overview-combat">
+      <div className="overview-combat-values">
+        <OverviewStat label="Armor Class" value={effectiveAC} accent="armor" />
+        <OverviewStat label="Max HP" value={effectiveMaxHP} accent="health" />
+        <OverviewStat label="Proficiency" value={formatModifier(getProficiencyBonus(level))} />
+        <OverviewStat label="Initiative" value={formatModifier(calculation.initiativeModifier)} />
+      </div>
+      <div className="overview-movement">
+        {PRIMARY_MOVEMENT.map((mode) => {
+          const speed = calculation.movement.speeds[mode]
+          return (
+            <span
+              key={mode}
+              className={speed === undefined ? 'text-muted-foreground' : 'text-primary'}
+              data-testid={`overview-movement-${mode}`}
+            >
+              {capitalizeLabel(mode)} {speed === undefined ? '—' : `${speed} ft.`}
+            </span>
+          )
+        })}
+        {Object.entries(calculation.movement.speeds)
+          .filter(([mode]) => !PRIMARY_MOVEMENT.includes(mode))
+          .map(([mode, speed]) => (
+            <span key={mode} data-testid={`overview-movement-${mode}`}>
+              {capitalizeLabel(mode)} {speed} ft.
+            </span>
+          ))}
+        {calculation.movement.hover && <span>Hover</span>}
+        {calculation.senses.map((sense) => (
+          <span key={sense.type}>
+            {capitalizeLabel(sense.type)}
+            {sense.range != null ? ` ${sense.range} ft.` : ''}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+
+  const abilities = (
+    <div data-slot="overview-ability-scores" className="overview-abilities">
+      <div className="overview-ability-values">
+        {ABILITY_NAMES.map((ability) => (
+          <div
+            key={ability}
+            className="min-w-0 text-center"
+            data-testid={`overview-ability-${ability}`}
+          >
+            <div className="text-[0.6875rem] font-semibold leading-tight text-muted-foreground">
+              {ABILITY_ABBREVIATIONS[ability]}
+            </div>
+            <div className="mt-1 text-2xl font-semibold leading-tight tabular-nums">
+              {calculation.abilityScores.total[ability]}
+            </div>
+            <div className="text-xs tabular-nums text-muted-foreground">
+              ({formatModifier(calculation.abilityScores.modifiers[ability])})
+            </div>
+          </div>
+        ))}
+      </div>
+      <section aria-label="Passive scores" className="overview-passives">
+        <span>Passive:</span>
+        <span className="whitespace-nowrap">Perception {passivePerception}</span>
+        <span className="whitespace-nowrap">Investigation {passiveInvestigation}</span>
+        <span className="whitespace-nowrap">Insight {passiveInsight}</span>
+      </section>
+    </div>
+  )
+
+  const skillsSection = (
+    <OverviewSection
+      preview={showHighlights ? { title: 'Skills', rows: skillPreview } : undefined}
+      title="Proficiencies & skills"
+      icon={Certificate}
+    >
+      <div className="divide-y divide-border">
+        <div className="overview-proficiencies">
+          <ProficiencyList label="Armor" values={character.proficiencies.armor} />
+          <ProficiencyList label="Weapons" values={character.proficiencies.weapons} />
+          <ProficiencyList label="Tools" values={character.proficiencies.tools} />
+          <ProficiencyList label="Languages" values={character.proficiencies.languages} />
+        </div>
+        <div className="py-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Saving throws
+          </h3>
+          <div className="mt-1 grid grid-cols-2 gap-1 text-sm sm:grid-cols-3">
+            {savingThrows.map((save) => (
+              <span key={save.ability} className={cn(save.proficient && 'font-medium')}>
+                <span className={save.proficient ? 'text-primary' : 'text-muted-foreground'}>
+                  {save.proficient ? '●' : '○'}
+                </span>{' '}
+                {capitalizeLabel(save.ability)} {save.modifierString}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div className="py-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Skills
+          </h3>
+          <div className="overview-skills">
+            {skills.map((skill) => (
+              <span
+                key={skill.name}
+                className={cn((skill.expertise || skill.proficient) && 'font-medium')}
+              >
+                <span
+                  className={
+                    skill.expertise || skill.proficient ? 'text-primary' : 'text-muted-foreground'
+                  }
+                >
+                  {skill.expertise ? '◆' : skill.proficient ? '●' : '○'}
+                </span>{' '}
+                {formatProficiencyLabel(skill.name)} {skill.modifierString}
+              </span>
+            ))}
+          </div>
+        </div>
+        <p className="pt-2 text-center text-xs text-muted-foreground">◆ Expertise · ● Proficient</p>
+      </div>
+    </OverviewSection>
+  )
+
+  const actionsSection = (
+    <OverviewSection title="Attacks & actions" icon={Sword} count={nonSpellActions.length}>
+      {nonSpellActions.length ? (
+        <div className="space-y-4">
+          {ACTION_GROUPS.map(({ kind, label }) => {
+            const grouped = nonSpellActions.filter((action) => action.kind === kind)
+            if (!grouped.length) return null
+            return (
+              <section key={kind}>
+                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  {label}
+                </h3>
+                <ul className="space-y-2">
+                  {grouped.map((action) => (
+                    <DetailEntry
+                      key={action.id}
+                      name={action.name}
+                      source={getRacialSourceDisplayName(character, action.source)}
+                      status={!action.active ? 'Inactive' : undefined}
+                    >
+                      <div className="space-y-1">
+                        {actionMechanics(action).length > 0 && (
+                          <p>{actionMechanics(action).join(' · ')}</p>
+                        )}
+                        {action.description && <GameContent entry={action.description} />}
+                        {action.inactiveReason && <p>Inactive: {action.inactiveReason}</p>}
+                      </div>
+                    </DetailEntry>
+                  ))}
+                </ul>
+              </section>
+            )
+          })}
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">No actions are currently available.</p>
+      )}
+    </OverviewSection>
+  )
+
+  const traitsSection = (
+    <OverviewSection
+      preview={showHighlights ? { title: 'Traits & features', rows: featurePreview } : undefined}
+      title="Traits & features"
+      icon={Sparkle}
+      count={
+        racialFeatures.length +
+        raceTraits.length +
+        otherFeatures.length +
+        adoptedFeatures.length +
+        (character.classChoiceSelections?.length ?? 0) +
+        conditionalNotes.length
+      }
+    >
+      <div className="space-y-4">
+        <section>
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Species traits
+          </h3>
+          {racialFeatures.length > 0 && (
+            <FeatureList
+              features={racialFeatures}
+              entriesByKey={featureEntriesByKey}
+              lookup={previewLookup}
+              repeatedNames={repeatedRaceFeatures}
+            />
+          )}
+          {raceTraits.length > 0 && (
+            <ul className={DETAIL_GRID}>
+              {raceTraits.map((trait) => (
+                <OverviewRuleEntry
+                  lookup={previewLookup}
+                  key={trait.key}
+                  id={trait.key}
+                  name={trait.name}
+                  source={calculation.raceResolution.mergedRace?.source}
+                  entry={trait.entries}
+                />
+              ))}
+            </ul>
+          )}
+          {racialFeatures.length === 0 && raceTraits.length === 0 && (
+            <p className="text-sm text-muted-foreground">No species traits recorded.</p>
+          )}
+        </section>
+        <section>
+          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Class, subclass & other features
+          </h3>
+          <FeatureList
+            features={otherFeatures}
+            entriesByKey={featureEntriesByKey}
+            lookup={previewLookup}
+            repeatedNames={repeatedClassFeatures}
+          />
+          {adoptedFeatures.length > 0 && (
+            <ul className={DETAIL_GRID}>
+              {adoptedFeatures.map(({ owner, target, level: gain, feature }) => (
+                <OverviewRuleEntry
+                  lookup={previewLookup}
+                  key={JSON.stringify([owner, target, gain])}
+                  id={JSON.stringify([owner, target, gain])}
+                  name={feature.name}
+                  source={`${feature.className} ${gain} · ${feature.source}`}
+                  showSource={repeatedClassFeatures.has(normalizeKey(feature.name))}
+                  entry={effectiveDeclaredEntries(
+                    feature.entries ?? [],
+                    optionalActivity,
+                    owner,
+                    target,
+                  )}
+                />
+              ))}
+            </ul>
+          )}
+        </section>
+        {(character.classChoiceSelections?.length ?? 0) > 0 && (
+          <section>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Feature choices
+            </h3>
+            <ul className={DETAIL_GRID}>
+              {effectiveClassChoiceSelections.map((choice) => (
+                <OverviewRuleEntry
+                  lookup={previewLookup}
+                  key={choice.choiceId}
+                  id={choice.choiceId}
+                  name={choice.label}
+                  source={`${choice.className} ${choice.classLevel} · ${choice.classSource}`}
+                  showSource={repeatedChoices.has(normalizeKey(choice.label))}
+                  status={
+                    choice.inactive
+                      ? 'Inactive'
+                      : choice.selected.length === 0
+                        ? 'Unresolved'
+                        : undefined
+                  }
+                  entry={
+                    choice.selected.length
+                      ? choice.selected.map((option, index) => {
+                          const details = choiceDetailsById.get(choice.choiceId)?.[index]
+                          const name =
+                            getInvocationCantripLabel(option) ??
+                            (option.source ? `${option.name} (${option.source})` : option.name)
+                          const availability = details?.availability
+                          const note =
+                            !details || availability === 'missing'
+                              ? 'Unresolved source'
+                              : availability === 'source-unavailable'
+                                ? 'Source unavailable'
+                                : availability === 'inactive'
+                                  ? 'Inactive'
+                                  : undefined
+                          return {
+                            type: 'entries',
+                            name,
+                            entries: [...(note ? [note] : []), ...(details?.entries ?? [])],
+                          }
+                        })
+                      : 'No option selected.'
+                  }
+                />
+              ))}
+            </ul>
+          </section>
+        )}
+        {conditionalNotes.length > 0 && (
+          <section>
+            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Conditional notes
+            </h3>
+            <ul className={DETAIL_GRID}>
+              {conditionalNotes.map((effect) => (
+                <OverviewRuleEntry
+                  key={effect.id}
+                  id={effect.id}
+                  name={effect.label}
+                  lookup={previewLookup}
+                  entry={
+                    effect.operation.kind === 'conditional-note' ? effect.operation.note : undefined
+                  }
+                />
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+    </OverviewSection>
+  )
+
+  const featsSection = (
+    <OverviewSection title="Feats" icon={Star} count={selectedFeats.length}>
+      {selectedFeats.length ? (
+        <ul className={DETAIL_GRID}>
+          {selectedFeats.map((feat) => {
+            const resolved = calculation.feats.find(
+              (entry) =>
+                getEntityLookupKey(entry.name, entry.source) ===
+                getEntityLookupKey(feat.name, feat.source),
+            )
+            return (
+              <OverviewRuleEntry
+                lookup={previewLookup}
+                key={feat.id}
+                id={feat.id}
+                name={feat.name}
+                source={feat.source}
+                showSource={repeatedFeats.has(normalizeKey(feat.name))}
+                status={
+                  !resolved
+                    ? 'Unresolved source'
+                    : !availableFeatKeys.has(getEntityLookupKey(feat.name, feat.source))
+                      ? 'Source unavailable'
+                      : undefined
+                }
+                entry={resolved?.entries?.length ? resolved.entries : feat.description}
+              />
+            )
+          })}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">No feats selected.</p>
+      )}
+    </OverviewSection>
+  )
+
+  const spellsSection = (
+    <OverviewSection
+      preview={showHighlights ? { title: 'Spells', rows: spellPreview } : undefined}
+      title="Spells & spellcasting"
+      icon={MagicWand}
+      count={spells.length}
+    >
+      <div className="divide-y divide-border">
+        {[
+          ...spellcasting.spellcastingDetails.map((detail) => ({
+            ...detail,
+            sourceName: detail.className,
+          })),
+          ...spellcasting.racialSpellcastingDetails,
+        ].map((detail) => (
+          <div key={detail.profileId} className="py-2 text-sm first:pt-0">
+            <strong>{detail.sourceName}</strong>
+            <p className="text-muted-foreground">
+              {capitalizeLabel(detail.spellcastingAbility ?? 'Unselected ability')} · Save DC{' '}
+              {detail.spellSaveDC ?? '—'} · Spell attack{' '}
+              {detail.spellAttackBonus == null ? '—' : formatModifier(detail.spellAttackBonus)}
+              {'preparedSpellLimit' in detail && detail.preparedSpellLimit != null
+                ? ` · Prepared limit ${detail.preparedSpellLimit}`
+                : ''}
+            </p>
+          </div>
+        ))}
+        {spellcasting.slots.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 first:pt-0">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Spell slots
+            </h3>
+            <div className="flex flex-wrap gap-1.5">
+              {spellcasting.slots.map((slot) => (
+                <Badge
+                  key={`${slot.isPactMagic ? 'pact' : 'shared'}-${slot.level}`}
+                  variant="outline"
+                >
+                  {slot.isPactMagic ? 'Pact ' : ''}Level {slot.level}: {slot.available}/{slot.max}
+                </Badge>
+              ))}
+            </div>
+          </div>
+        )}
+        {spells.length ? (
+          <div className="pt-2 first:pt-0">
+            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Spells
+            </h3>
+            <ul className={DETAIL_GRID}>
+              {spells.map((spell) => (
+                <OverviewRuleEntry
+                  lookup={previewLookup}
+                  key={spell.key}
+                  id={spell.key}
+                  name={spell.name}
+                  source={spell.sourceLabel}
+                  showSource={repeatedSpells.has(normalizeKey(spell.name))}
+                  status={
+                    spell.unresolved
+                      ? 'Unresolved source'
+                      : spell.sourceUnavailable
+                        ? `${spell.status} · Source unavailable`
+                        : spell.status
+                  }
+                  spell={spell.resolved}
+                />
+              ))}
+            </ul>
+          </div>
+        ) : (
+          <p className="pt-2 text-sm text-muted-foreground first:pt-0">No spells selected.</p>
+        )}
+      </div>
+    </OverviewSection>
+  )
+
+  const equipmentSection = (
+    <OverviewSection
+      preview={showHighlights ? { title: 'Equipment', rows: equipmentPreview } : undefined}
+      title="Equipment"
+      icon={Backpack}
+      count={calculation.equipment.all.length}
+    >
+      {calculation.equipment.all.length ? (
+        <ul className={DETAIL_GRID}>
+          {calculation.equipment.all.map((item, index) => {
+            const resolved = equipmentRules[index]
+            const previewEntries = resolved
+              ? getItemPreviewEntries(resolved, previewLookup, item.description)
+              : [item.description]
+            const rarity =
+              item.rarity && normalizeKey(item.rarity) !== 'none'
+                ? capitalizeLabel(item.rarity)
+                : undefined
+            return (
+              <OverviewRuleEntry
+                lookup={previewLookup}
+                key={item.id}
+                id={item.id}
+                name={`${item.name} ×${item.quantity}`}
+                source={item.source}
+                showSource={repeatedItems.has(normalizeKey(item.name))}
+                status={
+                  [
+                    item._unresolved
+                      ? 'Unresolved source'
+                      : resolved &&
+                          !availableItemKeys.has(getEntityLookupKey(resolved.name, resolved.source))
+                        ? 'Source unavailable'
+                        : undefined,
+                    item.equipped ? 'Equipped' : undefined,
+                    item.attuned ? 'Attuned' : undefined,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ') || undefined
+                }
+                entry={rarity ? [rarity, ...previewEntries] : previewEntries}
+              />
+            )
+          })}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">No equipment carried.</p>
+      )}
+      {character.currency && (
+        <div className="mt-2 border-t border-border pt-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Currency
+          </h3>
+          <ul className="mt-1.5 flex flex-wrap gap-1.5">
+            {CURRENCY.map(([coin, label, color]) => (
+              <li key={coin}>
+                <Badge variant="outline" className={cn('overview-currency tabular-nums', color)}>
+                  <Coin weight="fill" aria-hidden />
+                  {character.currency?.[coin] ?? 0}{' '}
+                  <abbr title={label} className="no-underline">
+                    {coin.toUpperCase()}
+                  </abbr>
+                </Badge>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </OverviewSection>
+  )
+
+  const resourcesSection = (
+    <OverviewSection title="Resources & conditions" icon={Heartbeat}>
+      <div className="space-y-4 text-sm">
+        {hitDicePools.length > 0 && (
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-primary">
+              Hit dice
+            </h3>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {hitDicePools.map((pool) => (
+                <Badge key={pool.id} variant="outline" className="tabular-nums">
+                  {pool.label}: {pool.max - pool.used}/{pool.max} d{pool.die}
+                </Badge>
+              ))}
+            </div>
+          </div>
+        )}
+        {(resources.length > 0 || unlimitedWildShape) && (
+          <ul className="space-y-2">
+            {unlimitedWildShape && (
+              <DetailEntry name="Wild Shape" source="Druid">
+                <p>Unlimited uses · Archdruid</p>
+              </DetailEntry>
+            )}
+            {resources.map((resource) => (
+              <DetailEntry key={resource.id} name={resource.label} source={resource.className}>
+                <p>
+                  {resource.current}/{resource.max} available · {resource.recoveryText}
+                  {resource.usageText && ` · ${resource.usageText}`}
+                </p>
+              </DetailEntry>
+            ))}
+          </ul>
+        )}
+        {spellcasting.slots.length > 0 && (
+          <p>
+            Spell slots:{' '}
+            {spellcasting.slots
+              .map(
+                (slot) =>
+                  `${slot.isPactMagic ? 'Pact ' : ''}${slot.level}: ${slot.available}/${slot.max}`,
+              )
+              .join(' · ')}
+          </p>
+        )}
+        <ProficiencyList label="Conditions" values={character.conditions ?? []} />
+        {(character.exhaustion ?? 0) > 0 && <p>Exhaustion {character.exhaustion}</p>}
+        {character.inspiration && <p>Inspiration available</p>}
+        {character.deathSaves &&
+          (character.deathSaves.successes > 0 || character.deathSaves.failures > 0) && (
+            <p>
+              Death saves: {character.deathSaves.successes} successes ·{' '}
+              {character.deathSaves.failures} failures
+            </p>
+          )}
+        {defenses.damageResistances.length > 0 && (
+          <ProficiencyList label="Damage resistances" values={defenses.damageResistances} />
+        )}
+        {defenses.damageImmunities.length > 0 && (
+          <ProficiencyList label="Damage immunities" values={defenses.damageImmunities} />
+        )}
+        {defenses.conditionImmunities.length > 0 && (
+          <ProficiencyList label="Condition immunities" values={defenses.conditionImmunities} />
+        )}
+      </div>
+    </OverviewSection>
+  )
+
+  const sourcesSection = (
+    <OverviewSection title="Content sources" icon={Books} count={sources.length}>
+      <ul className="space-y-1.5 text-sm">
+        {sources.map(({ id, name, unavailable }) => (
+          <li
+            key={id}
+            className="flex flex-wrap items-center gap-2 rounded-md bg-surface-raised/50 px-2.5 py-1.5"
+          >
+            <Badge variant="outline" className="text-primary">
+              {id}
+            </Badge>
+            {name !== id && <span>{name}</span>}
+            {unavailable && <span className="text-xs text-muted-foreground">Unavailable</span>}
+          </li>
+        ))}
+      </ul>
+      <Button className="mt-3" variant="outline" size="sm" onClick={() => navigate('/sources')}>
+        Configure sources <ArrowRight />
+      </Button>
+    </OverviewSection>
+  )
+
+  const showcaseDetails = (
+    <section aria-label="Character details" className="overview-showcase-details">
+      {layout === 'dossier' && <h2 className="mb-3 text-xl font-semibold">Character details</h2>}
+      <div className="overview-highlights">
+        {skillsSection}
+        {spellsSection}
+        {equipmentSection}
+        {traitsSection}
+      </div>
+      <div className="overview-more-details">
+        {actionsSection}
+        {resourcesSection}
+        {featsSection}
+        {sourcesSection}
+      </div>
+    </section>
+  )
+
+  if (layout === 'dossier') {
+    return (
+      <div className="overview-layout-variant overview-field-dossier">
+        <div className="overview-dossier-attention">{attention}</div>
+        <aside aria-label="Character profile" className="overview-dossier-profile">
+          {identity}
+          {manualAdjustments}
+        </aside>
+        <section aria-label="Character overview" className="overview-dossier-summary">
+          {combat}
+          {abilities}
+        </section>
+        <div className="overview-dossier-details">{showcaseDetails}</div>
+      </div>
+    )
+  }
+
+  if (layout === 'portrait') {
+    return (
+      <div className="overview-layout-variant overview-portrait-dashboard">
+        <section aria-label="Character overview" className="min-w-0">
+          <div
+            className="overview-portrait-banner"
+            data-has-portrait={!!character.portrait || undefined}
+          >
+            {identity}
+            {combat}
+          </div>
+          {abilities}
+        </section>
+        <div className="overview-panels">
+          {attention}
+          {manualAdjustments}
+        </div>
+        {showcaseDetails}
+      </div>
+    )
+  }
+
   return (
     <div className="flex min-w-0 flex-col gap-4 pb-4">
       <Card
@@ -455,102 +1234,9 @@ export function CharacterOverview({
         aria-label="Character overview"
         className="overview-summary grid min-w-0 items-center gap-3 p-3 shadow-none"
       >
-        <div className="overview-identity flex min-w-0 items-center gap-3">
-          {character.portrait && (
-            <div className="overview-portrait">
-              <img
-                src={resolvePortraitSrc(character.portrait)}
-                alt={`${character.name || 'Character'} portrait`}
-                className="block h-full w-full object-cover object-[50%_25%]"
-              />
-            </div>
-          )}
-          <div className="min-w-0 flex-1">
-            <h2 className="break-words text-xl font-bold leading-tight">
-              {character.name || 'Unnamed Character'}
-            </h2>
-            <p className="mt-1 break-words text-sm text-muted-foreground">
-              Level {level} ·{' '}
-              {getRaceDisplayName(character.race, character.subrace) || 'Species undecided'}
-            </p>
-            <p className="mt-1 break-words text-sm">
-              {classes
-                .slice(0, 3)
-                .map(({ name, subclass }) => (subclass ? `${name} (${subclass})` : name))
-                .join(' / ') || 'Class undecided'}
-              {classes.length > 3 && ` +${classes.length - 3} more`}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {character.background || 'Background undecided'} · {character.originSystem} rules
-            </p>
-          </div>
-        </div>
-        <div data-slot="overview-combat-stats" className="overview-combat">
-          <div className="overview-combat-values">
-            <OverviewStat label="Armor Class" value={effectiveAC} accent="armor" />
-            <OverviewStat label="Max HP" value={effectiveMaxHP} accent="health" />
-            <OverviewStat label="Proficiency" value={formatModifier(getProficiencyBonus(level))} />
-            <OverviewStat
-              label="Initiative"
-              value={formatModifier(calculation.initiativeModifier)}
-            />
-          </div>
-          <div className="overview-movement">
-            {PRIMARY_MOVEMENT.map((mode) => {
-              const speed = calculation.movement.speeds[mode]
-              return (
-                <span
-                  key={mode}
-                  className={speed === undefined ? 'text-muted-foreground' : 'text-primary'}
-                  data-testid={`overview-movement-${mode}`}
-                >
-                  {capitalizeLabel(mode)} {speed === undefined ? '—' : `${speed} ft.`}
-                </span>
-              )
-            })}
-            {Object.entries(calculation.movement.speeds)
-              .filter(([mode]) => !PRIMARY_MOVEMENT.includes(mode))
-              .map(([mode, speed]) => (
-                <span key={mode} data-testid={`overview-movement-${mode}`}>
-                  {capitalizeLabel(mode)} {speed} ft.
-                </span>
-              ))}
-            {calculation.movement.hover && <span>Hover</span>}
-            {calculation.senses.map((sense) => (
-              <span key={sense.type}>
-                {capitalizeLabel(sense.type)}
-                {sense.range != null ? ` ${sense.range} ft.` : ''}
-              </span>
-            ))}
-          </div>
-        </div>
-        <div data-slot="overview-ability-scores" className="overview-abilities">
-          <div className="overview-ability-values">
-            {ABILITY_NAMES.map((ability) => (
-              <div
-                key={ability}
-                className="min-w-0 text-center"
-                data-testid={`overview-ability-${ability}`}
-              >
-                <div className="text-[0.6875rem] font-semibold leading-tight text-muted-foreground">
-                  {ABILITY_ABBREVIATIONS[ability]}
-                </div>
-                <div className="mt-1 text-2xl font-semibold leading-tight tabular-nums">
-                  {calculation.abilityScores.total[ability]}
-                </div>
-                <div className="text-xs tabular-nums text-muted-foreground">
-                  ({formatModifier(calculation.abilityScores.modifiers[ability])})
-                </div>
-              </div>
-            ))}
-          </div>
-          <section aria-label="Passive scores" className="overview-passives">
-            <span>Passive:</span>
-            <span className="whitespace-nowrap">Perception {passivePerception}</span>
-            <span className="whitespace-nowrap">Investigation {passiveInvestigation}</span>
-            <span className="whitespace-nowrap">Insight {passiveInsight}</span>
-          </section>
-        </div>
+        {identity}
+        {combat}
+        {abilities}
       </Card>
       <div className="overview-panels">
         {attention}
@@ -560,538 +1246,16 @@ export function CharacterOverview({
         <h2 className="mb-2 text-lg font-semibold">Character details</h2>
         <div className="overview-details">
           <div className="min-w-0">
-            <OverviewSection title="Proficiencies & skills" icon={Certificate}>
-              <div className="divide-y divide-border">
-                <div className="overview-proficiencies">
-                  <ProficiencyList label="Armor" values={character.proficiencies.armor} />
-                  <ProficiencyList label="Weapons" values={character.proficiencies.weapons} />
-                  <ProficiencyList label="Tools" values={character.proficiencies.tools} />
-                  <ProficiencyList label="Languages" values={character.proficiencies.languages} />
-                </div>
-                <div className="py-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Saving throws
-                  </h3>
-                  <div className="mt-1 grid grid-cols-2 gap-1 text-sm sm:grid-cols-3">
-                    {savingThrows.map((save) => (
-                      <span key={save.ability} className={cn(save.proficient && 'font-medium')}>
-                        <span
-                          className={save.proficient ? 'text-primary' : 'text-muted-foreground'}
-                        >
-                          {save.proficient ? '●' : '○'}
-                        </span>{' '}
-                        {capitalizeLabel(save.ability)} {save.modifierString}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div className="py-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Skills
-                  </h3>
-                  <div className="overview-skills">
-                    {skills.map((skill) => (
-                      <span
-                        key={skill.name}
-                        className={cn((skill.expertise || skill.proficient) && 'font-medium')}
-                      >
-                        <span
-                          className={
-                            skill.expertise || skill.proficient
-                              ? 'text-primary'
-                              : 'text-muted-foreground'
-                          }
-                        >
-                          {skill.expertise ? '◆' : skill.proficient ? '●' : '○'}
-                        </span>{' '}
-                        {formatProficiencyLabel(skill.name)} {skill.modifierString}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <p className="pt-2 text-center text-xs text-muted-foreground">
-                  ◆ Expertise · ● Proficient
-                </p>
-              </div>
-            </OverviewSection>
-
-            <OverviewSection title="Attacks & actions" icon={Sword} count={nonSpellActions.length}>
-              {nonSpellActions.length ? (
-                <div className="space-y-4">
-                  {ACTION_GROUPS.map(({ kind, label }) => {
-                    const grouped = nonSpellActions.filter((action) => action.kind === kind)
-                    if (!grouped.length) return null
-                    return (
-                      <section key={kind}>
-                        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                          {label}
-                        </h3>
-                        <ul className="space-y-2">
-                          {grouped.map((action) => (
-                            <DetailEntry
-                              key={action.id}
-                              name={action.name}
-                              source={getRacialSourceDisplayName(character, action.source)}
-                              status={!action.active ? 'Inactive' : undefined}
-                            >
-                              <div className="space-y-1">
-                                {actionMechanics(action).length > 0 && (
-                                  <p>{actionMechanics(action).join(' · ')}</p>
-                                )}
-                                {action.description && <GameContent entry={action.description} />}
-                                {action.inactiveReason && <p>Inactive: {action.inactiveReason}</p>}
-                              </div>
-                            </DetailEntry>
-                          ))}
-                        </ul>
-                      </section>
-                    )
-                  })}
-                </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">No actions are currently available.</p>
-              )}
-            </OverviewSection>
-
-            <OverviewSection
-              title="Traits & features"
-              icon={Sparkle}
-              count={
-                racialFeatures.length +
-                raceTraits.length +
-                otherFeatures.length +
-                adoptedFeatures.length +
-                (character.classChoiceSelections?.length ?? 0) +
-                conditionalNotes.length
-              }
-            >
-              <div className="space-y-4">
-                <section>
-                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Species traits
-                  </h3>
-                  {racialFeatures.length > 0 && (
-                    <FeatureList
-                      features={racialFeatures}
-                      entriesByKey={featureEntriesByKey}
-                      lookup={previewLookup}
-                      repeatedNames={repeatedRaceFeatures}
-                    />
-                  )}
-                  {raceTraits.length > 0 && (
-                    <ul className={DETAIL_GRID}>
-                      {raceTraits.map((trait) => (
-                        <OverviewRuleEntry
-                          lookup={previewLookup}
-                          key={trait.key}
-                          id={trait.key}
-                          name={trait.name}
-                          source={calculation.raceResolution.mergedRace?.source}
-                          entry={trait.entries}
-                        />
-                      ))}
-                    </ul>
-                  )}
-                  {racialFeatures.length === 0 && raceTraits.length === 0 && (
-                    <p className="text-sm text-muted-foreground">No species traits recorded.</p>
-                  )}
-                </section>
-                <section>
-                  <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Class, subclass & other features
-                  </h3>
-                  <FeatureList
-                    features={otherFeatures}
-                    entriesByKey={featureEntriesByKey}
-                    lookup={previewLookup}
-                    repeatedNames={repeatedClassFeatures}
-                  />
-                  {adoptedFeatures.length > 0 && (
-                    <ul className={DETAIL_GRID}>
-                      {adoptedFeatures.map(({ owner, target, level: gain, feature }) => (
-                        <OverviewRuleEntry
-                          lookup={previewLookup}
-                          key={JSON.stringify([owner, target, gain])}
-                          id={JSON.stringify([owner, target, gain])}
-                          name={feature.name}
-                          source={`${feature.className} ${gain} · ${feature.source}`}
-                          showSource={repeatedClassFeatures.has(normalizeKey(feature.name))}
-                          entry={effectiveDeclaredEntries(
-                            feature.entries ?? [],
-                            optionalActivity,
-                            owner,
-                            target,
-                          )}
-                        />
-                      ))}
-                    </ul>
-                  )}
-                </section>
-                {(character.classChoiceSelections?.length ?? 0) > 0 && (
-                  <section>
-                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      Feature choices
-                    </h3>
-                    <ul className={DETAIL_GRID}>
-                      {effectiveClassChoiceSelections.map((choice) => (
-                        <OverviewRuleEntry
-                          lookup={previewLookup}
-                          key={choice.choiceId}
-                          id={choice.choiceId}
-                          name={choice.label}
-                          source={`${choice.className} ${choice.classLevel} · ${choice.classSource}`}
-                          showSource={repeatedChoices.has(normalizeKey(choice.label))}
-                          status={
-                            choice.inactive
-                              ? 'Inactive'
-                              : choice.selected.length === 0
-                                ? 'Unresolved'
-                                : undefined
-                          }
-                          entry={
-                            choice.selected.length
-                              ? choice.selected.map((option, index) => {
-                                  const details = choiceDetailsById.get(choice.choiceId)?.[index]
-                                  const name =
-                                    getInvocationCantripLabel(option) ??
-                                    (option.source
-                                      ? `${option.name} (${option.source})`
-                                      : option.name)
-                                  const availability = details?.availability
-                                  const note =
-                                    !details || availability === 'missing'
-                                      ? 'Unresolved source'
-                                      : availability === 'source-unavailable'
-                                        ? 'Source unavailable'
-                                        : availability === 'inactive'
-                                          ? 'Inactive'
-                                          : undefined
-                                  return {
-                                    type: 'entries',
-                                    name,
-                                    entries: [...(note ? [note] : []), ...(details?.entries ?? [])],
-                                  }
-                                })
-                              : 'No option selected.'
-                          }
-                        />
-                      ))}
-                    </ul>
-                  </section>
-                )}
-                {conditionalNotes.length > 0 && (
-                  <section>
-                    <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      Conditional notes
-                    </h3>
-                    <ul className={DETAIL_GRID}>
-                      {conditionalNotes.map((effect) => (
-                        <OverviewRuleEntry
-                          key={effect.id}
-                          id={effect.id}
-                          name={effect.label}
-                          lookup={previewLookup}
-                          entry={
-                            effect.operation.kind === 'conditional-note'
-                              ? effect.operation.note
-                              : undefined
-                          }
-                        />
-                      ))}
-                    </ul>
-                  </section>
-                )}
-              </div>
-            </OverviewSection>
-
-            <OverviewSection title="Feats" icon={Star} count={selectedFeats.length}>
-              {selectedFeats.length ? (
-                <ul className={DETAIL_GRID}>
-                  {selectedFeats.map((feat) => {
-                    const resolved = calculation.feats.find(
-                      (entry) =>
-                        getEntityLookupKey(entry.name, entry.source) ===
-                        getEntityLookupKey(feat.name, feat.source),
-                    )
-                    return (
-                      <OverviewRuleEntry
-                        lookup={previewLookup}
-                        key={feat.id}
-                        id={feat.id}
-                        name={feat.name}
-                        source={feat.source}
-                        showSource={repeatedFeats.has(normalizeKey(feat.name))}
-                        status={
-                          !resolved
-                            ? 'Unresolved source'
-                            : !availableFeatKeys.has(getEntityLookupKey(feat.name, feat.source))
-                              ? 'Source unavailable'
-                              : undefined
-                        }
-                        entry={resolved?.entries?.length ? resolved.entries : feat.description}
-                      />
-                    )
-                  })}
-                </ul>
-              ) : (
-                <p className="text-sm text-muted-foreground">No feats selected.</p>
-              )}
-            </OverviewSection>
+            {skillsSection}
+            {actionsSection}
+            {traitsSection}
+            {featsSection}
           </div>
-
           <div className="min-w-0">
-            <OverviewSection title="Spells & spellcasting" icon={MagicWand} count={spells.length}>
-              <div className="divide-y divide-border">
-                {[
-                  ...spellcasting.spellcastingDetails.map((detail) => ({
-                    ...detail,
-                    sourceName: detail.className,
-                  })),
-                  ...spellcasting.racialSpellcastingDetails,
-                ].map((detail) => (
-                  <div key={detail.profileId} className="py-2 text-sm first:pt-0">
-                    <strong>{detail.sourceName}</strong>
-                    <p className="text-muted-foreground">
-                      {capitalizeLabel(detail.spellcastingAbility ?? 'Unselected ability')} · Save
-                      DC {detail.spellSaveDC ?? '—'} · Spell attack{' '}
-                      {detail.spellAttackBonus == null
-                        ? '—'
-                        : formatModifier(detail.spellAttackBonus)}
-                      {'preparedSpellLimit' in detail && detail.preparedSpellLimit != null
-                        ? ` · Prepared limit ${detail.preparedSpellLimit}`
-                        : ''}
-                    </p>
-                  </div>
-                ))}
-                {spellcasting.slots.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 first:pt-0">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      Spell slots
-                    </h3>
-                    <div className="flex flex-wrap gap-1.5">
-                      {spellcasting.slots.map((slot) => (
-                        <Badge
-                          key={`${slot.isPactMagic ? 'pact' : 'shared'}-${slot.level}`}
-                          variant="outline"
-                        >
-                          {slot.isPactMagic ? 'Pact ' : ''}Level {slot.level}: {slot.available}/
-                          {slot.max}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {spells.length ? (
-                  <div className="pt-2 first:pt-0">
-                    <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      Spells
-                    </h3>
-                    <ul className={DETAIL_GRID}>
-                      {spells.map((spell) => (
-                        <OverviewRuleEntry
-                          lookup={previewLookup}
-                          key={spell.key}
-                          id={spell.key}
-                          name={spell.name}
-                          source={[
-                            spell.profile,
-                            spell.castingSource && spell.castingSource !== spell.source
-                              ? spell.castingSource
-                              : undefined,
-                            spell.source,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                          showSource={repeatedSpells.has(normalizeKey(spell.name))}
-                          status={
-                            spell.unresolved
-                              ? 'Unresolved source'
-                              : spell.sourceUnavailable
-                                ? `${spell.status} · Source unavailable`
-                                : spell.status
-                          }
-                          spell={spell.resolved}
-                        />
-                      ))}
-                    </ul>
-                  </div>
-                ) : (
-                  <p className="pt-2 text-sm text-muted-foreground first:pt-0">
-                    No spells selected.
-                  </p>
-                )}
-              </div>
-            </OverviewSection>
-
-            <OverviewSection
-              title="Equipment"
-              icon={Backpack}
-              count={calculation.equipment.all.length}
-            >
-              {calculation.equipment.all.length ? (
-                <ul className={DETAIL_GRID}>
-                  {calculation.equipment.all.map((item, index) => {
-                    const resolved = equipmentRules[index]
-                    const previewEntries = resolved
-                      ? getItemPreviewEntries(resolved, previewLookup, item.description)
-                      : [item.description]
-                    const rarity =
-                      item.rarity && normalizeKey(item.rarity) !== 'none'
-                        ? capitalizeLabel(item.rarity)
-                        : undefined
-                    return (
-                      <OverviewRuleEntry
-                        lookup={previewLookup}
-                        key={item.id}
-                        id={item.id}
-                        name={`${item.name} ×${item.quantity}`}
-                        source={item.source}
-                        showSource={repeatedItems.has(normalizeKey(item.name))}
-                        status={
-                          [
-                            item._unresolved
-                              ? 'Unresolved source'
-                              : resolved &&
-                                  !availableItemKeys.has(
-                                    getEntityLookupKey(resolved.name, resolved.source),
-                                  )
-                                ? 'Source unavailable'
-                                : undefined,
-                            item.equipped ? 'Equipped' : undefined,
-                            item.attuned ? 'Attuned' : undefined,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ') || undefined
-                        }
-                        entry={rarity ? [rarity, ...previewEntries] : previewEntries}
-                      />
-                    )
-                  })}
-                </ul>
-              ) : (
-                <p className="text-sm text-muted-foreground">No equipment carried.</p>
-              )}
-              {character.currency && (
-                <div className="mt-2 border-t border-border pt-2">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    Currency
-                  </h3>
-                  <ul className="mt-1.5 flex flex-wrap gap-1.5">
-                    {CURRENCY.map(([coin, label, color]) => (
-                      <li key={coin}>
-                        <Badge variant="outline" className={cn('tabular-nums', color)}>
-                          <Coin weight="fill" aria-hidden />
-                          {character.currency?.[coin] ?? 0}{' '}
-                          <abbr title={label} className="no-underline">
-                            {coin.toUpperCase()}
-                          </abbr>
-                        </Badge>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </OverviewSection>
-
-            <OverviewSection title="Resources & conditions" icon={Heartbeat}>
-              <div className="space-y-4 text-sm">
-                {hitDicePools.length > 0 && (
-                  <div>
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-primary">
-                      Hit dice
-                    </h3>
-                    <div className="mt-1 flex flex-wrap gap-1.5">
-                      {hitDicePools.map((pool) => (
-                        <Badge key={pool.id} variant="outline" className="tabular-nums">
-                          {pool.label}: {pool.max - pool.used}/{pool.max} d{pool.die}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {(resources.length > 0 || unlimitedWildShape) && (
-                  <ul className="space-y-2">
-                    {unlimitedWildShape && (
-                      <DetailEntry name="Wild Shape" source="Druid">
-                        <p>Unlimited uses · Archdruid</p>
-                      </DetailEntry>
-                    )}
-                    {resources.map((resource) => (
-                      <DetailEntry
-                        key={resource.id}
-                        name={resource.label}
-                        source={resource.className}
-                      >
-                        <p>
-                          {resource.current}/{resource.max} available · {resource.recoveryText}
-                          {resource.usageText && ` · ${resource.usageText}`}
-                        </p>
-                      </DetailEntry>
-                    ))}
-                  </ul>
-                )}
-                {spellcasting.slots.length > 0 && (
-                  <p>
-                    Spell slots:{' '}
-                    {spellcasting.slots
-                      .map(
-                        (slot) =>
-                          `${slot.isPactMagic ? 'Pact ' : ''}${slot.level}: ${slot.available}/${slot.max}`,
-                      )
-                      .join(' · ')}
-                  </p>
-                )}
-                <ProficiencyList label="Conditions" values={character.conditions ?? []} />
-                {(character.exhaustion ?? 0) > 0 && <p>Exhaustion {character.exhaustion}</p>}
-                {character.inspiration && <p>Inspiration available</p>}
-                {character.deathSaves &&
-                  (character.deathSaves.successes > 0 || character.deathSaves.failures > 0) && (
-                    <p>
-                      Death saves: {character.deathSaves.successes} successes ·{' '}
-                      {character.deathSaves.failures} failures
-                    </p>
-                  )}
-                {defenses.damageResistances.length > 0 && (
-                  <ProficiencyList label="Damage resistances" values={defenses.damageResistances} />
-                )}
-                {defenses.damageImmunities.length > 0 && (
-                  <ProficiencyList label="Damage immunities" values={defenses.damageImmunities} />
-                )}
-                {defenses.conditionImmunities.length > 0 && (
-                  <ProficiencyList
-                    label="Condition immunities"
-                    values={defenses.conditionImmunities}
-                  />
-                )}
-              </div>
-            </OverviewSection>
-
-            <OverviewSection title="Content sources" icon={Books} count={sources.length}>
-              <ul className="space-y-1.5 text-sm">
-                {sources.map(({ id, name, unavailable }) => (
-                  <li
-                    key={id}
-                    className="flex flex-wrap items-center gap-2 rounded-md bg-surface-raised/50 px-2.5 py-1.5"
-                  >
-                    <Badge variant="outline" className="text-primary">
-                      {id}
-                    </Badge>
-                    {name !== id && <span>{name}</span>}
-                    {unavailable && (
-                      <span className="text-xs text-muted-foreground">Unavailable</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              <Button
-                className="mt-3"
-                variant="outline"
-                size="sm"
-                onClick={() => navigate('/sources')}
-              >
-                Configure sources <ArrowRight />
-              </Button>
-            </OverviewSection>
+            {spellsSection}
+            {equipmentSection}
+            {resourcesSection}
+            {sourcesSection}
           </div>
         </div>
       </section>

@@ -103,7 +103,7 @@ const REMOVE_LEVEL_CONFIRMATION = 'quick-actions-remove-level'
 const CLASS_PREVIEW_LIMIT = 3
 const TAB_BODY_CLASS = 'overview-adjustment-tab'
 
-export function ManualAdjustments() {
+export function ManualAdjustments({ neutralNotes = false }: { neutralNotes?: boolean }) {
   const character = useCharacterStore((s) => s.activeCharacter)
   const calculationContext = useCharacterCalculationContext(character)
   const updateCharacter = useCharacterStore((s) => s.updateCharacter)
@@ -464,9 +464,13 @@ export function ManualAdjustments() {
       {entries.map((entry, index) => (
         <div
           key={`${entry.name}|${entry.source ?? ''}`}
+          data-slot="overview-class-row"
           className="flex min-h-12 items-center gap-2 rounded-md border border-border bg-workspace-pane px-2 py-1.5"
         >
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-primary/10 text-primary">
+          <div
+            data-slot="overview-class-icon"
+            className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-primary/10 text-primary"
+          >
             {(() => {
               const iconUrl = getClassIconUrl(entry.name)
               return iconUrl ? (
@@ -482,7 +486,9 @@ export function ManualAdjustments() {
               Level {entry.levels} · {entry.source || 'Unknown source'}
             </p>
             {!resolveClassProgressionRules(entry, allClasses) && (
-              <p className="text-xs text-warning">Restore the original rules to add a level.</p>
+              <p className="overview-class-source-note text-xs text-warning">
+                Restore the original rules to add a level.
+              </p>
             )}
           </div>
           <div className="flex shrink-0 gap-1">
@@ -533,7 +539,7 @@ export function ManualAdjustments() {
 
   return (
     <>
-      <Card className="min-h-0 min-w-0 gap-0 overflow-hidden border-border bg-workspace-detail py-0 shadow-none">
+      <Card className="overview-adjustments min-h-0 min-w-0 gap-0 overflow-hidden border-border bg-workspace-detail py-0 shadow-none">
         <div className="flex shrink-0 items-center gap-2 border-b border-border bg-surface-raised px-3 py-3">
           <Scroll className="size-5 shrink-0 text-primary" weight="duotone" />
           <h2 ref={heading} tabIndex={-1} className="text-base font-semibold">
@@ -802,7 +808,13 @@ export function ManualAdjustments() {
               </div>
 
               {maximumOverride != null && (
-                <p className="text-xs text-warning-foreground">
+                <p
+                  className={
+                    neutralNotes
+                      ? 'text-xs text-muted-foreground'
+                      : 'text-xs text-warning-foreground'
+                  }
+                >
                   This character has an exact maximum-HP override of {maximumOverride}. The average
                   will be saved, but that override remains authoritative.
                 </p>

@@ -314,6 +314,7 @@ export function AppSidebar({ libraryControlsRef }: { libraryControlsRef?: Ref<HT
   const navigate = useNavigate()
   const activeCharacter = useCharacterStore((state) => state.activeCharacter)
   const secondarySidebarOpen = useAppPreferencesStore((state) => state.secondarySidebarOpen)
+  const overviewLayout = useAppPreferencesStore((state) => state.overviewLayout)
   const toggleSecondarySidebar = useAppPreferencesStore((state) => state.toggleSecondarySidebar)
   const sidebarActionLabel = secondarySidebarOpen
     ? 'Collapse secondary sidebar'
@@ -439,6 +440,7 @@ export function AppSidebar({ libraryControlsRef }: { libraryControlsRef?: Ref<HT
                               <CharacterReadinessBadge
                                 character={activeCharacter}
                                 compact
+                                accent={active && overviewLayout === 'dossier'}
                                 className="ml-auto px-1.5 py-0 text-[10px]"
                               />
                             </Suspense>

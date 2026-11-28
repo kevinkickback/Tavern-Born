@@ -28,10 +28,12 @@ export function OverviewAttention({
   character,
   background,
   readiness,
+  compact = false,
 }: {
   character: Character
   background: Background5e | undefined
   readiness: CharacterReadinessResult
+  compact?: boolean
 }) {
   const [editing, setEditing] = useState(false)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -67,7 +69,7 @@ export function OverviewAttention({
   const issues = [...blockingIssues, ...readiness.recommendations]
   const needsAttention = blockingIssues.length > 0
   const hasSuggestions = readiness.recommendations.length > 0
-  const previewLimit = needsAttention ? ACTION_PREVIEW_LIMIT : ACTION_PREVIEW_LIMIT - 1
+  const previewLimit = compact || !needsAttention ? ACTION_PREVIEW_LIMIT - 1 : ACTION_PREVIEW_LIMIT
   const setEquipmentDialogOpen = (open: boolean) => {
     if (!open) resetDraft()
     setEditing(open)
@@ -94,7 +96,10 @@ export function OverviewAttention({
               <span className="block text-xs font-medium text-info-foreground">Suggestion</span>
             )}
             <span
-              className={cn('block text-xs text-muted-foreground', preview && 'truncate')}
+              className={cn(
+                'block text-xs text-muted-foreground',
+                preview && (compact && required ? 'sr-only' : 'truncate'),
+              )}
               title={preview ? issue.explanation : undefined}
             >
               {preview && !required && <span className="text-info-foreground">Suggestion · </span>}
@@ -161,6 +166,7 @@ export function OverviewAttention({
   return (
     <Card
       data-testid="overview-attention"
+      data-compact={compact || undefined}
       className="overview-attention @container/attention min-w-0 gap-0 overflow-hidden border-l-4 bg-workspace-detail py-0 shadow-none"
       data-tone={needsAttention ? 'required' : hasSuggestions ? 'suggestions' : 'clear'}
     >
@@ -197,7 +203,9 @@ export function OverviewAttention({
         </p>
       )}
       {issues.length > 0 && (
-        <div className="px-3 pt-2.5 pb-1">{renderIssues(issues.slice(0, previewLimit), true)}</div>
+        <div className="overview-attention-preview px-3 pt-2.5 pb-1">
+          {renderIssues(issues.slice(0, previewLimit), true)}
+        </div>
       )}
       <Dialog>
         {issues.length > previewLimit && (

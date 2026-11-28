@@ -1,7 +1,175 @@
 import { expect, test } from '@playwright/test'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
-import { makeClassFixture, makeRaceFixture } from '../fixtures/gameDataFixtures'
+import { makeClassFixture, makeRaceFixture, makeSpellFixture } from '../fixtures/gameDataFixtures'
 import { MINIMAL_GAME_DATA, seedAppState, selectCharacterFromHome } from './helpers/startup'
+
+test('Overview comparison uses live data and keeps long setup lists out of both layouts', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1672, height: 941 })
+  const actor = makeCharacterFixture({
+    name: 'Vaela Thorne',
+    portrait: 'assets/images/characters/placeholder_char_card.jpg',
+    variantRules: { abilityScoreMethod: 'custom' },
+    classProgression: [
+      { name: 'Fighter', source: 'PHB', levels: 3 },
+      { name: 'Barbarian', source: 'PHB', levels: 3 },
+      { name: 'Rogue', source: 'PHB', levels: 1 },
+    ],
+    currency: { cp: 0, sp: 0, ep: 0, gp: 28, pp: 0 },
+    equipment: [
+      {
+        id: 'overview-pouch',
+        name: 'Component Pouch',
+        type: 'G',
+        quantity: 1,
+        equipped: false,
+        description: 'Holds spell components.',
+      },
+      {
+        id: 'overview-staff',
+        name: 'Quarterstaff',
+        type: 'M',
+        quantity: 1,
+        equipped: true,
+        description: 'A simple melee weapon.',
+      },
+    ],
+    features: [
+      { id: 'overview-flight', name: 'Flight', source: 'PHB', description: 'Fly 30 ft.' },
+      { id: 'overview-style', name: 'Dueling', source: 'PHB', description: 'A fighting style.' },
+    ],
+  })
+  actor.proficiencies.skills = ['arcana', 'insight']
+  const unrestricted = actor.spells.spellProfiles.find(({ type }) => type === 'special')!
+  unrestricted.cantrips = ['Minor Illusion|PHB']
+  const choices = Array.from({ length: 15 }, (_, index) => ({
+    id: `prototype-language-${index}`,
+    domain: 'languages' as const,
+    sourceTag: {
+      sourceType: 'background' as const,
+      sourceName: 'Soldier',
+      sourceRef: 'PHB',
+      grantType: 'choice' as const,
+      label: `Language ${index + 1}`,
+    },
+    chooseCount: 1,
+    optionPool: ['Elvish'],
+    selected: [],
+    status: 'pending' as const,
+  }))
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-overview-layouts',
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      races: [
+        makeRaceFixture({
+          name: 'Human',
+          source: 'PHB',
+          speed: 30,
+          additionalSpells: [{ ability: 'int', known: { 1: ['minor illusion|PHB#c'] } }],
+        }),
+      ],
+      classes: actor.classProgression.map(({ name }) =>
+        makeClassFixture({ name, casterProgression: undefined, classFeatures: [] }),
+      ),
+      spells: [makeSpellFixture({ name: 'Minor Illusion', level: 0, school: 'I' })],
+      backgrounds: [{ name: 'Soldier', source: 'PHB' }],
+      sources: [{ abbreviation: 'PHB', name: "Player's Handbook", group: 'Test' }],
+    },
+    characters: [
+      { ...actor, provenance: { ...actor.provenance!, choices } },
+      { ...actor, id: 'ready-layout-preview', name: 'Vaela at rest', portrait: undefined },
+    ],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+
+  const picker = page.getByRole('group', { name: 'Overview layout' })
+  const portrait = picker.getByRole('button', { name: 'Portrait Dashboard' })
+  const dossier = picker.getByRole('button', { name: 'Field Dossier' })
+  const attention = page.getByTestId('overview-attention')
+  const manual = page.getByRole('complementary', { name: 'Manual Adjustments' })
+  const summary = page.getByRole('region', { name: 'Character overview' })
+  const details = page.getByRole('region', { name: 'Character details' })
+  const allActions = page.getByRole('dialog', { name: 'Character setup' })
+
+  await expect(picker.getByRole('button', { name: 'Current' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(attention.getByRole('listitem')).toHaveCount(4)
+  for (const [option, screenshot] of [
+    [portrait, 'portrait-dashboard'],
+    [dossier, 'field-dossier'],
+  ] as const) {
+    await option.click()
+    await expect(option).toHaveAttribute('aria-pressed', 'true')
+    await expect(attention.getByRole('listitem')).toHaveCount(3)
+    await expect(manual.getByRole('button', { name: /Add a level to/ })).toHaveCount(3)
+    await expect(summary.getByRole('region', { name: 'Passive scores' })).toBeVisible()
+    for (const name of ['Skills', 'Spells', 'Equipment', 'Traits & features']) {
+      await expect(details.getByRole('heading', { name, exact: true })).toBeVisible()
+    }
+    const spells = details.getByRole('region', { name: 'Spells', exact: true })
+    await expect(spells.getByText(/Minor Illusion · Human/)).toBeVisible()
+    await expect(spells.getByText(/Minor Illusion · Bonus Spells/)).toBeVisible()
+    await page.screenshot({
+      animations: 'disabled',
+      path: testInfo.outputPath(`${screenshot}.png`),
+    })
+    const showAll = attention.getByRole('button', { name: 'View all 15 actions' })
+    await showAll.click()
+    await expect(allActions.getByRole('listitem')).toHaveCount(15)
+    await page.keyboard.press('Escape')
+    await expect(showAll).toBeFocused()
+  }
+
+  const [attentionBounds, summaryBounds, manualBounds] = await Promise.all([
+    attention.boundingBox(),
+    summary.boundingBox(),
+    manual.boundingBox(),
+  ])
+  expect(attentionBounds!.y).toBeLessThan(summaryBounds!.y)
+  expect(manualBounds!.x).toBeGreaterThan(summaryBounds!.x + summaryBounds!.width)
+  await expect(page.getByLabel('15 items to review')).toHaveClass(/text-primary/)
+  const equipment = details.getByRole('region', { name: 'Equipment', exact: true })
+  await expect(equipment.getByText('Component Pouch', { exact: true })).toBeVisible()
+  await equipment.getByText('View equipment', { exact: true }).click()
+  await expect(equipment.getByText('Currency', { exact: true })).toBeVisible()
+  await expect(equipment.getByText('28 GP')).toBeVisible()
+  await equipment.getByRole('button', { name: 'Component Pouch ×1' }).focus()
+  await expect(page.getByRole('dialog', { name: 'Component Pouch ×1 preview' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await manual.getByRole('button', { name: 'Add a level to Fighter' }).click()
+  await expect(manual.getByText('Level 4 · PHB')).toBeVisible()
+  await portrait.click()
+  await expect(manual.getByText('Level 4 · PHB')).toBeVisible()
+  await expect(page.getByTestId('character-save-status')).toHaveText('Unsaved changes')
+
+  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+  await expect(page.getByTestId('character-save-status')).toHaveText('Character saved')
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await expect(portrait).toHaveAttribute('aria-pressed', 'true')
+  await expect(manual.getByText('Level 4 · PHB')).toBeVisible()
+
+  await page.setViewportSize({ width: 960, height: 720 })
+  await dossier.click()
+  const body = page.locator('[data-slot="workspace-body"]')
+  await expect
+    .poll(() => body.evaluate((element) => element.scrollWidth <= element.clientWidth))
+    .toBe(true)
+  const narrow = await summary.boundingBox()
+  const workspace = await body.boundingBox()
+  expect(narrow!.x + narrow!.width).toBeLessThanOrEqual(workspace!.x + workspace!.width)
+
+  await page.getByRole('button', { name: 'Characters', exact: true }).click()
+  await selectCharacterFromHome(page, 'Vaela at rest')
+  await expect(attention.getByText('No required actions')).toBeVisible()
+  await expect(attention.getByRole('button', { name: /View all/ })).toHaveCount(0)
+})
 
 test('Overview adapts to zero, one, and many setup choices and class levels', async ({
   page,
