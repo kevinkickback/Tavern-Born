@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -52,7 +52,8 @@ test('Overview and PDF keep independent fire while exact refresh removes acid/po
       </MemoryRouter>
     </TooltipProvider>,
   )
-  const combat = screen.getByText('Damage immunities').closest('details')!
+  fireEvent.keyDown(await screen.findByRole('tab', { name: 'Resources' }), { key: 'Enter' })
+  const combat = screen.getByRole('tabpanel', { name: 'Resources' })
   expect(within(combat).getByText('Acid')).toBeTruthy()
   act(() =>
     install([

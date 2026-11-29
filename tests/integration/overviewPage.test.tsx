@@ -9,6 +9,8 @@ import type { CharacterReadinessIssue } from '@/lib/readiness/types'
 import { BuildBackgroundPage } from '@/pages/build/background/BackgroundPage'
 import { OverviewAttention } from '@/pages/build/overview/OverviewAttention'
 import { BuildOverviewPage as OverviewPage } from '@/pages/build/overview/OverviewPage'
+// The browser suite exercises the cold lazy import. DOM tests need the mounted detail controls.
+import '@/pages/build/overview/OverviewSections'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Class5e, Race5e } from '@/types/5etools'
@@ -35,7 +37,15 @@ describe('BuildOverviewPage', () => {
       source: 'TEST',
       hd: { faces: 8 },
       normalizedRules: {
-        resources: [],
+        resources: [
+          {
+            id: 'test-focus',
+            label: 'Test Focus',
+            maxPerLevel: [2],
+            restType: 'long',
+            usageText: 'Spend a use to focus.',
+          },
+        ],
         asiLevels: [],
         ritualCasting: false,
         choices: [],
@@ -134,10 +144,13 @@ describe('BuildOverviewPage', () => {
       </MemoryRouter>,
     )
 
-    await userEvent.setup().click(screen.getByText('Proficiencies & skills', { exact: true }))
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('tab', { name: 'Skills' }))
     expect(screen.getByText('Deep Speech, Draconic (SRD), iSpeak (NPC)')).toBeTruthy()
-    expect(screen.getByTestId('overview-movement-walk').textContent).toBe('Walk 35 ft.')
     expect(screen.getByText(/Strength \+2/)).toBeTruthy()
+    await user.click(screen.getByRole('tab', { name: 'Resources' }))
+    const resources = within(screen.getByRole('tabpanel', { name: 'Resources' }))
+    expect(resources.getByTestId('overview-movement-walk').textContent).toBe('Walk 35 ft.')
     expect(useCharacterStore.getState().activeCharacter).toBe(character)
   })
 
@@ -168,7 +181,7 @@ describe('BuildOverviewPage', () => {
       </TooltipProvider>,
     )
 
-    const trigger = screen.getByRole('button', { name: 'Choose equipment here' })
+    const trigger = await screen.findByRole('button', { name: 'Choose equipment here' })
     expect(screen.getByRole('link', { name: 'Open Background' }).getAttribute('href')).toBe(
       '/build/background?attention=starting-equipment%3Abackground',
     )
@@ -205,7 +218,7 @@ describe('BuildOverviewPage', () => {
         <BuildOverviewPage />
       </MemoryRouter>,
     )
-    await user.click(screen.getByRole('button', { name: /View all .* actions/ }))
+    await user.click(await screen.findByRole('button', { name: /View all .* actions/ }))
     const setup = within(screen.getByRole('dialog', { name: 'Character setup' }))
     expect(setup.getByText(/Restore the exact item rules for unavailable item/i)).toBeTruthy()
     expect(setup.queryByRole('button', { name: 'Choose equipment here' })).toBeNull()
@@ -231,7 +244,7 @@ describe('BuildOverviewPage', () => {
         </MemoryRouter>
       </TooltipProvider>,
     )
-    await user.click(screen.getByRole('button', { name: 'Choose equipment here' }))
+    await user.click(await screen.findByRole('button', { name: 'Choose equipment here' }))
     const dialog = within(screen.getByRole('dialog', { name: 'Background starting equipment' }))
     await user.click(dialog.getByRole('button', { name: 'Apply current package' }))
     expect(dialog.getByText('Equipment choice resolved.')).toBeTruthy()
@@ -253,7 +266,10 @@ describe('BuildOverviewPage', () => {
     )
 
     const note = () => screen.getByRole('complementary', { name: 'Unavailable saved content' })
-    expect(within(note()).getByText('Additional content')).toBeTruthy()
+    const initialNote = await screen.findByRole('complementary', {
+      name: 'Unavailable saved content',
+    })
+    expect(within(initialNote).getByText('Additional content')).toBeTruthy()
     expect(note().textContent).toContain('Your choices are still saved')
     expect(
       screen.getAllByRole('complementary', { name: 'Unavailable saved content' }),
@@ -312,7 +328,7 @@ describe('BuildOverviewPage', () => {
         <BuildOverviewPage />
       </MemoryRouter>,
     )
-    await user.click(screen.getByText('Equipment'))
+    await user.click(await screen.findByRole('tab', { name: 'Equipment' }))
     await user.click(screen.getByRole('button', { name: /^Review Relic ×1, MISSING/ }))
     expect(screen.getByText('Unavailable saved rules.')).toBeTruthy()
     await user.keyboard('{Escape}')
@@ -343,7 +359,7 @@ describe('BuildOverviewPage', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByRole('heading', { name: 'Needs attention' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Needs attention' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Test Character' })).toBeTruthy()
     const issues = within(screen.getByRole('list', { name: 'Setup items' }))
     const blocked = issues.getByRole('link', { name: /Finish Test language choice/i })
@@ -357,15 +373,21 @@ describe('BuildOverviewPage', () => {
     expect(suggestion.querySelectorAll('svg')).toHaveLength(1)
     await user.keyboard('{Escape}')
 
-    expect(screen.getByText('Proficiencies & skills').closest('details')?.open).toBe(false)
-    expect(screen.getByText('Attacks & actions').closest('details')?.open).toBe(false)
-    await user.click(screen.getByText('Attacks & actions'))
-    expect(screen.getAllByText('Test Manual Action')).toHaveLength(2)
-    expect(screen.getByText('+4 to hit')).toBeTruthy()
-    await user.click(screen.getByText('Content sources'))
+    expect(screen.getByRole('tab', { name: 'Skills' }).getAttribute('aria-selected')).toBe('true')
+    expect(screen.queryByRole('tabpanel', { name: 'Attacks & actions' })).toBeNull()
+    await user.click(screen.getByRole('tab', { name: 'Attacks & actions' }))
+    const action = screen.getByRole('button', { name: 'Test Manual Action' })
+    expect(screen.queryByText('+4 to hit')).toBeNull()
+    await user.hover(action)
+    const preview = within(
+      await screen.findByRole('dialog', { name: 'Test Manual Action preview' }),
+    )
+    expect(preview.getByText('+4 to hit')).toBeTruthy()
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('tab', { name: 'Sources' }))
     expect(screen.getByText('Test Source').closest('li')?.textContent).toContain('TEST')
     expect(screen.queryByText('Rules & reminders')).toBeNull()
-    expect(screen.getByText('Walk 35 ft.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Configure sources' })).toBeNull()
 
     await user.click(blocked)
     expect(screen.getByText('Proficiency destination')).toBeTruthy()
@@ -412,14 +434,17 @@ describe('BuildOverviewPage', () => {
         />
       </MemoryRouter>,
     )
-    expect(screen.getByRole('link', { name: /Restore unavailable equipment/ })).toBeTruthy()
+    const preview = within(screen.getByRole('list', { name: 'Setup items' }))
+    expect(preview.getAllByRole('link')).toHaveLength(3)
+    expect(preview.getByRole('link', { name: /Choose a skill/ })).toBeTruthy()
     expect(screen.queryByRole('link', { name: /Prepare spells/ })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'View all 5 actions' }))
     const complete = within(screen.getByRole('dialog', { name: 'Character setup' }))
+    expect(complete.getByRole('link', { name: /Restore unavailable equipment/ })).toBeTruthy()
     expect(complete.getByRole('link', { name: /Prepare spells/ })).toBeTruthy()
   })
 
-  test('shows the complete character snapshot in expandable gameplay sections', async () => {
+  test('shows the complete character snapshot in gameplay tabs', async () => {
     const user = userEvent.setup()
     const gameData = useGameDataStore.getState().gameData!
     const enrichedData = {
@@ -529,21 +554,29 @@ describe('BuildOverviewPage', () => {
     }) as HTMLImageElement
     expect(portrait.className).toContain('object-cover')
     expect(portrait.style.transform).toBe('')
+    expect(portrait.style.objectPosition).toBe('')
     expect(screen.queryByText('Current HP')).toBeNull()
     expect(screen.queryByText('Temp HP')).toBeNull()
     const summary = within(screen.getByRole('region', { name: 'Character overview' }))
-    const passives = within(summary.getByRole('region', { name: 'Passive scores' }))
-    expect(passives.getByText('Passive:')).toBeTruthy()
-    expect(passives.getByText('Perception 12')).toBeTruthy()
-    expect(passives.getByText('Investigation 15')).toBeTruthy()
-    expect(passives.getByText('Insight 10')).toBeTruthy()
+    expect(summary.queryByText('Passive checks')).toBeNull()
+    expect(summary.getByText('Passive Perception').nextElementSibling?.textContent).toBe('12')
+    const skills = within(await screen.findByRole('tabpanel', { name: 'Skills' }))
+    const passives = within(skills.getByRole('region', { name: 'Passive checks' }))
+    expect(passives.getAllByRole('term').map((term) => term.textContent)).toEqual([
+      'Perception',
+      'Investigation',
+      'Insight',
+    ])
+    expect(passives.getAllByRole('definition').map((definition) => definition.textContent)).toEqual(
+      ['12', '15', '10'],
+    )
     const armorCard = screen.getByText('Armor Class', { exact: true }).parentElement!
     const hpCard = screen.getByText('Max HP', { exact: true }).parentElement!
     expect(armorCard.nextElementSibling).toBe(hpCard)
     expect(within(armorCard).queryByRole('button')).toBeNull()
     expect(within(hpCard).queryByRole('button')).toBeNull()
     const manualAdjustments = within(
-      screen.getByRole('complementary', { name: 'Manual Adjustments' }),
+      await screen.findByRole('complementary', { name: 'Manual Adjustments' }),
     )
     expect(
       screen.queryByRole('button', { name: /^Manage (Armor Class|Hit Points|Movement)$/ }),
@@ -566,28 +599,13 @@ describe('BuildOverviewPage', () => {
     expect(screen.getByRole('dialog', { name: 'Manage Movement' })).toBeTruthy()
     await user.keyboard('{Escape}')
     expect(document.activeElement).toBe(movementButton)
-    const skillsSummary = screen.getByText('Proficiencies & skills', { exact: true })
-    await user.click(skillsSummary)
-    expect(within(skillsSummary.closest('details')!).queryByText(/Passive Perception/)).toBeNull()
     expect(screen.getByText('◆ Expertise · ● Proficient')).toBeTruthy()
     expect(screen.getByText('Common')).toBeTruthy()
     expect(screen.queryByText(/Secret backstory/)).toBeNull()
-    for (const section of [
-      'Attacks & actions',
-      'Traits & features',
-      'Feats',
-      'Spells & spellcasting',
-      'Equipment',
-      'Resources & conditions',
-      'Content sources',
-    ]) {
-      expect(screen.getByText(section).closest('details')?.open).toBe(false)
-    }
-
-    const featureSection = screen.getByText('Traits & features').closest('details')!
-    expect(featureSection.open).toBe(false)
-    await user.click(screen.getByText('Traits & features'))
-    expect(featureSection.open).toBe(true)
+    expect(screen.getAllByRole('tablist', { name: 'Character detail sections' })).toHaveLength(1)
+    expect(screen.queryByRole('tabpanel', { name: 'Traits' })).toBeNull()
+    await user.click(screen.getByRole('tab', { name: 'Traits' }))
+    const featureSection = screen.getByRole('tabpanel', { name: 'Traits' })
     expect(screen.queryByText('Full feature details remain visible without truncation.')).toBeNull()
     await user.click(within(featureSection).getByRole('button', { name: 'Second Wind' }))
     expect(screen.getByText('Full feature details remain visible without truncation.')).toBeTruthy()
@@ -599,20 +617,23 @@ describe('BuildOverviewPage', () => {
     expect(screen.getByText('A chosen relic.')).toBeTruthy()
     await user.keyboard('{Escape}')
 
-    await user.click(screen.getByText('Feats'))
+    await user.click(screen.getByRole('tab', { name: 'Feats' }))
     await user.click(screen.getByRole('button', { name: 'Alert' }))
     expect(screen.getByText('Always ready for danger.')).toBeTruthy()
     await user.keyboard('{Escape}')
-    await user.click(screen.getByText('Spells & spellcasting'))
+    await user.click(screen.getByRole('tab', { name: 'Spells' }))
     await user.click(screen.getByRole('button', { name: 'Magic Missile' }))
     expect(screen.getByText('Three glowing darts.')).toBeTruthy()
     await user.keyboard('{Escape}')
-    const attacksHeading = screen.getByText('Attacks & actions')
+    const attacksHeading = screen.getByRole('tab', { name: 'Attacks & actions' })
     await user.click(attacksHeading)
-    const attacks = within(attacksHeading.closest('details')!)
+    const attacks = within(screen.getByRole('tabpanel', { name: 'Attacks & actions' }))
     expect(attacks.queryByText('Magic Missile')).toBeNull()
-    expect(attacks.getByText('Test action description.')).toBeTruthy()
-    await user.click(screen.getByText('Equipment'))
+    expect(attacks.queryByText('Test action description.')).toBeNull()
+    await user.click(attacks.getByRole('button', { name: 'Test Manual Action' }))
+    expect(screen.getByText('Test action description.')).toBeTruthy()
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('tab', { name: 'Equipment' }))
     await user.click(screen.getByRole('button', { name: 'Magic Wand ×1' }))
     expect(screen.getByText('A carved wand.')).toBeTruthy()
     expect(screen.getByText('1 lb each')).toBeTruthy()
@@ -620,9 +641,15 @@ describe('BuildOverviewPage', () => {
       within(screen.getByRole('dialog', { name: 'Magic Wand ×1 preview' })).queryByText('None'),
     ).toBeNull()
     await user.keyboard('{Escape}')
-    await user.click(screen.getByText('Resources & conditions'))
+    await user.click(screen.getByRole('tab', { name: 'Resources' }))
     expect(screen.getByText('Poisoned')).toBeTruthy()
     expect(screen.queryByText('Organization')).toBeNull()
+    expect(screen.queryByText('Spend a use to focus.')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Test Focus' }))
+    const resource = within(screen.getByRole('dialog', { name: 'Test Focus preview' }))
+    expect(resource.getByText(/2\/2 available/)).toBeTruthy()
+    expect(resource.getByText('Spend a use to focus.')).toBeTruthy()
+    await user.keyboard('{Escape}')
 
     const restrictedCharacter = { ...character, allowedSources: ['OTHER'] }
     await act(() => {
@@ -631,11 +658,12 @@ describe('BuildOverviewPage', () => {
         characters: [restrictedCharacter],
       })
     })
-    for (const [name, description] of [
-      ['Alert', 'Always ready for danger.'],
-      ['Magic Missile', 'Three glowing darts.'],
-      ['Magic Wand ×1', 'A carved wand.'],
+    for (const [tab, name, description] of [
+      ['Feats', 'Alert', 'Always ready for danger.'],
+      ['Spells', 'Magic Missile', 'Three glowing darts.'],
+      ['Equipment', 'Magic Wand ×1', 'A carved wand.'],
     ]) {
+      await user.click(screen.getByRole('tab', { name: tab }))
       await user.click(screen.getByRole('button', { name }))
       const preview = within(await screen.findByRole('dialog', { name: `${name} preview` }))
       expect(preview.getByText(/Source unavailable/)).toBeTruthy()
@@ -731,7 +759,7 @@ describe('BuildOverviewPage', () => {
         <BuildOverviewPage />
       </MemoryRouter>,
     )
-    fireEvent.click(screen.getByText('Traits & features'))
+    fireEvent.keyDown(await screen.findByRole('tab', { name: 'Traits' }), { key: 'Enter' })
     const inspect = (restricted: boolean) => {
       fireEvent.click(screen.getByRole('button', { name: 'Scholar Choice' }))
       const preview = within(screen.getByRole('dialog', { name: 'Scholar Choice preview' }))

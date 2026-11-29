@@ -102,6 +102,23 @@
     animation: startup-ready-fade 160ms ease-out 500ms both;
   }
 
+  @keyframes startup-ready-zoom {
+    to {
+      transform: scale(1);
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .startup-ready-check {
+      transform: scale(0.5);
+      will-change: transform;
+    }
+
+    .startup-ready-exit .startup-ready-check {
+      animation: startup-ready-zoom 200ms ease both;
+    }
+  }
+
   @keyframes hint-bounce-once {
     0%,
     35%,

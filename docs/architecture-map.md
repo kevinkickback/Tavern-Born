@@ -47,8 +47,9 @@ source belong under `build/`. Content pages use the shared
 centered width convention; `SplitPane` owns compact one-pane behavior and desktop collapse state.
 
 The renderer stylesheet generates shared Tailwind utilities from the application sources.
-The lazy Overview route loads its own layout and panel styles with the page. Those selectors
-are scoped to Overview and Manual Adjustments so navigation preserves global utility precedence.
+Overview uses a lightweight route placeholder while its page code loads. The summary can render
+before the lower panels, which use placeholders in the same responsive columns until they are
+ready. The lazy page styles remain scoped to Overview and Manual Adjustments.
 
 ## Large selection lists
 

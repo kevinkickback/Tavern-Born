@@ -167,6 +167,7 @@ describe('startup integration: loading overlay and startup modal', () => {
 
   test('the startup exit is cancelled if a foreground load begins', async () => {
     vi.useFakeTimers()
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
     useGameDataStore.setState({
       hasHydrated: true,
       gameData: makeGameDataFixture(),
@@ -176,16 +177,57 @@ describe('startup integration: loading overlay and startup modal', () => {
     render(<AppLoadingOverlay onStartupComplete={finishStartup} />)
 
     expect(screen.getByRole('status').textContent).toBe('Ready')
+    const overlay = screen.getByRole('dialog', { name: 'Tavern Born' })
+    expect(overlay.classList.contains('startup-ready-exit')).toBe(false)
+    act(() => {
+      vi.advanceTimersToNextFrame()
+    })
+    expect(overlay.classList.contains('startup-ready-exit')).toBe(false)
+    act(() => {
+      vi.advanceTimersToNextFrame()
+    })
+    expect(overlay.classList.contains('startup-ready-exit')).toBe(true)
     fireEvent.animationEnd(screen.getByTestId('startup-ready-check'))
     expect(finishStartup).not.toHaveBeenCalled()
     await act(async () => vi.advanceTimersByTime(500))
     await act(async () => useGameDataStore.setState({ isLoading: true }))
     await act(async () => vi.advanceTimersByTime(800))
     expect(screen.getByRole('status').textContent).toBe('Applying game data…')
+    expect(overlay.classList.contains('startup-ready-exit')).toBe(false)
     expect(finishStartup).not.toHaveBeenCalled()
 
     await act(async () => useGameDataStore.setState({ isLoading: false }))
+    act(() => {
+      vi.advanceTimersToNextFrame()
+      vi.advanceTimersToNextFrame()
+    })
+    expect(overlay.classList.contains('startup-ready-exit')).toBe(true)
     await act(async () => vi.advanceTimersByTime(800))
+    expect(finishStartup).toHaveBeenCalledOnce()
+  })
+
+  test('a late startup frame still gets the full fallback interval after arming the exit', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    const frames: FrameRequestCallback[] = []
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) =>
+      frames.push(callback),
+    )
+    useGameDataStore.setState({
+      hasHydrated: true,
+      gameData: makeGameDataFixture(),
+      cacheStatus: 'cached',
+    })
+    const finishStartup = vi.fn()
+    render(<AppLoadingOverlay onStartupComplete={finishStartup} />)
+
+    frames[0](0)
+    vi.advanceTimersByTime(500)
+    frames[1](500)
+    vi.advanceTimersByTime(300)
+    expect(finishStartup).not.toHaveBeenCalled()
+
+    vi.advanceTimersByTime(500)
     expect(finishStartup).toHaveBeenCalledOnce()
   })
 

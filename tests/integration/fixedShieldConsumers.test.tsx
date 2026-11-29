@@ -131,7 +131,7 @@ test('command-produced equipped shields share Overview and Compendium rules with
     activeCharacterId: current.id,
   })
   show(<BuildOverviewPage />)
-  fireEvent.click(screen.getByText('Equipment'))
+  fireEvent.keyDown(await screen.findByRole('tab', { name: 'Equipment' }), { key: 'Enter' })
   fireEvent.click(screen.getByRole('button', { name: '+2 Shield ×2' }))
   const preview = await screen.findByRole('dialog', { name: '+2 Shield ×2 preview' })
   expect(within(preview).getByText('While holding this shield, gain +2 AC.')).toBeTruthy()
@@ -209,7 +209,7 @@ test('durable current-format reopen, cache recomposition and exact missing/resto
     expect(readiness.recommendations.filter((x) => x.section === 'equipment')).toHaveLength(
       expected === 12 ? 2 : 0,
     )
-    const preview = within(screen.getByTestId('overview-attention'))
+    const preview = within(await screen.findByTestId('overview-attention'))
     const showAll = preview.queryByRole('button', { name: /^View all \d+ actions$/ })
     if (showAll) fireEvent.click(showAll)
     const dialog = showAll ? await screen.findByRole('dialog', { name: 'Character setup' }) : null

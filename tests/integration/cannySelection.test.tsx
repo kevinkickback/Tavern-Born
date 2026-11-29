@@ -241,7 +241,7 @@ test('the additional focus feature is a separate opt-in and creates no item, pro
 test('Overview routes the real Canny requirement to shared picker and strictly saves the selected proficient skill', async () => {
   const f = makeCannyFixture()
   mount(f, f.character, '/build/overview')
-  fireEvent.click(screen.getByRole('button', { name: /^View all \d+ actions$/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /^View all \d+ actions$/ }))
   const allActions = await screen.findByRole('dialog', { name: 'Character setup' })
   fireEvent.click(within(allActions).getByRole('link', { name: /^Finish Canny expertise/ }))
   fireEvent.click(await option('Survival'))
@@ -465,7 +465,7 @@ test('Overview retains raw Canny detail context with an explicit source-unavaila
     saved = { ...configured(f), allowedSources: ['PHB'] }
   mount(f, saved, '/build/overview')
   const before = JSON.stringify(active())
-  fireEvent.click(screen.getByText('Traits & features', { selector: 'span' }).closest('summary')!)
+  fireEvent.keyDown(await screen.findByRole('tab', { name: 'Traits' }), { key: 'Enter' })
   fireEvent.click(screen.getByRole('button', { name: /^Canny expertise$/ }))
   const expertise = within(await screen.findByRole('dialog', { name: 'Canny expertise preview' }))
   expect(expertise.getByText('Source unavailable')).toBeTruthy()

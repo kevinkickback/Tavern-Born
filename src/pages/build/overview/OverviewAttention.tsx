@@ -1,9 +1,8 @@
-import { ArrowRight, CheckCircle, WarningCircle } from '@phosphor-icons/react'
-import { useRef, useState } from 'react'
+import { ArrowRight, CheckCircle, Info, WarningCircle } from '@phosphor-icons/react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { StartingEquipmentBlocks } from '@/components/character/StartingEquipmentBlocks'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -22,7 +21,7 @@ import { useBackgroundStartingEquipment } from '@/pages/build/background/model/u
 import type { Background5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 
-const ACTION_PREVIEW_LIMIT = 4
+const MIN_PREVIEW_ROWS = 3
 
 export function OverviewAttention({
   character,
@@ -34,7 +33,11 @@ export function OverviewAttention({
   readiness: CharacterReadinessResult
 }) {
   const [editing, setEditing] = useState(false)
+  const [previewCount, setPreviewCount] = useState(MIN_PREVIEW_ROWS)
+  const headingId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
+  const previewArea = useRef<HTMLDivElement>(null)
+  const viewAll = useRef<HTMLButtonElement>(null)
   const fullListHeading = useRef<HTMLHeadingElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
   const { applyBackgroundSelection } = useBackgroundProvenanceMutations()
@@ -67,20 +70,71 @@ export function OverviewAttention({
   const issues = [...blockingIssues, ...readiness.recommendations]
   const needsAttention = blockingIssues.length > 0
   const hasSuggestions = readiness.recommendations.length > 0
-  const previewLimit = needsAttention ? ACTION_PREVIEW_LIMIT : ACTION_PREVIEW_LIMIT - 1
+  const issueCount = issues.length
+  const isCaughtUp = issueCount === 0
+  const canExpandPreview = issueCount > MIN_PREVIEW_ROWS && typeof ResizeObserver !== 'undefined'
+
+  useLayoutEffect(() => {
+    const area = previewArea.current
+    const list = area?.firstElementChild
+    if (!canExpandPreview || !area || !list) return
+
+    const measure = () => {
+      const bounds = list.getBoundingClientRect()
+      if (bounds.width === 0) return
+      const rows = Array.from(list.children)
+      const rowEnd = (index: number) => rows[index].getBoundingClientRect().bottom - bounds.top
+      // Only the first three rows contribute to the shared panel's intrinsic height.
+      const minimum = `${Math.ceil(rowEnd(MIN_PREVIEW_ROWS - 1))}px`
+      if (area.style.minBlockSize !== minimum) area.style.minBlockSize = minimum
+
+      const available = area.getBoundingClientRect().height
+      let count = MIN_PREVIEW_ROWS
+      while (count < issueCount && rowEnd(count) <= available) count++
+
+      const focusedRow = document.activeElement?.closest('li')
+      if (focusedRow && rows.indexOf(focusedRow) >= count) viewAll.current?.focus()
+      setPreviewCount(count)
+    }
+
+    measure()
+    let frame: number | undefined
+    const observer = new ResizeObserver(() => {
+      if (frame !== undefined) return
+      // Updating the minimum can resize the observed panel again.
+      frame = requestAnimationFrame(() => {
+        frame = undefined
+        measure()
+      })
+    })
+    observer.observe(area)
+    observer.observe(list)
+    return () => {
+      observer.disconnect()
+      if (frame !== undefined) cancelAnimationFrame(frame)
+      area.style.removeProperty('min-block-size')
+    }
+  }, [canExpandPreview, issueCount])
+
   const setEquipmentDialogOpen = (open: boolean) => {
     if (!open) resetDraft()
     setEditing(open)
   }
 
   const renderIssues = (items: CharacterReadinessResult['issues'], preview = false) => (
-    <ul aria-label="Setup items" className={cn('grid min-w-0', preview ? 'gap-1' : 'gap-1.5')}>
-      {items.map((issue) => {
+    <ul aria-label="Setup items" className={cn('grid min-w-0', !preview && 'gap-1.5')}>
+      {items.map((issue, index) => {
         const inlineEquipment = issue.id === equipmentIssue && canEditEquipment
         const required = issue.severity === 'blocking'
         const destination = addReadinessFocus(issue.navigationTarget, issue.id)
+        const outsidePreview = preview && index >= previewCount
         const description = (
-          <span className="min-w-0 flex-1 wrap-anywhere">
+          <span
+            className={cn(
+              'min-w-0 flex-1 wrap-anywhere',
+              inlineEquipment && 'overview-equipment-description',
+            )}
+          >
             <span
               className={cn('block font-medium', preview && 'truncate')}
               title={preview ? issue.title : undefined}
@@ -94,7 +148,10 @@ export function OverviewAttention({
               <span className="block text-xs font-medium text-info-foreground">Suggestion</span>
             )}
             <span
-              className={cn('block text-xs text-muted-foreground', preview && 'truncate')}
+              className={cn(
+                'block text-xs text-muted-foreground',
+                preview && (required ? 'sr-only' : 'truncate'),
+              )}
               title={preview ? issue.explanation : undefined}
             >
               {preview && !required && <span className="text-info-foreground">Suggestion · </span>}
@@ -105,23 +162,28 @@ export function OverviewAttention({
         return (
           <li
             key={issue.id}
-            className="overview-action min-w-0 rounded-md border"
+            className={cn(
+              'overview-action min-w-0',
+              preview ? 'overview-action-preview border-b border-border' : 'rounded-md border',
+            )}
             data-required={required || undefined}
+            aria-hidden={outsidePreview || undefined}
+            inert={outsidePreview || undefined}
           >
             {inlineEquipment ? (
               <div
                 className={cn(
-                  'flex items-center rounded-md px-2 transition-colors hover:bg-warning/10',
-                  preview ? 'gap-2 py-1' : 'flex-wrap gap-x-4 gap-y-2 py-1.5',
+                  'flex flex-wrap items-center gap-x-3 gap-y-1 px-2 transition-colors hover:bg-warning/10',
+                  preview ? 'py-1' : 'rounded-md py-1.5',
                 )}
               >
                 {description}
-                <div className={cn('flex items-center gap-1.5', !preview && 'flex-wrap')}>
+                <div className="overview-equipment-actions flex max-w-full flex-wrap items-center gap-1.5">
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="overview-choose-equipment hover:bg-warning/10"
+                    className="overview-choose-equipment h-auto min-h-8 whitespace-normal hover:bg-warning/10"
                     aria-haspopup="dialog"
                     onClick={(event) => {
                       trigger.current = event.currentTarget
@@ -144,8 +206,9 @@ export function OverviewAttention({
               <Link
                 to={destination}
                 className={cn(
-                  'flex min-w-0 items-center gap-3 rounded-md px-2 text-left transition-colors hover:bg-warning/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
-                  preview ? 'py-1' : 'py-1.5',
+                  'flex min-w-0 items-center gap-3 px-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
+                  required ? 'hover:bg-warning/10' : 'overview-suggestion-action',
+                  preview ? 'min-h-9 py-2' : 'rounded-md py-1.5',
                 )}
               >
                 {description}
@@ -159,25 +222,33 @@ export function OverviewAttention({
   )
 
   return (
-    <Card
+    <section
       data-testid="overview-attention"
-      className="overview-attention @container/attention min-w-0 gap-0 overflow-hidden border-l-4 bg-workspace-detail py-0 shadow-none"
+      aria-labelledby={headingId}
+      className="overview-attention @container/attention flex min-w-0 flex-col"
       data-tone={needsAttention ? 'required' : hasSuggestions ? 'suggestions' : 'clear'}
     >
-      <div className="overview-attention-header flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b bg-surface-raised px-3 py-3">
-        <h2 ref={heading} tabIndex={-1} className="flex items-center gap-2 text-base font-semibold">
+      <div className="overview-attention-header flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2.5">
+        <h2
+          id={headingId}
+          ref={heading}
+          tabIndex={-1}
+          className="flex items-center gap-2 text-base font-semibold"
+        >
           {needsAttention ? (
             <WarningCircle className="size-5 shrink-0 text-warning" weight="fill" aria-hidden />
+          ) : hasSuggestions ? (
+            <Info className="size-5 shrink-0 text-info" aria-hidden />
           ) : (
             <CheckCircle className="size-5 shrink-0 text-success" aria-hidden />
           )}
-          Needs attention
+          {isCaughtUp ? 'All caught up' : 'Needs attention'}
         </h2>
         <p
           className={cn(
-            'text-sm',
+            'text-sm font-semibold tabular-nums',
             needsAttention ? 'text-warning-foreground' : 'text-info-foreground',
-            !issues.length && 'sr-only',
+            isCaughtUp && 'sr-only',
           )}
           aria-live="polite"
         >
@@ -189,25 +260,35 @@ export function OverviewAttention({
       {!needsAttention && (
         <p
           className={cn(
-            'overview-attention-status grid place-items-center px-3 text-center text-sm',
-            issues.length ? 'shrink-0 py-1' : 'flex-1 py-4',
+            'grid place-items-center px-3 text-center text-sm text-muted-foreground',
+            isCaughtUp ? 'flex-1 py-4' : 'shrink-0 py-1',
           )}
         >
-          No required actions
+          {isCaughtUp
+            ? 'Your character has no pending choices at their current level.'
+            : 'No required actions'}
         </p>
       )}
       {issues.length > 0 && (
-        <div className="px-3 pt-2.5 pb-1">{renderIssues(issues.slice(0, previewLimit), true)}</div>
+        <div
+          ref={previewArea}
+          className={cn('mt-1', canExpandPreview && 'overview-adaptive-preview')}
+        >
+          {renderIssues(canExpandPreview ? issues : issues.slice(0, MIN_PREVIEW_ROWS), true)}
+        </div>
       )}
       <Dialog>
-        {issues.length > previewLimit && (
+        {issues.length > MIN_PREVIEW_ROWS && (
           <DialogTrigger asChild>
             <Button
+              ref={viewAll}
               size="sm"
               variant="ghost"
               className={cn(
-                'mx-3 mb-1 shrink-0 self-end hover:bg-warning/10 hover:text-foreground',
-                needsAttention ? 'text-warning-foreground' : 'text-info-foreground',
+                'mt-1 shrink-0 self-end hover:text-foreground',
+                needsAttention
+                  ? 'text-warning-foreground hover:bg-warning/10'
+                  : 'overview-suggestion-action text-info-foreground',
               )}
             >
               View all {issues.length} actions <ArrowRight aria-hidden />
@@ -217,7 +298,7 @@ export function OverviewAttention({
         <DialogContent
           className="overview-list-dialog min-h-0"
           onCloseAutoFocus={(event) => {
-            if (issues.length <= previewLimit) {
+            if (issues.length <= MIN_PREVIEW_ROWS) {
               event.preventDefault()
               heading.current?.focus()
             }
@@ -272,6 +353,6 @@ export function OverviewAttention({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </Card>
+    </section>
   )
 }

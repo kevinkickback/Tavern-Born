@@ -528,13 +528,13 @@ async function saveReloadAndAssertReady(
       .sort(),
   ).toEqual(expected.map((row) => JSON.stringify(row)).sort())
   await page.getByRole('link', { name: /^Overview\b/ }).click()
-  await expect(page.getByText('No required actions', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'All caught up', exact: true })).toBeVisible()
 
   await page.reload()
   await page.getByRole('button', { name: 'Characters' }).click()
   await selectCharacterFromHome(page, characterName)
   await page.getByRole('link', { name: /^Overview\b/ }).click()
-  await expect(page.getByText('No required actions', { exact: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'All caught up', exact: true })).toBeVisible()
   const reopened = await readSaved()
   expect(reopened.managedClassSpellChoices).toEqual(saved.managedClassSpellChoices)
   expect(reopened.managedClassSpellRevision).toBe(saved.managedClassSpellRevision)

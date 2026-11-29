@@ -46,8 +46,8 @@ async function overview(
       <BuildOverviewPage />
     </MemoryRouter>,
   )
-  await userEvent.setup().click(screen.getByText('Spells & spellcasting'))
-  return within(screen.getByText('Spells & spellcasting').closest('details')!)
+  await userEvent.setup().click(await screen.findByRole('tab', { name: 'Spells' }))
+  return within(screen.getByRole('tabpanel', { name: 'Spells' }))
 }
 
 test('actual overview shows independent effect-aware parent/child casting without class limits or slots', async () => {

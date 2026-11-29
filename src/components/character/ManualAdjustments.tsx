@@ -1,8 +1,8 @@
 import {
   ArrowRight,
   Heart,
-  Lightning,
   Minus,
+  PersonSimpleRun,
   Plus,
   Scroll,
   Shield,
@@ -27,7 +27,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
@@ -460,13 +459,17 @@ export function ManualAdjustments() {
   }
 
   const renderLevelRows = (entries: CharacterClassEntry[]) => (
-    <div className="grid min-w-0 gap-1.5">
+    <div className="grid min-w-0 divide-y divide-border">
       {entries.map((entry, index) => (
         <div
           key={`${entry.name}|${entry.source ?? ''}`}
-          className="flex min-h-12 items-center gap-2 rounded-md border border-border bg-workspace-pane px-2 py-1.5"
+          data-slot="overview-class-row"
+          className="flex min-h-11 items-center gap-2.5 py-1.5"
         >
-          <div className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border bg-primary/10 text-primary">
+          <div
+            data-slot="overview-class-icon"
+            className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary"
+          >
             {(() => {
               const iconUrl = getClassIconUrl(entry.name)
               return iconUrl ? (
@@ -533,9 +536,9 @@ export function ManualAdjustments() {
 
   return (
     <>
-      <Card className="min-h-0 min-w-0 gap-0 overflow-hidden border-border bg-workspace-detail py-0 shadow-none">
-        <div className="flex shrink-0 items-center gap-2 border-b border-border bg-surface-raised px-3 py-3">
-          <Scroll className="size-5 shrink-0 text-primary" weight="duotone" />
+      <aside aria-label="Manual Adjustments" className="overview-adjustments flex min-w-0 flex-col">
+        <div className="flex min-h-11 shrink-0 items-center gap-2 pb-1">
+          <Scroll className="size-5 shrink-0 text-primary" weight="duotone" aria-hidden />
           <h2 ref={heading} tabIndex={-1} className="text-base font-semibold">
             Manual Adjustments
           </h2>
@@ -543,7 +546,7 @@ export function ManualAdjustments() {
         <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
           <TabsList
             aria-label="Manual Adjustments"
-            className="overview-adjustment-tabs mx-3 mt-2 h-auto min-h-8 w-auto shrink-0 justify-start rounded-none border-0 border-b bg-transparent p-0"
+            className="overview-adjustment-tabs h-auto min-h-8 w-full shrink-0 rounded-none border-0 border-b border-border bg-transparent p-0"
           >
             <TabsTrigger value="levels">
               <Sword aria-hidden /> Levels
@@ -611,25 +614,21 @@ export function ManualAdjustments() {
               className={TAB_BODY_CLASS}
             >
               {isAtCap ? (
-                <p className="rounded-md border border-border bg-workspace-pane py-3 text-center text-xs text-muted-foreground">
-                  Maximum level reached.
-                </p>
+                <p className="py-2 text-sm text-muted-foreground">Maximum level reached.</p>
               ) : (
-                <div className="space-y-3 rounded-md border border-border bg-workspace-pane p-3">
-                  <div className="flex items-center justify-end gap-2">
-                    <div className="flex shrink-0 items-center gap-2">
-                      <Label
-                        htmlFor={ignoreRestrictionsId}
-                        className="cursor-pointer select-none text-xs text-muted-foreground"
-                      >
-                        Ignore requirements
-                      </Label>
-                      <Switch
-                        id={ignoreRestrictionsId}
-                        checked={ignoreRestrictions}
-                        onCheckedChange={setIgnoreRestrictions}
-                      />
-                    </div>
+                <div className="space-y-3 py-1">
+                  <div className="flex items-center gap-2">
+                    <Switch
+                      id={ignoreRestrictionsId}
+                      checked={ignoreRestrictions}
+                      onCheckedChange={setIgnoreRestrictions}
+                    />
+                    <Label
+                      htmlFor={ignoreRestrictionsId}
+                      className="cursor-pointer select-none text-xs text-muted-foreground"
+                    >
+                      Ignore requirements
+                    </Label>
                   </div>
                   <div className="flex gap-2">
                     <ClassToAddSelect
@@ -672,16 +671,16 @@ export function ManualAdjustments() {
               forceMount
               inert={tab !== 'stats'}
               aria-hidden={tab !== 'stats'}
-              className={TAB_BODY_CLASS}
+              className={`${TAB_BODY_CLASS} overview-stats-tab`}
             >
-              <div className="space-y-2">
+              <div className="overview-stat-controls grid gap-2">
                 <HitPointsModal
                   open={openStat === 'hp'}
                   onOpenChange={(open) => setOpenStat(open ? 'hp' : null)}
                   trigger={
                     <Button variant="outline" size="sm" className="w-full">
-                      <Heart className="text-red-600 dark:text-red-400" weight="fill" aria-hidden />
-                      Manage Hit Points
+                      <Heart className="text-primary" weight="regular" aria-hidden />
+                      <span>Manage Hit Points</span>
                     </Button>
                   }
                 />
@@ -690,8 +689,8 @@ export function ManualAdjustments() {
                   onOpenChange={(open) => setOpenStat(open ? 'ac' : null)}
                   trigger={
                     <Button variant="outline" size="sm" className="w-full">
-                      <Shield className="text-primary" weight="fill" aria-hidden />
-                      Manage Armor Class
+                      <Shield className="text-primary" weight="regular" aria-hidden />
+                      <span>Manage Armor Class</span>
                     </Button>
                   }
                 />
@@ -700,8 +699,8 @@ export function ManualAdjustments() {
                   onOpenChange={(open) => setOpenStat(open ? 'movement' : null)}
                   trigger={
                     <Button variant="outline" size="sm" className="w-full">
-                      <Lightning className="text-primary" weight="fill" aria-hidden />
-                      Manage Movement
+                      <PersonSimpleRun className="text-primary" weight="regular" aria-hidden />
+                      <span>Manage Movement</span>
                     </Button>
                   }
                 />
@@ -709,7 +708,7 @@ export function ManualAdjustments() {
             </TabsContent>
           </div>
         </Tabs>
-      </Card>
+      </aside>
       <Dialog
         open={pendingLevelUp != null}
         onOpenChange={(nextOpen) => {

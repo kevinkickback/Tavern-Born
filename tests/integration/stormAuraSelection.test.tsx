@@ -7,8 +7,8 @@ import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { resetCharacterStore, setActiveCharacter } from '../fixtures/characterStoreFixtures'
+import { openOverviewSetupLink } from '../fixtures/overviewSetup'
 import { makeStormAuraFixture, selectStormAura } from '../fixtures/stormAuraFixtures'
-
 import { installStormSourceDouble } from '../fixtures/stormAuraSourceDouble'
 
 beforeEach(() => {
@@ -69,7 +69,7 @@ async function confirm() {
 test('Overview chooses a real Storm child through the shared modal and strict reopen', async () => {
   const f = makeStormAuraFixture()
   mount(f, f.character, '/build/overview')
-  fireEvent.click(screen.getByRole('link', { name: /^Finish Storm Aura/ }))
+  await openOverviewSetupLink(/^Finish Storm Aura/)
   await screen.findByRole('dialog')
   fireEvent.click(await row('Sea'))
   await confirm()
@@ -123,7 +123,7 @@ test('fully pruned source uses shared saved recovery and restores without changi
   })
   mount(missing, saved, '/build/overview')
   const before = JSON.stringify(active())
-  fireEvent.click(screen.getByRole('link', { name: /^Restore or remove Storm Aura/ }))
+  await openOverviewSetupLink(/^Restore or remove Storm Aura/)
   await screen.findByRole('dialog')
   expect(dialog().getByRole('heading', { name: 'Review saved Storm Aura' })).toBeTruthy()
   await confirm()
@@ -168,7 +168,7 @@ test.each([
           subclasses: cls.subclasses?.filter((sub) => sub.shortName !== 'Storm Herald'),
         }))
   mount(missing, saved, '/build/overview')
-  fireEvent.click(screen.getByRole('link', { name: /^Restore or remove Storm Aura/ }))
+  await openOverviewSetupLink(/^Restore or remove Storm Aura/)
   await screen.findByRole('dialog')
   expect(dialog().getByRole('heading', { name: 'Review saved Storm Aura' })).toBeTruthy()
   const bytes = JSON.stringify(active())

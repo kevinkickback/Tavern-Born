@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
 import { expect, type Locator, type Page, test } from '@playwright/test'
 import { getReleaseHistory } from '@/lib/changelog'
+import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeSpellFixture } from '../fixtures/gameDataFixtures'
-import { MINIMAL_GAME_DATA, seedAppState } from './helpers/startup'
+import { MINIMAL_GAME_DATA, seedAppState, selectCharacterFromHome } from './helpers/startup'
 
 function seedBundledCache(page: Page) {
   return seedAppState(page, {
@@ -31,6 +32,76 @@ async function holdCharacterLibrary(page: Page) {
   })
   return { requested: () => requested, release }
 }
+
+test('shows the Compendium skeleton only while entering its cold route', async ({
+  page,
+}, testInfo) => {
+  const character = makeCharacterFixture({ name: 'Compendium Scout' })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-compendium-skeleton',
+    characters: [character],
+    gameData: MINIMAL_GAME_DATA,
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  const summary = page.getByRole('region', { name: 'Character overview' })
+  await expect(summary).toBeVisible()
+
+  let releaseCompendium = () => {}
+  const gate = new Promise<void>((resolve) => {
+    releaseCompendium = resolve
+  })
+  await page.route('**/src/pages/compendium/CompendiumPage.tsx*', async (route) => {
+    await gate
+    await route.continue()
+  })
+
+  const rail = page.getByRole('navigation', { name: 'Primary workspaces' })
+  const builder = rail.getByRole('button', { name: 'Builder', exact: true })
+  const compendium = rail.getByRole('button', { name: 'Compendium', exact: true })
+  const skeleton = page.getByTestId('compendium-skeleton')
+  const search = page.getByRole('searchbox', { name: 'Search compendium' })
+
+  try {
+    await compendium.click()
+    await expect(skeleton).toBeVisible()
+    await expect(skeleton).toHaveAttribute('aria-hidden', 'true')
+    await expect(skeleton.locator('button, a, input, [tabindex]')).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: 'Loading Compendium…' })).toHaveCount(1)
+    await expect(page.getByText('Loading page…', { exact: true })).toHaveCount(0)
+    await expect(search).toHaveCount(0)
+    await page.screenshot({ path: testInfo.outputPath('compendium-skeleton.png') })
+
+    await builder.click()
+    await expect(summary).toBeVisible()
+    await expect(skeleton).toBeHidden()
+
+    await compendium.click()
+    await expect(skeleton).toBeVisible()
+  } finally {
+    releaseCompendium()
+  }
+
+  await expect(search).toBeVisible()
+  await expect(skeleton).toHaveCount(0)
+  await builder.click()
+  await expect(summary).toBeVisible()
+  await page.evaluate(() => {
+    const guard = new MutationObserver(() => {
+      if (document.querySelector('[data-testid="compendium-skeleton"]')) {
+        document.body.dataset.compendiumSkeletonReappeared = 'true'
+      }
+    })
+    guard.observe(document.body, { subtree: true, childList: true })
+  })
+  await compendium.click()
+  await expect(search).toBeVisible()
+  await expect(page.locator('body')).not.toHaveAttribute(
+    'data-compendium-skeleton-reappeared',
+    'true',
+  )
+})
 
 const startupThemes = [
   {
@@ -139,7 +210,7 @@ for (const { appearance, accent, background, perimeter } of startupThemes) {
   })
 }
 
-for (const initialHash of ['', '#/build']) {
+for (const initialHash of ['', '#/build', '#/build/overview']) {
   test(`keeps the startup overlay visible until the Character Library is ready (${initialHash || 'home'})`, async ({
     page,
   }) => {
@@ -165,12 +236,14 @@ for (const initialHash of ['', '#/build']) {
       await overlay.evaluate((element) => {
         const observer = new MutationObserver(() => {
           if (element.querySelector('[role="status"]')?.textContent?.trim() !== 'Ready') return
+          if (!element.classList.contains('startup-ready-exit')) return
           const { animationDelay, animationDuration } = getComputedStyle(element)
           const check = element.querySelector('[data-testid="startup-ready-check"]')
           Reflect.set(window, 'startupExit', {
             animationDelay,
             animationDuration,
-            checkAnimation: check ? getComputedStyle(check).animationName !== 'none' : null,
+            checkAnimation: check ? getComputedStyle(check).animationName : null,
+            checkDuration: check ? getComputedStyle(check).animationDuration : null,
             busy: element.getAttribute('aria-busy'),
             workspaceInert: document
               .getElementById('app-interactive-content')
@@ -178,14 +251,21 @@ for (const initialHash of ['', '#/build']) {
           })
           observer.disconnect()
         })
-        observer.observe(element, { childList: true, characterData: true, subtree: true })
+        observer.observe(element, {
+          attributes: true,
+          attributeFilter: ['class'],
+          childList: true,
+          characterData: true,
+          subtree: true,
+        })
       })
       home.release()
       await expect(overlay).toBeHidden()
       expect(await page.evaluate(() => Reflect.get(window, 'startupExit'))).toEqual({
         animationDelay: '0.5s',
         animationDuration: '0.16s',
-        checkAnimation: !reducedMotion,
+        checkAnimation: reducedMotion ? 'none' : 'startup-ready-zoom',
+        checkDuration: reducedMotion ? '0s' : '0.2s',
         busy: 'false',
         workspaceInert: true,
       })

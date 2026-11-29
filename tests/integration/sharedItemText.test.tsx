@@ -112,7 +112,7 @@ describe('shared item text consumers and persistence', () => {
     expect(screen.getByText(expected)).toBeTruthy()
     cleanup()
     show(<BuildOverviewPage />)
-    fireEvent.click(screen.getByText('Equipment'))
+    fireEvent.keyDown(await screen.findByRole('tab', { name: 'Equipment' }), { key: 'Enter' })
     fireEvent.click(screen.getByRole('button', { name: `${item.name} ×1` }))
     const preview = within(await screen.findByRole('dialog', { name: `${item.name} ×1 preview` }))
     expect(preview.getByText(expected)).toBeTruthy()
