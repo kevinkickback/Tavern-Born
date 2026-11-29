@@ -297,8 +297,19 @@ describe('representative character consumers', () => {
     expect(screen.getByTestId('overview-movement-walk').textContent).toContain(
       String(fixture.expected.walkingSpeed),
     )
-    expect(await screen.findByRole('heading', { name: 'Needs attention' })).toBeTruthy()
-    if (!expectedIssues.length) expect(screen.getByText('No required actions')).toBeTruthy()
+    const caughtUp = !expectedIssues.length && !readiness.recommendations.length
+    expect(
+      await screen.findByRole('heading', { name: caughtUp ? 'All caught up' : 'Needs attention' }),
+    ).toBeTruthy()
+    if (!expectedIssues.length) {
+      expect(
+        screen.getByText(
+          caughtUp
+            ? 'Your character has no pending choices at their current level.'
+            : 'No required actions',
+        ),
+      ).toBeTruthy()
+    }
 
     expect(snapshot.profileIds).toEqual(fixture.expected.profileIds)
     expect(snapshot.sharedSlots).toEqual(fixture.expected.sharedSlots)

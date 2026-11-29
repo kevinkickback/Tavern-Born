@@ -71,6 +71,7 @@ export function OverviewAttention({
   const needsAttention = blockingIssues.length > 0
   const hasSuggestions = readiness.recommendations.length > 0
   const issueCount = issues.length
+  const isCaughtUp = issueCount === 0
   const canExpandPreview = issueCount > MIN_PREVIEW_ROWS && typeof ResizeObserver !== 'undefined'
 
   useLayoutEffect(() => {
@@ -241,13 +242,13 @@ export function OverviewAttention({
           ) : (
             <CheckCircle className="size-5 shrink-0 text-success" aria-hidden />
           )}
-          Needs attention
+          {isCaughtUp ? 'All caught up' : 'Needs attention'}
         </h2>
         <p
           className={cn(
             'text-sm font-semibold tabular-nums',
             needsAttention ? 'text-warning-foreground' : 'text-info-foreground',
-            !issues.length && 'sr-only',
+            isCaughtUp && 'sr-only',
           )}
           aria-live="polite"
         >
@@ -260,10 +261,12 @@ export function OverviewAttention({
         <p
           className={cn(
             'grid place-items-center px-3 text-center text-sm text-muted-foreground',
-            issues.length ? 'shrink-0 py-1' : 'flex-1 py-4',
+            isCaughtUp ? 'flex-1 py-4' : 'shrink-0 py-1',
           )}
         >
-          No required actions
+          {isCaughtUp
+            ? 'Your character has no pending choices at their current level.'
+            : 'No required actions'}
         </p>
       )}
       {issues.length > 0 && (

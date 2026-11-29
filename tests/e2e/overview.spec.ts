@@ -538,7 +538,12 @@ test('Overview adapts to zero, one, and many setup choices and class levels', as
   }
 
   await selectCharacterFromHome(page, states[0].name)
-  const empty = attention.getByText('No required actions', { exact: true })
+  const empty = attention.getByText(
+    'Your character has no pending choices at their current level.',
+    {
+      exact: true,
+    },
+  )
   await expect(empty).toBeVisible()
   const portrait = summary.getByRole('img', { name: /portrait$/ })
   await expect(portrait).toBeVisible()
@@ -547,7 +552,7 @@ test('Overview adapts to zero, one, and many setup choices and class levels', as
   const levelUp = page.getByRole('button', { name: 'Level up character' })
   await expect(save.getByText('Save changes')).toBeVisible()
   await expect(levelUp.getByText('Level Up')).toBeVisible()
-  await expect(attention.getByRole('heading', { name: 'Needs attention' })).toBeVisible()
+  await expect(attention.getByRole('heading', { name: 'All caught up' })).toBeVisible()
   await expect(attention.getByRole('heading').locator('svg')).toHaveClass(/\btext-success\b/)
   await expect(combatStats).toHaveCSS('border-top-width', '1px')
   const [statsBox, scoresBox] = await Promise.all([
@@ -594,7 +599,7 @@ test('Overview adapts to zero, one, and many setup choices and class levels', as
   expect(attentionBox!.width).toBeGreaterThan(manualBox!.width * 1.5)
   const minimumHeight = (await attention.boundingBox())!.height
   expect(minimumHeight).toBeGreaterThanOrEqual(190)
-  const attentionHeader = attention.getByRole('heading', { name: 'Needs attention' }).locator('..')
+  const attentionHeader = attention.getByRole('heading').locator('..')
   const neutralColor = await attentionHeader.evaluate(
     (header) => getComputedStyle(header).borderInlineStartColor,
   )
@@ -637,6 +642,7 @@ test('Overview adapts to zero, one, and many setup choices and class levels', as
   await page.screenshot({ path: testInfo.outputPath('overview-zero-actions.png') })
 
   await chooseCharacter(states[1].name)
+  await expect(attention.getByRole('heading', { name: 'Needs attention' })).toBeVisible()
   await expect(attention.getByRole('listitem')).toHaveCount(1)
   await expect(attention.getByRole('listitem')).toHaveCSS('border-bottom-width', '1px')
   await expect(attention.getByText('1 required', { exact: true })).toBeVisible()
