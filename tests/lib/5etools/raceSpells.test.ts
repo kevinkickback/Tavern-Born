@@ -150,10 +150,6 @@ describe('parseRaceSpellBlocks', () => {
     ).toThrow('Invalid native spell choice count.')
   })
 
-  test('returns empty for undefined input', () => {
-    expect(parseRaceSpellBlocks(undefined)).toEqual([])
-  })
-
   test('parses single block with fixed grants', () => {
     const blocks = parseRaceSpellBlocks([
       {

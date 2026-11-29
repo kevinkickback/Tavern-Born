@@ -176,7 +176,9 @@ async function seedCharacter(page: import('@playwright/test').Page) {
   })
 }
 
-test('multiclass character shows both classes in the class switcher', async ({ page }) => {
+test('multiclass Overview and class switching retain both classes after reload', async ({
+  page,
+}) => {
   await page.goto('/')
   await ensureStartupPromptResolved(page, 'e2e-multiclass-seed')
   await seedCharacter(page)
@@ -184,7 +186,9 @@ test('multiclass character shows both classes in the class switcher', async ({ p
   await ensureStartupPromptResolved(page, 'e2e-multiclass-seed')
 
   await selectCharacterFromHome(page, 'Multiclass E2E Hero')
-
+  await expect(
+    page.getByRole('region', { name: 'Character overview' }).getByText(/\bLevel 8\b/),
+  ).toBeVisible()
   await navigateToClassPage(page)
   await expect(page).toHaveURL(/\/build\/class$/)
 
@@ -192,42 +196,8 @@ test('multiclass character shows both classes in the class switcher', async ({ p
   await expect(classSwitcher).toHaveAttribute('title', 'Fighter, level 5')
   await classSwitcher.click()
   await expect(page.getByRole('option', { name: 'Fighter · Level 5' })).toBeVisible()
-  await expect(page.getByRole('option', { name: 'Wizard · Level 3' })).toBeVisible()
-})
-
-test('multiclass switch updates the visible class panel', async ({ page }) => {
-  await page.goto('/')
-  await ensureStartupPromptResolved(page, 'e2e-multiclass-seed')
-  await seedCharacter(page)
-  await page.reload()
-  await ensureStartupPromptResolved(page, 'e2e-multiclass-seed')
-
-  await selectCharacterFromHome(page, 'Multiclass E2E Hero')
-  await navigateToClassPage(page)
-  await expect(page).toHaveURL(/\/build\/class$/)
-
-  const classSwitcher = page.getByRole('combobox', { name: 'Switch class' })
-  await classSwitcher.click()
   await page.getByRole('option', { name: 'Wizard · Level 3' }).click()
   await expect(classSwitcher).toHaveAttribute('title', 'Wizard, level 3')
-})
-
-test('multiclass character persists both classes after reload', async ({ page }) => {
-  await page.goto('/')
-  await ensureStartupPromptResolved(page, 'e2e-multiclass-seed')
-  await seedCharacter(page)
-  await page.reload()
-  await ensureStartupPromptResolved(page, 'e2e-multiclass-seed')
-
-  await selectCharacterFromHome(page, 'Multiclass E2E Hero')
-  await navigateToClassPage(page)
-  await expect(page).toHaveURL(/\/build\/class$/)
-
-  const classSwitcher = page.getByRole('combobox', { name: 'Switch class' })
-  await classSwitcher.click()
-  await expect(page.getByRole('option', { name: 'Fighter · Level 5' })).toBeVisible()
-  await expect(page.getByRole('option', { name: 'Wizard · Level 3' })).toBeVisible()
-  await page.keyboard.press('Escape')
 
   // Reload and re-navigate
   await page.reload()
@@ -241,20 +211,6 @@ test('multiclass character persists both classes after reload', async ({ page })
   await reloadedSwitcher.click()
   await expect(page.getByRole('option', { name: 'Fighter · Level 5' })).toBeVisible()
   await expect(page.getByRole('option', { name: 'Wizard · Level 3' })).toBeVisible()
-})
-
-test('multiclass character total level shows in the Overview summary', async ({ page }) => {
-  await page.goto('/')
-  await ensureStartupPromptResolved(page, 'e2e-multiclass-seed')
-  await seedCharacter(page)
-  await page.reload()
-  await ensureStartupPromptResolved(page, 'e2e-multiclass-seed')
-
-  await selectCharacterFromHome(page, 'Multiclass E2E Hero')
-
-  await expect(
-    page.getByRole('region', { name: 'Character overview' }).getByText(/\bLevel 8\b/),
-  ).toBeVisible()
 })
 
 test('@focused multiclass spellcasting shows the persisted shared slot pool', async ({ page }) => {

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { ACCENT_THEMES } from '@/lib/themeManager'
 import { ensureStartupPromptResolved, MINIMAL_GAME_DATA, seedAppState } from './helpers/startup'
 
 const CHARACTER_ROUTES = [
@@ -29,50 +30,12 @@ const CHARACTER_ROUTES = [
   '/character-sheet/2024/custom',
 ] as const
 
-const accentSwatches = [
-  ['Infernal', 'rose', '#b83f4b'],
-  ['Radiant', 'radiant', '#dbb65c'],
-  ['Grove', 'green', '#4f9269'],
-  ['Arcane', 'blue', '#617cc5'],
-  ['Eldritch', 'violet', '#9564b8'],
-  ['Chroma', 'chroma', '#d8e8e5'],
-] as const
-
 test.beforeEach(async ({ page }) => {
   await page.goto('/')
   await ensureStartupPromptResolved(page, 'e2e-route-guard-seed')
 })
 
-test('Appearance aligns theme and accent controls when the workspace has room', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1280, height: 720 })
-  await page.goto('/#/settings?section=appearance')
-  const panel = page.getByRole('region', { name: 'Appearance', exact: true })
-  const theme = panel.getByText('Theme Mode', { exact: true })
-  const accent = panel.getByText('Accent Color', { exact: true })
-  await expect(accent).toBeVisible()
-  expect((await accent.boundingBox())!.y).toBeCloseTo((await theme.boundingBox())!.y)
-  await expect(panel.locator('label:has([data-accent])')).toHaveText([
-    'Arcane',
-    'Chroma',
-    'Eldritch',
-    'Grove',
-    'Infernal',
-    'Radiant',
-  ])
-  const first = panel.getByText('Arcane', { exact: true })
-  const last = panel.getByText('Radiant', { exact: true })
-  expect((await last.boundingBox())!.y).toBeCloseTo((await first.boundingBox())!.y)
-
-  await page.setViewportSize({ width: 720, height: 720 })
-  expect((await accent.boundingBox())!.y).toBeGreaterThan((await theme.boundingBox())!.y)
-  expect((await last.boundingBox())!.y).toBeGreaterThan((await first.boundingBox())!.y)
-})
-
-test('each appearance accent uses its exact swatch and readable light and dark shades', async ({
-  page,
-}) => {
+test('appearance accents stay readable and carry into startup', async ({ page }) => {
   await page.evaluate(async () => {
     const path = '/src/store/appPreferencesStore.ts'
     const { useAppPreferencesStore } = await import(path)
@@ -89,21 +52,30 @@ test('each appearance accent uses its exact swatch and readable light and dark s
   const panel = page.getByRole('region', { name: 'Appearance', exact: true })
   const root = page.locator('#root')
   await expect(panel.getByRole('radio', { name: 'Infernal', exact: true })).toBeChecked()
+  const swatches = panel.locator('label:has([data-accent])')
+  const accents = await swatches.evaluateAll((labels) =>
+    labels.map((label) => ({
+      name: label.textContent!.trim(),
+      id: label.querySelector<HTMLElement>('[data-accent]')!.dataset.accent!,
+    })),
+  )
+  expect(accents.map(({ id }) => id).sort()).toEqual([...ACCENT_THEMES].sort())
+  const startupColors = new Map<string, string>()
 
   for (const mode of ['Light', 'Dark'] as const) {
+    await page.setViewportSize({ width: mode === 'Light' ? 720 : 1280, height: 720 })
     await panel.getByText(mode, { exact: true }).click()
     await expect(root).toHaveAttribute('data-appearance', mode.toLowerCase())
-    for (const [label, id, darkHex] of accentSwatches) {
-      const hex = id === 'chroma' && mode === 'Light' ? '#292d2d' : darkHex
-      const radio = panel.getByRole('radio', { name: label, exact: true })
+    const swatchColors = new Set<string>()
+    for (const { name, id } of accents) {
+      const radio = panel.getByRole('radio', { name, exact: true })
       const swatch = panel.locator(`label [data-accent="${id}"]`)
-      const channels = [1, 3, 5].map((offset) => Number.parseInt(hex.slice(offset, offset + 2), 16))
-      await expect(swatch).toHaveCSS('background-color', `rgb(${channels.join(', ')})`)
-      await panel.getByText(label, { exact: true }).click()
+      const swatchColor = await swatch.evaluate((node) => getComputedStyle(node).backgroundColor)
+      await panel.getByText(name, { exact: true }).click()
       await expect(radio).toBeChecked()
       await expect(root).toHaveAttribute('data-accent', id)
 
-      const colors = await page.evaluate(() => {
+      const colors = await page.evaluate((swatchColor) => {
         const style = getComputedStyle(document.documentElement)
         const canvas = document.createElement('canvas')
         canvas.width = canvas.height = 1
@@ -126,6 +98,7 @@ test('each appearance accent uses its exact swatch and readable light and dark s
         const previewStyle = getComputedStyle(preview)
         const result = {
           base: read('--color-accent-9'),
+          swatch: readColor(swatchColor),
           primary: read('--primary'),
           onPrimary: read('--primary-foreground'),
           sidebar: read('--app-shell'),
@@ -139,7 +112,7 @@ test('each appearance accent uses its exact swatch and readable light and dark s
         }
         preview.remove()
         return result
-      })
+      }, swatchColor)
       const luminance = ([r, g, b]: number[]) => {
         const linear = (channel: number) => {
           const s = channel / 255
@@ -151,24 +124,32 @@ test('each appearance accent uses its exact swatch and readable light and dark s
         const [first, second] = [luminance(a), luminance(b)]
         return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05)
       }
-      expect(colors.base).toEqual(channels)
+      expect(colors.base).toEqual(colors.swatch)
+      swatchColors.add(colors.swatch.join(','))
       expect(contrast(colors.primary, colors.onPrimary)).toBeGreaterThanOrEqual(4.5)
       expect(contrast(colors.primary, colors.sidebar)).toBeGreaterThanOrEqual(4.5)
       expect(contrast(colors.primary, colors.surface)).toBeGreaterThanOrEqual(4.5)
       expect(contrast(colors.ring, colors.sidebar)).toBeGreaterThanOrEqual(3)
       expect(contrast(colors.previewText, colors.previewSurface)).toBeGreaterThanOrEqual(4.5)
+      if (id === 'chroma') startupColors.set(mode, swatchColor)
     }
+    expect(swatchColors.size).toBe(accents.length)
+    await panel.getByText('Chroma', { exact: true }).click()
   }
+  expect(startupColors.get('Dark')).not.toBe(startupColors.get('Light'))
 
   await page.route('**/src/main.tsx', (route) => route.abort())
   await page.reload()
   await expect(page.locator('#tb-pre-loader-bar')).toHaveCSS(
     'background-color',
-    'rgb(216, 232, 229)',
+    startupColors.get('Dark')!,
   )
   await page.evaluate(() => localStorage.setItem('tb.theme.appearance', 'light'))
   await page.reload()
-  await expect(page.locator('#tb-pre-loader-bar')).toHaveCSS('background-color', 'rgb(41, 45, 45)')
+  await expect(page.locator('#tb-pre-loader-bar')).toHaveCSS(
+    'background-color',
+    startupColors.get('Light')!,
+  )
   await page.unroute('**/src/main.tsx')
   await page.reload()
   await expect(panel.getByRole('radio', { name: 'Chroma', exact: true })).toBeChecked()

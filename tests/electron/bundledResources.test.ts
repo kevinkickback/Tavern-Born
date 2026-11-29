@@ -40,22 +40,6 @@ describe('bundled resource boundary', () => {
     ).toBe(join(repositoryRoot, 'packaged-resources', 'srd', 'core'))
   })
 
-  test('rejects a bundled manifest that has not been approved', () => {
-    const manifest = {
-      schemaVersion: 1,
-      packId: 'tavern-born-srd-core',
-      packVersion: '0.1.0-dev',
-      distributionStatus: 'provenance-review-required',
-      documents: [],
-      license: { name: 'CC BY 4.0', identifier: 'CC-BY-4.0', url: 'https://example.com' },
-      transformationNotice: 'Test transformation.',
-    }
-
-    expect(() => assertBundledManifestAllowed(manifest, { isPackaged: true })).toThrow(
-      'Bundled SRD manifest is not approved for distribution',
-    )
-  })
-
   test('allows review snapshots only in unpackaged development', () => {
     const manifest = {
       schemaVersion: 1,

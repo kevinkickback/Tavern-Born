@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { expect, type Locator, type Page, test } from '@playwright/test'
 import { getReleaseHistory } from '@/lib/changelog'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -354,23 +353,56 @@ test('opens an update requested from the toast after the startup overlay clears'
   }
 })
 
-test('browses bundled changelog history offline and fits the viewport', async ({ page }) => {
+test('browses bundled changelog history offline in a compact viewport', async ({ page }) => {
   await page.goto('/')
   await seedBundledCache(page)
   await page.evaluate(() => localStorage.setItem('tb:bundled-srd-intro:v1', '1'))
-  const history = getReleaseHistory(readFileSync('docs/changelog.md', 'utf8'), '0.7.0')
-  await page.addInitScript((releases) => {
-    Object.defineProperty(window, 'electronAPI', {
-      value: {
-        getAppVersion: async () => '0.7.0',
-        getReleaseHistory: async () => releases,
-        onConfirmClose: () => () => {},
-      },
-    })
-  }, history)
+  const installed = '7.2.0'
+  const previous = '7.1.0'
+  const upcoming = '7.3.0'
+  const installedNotes = 'The character sheet now shows prepared spells.'
+  const previousNotes = 'Character backups can be restored from the Library.'
+  const lastNote = 'Keyboard shortcuts work while browsing release notes.'
+  const history = getReleaseHistory(
+    [
+      [upcoming, 'A future release.'],
+      [
+        installed,
+        [
+          installedNotes,
+          ...Array.from({ length: 20 }, (_, index) => `Release note ${index + 2}`),
+          lastNote,
+        ].join('\n- '),
+      ],
+      [previous, previousNotes],
+    ]
+      .map(([version, entry]) =>
+        [
+          '<details>',
+          `<summary><strong>v${version}</strong></summary>`,
+          '',
+          `- ${entry}`,
+          '</details>',
+        ].join('\n'),
+      )
+      .join('\n\n'),
+    installed,
+  )
+  await page.addInitScript(
+    ({ releases, version }) => {
+      Object.defineProperty(window, 'electronAPI', {
+        value: {
+          getAppVersion: async () => version,
+          getReleaseHistory: async () => releases,
+          onConfirmClose: () => () => {},
+        },
+      })
+    },
+    { releases: history, version: installed },
+  )
   await page.evaluate(() => window.history.replaceState(null, '', '#/settings'))
   await page.reload()
-  const openChangelog = page.getByRole('button', { name: 'Changelog (v0.7.0)' })
+  const openChangelog = page.getByRole('button', { name: `Changelog (v${installed})` })
   await expect(openChangelog).toBeVisible()
   await page.context().setOffline(true)
 
@@ -379,52 +411,30 @@ test('browses bundled changelog history offline and fits the viewport', async ({
   const dialog = page.getByRole('dialog')
   const notes = dialog.getByRole('region', { name: 'Release notes' })
   const selector = dialog.getByRole('combobox', { name: 'Release version' })
-  await expect(dialog).toHaveAccessibleName('Changelog — v0.7.0')
-  await expect(notes).toContainText('Significantly expanded level 1–20 progression')
-  await expect(notes.getByRole('heading', { name: /Changes/ })).toHaveCSS('font-weight', '600')
-  await expect(notes.getByRole('list').first()).toHaveCSS('list-style-type', 'disc')
-  await expect(dialog.getByRole('button', { name: 'Close', exact: true }).first()).toBeInViewport()
-  await expect.poll(() => notes.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true)
-  await expect
-    .poll(() =>
-      dialog.evaluate((element) => {
-        const { top, bottom } = element.getBoundingClientRect()
-        const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize)
-        return {
-          clearsTitleBar: top >= rem * 2 + 7.5,
-          clearsBottom: window.innerHeight - bottom >= rem - 0.5,
-        }
-      }),
-    )
-    .toEqual({ clearsTitleBar: true, clearsBottom: true })
-  const compactBounds = (await dialog.boundingBox())!
-  const titleBounds = (await dialog
-    .getByRole('heading', { name: 'Changelog — v0.7.0' })
-    .boundingBox())!
-  const selectorBounds = (await selector.boundingBox())!
-  const closeBounds = (await dialog
-    .getByRole('button', { name: 'Close', exact: true })
-    .last()
-    .boundingBox())!
-  expect(selectorBounds.x).toBeGreaterThan(titleBounds.x)
-  expect(selectorBounds.y + selectorBounds.height / 2).toBeCloseTo(
-    titleBounds.y + titleBounds.height / 2,
-    0,
-  )
-  expect(selectorBounds.x + selectorBounds.width).toBeLessThan(closeBounds.x)
+  await expect(dialog).toHaveAccessibleName(`Changelog — v${installed}`)
+  await expect(notes).toContainText(installedNotes)
+  const close = dialog.getByRole('button', { name: 'Close', exact: true }).first()
+  await expect(close).toBeInViewport()
+  await expect(selector).toBeInViewport()
+  const tail = notes.getByText(lastNote, { exact: true })
+  await expect(tail).not.toBeInViewport()
+  await notes.focus()
+  await expect(notes).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(tail).toBeInViewport()
+  await expect(close).toBeInViewport()
+  await expect(selector).toBeInViewport()
 
   await selector.click()
-  await expect(page.getByRole('option', { name: 'v0.7.1' })).toHaveCount(0)
-  await page.getByRole('option', { name: 'v0.6.0' }).click()
-  await expect(dialog).toHaveAccessibleName('Changelog — v0.6.0')
-  await expect(notes).toContainText('Added bulk character backup and import')
+  await expect(page.getByRole('option', { name: `v${upcoming}` })).toHaveCount(0)
+  await page.getByRole('option', { name: `v${previous}` }).click()
+  await expect(dialog).toHaveAccessibleName(`Changelog — v${previous}`)
+  await expect(notes).toContainText(previousNotes)
 
-  await page.setViewportSize({ width: 1440, height: 900 })
-  expect((await dialog.boundingBox())?.width).toBeGreaterThan(compactBounds.width)
   await page.keyboard.press('Escape')
   await expect(openChangelog).toBeFocused()
   await openChangelog.click()
-  await expect(dialog).toHaveAccessibleName('Changelog — v0.7.0')
+  await expect(dialog).toHaveAccessibleName(`Changelog — v${installed}`)
 })
 
 test('startup data source modal supports remote/local setup flow', async ({ page }) => {

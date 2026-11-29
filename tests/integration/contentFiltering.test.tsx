@@ -96,69 +96,6 @@ describe('Content Filtering (allowedSources)', () => {
       expect(result.current.spells.map((s) => s.name)).toEqual(['Magic Missile', 'Meteor Swarm'])
     })
 
-    test('useFilteredGameData filters races by allowedSources', () => {
-      const character = makeCharacterFixture({
-        allowedSources: ['PHB', 'XGE'],
-      })
-
-      useCharacterStore.setState({
-        activeCharacter: character,
-        characters: [character],
-      })
-
-      const gameData = {
-        races: [
-          { name: 'Human', source: 'PHB', ability: { str: 1 } },
-          { name: 'Elf', source: 'PHB', ability: { dex: 2 } },
-          { name: 'Mark of Detection Half-Elf', source: 'XGE', ability: { dex: 1 } },
-          { name: 'Grung', source: 'VGM', ability: { dex: 2 } }, // Not in allowed sources
-        ],
-      }
-
-      useGameDataStore.setState({
-        gameData: partialGameData(gameData),
-      })
-
-      const { result } = renderHook(() => useFilteredGameData())
-
-      expect(result.current.races.length).toBe(3)
-      expect(result.current.races.map((r) => r.name)).toEqual([
-        'Human',
-        'Elf',
-        'Mark of Detection Half-Elf',
-      ])
-      expect(result.current.races.map((r) => r.source)).not.toContain('VGM')
-    })
-
-    test('useFilteredGameData filters feats by allowedSources', () => {
-      const character = makeCharacterFixture({
-        allowedSources: ['PHB'],
-      })
-
-      useCharacterStore.setState({
-        activeCharacter: character,
-        characters: [character],
-      })
-
-      const gameData = {
-        feats: [
-          { name: 'Alert', source: 'PHB' },
-          { name: 'Keen Mind', source: 'PHB' },
-          { name: 'Tunnel Fighter', source: 'XGE' }, // Not in allowed
-          { name: 'Eldritch Sight', source: 'TCE' }, // Not in allowed
-        ],
-      }
-
-      useGameDataStore.setState({
-        gameData: partialGameData(gameData),
-      })
-
-      const { result } = renderHook(() => useFilteredGameData())
-
-      expect(result.current.feats.length).toBe(2)
-      expect(result.current.feats.map((f) => f.name)).toEqual(['Alert', 'Keen Mind'])
-    })
-
     test('useFilteredGameData filters items by allowedSources', () => {
       const character = makeCharacterFixture({
         allowedSources: ['PHB', 'DMG'],
@@ -463,8 +400,7 @@ describe('Content Filtering (allowedSources)', () => {
       const { result, rerender } = renderHook(() => useFilteredGameData())
 
       // Initially only PHB
-      expect(result.current.feats.length).toBe(2)
-      expect(result.current.feats.map((f) => f.name)).not.toContain('Tunnel Fighter')
+      expect(result.current.feats.map((feat) => feat.name)).toEqual(['Alert', 'Mobile'])
 
       // Add XGE to allowed sources
       const updatedCharacter = { ...character, allowedSources: ['PHB', 'XGE'] }
@@ -495,6 +431,7 @@ describe('Content Filtering (allowedSources)', () => {
           { name: 'Human', source: 'PHB' },
           { name: 'Elf', source: 'PHB' },
           { name: 'Mark of Detection Half-Elf', source: 'XGE' },
+          { name: 'Grung', source: 'VGM' },
         ],
       }
 
@@ -504,7 +441,11 @@ describe('Content Filtering (allowedSources)', () => {
 
       const { result, rerender } = renderHook(() => useFilteredGameData())
 
-      expect(result.current.races.length).toBe(3)
+      expect(result.current.races.map((race) => race.name)).toEqual([
+        'Human',
+        'Elf',
+        'Mark of Detection Half-Elf',
+      ])
 
       // Remove XGE
       const restrictedCharacter = { ...character, allowedSources: ['PHB'] }
@@ -515,8 +456,7 @@ describe('Content Filtering (allowedSources)', () => {
 
       rerender()
 
-      expect(result.current.races.length).toBe(2)
-      expect(result.current.races.map((r) => r.name)).not.toContain('Mark of Detection Half-Elf')
+      expect(result.current.races.map((race) => race.name)).toEqual(['Human', 'Elf'])
     })
   })
 
