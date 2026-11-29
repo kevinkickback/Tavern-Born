@@ -38,7 +38,7 @@ import {
 } from '@phosphor-icons/react'
 import PanelLeftClose from 'lucide-react/dist/esm/icons/panel-left-close'
 import PanelLeftOpen from 'lucide-react/dist/esm/icons/panel-left-open'
-import { lazy, type Ref, Suspense, useEffect, useState, useTransition } from 'react'
+import { lazy, type Ref, Suspense } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
@@ -312,8 +312,6 @@ function isContextItemActive(pathname: string, locationSearch: string, item: Con
 export function AppSidebar({ libraryControlsRef }: { libraryControlsRef?: Ref<HTMLDivElement> }) {
   const location = useLocation()
   const navigate = useNavigate()
-  const [pendingWorkspace, setPendingWorkspace] = useState<Workspace>()
-  const [navigationPending, startNavigation] = useTransition()
   const activeCharacter = useCharacterStore((state) => state.activeCharacter)
   const secondarySidebarOpen = useAppPreferencesStore((state) => state.secondarySidebarOpen)
   const toggleSecondarySidebar = useAppPreferencesStore((state) => state.toggleSecondarySidebar)
@@ -324,24 +322,6 @@ export function AppSidebar({ libraryControlsRef }: { libraryControlsRef?: Ref<HT
   const activeWorkspace =
     workspaces.find((workspace) => workspace.matches(location.pathname)) ?? workspaces[0]
   const isLibrary = location.pathname === '/'
-
-  useEffect(() => {
-    if (!navigationPending || !pendingWorkspace) return
-
-    // HashRouter can update the browser URL before the suspended route commits.
-    // A newer link, redirect, or history traversal cancels this button's feedback.
-    const browserNavigation: unknown = Reflect.get(window, 'navigation')
-    const target = browserNavigation instanceof EventTarget ? browserNavigation : window
-    const event = target === window ? 'popstate' : 'currententrychange'
-    const clearSupersededFeedback = () => {
-      if (window.location.hash !== `#${pendingWorkspace.path}`) {
-        setPendingWorkspace((current) => (current === pendingWorkspace ? undefined : current))
-      }
-    }
-    target.addEventListener(event, clearSupersededFeedback)
-    clearSupersededFeedback()
-    return () => target.removeEventListener(event, clearSupersededFeedback)
-  }, [navigationPending, pendingWorkspace])
 
   return (
     <div className="contents" data-testid="workspace-navigation">
@@ -354,7 +334,6 @@ export function AppSidebar({ libraryControlsRef }: { libraryControlsRef?: Ref<HT
             const WorkspaceIcon = workspace.icon
             const active = workspace.id === activeWorkspace.id
             const unavailable = Boolean(workspace.requiresCharacter && !activeCharacter)
-            const pending = navigationPending && pendingWorkspace === workspace && !unavailable
 
             const button = (
               <Tooltip key={workspace.id}>
@@ -364,11 +343,8 @@ export function AppSidebar({ libraryControlsRef }: { libraryControlsRef?: Ref<HT
                     aria-label={workspace.label}
                     aria-current={active ? 'page' : undefined}
                     aria-disabled={unavailable || undefined}
-                    aria-busy={pending || undefined}
                     onClick={() => {
-                      if (unavailable) return
-                      setPendingWorkspace(workspace)
-                      startNavigation(() => navigate(workspace.path))
+                      if (!unavailable) navigate(workspace.path)
                     }}
                     className={cn(
                       'relative flex size-12 items-center justify-center rounded-md border text-[1.625rem] transition-colors',
@@ -377,20 +353,12 @@ export function AppSidebar({ libraryControlsRef }: { libraryControlsRef?: Ref<HT
                         : active
                           ? 'border-primary/50 bg-sidebar-accent/15 text-primary'
                           : 'border-muted-foreground/45 bg-background/10 text-[color:var(--navigation-foreground)] hover:border-muted-foreground/75 hover:bg-secondary hover:text-foreground',
-                      pending &&
-                        'border-primary/70 bg-primary/15 text-primary transition-none hover:border-primary/70 hover:bg-primary/15 hover:text-primary',
                     )}
                   >
                     {active && (
                       <span className="absolute inset-y-2 left-0 w-0.5 rounded-r-full bg-primary" />
                     )}
                     <WorkspaceIcon weight={active ? 'fill' : 'regular'} />
-                    {pending && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute right-1.5 bottom-1.5 size-1.5 rounded-full bg-current"
-                      />
-                    )}
                   </button>
                 </TooltipTrigger>
                 <TooltipContent side="right" sideOffset={8}>

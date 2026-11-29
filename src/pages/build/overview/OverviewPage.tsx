@@ -1,106 +1,81 @@
-import { useMemo } from 'react'
-import { AdditionalContentBadge } from '@/components/character/AdditionalContentBadge'
-import { ManualAdjustments } from '@/components/character/ManualAdjustments'
+import { type ComponentProps, startTransition, useEffect, useState } from 'react'
 import { WorkspaceBody, WorkspacePage } from '@/components/workspace'
 import { useArmorClass } from '@/hooks/character/useArmorClass'
-import { useCharacterActions } from '@/hooks/character/useCharacterActions'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
-import { useCharacterReadiness } from '@/hooks/character/useCharacterReadiness'
 import { useHitPoints } from '@/hooks/character/useHitPoints'
-import {
-  characterUsesContentOutsideCatalog,
-  createGameDataAvailabilityIndex,
-} from '@/lib/character/additionalContentAvailability'
-import { getEffectiveSources } from '@/lib/sourceCompatibility'
-import { getImplicitSource } from '@/lib/sourcePresets'
+import { useSkills } from '@/hooks/character/useSkills'
 import { useCharacterStore } from '@/store/characterStore'
-import { useGameDataStore } from '@/store/gameDataStore'
-import { CharacterOverview } from './CharacterOverview'
-import { OverviewAttention } from './OverviewAttention'
+import { OverviewSectionsPlaceholder } from './OverviewSkeleton'
+import { OverviewSummary } from './OverviewSummary'
 import './overview.css'
+
+type OverviewSectionsModule = typeof import('./OverviewSections')
+let loadedSections: OverviewSectionsModule | undefined
+
+function DeferredOverviewSections(
+  props: ComponentProps<OverviewSectionsModule['OverviewSections']>,
+) {
+  const [sections, setSections] = useState<OverviewSectionsModule | 'unavailable' | undefined>(
+    loadedSections,
+  )
+
+  useEffect(() => {
+    if (sections) return
+    let detached = false
+    // Keep the summary visible while the lower sections load, without a route-level fallback.
+    void import('./OverviewSections').then(
+      (module) => {
+        loadedSections = module
+        if (!detached) startTransition(() => setSections(module))
+      },
+      () => {
+        if (!detached) setSections('unavailable')
+      },
+    )
+    return () => {
+      detached = true
+    }
+  }, [sections])
+
+  if (sections === 'unavailable') {
+    return (
+      <p role="alert" className="border-l-2 border-border px-3 py-3 text-muted-foreground">
+        Character details couldn’t load.
+      </p>
+    )
+  }
+  if (!sections) return <OverviewSectionsPlaceholder />
+  const { OverviewSections } = sections
+  return <OverviewSections {...props} />
+}
 
 export function BuildOverviewPage() {
   const character = useCharacterStore((state) => state.activeCharacter)
   const calculation = useCharacterCalculationContext(character)
-  const readiness = useCharacterReadiness(character)
-  const actions = useCharacterActions(character)
   const { effectiveAC } = useArmorClass()
   const { effectiveMaxHP, hitDicePools } = useHitPoints()
-  const gameData = useGameDataStore((state) => state.gameData)
-  const usingIncludedSrd = useGameDataStore(
-    (state) => !!state.sessionBundledSource || state.dataSourceConfig?.type === 'bundled',
-  )
-  const availability = useMemo(
-    () => gameData && createGameDataAvailabilityIndex(gameData),
-    [gameData],
-  )
-  const hasUnavailableContent = useMemo(
-    () =>
-      !!character && !!availability && characterUsesContentOutsideCatalog(character, availability),
-    [character, availability],
-  )
+  const skillChecks = useSkills()
 
-  const sources = useMemo(() => {
-    if (!character) return []
-    const catalog = gameData?.sources ?? []
-    const names = new Map(
-      catalog.map((source) => [source.abbreviation.trim().toUpperCase(), source.name]),
-    )
-    return getEffectiveSources(character.allowedSources ?? [], character.originSystem, catalog).map(
-      (id) => ({
-        id,
-        name:
-          usingIncludedSrd && id === getImplicitSource(character.originSystem)
-            ? 'Included SRD'
-            : (names.get(id) ?? id),
-        unavailable: !!gameData && !names.has(id),
-      }),
-    )
-  }, [character, gameData, usingIncludedSrd])
-
-  if (!character || !calculation || !readiness) return null
+  if (!character || !calculation) return null
 
   return (
     <WorkspacePage>
       <WorkspaceBody className="overview-stable-scroll bg-workspace-pane p-4">
-        <div className="@container mx-auto flex w-full max-w-7xl flex-col gap-3">
-          {hasUnavailableContent && (
-            <aside
-              aria-label="Unavailable saved content"
-              className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2"
-            >
-              <AdditionalContentBadge showLabel />
-              <p className="text-sm text-muted-foreground">
-                Some choices are unavailable in the current game data. Your choices are still saved.
-                Load their original source to use them fully.
-              </p>
-            </aside>
-          )}
-          <CharacterOverview
-            key={character.id}
-            calculation={calculation}
-            actions={actions}
-            effectiveAC={effectiveAC}
-            effectiveMaxHP={effectiveMaxHP}
-            hitDicePools={hitDicePools}
-            sources={sources}
-            manualAdjustments={
-              <aside aria-label="Manual Adjustments" className="grid min-w-0 grid-rows-1">
-                <ManualAdjustments />
-              </aside>
-            }
-            attention={
-              <OverviewAttention
-                key={JSON.stringify([
-                  character.background.trim(),
-                  character.backgroundSource?.trim(),
-                ])}
-                character={character}
-                background={calculation.background}
-                readiness={readiness}
-              />
-            }
-          />
+        <div className="@container mx-auto w-full max-w-7xl">
+          <div key={character.id} className="overview-portrait-dashboard">
+            <OverviewSummary
+              calculation={calculation}
+              effectiveAC={effectiveAC}
+              effectiveMaxHP={effectiveMaxHP}
+              passivePerception={skillChecks.passivePerception}
+            />
+            <DeferredOverviewSections
+              character={character}
+              calculation={calculation}
+              hitDicePools={hitDicePools}
+              skillChecks={skillChecks}
+            />
+          </div>
         </div>
       </WorkspaceBody>
     </WorkspacePage>

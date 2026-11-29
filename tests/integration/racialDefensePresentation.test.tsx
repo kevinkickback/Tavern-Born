@@ -52,7 +52,7 @@ test('Overview and PDF keep independent fire while exact refresh removes acid/po
       </MemoryRouter>
     </TooltipProvider>,
   )
-  fireEvent.keyDown(screen.getByRole('tab', { name: 'Resources' }), { key: 'Enter' })
+  fireEvent.keyDown(await screen.findByRole('tab', { name: 'Resources' }), { key: 'Enter' })
   const combat = screen.getByRole('tabpanel', { name: 'Resources' })
   expect(within(combat).getByText('Acid')).toBeTruthy()
   act(() =>

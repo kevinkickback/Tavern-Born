@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { HashRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import { HashRouter, Navigate, Outlet, Route, Routes, useMatch } from 'react-router-dom'
 import { Toaster, toast } from 'sonner'
 import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
 import { AppLayout } from '@/components/layout/AppLayout'
@@ -21,6 +21,8 @@ import { UpdateProgressModal } from '@/components/updates/UpdateProgressModal'
 import { useDataInit } from '@/hooks/data/useDataInit'
 import { useAppUpdatePreference } from '@/hooks/useAppUpdatePreference'
 import { setAccentTheme, setAppearanceTheme } from '@/lib/themeManager'
+import { OverviewRoute } from '@/pages/build/overview/OverviewRoute'
+import { CompendiumSkeleton } from '@/pages/compendium/CompendiumSkeleton'
 import { applyUiScale, useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 
@@ -52,11 +54,6 @@ const BuildProficienciesPage = lazy(() =>
 )
 const BuildRacePage = lazy(() =>
   import('@/pages/build/race/RacePage').then((module) => ({ default: module.BuildRacePage })),
-)
-const BuildOverviewPage = lazy(() =>
-  import('@/pages/build/overview/OverviewPage').then((module) => ({
-    default: module.BuildOverviewPage,
-  })),
 )
 const AdjustmentsPage = lazy(() =>
   import('@/pages/adjustments/AdjustmentsPage').then((module) => ({
@@ -109,6 +106,9 @@ const SpellsPage = lazy(() =>
 )
 
 function RouteLoadingFallback() {
+  const isCompendium = useMatch('/compendium')
+  if (isCompendium) return <CompendiumSkeleton />
+
   return (
     <div
       className="flex min-h-48 items-center justify-center text-sm text-muted-foreground"
@@ -177,7 +177,11 @@ function App() {
   const updateReturnFocus = useRef<HTMLElement | null>(null)
   const [initialRouteReady, setInitialRouteReady] = useState(false)
   const [startupComplete, setStartupComplete] = useState(false)
-  const workspaceRoute = <WorkspaceRoute onReady={setInitialRouteReady} />
+  const workspaceRoute = (
+    <Suspense fallback={initialRouteReady ? <RouteLoadingFallback /> : null}>
+      <WorkspaceRoute onReady={setInitialRouteReady} />
+    </Suspense>
+  )
   const canOpenStartupDialogs = initialRouteReady && startupComplete
   const finishStartup = useCallback(() => setStartupComplete(true), [])
   const openAppUpdate = useCallback(() => {
@@ -249,43 +253,38 @@ function App() {
           <AppLayout
             onOpenAppUpdate={hasAppUpdate || downloadedVersion ? openAppUpdate : undefined}
           >
-            <Suspense fallback={initialRouteReady ? <RouteLoadingFallback /> : null}>
-              <Routes>
-                <Route element={<RequireActiveCharacter />}>
-                  <Route path="/build" element={<Navigate to="/build/overview" replace />} />
-                  <Route path="/build/review" element={<Navigate to="/build/overview" replace />} />
-                  <Route path="/details" element={<Navigate to="/details/portrait" replace />} />
-                  <Route element={workspaceRoute}>
-                    <Route path="/build/overview" element={<BuildOverviewPage />} />
-                    <Route path="/build/race" element={<BuildRacePage />} />
-                    <Route path="/build/class" element={<BuildClassPage />} />
-                    <Route path="/build/background" element={<BuildBackgroundPage />} />
-                    <Route path="/build/proficiencies" element={<BuildProficienciesPage />} />
-                    <Route path="/build/ability-scores" element={<BuildAbilityScoresPage />} />
-                    <Route path="/build/adjustments" element={<AdjustmentsPage />} />
-                    <Route path="/feats" element={<FeatsPage />} />
-                    <Route path="/spells" element={<SpellsPage />} />
-                    <Route path="/equipment" element={<EquipmentPage />} />
-                    <Route path="/rules" element={<RulesPage />} />
-                    <Route path="/details/portrait" element={<PortraitPage />} />
-                    <Route path="/details/characteristics" element={<CharacteristicsPage />} />
-                    <Route path="/details/conditions" element={<ConditionsPage />} />
-                    <Route path="/sources" element={<SourcesPage />} />
-                    <Route path="/character-sheet/*" element={<CharacterSheetRoutes />} />
-                  </Route>
-                </Route>
+            <Routes>
+              <Route element={<RequireActiveCharacter />}>
+                <Route path="/build" element={<Navigate to="/build/overview" replace />} />
+                <Route path="/build/review" element={<Navigate to="/build/overview" replace />} />
+                <Route path="/details" element={<Navigate to="/details/portrait" replace />} />
                 <Route element={workspaceRoute}>
-                  <Route
-                    path="/"
-                    element={<HomePage showCompatibilityDialog={startupComplete} />}
-                  />
-                  <Route path="/compendium" element={<CompendiumPage />} />
-                  <Route path="/settings" element={<SettingsPage />} />
+                  <Route path="/build/overview" element={<OverviewRoute />} />
+                  <Route path="/build/race" element={<BuildRacePage />} />
+                  <Route path="/build/class" element={<BuildClassPage />} />
+                  <Route path="/build/background" element={<BuildBackgroundPage />} />
+                  <Route path="/build/proficiencies" element={<BuildProficienciesPage />} />
+                  <Route path="/build/ability-scores" element={<BuildAbilityScoresPage />} />
+                  <Route path="/build/adjustments" element={<AdjustmentsPage />} />
+                  <Route path="/feats" element={<FeatsPage />} />
+                  <Route path="/spells" element={<SpellsPage />} />
+                  <Route path="/equipment" element={<EquipmentPage />} />
+                  <Route path="/rules" element={<RulesPage />} />
+                  <Route path="/details/portrait" element={<PortraitPage />} />
+                  <Route path="/details/characteristics" element={<CharacteristicsPage />} />
+                  <Route path="/details/conditions" element={<ConditionsPage />} />
+                  <Route path="/sources" element={<SourcesPage />} />
+                  <Route path="/character-sheet/*" element={<CharacterSheetRoutes />} />
                 </Route>
-                <Route path="/settings/*" element={<Navigate to="/settings" replace />} />
-                <Route path="*" element={workspaceRoute} />
-              </Routes>
-            </Suspense>
+              </Route>
+              <Route element={workspaceRoute}>
+                <Route path="/" element={<HomePage showCompatibilityDialog={startupComplete} />} />
+                <Route path="/compendium" element={<CompendiumPage />} />
+                <Route path="/settings" element={<SettingsPage />} />
+              </Route>
+              <Route path="/settings/*" element={<Navigate to="/settings" replace />} />
+              <Route path="*" element={workspaceRoute} />
+            </Routes>
           </AppLayout>
           <Toaster
             position="bottom-right"

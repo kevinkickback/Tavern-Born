@@ -1,4 +1,5 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -292,10 +293,11 @@ describe('representative character consumers', () => {
     expect(screen.getByText('Max HP', { exact: true }).nextElementSibling?.textContent).toBe(
       String(fixture.expected.maxHitPoints),
     )
+    await userEvent.setup().click(await screen.findByRole('tab', { name: 'Resources' }))
     expect(screen.getByTestId('overview-movement-walk').textContent).toContain(
       String(fixture.expected.walkingSpeed),
     )
-    expect(screen.getByRole('heading', { name: 'Needs attention' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Needs attention' })).toBeTruthy()
     if (!expectedIssues.length) expect(screen.getByText('No required actions')).toBeTruthy()
 
     expect(snapshot.profileIds).toEqual(fixture.expected.profileIds)

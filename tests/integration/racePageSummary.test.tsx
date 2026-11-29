@@ -299,7 +299,7 @@ describe('Race page summary', () => {
     expect(screen.queryByRole('button', { name: /(?:edit|manage) movement/i })).toBeNull()
   })
 
-  test('shows racial speeds without the character’s movement adjustments', () => {
+  test('shows racial speeds without the character’s movement adjustments', async () => {
     const race = makeRaceFixture({
       name: 'Aarakocra',
       source: 'TEST',
@@ -352,6 +352,7 @@ describe('Race page summary', () => {
         </MemoryRouter>
       </TooltipProvider>,
     )
+    await userEvent.setup().click(await screen.findByRole('tab', { name: 'Resources' }))
     expect(screen.getByTestId('overview-movement-swim').textContent).toBe('Swim 50 ft.')
     expect(screen.getByTestId('overview-movement-fly').textContent).toBe('Fly 70 ft.')
   })

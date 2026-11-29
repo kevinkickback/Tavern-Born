@@ -99,7 +99,7 @@ async function confirm() {
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 }
 async function overviewActions() {
-  const preview = within(screen.getByTestId('overview-attention'))
+  const preview = within(await screen.findByTestId('overview-attention'))
   const showAll = preview.queryByRole('button', { name: /^View all \d+ actions$/ })
   if (!showAll) return preview
   fireEvent.click(showAll)

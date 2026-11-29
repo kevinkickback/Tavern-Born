@@ -1,5 +1,4 @@
 import {
-  ArrowRight,
   Backpack,
   Books,
   Certificate,
@@ -11,17 +10,15 @@ import {
   Star,
   Sword,
 } from '@phosphor-icons/react'
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { GameContent } from '@/components/editor/GameContent'
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { RulesPreviewButton } from '@/components/editor/RulesPreviewButton'
 import { getSpellPreviewDescriptor } from '@/components/editor/rulesPreviewReferences'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useClassResources } from '@/hooks/character/useClassResources'
+import type { HitPointsState } from '@/hooks/character/useHitPoints'
 import { useSavingThrows } from '@/hooks/character/useSavingThrows'
-import { useSkills } from '@/hooks/character/useSkills'
+import type { SkillsState } from '@/hooks/character/useSkills'
 import { useSpellSlots } from '@/hooks/character/useSpellSlots'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import {
@@ -33,17 +30,11 @@ import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
-import {
-  ABILITY_ABBREVIATIONS,
-  ABILITY_NAMES,
-  formatModifier,
-} from '@/lib/calculations/abilityScores'
+import { formatModifier } from '@/lib/calculations/abilityScores'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getEffectiveDefensiveTraits } from '@/lib/calculations/defensiveTraits'
 import { isCharacterEffectActive } from '@/lib/calculations/effects'
-import { getProficiencyBonus } from '@/lib/calculations/gameRules'
 import {
-  getRaceDisplayName,
   getRacialSourceDisplayName,
   getSpellProfileDisplayLabel,
 } from '@/lib/calculations/raceDisplay'
@@ -55,9 +46,7 @@ import {
   createOptionalClassFeatureActivity,
   getActiveOptionalClassFeatureDeclarations,
 } from '@/lib/character/optionalClassFeatureActivity'
-import { getCharacterClassEntries, getTotalCharacterLevel } from '@/lib/characterUtils'
 import { capitalizeLabel, formatProficiencyLabel } from '@/lib/displayLabels'
-import { resolvePortraitSrc } from '@/lib/portraitConstants'
 import { normalizeKey } from '@/lib/provenance/normalization'
 import {
   getEntryWithHoverTitles,
@@ -78,8 +67,8 @@ const ACTION_GROUPS: Array<{ kind: CharacterAction['kind']; label: string }> = [
   { kind: 'special', label: 'Rules & Special' },
 ]
 
-const PRIMARY_MOVEMENT = ['walk', 'swim', 'fly', 'climb']
 const DETAIL_GRID = 'overview-detail-grid'
+const PRIMARY_MOVEMENT = ['walk', 'swim', 'fly', 'climb']
 
 const CURRENCY = [
   ['cp', 'Copper pieces', 'text-orange-600 dark:text-orange-400'],
@@ -98,33 +87,6 @@ function duplicateNames(entries: readonly { name: string }[]) {
     seen.add(key)
   }
   return duplicates
-}
-
-function OverviewStat({
-  label,
-  value,
-  accent,
-}: {
-  label: string
-  value: string | number
-  accent?: 'armor' | 'health'
-}) {
-  return (
-    <div className="min-w-0 text-center">
-      <div className="text-[0.6875rem] font-semibold uppercase leading-tight text-muted-foreground">
-        {label}
-      </div>
-      <div
-        className={cn(
-          'mt-1 text-2xl font-semibold leading-tight tabular-nums',
-          accent === 'armor' && 'text-primary',
-          accent === 'health' && 'text-red-800 dark:text-red-400',
-        )}
-      >
-        {value}
-      </div>
-    </div>
-  )
 }
 
 function OverviewRuleEntry({
@@ -180,29 +142,6 @@ function OverviewRuleEntry({
   )
 }
 
-function DetailEntry({
-  name,
-  source,
-  children,
-  status,
-}: {
-  name: string
-  source?: string
-  children?: ReactNode
-  status?: string
-}) {
-  return (
-    <li className="rounded-lg border border-border/80 bg-surface-raised/35 p-3">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-medium">{name}</span>
-        {status && <Badge variant="outline">{status}</Badge>}
-        {source && <span className="text-xs text-muted-foreground">{source}</span>}
-      </div>
-      {children && <div className="mt-2 text-sm text-muted-foreground">{children}</div>}
-    </li>
-  )
-}
-
 function actionMechanics(action: CharacterAction): string[] {
   const details: string[] = []
   if (action.attackBonus !== undefined) details.push(`${formatModifier(action.attackBonus)} to hit`)
@@ -229,7 +168,7 @@ function actionMechanics(action: CharacterAction): string[] {
 function ProficiencyList({ label, values }: { label: string; values: readonly string[] }) {
   return (
     <div className="min-w-0">
-      <h3 className="text-xs font-semibold uppercase tracking-wider text-primary">{label}</h3>
+      <h3 className="overview-detail-heading">{label}</h3>
       <p className="mt-1 wrap-anywhere text-sm">
         {values.length ? values.map(formatProficiencyLabel).join(', ') : 'None'}
       </p>
@@ -316,7 +255,10 @@ function OverviewDetails({
   }
 
   return (
-    <section aria-label="Character details" className="overview-portrait-details">
+    <section
+      aria-label="Character details"
+      className="overview-section-surface min-w-0 rounded-xl border border-border"
+    >
       <h2 className="text-lg font-semibold">Character details</h2>
       <Tabs value={tab.value} onValueChange={selectTab} className="mt-2 gap-0">
         <TabsList aria-label="Character detail sections" className="overview-portrait-detail-tabs">
@@ -329,7 +271,11 @@ function OverviewDetails({
         </TabsList>
         <div ref={panelsRef} style={{ minBlockSize: tab.minBlockSize }}>
           {tabs.map(({ id, panel }) => (
-            <TabsContent key={id} value={id} className="overview-portrait-detail-panel">
+            <TabsContent
+              key={id}
+              value={id}
+              className="overview-detail-content overview-portrait-detail-panel"
+            >
               {panel}
             </TabsContent>
           ))}
@@ -339,29 +285,23 @@ function OverviewDetails({
   )
 }
 
-export function CharacterOverview({
+export function CharacterOverviewDetails({
   calculation,
   actions,
-  effectiveAC,
-  effectiveMaxHP,
   hitDicePools,
+  skillChecks,
   sources,
-  attention,
-  manualAdjustments,
 }: {
   calculation: CharacterCalculationContext
   actions: CharacterAction[]
-  effectiveAC: number
-  effectiveMaxHP: number
-  hitDicePools: Array<{ id: string; label: string; die: number; max: number; used: number }>
+  hitDicePools: HitPointsState['hitDicePools']
+  skillChecks: SkillsState
   sources: readonly { id: string; name: string; unavailable: boolean }[]
-  attention: ReactNode
-  manualAdjustments: ReactNode
 }) {
   const { character } = calculation
-  const navigate = useNavigate()
-  const { skills, passivePerception, passiveInvestigation, passiveInsight } = useSkills()
   const { savingThrows } = useSavingThrows()
+  const { skills, passivePerception, passiveInvestigation, passiveInsight } = skillChecks
+  const passiveHeadingId = useId()
   const { resources, unlimitedWildShape } = useClassResources()
   const spellcasting = useSpellSlots()
   const spellLookup = useSpellLookup()
@@ -390,8 +330,6 @@ export function CharacterOverview({
     () => new Set(filteredData.feats.map((feat) => getEntityLookupKey(feat.name, feat.source))),
     [filteredData.feats],
   )
-  const level = getTotalCharacterLevel(character)
-  const classes = getCharacterClassEntries(character)
   const racialFeatureNames = new Set(
     Object.entries(character.provenance.features ?? {})
       .filter(([, tags]) =>
@@ -485,6 +423,10 @@ export function CharacterOverview({
   const repeatedSpells = duplicateNames(spells)
   const repeatedItems = duplicateNames(calculation.equipment.all)
   const repeatedFeats = duplicateNames(selectedFeats)
+  const repeatedResources = duplicateNames([
+    ...resources.map(({ label }) => ({ name: label })),
+    ...(unlimitedWildShape ? [{ name: 'Wild Shape' }] : []),
+  ])
   const repeatedChoices = duplicateNames(
     effectiveClassChoiceSelections.map(({ label }) => ({ name: label })),
   )
@@ -496,119 +438,6 @@ export function CharacterOverview({
     })),
     ...spellcasting.racialSpellcastingDetails,
   ]
-  const identity = (
-    <div className="overview-identity flex min-w-0 items-center gap-3">
-      {character.portrait && (
-        <div className="overview-portrait">
-          <img
-            src={resolvePortraitSrc(character.portrait)}
-            alt={`${character.name || 'Character'} portrait`}
-            className="block h-full w-full object-cover object-[50%_25%]"
-          />
-        </div>
-      )}
-      <div className="min-w-0 flex-1">
-        <h2 className="break-words text-xl font-bold leading-tight">
-          {character.name || 'Unnamed Character'}
-        </h2>
-        <p className="mt-1 break-words text-sm text-muted-foreground">
-          Level {level} ·{' '}
-          {getRaceDisplayName(character.race, character.subrace) || 'Species undecided'}
-        </p>
-        <p className="mt-1 break-words text-sm">
-          {classes
-            .slice(0, 3)
-            .map(({ name, subclass }) => (subclass ? `${name} (${subclass})` : name))
-            .join(' / ') || 'Class undecided'}
-          {classes.length > 3 && ` +${classes.length - 3} more`}
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {character.background || 'Background undecided'} · {character.originSystem} rules
-        </p>
-      </div>
-    </div>
-  )
-
-  const combat = (
-    <div data-slot="overview-combat-stats" className="overview-combat">
-      <div className="overview-combat-values">
-        <OverviewStat label="Armor Class" value={effectiveAC} accent="armor" />
-        <OverviewStat label="Max HP" value={effectiveMaxHP} accent="health" />
-        <OverviewStat label="Proficiency" value={formatModifier(getProficiencyBonus(level))} />
-        <OverviewStat label="Initiative" value={formatModifier(calculation.initiativeModifier)} />
-      </div>
-      <div className="overview-movement">
-        {PRIMARY_MOVEMENT.map((mode) => {
-          const speed = calculation.movement.speeds[mode]
-          return (
-            <span
-              key={mode}
-              className={speed === undefined ? 'text-muted-foreground' : 'text-primary'}
-              data-testid={`overview-movement-${mode}`}
-            >
-              {capitalizeLabel(mode)} {speed === undefined ? '—' : `${speed} ft.`}
-            </span>
-          )
-        })}
-        {Object.entries(calculation.movement.speeds)
-          .filter(([mode]) => !PRIMARY_MOVEMENT.includes(mode))
-          .map(([mode, speed]) => (
-            <span key={mode} data-testid={`overview-movement-${mode}`}>
-              {capitalizeLabel(mode)} {speed} ft.
-            </span>
-          ))}
-        {calculation.movement.hover && <span>Hover</span>}
-        {calculation.senses.map((sense) => (
-          <span key={sense.type}>
-            {capitalizeLabel(sense.type)}
-            {sense.range != null ? ` ${sense.range} ft.` : ''}
-          </span>
-        ))}
-      </div>
-    </div>
-  )
-
-  const abilities = (
-    <div data-slot="overview-ability-scores" className="overview-abilities">
-      <div className="overview-ability-values">
-        {ABILITY_NAMES.map((ability) => (
-          <div
-            key={ability}
-            className="min-w-0 text-center"
-            data-testid={`overview-ability-${ability}`}
-          >
-            <div className="text-[0.6875rem] font-semibold leading-tight text-muted-foreground">
-              {ABILITY_ABBREVIATIONS[ability]}
-            </div>
-            <div className="mt-1 text-2xl font-semibold leading-tight tabular-nums">
-              {calculation.abilityScores.total[ability]}
-            </div>
-            <div className="text-xs tabular-nums text-muted-foreground">
-              ({formatModifier(calculation.abilityScores.modifiers[ability])})
-            </div>
-          </div>
-        ))}
-      </div>
-      <section aria-label="Passive scores" className="overview-portrait-passives">
-        <h3 className="text-xs font-semibold text-muted-foreground">Passive checks</h3>
-        <dl>
-          <div>
-            <dt>Perception</dt>
-            <dd>{passivePerception}</dd>
-          </div>
-          <div>
-            <dt>Investigation</dt>
-            <dd>{passiveInvestigation}</dd>
-          </div>
-          <div>
-            <dt>Insight</dt>
-            <dd>{passiveInsight}</dd>
-          </div>
-        </dl>
-      </section>
-    </div>
-  )
-
   const skillsSection = (
     <>
       <div className="overview-skills-layout">
@@ -619,13 +448,17 @@ export function CharacterOverview({
           <ProficiencyList label="Languages" values={character.proficiencies.languages} />
         </div>
         <div className="overview-saving-throws py-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Saving throws
-          </h3>
+          <h3 className="overview-detail-heading">Saving throws</h3>
           <div className="mt-1 grid grid-cols-2 gap-1 text-sm sm:grid-cols-3">
             {savingThrows.map((save) => (
               <span key={save.ability} className={cn(save.proficient && 'font-medium')}>
-                <span className={save.proficient ? 'text-primary' : 'text-muted-foreground'}>
+                <span
+                  className={
+                    save.proficient
+                      ? 'overview-proficiency-marker text-primary'
+                      : 'text-muted-foreground'
+                  }
+                >
                   {save.proficient ? '●' : '○'}
                 </span>{' '}
                 {capitalizeLabel(save.ability)} {save.modifierString}
@@ -633,10 +466,8 @@ export function CharacterOverview({
             ))}
           </div>
         </div>
-        <div className="overview-skill-list py-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Skills
-          </h3>
+        <div className="overview-skill-list pt-3">
+          <h3 className="overview-detail-heading">Skills</h3>
           <div className="overview-skills">
             {skills.map((skill) => (
               <span
@@ -645,7 +476,9 @@ export function CharacterOverview({
               >
                 <span
                   className={
-                    skill.expertise || skill.proficient ? 'text-primary' : 'text-muted-foreground'
+                    skill.expertise || skill.proficient
+                      ? 'overview-proficiency-marker text-primary'
+                      : 'text-muted-foreground'
                   }
                 >
                   {skill.expertise ? '◆' : skill.proficient ? '●' : '○'}
@@ -654,10 +487,29 @@ export function CharacterOverview({
               </span>
             ))}
           </div>
+          <p className="mt-2 text-center text-xs text-muted-foreground">
+            ◆ Expertise · ● Proficient
+          </p>
+          <section aria-labelledby={passiveHeadingId} className="mt-4 border-t border-border pt-3">
+            <h3 id={passiveHeadingId} className="overview-detail-heading">
+              Passive checks
+            </h3>
+            <dl className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+              <div className="flex items-baseline gap-2">
+                <dt>Perception</dt>
+                <dd className="font-semibold text-primary tabular-nums">{passivePerception}</dd>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <dt>Investigation</dt>
+                <dd className="font-semibold text-primary tabular-nums">{passiveInvestigation}</dd>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <dt>Insight</dt>
+                <dd className="font-semibold text-primary tabular-nums">{passiveInsight}</dd>
+              </div>
+            </dl>
+          </section>
         </div>
-        <p className="overview-skill-legend pt-2 text-center text-xs text-muted-foreground">
-          ◆ Expertise · ● Proficient
-        </p>
       </div>
     </>
   )
@@ -669,27 +521,34 @@ export function CharacterOverview({
           {ACTION_GROUPS.map(({ kind, label }) => {
             const grouped = nonSpellActions.filter((action) => action.kind === kind)
             if (!grouped.length) return null
+            const repeatedActions = duplicateNames(grouped)
             return (
               <section key={kind}>
-                <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  {label}
-                </h3>
-                <ul className="overview-action-entries space-y-2">
+                <h3 className="mb-2 overview-detail-heading">{label}</h3>
+                <ul className={DETAIL_GRID}>
                   {grouped.map((action) => (
-                    <DetailEntry
+                    <OverviewRuleEntry
                       key={action.id}
+                      id={action.id}
                       name={action.name}
-                      source={getRacialSourceDisplayName(character, action.source)}
+                      lookup={previewLookup}
+                      source={[
+                        getRacialSourceDisplayName(character, action.source),
+                        action.source.source,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                      showSource={repeatedActions.has(normalizeKey(action.name))}
                       status={!action.active ? 'Inactive' : undefined}
-                    >
-                      <div className="space-y-1">
-                        {actionMechanics(action).length > 0 && (
-                          <p>{actionMechanics(action).join(' · ')}</p>
-                        )}
-                        {action.description && <GameContent entry={action.description} />}
-                        {action.inactiveReason && <p>Inactive: {action.inactiveReason}</p>}
-                      </div>
-                    </DetailEntry>
+                      entry={{
+                        type: 'entries',
+                        entries: [
+                          actionMechanics(action).join(' · '),
+                          action.description,
+                          action.inactiveReason && `Inactive: ${action.inactiveReason}`,
+                        ].filter(Boolean),
+                      }}
+                    />
                   ))}
                 </ul>
               </section>
@@ -706,9 +565,7 @@ export function CharacterOverview({
     <>
       <div className="overview-trait-groups space-y-4">
         <section>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Species traits
-          </h3>
+          <h3 className="mb-2 overview-detail-heading">Species traits</h3>
           {racialFeatures.length > 0 && (
             <FeatureList
               features={racialFeatures}
@@ -736,9 +593,7 @@ export function CharacterOverview({
           )}
         </section>
         <section>
-          <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Class, subclass & other features
-          </h3>
+          <h3 className="mb-2 overview-detail-heading">Class, subclass & other features</h3>
           <FeatureList
             features={otherFeatures}
             entriesByKey={featureEntriesByKey}
@@ -768,9 +623,7 @@ export function CharacterOverview({
         </section>
         {(character.classChoiceSelections?.length ?? 0) > 0 && (
           <section>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Feature choices
-            </h3>
+            <h3 className="mb-2 overview-detail-heading">Feature choices</h3>
             <ul className={DETAIL_GRID}>
               {effectiveClassChoiceSelections.map((choice) => (
                 <OverviewRuleEntry
@@ -818,9 +671,7 @@ export function CharacterOverview({
         )}
         {conditionalNotes.length > 0 && (
           <section>
-            <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Conditional notes
-            </h3>
+            <h3 className="mb-2 overview-detail-heading">Conditional notes</h3>
             <ul className={DETAIL_GRID}>
               {conditionalNotes.map((effect) => (
                 <OverviewRuleEntry
@@ -896,9 +747,7 @@ export function CharacterOverview({
             ))}
             {spellcasting.slots.length > 0 && (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 first:pt-0">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  Spell slots
-                </h3>
+                <h3 className="overview-detail-heading">Spell slots</h3>
                 <div className="flex flex-wrap gap-1.5">
                   {spellcasting.slots.map((slot) => (
                     <Badge
@@ -916,9 +765,7 @@ export function CharacterOverview({
         )}
         {spells.length ? (
           <div className="pt-2 first:pt-0">
-            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Spells
-            </h3>
+            <h3 className="mb-1 overview-detail-heading">Spells</h3>
             <ul className={DETAIL_GRID}>
               {spells.map((spell) => (
                 <OverviewRuleEntry
@@ -992,9 +839,7 @@ export function CharacterOverview({
       )}
       {character.currency && (
         <div className="mt-2 border-t border-border pt-2">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Currency
-          </h3>
+          <h3 className="overview-detail-heading">Currency</h3>
           <ul className="mt-1.5 flex flex-wrap gap-1.5">
             {CURRENCY.map(([coin, label, color]) => (
               <li key={coin}>
@@ -1016,11 +861,48 @@ export function CharacterOverview({
   const resourcesSection = (
     <>
       <div className="space-y-4 text-sm">
+        <div>
+          <h3 className="overview-detail-heading">Movement</h3>
+          <ul className={cn(DETAIL_GRID, 'mt-1')}>
+            {[
+              ...PRIMARY_MOVEMENT,
+              ...Object.keys(calculation.movement.speeds).filter(
+                (mode) => !PRIMARY_MOVEMENT.includes(mode),
+              ),
+            ].map((mode) => {
+              const speed = calculation.movement.speeds[mode]
+              return (
+                <li
+                  key={mode}
+                  className={cn(
+                    'overview-detail-item',
+                    speed === undefined && 'text-muted-foreground',
+                  )}
+                  data-testid={`overview-movement-${mode}`}
+                >
+                  {capitalizeLabel(mode)} {speed === undefined ? '—' : `${speed} ft.`}
+                </li>
+              )
+            })}
+            {calculation.movement.hover && <li className="overview-detail-item">Hover</li>}
+          </ul>
+        </div>
+        {calculation.senses.length > 0 && (
+          <div>
+            <h3 className="overview-detail-heading">Senses</h3>
+            <ul className={cn(DETAIL_GRID, 'mt-1')}>
+              {calculation.senses.map((sense) => (
+                <li key={sense.type} className="overview-detail-item">
+                  {capitalizeLabel(sense.type)}
+                  {sense.range != null ? ` ${sense.range} ft.` : ''}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {hitDicePools.length > 0 && (
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-primary">
-              Hit dice
-            </h3>
+            <h3 className="overview-detail-heading">Hit dice</h3>
             <div className="mt-1 flex flex-wrap gap-1.5">
               {hitDicePools.map((pool) => (
                 <Badge key={pool.id} variant="outline" className="tabular-nums">
@@ -1031,20 +913,37 @@ export function CharacterOverview({
           </div>
         )}
         {(resources.length > 0 || unlimitedWildShape) && (
-          <ul className="overview-resource-list space-y-2">
+          <ul className={DETAIL_GRID}>
             {unlimitedWildShape && (
-              <DetailEntry name="Wild Shape" source="Druid">
-                <p>Unlimited uses · Archdruid</p>
-              </DetailEntry>
+              <OverviewRuleEntry
+                id={`${character.id}:unlimited-wild-shape`}
+                name="Wild Shape"
+                source="Druid"
+                showSource={repeatedResources.has('wild shape')}
+                lookup={previewLookup}
+                entry="Unlimited uses · Archdruid"
+              />
             )}
-            {resources.map((resource) => (
-              <DetailEntry key={resource.id} name={resource.label} source={resource.className}>
-                <p>
-                  {resource.current}/{resource.max} available · {resource.recoveryText}
-                  {resource.usageText && ` · ${resource.usageText}`}
-                </p>
-              </DetailEntry>
-            ))}
+            {resources.map((resource) => {
+              const id = JSON.stringify([resource.className, resource.classSource, resource.id])
+              return (
+                <OverviewRuleEntry
+                  key={id}
+                  id={id}
+                  name={resource.label}
+                  source={[resource.className, resource.classSource].filter(Boolean).join(' · ')}
+                  showSource={repeatedResources.has(normalizeKey(resource.label))}
+                  lookup={previewLookup}
+                  entry={{
+                    type: 'entries',
+                    entries: [
+                      `${resource.current}/${resource.max} available · ${resource.recoveryText}`,
+                      resource.usageText,
+                    ].filter(Boolean),
+                  }}
+                />
+              )
+            })}
           </ul>
         )}
         {spellcasting.slots.length > 0 && (
@@ -1082,25 +981,19 @@ export function CharacterOverview({
   )
 
   const sourcesSection = (
-    <>
-      <ul className="overview-source-list space-y-1.5 text-sm">
-        {sources.map(({ id, name, unavailable }) => (
-          <li
-            key={id}
-            className="flex flex-wrap items-center gap-2 rounded-md bg-surface-raised/50 px-2.5 py-1.5"
-          >
-            <Badge variant="outline" className="text-primary">
-              {id}
-            </Badge>
-            {name !== id && <span>{name}</span>}
-            {unavailable && <span className="text-xs text-muted-foreground">Unavailable</span>}
-          </li>
-        ))}
-      </ul>
-      <Button className="mt-3" variant="outline" size="sm" onClick={() => navigate('/sources')}>
-        Configure sources <ArrowRight />
-      </Button>
-    </>
+    <ul aria-label="Content sources" className={cn(DETAIL_GRID, 'overview-source-grid text-sm')}>
+      {sources.map(({ id, name, unavailable }) => (
+        <li key={id} className="overview-detail-item wrap-anywhere">
+          <span className="block font-medium">{name}</span>
+          {(name !== id || unavailable) && (
+            <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+              {name !== id && <span>{id}</span>}
+              {unavailable && <span>Unavailable</span>}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
   )
 
   const detailTabs = [
@@ -1114,23 +1007,5 @@ export function CharacterOverview({
     { id: 'sources', label: 'Sources', icon: Books, panel: sourcesSection },
   ]
 
-  return (
-    <div className="overview-portrait-dashboard">
-      <section aria-label="Character overview" className="overview-portrait-summary">
-        <div
-          className="overview-portrait-banner"
-          data-has-portrait={!!character.portrait || undefined}
-        >
-          {identity}
-          {combat}
-        </div>
-        {abilities}
-      </section>
-      <div className="overview-panels">
-        {attention}
-        {manualAdjustments}
-      </div>
-      <OverviewDetails tabs={detailTabs} />
-    </div>
-  )
+  return <OverviewDetails tabs={detailTabs} />
 }

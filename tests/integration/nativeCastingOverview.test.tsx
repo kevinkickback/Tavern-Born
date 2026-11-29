@@ -46,7 +46,7 @@ async function overview(
       <BuildOverviewPage />
     </MemoryRouter>,
   )
-  await userEvent.setup().click(screen.getByRole('tab', { name: 'Spells' }))
+  await userEvent.setup().click(await screen.findByRole('tab', { name: 'Spells' }))
   return within(screen.getByRole('tabpanel', { name: 'Spells' }))
 }
 

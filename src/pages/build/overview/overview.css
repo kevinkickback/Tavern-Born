@@ -3,14 +3,10 @@
 @layer utilities {
   .overview-portrait {
     @apply aspect-[5/4] w-20 shrink-0 overflow-hidden rounded-lg bg-muted;
-  }
 
-  .overview-combat-values {
-    @apply grid min-w-0 grid-cols-2 content-center items-end gap-2 @min-[25rem]:grid-cols-4;
-  }
-
-  .overview-movement {
-    @apply flex flex-wrap justify-center gap-x-3 gap-y-1 self-center text-xs;
+    > img {
+      object-position: 50% 25%;
+    }
   }
 
   .overview-abilities {
@@ -18,11 +14,7 @@
   }
 
   .overview-ability-values {
-    @apply grid grid-cols-3 content-center gap-y-2 divide-x divide-border @min-[31rem]:grid-cols-6;
-  }
-
-  .overview-panels {
-    @apply grid auto-rows-fr items-stretch gap-3 @min-[46rem]:grid-cols-[minmax(0,1fr)_clamp(22rem,34%,26rem)] [&>*]:min-h-48;
+    @apply grid grid-cols-3 content-center gap-y-2 divide-x divide-border;
   }
 
   .overview-proficiencies {
@@ -34,25 +26,23 @@
   }
 
   .overview-detail-grid {
-    @apply grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-1;
+    @apply grid gap-1;
+    grid-template-columns: repeat(
+        auto-fill,
+        minmax(min(100%, var(--overview-detail-column, 11rem)), 1fr)
+      );
   }
 
-  [data-slot="overview-class-row"] {
-    @apply min-h-10 rounded-none border-0 border-b border-border bg-transparent py-1;
+  .overview-source-grid {
+    --overview-detail-column: 14rem;
   }
 
-  [data-slot="overview-class-icon"] {
-    @apply size-8 border-0 bg-transparent;
+  .overview-detail-heading {
+    @apply text-xs font-semibold uppercase tracking-wider text-primary;
   }
 
-  @container (min-width: 34rem) {
-    .overview-combat {
-      grid-template-columns: minmax(0, 3fr) minmax(0, 1.5fr);
-    }
-
-    .overview-movement {
-      @apply border-l border-border pl-3;
-    }
+  .overview-proficiency-marker {
+    @apply text-base leading-none;
   }
 
   .overview-detail-item {
@@ -64,35 +54,41 @@
   }
 
   .overview-attention[data-tone="required"] {
-    @apply border-l-warning/75;
-
-    .overview-attention-header {
-      @apply border-warning/25;
-    }
+    --overview-attention-edge: var(--warning);
+    --overview-attention-wash: color-mix(in oklab, var(--warning) 12%, transparent);
   }
 
   .overview-attention[data-tone="suggestions"] {
-    @apply border-l-info/60;
-
-    .overview-attention-header {
-      @apply border-info/20;
-    }
+    --overview-attention-edge: color-mix(in oklab, var(--info) 65%, transparent);
+    --overview-attention-wash: color-mix(in oklab, var(--info) 8%, transparent);
   }
 
   .overview-attention[data-tone="clear"] {
-    @apply border-l-success/45;
+    --overview-attention-wash: var(--surface-hover);
+  }
 
-    .overview-attention-header {
-      @apply border-success/15;
+  .overview-adaptive-preview {
+    flex: 1;
+    overflow: clip;
+    contain: size;
+
+    [inert] {
+      visibility: hidden;
     }
   }
 
-  .overview-attention-status {
-    @apply text-foreground/75;
+  .overview-content-notice {
+    @apply border-s-2 border-primary/40;
+  }
+
+  .overview-suggestion-action {
+    @apply hover:bg-info/10;
   }
 
   .overview-action[data-required] {
-    @apply border-warning/30;
+    &:not(.overview-action-preview) {
+      @apply border-warning/30;
+    }
 
     .overview-action-arrow {
       @apply text-warning-foreground/80;
@@ -100,7 +96,9 @@
   }
 
   .overview-action:not([data-required]) {
-    @apply border-info/25;
+    &:not(.overview-action-preview) {
+      @apply border-info/25;
+    }
 
     .overview-action-arrow {
       @apply text-info-foreground/75;
@@ -111,16 +109,36 @@
     @apply border-warning/35;
   }
 
+  .overview-equipment-description {
+    flex-basis: 10rem;
+  }
+
+  .overview-equipment-actions {
+    margin-inline-start: auto;
+  }
+
   .overview-background-label {
     @apply hidden @min-[30rem]/attention:inline;
   }
 
   .overview-adjustment-tabs {
-    @apply [&_[data-state=active]]:rounded-none [&_[data-state=active]]:border-x-0 [&_[data-state=active]]:border-t-0 [&_[data-state=active]]:border-b-primary [&_[data-state=active]]:bg-transparent [&_[data-state=active]]:shadow-none [&_button]:h-auto [&_button]:flex-none [&_button]:text-xs [&_svg]:hidden @min-[34rem]:[&_svg]:block;
+    @apply grid grid-cols-3 gap-1;
+
+    > button {
+      @apply h-full min-w-0 rounded-none border-x-0 border-t-0 border-b-2 px-1.5 text-xs;
+    }
+
+    > [data-state="active"] {
+      @apply border-b-primary bg-primary/8 shadow-none;
+    }
+
+    svg {
+      @apply hidden @min-[34rem]:block;
+    }
   }
 
   .overview-adjustment-tab {
-    @apply col-start-1 row-start-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-2 data-[state=inactive]:invisible data-[state=inactive]:opacity-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary;
+    @apply col-start-1 row-start-1 min-h-0 overflow-y-auto overscroll-contain pt-2.5 data-[state=inactive]:invisible data-[state=inactive]:opacity-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary;
   }
 
   .overview-list-dialog {
@@ -131,34 +149,11 @@
     scrollbar-gutter: stable both-edges;
   }
 
-  .overview-attention {
-    .overview-attention-preview {
-      @apply pt-1;
-
-      ul {
-        @apply gap-0;
-      }
-
-      .overview-action {
-        @apply rounded-none border-0 border-b border-border;
-
-        > a {
-          @apply py-2;
-        }
-      }
-    }
-
-    &[data-tone="clear"],
-    &[data-tone="clear"] .overview-attention-header {
-      @apply border-border;
-    }
-  }
-
   .overview-portrait-dashboard {
     @apply grid min-w-0 gap-4 pb-4;
 
     .overview-portrait-summary {
-      @apply min-w-0 overflow-hidden rounded-xl border border-border bg-workspace-detail;
+      @apply min-w-0 overflow-hidden bg-workspace-detail;
     }
 
     .overview-portrait-banner {
@@ -175,61 +170,8 @@
       font-family: Georgia, serif;
     }
 
-    .overview-combat {
-      @apply grid min-w-0 items-center gap-3 border-t border-border pt-3;
-    }
-
     .overview-abilities {
-      @apply px-4 pt-3;
-    }
-
-    .overview-portrait-passives {
-      @apply mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border py-2.5;
-
-      dl {
-        @apply flex flex-1 flex-wrap justify-evenly gap-x-5 gap-y-1;
-      }
-
-      dl > div {
-        @apply flex min-w-0 items-baseline gap-2 text-sm;
-      }
-
-      dd {
-        @apply font-semibold text-primary tabular-nums;
-      }
-    }
-
-    .overview-attention[data-tone="required"] {
-      border-color: color-mix(in oklab, var(--warning) 36%, var(--border));
-      border-inline-start-color: var(--warning);
-
-      .overview-attention-header {
-        @apply bg-warning/12;
-
-        > p {
-          @apply rounded-full border border-warning/30 bg-background/65 px-2.5 py-0.5 text-xs font-semibold;
-        }
-      }
-    }
-
-    .overview-panels > aside {
-      @apply border-t border-border pt-2;
-    }
-
-    .overview-adjustments {
-      @apply rounded-none border-0 bg-transparent;
-
-      > :first-child {
-        @apply border-0 bg-transparent px-0 pt-2 pb-1;
-      }
-
-      .overview-adjustment-tabs {
-        @apply mx-0 mt-1;
-      }
-
-      .overview-adjustment-tab {
-        @apply px-0;
-      }
+      @apply px-4 py-3;
     }
 
     .overview-stats-tab {
@@ -238,30 +180,26 @@
 
     .overview-stat-controls {
       > button {
-        @apply h-auto min-h-11 min-w-0 whitespace-normal rounded-lg py-2 hover:border-primary/65 hover:bg-primary/8;
+        @apply h-auto min-h-9 min-w-0 whitespace-normal rounded-md text-xs hover:border-primary/65 hover:bg-primary/8;
 
         > svg {
-          @apply size-7;
+          @apply size-5;
         }
       }
     }
 
     @container overview-stats (min-width: 17.5rem) {
       .overview-stat-controls {
-        grid-template-columns: repeat(3, minmax(0, 8.5rem));
+        grid-template-columns: repeat(3, minmax(0, 6.25rem));
 
         > button {
-          @apply aspect-square min-h-0 flex-col gap-2 text-center leading-tight has-[>svg]:px-1;
+          @apply min-h-16 flex-col gap-1.5 py-1.5 text-center leading-tight has-[>svg]:px-1;
 
           > span {
             @apply max-w-[11.5ch] text-balance;
           }
         }
       }
-    }
-
-    .overview-portrait-details {
-      @apply min-w-0 pt-2;
     }
 
     .overview-portrait-detail-tabs {
@@ -284,23 +222,11 @@
       @apply divide-y divide-border;
     }
 
-    .overview-source-list > li {
-      @apply min-w-0 wrap-anywhere;
-
-      > [data-slot="badge"] {
-        @apply max-w-full whitespace-normal;
-      }
-    }
-
     @container (min-width: 46rem) {
-      .overview-panels > aside {
-        @apply border-t-0 border-l pl-4 pt-0;
-      }
-
       .overview-skills-layout {
         @apply grid gap-x-5;
         grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-        grid-template-rows: auto 1fr auto;
+        grid-template-rows: auto 1fr;
 
         .overview-proficiencies {
           @apply grid-cols-2;
@@ -315,19 +241,9 @@
           }
         }
 
-        .overview-skill-list,
-        .overview-skill-legend {
-          @apply border-l border-border pl-5;
-        }
-
         .overview-skill-list {
-          @apply border-b-0 pt-0;
+          @apply border-b-0 border-s border-border ps-5 pt-0;
           grid-area: 1 / 2 / span 2;
-        }
-
-        .overview-skill-legend {
-          @apply pt-0 text-left;
-          grid-area: 3 / 2;
         }
       }
 
@@ -344,16 +260,8 @@
         }
       }
 
-      .overview-action-entries,
-      .overview-trait-groups,
-      .overview-resource-list,
-      .overview-source-list {
-        @apply grid items-start gap-x-5 gap-y-3 space-y-0;
-        grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-      }
-
       .overview-trait-groups {
-        @apply grid-cols-2 gap-y-5;
+        @apply grid grid-cols-2 items-start gap-x-5 gap-y-5 space-y-0;
       }
     }
 

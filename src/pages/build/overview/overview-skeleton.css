@@ -1,0 +1,77 @@
+.overview-section-surface {
+  padding: 0.75rem;
+  background: color-mix(in oklab, var(--surface-raised) 45%, transparent);
+}
+
+.overview-detail-content {
+  min-block-size: clamp(12rem, 28vh, 18rem);
+}
+
+.overview-combat > * {
+  flex: 1 0 27%;
+}
+
+@container (min-width: 31rem) {
+  .overview-combat > * {
+    flex-basis: 0;
+  }
+
+  .overview-ability-values {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.overview-panels {
+  display: grid;
+  grid-auto-rows: 1fr;
+  gap: 1rem 1.25rem;
+
+  > * {
+    min-height: 12rem;
+  }
+}
+
+.overview-attention-header {
+  border-inline-start: 3px solid var(--overview-attention-edge, var(--border));
+  background: var(--overview-attention-wash, color-mix(in oklab, var(--muted) 35%, transparent));
+}
+
+.overview-adjustments {
+  border-top: 1px solid var(--border);
+  padding-top: 0.5rem;
+}
+
+@container (min-width: 46rem) {
+  .overview-panels {
+    grid-template-columns: minmax(0, 1fr) clamp(22rem, 34%, 26rem);
+  }
+
+  .overview-skeleton-details {
+    grid-template-columns: 2fr 3fr;
+  }
+
+  .overview-adjustments {
+    border-top: 0;
+    border-inline-start: 1px solid var(--border);
+    padding-top: 0;
+    padding-inline-start: 1.25rem;
+  }
+}
+
+@container (min-width: 47rem) {
+  .overview-skeleton-banner {
+    min-height: 11rem;
+  }
+
+  .overview-skeleton-banner:has(.overview-skeleton-portrait) {
+    padding-inline-end: 32%;
+  }
+
+  .overview-skeleton-portrait {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: 36%;
+    border-radius: 0;
+    aspect-ratio: auto;
+  }
+}

@@ -250,7 +250,7 @@ describe('category-text display contexts and storage boundary', () => {
     expect(screen.getByText('Instrument category guidance.')).toBeTruthy()
     cleanup()
     show(<BuildOverviewPage />)
-    fireEvent.keyDown(screen.getByRole('tab', { name: 'Equipment' }), { key: 'Enter' })
+    fireEvent.keyDown(await screen.findByRole('tab', { name: 'Equipment' }), { key: 'Enter' })
     for (const quantity of [2, 3]) {
       fireEvent.click(
         screen.getByRole('button', { name: new RegExp(`^Horn of Blasting ×${quantity}`) }),

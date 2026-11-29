@@ -1,7 +1,6 @@
 import { CheckCircle } from '@phosphor-icons/react'
 import { useEffect, useId, useLayoutEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { APP_INTERACTIVE_CONTENT_ID } from './AppLayout'
 
@@ -49,9 +48,34 @@ export function AppLoadingOverlay({
       return
     }
 
-    // Release startup even if the CSS animation is interrupted or disabled.
-    const timeout = window.setTimeout(onStartupComplete, 800)
-    return () => window.clearTimeout(timeout)
+    let readyFrame: number | undefined
+    const finish = () => {
+      if (readyFrame !== undefined) window.cancelAnimationFrame(readyFrame)
+      onStartupComplete()
+    }
+    // Keep a deadline both while waiting for a frame and after arming the CSS animation.
+    let timeout = window.setTimeout(finish, 800)
+    const overlay = overlayRef.current
+    const beginExit = () => {
+      readyFrame = undefined
+      overlay?.classList.add('startup-ready-exit')
+      window.clearTimeout(timeout)
+      timeout = window.setTimeout(finish, 800)
+    }
+    if (document.hidden) {
+      beginExit()
+    } else {
+      // Give the Ready icon a painted frame before starting its zoom.
+      readyFrame = window.requestAnimationFrame(() => {
+        readyFrame = window.requestAnimationFrame(beginExit)
+      })
+    }
+
+    return () => {
+      if (readyFrame !== undefined) window.cancelAnimationFrame(readyFrame)
+      window.clearTimeout(timeout)
+      overlay?.classList.remove('startup-ready-exit')
+    }
   }, [isLoadingOverlay, isStartupReady, onStartupComplete])
 
   useLayoutEffect(() => {
@@ -140,7 +164,7 @@ export function AppLoadingOverlay({
       onAnimationEnd={(event) => {
         if (isStartupReady && event.target === event.currentTarget) onStartupComplete?.()
       }}
-      className={cn('startup-overlay', isStartupReady && 'startup-ready-exit')}
+      className="startup-overlay"
     >
       <div className="startup-brand">
         <h1 id={titleId} className="startup-title">
@@ -154,7 +178,7 @@ export function AppLoadingOverlay({
             <CheckCircle
               aria-hidden="true"
               data-testid="startup-ready-check"
-              className="size-6 text-success motion-safe:animate-in motion-safe:zoom-in-50 motion-safe:duration-200"
+              className="startup-ready-check size-6 text-success"
             />
           ) : (
             <div className="startup-track">

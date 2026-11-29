@@ -13,6 +13,8 @@ import {
   selectFeatureOption,
 } from '../fixtures/featureOptionFixtures'
 
+import { openOverviewSetupLink } from '../fixtures/overviewSetup'
+
 beforeEach(() => {
   resetCharacterStore()
   useCharacterStore.setState({ isActiveCharacterDirty: false })
@@ -88,7 +90,7 @@ async function confirm() {
 test('Overview chooses ancestry through the real shared selector and strictly reopens the same owner, target and slot', async () => {
   const fixture = makeFeatureOptionFixture()
   const view = mount(fixture, fixture.character, '/build/overview')
-  fireEvent.click(screen.getByRole('link', { name: /^Finish Dragon Ancestor/ }))
+  await openOverviewSetupLink(/^Finish Dragon Ancestor/)
   await screen.findByRole('dialog')
   const before = JSON.stringify(active())
   fireEvent.click(await row('Red'))
@@ -163,7 +165,7 @@ test('fully pruned source routes to shared removal-only recovery; unchanged and 
   const missing = makeFeatureOptionFixture(1, pruneFeatureOptionDeclaration)
   const view = mount(missing, saved, '/build/overview')
   const bytes = JSON.stringify(active())
-  fireEvent.click(screen.getByRole('link', { name: /^Restore or remove Dragon Ancestor/ }))
+  await openOverviewSetupLink(/^Restore or remove Dragon Ancestor/)
   await screen.findByRole('dialog')
   expect(dialog().getByRole('heading', { name: 'Review saved Dragon Ancestor' })).toBeTruthy()
   expect(dialog().getByText(/Keep or remove saved choices/)).toBeTruthy()

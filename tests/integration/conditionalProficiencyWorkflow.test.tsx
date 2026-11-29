@@ -93,12 +93,12 @@ test('Proficiencies Sources shows the complete conditional rule without filled E
   expect(screen.getByText('Conditional proficiency:')).toBeTruthy()
 })
 
-test('Overview conditional notes follow source suppression and exact restoration', () => {
+test('Overview conditional notes follow source suppression and exact restoration', async () => {
   const f = makeConditionalCharacterFixture('Fighter', 'XPHB')
   f.character = f.select(['Fire Rune'])
   const note = deriveConditionalProficiencyNotes(f.character, f.catalogs)[0]
   mount(f, 'overview')
-  fireEvent.keyDown(screen.getByRole('tab', { name: 'Traits' }), { key: 'Enter' })
+  fireEvent.keyDown(await screen.findByRole('tab', { name: 'Traits' }), { key: 'Enter' })
   expect(screen.getByText('Conditional notes')).toBeTruthy()
   const openNote = () => fireEvent.click(screen.getByRole('button', { name: note.label }))
   const description = note.operation.kind === 'conditional-note' ? note.operation.note : ''

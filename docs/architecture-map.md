@@ -46,14 +46,10 @@ behave alike. Documentation assets belong under `docs/assets/`; packaging artwor
 source belong under `build/`. Content pages use the shared
 centered width convention; `SplitPane` owns compact one-pane behavior and desktop collapse state.
 
-The workspace routes share one Suspense boundary inside the app shell. During a router
-transition, the boundary can keep the current page visible until the next lazy route is ready.
-The startup overlay still covers the first workspace render. Page-specific boundaries can
-reveal sections independently where needed.
-
 The renderer stylesheet generates shared Tailwind utilities from the application sources.
-The lazy Overview route loads its own layout and panel styles with the page. Those selectors
-are scoped to Overview and Manual Adjustments so navigation preserves global utility precedence.
+Overview uses a lightweight route placeholder while its page code loads. The summary can render
+before the lower panels, which use placeholders in the same responsive columns until they are
+ready. The lazy page styles remain scoped to Overview and Manual Adjustments.
 
 ## Large selection lists
 

@@ -248,6 +248,14 @@ test('creates and reloads both rules generations using only the Included SRD', a
         const dialog = page.getByRole('dialog', { name, exact: true })
         await expectDialogClearance(dialog)
         if (name === 'Manage Movement') {
+          // Parallel box reads can span frames during the dialog's entrance transform.
+          await expect
+            .poll(() =>
+              dialog.evaluate((element) =>
+                element.getAnimations().some((animation) => animation.playState === 'running'),
+              ),
+            )
+            .toBe(false)
           const mode = dialog.getByRole('combobox', { name: 'Mode' })
           const labelNames = ['What caused it?', 'Mode', 'Feet']
           const labels = await Promise.all(

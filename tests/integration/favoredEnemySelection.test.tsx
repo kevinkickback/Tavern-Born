@@ -9,6 +9,8 @@ import { characterPersistenceSchema } from '@/types/characterSchema'
 import { resetCharacterStore, setActiveCharacter } from '../fixtures/characterStoreFixtures'
 import { makeFavoredEnemyFixture, selectFavoredEnemy } from '../fixtures/favoredEnemyFixtures'
 
+import { openOverviewSetupLink } from '../fixtures/overviewSetup'
+
 beforeEach(() => {
   resetCharacterStore()
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
@@ -53,7 +55,7 @@ async function open() {
 test('Overview routes to shared compound setup; save partial, confirm pair/language, Cancel, strict reopen and Clear', async () => {
   const f = makeFavoredEnemyFixture(1)
   mount(f)
-  fireEvent.click(screen.getByRole('link', { name: /^Finish Favored Enemy/ }))
+  await openOverviewSetupLink(/^Finish Favored Enemy/)
   await screen.findByRole('dialog')
   fireEvent.mouseDown(dialog().getByRole('tab', { name: 'Two humanoid races' }), {
     button: 0,
@@ -107,7 +109,7 @@ test('source-unavailable intent has targeted recovery, exact restoration without
     )
   })
   mount(missing, saved)
-  fireEvent.click(screen.getByRole('link', { name: /^Restore or remove Favored Enemy/ }))
+  await openOverviewSetupLink(/^Restore or remove Favored Enemy/)
   await screen.findByRole('dialog')
   expect(dialog().queryByRole('button', { name: 'Confirm' })).toBeNull()
   fireEvent.click(dialog().getByRole('button', { name: 'Cancel' }))
@@ -132,7 +134,7 @@ test('autocomplete, single suggestion, Show all and saved-language preservation 
     { name: 'Elf', source: 'PHB', languageProficiencies: [{ common: true, elvish: true }] },
   ]
   mount(f)
-  fireEvent.click(screen.getByRole('link', { name: /^Finish Favored Enemy/ }))
+  await openOverviewSetupLink(/^Finish Favored Enemy/)
   await screen.findByRole('dialog')
   const before = JSON.stringify(active())
   const type = dialog().getByRole('combobox', { name: 'Creature type' })
@@ -205,7 +207,7 @@ test('known languages are excluded before defaults and Show all; editing and Cle
     },
   ]
   mount(f)
-  fireEvent.click(screen.getByRole('link', { name: /^Finish Favored Enemy/ }))
+  await openOverviewSetupLink(/^Finish Favored Enemy/)
   await screen.findByRole('dialog')
   fireEvent.change(dialog().getByRole('combobox', { name: 'Creature type' }), {
     target: { value: 'Dragon' },
@@ -240,7 +242,7 @@ test('when all found languages are known, remaining options stay available and s
     },
   ]
   mount(f)
-  fireEvent.click(screen.getByRole('link', { name: /^Finish Favored Enemy/ }))
+  await openOverviewSetupLink(/^Finish Favored Enemy/)
   await screen.findByRole('dialog')
   fireEvent.change(dialog().getByRole('combobox', { name: 'Creature type' }), {
     target: { value: 'Dragon' },

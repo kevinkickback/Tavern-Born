@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
@@ -55,17 +56,27 @@ test('actual Actions hook, Overview and three PDF mappings share fixed totals ac
   expect(mapCharacterSheet2024(pdf).textFields.Text_73).toBe('1d4 + 4 Piercing')
   render(
     <MemoryRouter initialEntries={['/build/overview']}>
-      <BuildOverviewPage />
+      <RulesPreviewManager>
+        <BuildOverviewPage />
+      </RulesPreviewManager>
     </MemoryRouter>,
   )
-  fireEvent.keyDown(screen.getByRole('tab', { name: 'Attacks & actions' }), { key: 'Enter' })
-  expect(screen.getByText(/\+6 to hit/)).toBeTruthy()
+  fireEvent.keyDown(await screen.findByRole('tab', { name: 'Attacks & actions' }), { key: 'Enter' })
+  const user = userEvent.setup()
+  const expectAttack = async (bonus: number) => {
+    await user.click(screen.getByRole('button', { name: 'Dagger of Venom' }))
+    const preview = within(await screen.findByRole('dialog', { name: 'Dagger of Venom preview' }))
+    expect(preview.getByText(`+${bonus} to hit`, { exact: false })).toBeTruthy()
+    expect(preview.getByText('Dagger of Venom · DMG')).toBeTruthy()
+    await user.keyboard('{Escape}')
+  }
+  await expectAttack(6)
   await act(() => publish([{ ...venom, source: 'XDMG', bonusWeapon: '+3' }]))
   expect(hook.result.current.find((action) => action.id === 'weapon:owned-0')?.attackBonus).toBe(5)
-  expect(screen.getByText(/\+5 to hit/)).toBeTruthy()
+  await expectAttack(5)
   await act(() => publish([venom]))
   expect(hook.result.current.find((action) => action.id === 'weapon:owned-0')?.attackBonus).toBe(6)
-  expect(screen.getByText(/\+6 to hit/)).toBeTruthy()
+  await expectAttack(6)
   expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(before)
 })
 
@@ -103,7 +114,7 @@ test('unsupported weapon note is visible in source effects and Overview and warn
       </RulesPreviewManager>
     </MemoryRouter>,
   )
-  fireEvent.keyDown(screen.getByRole('tab', { name: 'Traits' }), { key: 'Enter' })
+  fireEvent.keyDown(await screen.findByRole('tab', { name: 'Traits' }), { key: 'Enter' })
   const conditional = within(screen.getByText('Conditional notes').closest('section')!)
   fireEvent.click(conditional.getByRole('button', { name: /Hazirawn/i }))
   const preview = within(await screen.findByRole('dialog', { name: /Hazirawn.*preview/i }))

@@ -95,7 +95,7 @@ test('Overview navigates to the offered shared ancestry selector at the earned l
       </Routes>
     </MemoryRouter>,
   )
-  fireEvent.click(screen.getByRole('button', { name: /View all .* actions/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /View all .* actions/ }))
   const setup = within(screen.getByRole('dialog', { name: 'Character setup' }))
   const issue = setup.getByRole('link', { name: /^Finish Dragon Ancestor/ })
   expect(issue).toBeTruthy()
@@ -308,8 +308,7 @@ test.each([
       </Routes>
     </MemoryRouter>,
   )
-  const all = () => screen.getByRole('button', { name: /View all .* actions/ })
-  fireEvent.click(all())
+  fireEvent.click(await screen.findByRole('button', { name: /View all .* actions/ }))
   const setup = () => within(screen.getByRole('dialog', { name: 'Character setup' }))
   expect(setup().getByText(`Restore or clear ${name}`)).toBeTruthy()
   await act(async () => {
