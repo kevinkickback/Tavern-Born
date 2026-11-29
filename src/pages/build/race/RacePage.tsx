@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import {
+  AnchoredHint,
   WorkspaceBody,
   WorkspaceDetailContent,
   WorkspacePage,
@@ -36,6 +37,7 @@ import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceM
 import { useProvenanceLedger } from '@/hooks/character/useProvenanceLedger'
 import { useRaceProvenanceMutations } from '@/hooks/character/useRaceProvenanceMutations'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
+import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { featCategoryToFull } from '@/lib/5etools/classData'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
@@ -98,6 +100,11 @@ export function BuildRacePage() {
   const [activeFeatChoiceId, setActiveFeatChoiceId] = useState<string | null>(null)
   const [optionsPendingFeat, setOptionsPendingFeat] = useState<FeatOptionsTarget | null>(null)
   const selectedRaceRef = useRef<HTMLDivElement | null>(null)
+  const workspacePaneHint = useOneTimeHint(
+    'race-workspace-panes',
+    '[data-race-workspace] :is([data-slot="split-pane-compact-controls"], [data-slot="split-pane-collapse-controls"])',
+    Boolean(character),
+  )
 
   const filteredRaces = useMemo(() => {
     const q = raceSearch.trim().toLowerCase()
@@ -271,7 +278,16 @@ export function BuildRacePage() {
   }
 
   return (
-    <WorkspacePage className="p-3">
+    <WorkspacePage className="p-3" data-race-workspace>
+      <AnchoredHint
+        position={workspacePaneHint.position}
+        width={290}
+        onDismiss={workspacePaneHint.dismiss}
+        dismissLabel="Dismiss Race pane hint"
+        dismissOnReferenceAction
+      >
+        Use these controls to expand or close the race list or race details.
+      </AnchoredHint>
       <WorkspaceBody className="flex overflow-hidden">
         <SplitPane
           leftWidth="var(--workspace-master-width)"

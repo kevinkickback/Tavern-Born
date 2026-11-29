@@ -108,7 +108,7 @@ test('@focused the background package hint is dismissible and specific to 2024 c
   await expect(hint).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('button', { name: 'Reset', exact: true }).click()
+  await page.getByRole('button', { name: 'Show tips again', exact: true }).click()
   await page.goto('/')
   await openBackground(revised.name)
   await details.click()

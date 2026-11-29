@@ -3,15 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { GeneralPanel } from '@/components/settings/GeneralPanel'
 import { useAppUpdatePreference } from '@/hooks/useAppUpdatePreference'
+import { isConfirmationDismissed, isHintDismissed, setHintDismissed } from '@/lib/storage/hints'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
-
-const { resetAllHintsMock } = vi.hoisted(() => ({
-  resetAllHintsMock: vi.fn(),
-}))
-
-vi.mock('@/lib/storage/hints', () => ({
-  resetAllHints: resetAllHintsMock,
-}))
 
 function installElectronApi(checkForUpdate: ReturnType<typeof vi.fn>) {
   const unsubscribe = vi.fn()
@@ -137,14 +130,30 @@ describe('general update settings', () => {
     expect(screen.getByRole('button', { name: 'Check Now' }).hasAttribute('disabled')).toBe(false)
   })
 
-  test('resets dismissed one-time hints from settings', async () => {
+  test('restores tips and previously saved confirmation opt-outs separately', async () => {
     installElectronApi(
       vi.fn(async () => ({ success: true, data: { status: 'not-available' }, error: null })),
     )
 
-    render(<GeneralPanel />)
-    await userEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    const tip = 'class-level-up-banner'
+    const confirmationKey = 'tb:hint-dismissed:quick-actions-remove-level'
+    localStorage.setItem(confirmationKey, 'true')
+    setHintDismissed(tip, true)
 
-    expect(resetAllHintsMock).toHaveBeenCalledTimes(1)
+    try {
+      render(<GeneralPanel />)
+
+      await userEvent.click(screen.getByRole('button', { name: 'Show tips again' }))
+      expect(isHintDismissed(tip)).toBe(false)
+      expect(isConfirmationDismissed('quick-actions-remove-level')).toBe(true)
+
+      setHintDismissed(tip, true)
+      await userEvent.click(screen.getByRole('button', { name: 'Restore warnings' }))
+      expect(isConfirmationDismissed('quick-actions-remove-level')).toBe(false)
+      expect(isHintDismissed(tip)).toBe(true)
+    } finally {
+      localStorage.removeItem(confirmationKey)
+      setHintDismissed(tip, false)
+    }
   })
 })

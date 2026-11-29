@@ -16,9 +16,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { WorkspacePaneHeader } from '@/components/workspace'
+import { AnchoredHint, WorkspacePaneHeader } from '@/components/workspace'
 import { useItemLookup } from '@/hooks/data/useGameData'
 import { useStartingEquipmentPolicy } from '@/hooks/data/useStartingEquipment'
+import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import {
   getProgressiveChoiceGainCount,
@@ -358,6 +359,11 @@ export function BuildClassLevelsPanel({
   })
 
   const classIcon = getClassIconUrl(viewingClass)
+  const classSwitcherHint = useOneTimeHint(
+    'class-switcher',
+    '[data-class-switcher]',
+    classProgression.length > 1,
+  )
 
   return (
     <div
@@ -367,6 +373,14 @@ export function BuildClassLevelsPanel({
         classChoiceHighlighted && 'animate-route-focus',
       )}
     >
+      <AnchoredHint
+        position={classSwitcherHint.position}
+        width={280}
+        onDismiss={classSwitcherHint.dismiss}
+        dismissLabel="Dismiss class switcher hint"
+      >
+        Use this dropdown to switch between your classes.
+      </AnchoredHint>
       <WorkspacePaneHeader title="Current class" className={detailCollapsed ? 'pr-20' : undefined}>
         <div className="ml-auto flex min-w-0 flex-1 items-center justify-end">
           {classProgression.length > 1 ? (
@@ -378,9 +392,13 @@ export function BuildClassLevelsPanel({
                   : '')
               }
               onValueChange={(value) => onSelectClassTab(value)}
+              onOpenChange={(open) => {
+                if (open) classSwitcherHint.dismiss()
+              }}
             >
               <SelectTrigger
                 aria-label="Switch class"
+                data-class-switcher
                 className="h-8 w-full min-w-0 max-w-56 overflow-hidden bg-background text-xs [&_[data-slot=select-value]]:min-w-0"
                 title={viewingClass ? `${viewingClass}, level ${viewingClassLevel}` : undefined}
               >

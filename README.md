@@ -1,8 +1,6 @@
-# Tavern Born
-
 <div align="center">
 
-<img src="docs/assets/logo_name.png" alt="Tavern Born Logo" width="250"/>
+<img src="docs/assets/logo_name.png" alt="Tavern Born Logo" width="500"/>
 
 **A desktop Dungeons & Dragons 5th Edition character creator**
 

@@ -89,6 +89,7 @@ export function SplitPane({
       )}
     >
       <div
+        data-slot="split-pane-compact-controls"
         className="flex h-10 shrink-0 items-center border-b border-border bg-surface-raised/45 p-1 @min-[840px]:hidden"
         role="tablist"
         aria-label="Workspace pane"
@@ -132,7 +133,10 @@ export function SplitPane({
       >
         {/* Toggle buttons — absolute top-right */}
         {showCollapseControls && (
-          <div className="absolute top-2 right-2 z-10 hidden gap-1 @min-[840px]:flex">
+          <div
+            data-slot="split-pane-collapse-controls"
+            className="absolute top-2 right-2 z-10 hidden gap-1 @min-[840px]:flex"
+          >
             {/* Left-pane toggle */}
             <button
               type="button"

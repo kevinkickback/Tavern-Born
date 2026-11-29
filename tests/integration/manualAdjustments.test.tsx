@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { ManualAdjustments } from '@/components/character/ManualAdjustments'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
-import { setHintDismissed } from '@/lib/storage/hints'
+import { restoreDismissedConfirmations } from '@/lib/storage/hints'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Class5e } from '@/types/5etools'
@@ -347,11 +347,11 @@ describe('Manual Adjustments level changes', () => {
     expect(useCharacterStore.getState().activeCharacter?.hitPoints.current).toBe(16)
   })
 
-  test('remembers skipping removal confirmation only after confirming', async () => {
+  test('skips removal confirmation after confirming the opt-out and prompts again when restored', async () => {
     const user = userEvent.setup()
     resetCharacterStoreWith(
       makeCharacterFixture({
-        classProgression: [{ name: 'Fighter', source: 'PHB', levels: 3 }],
+        classProgression: [{ name: 'Fighter', source: 'PHB', levels: 4 }],
       }),
     )
     render(<ManualAdjustments />)
@@ -360,18 +360,23 @@ describe('Manual Adjustments level changes', () => {
       await user.click(minus)
       await user.click(screen.getByRole('checkbox', { name: 'Don’t ask me again' }))
       await user.click(screen.getByRole('button', { name: 'Cancel' }))
-      expect(useCharacterStore.getState().activeCharacter?.classProgression[0].levels).toBe(3)
+      expect(useCharacterStore.getState().activeCharacter?.classProgression[0].levels).toBe(4)
       await user.click(minus)
       const optOut = screen.getByRole('checkbox', { name: 'Don’t ask me again' })
       expect(optOut.getAttribute('aria-checked')).toBe('false')
       await user.click(optOut)
       await user.click(screen.getByRole('button', { name: 'Remove' }))
-      expect(useCharacterStore.getState().activeCharacter?.classProgression[0].levels).toBe(2)
+      expect(useCharacterStore.getState().activeCharacter?.classProgression[0].levels).toBe(3)
       await user.click(minus)
       expect(screen.queryByRole('alertdialog')).toBeNull()
-      expect(useCharacterStore.getState().activeCharacter?.classProgression[0].levels).toBe(1)
+      expect(useCharacterStore.getState().activeCharacter?.classProgression[0].levels).toBe(2)
+
+      restoreDismissedConfirmations()
+      await user.click(minus)
+      expect(screen.getByRole('alertdialog')).toBeTruthy()
+      expect(useCharacterStore.getState().activeCharacter?.classProgression[0].levels).toBe(2)
     } finally {
-      setHintDismissed('quick-actions-remove-level', false)
+      restoreDismissedConfirmations()
     }
   })
 

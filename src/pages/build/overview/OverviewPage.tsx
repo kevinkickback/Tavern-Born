@@ -1,9 +1,10 @@
 import { type ComponentProps, startTransition, useEffect, useState } from 'react'
-import { WorkspaceBody, WorkspacePage } from '@/components/workspace'
+import { AnchoredHint, WorkspaceBody, WorkspacePage } from '@/components/workspace'
 import { useArmorClass } from '@/hooks/character/useArmorClass'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useHitPoints } from '@/hooks/character/useHitPoints'
 import { useSkills } from '@/hooks/character/useSkills'
+import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { useCharacterStore } from '@/store/characterStore'
 import { OverviewSectionsPlaceholder } from './OverviewSkeleton'
 import { OverviewSummary } from './OverviewSummary'
@@ -55,11 +56,26 @@ export function BuildOverviewPage() {
   const { effectiveAC } = useArmorClass()
   const { effectiveMaxHP, hitDicePools } = useHitPoints()
   const skillChecks = useSkills()
+  const levelUpHint = useOneTimeHint(
+    'class-level-up-banner',
+    '[data-level-up-button="true"]',
+    Boolean(character && calculation),
+  )
 
   if (!character || !calculation) return null
 
   return (
     <WorkspacePage>
+      <AnchoredHint
+        position={levelUpHint.position}
+        width={320}
+        onDismiss={levelUpHint.dismiss}
+        dismissLabel="Dismiss Level Up hint"
+        dismissOnReferenceAction
+      >
+        Use Level Up for guided advancement. To change levels directly, use Manual Adjustments
+        below.
+      </AnchoredHint>
       <WorkspaceBody className="overview-stable-scroll bg-workspace-pane p-4">
         <div className="@container mx-auto w-full max-w-7xl">
           <div key={character.id} className="overview-portrait-dashboard">
