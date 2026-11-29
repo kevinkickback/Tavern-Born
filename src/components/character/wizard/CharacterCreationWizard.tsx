@@ -733,7 +733,11 @@ export function CharacterCreationWizard({
           onNext={() => handleNext()}
           isPending={isCreating}
           nextBlocked={
-            (stepId === 'race' || stepId === 'class' || stepId === 'background') && choicesPending
+            ((stepId === 'race' || stepId === 'class' || stepId === 'background') &&
+              choicesPending) ||
+            (stepId === 'abilities' &&
+              characterData.abilityScoreMethod === 'point-buy' &&
+              !validateStep(stepId, characterData, wizardData).valid)
           }
         />
         <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>

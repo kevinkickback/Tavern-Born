@@ -165,8 +165,8 @@ export function SheetContentDialog({
                 label="Spell layout"
                 description={
                   separateSpellPages
-                    ? 'Combined puts every caster’s spells on one page.'
-                    : 'Combined includes unprepared spells.'
+                    ? 'Combined puts spells on one page and tracks Pact Magic separately.'
+                    : 'Combined includes unprepared spells and tracks Pact Magic separately.'
                 }
                 value={text.spellLayout ?? DEFAULT_SHEET_PRESENTATION_OPTIONS.spellLayout}
                 choices={[

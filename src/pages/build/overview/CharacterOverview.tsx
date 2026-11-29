@@ -256,10 +256,10 @@ function OverviewDetails({
 
   return (
     <section
-      aria-label="Character details"
+      aria-label="Character Details"
       className="overview-section-surface min-w-0 rounded-xl border border-border"
     >
-      <h2 className="text-lg font-semibold">Character details</h2>
+      <h2 className="text-lg font-semibold">Character Details</h2>
       <Tabs value={tab.value} onValueChange={selectTab} className="mt-2 gap-0">
         <TabsList aria-label="Character detail sections" className="overview-portrait-detail-tabs">
           {tabs.map(({ id, label, icon: SectionIcon }) => (
@@ -563,7 +563,7 @@ export function CharacterOverviewDetails({
 
   const traitsSection = (
     <>
-      <div className="overview-trait-groups space-y-4">
+      <div className="overview-trait-groups">
         <section>
           <h3 className="mb-2 overview-detail-heading">Species traits</h3>
           {racialFeatures.length > 0 && (
@@ -858,10 +858,16 @@ export function CharacterOverviewDetails({
     </>
   )
 
+  const defensiveLists = [
+    { label: 'Damage resistances', values: defenses.damageResistances },
+    { label: 'Damage immunities', values: defenses.damageImmunities },
+    { label: 'Condition immunities', values: defenses.conditionImmunities },
+  ].filter(({ values }) => values.length > 0)
+
   const resourcesSection = (
-    <>
-      <div className="space-y-4 text-sm">
-        <div>
+    <div className="overview-resource-groups text-sm">
+      <div className="overview-detail-stack min-w-0">
+        <section>
           <h3 className="overview-detail-heading">Movement</h3>
           <ul className={cn(DETAIL_GRID, 'mt-1')}>
             {[
@@ -886,9 +892,9 @@ export function CharacterOverviewDetails({
             })}
             {calculation.movement.hover && <li className="overview-detail-item">Hover</li>}
           </ul>
-        </div>
+        </section>
         {calculation.senses.length > 0 && (
-          <div>
+          <section>
             <h3 className="overview-detail-heading">Senses</h3>
             <ul className={cn(DETAIL_GRID, 'mt-1')}>
               {calculation.senses.map((sense) => (
@@ -898,86 +904,110 @@ export function CharacterOverviewDetails({
                 </li>
               ))}
             </ul>
-          </div>
+          </section>
         )}
-        {hitDicePools.length > 0 && (
-          <div>
-            <h3 className="overview-detail-heading">Hit dice</h3>
-            <div className="mt-1 flex flex-wrap gap-1.5">
-              {hitDicePools.map((pool) => (
-                <Badge key={pool.id} variant="outline" className="tabular-nums">
-                  {pool.label}: {pool.max - pool.used}/{pool.max} d{pool.die}
-                </Badge>
-              ))}
-            </div>
-          </div>
+        {defensiveLists.length > 0 && (
+          <section className="grid gap-2 sm:grid-cols-2">
+            {defensiveLists.map(({ label, values }) => (
+              <ProficiencyList key={label} label={label} values={values} />
+            ))}
+          </section>
         )}
-        {(resources.length > 0 || unlimitedWildShape) && (
-          <ul className={DETAIL_GRID}>
-            {unlimitedWildShape && (
-              <OverviewRuleEntry
-                id={`${character.id}:unlimited-wild-shape`}
-                name="Wild Shape"
-                source="Druid"
-                showSource={repeatedResources.has('wild shape')}
-                lookup={previewLookup}
-                entry="Unlimited uses · Archdruid"
-              />
+        <section className="space-y-1">
+          <ProficiencyList label="Conditions" values={character.conditions ?? []} />
+          {(character.exhaustion ?? 0) > 0 && <p>Exhaustion {character.exhaustion}</p>}
+          {character.inspiration && <p>Inspiration available</p>}
+          {character.deathSaves &&
+            (character.deathSaves.successes > 0 || character.deathSaves.failures > 0) && (
+              <p>
+                Death saves: {character.deathSaves.successes} successes ·{' '}
+                {character.deathSaves.failures} failures
+              </p>
             )}
-            {resources.map((resource) => {
-              const id = JSON.stringify([resource.className, resource.classSource, resource.id])
-              return (
-                <OverviewRuleEntry
-                  key={id}
-                  id={id}
-                  name={resource.label}
-                  source={[resource.className, resource.classSource].filter(Boolean).join(' · ')}
-                  showSource={repeatedResources.has(normalizeKey(resource.label))}
-                  lookup={previewLookup}
-                  entry={{
-                    type: 'entries',
-                    entries: [
-                      `${resource.current}/${resource.max} available · ${resource.recoveryText}`,
-                      resource.usageText,
-                    ].filter(Boolean),
-                  }}
-                />
-              )
-            })}
-          </ul>
-        )}
-        {spellcasting.slots.length > 0 && (
-          <p>
-            Spell slots:{' '}
-            {spellcasting.slots
-              .map(
-                (slot) =>
-                  `${slot.isPactMagic ? 'Pact ' : ''}${slot.level}: ${slot.available}/${slot.max}`,
-              )
-              .join(' · ')}
-          </p>
-        )}
-        <ProficiencyList label="Conditions" values={character.conditions ?? []} />
-        {(character.exhaustion ?? 0) > 0 && <p>Exhaustion {character.exhaustion}</p>}
-        {character.inspiration && <p>Inspiration available</p>}
-        {character.deathSaves &&
-          (character.deathSaves.successes > 0 || character.deathSaves.failures > 0) && (
-            <p>
-              Death saves: {character.deathSaves.successes} successes ·{' '}
-              {character.deathSaves.failures} failures
-            </p>
-          )}
-        {defenses.damageResistances.length > 0 && (
-          <ProficiencyList label="Damage resistances" values={defenses.damageResistances} />
-        )}
-        {defenses.damageImmunities.length > 0 && (
-          <ProficiencyList label="Damage immunities" values={defenses.damageImmunities} />
-        )}
-        {defenses.conditionImmunities.length > 0 && (
-          <ProficiencyList label="Condition immunities" values={defenses.conditionImmunities} />
-        )}
+        </section>
       </div>
-    </>
+      {(hitDicePools.length > 0 ||
+        resources.length > 0 ||
+        unlimitedWildShape ||
+        spellcasting.slots.length > 0) && (
+        <div className="overview-detail-stack min-w-0">
+          {hitDicePools.length > 0 && (
+            <section>
+              <h3 className="overview-detail-heading">Hit dice</h3>
+              <dl className={cn(DETAIL_GRID, 'mt-1 gap-x-3')}>
+                {hitDicePools.map((pool) => (
+                  <div key={pool.id} className="flex flex-wrap items-baseline gap-x-2">
+                    <dt>{pool.label}</dt>
+                    <dd className="font-semibold text-primary tabular-nums">
+                      {pool.max - pool.used}/{pool.max} d{pool.die}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
+          {(resources.length > 0 || unlimitedWildShape) && (
+            <section>
+              <h3 className="overview-detail-heading">Class resources</h3>
+              <ul className={DETAIL_GRID}>
+                {unlimitedWildShape && (
+                  <OverviewRuleEntry
+                    id={`${character.id}:unlimited-wild-shape`}
+                    name="Wild Shape"
+                    source="Druid"
+                    showSource={repeatedResources.has('wild shape')}
+                    lookup={previewLookup}
+                    entry="Unlimited uses · Archdruid"
+                  />
+                )}
+                {resources.map((resource) => {
+                  const id = JSON.stringify([resource.className, resource.classSource, resource.id])
+                  return (
+                    <OverviewRuleEntry
+                      key={id}
+                      id={id}
+                      name={resource.label}
+                      source={[resource.className, resource.classSource]
+                        .filter(Boolean)
+                        .join(' · ')}
+                      showSource={repeatedResources.has(normalizeKey(resource.label))}
+                      lookup={previewLookup}
+                      entry={{
+                        type: 'entries',
+                        entries: [
+                          `${resource.current}/${resource.max} available · ${resource.recoveryText}`,
+                          resource.usageText,
+                        ].filter(Boolean),
+                      }}
+                    />
+                  )
+                })}
+              </ul>
+            </section>
+          )}
+          {spellcasting.slots.length > 0 && (
+            <section>
+              <h3 className="overview-detail-heading">Spell slots</h3>
+              <dl className={cn(DETAIL_GRID, 'mt-1 gap-x-3')}>
+                {spellcasting.slots.map((slot) => (
+                  <div
+                    key={`${slot.isPactMagic ? 'pact' : 'shared'}-${slot.level}`}
+                    className="flex flex-wrap items-baseline gap-x-2"
+                  >
+                    <dt>
+                      {slot.isPactMagic ? 'Pact level' : 'Level'} {slot.level}
+                    </dt>
+                    <dd className="font-semibold text-primary tabular-nums">
+                      {slot.available}/{slot.max}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
+        </div>
+      )}
+    </div>
   )
 
   const sourcesSection = (

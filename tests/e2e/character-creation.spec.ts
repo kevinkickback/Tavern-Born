@@ -642,7 +642,21 @@ test('creates a complete character and persists it across a full reload', async 
     await expect(dialog.getByText('27 of 27 points remaining')).toBeVisible()
     await dialog.getByRole('button', { name: 'Increase strength' }).click()
     await expect(dialog.getByText('26 of 27 points remaining')).toBeVisible()
-    await dialog.getByRole('button', { name: 'Next' }).click()
+    await expect(next).toBeDisabled()
+    await next.press('Enter')
+    await expect(dialog.getByRole('alert')).toHaveText(
+      /Spend all 27 Point Buy points before continuing/,
+    )
+    for (const [ability, increases] of [
+      ['strength', 6],
+      ['dexterity', 7],
+      ['constitution', 7],
+    ] as const) {
+      const increase = dialog.getByRole('button', { name: `Increase ${ability}` })
+      for (let index = 0; index < increases; index++) await increase.click()
+    }
+    await expect(dialog.getByText('0 of 27 points remaining')).toBeVisible()
+    await next.click()
   })
 
   await test.step('review and create', async () => {
@@ -712,20 +726,23 @@ test('creates a complete character and persists it across a full reload', async 
     'aria-selected',
     'true',
   )
-  await expect(page.getByText('26 of 27 points remaining')).toBeVisible()
-  await page.getByRole('button', { name: 'Increase strength' }).click()
-  await expect(page.getByText('25 of 27 points remaining')).toBeVisible()
+  await expect(page.getByText('0 of 27 points remaining')).toBeVisible()
+  await page.getByRole('button', { name: 'Decrease dexterity' }).click()
+  await expect(page.getByText('2 of 27 points remaining')).toBeVisible()
+  const increaseWisdom = page.getByRole('button', { name: 'Increase wisdom' })
+  await increaseWisdom.click()
+  await increaseWisdom.click()
+  await expect(page.getByText('0 of 27 points remaining')).toBeVisible()
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect
     .poll(async () => {
       const characters = (await readPersistedCharacters(page)) as Array<{
         name?: string
-        abilityScores?: { strength?: number }
+        abilityScores?: { dexterity?: number; wisdom?: number }
       }>
       return characters.find((character) => character.name === 'E2E Created Hero')?.abilityScores
-        ?.strength
     })
-    .toBe(10)
+    .toMatchObject({ dexterity: 14, wisdom: 10 })
 })
 
 test('edits race options in the responsive Race step and saves the latest draft', async ({
@@ -897,6 +914,7 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await choose(/^Languages · Acolyte/, 'Halfling')
   await choose(/^Languages · Acolyte/, 'Gnomish')
   await next.click()
+  await dialog.getByRole('tab', { name: 'Standard Array' }).click()
   await next.click()
   await expect(dialog.getByText('Medium', { exact: true })).toBeVisible()
   await dialog.getByRole('button', { name: 'Race, completed' }).click()

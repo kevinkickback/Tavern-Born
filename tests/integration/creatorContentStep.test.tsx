@@ -192,5 +192,5 @@ test('semantic validation gates the owning step and permits explicit empty Conte
       /No .* available/,
     )
   }
-  expect(validateStep('review', data, pools).valid).toBe(true)
+  expect(validateStep('review', { ...data, abilityScoreMethod: 'custom' }, pools).valid).toBe(true)
 })

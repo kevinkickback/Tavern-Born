@@ -1,9 +1,4 @@
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from '@/components/ui/accordion'
+import { MechanicsList, MechanicsRow } from '@/components/character/MechanicsList'
 import { Badge } from '@/components/ui/badge'
 import { formatModifier } from '@/lib/calculations/abilityScores'
 import { isActionSizedCharacterAction } from '@/lib/calculations/actions'
@@ -107,55 +102,38 @@ export function SourceDerivedActions({
   )
 
   return (
-    <Accordion type="single" collapsible defaultValue="source-derived-actions">
-      <AccordionItem
-        value="source-derived-actions"
-        className="overflow-hidden rounded-lg border border-border bg-workspace-pane"
-      >
-        <AccordionTrigger className="rounded-none px-4 py-3 hover:bg-surface-raised/70 hover:no-underline data-[state=open]:bg-surface-raised/50">
-          <span className="font-semibold">Source-derived actions</span>
-          <Badge variant="outline" className="ml-auto">
-            {derivedActions.length}
-          </Badge>
-        </AccordionTrigger>
-        <AccordionContent className="border-t border-border p-0">
-          {derivedActions.length === 0 ? (
-            <p className="px-4 py-4 text-sm text-muted-foreground">
-              No source-derived actions are currently available.
-            </p>
-          ) : (
-            <div className="divide-y divide-border">
-              {derivedActions.map((action) => {
-                const details = actionDetails(action)
-                return (
-                  <div key={action.id} className="px-4 py-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{action.name}</span>
-                      <Badge variant="secondary">{ACTION_KIND_LABELS[action.kind]}</Badge>
-                      {!action.active && <Badge variant="outline">Inactive</Badge>}
-                      <span className="text-xs text-muted-foreground">
-                        {sourceLabel(action.source, selection)}
-                      </span>
-                    </div>
-                    {details.length > 0 && (
-                      <p className="mt-1 text-xs text-muted-foreground">{details.join(' · ')}</p>
-                    )}
-                    {action.inactiveReason && (
-                      <p className="mt-1 text-xs text-muted-foreground">{action.inactiveReason}</p>
-                    )}
-                    {action.description && (
-                      <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">
-                        {action.description}
-                      </p>
-                    )}
-                  </div>
-                )
-              })}
+    <MechanicsList
+      title="Source-derived actions"
+      count={derivedActions.length}
+      emptyMessage="No source-derived actions are currently available."
+    >
+      {derivedActions.map((action) => {
+        const details = actionDetails(action)
+        return (
+          <MechanicsRow key={action.id}>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{action.name}</span>
+              <Badge variant="secondary">{ACTION_KIND_LABELS[action.kind]}</Badge>
+              {!action.active && <Badge variant="outline">Inactive</Badge>}
+              <span className="text-xs text-muted-foreground">
+                {sourceLabel(action.source, selection)}
+              </span>
             </div>
-          )}
-        </AccordionContent>
-      </AccordionItem>
-    </Accordion>
+            {details.length > 0 && (
+              <p className="mt-1 text-xs text-muted-foreground">{details.join(' · ')}</p>
+            )}
+            {action.inactiveReason && (
+              <p className="mt-1 text-xs text-muted-foreground">{action.inactiveReason}</p>
+            )}
+            {action.description && (
+              <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">
+                {action.description}
+              </p>
+            )}
+          </MechanicsRow>
+        )
+      })}
+    </MechanicsList>
   )
 }
 
@@ -171,59 +149,39 @@ export function SourceDerivedEffects({
   const derivedEffects = effects.filter((effect) => effect.source.kind !== 'manual')
 
   return (
-    <Accordion type="single" collapsible defaultValue="source-derived-effects">
-      <AccordionItem value="source-derived-effects" className="border-0">
-        <AccordionTrigger className="py-1">
-          <span className="min-w-0">
-            <span className="block font-semibold">Source-derived effects</span>
-            <span className="mt-0.5 block text-sm font-normal text-muted-foreground">
-              Derived from ancestry, feats, equipment, and other configured sources. Manage each
-              entry at its source.
-            </span>
-          </span>
-          <Badge variant="outline" className="ml-auto">
-            {derivedEffects.length}
-          </Badge>
-        </AccordionTrigger>
-        <AccordionContent className="pt-2 pb-0">
-          {derivedEffects.length === 0 ? (
-            <p className="border-y border-border py-4 text-sm text-muted-foreground">
-              No source-derived effects are currently available.
-            </p>
-          ) : (
-            <div className="divide-y divide-border border-y border-border">
-              {derivedEffects.map((effect) => {
-                const active = isCharacterEffectActive(effect, resolutionContext)
-                const label =
-                  effect.target.kind === 'sense' &&
-                  effect.operation.kind === 'base' &&
-                  effect.label === `${effect.source.name} sense`
-                    ? `${getRacialSourceDisplayName(selection, effect.source)} sense`
-                    : effect.label
-                return (
-                  <div key={effect.id} className="py-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium">{label}</span>
-                      <Badge variant={active ? 'secondary' : 'outline'}>
-                        {active ? 'Active' : 'Inactive'}
-                      </Badge>
-                      <span className="text-xs text-muted-foreground">
-                        {sourceLabel(effect.source, selection)}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      {effectTargetLabel(effect)} · {effectOperationLabel(effect)}
-                    </p>
-                    {effect.condition && (
-                      <p className="mt-1 text-xs text-muted-foreground">{effect.condition}</p>
-                    )}
-                  </div>
-                )
-              })}
+    <MechanicsList
+      title="Source-derived effects"
+      count={derivedEffects.length}
+      emptyMessage="No source-derived effects are currently available."
+    >
+      {derivedEffects.map((effect) => {
+        const active = isCharacterEffectActive(effect, resolutionContext)
+        const label =
+          effect.target.kind === 'sense' &&
+          effect.operation.kind === 'base' &&
+          effect.label === `${effect.source.name} sense`
+            ? `${getRacialSourceDisplayName(selection, effect.source)} sense`
+            : effect.label
+        return (
+          <MechanicsRow key={effect.id}>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">{label}</span>
+              <Badge variant={active ? 'secondary' : 'outline'}>
+                {active ? 'Active' : 'Inactive'}
+              </Badge>
+              <span className="text-xs text-muted-foreground">
+                {sourceLabel(effect.source, selection)}
+              </span>
             </div>
-          )}
-        </AccordionContent>
-      </AccordionItem>
-    </Accordion>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {effectTargetLabel(effect)} · {effectOperationLabel(effect)}
+            </p>
+            {effect.condition && (
+              <p className="mt-1 text-xs text-muted-foreground">{effect.condition}</p>
+            )}
+          </MechanicsRow>
+        )
+      })}
+    </MechanicsList>
   )
 }

@@ -14,6 +14,18 @@ function formatScoreList(scores: readonly number[]): string {
   return `${scores.slice(0, -1).join(', ')}, and ${scores[scores.length - 1]}`
 }
 
+export function isPointBuyComplete(scores: readonly number[], originSystem: OriginSystem): boolean {
+  const { pointBuyMin, pointBuyMax, pointBuyCosts, pointBuyBudget } =
+    CORE_RULES_METADATA[originSystem]
+  const costs: Readonly<Record<number, number>> = pointBuyCosts
+
+  return (
+    scores.every(
+      (score) => Number.isInteger(score) && score >= pointBuyMin && score <= pointBuyMax,
+    ) && scores.reduce((spent, score) => spent + (costs[score] ?? 0), 0) === pointBuyBudget
+  )
+}
+
 export function getAbilityScoreMethodOptions(
   originSystem: OriginSystem,
 ): AbilityScoreMethodOption[] {

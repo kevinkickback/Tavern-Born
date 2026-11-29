@@ -76,7 +76,7 @@ function formatSheetSpellOverflow(row: CharacterSheetSpellRow) {
 }
 
 export function isCombinedSpellOverflow(id: string) {
-  return id.startsWith('combined-spells:') || id === 'unsupported:pact-slots'
+  return id.startsWith('combined-spells:')
 }
 
 export function planSheetContent(
@@ -110,11 +110,6 @@ export function planSheetContent(
     const [caster] = spellcastingSources.splice(chosenCasterIndex, 1)
     spellcastingSources.unshift(caster)
   }
-  // A combined 2014 page can show racial casting numbers alongside the class slot grid.
-  const combinedSpellSlotSource =
-    combined && template.edition === '2014' && spellcastingSources[0]?.sourceType === 'racial'
-      ? spellcastingSources.find((source) => source.sourceType === 'class')
-      : undefined
   const mpmb = template.id === '2014-custom'
   const capacity =
     CHARACTER_SHEET_CAPACITIES[
@@ -331,19 +326,15 @@ export function planSheetContent(
           .join('\n'),
       })
   }
-  if (combined || template.edition === '2024') {
-    const printsPact =
-      template.edition === '2014' &&
-      (combinedSpellSlotSource ?? spellcastingSources[0])?.classDetail?.casterProgression === 'pact'
-    const hiddenSlots = Object.entries(
-      printsPact ? vm.spellSlots.mergedSharedWithUsage : vm.spellSlots.mergedPactWithUsage,
-    ).filter(([, slot]) => slot?.max)
-    if (hiddenSlots.length)
+  if (!combined && template.edition === '2024') {
+    const pactSlots = Object.entries(vm.spellSlots.mergedPactWithUsage).filter(
+      ([, slot]) => slot?.max,
+    )
+    if (pactSlots.length)
       overflow.push({
-        id: printsPact ? 'combined-spells:slots' : 'unsupported:pact-slots',
-        ...(combined && { groupId: 'spells' }),
-        title: printsPact ? 'Spellcasting slots' : 'Pact Magic slots',
-        text: hiddenSlots
+        id: 'unsupported:pact-slots',
+        title: 'Pact Magic slots',
+        text: pactSlots
           .map(([level, slot]) => `Level ${level}: ${slot?.max} total; ${slot?.used} expended`)
           .join('\n'),
       })
@@ -409,8 +400,7 @@ export function planSheetContent(
       equipmentForSheet: equipment,
       spellRows: printableSpells,
       spellRowsForSheet: printableSpells,
-      markUnpreparedSpells: combined,
-      combinedSpellSlotSource,
+      combinedSpellLayout: combined,
       spellcastingSources,
       spellcastingPages: (combined ? [] : vm.spellcastingPages).map((page) => ({
         ...page,

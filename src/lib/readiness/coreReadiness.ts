@@ -3,6 +3,7 @@ import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
+import { isPointBuyComplete } from '@/lib/calculations/abilityScoreMethods'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getRacialSourceDisplayName } from '@/lib/calculations/raceDisplay'
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
@@ -112,23 +113,16 @@ export function validateBaseScores(character: Character): CharacterReadinessIssu
       ]
     }
   }
-  if (method === 'point-buy') {
-    const inRange = scores.every(
-      (score) => score >= rules.pointBuyMin && score <= rules.pointBuyMax,
-    )
-    const pointBuyCosts = rules.pointBuyCosts as Readonly<Record<number, number>>
-    const spent = scores.reduce((total, score) => total + (pointBuyCosts[score] ?? 0), 0)
-    if (!inRange || spent !== rules.pointBuyBudget) {
-      return [
-        readinessIssue(
-          'ability-scores:point-buy',
-          'blocking',
-          'ability-scores',
-          'Finish spending point-buy points',
-          `Base scores must spend exactly ${rules.pointBuyBudget} points within the ruleset range.`,
-        ),
-      ]
-    }
+  if (method === 'point-buy' && !isPointBuyComplete(scores, character.originSystem)) {
+    return [
+      readinessIssue(
+        'ability-scores:point-buy',
+        'blocking',
+        'ability-scores',
+        'Finish spending point-buy points',
+        `Base scores must spend exactly ${rules.pointBuyBudget} points within the ruleset range.`,
+      ),
+    ]
   }
   return []
 }
