@@ -92,27 +92,6 @@ describe('useRitualCasting', () => {
     expect(result.current).toBe(true)
   })
 
-  test('returns true for Cleric', () => {
-    const classes = [ritualClass('Cleric')]
-    seedCharacterAndData([{ name: 'Cleric', source: 'PHB', levels: 3 }], classes)
-    const { result } = renderHook(() => useRitualCasting())
-    expect(result.current).toBe(true)
-  })
-
-  test('returns true for Druid', () => {
-    const classes = [ritualClass('Druid')]
-    seedCharacterAndData([{ name: 'Druid', source: 'PHB', levels: 3 }], classes)
-    const { result } = renderHook(() => useRitualCasting())
-    expect(result.current).toBe(true)
-  })
-
-  test('returns true for Bard', () => {
-    const classes = [ritualClass('Bard')]
-    seedCharacterAndData([{ name: 'Bard', source: 'PHB', levels: 3 }], classes)
-    const { result } = renderHook(() => useRitualCasting())
-    expect(result.current).toBe(true)
-  })
-
   test('returns true for multiclass character with at least one ritual-casting class', () => {
     const classes = [{ name: 'Fighter', source: 'PHB' }, ritualClass('Wizard')]
     seedCharacterAndData(

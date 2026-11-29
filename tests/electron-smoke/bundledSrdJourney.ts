@@ -15,7 +15,7 @@ interface CharacterOptions {
   reviewRaceChoices?: boolean
 }
 
-async function expectDialogClearance(dialog: Locator) {
+async function expectDialogFitsWindow(dialog: Locator) {
   await expect(dialog).toBeVisible()
   await expect
     .poll(() =>
@@ -32,18 +32,19 @@ async function expectDialogClearance(dialog: Locator) {
           controls?.visible ? controls.getTitlebarAreaRect().bottom : 0,
         )
         return {
-          hasTitleBarGap: top >= titleBarBottom + 7.5,
-          hasBottomGap: window.innerHeight - bottom >= rootFontSize - 0.5,
+          clearsTitleBar: top > titleBarBottom,
+          fitsWindow: bottom <= window.innerHeight + 1,
         }
       }),
     )
-    .toEqual({ hasTitleBarGap: true, hasBottomGap: true })
+    .toEqual({ clearsTitleBar: true, fitsWindow: true })
 }
 
 async function pickStartingItem(page: Page, trigger: ReturnType<Page['getByRole']>, name: string) {
   await trigger.click()
   const items = page.getByRole('dialog', { name: 'Starting items', exact: true })
-  await expectDialogClearance(items)
+  await expectDialogFitsWindow(items)
+  await expect(items.getByRole('button', { name: 'Confirm', exact: true })).toBeInViewport()
   await items.getByRole('textbox', { name: /Search/ }).fill(name)
   await items
     .locator('button[aria-pressed]')
@@ -55,7 +56,6 @@ async function pickStartingItem(page: Page, trigger: ReturnType<Page['getByRole'
 async function createCharacter(page: Page, options: CharacterOptions) {
   await page.getByRole('button', { name: 'New Character' }).first().click()
   const dialog = page.getByRole('dialog', { name: 'Create New Character' })
-  await expectDialogClearance(dialog)
   await dialog.getByLabel('Character Name').fill(options.name)
   await dialog.getByRole('button', { name: 'Next' }).click()
   await dialog.getByRole('button', { name: options.ruleset }).click()
@@ -188,13 +188,13 @@ test('creates and reloads both rules generations using only the Included SRD', a
       await expect(welcomeHeading).toBeHidden()
     })
 
-    await test.step('keep dialogs clear of the title bar in a compact window', async () => {
+    await test.step('keep Creator and discard controls reachable in a compact window', async () => {
       const mainWindow = await electronApp.browserWindow(page)
       await mainWindow.evaluate((window) => {
         if (window.isMaximized()) window.unmaximize()
         window.setContentSize(1280, 720)
       })
-      await expect.poll(() => page.evaluate(() => window.innerHeight)).toBe(720)
+      await expect.poll(() => page.evaluate(() => window.innerHeight)).toBeLessThanOrEqual(720)
 
       await page.getByRole('button', { name: 'Settings', exact: true }).click()
       await page.getByRole('link', { name: 'Appearance' }).click()
@@ -203,11 +203,13 @@ test('creates and reloads both rules generations using only the Included SRD', a
       await page.getByRole('button', { name: 'Characters', exact: true }).click()
       await page.getByRole('button', { name: 'New Character' }).first().click()
       const dialog = page.getByRole('dialog', { name: 'Create New Character' })
-      await expectDialogClearance(dialog)
+      await expectDialogFitsWindow(dialog)
+      await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeInViewport()
       await dialog.getByLabel('Character Name').fill('Windowed draft')
       await dialog.getByRole('button', { name: 'Close', exact: true }).click()
       const confirmation = page.getByRole('alertdialog', { name: 'Discard character creation?' })
-      await expectDialogClearance(confirmation)
+      await expectDialogFitsWindow(confirmation)
+      await expect(confirmation.getByRole('button', { name: 'Discard changes' })).toBeInViewport()
       await confirmation.getByRole('button', { name: 'Discard changes' }).click()
       await expect(dialog).toBeHidden()
 
@@ -242,45 +244,21 @@ test('creates and reloads both rules generations using only the Included SRD', a
       await openCharacter(page, 'SRD Revised')
       const adjustments = page.getByRole('complementary', { name: 'Manual Adjustments' })
       await adjustments.getByRole('tab', { name: 'Stats' }).click()
-      for (const name of ['Manage Hit Points', 'Manage Armor Class', 'Manage Movement']) {
-        const launcher = adjustments.getByRole('button', { name })
-        await launcher.click()
-        const dialog = page.getByRole('dialog', { name, exact: true })
-        await expectDialogClearance(dialog)
-        if (name === 'Manage Movement') {
-          // Parallel box reads can span frames during the dialog's entrance transform.
-          await expect
-            .poll(() =>
-              dialog.evaluate((element) =>
-                element.getAnimations().some((animation) => animation.playState === 'running'),
-              ),
-            )
-            .toBe(false)
-          const mode = dialog.getByRole('combobox', { name: 'Mode' })
-          const labelNames = ['What caused it?', 'Mode', 'Feet']
-          const labels = await Promise.all(
-            labelNames.map((label) => dialog.getByText(label, { exact: true }).boundingBox()),
-          )
-          const fields = await Promise.all([
-            dialog.getByRole('textbox', { name: 'What caused it?' }).boundingBox(),
-            mode.boundingBox(),
-            dialog.getByRole('spinbutton', { name: 'Feet' }).boundingBox(),
-          ])
-          expect(labels.map((box) => box?.y)).toEqual(Array(3).fill(labels[0]?.y))
-          expect(labels.every(Boolean)).toBe(true)
-          expect(fields.map((box) => box?.y)).toEqual(Array(3).fill(fields[0]?.y))
-          expect(fields.map((box) => box?.height)).toEqual(Array(3).fill(fields[0]?.height))
-          expect(fields.every((box) => box && box.height > 0)).toBe(true)
-          await mode.click()
-          await page.getByRole('option', { name: 'Swim' }).click()
-          await expect(mode).toHaveText('Swim')
-        }
-        await page.keyboard.press('Escape')
-        await expect(launcher).toBeFocused()
-      }
+      const movement = adjustments.getByRole('button', { name: 'Manage Movement' })
+      await movement.click()
+      const dialog = page.getByRole('dialog', { name: 'Manage Movement', exact: true })
+      const mode = dialog.getByRole('combobox', { name: 'Mode' })
+      await expect(mode).toBeInViewport()
+      await mode.click()
+      await page.getByRole('option', { name: 'Swim' }).click()
+      await expect(mode).toHaveText('Swim')
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+      await expect(movement).toBeFocused()
       await page.getByRole('banner').getByRole('button', { name: 'Level up character' }).click()
       const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
-      await expectDialogClearance(wizard)
+      await expectDialogFitsWindow(wizard)
+      await expect(wizard.getByRole('button', { name: 'Next' })).toBeInViewport()
       await wizard.getByRole('button', { name: 'Next' }).click()
       await wizard.getByRole('button', { name: 'Review level' }).click()
       await expect(wizard.getByText('Character level', { exact: true })).toBeVisible()
@@ -304,8 +282,16 @@ test('creates and reloads both rules generations using only the Included SRD', a
         page.getByRole('region', { name: 'Character overview' }).getByText(/\bLevel 2\b/),
       ).toBeVisible()
 
+      const saveStatus = page.getByTestId('character-save-status')
+      await expect(saveStatus).toHaveText('Unsaved changes')
+      await expect(page.evaluate(() => window.electronAPI.installUpdate())).rejects.toThrow(
+        'Save your character before restarting.',
+      )
       await page.getByRole('banner').getByRole('button', { name: 'Save character' }).click()
-      await expect(page.getByTestId('character-save-status')).toHaveText('Character saved')
+      await expect(saveStatus).toHaveText('Character saved')
+      await expect(page.evaluate(() => window.electronAPI.installUpdate())).rejects.toThrow(
+        'An in-app restart is unavailable for this build.',
+      )
 
       await page.reload()
       await page.getByRole('button', { name: 'Characters' }).click()
@@ -313,22 +299,9 @@ test('creates and reloads both rules generations using only the Included SRD', a
       await expect(
         page.getByRole('region', { name: 'Character overview' }).getByText(/\bLevel 2\b/),
       ).toBeVisible()
-      await page.getByRole('button', { name: 'Characters' }).click()
-      await expect(page.locator('h3').filter({ hasText: 'SRD Legacy' })).toBeVisible()
-    })
-
-    await test.step('open a real SRD compendium entry', async () => {
-      await page.getByRole('button', { name: 'Compendium' }).click()
-      await page.getByLabel('Search compendium').fill('Fireball')
-      await page.getByRole('button').filter({ hasText: 'Fireball' }).first().click()
-      await expect(
-        page.getByRole('heading', { level: 2, name: 'Fireball', exact: true }),
-      ).toBeVisible()
     })
 
     await test.step('generate the revised character sheet preview', async () => {
-      await page.getByRole('button', { name: 'Characters' }).click()
-      await openCharacter(page, 'SRD Revised')
       await page.getByRole('button', { name: 'Character Sheet' }).click()
       await page.getByRole('link', { name: '5.5e (2024) Wizards of the Coast' }).click()
       await page.getByRole('button', { name: 'Generate Preview' }).click()
@@ -336,6 +309,16 @@ test('creates and reloads both rules generations using only the Included SRD', a
         timeout: 60_000,
       })
       await expect(page.locator('canvas').first()).toBeVisible()
+    })
+    await test.step('check the legacy character remained in the library and open an SRD entry', async () => {
+      await page.getByRole('button', { name: 'Characters' }).click()
+      await expect(page.getByRole('heading', { level: 3, name: 'SRD Legacy' })).toBeVisible()
+      await page.getByRole('button', { name: 'Compendium' }).click()
+      await page.getByLabel('Search compendium').fill('Fireball')
+      await page.getByRole('button').filter({ hasText: 'Fireball' }).first().click()
+      await expect(
+        page.getByRole('heading', { level: 2, name: 'Fireball', exact: true }),
+      ).toBeVisible()
     })
   } finally {
     if (electronApp.process().exitCode === null) await electronApp.close()

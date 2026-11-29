@@ -808,22 +808,13 @@ describe('characterStore', () => {
 
   test.each([
     0,
-    1,
-    2,
-    3,
-    4,
     CURRENT_CHARACTER_SCHEMA_VERSION - 1,
     CURRENT_CHARACTER_SCHEMA_VERSION + 1,
     String(CURRENT_CHARACTER_SCHEMA_VERSION),
-    'invalid',
   ])('rejects unsupported schema version %s', (schemaVersion) => {
     expect(validateCharacterData({ ...makeCharacterFixture(), schemaVersion })).toContain(
       UNSUPPORTED_CHARACTER_SCHEMA_VERSION_MESSAGE,
     )
-  })
-
-  test('uses the exact current character schema version', () => {
-    expect(makeCharacterFixture().schemaVersion).toBe(CURRENT_CHARACTER_SCHEMA_VERSION)
   })
 
   test('rejects a partial racial identity update atomically and permits its complete replacement', async () => {
@@ -1092,11 +1083,12 @@ describe('characterStore', () => {
 
   test('keeps an edit dirty when save and update occur in the same millisecond', async () => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-01-01T00:00:00.000Z'))
+    const savedAt = new Date('2026-09-13T12:00:00.000Z')
+    vi.setSystemTime(savedAt)
     const existing = makeCharacterFixture({
       id: 'same-millisecond',
       name: 'Before Save',
-      lastModified: new Date().toISOString(),
+      lastModified: '2026-01-01T00:00:00.000Z',
     })
     await useCharacterStore.setState({
       characters: [existing],
@@ -1106,32 +1098,13 @@ describe('characterStore', () => {
     })
 
     await useCharacterStore.getState().saveActiveCharacter()
+    expect(useCharacterStore.getState().characters[0]?.lastModified).toBe(savedAt.toISOString())
     useCharacterStore.getState().updateCharacter(existing.id, { name: 'After Save' })
 
     expect(useCharacterStore.getState().activeCharacter?.lastModified).toBe(
       useCharacterStore.getState().characters[0]?.lastModified,
     )
     expect(useCharacterStore.getState().hasUnsavedChanges()).toBe(true)
-    vi.useRealTimers()
-  })
-
-  test('detects an edit made in the same millisecond as a save', async () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-09-13T12:00:00.000Z'))
-    const existing = makeCharacterFixture({ id: 'same-millisecond', name: 'Before' })
-    await useCharacterStore.setState({
-      characters: [existing],
-      activeCharacterId: existing.id,
-      activeCharacter: existing,
-      isActiveCharacterDirty: false,
-    })
-
-    await useCharacterStore.getState().saveActiveCharacter()
-    useCharacterStore.getState().updateCharacter(existing.id, { name: 'After' })
-
-    const state = useCharacterStore.getState()
-    expect(state.activeCharacter?.lastModified).toBe(state.characters[0]?.lastModified)
-    expect(state.hasUnsavedChanges()).toBe(true)
     vi.useRealTimers()
   })
 

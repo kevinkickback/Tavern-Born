@@ -41,7 +41,7 @@ test('starts the compiled desktop shell with a sandboxed renderer and working br
     try {
       const releases = await page.evaluate(() => window.electronAPI.getReleaseHistory())
       expect(releases[0]).toMatchObject({ version: runtime.version })
-      expect(releases[0].notes).toContain('##')
+      expect(releases[0].notes.trim()).not.toBe('')
       expect(releases.length).toBeGreaterThan(1)
     } finally {
       await page.context().setOffline(false)

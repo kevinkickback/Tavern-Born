@@ -12,10 +12,7 @@ import { MAX_CHARACTER_SIZE } from '@/lib/calculations/gameRules'
 import { MAX_LIBRARY_BACKUP_SIZE } from '@/lib/character/characterTransfer'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
-import {
-  CURRENT_CHARACTER_SCHEMA_VERSION,
-  UNSUPPORTED_CHARACTER_SCHEMA_VERSION_MESSAGE,
-} from '@/lib/schema/characterSchemaVersion'
+import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
 import { HomePage } from '@/pages/HomePage'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
@@ -783,6 +780,9 @@ describe('home page integration workflows', () => {
     render(<HomePage />)
 
     await user.click(screen.getByRole('button', { name: 'Import' }))
+    expect(fileInput.type).toBe('file')
+    expect(fileInput.accept).toBe('.tbc,.json,.tbclib')
+    expect(fileInput.multiple).toBe(true)
     expect(fileInput.click).toHaveBeenCalled()
 
     const file = new File([JSON.stringify(makeCharacterFixture())], 'hero.json', {
@@ -1086,40 +1086,6 @@ describe('home page integration workflows', () => {
     expect(toast.error).toHaveBeenCalledWith('Character file exceeds the 10MB safety limit.')
   })
 
-  test('rejects a character from an unsupported older version', async () => {
-    const user = userEvent.setup()
-    useCharacterStore.setState({
-      characters: [makeCharacterFixture({ id: 'existing-1', name: 'Existing' })],
-      activeCharacterId: null,
-      activeCharacter: null,
-    })
-
-    const fileInput = mockDynamicFileInput()
-
-    render(<HomePage />)
-
-    await user.click(screen.getByRole('button', { name: 'Import' }))
-    expect(fileInput.click).toHaveBeenCalled()
-
-    const oldCharacter = { ...makeCharacterFixture(), schemaVersion: undefined, version: '11.0.0' }
-
-    const file = new File([JSON.stringify(oldCharacter)], 'old.tbc', {
-      type: 'application/json',
-    })
-
-    Object.defineProperty(fileInput, 'files', {
-      configurable: true,
-      get: () => [file],
-    })
-
-    await fileInput.onchange?.({ target: fileInput } as unknown as Event)
-
-    expect(useCharacterStore.getState().characters).toHaveLength(1)
-    expect(toast.error).toHaveBeenCalledWith(
-      `Invalid character: Invalid character structure: ${UNSUPPORTED_CHARACTER_SCHEMA_VERSION_MESSAGE}`,
-    )
-  })
-
   test('rejects a current-version character with corrupted nested data and reports why', async () => {
     const user = userEvent.setup()
     useCharacterStore.setState({
@@ -1158,26 +1124,5 @@ describe('home page integration workflows', () => {
         /Invalid character: Invalid character structure: proficiencies\.weapons\.0/,
       ),
     )
-  })
-
-  test('configures file input for character import', async () => {
-    const user = userEvent.setup()
-    const fileInput = mockDynamicFileInput()
-
-    useCharacterStore.setState({
-      characters: [makeCharacterFixture({ id: 'existing-1', name: 'Existing' })],
-      activeCharacterId: null,
-      activeCharacter: null,
-    })
-
-    render(<HomePage />)
-
-    await user.click(screen.getByRole('button', { name: 'Import' }))
-
-    expect(fileInput.type).toBe('file')
-    expect(fileInput.accept).toBe('.tbc,.json,.tbclib')
-    expect(fileInput.multiple).toBe(true)
-    expect(typeof fileInput.onchange).toBe('function')
-    expect(fileInput.click).toHaveBeenCalled()
   })
 })

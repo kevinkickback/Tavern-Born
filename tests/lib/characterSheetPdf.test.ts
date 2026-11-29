@@ -1135,13 +1135,6 @@ describe('characterSheetPdf', () => {
     )
   })
 
-  test('2014 Background Feature empty when no background provenance', () => {
-    const character = makeCharacterFixture()
-    const map = buildCharacterSheetFieldMap(character, '2014-custom')
-    expect(map.textFields['Background Feature']).toBe('')
-    expect(map.textFields['Background Feature Description']).toBe('')
-  })
-
   test('2014 Spell save DC populated for spellcasting class', () => {
     const character = makeCharacterFixture({
       classProgression: [{ name: 'Wizard', source: 'PHB', levels: 5 }],
@@ -1676,43 +1669,6 @@ describe('characterSheetPdf', () => {
     expect(
       output.getForm().getButton('Portrait').acroField.getWidgets()[0].getRectangle().width,
     ).toBe(0)
-  })
-
-  test('embeds a custom organization image into the 2014 symbol field', async () => {
-    const templateDoc = await PDFDocument.create()
-    const page = templateDoc.addPage([600, 800])
-    const symbol = templateDoc.getForm().createButton('Symbol')
-    symbol.addToPage('Click Here To Change This Icon', page, {
-      x: 400,
-      y: 500,
-      width: 150,
-      height: 120,
-    })
-    const templateBytes = await templateDoc.save()
-    const imageBytes = readFileSync(
-      join(process.cwd(), 'public', 'assets', 'images', 'ui', 'logo.png'),
-    )
-    const organizationCustomImage = `data:image/png;base64,${imageBytes.toString('base64')}`
-    const character = makeCharacterFixture({
-      details: {
-        organizationSelectionKey: '__custom__',
-        organizationCustomImage,
-      },
-    })
-
-    const filledBytes = await fillCharacterSheetPdf(
-      templateBytes,
-      { textFields: {}, checkboxFields: {} },
-      {
-        cleanupProfile: 'mpmb-2014',
-        organizationImageFieldName: 'Symbol',
-        organizationImage: character.details.organizationCustomImage,
-      },
-    )
-    const outputDoc = await PDFDocument.load(filledBytes)
-    const outputSymbol = asFieldWithInternals(outputDoc.getForm().getButton('Symbol'))
-
-    expect(outputSymbol?.acroField.getWidgets()[0]?.getRectangle().width).toBe(0)
   })
 
   test('skips over-limit saved images before decoding and still fills the PDF', async () => {

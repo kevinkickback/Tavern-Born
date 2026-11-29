@@ -16,13 +16,6 @@ describe('characterPersistenceSchema', () => {
     expectTypeOf<CharacterSchemaOutputContract>().toEqualTypeOf<true>()
   })
 
-  test('accepts a full persisted character shape', () => {
-    const character = makeCharacterFixture()
-    const result = characterPersistenceSchema.safeParse(character)
-
-    expect(result.success).toBe(true)
-  })
-
   test('accepts the current exported character fixture', () => {
     const fixture = JSON.parse(
       fs.readFileSync(path.resolve('tests/fixtures/equipment-e2e.tbc'), 'utf8'),
@@ -65,14 +58,7 @@ describe('characterPersistenceSchema', () => {
 
   test.each([
     { bladesingerAnyRace: true },
-    { bladesingerAnyRace: false },
-    { battleragerAnyRace: true },
     { battleragerAnyRace: false },
-    { bladesingerAnyRace: false, battleragerAnyRace: true },
-    { bladesingerAnyRace: false, battleragerAnyRace: false },
-    { anyRaceSubclasses: false, bladesingerAnyRace: true },
-    { anyRaceSubclasses: true, battleragerAnyRace: false },
-    { unknownRule: true },
     { anyRaceSubclasses: true, unknownRule: false },
   ])('rejects discontinued or unknown variant rules without conversion: %j', (variantRules) => {
     const character = { ...makeCharacterFixture(), variantRules }

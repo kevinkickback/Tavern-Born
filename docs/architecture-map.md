@@ -123,7 +123,8 @@ or Save and restart whenever the dialog is reopened during the current app sessi
 leaves installation for an explicit restart request. The renderer waits for the character save
 and the main process waits for the editor window to close before running the installer. A close
 veto leaves the editor open. The app reopens its window and displays errors reported before the
-updater hands off the quit. Packaged update tests verify the platform installer and relaunch paths.
+updater hands off the quit. Package smoke tests launch current builds and verify that a character
+reopens after relaunch.
 Scheduled failures stay quiet; manual checks report connection errors. Release creation follows the
 separately authorized [release workflow](../.github/workflows/release.yml).
 

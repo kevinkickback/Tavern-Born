@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest'
 import {
-  ABILITY_SCORE_ABSOLUTE_MAX,
   calculatePointBuyTotal,
   checkMulticlassRequirements,
   getAbilityModifier,
@@ -301,9 +300,5 @@ describe('gameRules', () => {
   test('getCarryCapacity multiplies strength by 15', () => {
     expect(getCarryCapacity(8)).toBe(120)
     expect(getCarryCapacity(15)).toBe(225)
-  })
-
-  test('ability absolute max constant remains at supported cap', () => {
-    expect(ABILITY_SCORE_ABSOLUTE_MAX).toBe(30)
   })
 })

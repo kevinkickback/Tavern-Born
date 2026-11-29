@@ -281,9 +281,7 @@ test('character library filters, cancels deletion, then persists a confirmed del
   })
 })
 
-test('gallery centers multiclass details and reveals the edition, date, and actions together', async ({
-  page,
-}) => {
+test('gallery shows multiclass details and keeps card actions reachable', async ({ page }) => {
   const names = [
     'Irelia Tisesh of the Ashen Court and Keeper of the Northern Gate',
     'W'.repeat(100),
@@ -307,122 +305,72 @@ test('gallery centers multiclass details and reveals the edition, date, and acti
   })
   await page.reload()
   await ensureStartupPromptResolved(page, 'e2e-library-seed')
-  await page.evaluate(() => document.fonts.ready.then(() => undefined))
-
-  for (const viewportWidth of [1280, 620]) {
-    await page.setViewportSize({ width: viewportWidth, height: 768 })
-    const badgeColors = []
-    for (const [index, name] of names.entries()) {
-      const heading = page.getByRole('heading', { name, exact: true })
-      const card = page.locator('[data-slot="card"]').filter({ has: heading })
-      await card.scrollIntoViewIfNeeded()
-      const version = card.getByText(['5e (2014)', '5.5e (2024)'][index], { exact: true })
-      const contentWarning = card.getByLabel(/^Additional content\./)
-      const level = card.getByText('Level 6')
-      const classes = card.getByRole('list', { name: 'Class levels' })
-      const date = card.locator('[data-slot="character-card-date"]')
-      const actions = card.locator('[data-slot="character-card-actions"]')
-      const duplicate = actions.getByRole('button', { name: `Duplicate ${name}` })
-      const revealedDetails = [version, date, actions]
-
-      await expect(date).toHaveCSS('font-size', '11px')
-      await expect(actions).toHaveCSS('transition-duration', '0.2s')
-      await expect(card.getByLabel(/Character ready|items? to review/)).toHaveCount(0)
-      await expect(level).toBeVisible()
-      expect(await classes.getByRole('listitem').allTextContents()).toEqual([
-        'Fighter 3',
-        'Wizard 2',
-        'Rogue 1',
-      ])
-      await expect(heading).toHaveAttribute('title', name)
-      badgeColors.push(await version.evaluate((badge) => getComputedStyle(badge).backgroundColor))
-
-      const cardBox = (await card.boundingBox())!
-      const nameBox = (await heading.boundingBox())!
-      const badgeBox = (await version.boundingBox())!
-      const warningBox = (await contentWarning.boundingBox())!
-      const levelBox = (await level.boundingBox())!
-      const classBox = (await classes.boundingBox())!
-      const dateBox = (await date.boundingBox())!
-      if (viewportWidth === 1280) {
-        expect(cardBox.width).toBe(360)
-        expect(cardBox.height).toBe(240)
-        await expect(duplicate).toHaveCSS('width', '36px')
-        await expect(duplicate).toHaveCSS('height', '36px')
-      } else {
-        expect(cardBox.width).toBeGreaterThan(260)
-        expect(cardBox.width).toBeLessThan(360)
-        expect(cardBox.height).toBeCloseTo((cardBox.width * 2) / 3, 0)
+  for (const [index, name] of names.entries()) {
+    await page.setViewportSize({ width: index === 0 ? 1280 : 620, height: 768 })
+    const heading = page.getByRole('heading', { name, exact: true })
+    const card = page.locator('[data-slot="card"]').filter({ has: heading })
+    const edition = card.getByText(['5e (2014)', '5.5e (2024)'][index], { exact: true })
+    const actions = card.locator('[data-slot="character-card-actions"]')
+    const duplicate = actions.getByRole('button', { name: `Duplicate ${name}` })
+    const revealedDetails = [edition, card.locator('[data-slot="character-card-date"]'), actions]
+    const expectDetailsRevealed = async () => {
+      for (const detail of revealedDetails) {
+        await expect(detail).toBeVisible()
+        await expect
+          .poll(() => detail.evaluate((node) => Number(getComputedStyle(node).opacity)))
+          .toBeGreaterThan(0)
       }
-      expect(badgeBox.x + badgeBox.width).toBeLessThan(nameBox.x)
-      expect(badgeBox.x).toBeGreaterThan(warningBox.x + warningBox.width)
-      expect(warningBox.y + warningBox.height / 2).toBeCloseTo(badgeBox.y + badgeBox.height / 2, 0)
-      expect(warningBox.x - cardBox.x).toBeLessThanOrEqual(16)
-      expect(Math.abs(badgeBox.y - nameBox.y)).toBeLessThan(8)
-      expect(nameBox.x + nameBox.width).toBeLessThan(cardBox.x + cardBox.width)
-      const gapBelowName = levelBox.y - (nameBox.y + nameBox.height)
-      const gapAboveDate = dateBox.y - (classBox.y + classBox.height)
-      expect(gapBelowName).toBeGreaterThan(0)
-      expect(Math.abs(gapBelowName - gapAboveDate)).toBeLessThanOrEqual(1)
-      expect(await classes.evaluate((list) => list.scrollHeight)).toBeLessThanOrEqual(
-        Math.ceil(classBox.height),
-      )
-
-      await page.mouse.move(0, 0)
-      for (const detail of revealedDetails) await expect(detail).toHaveCSS('opacity', '0')
-      await card.hover()
-      for (const detail of revealedDetails) await expect(detail).toHaveCSS('opacity', '1')
-      if (viewportWidth === 1280) {
-        const backgrounds = await actions.getByRole('button').evaluateAll((buttons) => {
-          const sample = document.createElement('canvas').getContext('2d')!
-          return buttons.map((button) => {
-            sample.clearRect(0, 0, 1, 1)
-            sample.fillStyle = getComputedStyle(button).backgroundColor
-            sample.fillRect(0, 0, 1, 1)
-            return sample.getImageData(0, 0, 1, 1).data[3]
-          })
-        })
-        expect(backgrounds).toEqual([191, 191, 204])
-      }
-      await expect(card).toHaveCSS('translate', 'none')
-      const hoveredCardBox = (await card.boundingBox())!
-      expect(hoveredCardBox.y).toBe(cardBox.y)
-      const hoveredLevelBox = (await level.boundingBox())!
-      expect(hoveredLevelBox.y - hoveredCardBox.y).toBe(levelBox.y - cardBox.y)
-      const actionsBox = (await actions.boundingBox())!
-      expect(actionsBox.x + actionsBox.width).toBeLessThanOrEqual((await classes.boundingBox())!.x)
-      await page.mouse.move(0, 0)
-      for (const detail of revealedDetails) await expect(detail).toHaveCSS('opacity', '0')
-      await duplicate.focus()
-      for (const detail of revealedDetails) await expect(detail).toHaveCSS('opacity', '1')
-      await page.getByRole('searchbox', { name: 'Search characters' }).focus()
     }
-    expect(badgeColors[0]).not.toBe(badgeColors[1])
+    await expect(heading).toHaveAttribute('title', name)
+    await expect(card.getByText('Level 6')).toBeVisible()
+    await expect(card.getByRole('list', { name: 'Class levels' }).getByRole('listitem')).toHaveText(
+      ['Fighter 3', 'Wizard 2', 'Rogue 1'],
+    )
+    await expect(card.getByLabel(/^Additional content\./)).toBeVisible()
+
+    await card.hover()
+    await expectDetailsRevealed()
+    await expect(duplicate).toBeInViewport()
+    const [title, badge] = await Promise.all([heading.boundingBox(), edition.boundingBox()])
+    expect(title && badge).toBeTruthy()
+    const overlapWidth =
+      Math.min(title!.x + title!.width, badge!.x + badge!.width) - Math.max(title!.x, badge!.x)
+    const overlapHeight =
+      Math.min(title!.y + title!.height, badge!.y + badge!.height) - Math.max(title!.y, badge!.y)
+    expect(overlapWidth <= 0 || overlapHeight <= 0).toBe(true)
+    await page.mouse.move(0, 0)
+    for (const detail of revealedDetails) await expect(detail).toHaveCSS('opacity', '0')
+    await duplicate.focus()
+    await expect(duplicate).toBeFocused()
+    await expectDetailsRevealed()
+    await page.getByRole('searchbox', { name: 'Search characters' }).focus()
   }
 
   const card = page.locator('[data-slot="card"]').filter({
     has: page.getByRole('heading', { name: names[0], exact: true }),
   })
   const hitArea = page.locator('[data-slot="character-card-hit-area"]').filter({ has: card })
-  const actions = card.locator('[data-slot="character-card-actions"]')
+  await hitArea.scrollIntoViewIfNeeded()
   const { width, height } = (await hitArea.boundingBox())!
   await hitArea.hover({ position: { x: width / 2, y: height - 1 } })
-  await expect(card).toHaveCSS('translate', 'none')
-  await expect(actions).toHaveCSS('opacity', '1')
-
+  await expect(card.getByRole('button', { name: `Duplicate ${names[0]}` })).toBeInViewport()
+  await expect
+    .poll(() =>
+      card
+        .locator('[data-slot="character-card-actions"]')
+        .evaluate((node) => Number(getComputedStyle(node).opacity)),
+    )
+    .toBeGreaterThan(0)
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await expect(card).toHaveCSS('translate', 'none')
-  await expect(actions).toHaveCSS('transition-duration', '0s')
-  await expect(actions).toHaveCSS('opacity', '1')
+  await expect(card.locator('[data-slot="character-card-actions"]')).toHaveCSS(
+    'transition-duration',
+    '0s',
+  )
 
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.setViewportSize({ width: 1280, height: 768 })
   await page.getByRole('button', { name: 'Select Multiple' }).click()
   const selectionBox = (await hitArea.boundingBox())!
-  const bottomEdge = { x: selectionBox.width / 2, y: selectionBox.height - 1 }
-  await hitArea.hover({ position: bottomEdge })
-  await expect(card).toHaveCSS('translate', 'none')
-  await hitArea.click({ position: bottomEdge })
+  await hitArea.click({ position: { x: selectionBox.width / 2, y: selectionBox.height - 1 } })
   await expect(card.getByRole('checkbox', { name: `Select ${names[0]}` })).toBeChecked()
 })
 

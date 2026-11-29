@@ -308,25 +308,9 @@ describe('pruneSpellsForDisabledSources', () => {
     expect(pruneSpellsForDisabledSources(char, ['PHB'])).toBeNull()
   })
 
-  test('returns null when all selected spells are still in allowed sources', () => {
-    const char = makeBonusCharacter([], ['Fireball'])
-    // A manual name has no source restriction.
-    expect(pruneSpellsForDisabledSources(char, ['PHB'])).toBeNull()
-  })
-
-  test('removes a spell when its only source is disabled', () => {
-    const char = makeBonusCharacter([], ['Silvery Barbs|SCAG'])
-    // Silvery Barbs is only in SCAG; removing SCAG → remove spell
-    const result = pruneSpellsForDisabledSources(char, ['PHB'])
-    expect(result).not.toBeNull()
-    expect(
-      result!.spells.spellProfiles.find((profile) => profile.type === 'special')!.spellsKnown,
-    ).toEqual([])
-  })
-
   test('keeps a literal manual name through source changes without borrowing a printing', () => {
     const char = makeBonusCharacter([], ['Fireball'])
-    // No printing owns this manual fact, even if a same-name catalog spell exists.
+    // No printing owns a manual fact, regardless of the literal spell name.
     expect(pruneSpellsForDisabledSources(char, ['XPHB'])).toBeNull()
     expect(pruneSpellsForDisabledSources(char, [])).toBeNull()
     expect(characterPersistenceSchema.parse(char)).toEqual(char)
@@ -358,6 +342,7 @@ describe('pruneSpellsForDisabledSources', () => {
     expect(
       result!.spells.spellProfiles.find((profile) => profile.type === 'special')!.spellsKnown,
     ).toEqual([])
+    expect(result?.provenance.spells).toEqual({})
   })
 
   test('prunes only disabled members of a supported count-two racial descriptor', () => {
@@ -416,23 +401,13 @@ describe('pruneSpellsForDisabledSources', () => {
     expect(pruneSpellsForDisabledSources(character, ['PHB'])).toBeNull()
   })
 
-  test('keeps unknown spells (not in any game-data source)', () => {
-    const char = makeBonusCharacter([], ['Homebrew Bolt'])
-    // Custom manual facts remain independent of catalog availability.
-    expect(pruneSpellsForDisabledSources(char, ['PHB'])).toBeNull()
-  })
-
-  test('cleans matching provenance entries', () => {
-    const char = makeBonusCharacter([], ['Silvery Barbs|SCAG'])
-    const result = pruneSpellsForDisabledSources(char, ['PHB'])
-    expect(result).not.toBeNull()
-    expect(result!.provenance?.spells).not.toHaveProperty('silvery barbs')
-  })
-
-  test('leaves provenance entries for spells that remain', () => {
+  test('keeps enabled spells and their provenance while removing disabled spells', () => {
     const char = makeBonusCharacter([], ['Fireball|PHB', 'Silvery Barbs|SCAG'])
     const result = pruneSpellsForDisabledSources(char, ['PHB'])
-    expect(result!.provenance?.spells).toHaveProperty('fireball')
+    expect(
+      result?.spells.spellProfiles.find((profile) => profile.type === 'special')?.spellsKnown,
+    ).toEqual(['Fireball|PHB'])
+    expect(result?.provenance.spells).toHaveProperty('fireball')
     expect(result!.provenance?.spells).not.toHaveProperty('silvery barbs')
   })
 })

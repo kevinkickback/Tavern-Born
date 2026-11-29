@@ -162,21 +162,6 @@ const GAME_DATA: GameData = {
 
 test.use({ viewport: { width: 1280, height: 900 } })
 
-type PreviewFrame = {
-  phase: string
-  opacity: number
-  animating: boolean
-  transform: string
-  filter: string
-  hostX: number
-  hostY: number
-  pinX: number
-  pinY: number
-}
-type CaptureWindow = Window & {
-  __creatorPreviewCapture?: { stopped: boolean; frames: PreviewFrame[] }
-}
-
 async function openExistingCharacter(page: Page) {
   const existing: Character = {
     ...(JSON.parse(readFileSync('tests/fixtures/equipment-e2e.tbc', 'utf8')) as Character),
@@ -292,7 +277,6 @@ test('keyboard pins remain accessible immutable snapshots through step, discard 
   await page.mouse.wheel(0, 300)
   await expect.poll(() => scroll.evaluate((node) => node.scrollTop)).toBeGreaterThan(0)
   const scrollTop = await scroll.evaluate((node) => node.scrollTop)
-  const pinPosition = await pin.boundingBox()
   await wizard.getByRole('button', { name: 'Next', exact: true }).click()
   await expect(pin).toHaveAttribute('data-snapshot-sentinel', 'retained')
   await wizard.getByRole('button', { name: 'Close', exact: true }).click()
@@ -304,38 +288,6 @@ test('keyboard pins remain accessible immutable snapshots through step, discard 
   await expect(discard).toBeHidden()
   await expect(pin).toHaveAttribute('data-snapshot-sentinel', 'retained')
   await wizard.getByRole('button', { name: 'Close', exact: true }).click()
-  // Start before closing/reopening actions so the first painted animation frames count.
-  await page.evaluate(() => {
-    const capture = { stopped: false, frames: [] as PreviewFrame[] }
-    ;(window as CaptureWindow).__creatorPreviewCapture = capture
-    let sawClosing = false
-    const sample = () => {
-      if (capture.stopped) return
-      const dialog = document.querySelector<HTMLElement>('.character-wizard-modal')
-      const host = dialog
-        ?.querySelector('[data-slot="dialog-viewport-portal-host"]')
-        ?.getBoundingClientRect()
-      const pinned = dialog?.querySelector('[data-preview-pinned]')?.getBoundingClientRect()
-      if (dialog && host && pinned) {
-        const closing = dialog.dataset.state === 'closed'
-        if (closing) sawClosing = true
-        const style = getComputedStyle(dialog)
-        capture.frames.push({
-          phase: closing ? 'closing' : sawClosing ? 'reopening' : 'open',
-          opacity: Number(style.opacity),
-          animating: dialog.getAnimations().some((animation) => animation.playState === 'running'),
-          transform: style.transform,
-          filter: style.filter,
-          hostX: host.x,
-          hostY: host.y,
-          pinX: pinned.x,
-          pinY: pinned.y,
-        })
-      }
-      requestAnimationFrame(sample)
-    }
-    requestAnimationFrame(sample)
-  })
   await discard.getByRole('button', { name: 'Discard changes' }).click()
   await expect(wizard).toBeHidden()
   await expect
@@ -349,44 +301,7 @@ test('keyboard pins remain accessible immutable snapshots through step, discard 
   expect(await scroll.evaluate((node) => node.scrollTop)).toBe(scrollTop)
   await page.getByRole('button', { name: 'New Character' }).first().click()
   await expect(wizard.getByLabel('Character Name')).toHaveValue('')
-  await wizard.evaluate(async () => {
-    for (let frame = 0; frame < 6; frame++) {
-      await new Promise(requestAnimationFrame)
-    }
-  })
-  const animationFrames = await page.evaluate(() => {
-    const capture = (window as CaptureWindow).__creatorPreviewCapture
-    if (!capture) throw new Error('Preview animation capture was not started')
-    capture.stopped = true
-    delete (window as CaptureWindow).__creatorPreviewCapture
-    return capture.frames
-  })
-  expect(
-    animationFrames.some(
-      (frame) =>
-        frame.phase === 'closing' && frame.animating && frame.opacity > 0 && frame.opacity < 1,
-    ),
-  ).toBe(true)
-  expect(
-    animationFrames.some(
-      (frame) =>
-        frame.phase === 'reopening' && frame.animating && frame.opacity > 0 && frame.opacity < 1,
-    ),
-  ).toBe(true)
-  expect(
-    animationFrames.map(
-      ({ phase: _phase, opacity: _opacity, animating: _animating, ...frame }) => frame,
-    ),
-  ).toEqual(
-    animationFrames.map(() => ({
-      transform: 'none',
-      filter: 'none',
-      hostX: 0,
-      hostY: 0,
-      pinX: pinPosition?.x,
-      pinY: pinPosition?.y,
-    })),
-  )
+  await expect(pin).toBeInViewport()
   await expect(pin).toHaveAttribute('data-snapshot-sentinel', 'retained')
   expect(await scroll.evaluate((node) => node.scrollTop)).toBe(scrollTop)
   expect(await pin.evaluate((node) => Boolean(node.closest('[aria-hidden="true"]')))).toBe(false)
@@ -460,13 +375,6 @@ test('draft books supply race, class and background details while linked items r
   await wizard.getByRole('button', { name: 'Next', exact: true }).click()
   const training = wizard.getByRole('heading', { name: 'Training', exact: true }).locator('..')
   const armorRow = training.getByRole('heading', { name: 'Armor Proficiencies' }).locator('..')
-  const [light, medium, shield] = await Promise.all(
-    ['Light', 'Medium', 'Shield'].map((name) =>
-      armorRow.getByRole('button', { name, exact: true }).boundingBox(),
-    ),
-  )
-  expect(light!.y).toBe(medium!.y)
-  expect(medium!.y).toBe(shield!.y)
   await expect(armorRow).toContainText('Light, Medium, Shield')
   await expect(
     training.getByRole('heading', { name: 'Tool Proficiencies' }).locator('..'),

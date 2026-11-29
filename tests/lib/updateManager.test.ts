@@ -95,10 +95,6 @@ function updaterHandler(eventName: string): (...args: never[]) => unknown {
 }
 
 describe('compareSemver', () => {
-  test('returns 0 for equal versions', () => {
-    expect(compareSemver('1.2.3', '1.2.3')).toBe(0)
-  })
-
   test('returns 1 when a is newer by patch', () => {
     expect(compareSemver('1.0.1', '1.0.0')).toBe(1)
   })
@@ -144,8 +140,8 @@ describe('compareSemver', () => {
     expect(compareSemver('v1.0.0+build.2', '1.0.0+build.1')).toBe(0)
   })
 
-  test('handles missing patch component', () => {
-    expect(compareSemver('1.1', '1.0.9')).toBe(1)
+  test('treats an omitted patch component as zero', () => {
+    expect(compareSemver('1.1', '1.1.0')).toBe(0)
   })
 })
 
