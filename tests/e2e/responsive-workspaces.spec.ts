@@ -34,7 +34,7 @@ test('split workspaces remain usable at the minimum app width', async ({ page })
   await page.reload()
   await ensureStartupPromptResolved(page, 'e2e-responsive-workspaces')
   await selectCharacterFromHome(page, 'Equipment E2E Hero')
-  await page.setViewportSize({ width: 900, height: 700 })
+  await page.setViewportSize({ width: 1440, height: 800 })
   await expect(page.getByRole('complementary', { name: 'Builder navigation' })).toBeVisible()
 
   for (const workspace of SPLIT_WORKSPACES) {
@@ -44,11 +44,19 @@ test('split workspaces remain usable at the minimum app width', async ({ page })
       page.getByRole('banner').getByRole('heading', { name: workspace.heading, exact: true }),
     ).toBeVisible()
 
-    const dismissHint = page.getByRole('button', { name: /Dismiss .*hint/i }).first()
-    if (await dismissHint.isVisible().catch(() => false)) {
-      await dismissHint.click({ timeout: 2_000 }).catch(() => {
-        // The optional hint may finish its exit transition between detection and the click.
-      })
+    const racePaneHint = page.getByRole('button', { name: 'Dismiss Race pane hint' })
+    if (workspace.route === '/build/race') {
+      await expect(page.getByRole('button', { name: 'Collapse details panel' })).toBeVisible()
+      await expect(racePaneHint).toBeInViewport()
+      await page.setViewportSize({ width: 900, height: 700 })
+      await expect(racePaneHint).toBeVisible()
+    } else {
+      const dismissHint = page.getByRole('button', { name: /Dismiss .*hint/i }).first()
+      if (await dismissHint.isVisible().catch(() => false)) {
+        await dismissHint.click({ timeout: 2_000 }).catch(() => {
+          // The optional hint may finish its exit transition between detection and the click.
+        })
+      }
     }
 
     const splitPane = page.locator('[data-slot="split-pane"]')
@@ -66,6 +74,9 @@ test('split workspaces remain usable at the minimum app width', async ({ page })
 
     await paneTabs.nth(1).click()
     await expect(paneTabs.nth(1)).toHaveAttribute('aria-selected', 'true')
+    if (workspace.route === '/build/race') {
+      await expect(racePaneHint).toHaveCount(0)
+    }
     await expect(rightPane).toBeVisible()
     await expect(leftPane).toBeHidden()
     const rightBox = await rightPane.boundingBox()

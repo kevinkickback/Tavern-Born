@@ -79,7 +79,7 @@ import {
 } from '@/lib/characterUtils'
 import { getClassIconUrl } from '@/lib/classIcons'
 import { normalizeKey } from '@/lib/provenance/normalization'
-import { isHintDismissed, setHintDismissed } from '@/lib/storage/hints'
+import { dismissConfirmation, isConfirmationDismissed } from '@/lib/storage/hints'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Class5e } from '@/types/5etools'
@@ -497,7 +497,7 @@ export function ManualAdjustments() {
               disabled={!canRemove(entry)}
               onClick={(event) => {
                 dialogOpener.current = event.currentTarget
-                if (isHintDismissed(REMOVE_LEVEL_CONFIRMATION)) {
+                if (isConfirmationDismissed(REMOVE_LEVEL_CONFIRMATION)) {
                   if (removeLevel(entry)) {
                     const opener = event.currentTarget
                     requestAnimationFrame(() => {
@@ -846,7 +846,7 @@ export function ManualAdjustments() {
             <AlertDialogAction
               onClick={() => {
                 if (removalTarget && removeLevel(removalTarget) && skipConfirmation)
-                  setHintDismissed(REMOVE_LEVEL_CONFIRMATION, true)
+                  dismissConfirmation(REMOVE_LEVEL_CONFIRMATION)
               }}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >

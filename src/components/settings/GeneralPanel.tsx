@@ -11,7 +11,7 @@ import { Switch } from '@/components/ui/switch'
 import { ChangelogModal } from '@/components/updates/ChangelogModal'
 import { Section } from '@/components/workspace'
 import type { ChangelogEntry } from '@/lib/changelog'
-import { resetAllHints } from '@/lib/storage/hints'
+import { resetAllHints, restoreDismissedConfirmations } from '@/lib/storage/hints'
 import { useAppPreferencesHydrated, useAppPreferencesStore } from '@/store/appPreferencesStore'
 
 interface UpdateCheckStatus {
@@ -50,7 +50,12 @@ export function GeneralPanel() {
 
   function handleResetHints() {
     resetAllHints()
-    toast.success('One-time hints have been reset.')
+    toast.success('Dismissed tips will be shown again.')
+  }
+
+  function handleRestoreConfirmations() {
+    restoreDismissedConfirmations()
+    toast.success('Dismissed warnings and confirmations have been restored.')
   }
 
   const handleCheckNow = useCallback(async () => {
@@ -195,21 +200,37 @@ export function GeneralPanel() {
         </div>
       </Section>
 
-      <Section
-        title="One-Time Hints"
-        description="Contextual tips and guidance shown once throughout the app."
-      >
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <p className="text-sm font-medium">Reset dismissed hints</p>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              All banners and tips you've closed will reappear.
-            </p>
+      <Section title="Hints and Confirmations">
+        <div className="space-y-4">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-sm font-medium">One-time tips</p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                See dismissed tips again when you use their features.
+              </p>
+            </div>
+            <Button variant="outline" size="sm" onClick={handleResetHints} className="shrink-0">
+              <ArrowCounterClockwise weight="bold" />
+              Show tips again
+            </Button>
           </div>
-          <Button variant="outline" size="sm" onClick={handleResetHints} className="shrink-0">
-            <ArrowCounterClockwise weight="bold" />
-            Reset
-          </Button>
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="text-sm font-medium">Dismissed warnings and confirmations</p>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Show dialogs you chose to skip, such as the prompt before removing a level.
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRestoreConfirmations}
+              className="shrink-0"
+            >
+              <ArrowCounterClockwise weight="bold" />
+              Restore warnings
+            </Button>
+          </div>
         </div>
       </Section>
 

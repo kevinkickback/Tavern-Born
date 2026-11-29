@@ -3,14 +3,13 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { FeatOptionsModal } from '@/components/modals/FeatOptionsModal'
 import { type CompactPane, SplitPane } from '@/components/ui/SplitPane'
-import { AnchoredHint, WorkspaceBody, WorkspacePage } from '@/components/workspace'
+import { WorkspaceBody, WorkspacePage } from '@/components/workspace'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useClassChoiceFeatureCatalogs } from '@/hooks/character/useClassChoiceFeatureCatalogs'
 import { useClassProvenanceMutations } from '@/hooks/character/useClassProvenanceMutations'
 import { useUnifiedClassSelection } from '@/hooks/character/useUnifiedClassSelection'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useClasses, useClassLookup, useSpellLookup } from '@/hooks/data/useGameData'
-import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
 import {
   getClassChoiceSlotLevels,
   getProgressiveChoiceGainCount,
@@ -43,7 +42,6 @@ import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClas
 import { optionalClassOwner } from '@/lib/character/optionalClassFeatureIdentity'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
 import { getReadinessFocus } from '@/lib/navigation/readinessFocus'
-import { isHintDismissed, setHintDismissed } from '@/lib/storage/hints'
 import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
 import { ClassChoiceSelectionModal } from '@/pages/build/class/components/ClassChoiceSelectionModal'
@@ -74,10 +72,6 @@ import type {
   OptionalFeatureLike,
   Spell5e,
 } from '@/types/5etools'
-
-const CLASS_LEVEL_UP_HINT_ID = 'class-level-up-banner'
-const LEVEL_UP_BUTTON_SELECTOR = '[data-level-up-button="true"]'
-const LEVEL_UP_HINT_WIDTH = 320
 
 export function BuildClassPage() {
   const [searchParams, setSearchParams] = useSearchParams()
@@ -542,37 +536,12 @@ export function BuildClassPage() {
     ],
   )
   const allSpells = spells as Spell5e[]
-  const [showLevelUpHint, setShowLevelUpHint] = useState(
-    () => !isHintDismissed(CLASS_LEVEL_UP_HINT_ID),
-  )
-  const hintPosition = useAnchoredHintPosition({
-    enabled: showLevelUpHint,
-    selector: LEVEL_UP_BUTTON_SELECTOR,
-    horizontalAlign: 'end',
-  })
-
-  const handleDismissLevelUpHint = () => {
-    setShowLevelUpHint(false)
-    setHintDismissed(CLASS_LEVEL_UP_HINT_ID, true)
-  }
-
   if (!character) {
     return <NoCharCard icon={<Sword weight="duotone" />} noun="configure your class" />
   }
 
   return (
     <WorkspacePage className="p-3">
-      <AnchoredHint
-        position={showLevelUpHint ? hintPosition : null}
-        width={LEVEL_UP_HINT_WIDTH}
-        onDismiss={handleDismissLevelUpHint}
-        dismissLabel="Dismiss class page hint"
-        dismissOnReferenceAction
-      >
-        Use Level Up to follow the guided wizard. Find direct level and multiclass controls on
-        Overview.
-      </AnchoredHint>
-
       <WorkspaceBody className="flex overflow-hidden">
         <SplitPane
           className={cn(
