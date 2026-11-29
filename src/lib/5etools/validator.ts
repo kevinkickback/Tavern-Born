@@ -149,7 +149,7 @@ export async function inspectCatalogResources(
     const repeatedFetchFailure =
       reader.type === 'remote' && blocked.length > 1 && blocked.every((row) => row.fetchFailed)
     const message = repeatedFetchFailure
-      ? 'Couldn’t check game data at this address. Check the URL, your connection, and whether the server allows requests from Tavern Born.'
+      ? 'Couldn’t find game data at this address. Double check URL, internet connection, and if the server allows requests.'
       : blocked.length === 1 && blocked[0].warning
         ? blocked[0].warning
         : 'Some game data could not be checked.'
