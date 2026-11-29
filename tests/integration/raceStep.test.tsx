@@ -107,7 +107,12 @@ describe('RaceStep', () => {
       JSON.parse(readFileSync('resources/srd/data/races.json', 'utf-8')),
     ) as Race5e[]
     const dragonborn = races.find(({ name, source }) => name === 'Dragonborn' && source === 'PHB')!
-    const data = { ...INITIAL_CHARACTER_DATA, race: dragonborn.name, raceSource: dragonborn.source }
+    const data = {
+      ...INITIAL_CHARACTER_DATA,
+      abilityScoreMethod: 'custom' as const,
+      race: dragonborn.name,
+      raceSource: dragonborn.source,
+    }
     const onChange = vi.fn()
     const step = (draft: typeof data, parent = dragonborn) => (
       <RaceStep

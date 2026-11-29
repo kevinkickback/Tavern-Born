@@ -19,6 +19,7 @@ export function getOptionalCharacterSheetPages(
         (profile) =>
           (profile.type === 'class' &&
             !viewModel.unearnedClassSpellProfiles.includes(profile.id) &&
+            !viewModel.noncastingClassSpellProfiles.includes(profile.id) &&
             !viewModel.spellcastingDetails.some((detail) => detail.profileId === profile.id)) ||
           (profile.choices?.length ?? 0) > 0,
       ),

@@ -148,13 +148,12 @@ export function OverviewAttention({
               <span className="block text-xs font-medium text-info-foreground">Suggestion</span>
             )}
             <span
-              className={cn(
-                'block text-xs text-muted-foreground',
-                preview && (required ? 'sr-only' : 'truncate'),
-              )}
+              className={cn('block text-xs text-muted-foreground', preview && 'truncate')}
               title={preview ? issue.explanation : undefined}
             >
-              {preview && !required && <span className="text-info-foreground">Suggestion · </span>}
+              {preview && needsAttention && !required && (
+                <span className="text-info-foreground">Suggestion · </span>
+              )}
               {issue.explanation}
             </span>
           </span>
@@ -242,7 +241,11 @@ export function OverviewAttention({
           ) : (
             <CheckCircle className="size-5 shrink-0 text-success" aria-hidden />
           )}
-          {isCaughtUp ? 'All caught up' : 'Needs attention'}
+          {needsAttention
+            ? 'Needs attention'
+            : hasSuggestions
+              ? 'Recommendations'
+              : 'All caught up'}
         </h2>
         <p
           className={cn(
@@ -252,21 +255,14 @@ export function OverviewAttention({
           )}
           aria-live="polite"
         >
-          {readiness.blockingIssues.length} required
+          {needsAttention && `${readiness.blockingIssues.length} required`}
           {hasSuggestions &&
-            ` · ${readiness.recommendations.length} ${readiness.recommendations.length === 1 ? 'suggestion' : 'suggestions'}`}
+            `${needsAttention ? ' · ' : ''}${readiness.recommendations.length} ${readiness.recommendations.length === 1 ? 'suggestion' : 'suggestions'}`}
         </p>
       </div>
-      {!needsAttention && (
-        <p
-          className={cn(
-            'grid place-items-center px-3 text-center text-sm text-muted-foreground',
-            isCaughtUp ? 'flex-1 py-4' : 'shrink-0 py-1',
-          )}
-        >
-          {isCaughtUp
-            ? 'Your character has no pending choices at their current level.'
-            : 'No required actions'}
+      {isCaughtUp && (
+        <p className="grid flex-1 place-items-center px-3 py-4 text-center text-sm text-muted-foreground">
+          Your character has no pending choices at their current level.
         </p>
       )}
       {issues.length > 0 && (
@@ -285,7 +281,7 @@ export function OverviewAttention({
               size="sm"
               variant="ghost"
               className={cn(
-                'mt-1 shrink-0 self-end hover:text-foreground',
+                'overview-view-all flex',
                 needsAttention
                   ? 'text-warning-foreground hover:bg-warning/10'
                   : 'overview-suggestion-action text-info-foreground',

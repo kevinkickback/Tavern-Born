@@ -361,6 +361,7 @@ describe.runIf(hasCorpus)('PDF export review regressions', () => {
 
   test('fresh characters derive slots and mixed casters keep Pact Magic separate', async () => {
     const character = createEmptyCharacter({
+      name: 'Combined Spell Slots',
       classProgression: [{ name: 'Wizard', source: 'PHB', levels: 5 }],
     })
     expect(
@@ -373,79 +374,130 @@ describe.runIf(hasCorpus)('PDF export review regressions', () => {
       { name: 'Wizard', source: 'PHB', levels: 3 },
       { name: 'Warlock', source: 'PHB', levels: 3 },
     ]
-    character.spells.pactSpellSlots = { 2: { max: 99, used: 1 } }
-    const vm = createCurrentCharacterSheetViewModel(character, lookups)
+    const caster = authorManagedClassSpellFixture(character, managedFixture, [
+      {
+        owner: character.classProgression[0],
+        domain: 'class-spellbook',
+        gain: 1,
+        targets: [{ name: 'Magic Missile', source: 'PHB', prepare: true }],
+      },
+      {
+        owner: character.classProgression[1],
+        domain: 'class-known',
+        gain: 1,
+        targets: [{ name: 'Hellish Rebuke', source: 'PHB' }],
+      },
+    ])
+    caster.spells.spellSlots = { 2: { max: 99, used: 2 } }
+    caster.spells.pactSpellSlots = { 2: { max: 99, used: 1 } }
+    const vm = createCharacterSheetViewModel(caster, lookups, managedFixture.lookups)
+    expect(vm.spellRows.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(['Hellish Rebuke', 'Magic Missile']),
+    )
     expect(vm.spellSlots.mergedPactWithUsage[2]).toMatchObject({ max: 2, used: 1 })
-    expect(buildCharacterSheetFieldMap(vm, '2024-official').textFields.Text_221).toBe('2')
     expect(getPdfExportPreflight('2024-official', vm, null, []).issues).toContainEqual(
       expect.objectContaining({
         id: 'unsupported:pact-slots',
         detail: expect.stringContaining('2 total, 1 expended'),
       }),
     )
-    for (const template of ['2014-official', '2024-official'] as const) {
-      const planned = planSheetContent(vm, template, {}, {}, { spellLayout: 'combined' }).viewModel
-      await generateTestCharacterSheet(vm, template, {
-        text: { spellLayout: 'combined' },
-        onReport: (report) => {
-          expect(report.preserved).toContainEqual(
-            expect.objectContaining({
-              id: 'unsupported:pact-slots',
-              text: 'Level 2: 2 total; 1 expended',
-            }),
-          )
-          expect(
-            getPdfExportPreflight(template, vm, null, [], {}, [], {}, report, planned).issues,
-          ).not.toContainEqual(expect.objectContaining({ id: 'unsupported:pact-slots' }))
-        },
-      })
-    }
+
     const text = { spellLayout: 'combined', combinedSpellcastingAbility: 'charisma' } as const
-    const withPact = await PDFDocument.load(
+    const pages = { notes: false }
+    for (const template of [
+      '2014-official',
+      '2014-custom',
+      '2024-official',
+      '2024-custom',
+    ] as const) {
+      const planned = planSheetContent(vm, template, {}, pages, text).viewModel
+      const doc = await PDFDocument.load(
+        await generateTestCharacterSheet(vm, template, {
+          pages,
+          text,
+          onReport: (report) => {
+            expect(report.notesPageCount).toBe(0)
+            const preflight = getPdfExportPreflight(
+              template,
+              vm,
+              null,
+              [],
+              {},
+              [],
+              pages,
+              report,
+              planned,
+            )
+            expect(
+              getPdfDownloadPreflight(preflight).issues.map((issue) => issue.id),
+            ).not.toContain('unsupported:pact-slots')
+          },
+        }),
+      )
+      const is2014 = template.startsWith('2014')
+      const prefix = template === '2014-custom' ? 'WotC__' : ''
+      const spellPage = template === '2014-custom' ? 4 : is2014 ? 2 : 1
+      expect(doc.getPageCount()).toBe(spellPage + 1)
+      const form = doc.getForm()
+      const pact = form.getTextField('Pact Magic Level 2 Expended')
+      expect(pact.getText()).toBe('1')
+      expect(pact.isReadOnly()).toBe(false)
+      expect(pact.acroField.getWidgets()[0].P()).toEqual(doc.getPage(spellPage).ref)
+      expect(pact.acroField.getWidgets()[0].getAppearances()?.normal).toBeTruthy()
+      const appearance = pact.acroField.getDefaultAppearance() ?? ''
+      const fontName = /\/(\S+)\s+[\d.]+\s+Tf/u.exec(appearance)?.[1]
+      const formFonts = form.acroForm.dict
+        .lookup(PDFName.of('DR'), PDFDict)
+        .lookup(PDFName.of('Font'), PDFDict)
+      expect(fontName).toBeTruthy()
+      expect(formFonts.has(PDFName.of(fontName!))).toBe(true)
+
+      const spells = is2014
+        ? OFFICIAL_2014_SPELL_FIELDS_BY_LEVEL[1].map((field) =>
+            form.getTextField(prefix + field).getText(),
+          )
+        : [form.getTextField('Text_122').getText(), form.getTextField('Text_123').getText()]
+      expect(spells).toEqual(expect.arrayContaining(['Hellish Rebuke', 'Magic Missile']))
+      if (is2014) {
+        expect(form.getTextField(`${prefix}Spellcasting Class 2`).getText()).toBe('Warlock')
+        expect(form.getTextField(`${prefix}SpellcastingAbility 2`).getText()).toBe('Charisma')
+        expect(form.getTextField(`${prefix}SlotsTotal 19`).getText()).toBe('4')
+        expect(form.getTextField(`${prefix}SlotsTotal 20`).getText()).toBe('2')
+        expect(form.getTextField(`${prefix}SlotsRemaining 20`).getText()).toBe('2')
+      } else {
+        expect(form.getTextField('Text_230').getText()).toBe('Charisma')
+        expect(form.getTextField('Text_221').getText()).toBe('2')
+        expect(form.getCheckBox('Checkbox_41').isChecked()).toBe(true)
+        expect(form.getCheckBox('Checkbox_42').isChecked()).toBe(true)
+        expect(form.getCheckBox('Checkbox_43').isChecked()).toBe(false)
+      }
+    }
+    const withoutSpells = await PDFDocument.load(
       await generateTestCharacterSheet(vm, '2014-official', {
         text,
-        onReport: (report) => {
-          expect(report.preserved).toContainEqual(
-            expect.objectContaining({
-              id: 'combined-spells:slots',
-              text: 'Level 1: 4 total; 0 expended\nLevel 2: 2 total; 0 expended',
-            }),
-          )
-        },
+        pages: { spells: false, notes: false },
       }),
     )
-    const form = withPact.getForm()
-    expect(form.getTextField('Spellcasting Class 2').getText()).toBe('Warlock (Pact Magic)')
-    expect(form.getTextField('SpellcastingAbility 2').getText()).toBe('Charisma')
-    expect(form.getTextField('SlotsTotal 19').getText()).toBeFalsy()
-    expect(form.getTextField('SlotsTotal 20').getText()).toBe('2')
-    expect(form.getTextField('SlotsRemaining 20').getText()).toBe('1')
-    const pages = { notes: false }
-    const planned = planSheetContent(vm, '2014-official', {}, pages, text).viewModel
-    await generateTestCharacterSheet(vm, '2014-official', {
-      pages,
-      text,
-      onReport: (report) => {
-        const preflight = getPdfExportPreflight(
-          '2014-official',
-          vm,
-          null,
-          [],
-          {},
-          [],
-          pages,
-          report,
-          planned,
-        )
-        expect(getPdfDownloadPreflight(preflight).issues).toContainEqual(
-          expect.objectContaining({
-            id: 'combined-spells:slots',
-            category: 'unsupported',
-            detail: expect.stringContaining('Level 1: 4 total; 0 expended'),
-          }),
-        )
-      },
+    expect(withoutSpells.getPageCount()).toBe(2)
+    expect(withoutSpells.getForm().getFieldMaybe('Pact Magic Level 2 Expended')).toBeUndefined()
+  }, 30_000)
+
+  test('combined 2024 tracks all four expended Pact Magic slots for a high-level Warlock', async () => {
+    const character = createEmptyCharacter({
+      classProgression: [{ name: 'Warlock', source: 'PHB', levels: 17 }],
     })
+    character.spells.pactSpellSlots = { 5: { max: 99, used: 4 } }
+    const vm = createCurrentCharacterSheetViewModel(character, lookups)
+    expect(vm.spellSlots.mergedPactWithUsage[5]).toMatchObject({ max: 4, used: 4 })
+    const doc = await PDFDocument.load(
+      await generateTestCharacterSheet(vm, '2024-official', {
+        text: { spellLayout: 'combined' },
+        pages: { notes: false },
+      }),
+    )
+    const form = doc.getForm()
+    expect(form.getTextField('Text_224').getText()).toBeFalsy()
+    expect(form.getTextField('Pact Magic Level 5 Expended').getText()).toBe('4')
   })
 
   test('maps distinct printing rows and preparation flags and warns per level', () => {

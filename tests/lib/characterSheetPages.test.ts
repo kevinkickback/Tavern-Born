@@ -1,8 +1,11 @@
 // @vitest-environment jsdom
 import { PDFDocument } from '@cantoo/pdf-lib'
 import { describe, expect, test, vi } from 'vitest'
+import { buildRaceLookup } from '@/lib/5etools/lookups'
 import { parseRaces } from '@/lib/5etools/parsers/races'
+import { applyClassProgressionUpdate } from '@/lib/character/commands/classCommands'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
+import { setRacialCastingAbility } from '@/lib/character/commands/spellCommands'
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import {
   createPdfAssetLoader,
@@ -15,6 +18,7 @@ import type { CharacterSheetPageOptions, CharacterSheetTemplateId } from '@/lib/
 import type { Race5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeManagedClassSpellFixtures } from '../fixtures/managedClassSpellFixtures'
+import { makeNativeRacialCharacter, nativeRaceResolution } from '../fixtures/nativeRacialCharacter'
 import {
   createCurrentCharacterSheetViewModel,
   generateTestCharacterSheet,
@@ -134,6 +138,72 @@ describe('optional PDF pages', () => {
       )[0].included,
     ).toBe(true)
   })
+
+  test('adds a native spell page only once its first level-gated spell is earned', async () => {
+    const race = parseRaces({
+      race: [
+        {
+          name: 'Aarakocra',
+          source: 'MPMM',
+          additionalSpells: [
+            { innate: { 3: ['gust of wind'] }, ability: { choose: ['int', 'wis', 'cha'] } },
+          ],
+        },
+      ],
+    })[0] as Race5e
+    const { lookups: castingLookups } = makeManagedClassSpellFixtures()
+    const lookups = {
+      ...castingLookups,
+      racesByKey: buildRaceLookup([race]),
+    }
+    const resolution = nativeRaceResolution(race)
+    const character = makeNativeRacialCharacter(race, undefined, 2)
+    const profile = character.spells.spellProfiles.find((entry) => entry.type === 'racial')!
+    const choice = setRacialCastingAbility(
+      character,
+      character.provenance,
+      profile.id,
+      'wis',
+      resolution,
+    )
+    const draft = { ...character, ...choice.characterPatch, provenance: choice.provenanceUpdate }
+    const view = (fighterLevel: number, wizard = false) => {
+      const progression = [{ name: 'Fighter', source: 'PHB', levels: fighterLevel }]
+      if (wizard) progression.push({ name: 'Wizard', source: 'PHB', levels: 1 })
+      const advanced = applyClassProgressionUpdate(draft, draft.provenance, progression, resolution)
+      const saved = characterPersistenceSchema.parse({
+        ...draft,
+        ...advanced.characterPatch,
+        provenance: advanced.provenanceUpdate,
+      })
+      return createCurrentCharacterSheetViewModel(saved, lookups)
+    }
+    const early = view(2)
+    const ready = view(3)
+    expect(early.character.spells.spellProfiles.some((profile) => profile.racial?.suite)).toBe(true)
+    expect(early.spellcastingPages).toEqual([])
+    expect(ready.spellcastingPages).toMatchObject([
+      {
+        detail: { sourceName: 'Aarakocra', spellcastingAbility: 'wisdom' },
+        spellRows: [{ name: 'Gust of Wind', level: '2' }],
+      },
+    ])
+    expect(view(1, true).spellcastingPages.map(({ detail }) => detail.sourceName)).toEqual([
+      'Wizard',
+    ])
+    expect(view(2, true).spellcastingPages.map(({ detail }) => detail.sourceName)).toEqual([
+      'Wizard',
+      'Aarakocra',
+    ])
+    const [before, after] = await Promise.all([
+      generate('2014-official', { notes: false }, early),
+      generate('2014-official', { notes: false }, ready),
+    ])
+    expect(before.getPageCount()).toBe(2)
+    expect(after.getPageCount()).toBe(3)
+    expect(before.getForm().getFieldMaybe('Spellcasting Class 2')).toBeUndefined()
+    expect(after.getForm().getTextField('Spellcasting Class 2').getText()).toBe('Aarakocra')
+  }, 30_000)
 
   test('keeps racial magic and unresolved casting profiles, and allows blank spell pages', () => {
     const vm = blank()

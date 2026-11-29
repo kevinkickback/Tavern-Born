@@ -36,6 +36,7 @@ import {
 } from './characterSheetAssets'
 import { CHARACTER_SHEET_CAPACITIES } from './characterSheetCapacities'
 import { formatSheetResource } from './classResourceSheetRules'
+import { addCombinedPactSlotTracker } from './combinedSpellSlotsPdf'
 import { buildCompanionSheetData } from './companionSheet'
 import { createCompanionSheetDocument } from './companionSheetPdf'
 import { getOfficial2014SectionText } from './official2014Text'
@@ -354,6 +355,21 @@ export async function generateFilledCharacterSheetPdf(
       }
     }
     await appendPdfForm(output, doc, prefix)
+  }
+  if (viewModel.combinedSpellLayout) {
+    const spellPage =
+      template.edition === '2024'
+        ? output.getPage(1)
+        : plan.some((part) => part.id === 'spells')
+          ? output.getPage(output.getPageCount() - 1)
+          : undefined
+    if (spellPage)
+      await addCombinedPactSlotTracker(
+        output,
+        spellPage,
+        templateId,
+        viewModel.spellSlots.mergedPactWithUsage,
+      )
   }
   const summarizedResources = custom2014
     ? original.classResourceRows.slice(0, resourceCapacity)

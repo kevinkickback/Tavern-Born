@@ -48,9 +48,10 @@ describe('AdjustmentsPage', () => {
 
     const sourceActions = screen.getByRole('button', { name: /Source-derived actions/ })
     const manualActions = screen.getByRole('button', { name: /Manual actions/ })
-    for (const trigger of [sourceActions, manualActions]) {
-      expect(trigger.closest('[data-slot="accordion-item"]')?.className).toContain('border-border')
-    }
+    expect(screen.getAllByRole('button', { name: /^(Manual|Source-derived) actions/ })).toEqual([
+      manualActions,
+      sourceActions,
+    ])
     expect(sourceActions.getAttribute('aria-expanded')).toBe('true')
     expect(manualActions.getAttribute('aria-expanded')).toBe('true')
     await user.click(sourceActions)
@@ -73,6 +74,10 @@ describe('AdjustmentsPage', () => {
 
     const sourceEffects = screen.getByRole('button', { name: /Source-derived effects/ })
     const manualEffects = screen.getByRole('button', { name: /Manual effects/ })
+    expect(screen.getAllByRole('button', { name: /^(Manual|Source-derived) effects/ })).toEqual([
+      manualEffects,
+      sourceEffects,
+    ])
     expect(sourceEffects.getAttribute('aria-expanded')).toBe('true')
     expect(manualEffects.getAttribute('aria-expanded')).toBe('true')
     await user.click(sourceEffects)

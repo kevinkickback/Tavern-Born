@@ -152,17 +152,17 @@ export function AdjustmentsPage() {
                   <WorkspaceDetailContent className="space-y-4">
                     {section === 'actions' ? (
                       <>
-                        <SourceDerivedActions actions={actions} selection={character} />
                         <ManualActionsList />
+                        <SourceDerivedActions actions={actions} selection={character} />
                       </>
                     ) : (
                       <>
+                        <ManualEffectsList />
                         <SourceDerivedEffects
                           effects={calculation?.effects.declarations ?? []}
                           selection={character}
                           resolutionContext={calculation?.effects.resolutionContext ?? {}}
                         />
-                        <ManualEffectsList />
                       </>
                     )}
                   </WorkspaceDetailContent>

@@ -1,4 +1,6 @@
 import { getClassicArchdruidWildShapeRule } from '@/lib/5etools/archdruidSource'
+import { getClassSpellProfilePolicy } from '@/lib/5etools/classCastingRules'
+import { getSelectedSubclassData, resolveClassProgressionRules } from '@/lib/5etools/classData'
 import { DAMAGE_TYPE_LABELS } from '@/lib/5etools/constants'
 import {
   type EntityLookupSet,
@@ -44,7 +46,9 @@ import {
   type SpellcastingClassDetail,
   type SpellcastingNumbers,
 } from '@/lib/calculations/spellProfiles.casting'
+import { toClassProfileId } from '@/lib/calculations/spellProfiles.constants'
 import type { CharacterSpellSlotsBreakdown } from '@/lib/calculations/spellProfiles.slots'
+import { getEffectiveCasterProgression } from '@/lib/calculations/spellSlots'
 import {
   formatCastingTime,
   formatComponents,
@@ -175,8 +179,7 @@ interface CharacterSheetHitDieRow {
 export interface CharacterSheetViewModel {
   /** Export-only selection; never written back to the character. */
   spellRowsForSheet?: CharacterSheetSpellRow[]
-  markUnpreparedSpells?: boolean
-  combinedSpellSlotSource?: CharacterSheetSpellcastingSource
+  combinedSpellLayout?: boolean
   equipmentForSheet?: Equipment[]
   character: Character
   feats: Feat[]
@@ -224,6 +227,7 @@ export interface CharacterSheetViewModel {
   background: Background5e | undefined
   spellcastingDetails: SpellcastingClassDetail[]
   unearnedClassSpellProfiles: readonly string[]
+  noncastingClassSpellProfiles: readonly string[]
   spellcastingSources: CharacterSheetSpellcastingSource[]
   visionSummary: string
   racialTraitsSummary: string
@@ -617,6 +621,16 @@ function buildWeaponRows(actions: readonly CharacterAction[]): CharacterSheetWea
     })
 }
 
+function spellProfileReferences(profile: Character['spells']['spellProfiles'][number]) {
+  return [
+    ...(profile.cantrips ?? []),
+    ...(profile.spellsKnown ?? []),
+    ...(profile.preparedSpells ?? []),
+    ...(profile.fixedSpells ?? []),
+    ...(profile.alwaysPreparedSpells ?? []),
+  ]
+}
+
 function buildSpellRows(
   profiles: Character['spells']['spellProfiles'],
   spellsByKey: Readonly<Record<string, Spell5e>>,
@@ -663,13 +677,7 @@ function buildSpellRows(
       if (hasActiveMysticArcanum(statuses, reference, profile))
         prepared.add(getSpellReferenceKey(reference))
   }
-  const references = profiles.flatMap((profile) => [
-    ...(profile.cantrips ?? []),
-    ...(profile.spellsKnown ?? []),
-    ...(profile.preparedSpells ?? []),
-    ...(profile.fixedSpells ?? []),
-    ...(profile.alwaysPreparedSpells ?? []),
-  ])
+  const references = profiles.flatMap(spellProfileReferences)
   references.push(...invocationSpells.map((row) => row.reference))
   const ordinaryKeys = new Set(references.map((reference) => getSpellReferenceKey(reference)))
   const castOnlyRules = new Map(
@@ -894,6 +902,30 @@ export function createCharacterSheetViewModel(
   const raceResolution = calculationContext.raceResolution
   const background = calculationContext.background
   const spellcastingDetails = calculationContext.classCasting.details
+  const currentClasses =
+    primaryLookups.classChoiceClasses ?? Object.values(primaryLookups.classesByKey ?? {})
+  const noncastingClassSpellProfiles = character.classProgression.flatMap((entry) => {
+    const currentClass = resolveClassProgressionRules(entry, currentClasses)
+    const subclass = getSelectedSubclassData(currentClass, entry)
+    const { rule } = getClassSpellProfilePolicy(
+      entry,
+      primaryLookups.classChoiceFeatureCatalogs?.classCastingSources,
+    )
+    if (
+      !currentClass ||
+      (entry.subclass && !subclass) ||
+      rule ||
+      getEffectiveCasterProgression(currentClass, subclass) !== 'none'
+    )
+      return []
+    return [toClassProfileId(entry.name, entry.source)]
+  })
+  // Native suites exist before their first grant. Only applied spells need a PDF casting section.
+  const racialProfilesWithSpells = new Set(
+    character.spells.spellProfiles
+      .filter((profile) => profile.type === 'racial' && spellProfileReferences(profile).length > 0)
+      .map((profile) => profile.id),
+  )
   const spellcastingSources: CharacterSheetSpellcastingSource[] = [
     ...spellcastingDetails.map((detail) => ({
       ...detail,
@@ -907,7 +939,9 @@ export function createCharacterSheetViewModel(
       effectiveAbilityScores,
       calculationContext.effects.declarations,
       calculationContext.effects.resolutionContext,
-    ).map((detail) => ({ ...detail, sourceType: 'racial' as const })),
+    )
+      .filter((detail) => racialProfilesWithSpells.has(detail.profileId))
+      .map((detail) => ({ ...detail, sourceType: 'racial' as const })),
   ]
   const pactBladeRules = getPactOfTheBladeSheetRules(
     character,
@@ -1207,6 +1241,7 @@ export function createCharacterSheetViewModel(
     background,
     spellcastingDetails,
     unearnedClassSpellProfiles: calculationContext.classCasting.unearnedProfiles,
+    noncastingClassSpellProfiles,
     spellcastingSources,
     visionSummary: buildVisionSummary(calculationContext.senses),
     racialTraitsSummary: buildRacialTraitsSummary(character, raceResolution.mergedRace),

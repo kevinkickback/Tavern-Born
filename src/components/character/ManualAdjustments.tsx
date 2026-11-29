@@ -578,8 +578,9 @@ export function ManualAdjustments() {
                 {classProgression.length > CLASS_PREVIEW_LIMIT && (
                   <DialogTrigger asChild>
                     <Button
+                      size="sm"
                       variant="ghost"
-                      className="w-full justify-between border-t border-border text-primary"
+                      className="overview-view-all flex text-primary hover:bg-primary/10"
                     >
                       View all {classProgression.length} classes <ArrowRight aria-hidden />
                     </Button>

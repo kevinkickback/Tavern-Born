@@ -499,6 +499,7 @@ test('keeps wizard input and permits retry after a delayed creation failure', as
   render(<CharacterCreationWizard open onOpenChange={onOpenChange} />)
   await user.type(screen.getByRole('textbox', { name: 'Character name' }), 'Recoverable Hero')
   await user.click(screen.getByRole('button', { name: 'Choose Variant' }))
+  await user.click(screen.getByRole('button', { name: 'Change ability method' }))
   for (let step = 1; step < 8; step++)
     await user.click(screen.getByRole('button', { name: 'Next' }))
   await user.click(screen.getByRole('button', { name: 'Create' }))

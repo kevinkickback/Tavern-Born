@@ -79,7 +79,7 @@ export function OverviewSectionsPlaceholder({
           </div>
         </div>
         <div className="overview-section-surface min-w-0 rounded-xl border border-border">
-          <div className="text-base font-semibold">Character details</div>
+          <div className="text-base font-semibold">Character Details</div>
           <div className="flex flex-wrap gap-x-6 gap-y-3 border-b border-border py-3.5">
             {['w-10', 'w-12', 'w-16', 'w-14', 'w-24', 'w-20', 'w-9', 'w-15'].map((width) => (
               <div key={width} className={`h-2.5 rounded-full bg-muted ${width}`} />

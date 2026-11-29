@@ -137,7 +137,7 @@ test('Overview loads live character details and saves level changes', async ({ p
   const attention = page.getByTestId('overview-attention')
   const manual = page.getByRole('complementary', { name: 'Manual Adjustments' })
   const summary = page.getByRole('region', { name: 'Character overview' })
-  const details = page.getByRole('region', { name: 'Character details' })
+  const details = page.getByRole('region', { name: 'Character Details' })
   const body = page.locator('[data-slot="workspace-body"]')
   const builder = page.getByRole('button', { name: 'Builder', exact: true })
   const skeleton = page.getByTestId('overview-sections-placeholder')
@@ -178,7 +178,7 @@ test('Overview loads live character details and saves level changes', async ({ p
     await expect(skeleton).toHaveAttribute('aria-hidden', 'true')
     await expect(skeleton.locator('button, a, input, [tabindex]')).toHaveCount(0)
     await expect(skeleton.getByText('Manual Adjustments', { exact: true })).toBeVisible()
-    await expect(skeleton.getByText('Character details', { exact: true })).toBeVisible()
+    await expect(skeleton.getByText('Character Details', { exact: true })).toBeVisible()
   } finally {
     releaseSections()
   }
@@ -282,7 +282,8 @@ test('Overview loads live character details and saves level changes', async ({ p
   await expect(summary.getByRole('heading', { name: 'Vaela at rest', exact: true })).toBeVisible()
   await expect(summary.getByRole('heading', { name: actor.name, exact: true })).toHaveCount(0)
   await expect(skills).toHaveAttribute('aria-selected', 'true')
-  await expect(attention.getByText('No required actions')).toBeVisible()
+  await expect(attention.getByRole('heading', { name: 'Recommendations' })).toBeVisible()
+  await expect(attention.getByText('No required actions')).toHaveCount(0)
   await expect(attention.getByRole('button', { name: /View all/ })).toHaveCount(0)
   await tabs.getByRole('tab', { name: 'Equipment', exact: true }).click()
   await expect(equipment.getByText('No equipment carried.')).toBeVisible()
@@ -376,7 +377,7 @@ test('Overview keeps setup choices and class actions reachable at different widt
   const manual = page.getByRole('complementary', { name: 'Manual Adjustments' })
   const summary = page.getByRole('region', { name: 'Character overview' })
   const combatStats = summary.locator('[data-slot="overview-combat-stats"]')
-  const details = page.getByRole('region', { name: 'Character details' })
+  const details = page.getByRole('region', { name: 'Character Details' })
   const workspace = page.locator('[data-slot="workspace-body"]')
   const chooseCharacter = async (name: string) => {
     await page.getByRole('button', { name: 'Characters', exact: true }).click()

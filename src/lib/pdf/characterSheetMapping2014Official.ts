@@ -208,7 +208,7 @@ export function getOfficial2014SpellPages(viewModel: CharacterSheetViewModel) {
     return [
       {
         detail,
-        slotDetail: viewModel.combinedSpellSlotSource ?? detail,
+        slotDetail: viewModel.combinedSpellLayout ? undefined : detail,
         spellRows: viewModel.spellRows,
       },
     ]
@@ -280,7 +280,10 @@ export function mapOfficial2014SpellPage(
       const slots = pact
         ? viewModel.spellSlots.mergedPactWithUsage
         : viewModel.spellSlots.mergedSharedWithUsage
-      const slot = slotDetail?.sourceType === 'class' ? slots[level] : undefined
+      const slot =
+        viewModel.combinedSpellLayout || slotDetail?.sourceType === 'class'
+          ? slots[level]
+          : undefined
       textFields[`SlotsTotal ${level + 18}`] = slot?.max ? String(slot.max) : ''
       textFields[`SlotsRemaining ${level + 18}`] = slot?.max ? String(slot.used) : ''
     }

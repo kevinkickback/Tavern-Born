@@ -105,9 +105,11 @@ its numbers stay blank. The single spell section includes spells
 from every source, labeling same-name printings by source and combining readiness for shared
 spells. The 2014 forms use one shared spell module. The 2024 forms use their existing core
 spell section, prioritize ready spells, and label unprepared spells. Selections that exceed
-the form's capacity and the slot pool that has no printed fields go to Notes when enabled.
-On the 2014 combined page, the selected class supplies the slot grid. When a racial source
-supplies the casting numbers, the highest-level caster supplies any class slots.
+the form's capacity go to Notes when enabled.
+The combined sheet uses the form's slot grid for regular multiclass Spellcasting. A separate
+Pact Magic tracker above the spells shows the total and editable expended count for each Pact
+slot level. The casting ability choice changes the printed casting numbers independently of
+both slot pools. The tracker is part of the spell page and stays available with Notes turned off.
 **Individual spell pages** keeps 2014 spell pages separate by caster. **Standard spell list**
 keeps the usual 2024 spell selection and casting summary.
 
@@ -155,7 +157,9 @@ and, when needed, its source.
 ## Spells and companions
 
 Both 2014 layouts use the shared spell asset per casting source, including subclasses and each
-actual native racial owner.
+native racial owner with an applied spell. A racial suite with only future grants does not get
+a page or a casting summary until it has an applied spell.
+An empty spell profile from a resolved noncasting class also leaves the optional page off.
 Regular casters repeat the shared multiclass pool; Pact Magic retains its separate pool. Maxima
 derive from parsed progressions and usage is clamped without changing the character. Each page
 deduplicates and determines preparation independently, including always-prepared and ready

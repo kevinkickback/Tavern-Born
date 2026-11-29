@@ -41,6 +41,23 @@
     @apply text-xs font-semibold uppercase tracking-wider text-primary;
   }
 
+  .overview-trait-groups,
+  .overview-detail-stack {
+    @apply divide-y divide-border;
+
+    > section {
+      @apply py-3 first:pt-0 last:pb-0;
+    }
+  }
+
+  .overview-resource-groups {
+    @apply grid gap-3;
+
+    > :nth-child(2) {
+      @apply border-t border-border pt-3;
+    }
+  }
+
   .overview-proficiency-marker {
     @apply text-base leading-none;
   }
@@ -83,6 +100,10 @@
 
   .overview-suggestion-action {
     @apply hover:bg-info/10;
+  }
+
+  .overview-view-all {
+    @apply mt-1 ms-auto w-fit shrink-0 hover:text-foreground;
   }
 
   .overview-action[data-required] {
@@ -179,6 +200,8 @@
     }
 
     .overview-stat-controls {
+      @apply mx-auto w-full max-w-72;
+
       > button {
         @apply h-auto min-h-9 min-w-0 whitespace-normal rounded-md text-xs hover:border-primary/65 hover:bg-primary/8;
 
@@ -190,6 +213,7 @@
 
     @container overview-stats (min-width: 17.5rem) {
       .overview-stat-controls {
+        @apply max-w-none justify-center;
         grid-template-columns: repeat(3, minmax(0, 6.25rem));
 
         > button {
@@ -261,7 +285,28 @@
       }
 
       .overview-trait-groups {
-        @apply grid grid-cols-2 items-start gap-x-5 gap-y-5 space-y-0;
+        @apply grid grid-cols-2 divide-y-0;
+
+        > section {
+          @apply border-border py-3 odd:pe-5 even:border-s even:ps-5;
+        }
+
+        > :nth-child(-n + 2) {
+          @apply pt-0;
+        }
+
+        > :nth-child(n + 3) {
+          @apply border-t;
+        }
+      }
+
+      .overview-resource-groups:has(> :nth-child(2)) {
+        @apply gap-5;
+        grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+
+        > :nth-child(2) {
+          @apply border-s border-t-0 ps-5 pt-0;
+        }
       }
     }
 

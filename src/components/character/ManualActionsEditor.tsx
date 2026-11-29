@@ -1,13 +1,7 @@
 import { Plus, Sword, Trash } from '@phosphor-icons/react'
 import { useId, useState } from 'react'
 import { toast } from 'sonner'
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from '@/components/ui/accordion'
-import { Badge } from '@/components/ui/badge'
+import { MechanicsList, MechanicsRow } from '@/components/character/MechanicsList'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -353,56 +347,39 @@ export function ManualActionsList() {
   const manualActions = character.manualActions ?? []
 
   return (
-    <Accordion type="single" collapsible defaultValue="manual-actions">
-      <AccordionItem
-        value="manual-actions"
-        className="overflow-hidden rounded-lg border border-border bg-workspace-pane"
-      >
-        <AccordionTrigger className="rounded-none px-4 py-3 hover:bg-surface-raised/70 hover:no-underline data-[state=open]:bg-surface-raised/50">
-          <span className="font-semibold">Manual actions</span>
-          <Badge variant="outline" className="ml-auto">
-            {manualActions.length}
-          </Badge>
-        </AccordionTrigger>
-        <AccordionContent className="border-t border-border p-0">
-          {manualActions.length === 0 ? (
-            <p className="px-4 py-4 text-sm text-muted-foreground">
-              No manual actions have been added.
+    <MechanicsList
+      title="Manual actions"
+      count={manualActions.length}
+      emptyMessage="No manual actions have been added."
+    >
+      {manualActions.map((action) => (
+        <MechanicsRow key={action.id} className="flex items-center gap-3">
+          <Switch
+            checked={action.active}
+            aria-label={`${action.active ? 'Disable' : 'Enable'} ${action.name}`}
+            onCheckedChange={(active) =>
+              update(upsertManualActionCommand(character, { ...action, active }))
+            }
+          />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">{action.name}</p>
+            <p className="text-xs text-muted-foreground">
+              {ACTION_KINDS.find((option) => option.value === action.kind)?.label}
+              {action.range ? ` · ${action.range}` : ''}
             </p>
-          ) : (
-            <div className="divide-y divide-border">
-              {manualActions.map((action) => (
-                <div key={action.id} className="flex items-center gap-3 px-4 py-3">
-                  <Switch
-                    checked={action.active}
-                    aria-label={`${action.active ? 'Disable' : 'Enable'} ${action.name}`}
-                    onCheckedChange={(active) =>
-                      update(upsertManualActionCommand(character, { ...action, active }))
-                    }
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{action.name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {ACTION_KINDS.find((option) => option.value === action.kind)?.label}
-                      {action.range ? ` · ${action.range}` : ''}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    aria-label={`Remove ${action.name}`}
-                    onClick={() => update(removeManualActionCommand(character, action.id))}
-                  >
-                    <Trash />
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
-        </AccordionContent>
-      </AccordionItem>
-    </Accordion>
+          </div>
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            aria-label={`Remove ${action.name}`}
+            onClick={() => update(removeManualActionCommand(character, action.id))}
+          >
+            <Trash />
+          </Button>
+        </MechanicsRow>
+      ))}
+    </MechanicsList>
   )
 }
 

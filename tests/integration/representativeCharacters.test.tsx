@@ -297,17 +297,15 @@ describe('representative character consumers', () => {
     expect(screen.getByTestId('overview-movement-walk').textContent).toContain(
       String(fixture.expected.walkingSpeed),
     )
-    const caughtUp = !expectedIssues.length && !readiness.recommendations.length
-    expect(
-      await screen.findByRole('heading', { name: caughtUp ? 'All caught up' : 'Needs attention' }),
-    ).toBeTruthy()
-    if (!expectedIssues.length) {
+    if (expectedIssues.length) {
+      expect(await screen.findByRole('heading', { name: 'Needs attention' })).toBeTruthy()
+    } else if (readiness.recommendations.length) {
+      expect(await screen.findByRole('heading', { name: 'Recommendations' })).toBeTruthy()
+      expect(screen.queryByText('No required actions')).toBeNull()
+    } else {
+      expect(await screen.findByRole('heading', { name: 'All caught up' })).toBeTruthy()
       expect(
-        screen.getByText(
-          caughtUp
-            ? 'Your character has no pending choices at their current level.'
-            : 'No required actions',
-        ),
+        screen.getByText('Your character has no pending choices at their current level.'),
       ).toBeTruthy()
     }
 

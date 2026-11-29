@@ -368,6 +368,7 @@ export function getPdfExportPreflight(
     )
   if (
     pactSlots.length &&
+    !plannedSpellContent.combinedSpellLayout &&
     !hasPactPage &&
     !spellsOmitted &&
     !report?.preserved.some((section) => section.id === 'unsupported:pact-slots')
@@ -391,17 +392,6 @@ export function getPdfExportPreflight(
         detail:
           'Enable Notes in Optional Pages to include the full Heavy penalty and weapon properties.',
       })
-      continue
-    }
-    if (section.id === 'combined-spells:slots') {
-      if (!spellsOmitted)
-        issues.push({
-          id: section.id,
-          category: 'unsupported',
-          severity: 'warning',
-          title: 'Track regular spell slots separately',
-          detail: `The slot grid shows Pact Magic. ${section.text.replace(/\n/g, ' · ')}.`,
-        })
       continue
     }
     issues.push({
