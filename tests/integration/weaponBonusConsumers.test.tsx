@@ -25,9 +25,12 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-test('actual Actions hook, Overview and three PDF mappings share fixed totals across catalog replacement', async () => {
+test('weapon totals and exact Overview rules follow catalog replacement', async () => {
   const character = characterWithWeapons()
   character.allowedSources = ['DMG']
+  const exactRules = 'This printing lets you coat the blade with poison.'
+  const competingRules = 'This printing uses a different poison rule.'
+  const exactPrinting = { ...venom, entries: [exactRules] }
   const publish = (items: Item5e[]) => {
     const data = makeGameDataFixture({
       items,
@@ -37,7 +40,7 @@ test('actual Actions hook, Overview and three PDF mappings share fixed totals ac
     useGameDataStore.setState({ gameData: data })
     return data
   }
-  const data = publish([venom])
+  const data = publish([exactPrinting])
   useCharacterStore.setState({
     characters: [character],
     activeCharacterId: character.id,
@@ -63,20 +66,25 @@ test('actual Actions hook, Overview and three PDF mappings share fixed totals ac
   )
   fireEvent.keyDown(await screen.findByRole('tab', { name: 'Attacks & actions' }), { key: 'Enter' })
   const user = userEvent.setup()
-  const expectAttack = async (bonus: number) => {
+  const readAttackPreview = async () => {
     await user.click(screen.getByRole('button', { name: 'Dagger of Venom' }))
     const preview = within(await screen.findByRole('dialog', { name: 'Dagger of Venom preview' }))
-    expect(preview.getByText(`+${bonus} to hit`, { exact: false })).toBeTruthy()
+    const hasExactRules = !!preview.queryByText(exactRules)
     expect(preview.getByText('Dagger of Venom · DMG')).toBeTruthy()
+    expect(preview.queryByText(/to hit/)).toBeNull()
+    expect(preview.queryByText(competingRules)).toBeNull()
     await user.keyboard('{Escape}')
+    return hasExactRules
   }
-  await expectAttack(6)
-  await act(() => publish([{ ...venom, source: 'XDMG', bonusWeapon: '+3' }]))
+  expect(await readAttackPreview()).toBe(true)
+  await act(() =>
+    publish([{ ...venom, source: 'XDMG', bonusWeapon: '+3', entries: [competingRules] }]),
+  )
   expect(hook.result.current.find((action) => action.id === 'weapon:owned-0')?.attackBonus).toBe(5)
-  await expectAttack(5)
-  await act(() => publish([venom]))
+  expect(await readAttackPreview()).toBe(false)
+  await act(() => publish([exactPrinting]))
   expect(hook.result.current.find((action) => action.id === 'weapon:owned-0')?.attackBonus).toBe(6)
-  await expectAttack(6)
+  expect(await readAttackPreview()).toBe(true)
   expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(before)
 })
 
