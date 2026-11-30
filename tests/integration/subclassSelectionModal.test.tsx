@@ -9,10 +9,22 @@ vi.mock('@/components/modals/SelectionModal', () => ({
   SelectionModal: ({
     items,
     renderCard,
+    getItemId,
+    initialSelectedIds,
   }: {
     items: unknown[]
     renderCard: (item: unknown, isSelected: boolean) => ReactNode
-  }) => renderCard(items[0], false),
+    getItemId: (item: unknown) => string
+    initialSelectedIds: string[]
+  }) =>
+    items.map((item) => {
+      const selected = initialSelectedIds.includes(getItemId(item))
+      return (
+        <button key={getItemId(item)} type="button" aria-pressed={selected}>
+          {renderCard(item, selected)}
+        </button>
+      )
+    }),
 }))
 
 describe('SubclassSelectionModal', () => {
@@ -40,5 +52,60 @@ describe('SubclassSelectionModal', () => {
 
     expect(screen.getByText('Deploy Magical Effects Through Enchanted Ammunition')).toBeTruthy()
     expect(screen.queryByText(/\{@i/)).toBeNull()
+  })
+
+  test('initial selection requires the exact subclass printing', () => {
+    const champion = { name: 'Champion', shortName: 'Champion', className: 'Fighter' }
+    const current = { ...champion, source: 'XPHB' }
+    const other = { ...champion, source: 'PHB' }
+    const props = {
+      open: true,
+      onOpenChange: vi.fn(),
+      title: 'Choose subclass',
+      onConfirm: vi.fn(),
+    }
+    const { rerender } = render(
+      <SubclassSelectionModal {...props} subclasses={[other]} selectedSubclass={current} />,
+    )
+
+    expect(screen.getByRole('button', { name: /Champion PHB/ }).getAttribute('aria-pressed')).toBe(
+      'false',
+    )
+    rerender(
+      <SubclassSelectionModal
+        {...props}
+        subclasses={[other, current]}
+        selectedSubclass={current}
+      />,
+    )
+    expect(screen.getByRole('button', { name: /Champion XPHB/ }).getAttribute('aria-pressed')).toBe(
+      'true',
+    )
+    expect(screen.getByRole('button', { name: /Champion PHB/ }).getAttribute('aria-pressed')).toBe(
+      'false',
+    )
+  })
+
+  test('distinguishes subclass names and sources containing literal separators', () => {
+    const parent = { shortName: 'School', className: 'Fighter' }
+    const other = { ...parent, name: 'School|Arc', source: 'BOOK' }
+    const selected = { ...parent, name: 'School', source: 'Arc|BOOK' }
+    render(
+      <SubclassSelectionModal
+        open
+        onOpenChange={vi.fn()}
+        title="Choose subclass"
+        subclasses={[other, selected]}
+        selectedSubclass={selected}
+        onConfirm={vi.fn()}
+      />,
+    )
+
+    expect(
+      screen.getByRole('button', { name: /School\|Arc BOOK/ }).getAttribute('aria-pressed'),
+    ).toBe('false')
+    expect(
+      screen.getByRole('button', { name: /School Arc\|BOOK/ }).getAttribute('aria-pressed'),
+    ).toBe('true')
   })
 })

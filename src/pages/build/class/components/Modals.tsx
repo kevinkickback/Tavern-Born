@@ -26,7 +26,7 @@ interface BuildClassModalsProps {
   onSubclassPickerOpenChange: (open: boolean) => void
   subclassTitle: string
   subclasses: Subclass5e[]
-  viewingSubclass?: string
+  selectedSubclass?: Pick<Subclass5e, 'name' | 'source'>
   onSubclassConfirm: (subclass: Subclass5e) => void
   characterSnapshot: PrereqCharacterSnapshot
   asiPickerLevel: number | null
@@ -81,7 +81,7 @@ export function BuildClassModals(props: BuildClassModalsProps) {
           onOpenChange={props.onSubclassPickerOpenChange}
           title={`Choose ${props.subclassTitle}`}
           subclasses={props.subclasses}
-          selectedName={props.viewingSubclass}
+          selectedSubclass={props.selectedSubclass}
           onConfirm={props.onSubclassConfirm}
         />
       )}

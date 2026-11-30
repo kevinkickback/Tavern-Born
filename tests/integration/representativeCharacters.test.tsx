@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
 import { MemoryRouter } from 'react-router-dom'
@@ -297,6 +297,20 @@ describe('representative character consumers', () => {
     expect(screen.getByTestId('overview-movement-walk').textContent).toContain(
       String(fixture.expected.walkingSpeed),
     )
+    if (fixture.id === 'multiclass-spellcaster') {
+      const resources = within(screen.getByRole('tabpanel', { name: 'Resources' }))
+      for (const [label, total] of [
+        ['Wizard', '4d6'],
+        ['Warlock', '2d8'],
+        ['Level 1', '4'],
+        ['Level 2', '3'],
+        ['Pact level 1', '2'],
+      ]) {
+        expect(resources.getByText(label, { exact: true }).nextElementSibling?.textContent).toBe(
+          total,
+        )
+      }
+    }
     if (expectedIssues.length) {
       expect(await screen.findByRole('heading', { name: 'Needs attention' })).toBeTruthy()
     } else if (readiness.recommendations.length) {

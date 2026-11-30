@@ -682,7 +682,7 @@ export function BuildClassPage() {
         onSubclassPickerOpenChange={setSubclassPickerOpen}
         subclassTitle={subclassTitle}
         subclasses={subclasses}
-        viewingSubclass={viewingSubclass}
+        selectedSubclass={viewingSubclassData}
         onSubclassConfirm={(subclass) => {
           handleSubclassSelect(subclass)
           classChoiceController.configureSubclass(subclass)
