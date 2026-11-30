@@ -4,7 +4,7 @@
 ## Fixes
 
 * Fixed an incorrect “Needs attention” warning about spell choices for Warlocks with Pact of the Chain in both 5e and 5.5e.
-* Character Creator now explains overlapping class and background proficiencies and can open Class Choices with the overlapping picks cleared.
+* Improved Character Creator feedback when class and background proficiencies overlap. The dialog lets you change your background or go directly to Class Choices with the overlapping class picks cleared.
 
 </details>
 
