@@ -5,13 +5,8 @@ import {
   getSubclassSelectionInfo,
   resolveClassProgressionRules,
 } from '@/lib/5etools/classData'
-import {
-  decodeSubclassFeatureReference,
-  getClassFeatureIdentity,
-  getSubclassFeatureIdentity,
-} from '@/lib/5etools/classFeatureIdentity'
+import { getClassFeatureIdentity } from '@/lib/5etools/classFeatureIdentity'
 import { findClassReference } from '@/lib/5etools/classReference'
-import { getEarnedSubclassFeatureSource } from '@/lib/5etools/ownedSubclassFeature'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { ABILITY_NAMES } from '@/lib/calculations/abilityScores'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
@@ -26,7 +21,6 @@ import { resolveAvailableHistoricalChoices } from '@/lib/character/historicalPro
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { optionalClassOwner } from '@/lib/character/optionalClassFeatureIdentity'
 import { getEffectiveMaxHP, getTotalCharacterLevel } from '@/lib/characterUtils'
-import { getInheritedSubclassStaticFeatures } from '@/lib/pdf/declaredSubclassStaticFeatures'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { getClassSpellGainsByLevel } from '@/pages/build/class/hooks/useClassSpellChoiceController'
 import { getLevelUpProgressionChanges } from '@/pages/build/class/model/levelUpProgression'
@@ -36,6 +30,8 @@ import {
 } from '@/pages/build/class/model/pageUtils'
 import type { Class5e, Subclass5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
+import { GuidedLevelUpItem, guidedLevelRow, guidedLevelSurface } from './GuidedLevelUpItem'
+import { getGuidedSubclassFeatures } from './guidedSubclassFeatures'
 
 function spellsByOwner(context: CharacterCalculationContext) {
   const { character } = context
@@ -223,25 +219,10 @@ export function GuidedLevelUpReview({
           )
         })
       : []
-  const subclassFeatures = entry && getEarnedSubclassFeatureSource(projected, entry, catalogs)
-  const intro = subclass?.introFeatureRef
-    ? getSubclassFeatureIdentity(decodeSubclassFeatureReference(subclass.introFeatureRef))
-    : undefined
-  const earnedSubclassFeatures = (subclassFeatures ? subclassFeatures.features : [])
-    .filter(({ level, target }) => level === classLevel && target !== intro)
-    .map(({ feature }) => feature)
-  const inheritedSubclassFeatures =
-    entry && currentRules && catalogs
-      ? getInheritedSubclassStaticFeatures(projected, currentRules, entry, catalogs).filter(
-          (feature) =>
-            feature.level === classLevel && getSubclassFeatureIdentity(feature) !== intro,
-        )
-      : []
-  const gainedFeatures = [
-    ...activeClassFeatures,
-    ...earnedSubclassFeatures,
-    ...inheritedSubclassFeatures,
-  ]
+  const subclassFeatures = entry
+    ? getGuidedSubclassFeatures(projected, entry, classLevel, currentRules, catalogs, subclass)
+    : []
+  const gainedFeatures = [...activeClassFeatures, ...subclassFeatures]
   const features = gainedFeatures.map((feature) => `${feature.name} (${feature.source})`)
   const levelChoices: {
     key?: string
@@ -447,8 +428,7 @@ export function GuidedLevelUpReview({
             normalizeKey(feature.source) !== normalizeKey(rules.source) ||
             !repeatedFeatures.has(normalizeKey(feature.name)),
         ),
-        ...earnedSubclassFeatures,
-        ...inheritedSubclassFeatures,
+        ...subclassFeatures,
       ].map(({ name, source }) => ({
         key: JSON.stringify([name, source]),
         label: `${name} (${source})`,
@@ -503,12 +483,9 @@ export function GuidedLevelUpReview({
       rows.push({ key: `spell:${key}`, label, matchLabel: normalizeKey(label) })
     }
     return rows.length ? (
-      <dl className="divide-y divide-border rounded-lg border border-border bg-workspace-pane px-3 text-sm">
+      <dl className={`${guidedLevelSurface} divide-y divide-border text-sm`}>
         {[...new Map(rows.map((row) => [row.key, row])).values()].map(({ key, label, value }) => (
-          <div
-            key={key}
-            className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2"
-          >
+          <div key={key} className={guidedLevelRow}>
             <dt>{label}</dt>
             <dd className={value ? 'text-right font-medium tabular-nums text-primary' : 'sr-only'}>
               {value ?? 'Gained'}
@@ -526,10 +503,10 @@ export function GuidedLevelUpReview({
   return (
     <div className="space-y-4 text-sm">
       {changes.length > 0 && (
-        <dl className="divide-y divide-border rounded-lg border border-border bg-workspace-pane px-3">
+        <dl className={`${guidedLevelSurface} divide-y divide-border`}>
           {[...new Map(changes.map((change) => [JSON.stringify(change), change]))].map(
             ([key, { label, from, to }]) => (
-              <div key={key} className="flex items-center justify-between gap-3 py-2">
+              <div key={key} className={guidedLevelRow}>
                 <dt>{label}</dt>
                 <dd className="font-semibold tabular-nums text-primary">
                   {from} → {to}
@@ -540,74 +517,85 @@ export function GuidedLevelUpReview({
         </dl>
       )}
       {(subclass || features.length > 0) && (
-        <section>
-          <h3 className="font-semibold">Gained features</h3>
-          <ul className="mt-1 list-inside list-disc text-muted-foreground">
-            {subclass && (
-              <li>
-                {subclass.name} ({subclass.source})
-              </li>
-            )}
-            {[...new Set(features)].map((feature) => (
-              <li key={feature}>{feature}</li>
-            ))}
-          </ul>
-        </section>
+        <GuidedLevelUpItem
+          title="Gained features"
+          summary={
+            <ul className="list-inside list-disc text-muted-foreground">
+              {subclass && (
+                <li>
+                  {subclass.name} ({subclass.source})
+                </li>
+              )}
+              {[...new Set(features)].map((feature) => (
+                <li key={feature}>{feature}</li>
+              ))}
+            </ul>
+          }
+        />
       )}
       {(chosenOptions.length > 0 || newFeats.length > 0 || disciplineChanges.length > 0) && (
-        <section>
-          <h3 className="font-semibold">Selected options</h3>
-          <ul className="mt-1 list-inside list-disc text-muted-foreground">
-            {disciplineChanges.map(({ classLevel, from, to }) => (
-              <li key={classLevel}>
-                Discipline · {from.name} ({from.source}) → {to.name} ({to.source})
-              </li>
-            ))}
-            {newFeats.map(({ name, source }) => (
-              <li key={`${name}|${source}`}>
-                {name} ({source})
-              </li>
-            ))}
-            {chosenOptions.map((choice) => (
-              <li key={choice.choiceId}>
-                {choice.label} ·{' '}
-                {choice.selected
-                  .map((option) =>
-                    option.source ? `${option.name} (${option.source})` : option.name,
-                  )
-                  .join(', ')}
-              </li>
-            ))}
-          </ul>
-        </section>
+        <GuidedLevelUpItem
+          title="Selected options"
+          summary={
+            <ul className="list-inside list-disc text-muted-foreground">
+              {disciplineChanges.map(({ classLevel, from, to }) => (
+                <li key={classLevel}>
+                  Discipline · {from.name} ({from.source}) → {to.name} ({to.source})
+                </li>
+              ))}
+              {newFeats.map(({ name, source }) => (
+                <li key={`${name}|${source}`}>
+                  {name} ({source})
+                </li>
+              ))}
+              {chosenOptions.map((choice) => (
+                <li key={choice.choiceId}>
+                  {choice.label} ·{' '}
+                  {choice.selected
+                    .map((option) =>
+                      option.source ? `${option.name} (${option.source})` : option.name,
+                    )
+                    .join(', ')}
+                </li>
+              ))}
+            </ul>
+          }
+        />
       )}
       {spellChanges.size > 0 && (
-        <section>
-          <h3 className="font-semibold">Spell changes</h3>
-          <ul className="mt-1 divide-y divide-border rounded-md border border-border bg-workspace-pane px-3">
-            {[...spellChanges].map(([key, { label, details }]) => (
-              <li key={key} className="py-2">
-                <div className="font-medium">{label}</div>
-                <div className="text-xs text-muted-foreground">{[...details].join(' / ')}</div>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <GuidedLevelUpItem
+          title="Spell changes"
+          summary={
+            <ul className="divide-y divide-border">
+              {[...spellChanges].map(([key, { label, details }]) => (
+                <li key={key} className="py-2">
+                  <div className="font-medium">{label}</div>
+                  <div className="text-xs text-muted-foreground">{[...details].join(' / ')}</div>
+                </li>
+              ))}
+            </ul>
+          }
+        />
       )}
       {newIssues.length > 0 && (
-        <section className="rounded-md border border-warning/35 bg-warning/5 p-3">
-          <h3 className="font-semibold">New or changed choices</h3>
-          <ul className="mt-1 list-inside list-disc text-muted-foreground">
-            {newIssues.map((issue) => (
-              <li key={issue.id}>
-                <span className="font-medium">{issue.title}</span> · {issue.explanation}
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-xs text-muted-foreground">
-            These choices can be completed in Builder after applying.
-          </p>
-        </section>
+        <GuidedLevelUpItem
+          warning
+          title="New or changed choices"
+          summary={
+            <>
+              <ul className="list-inside list-disc text-muted-foreground">
+                {newIssues.map((issue) => (
+                  <li key={issue.id}>
+                    <span className="font-medium">{issue.title}</span> · {issue.explanation}
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-xs text-muted-foreground">
+                These choices can be completed in Builder after applying.
+              </p>
+            </>
+          }
+        />
       )}
       {stillOpen > 0 && (
         <p className="text-xs text-muted-foreground">

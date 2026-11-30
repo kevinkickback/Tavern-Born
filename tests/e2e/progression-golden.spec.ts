@@ -4,6 +4,7 @@ import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import type { Class5e, ClassFeatureReference, GameData } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeBundledClassCastingLayer } from '../fixtures/classCastingFixtures'
 import { makeClassFixture } from '../fixtures/gameDataFixtures'
 import { makeManagedClassSpellBrowserFixtures } from '../fixtures/managedClassSpellBrowserFixtures'
 import {
@@ -619,6 +620,87 @@ test('Guided Level Up requires a manual-rule hit die result and saves only appli
     })
 })
 
+test('Guided Level Up previews and requires a subclass before continuing', async ({
+  page,
+}, testInfo) => {
+  const character = makeCharacterFixture({
+    name: 'Guided subclass choice',
+    originSystem: '2024',
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 2 }],
+    variantRules: { averageHitPoints: true },
+  })
+  const gameData = makeBundledClassCastingLayer('class/class-fighter.json')
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-guided-subclass-choice',
+    gameData,
+    characters: [character],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+
+  const header = page.getByRole('banner')
+  const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
+  const next = wizard.getByRole('button', { name: 'Next', exact: true })
+  const chooseSubclass = wizard.getByRole('button', { name: 'Choose subclass' })
+  const changeSubclass = wizard.getByRole('button', { name: 'Change subclass' })
+  const picker = page.getByRole('dialog', { name: 'Choose a subclass' })
+  const search = picker.getByRole('textbox', { name: /Search/ })
+  const champion = picker.getByRole('button', { name: /^Champion XPHB/ })
+  const confirm = picker.getByRole('button', { name: 'Confirm', exact: true })
+  await page.setViewportSize({ width: 680, height: 740 })
+  await header.getByRole('button', { name: 'Level up character' }).click()
+  await next.click()
+  await expect(wizard.getByText('Subclass choice', { exact: true })).toBeVisible()
+  await expect(next).toBeDisabled()
+  await chooseSubclass.click()
+  await expect(confirm).toBeDisabled()
+  await search.fill('no-such-subclass')
+  await expect(champion).toHaveCount(0)
+  await search.fill('champion xphb')
+  await expect(picker.getByText(/A Champion focuses on the development/)).toBeVisible()
+  await champion.press('Space')
+  await picker.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(chooseSubclass).toBeFocused()
+  await expect(next).toBeDisabled()
+  await chooseSubclass.click()
+  await champion.click()
+  await confirm.click()
+  await expect(changeSubclass).toBeFocused()
+  await expect(wizard.getByText(/Gains at level 3.*Improved Critical/)).toBeVisible()
+  await wizard.screenshot({ path: testInfo.outputPath('guided-subclass-picker.png') })
+  await expect(next).toBeEnabled()
+  await next.click()
+  await wizard.getByRole('button', { name: 'Back', exact: true }).click()
+  await changeSubclass.click()
+  await expect(champion).toHaveAttribute('aria-pressed', 'true')
+  await picker.press('Escape')
+  await expect(changeSubclass).toBeFocused()
+  await next.click()
+  await wizard.getByRole('button', { name: 'Review level' }).click()
+  expect(
+    characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
+      .classProgression,
+  ).toEqual(character.classProgression)
+  await wizard.getByRole('button', { name: 'Apply level' }).click()
+  await header.getByRole('button', { name: 'Save character' }).click()
+  await expect
+    .poll(
+      async () => characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0],
+    )
+    .toMatchObject({
+      classProgression: [
+        {
+          name: 'Fighter',
+          source: 'XPHB',
+          levels: 3,
+          subclass: 'Champion',
+          subclassSource: 'XPHB',
+        },
+      ],
+    })
+})
+
 test('Guided Level Up reopens spell and feature pickers when an exact choice is removed', async ({
   page,
 }, testInfo) => {
@@ -639,9 +721,22 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
     proficiencies: { ...base.proficiencies, weapons: ['simple', 'martial'] },
   })
   await page.goto('/')
+  const gameData: GameData = {
+    ...PROGRESSION_GAME_DATA,
+    feats: [
+      ...PROGRESSION_GAME_DATA.feats,
+      {
+        name: 'Field Scholar',
+        source: 'XPHB',
+        category: 'G',
+        skillProficiencies: [{ choose: { from: ['arcana', 'history'], count: 1 } }],
+      },
+    ],
+  }
+  gameData.lookups = buildGameDataLookups(gameData)
   await seedAppState(page, {
     sourcePath: 'e2e-guided-choice-pills',
-    gameData: PROGRESSION_GAME_DATA,
+    gameData,
     characters: [character],
   })
   await page.reload()
@@ -654,6 +749,34 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   await header.getByRole('button', { name: 'Level up character' }).click()
   const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
   await wizard.getByRole('button', { name: 'Next', exact: true }).click()
+
+  const choiceRow = (heading: string) =>
+    wizard
+      .locator('[data-guided-level-item]')
+      .filter({ has: page.getByRole('heading', { name: heading, exact: true }) })
+  const ability = choiceRow('Ability scores or feat')
+  const spellRow = choiceRow('Spells')
+  const masteryRow = choiceRow('Weapon Mastery')
+  await expect(ability.getByRole('button', { name: 'Improve ability scores' })).toBeVisible()
+  await expect(spellRow.getByRole('button', { name: 'Choose spells' })).toBeVisible()
+  await expect(masteryRow.getByRole('button', { name: /Choose Weapon Mastery/i })).toBeVisible()
+  await wizard.screenshot({ path: testInfo.outputPath('guided-choices-pending.png') })
+  await ability.getByRole('button', { name: 'Choose feat', exact: true }).click()
+  const feats = page.getByRole('dialog', { name: 'Select Feats' })
+  await feats.getByRole('button', { name: /Field Scholar/ }).click()
+  await feats.getByRole('button', { name: 'Confirm', exact: true }).click()
+  const featOptions = page.getByRole('dialog', { name: 'Configure: Field Scholar' })
+  await expect(featOptions).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(ability.getByRole('button', { name: 'Edit feat options' })).toBeVisible()
+  await expect(ability.getByText('Complete', { exact: true })).toHaveCount(0)
+  await ability.getByRole('button', { name: 'Remove Field Scholar' }).click()
+  await ability.getByRole('button', { name: 'Improve ability scores' }).click()
+  const abilityPicker = page.getByRole('dialog', { name: 'Ability Score Increase — Level 4' })
+  await abilityPicker.getByRole('button').filter({ hasText: 'STR' }).click()
+  await abilityPicker.getByRole('button', { name: 'Apply', exact: true }).click()
+  await expect(ability.getByText('Strength +2', { exact: true })).toBeVisible()
+  await expect(ability.getByText('Complete', { exact: true })).toBeVisible()
 
   const chooseSpells = wizard.getByRole('button', { name: 'Choose spells', exact: true })
   const draft = page.getByRole('dialog', { name: 'Fighter spells at level 4' })

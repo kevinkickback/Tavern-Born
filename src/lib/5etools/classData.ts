@@ -147,6 +147,9 @@ function groupFeaturesByLevel<T extends { level?: number }>(features: T[]): Map<
   return map
 }
 
+export const getSubclassSelectionKey = ({ name, source }: Pick<Subclass5e, 'name' | 'source'>) =>
+  JSON.stringify([name, source])
+
 export function getSubclassSelectionInfo(classData: Class5e | undefined): {
   subclassLevel: number | undefined
   subclassFeatureName: string | null

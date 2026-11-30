@@ -939,7 +939,7 @@ export function CharacterOverviewDetails({
                   <div key={pool.id} className="flex flex-wrap items-baseline gap-x-2">
                     <dt>{pool.label}</dt>
                     <dd className="font-semibold text-primary tabular-nums">
-                      {pool.max - pool.used}/{pool.max} d{pool.die}
+                      {pool.max}d{pool.die}
                     </dd>
                   </div>
                 ))}
@@ -997,9 +997,7 @@ export function CharacterOverviewDetails({
                     <dt>
                       {slot.isPactMagic ? 'Pact level' : 'Level'} {slot.level}
                     </dt>
-                    <dd className="font-semibold text-primary tabular-nums">
-                      {slot.available}/{slot.max}
-                    </dd>
+                    <dd className="font-semibold text-primary tabular-nums">{slot.max}</dd>
                   </div>
                 ))}
               </dl>
