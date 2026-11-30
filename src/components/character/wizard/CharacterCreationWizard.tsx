@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import { toast } from 'sonner'
 import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
@@ -41,27 +42,39 @@ import {
   applyBackgroundSelectionCommand,
 } from '@/lib/character/commands/backgroundCommands'
 import { applyClassSelectionCommand } from '@/lib/character/commands/classCommands'
+import {
+  type CreatorProficiencyReplacement,
+  replaceCreatorProficiencyChoices,
+} from '@/lib/character/commands/creatorProficiencyChoices'
 import { synchronizeCreatorRaceChoices } from '@/lib/character/commands/creatorRaceChoices'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
-import { resolveProficiencyChoiceCommand } from '@/lib/character/commands/featCommands'
 import {
   buildInitialCharacter,
   getInitialEquipmentPolicy,
 } from '@/lib/character/commands/originSelectionCommand'
 import { getEffectiveMaxHP } from '@/lib/characterUtils'
-import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { resolveRaceGrantFilterOptions } from '@/lib/provenance/raceGrantFilterOptions'
 import { getEffectiveSources, normalizeSelectableAllowedSources } from '@/lib/sourceCompatibility'
 import { SOURCE_PRESETS } from '@/lib/sourcePresets'
 import { cn } from '@/lib/utils'
 import { buildToolSubtypeOptionsByKind } from '@/pages/build/proficiencies/model/data'
 import { createCharacterEditingDraft } from '@/store/characterEditingContext'
-import { useCharacterStore } from '@/store/characterStore'
+import { parseCharacterUpdate, useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { AbilityScores, Character } from '@/types/character'
 import type { CreatorChoiceReview } from './CreatorChoiceDetails'
+import {
+  CreatorProficiencyOverlapDialog,
+  type CreatorProficiencyOverlapDraft,
+} from './CreatorProficiencyOverlapDialog'
 import { INITIAL_CHARACTER_DATA, WIZARD_STEPS } from './constants'
-import { getCreatorChoiceGroups } from './creatorChoiceGroups'
+import {
+  areCreatorReplacementsAvailable,
+  type CreatorChoiceScope,
+  type CreatorProficiencyOverlap,
+  getCreatorProficiencyOverlaps,
+  getCreatorReplacementCount,
+} from './creatorChoiceGroups'
 import {
   AbilityScoresStep,
   BackgroundStep,
@@ -92,6 +105,22 @@ const STEP_COMPONENTS = {
   abilities: AbilityScoresStep,
   review: ReviewStep,
 } satisfies Record<WizardStepId, unknown>
+
+const proficiencyScopes: Record<CreatorChoiceScope, CreatorChoiceScope[]> = {
+  race: ['race'],
+  class: ['race', 'class'],
+  background: ['race', 'class', 'background'],
+}
+
+function creatorOverlapKey({ id, grant }: CreatorProficiencyOverlap) {
+  return JSON.stringify([
+    id,
+    grant.sourceType,
+    grant.sourceName,
+    grant.sourceRef,
+    grant.grantVariant,
+  ])
+}
 
 function getDefaultAbilityScoresForMethod(method: AbilityScoreMethod): AbilityScores {
   if (method === 'standard-array') return makeDefaultStandardArrayAssignment()
@@ -139,7 +168,6 @@ export function CharacterCreationWizard({
   )
   const gameData = useGameDataStore((state) => state.gameData)
   const [currentStep, setCurrentStep] = useState(1)
-  const [openClassChoices, setOpenClassChoices] = useState(false)
   const [completedThrough, setCompletedThrough] = useState(0)
   const activeStep = WIZARD_STEPS[currentStep - 1]
   const stepId = activeStep?.id
@@ -156,8 +184,10 @@ export function CharacterCreationWizard({
   const originalValues = useRef<Record<string, unknown>>({})
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [confirmResetChoices, setConfirmResetChoices] = useState(false)
-  const [backgroundConflictNames, setBackgroundConflictNames] = useState<string[]>([])
-  const backgroundConflictOrigin = useRef<HTMLElement | null>(null)
+  const [overlapDraft, setOverlapDraft] = useState<CreatorProficiencyOverlapDraft>()
+  const overlapOrigin = useRef<HTMLElement | null>(null)
+  const continueAfterOverlap = useRef(false)
+  const acknowledgedOverlaps = useRef(new Set<string>())
   const resetChoicesOrigin = useRef<HTMLElement | null>(null)
   const discardOrigin = useRef<HTMLElement | null>(null)
   const [validationError, setValidationError] = useState<string | null>(null)
@@ -241,19 +271,17 @@ export function CharacterCreationWizard({
     })
   }, [open, wizardData.sources])
 
-  const goToStep = (step: number, showClassChoices = false) => {
-    setOpenClassChoices(showClassChoices)
-    setCurrentStep(step)
-  }
-
   const resetAndClose = () => {
     discardOrigin.current = null
     setConfirmDiscard(false)
     setConfirmResetChoices(false)
-    setBackgroundConflictNames([])
+    setOverlapDraft(undefined)
+    overlapOrigin.current = null
+    continueAfterOverlap.current = false
+    acknowledgedOverlaps.current.clear()
     resetChoicesOrigin.current = null
     originalValues.current = {}
-    goToStep(1)
+    setCurrentStep(1)
     setCompletedThrough(0)
     setCharacterData(INITIAL_CHARACTER_DATA)
     setChoicesPending(false)
@@ -473,6 +501,15 @@ export function CharacterCreationWizard({
       ? choicesDraft?.store
       : undefined
 
+  const activeChoiceStore = stepId === 'race' ? raceDraft.store : originDraftStore
+  useSyncExternalStore(
+    useCallback(
+      (notify) => activeChoiceStore?.subscribe(notify) ?? (() => {}),
+      [activeChoiceStore],
+    ),
+    () => activeChoiceStore?.getState().activeCharacter?.provenance,
+  )
+
   const handleFinish = () =>
     runCreation(
       async () => {
@@ -538,63 +575,119 @@ export function CharacterCreationWizard({
       },
     )
 
-  const replaceOverlappingClassChoices = () => {
-    const current = originDraftStore?.getState().activeCharacter
-    if (!originDraftStore || !current) {
-      setValidationError('Could not load the current class choices. Try again.')
-      return
-    }
+  const getCurrentOverlaps = () => {
+    if (stepId !== 'race' && stepId !== 'class' && stepId !== 'background') return undefined
+    const raceStore = raceDraft.store
+    const race = raceStore?.getState().activeCharacter
+    const store = stepId === 'race' ? raceStore : originDraftStore
+    const character = store?.getState().activeCharacter
+    if (!store || !character || !raceStore || !race) return undefined
+    const calculation = getCachedCharacterCalculationContext(
+      character,
+      wizardData,
+      gameData?.lookups,
+    )
+    const effective =
+      stepId === 'race' && canRetainOriginDraft && originCharacter
+        ? originCharacter
+        : calculation.character
+    const overlaps = proficiencyScopes[stepId]
+      .flatMap((scope) =>
+        getCreatorProficiencyOverlaps(
+          scope === 'race' ? race : character,
+          wizardData,
+          scope,
+          effective,
+          calculation.classChoices,
+        ),
+      )
+      .filter(
+        (overlap) =>
+          overlap.options.length > 0 ||
+          !acknowledgedOverlaps.current.has(creatorOverlapKey(overlap)),
+      )
+    return { scope: stepId, store, character, raceStore, race, calculation, overlaps }
+  }
 
+  const saveReplacementChoices = () => {
+    if (!overlapDraft) return
+    const current = getCurrentOverlaps()
     try {
-      const calculation = getCachedCharacterCalculationContext(
-        current,
-        wizardData,
-        gameData?.lookups,
+      if (
+        !current ||
+        current.scope !== overlapDraft.scope ||
+        current.overlaps.length !== overlapDraft.overlaps.length
       )
-      const conflicts = getCreatorChoiceGroups(
-        current,
-        wizardData,
-        'class',
-        calculation.character,
-      ).conflictingProficiencies
-      let updated = current
-      let patch: Partial<Character> = {}
-      for (const [choiceId, { domain, names }] of conflicts) {
-        for (const name of names) {
-          const result = resolveProficiencyChoiceCommand(
-            updated,
-            updated.provenance,
-            domain,
-            name,
-            false,
-            choiceId,
-            calculation.classChoices.catalogs,
-          )
-          patch = { ...patch, ...result.characterPatch }
-          updated = applyCharacterCommandResult(updated, result)
+        throw new RangeError('The overlapping choices changed. Return to the step and try again.')
+
+      if (!areCreatorReplacementsAvailable(current.overlaps, overlapDraft.picks))
+        throw new RangeError('Choose available proficiencies for the replacement choices.')
+      const replacements = current.overlaps.flatMap((overlap) => {
+        const replacement = overlapDraft.picks[overlap.id]
+        return replacement ? [{ ...overlap, replacement }] : []
+      })
+      if (replacements.length !== getCreatorReplacementCount(current.overlaps))
+        throw new RangeError('Choose all available replacements before continuing.')
+
+      const toolPools = buildToolSubtypeOptionsByKind(wizardData)
+      const prepareDraft = (character: Character, picks: CreatorProficiencyReplacement[]) => {
+        const result = replaceCreatorProficiencyChoices(
+          character,
+          picks,
+          toolPools,
+          wizardData.spells,
+          current.calculation.classChoices,
+        )
+        const { data } = parseCharacterUpdate(character, {
+          ...result.characterPatch,
+          provenance: result.provenanceUpdate,
+        })
+        if (!data) throw new Error('Could not save the replacement choices. Try again.')
+        return data
+      }
+      if (replacements.length) {
+        const next = prepareDraft(current.character, replacements)
+        const raceReplacements = replacements.filter(({ scope }) => scope === 'race')
+        if (current.store !== current.raceStore && raceReplacements.length) {
+          const race = prepareDraft(current.race, raceReplacements)
+          current.raceStore.setState({ activeCharacter: race })
+          setChoicesDraft((draft) => draft && { ...draft, raceSnapshot: race })
         }
+        current.store.setState({ activeCharacter: next })
       }
-      if (updated !== current) {
-        originDraftStore
-          .getState()
-          .updateCharacter(current.id, { ...patch, provenance: updated.provenance })
-        if (originDraftStore.getState().activeCharacter === current)
-          throw new Error('Could not clear the overlapping class choices. Try again.')
+      for (const overlap of current.overlaps) {
+        if (!overlapDraft.picks[overlap.id])
+          acknowledgedOverlaps.current.add(creatorOverlapKey(overlap))
       }
-      setValidationError(null)
-      backgroundConflictOrigin.current = null
-      goToStep(WIZARD_STEPS.findIndex((step) => step.id === 'class') + 1, true)
+      continueAfterOverlap.current = true
+      setOverlapDraft(undefined)
     } catch (error) {
-      setValidationError(
-        error instanceof Error ? error.message : 'Could not update the class choices.',
-      )
+      setOverlapDraft({
+        ...overlapDraft,
+        error: error instanceof Error ? error.message : 'Could not save the replacement choices.',
+      })
     }
   }
 
   const handleNext = (resetChoicesConfirmed = false) => {
     if (!stepId) return
-    if (choicesReviewRef.current?.check() === false) {
+    const current = getCurrentOverlaps()
+    const overlaps = current?.overlaps
+    const currentStepOverlap = overlaps?.some(({ scope }) => scope === stepId)
+    if (!currentStepOverlap && choicesReviewRef.current?.check() === false) {
       setValidationError(null)
+      return
+    }
+    if (current && overlaps?.length) {
+      overlapOrigin.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null
+      setValidationError(null)
+      setOverlapDraft({
+        scope: current.scope,
+        overlaps,
+        replacementCount: getCreatorReplacementCount(overlaps),
+        picks: {},
+      })
       return
     }
     const validation = validateStep(stepId, characterData, wizardData)
@@ -610,45 +703,6 @@ export function CharacterCreationWizard({
       setValidationError(originDraftError ?? 'Wait for the choices to load.')
       return
     }
-    if (stepId === 'class' || stepId === 'background') {
-      const current = originDraftStore?.getState().activeCharacter
-      if (current && raceSnapshot) {
-        const effective = getCachedCharacterCalculationContext(
-          current,
-          wizardData,
-          gameData?.lookups,
-        ).character
-        if (
-          getCreatorChoiceGroups(raceSnapshot, wizardData, 'race', effective)
-            .conflictingProficiencies.size > 0
-        ) {
-          setValidationError(null)
-          goToStep(WIZARD_STEPS.findIndex((step) => step.id === 'race') + 1)
-          toast.info(
-            'Review the race choices. A later grant already provides one of those proficiencies.',
-          )
-          return
-        }
-        if (stepId === 'background') {
-          const conflicts = getCreatorChoiceGroups(
-            current,
-            wizardData,
-            'class',
-            effective,
-          ).conflictingProficiencies
-          if (conflicts.size > 0) {
-            const names = [...conflicts.values()].flatMap(({ names }) =>
-              [...names].map(formatProficiencyLabel),
-            )
-            backgroundConflictOrigin.current =
-              document.activeElement instanceof HTMLElement ? document.activeElement : null
-            setValidationError(null)
-            setBackgroundConflictNames([...new Set(names)])
-            return
-          }
-        }
-      }
-    }
     if (stepId === 'race' && choicesDraft && !canRetainOriginDraft) {
       if (!resetChoicesConfirmed) {
         resetChoicesOrigin.current =
@@ -662,14 +716,20 @@ export function CharacterCreationWizard({
     setValidationError(null)
     if (currentStep < WIZARD_STEPS.length) {
       setCompletedThrough(Math.max(completedThrough, currentStep))
-      goToStep(currentStep + 1)
+      setCurrentStep(currentStep + 1)
     } else handleFinish()
   }
+
+  useLayoutEffect(() => {
+    if (!open || overlapDraft || !continueAfterOverlap.current) return
+    continueAfterOverlap.current = false
+    handleNext()
+  })
 
   const revisitStep = (step: number) => {
     if (isCreating || step < 1 || step >= currentStep) return
     setValidationError(null)
-    goToStep(step)
+    setCurrentStep(step)
   }
 
   const updateCharacterData = (updates: Partial<CharacterWizardData>) => {
@@ -793,7 +853,6 @@ export function CharacterCreationWizard({
               originDraftStore={originDraftStore}
               onChoicesPendingChange={setChoicesPending}
               choicesReviewRef={choicesReviewRef}
-              defaultView={stepId === 'class' && openClassChoices ? 'choices' : undefined}
               recursiveLookup={wizardData.recursiveLookup}
               classes={wizardData.classes}
               backgrounds={wizardData.backgrounds}
@@ -812,45 +871,34 @@ export function CharacterCreationWizard({
           isPending={isCreating}
           nextBlocked={
             ((stepId === 'race' || stepId === 'class' || stepId === 'background') &&
-              choicesPending) ||
+              choicesPending &&
+              !getCurrentOverlaps()?.overlaps.some(({ scope }) => scope === stepId)) ||
             (stepId === 'abilities' &&
               characterData.abilityScoreMethod === 'point-buy' &&
               !validateStep(stepId, characterData, wizardData).valid)
           }
         />
-        <AlertDialog
-          open={backgroundConflictNames.length > 0}
-          onOpenChange={(open) => {
-            if (!open) setBackgroundConflictNames([])
+        <CreatorProficiencyOverlapDialog
+          draft={overlapDraft}
+          onPick={(id, name) =>
+            setOverlapDraft(
+              (draft) =>
+                draft && {
+                  ...draft,
+                  picks: { ...draft.picks, [id]: name },
+                  error: undefined,
+                },
+            )
+          }
+          onReturn={() => setOverlapDraft(undefined)}
+          onSave={saveReplacementChoices}
+          onCloseAutoFocus={(event) => {
+            if (overlapOrigin.current?.isConnected) {
+              event.preventDefault()
+              overlapOrigin.current.focus()
+            }
           }}
-        >
-          <AlertDialogContent
-            onCloseAutoFocus={(event) => {
-              if (openClassChoices) {
-                event.preventDefault()
-                choicesReviewRef.current?.check()
-              } else if (backgroundConflictOrigin.current?.isConnected) {
-                event.preventDefault()
-                backgroundConflictOrigin.current.focus()
-              }
-            }}
-          >
-            <AlertDialogHeader>
-              <AlertDialogTitle>Overlapping class choices</AlertDialogTitle>
-              <AlertDialogDescription>
-                {background?.name ?? 'Your background'} already grants{' '}
-                {backgroundConflictNames.join(', ')}. You can change your background or keep it and
-                choose replacements for those class picks.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Back to Background</AlertDialogCancel>
-              <AlertDialogAction onClick={replaceOverlappingClassChoices}>
-                Choose replacements
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        />
         <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
           <AlertDialogContent
             onCloseAutoFocus={(event) => {

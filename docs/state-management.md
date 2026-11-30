@@ -160,9 +160,11 @@ change semantics. Do not sequence a materialized write and a later provenance wr
 
 Creator keeps Race edits in a private draft and carries Class and Background edits forward in
 one complete draft. Same-race edits replay exact owned changes into that complete draft. Class
-and Background replacements use their normal commands. An earlier proficiency that overlaps a
-later fixed grant returns to its owner when a distinct replacement is available. The final save
-combines the completed draft with the chosen base ability scores and calculates starting HP.
+and Background replacements use their normal commands. Creator offers legal replacements when a
+selected proficiency overlaps a fixed grant. Saving updates the exact choice owners and the
+private Race draft when applicable. If the source pools cannot fill every replacement, the
+remaining picks keep their existing owners. The final save combines the completed draft with the
+chosen base ability scores and calculates starting HP.
 
 `character.classProgression` is authoritative for class identity, subclass identity, level, and
 multiclass math. There are no top-level class mirrors.

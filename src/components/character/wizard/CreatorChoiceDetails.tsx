@@ -19,7 +19,6 @@ export interface CreatorChoiceReview {
 export interface CreatorChoiceReviewProps {
   onChoicesPendingChange?: (pending: boolean) => void
   choicesReviewRef?: Ref<CreatorChoiceReview>
-  defaultView?: 'description' | 'choices'
 }
 
 function flashChoice(target: HTMLElement) {
@@ -55,7 +54,6 @@ export function CreatorChoiceDetails({
   pending = false,
   onChoicesPendingChange,
   choicesReviewRef,
-  defaultView = 'description',
 }: CreatorChoiceReviewProps & {
   entity?: { name: string; source: string; page?: number }
   kind: 'Race' | 'Class' | 'Background'
@@ -66,7 +64,7 @@ export function CreatorChoiceDetails({
   keepChoicesMounted?: boolean
   pending?: boolean
 }) {
-  const [view, setView] = useState<string>(defaultView)
+  const [view, setView] = useState('description')
   const statusId = useId()
   const tabRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)

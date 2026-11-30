@@ -45,6 +45,7 @@ describe('RaceStep', () => {
           error: undefined,
         }}
         choiceCatalog={{
+          classes: [],
           feats: [],
           items: [],
           itemsBase: [],
