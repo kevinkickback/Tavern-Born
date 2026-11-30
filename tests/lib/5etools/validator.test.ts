@@ -110,7 +110,7 @@ test('groups repeated connection failures without admitting them as omitted cont
     ),
   }
   await expect(inspectCatalogResources(reader, [], signal())).rejects.toMatchObject({
-    message: expect.stringMatching(/^Couldn’t check game data at this address\./),
+    message: expect.stringMatching(/^Couldn’t find game data at this address\./),
     details: expect.arrayContaining([
       'Could not read class/index.json — Failed to fetch',
       'Could not read spells/index.json — Failed to fetch',

@@ -1,14 +1,19 @@
 <details>
-<summary><strong>v0.7.1</strong></summary>
+<summary><strong>v0.8.0</strong></summary>
 
 ## ✨ Changes
 
-- Customize PDF can combine spells from all sources into one 5e spell page or one 5.5e spell list. Your highest-level spellcasting class sets the save DC and attack bonus. Extra spells go to Notes when enabled.
-- Clarified the options for rules text, long text, and images in Customize PDF.
-- Character cards now show both the D&D edition and year, such as 5e (2014) or 5.5e (2024).
-- Added an Open character sheet button to Review when your character is ready.
-- Removed Common from new bonus language choices and fixed inconsistent capitalization of language names in PDFs and Favored Enemy summaries.
-- Item groups now link to individual items and their rules during character creation and on the Equipment page.
+* Review changed to Overview: See what your character already has and what they still need at a glance; quickly manage AC, HP, movement, and more
+* Added a Level Log under Manage Hit Points, allowing you to review, reroll, or manually adjust HP gains from previous level-ups
+* The Level Up wizard now guides you through character choices as you level up (skip this by using the level controls on the Overview page)
+* The Character Creation wizard now guides you through required race, class, and background choices before moving to the next section
+* Customize PDF can now combine spells from different sources into a single 5e spell page
+* Removed Common as an option for additional language choices and standardized language capitalization in PDFs
+* Added two new optional rules: ignore heavy weapon restriction & allow ability scores over 20
+* Partial additional content is better supported and informs you on what was skipped
+* Complete changelog history now available offline in the app
+* Brand-new logo and icon
+
 
 </details>
 
@@ -17,23 +22,23 @@
 
 ## ✨ Changes
 
-- Significantly expanded level 1–20 progression for 5e and 5.5e, with support for more class features and character choices
-- Expanded equipment support with magic weapon bonuses, new shield variants, and clearer rules
-- Improved Skills management with clearer proficiency and Expertise sources
-- Improved character sheet PDFs with more rules, resource details, and accurate companion stats
-- Improved race, subrace, and feat benefits, including granted spells and ability bonuses
-- Improved starting equipment selection with clearer packages, search, and multiple-item support
-- Improved spell and tool pickers with better filters, clearer choices, and unavailable-option guidance
-- Added color, greyscale, and image-free options for character sheet PDFs
-- Added the ability to collapse the secondary sidebar for more workspace
-- Added two new accent colors & refreshed the existing ones
-- Added individual selection of optional class features, replacements, and expanded spell lists
-- Added sourcebook searching and filtering to Rules → Additional Content
-- Restored additional content automatically at startup when a rebuilt cache preserves saved characters’ rules, including older local and HTTPS caches without file hashes
-- Added missing hazards, statuses, Disease category to the Compendium, with improved rule previews
-- Reorganized Characters and Settings navigation using the secondary sidebar
-- Redesigned character creation with clearer choices, better previews, and protection against accidental closure
-- Many bug fixes...
+* Significantly expanded level 1–20 progression for 5e and 5.5e, with support for more class features and character choices
+* Expanded equipment support with magic weapon bonuses, new shield variants, and clearer rules
+* Improved Skills management with clearer proficiency and Expertise sources
+* Improved character sheet PDFs with more rules, resource details, and accurate companion stats
+* Improved race, subrace, and feat benefits, including granted spells and ability bonuses
+* Improved starting equipment selection with clearer packages, search, and multiple-item support
+* Improved spell and tool pickers with better filters, clearer choices, and unavailable-option guidance
+* Added color, greyscale, and image-free options for character sheet PDFs
+* Added the ability to collapse the secondary sidebar for more workspace
+* Added two new accent colors & refreshed the existing ones
+* Added individual selection of optional class features, replacements, and expanded spell lists
+* Added sourcebook searching and filtering to Rules → Additional Content
+* Restored additional content automatically at startup when a rebuilt cache preserves saved characters’ rules, including older local and HTTPS caches without file hashes
+* Added missing hazards, statuses, Disease category to the Compendium, with improved rule previews
+* Reorganized Characters and Settings navigation using the secondary sidebar
+* Redesigned character creation with clearer choices, better previews, and protection against accidental closure
+* Many bug fixes...
 
 ## ⚠️ Important
 
