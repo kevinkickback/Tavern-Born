@@ -76,7 +76,7 @@ export function hasCurrentBearAspect(
   )
 }
 
-export function hasCurrentWarriorOfTheGods(cls: Class5e | undefined, entry: CharacterClassEntry) {
+export function getCurrentWarriorOfTheGods(cls: Class5e | undefined, entry: CharacterClassEntry) {
   if (
     !cls ||
     !findClassReference({ name: 'Barbarian', source: 'XPHB' }, [entry]) ||
@@ -88,7 +88,7 @@ export function hasCurrentWarriorOfTheGods(cls: Class5e | undefined, entry: Char
     ]) ||
     !matchesNativeSubclassGain(cls, 'class-feature|barbarian subclass|barbarian|xphb|3|xphb', 3)
   )
-    return false
+    return undefined
   const paths = cls.subclasses?.filter((row) =>
     findClassReference({ name: 'Path of the Zealot', source: 'XPHB' }, [row]),
   )
@@ -102,8 +102,12 @@ export function hasCurrentWarriorOfTheGods(cls: Class5e | undefined, entry: Char
     path.classSource !== 'XPHB' ||
     path.shortName !== 'Zealot'
   )
-    return false
-  const exact = (feature: SubclassFeature | undefined, target: string, body: string) =>
+    return undefined
+  const exact = (
+    feature: SubclassFeature | undefined,
+    target: string,
+    body: string,
+  ): feature is SubclassFeature =>
     !!feature &&
     !('_copy' in feature) &&
     !feature.sourceIdentityConflict &&
@@ -121,7 +125,7 @@ export function hasCurrentWarriorOfTheGods(cls: Class5e | undefined, entry: Char
       '02d022b05f0d99d119d8ebf74173481e595c35f99661001f3843a04fa35d018d',
     )
   )
-    return false
+    return undefined
   const refs = (intro.feature?.entries ?? [])
     .map(record)
     .filter(
@@ -130,16 +134,20 @@ export function hasCurrentWarriorOfTheGods(cls: Class5e | undefined, entry: Char
         getSubclassFeatureIdentity(record(row.feature)) === warriorOfTheGods,
     )
   const ref = refs[0]
-  return (
-    refs.length === 1 &&
-    typeof ref.subclassFeature === 'string' &&
-    exactOptionalDeclarationReference(ref, ref.subclassFeature, 'subclassFeature') &&
-    exact(
-      ref.feature as SubclassFeature | undefined,
-      warriorOfTheGods,
-      'bec17aa3da085d7904fc57443ea7df57ab3aa9c0b0559d79ea6b9bac53b97181',
-    )
+  if (
+    refs.length !== 1 ||
+    typeof ref.subclassFeature !== 'string' ||
+    !exactOptionalDeclarationReference(ref, ref.subclassFeature, 'subclassFeature')
   )
+    return undefined
+  const feature = ref.feature as SubclassFeature | undefined
+  return exact(
+    feature,
+    warriorOfTheGods,
+    'bec17aa3da085d7904fc57443ea7df57ab3aa9c0b0559d79ea6b9bac53b97181',
+  )
+    ? feature
+    : undefined
 }
 
 export function getCurrentBarbarianJourneyFeature(

@@ -14,6 +14,10 @@ import { useAvailableProficiencies } from '@/hooks/data/useAvailableProficiencie
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { getProficiencyCheckNoteRows } from '@/lib/calculations/proficiencyCheckNotes'
+import {
+  getCurrentWeaponProficiencies,
+  isProficientWithWeapon,
+} from '@/lib/calculations/weaponProficiency'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceOptions'
 import { resolveConcreteToolChoiceCommand } from '@/lib/character/commands/featCommands'
@@ -181,6 +185,23 @@ export function BuildProficienciesPage() {
     return { itemsByName: byName, weaponInfoMap: weaponInfo }
   }, [itemsBase, items])
 
+  const weaponProficiencies = useMemo(() => {
+    if (!character) return []
+    const grants = getCurrentWeaponProficiencies(character, data.classes)
+    const candidates = new Set(availableProficiencies.weapons.map(normalizeKey))
+    const covered = new Map<string, boolean>()
+    // Weapon choices store names. Treat a name as covered only if all its enabled printings agree.
+    for (const item of [...itemsBase, ...items]) {
+      const name = normalizeKey(item.name)
+      if (candidates.has(name) && covered.get(name) !== false)
+        covered.set(name, !item.sourceIdentityConflict && isProficientWithWeapon(grants, item))
+    }
+    return [
+      ...character.proficiencies.weapons,
+      ...[...covered].flatMap(([name, proficient]) => (proficient ? [name] : [])),
+    ]
+  }, [character, data.classes, availableProficiencies.weapons, itemsBase, items])
+
   const languagesByName = useMemo(() => {
     const map = new Map<string, (typeof languages)[0]>()
     for (const lang of languages) {
@@ -225,7 +246,11 @@ export function BuildProficienciesPage() {
       const hasGrant = ((ledgerGrants as Record<string, unknown[]>)[norm] ?? []).length > 0
       const isProficient =
         hasProfInArray(
-          character.proficiencies[category as keyof typeof character.proficiencies] as string[],
+          category === 'weapons'
+            ? weaponProficiencies
+            : (character.proficiencies[
+                category as keyof typeof character.proficiencies
+              ] as string[]),
           name,
         ) || hasGrant
       const expertise =
@@ -248,7 +273,16 @@ export function BuildProficienciesPage() {
       }
     }
     return focused
-  }, [focused, skills, savingThrows, character, ledger, languages, languagesByName])
+  }, [
+    focused,
+    skills,
+    savingThrows,
+    character,
+    ledger,
+    languages,
+    languagesByName,
+    weaponProficiencies,
+  ])
 
   const skillDescriptions = useMemo(() => buildSkillDescriptions(skillDefs), [skillDefs])
 
@@ -268,6 +302,14 @@ export function BuildProficienciesPage() {
     [sourceData],
   )
   const handleChoice: typeof resolveChoiceSelection = (domain, name, adding, choiceId) => {
+    if (
+      domain === 'weapons' &&
+      adding &&
+      (useCharacterStore.getState().activeCharacter !== savedCharacter ||
+        useGameDataStore.getState().gameData !== sourceData ||
+        hasProfInArray(weaponProficiencies, name))
+    )
+      return
     if (domain !== 'tools') {
       resolveChoiceSelection(domain, name, adding, choiceId)
       return
@@ -423,7 +465,7 @@ export function BuildProficienciesPage() {
                     )}
                     currentProficiencies={{
                       armor: character.proficiencies.armor,
-                      weapons: character.proficiencies.weapons,
+                      weapons: weaponProficiencies,
                       tools: character.proficiencies.tools,
                       expertise: character.proficiencies.expertise,
                       languages: character.proficiencies.languages,

@@ -127,6 +127,7 @@ export function getMysticMasteryResource(
   return {
     id: 'mystic-psionic-mastery',
     label: 'Psionic Mastery',
+    previewEntries: initial.feature.entries,
     maxPerLevel: Array.from({ length: 20 }, (_, index) =>
       Math.max(0, ...features.filter((row) => row.level <= index + 1).map((row) => row.maximum)),
     ),
@@ -170,6 +171,7 @@ export function getMysticLimitedUseResources(
       {
         id: `mystic-${feature.name.toLowerCase().replace(/ /g, '-')}`,
         label: feature.name,
+        previewEntries: feature.entries,
         maxPerLevel: Array.from({ length: 20 }, (_, index) => Number(index + 1 >= level)),
         restType,
         recovery: { ...(restType === 'short' && { shortRest: 'all' as const }), longRest: 'all' },

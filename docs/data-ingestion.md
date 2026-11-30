@@ -392,6 +392,13 @@ Malformed or unknown conditions require review. A known failure makes its own bl
 Known spell names use the shared logical identity. Filtered spell choices and unknown suffixes
 remain unsupported.
 
+Feat checks can verify Fighting Style, Spellcasting, and Pact Magic from earned class or subclass
+declarations. Exact `name|source` feat references use the character’s current owned printings.
+Prerequisites with a third UID segment still require review because that segment can indicate a
+specific selection. Revised class feat slots use the progression at the time of the gain when it
+can be verified. The known split Spellfire Adept declaration requires level 4 for both routes.
+[Pinned 5etools prerequisite renderer](https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/e5d052071b635f58cc8006e9727053eaf78ea8f9/js/render.js#L4048) · [D&D Beyond feat categories](https://www.dndbeyond.com/posts/1785-the-backgrounds-and-origin-feats-in-the-2024)
+
 ## Compound reference collections
 
 `conditionsdiseases.json` carries conditions, diseases and statuses. `trapshazards.json` carries

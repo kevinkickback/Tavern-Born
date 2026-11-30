@@ -1,18 +1,41 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
-import { getCreatorChoiceGroups } from '@/components/character/wizard/creatorChoiceGroups'
+import {
+  areCreatorReplacementsAvailable,
+  type CreatorProficiencyOverlap,
+  getCreatorChoiceGroups,
+  getCreatorProficiencyOverlaps,
+  getCreatorReplacementCount,
+} from '@/components/character/wizard/creatorChoiceGroups'
 import { parseRaces } from '@/lib/5etools/parsers/races'
+import { replaceCreatorProficiencyChoices } from '@/lib/character/commands/creatorProficiencyChoices'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
-import { resolveFeatChoiceCommand } from '@/lib/character/commands/featCommands'
+import {
+  commitFeatOptionsCommand,
+  resolveFeatChoiceCommand,
+  resolveProficiencyChoiceCommand,
+} from '@/lib/character/commands/featCommands'
 import {
   applyRaceSelectionCommand,
   applySubraceSelectionCommand,
 } from '@/lib/character/commands/raceCommands'
 import { makeSourceTag } from '@/lib/provenance'
+import { addGrant } from '@/lib/provenance/ledger'
+import { buildToolSubtypeOptionsByKind } from '@/pages/build/proficiencies/model/data'
 import { emptyProvenance } from '@/store/characterStore'
-import type { Feat5e, Race5e } from '@/types/5etools'
+import type { Feat5e, Item5e, Race5e } from '@/types/5etools'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 const resolveNoChoices = () => []
+const emptyChoiceCatalog = {
+  classes: [],
+  feats: [],
+  items: [],
+  itemsBase: [],
+  languages: [],
+  optionalfeatures: [],
+  spells: [],
+}
 
 describe('race commands', () => {
   test('a child skill overwrite replaces the parent choice and leaves its other grants intact', () => {
@@ -100,12 +123,9 @@ describe('race commands', () => {
       resolveFeatChoiceCommand(character, character.provenance, choice.id, feat),
     )
     const catalog = {
+      ...emptyChoiceCatalog,
       feats: [feat],
-      items: [],
-      itemsBase: [],
       languages: [{ name: 'Common' }],
-      optionalfeatures: [],
-      spells: [],
     }
     expect(getCreatorChoiceGroups(character, catalog, 'race').hasPending).toBe(true)
     expect(getCreatorChoiceGroups(selected, catalog, 'race').hasPending).toBe(false)
@@ -119,6 +139,190 @@ describe('race commands', () => {
         'race',
       ).pendingChoices.has(choice.id),
     ).toBe(true)
+  })
+
+  test('a starting class weapon category covers earlier racial weapon picks and all options', () => {
+    const race: Race5e = {
+      name: 'Hobgoblin',
+      source: 'VGM',
+      weaponProficiencies: [
+        { choose: { fromFilter: 'type=martial weapon|miscellaneous=mundane', count: 2 } },
+      ],
+    }
+    const empty = makeCharacterFixture({ race: '', raceSource: '', originSystem: '2014' })
+    const raceDraft = applyCharacterCommandResult(
+      empty,
+      applyRaceSelectionCommand(empty, empty.provenance, race, undefined, 0, () => [
+        'Longsword',
+        'Shortsword',
+        'Longbow',
+      ]),
+    )
+    const choice = raceDraft.provenance.choices.find(({ domain }) => domain === 'weapons')!
+    const picked = applyCharacterCommandResult(
+      raceDraft,
+      resolveProficiencyChoiceCommand(
+        raceDraft,
+        raceDraft.provenance,
+        'weapons',
+        'Shortsword',
+        true,
+        choice.id,
+      ),
+    )
+    const fighter = {
+      name: 'Fighter',
+      source: 'PHB',
+      startingProficiencies: { weapons: ['martial'] },
+    }
+    const effective = {
+      ...picked,
+      classProgression: [{ name: 'Fighter', source: 'PHB', levels: 1 }],
+      proficiencies: {
+        ...picked.proficiencies,
+        weapons: [...picked.proficiencies.weapons, 'martial'],
+      },
+      provenance: addGrant(
+        picked.provenance,
+        'weapons',
+        'martial',
+        makeSourceTag('class', 'Fighter', 'fixed', 'PHB'),
+      ),
+    }
+    const items = (
+      JSON.parse(readFileSync('resources/srd/data/items-base.json', 'utf8')).baseitem as Item5e[]
+    ).filter(
+      ({ source, name }) =>
+        source === 'PHB' && ['Longsword', 'Shortsword', 'Longbow'].includes(name),
+    )
+    const catalog = { ...emptyChoiceCatalog, classes: [fighter], itemsBase: items }
+    expect(getCreatorProficiencyOverlaps(picked, catalog, 'race', effective)).toMatchObject([
+      { previous: 'Shortsword', options: [], grant: { sourceName: 'Fighter' } },
+    ])
+    const conflictedCatalog = {
+      ...catalog,
+      itemsBase: items.map((item) =>
+        item.name === 'Shortsword' ? { ...item, sourceIdentityConflict: true } : item,
+      ),
+    }
+    expect(getCreatorProficiencyOverlaps(picked, conflictedCatalog, 'race', effective)).toEqual([])
+  })
+
+  test('Creator replaces a racial Skilled pick and preserves its other picks and the background grant', () => {
+    const race: Race5e = { name: 'Variant Human', source: 'PHB', feats: [{ any: 1 }] }
+    const empty = makeCharacterFixture({ race: '', raceSource: '', originSystem: '2014' })
+    const raceDraft = applyCharacterCommandResult(
+      empty,
+      applyRaceSelectionCommand(empty, empty.provenance, race, undefined, 0, resolveNoChoices),
+    )
+    const feat = (
+      JSON.parse(readFileSync('tests/fixtures/skilledFeatSources.json', 'utf8')) as Feat5e[]
+    ).find(({ source }) => source === 'PHB')!
+    const choice = raceDraft.provenance.choices.find(({ domain }) => domain === 'feats')!
+    const selected = applyCharacterCommandResult(
+      raceDraft,
+      resolveFeatChoiceCommand(raceDraft, raceDraft.provenance, choice.id, feat),
+    )
+    const picked = applyCharacterCommandResult(
+      selected,
+      commitFeatOptionsCommand(
+        selected,
+        selected.provenance,
+        { name: feat.name, source: feat.source, provenanceChoiceId: choice.id },
+        { skills: ['insight', 'perception', 'stealth'] },
+      ),
+    )
+    const effective = {
+      ...picked,
+      provenance: addGrant(
+        picked.provenance,
+        'skills',
+        'stealth',
+        makeSourceTag('background', 'Criminal', 'fixed', 'PHB'),
+      ),
+    }
+    const catalog = { ...emptyChoiceCatalog, feats: [feat] }
+    const overlaps = getCreatorProficiencyOverlaps(picked, catalog, 'race', effective)
+    expect(overlaps).toMatchObject([{ owner: 'Skilled', previous: 'stealth' }])
+    const earlierRace = applyCharacterCommandResult(
+      picked,
+      commitFeatOptionsCommand(
+        picked,
+        picked.provenance,
+        { name: feat.name, source: feat.source, provenanceChoiceId: choice.id },
+        { skills: ['insight', 'perception', 'nature'] },
+      ),
+    )
+    const retainedOrigin = {
+      ...effective,
+      proficiencies: {
+        ...effective.proficiencies,
+        skills: [...earlierRace.proficiencies.skills, 'stealth'],
+      },
+      provenance: addGrant(
+        earlierRace.provenance,
+        'skills',
+        'stealth',
+        makeSourceTag('background', 'Criminal', 'fixed', 'PHB'),
+      ),
+    }
+    const revisited = getCreatorProficiencyOverlaps(picked, catalog, 'race', retainedOrigin)
+    expect(revisited).toMatchObject([{ owner: 'Skilled', previous: 'stealth' }])
+    expect(revisited[0].options).toContain('nature')
+    const [overlap] = overlaps
+    expect(overlap.options).toContain('survival')
+    expect(overlap.options).not.toContain('insight')
+    const result = replaceCreatorProficiencyChoices(
+      effective,
+      [{ ...overlap, replacement: 'survival' }],
+      buildToolSubtypeOptionsByKind(catalog),
+      [],
+      { classes: [] },
+    )
+    expect(result.provenanceUpdate.proficiencies.skills.stealth).toEqual([
+      expect.objectContaining({ sourceName: 'Criminal', grantType: 'fixed' }),
+    ])
+    expect(
+      result.provenanceUpdate.choices.find(({ id }) => id === choice.id)?.selectedRefs,
+    ).toMatchObject([
+      { name: 'Skilled', options: { skills: ['insight', 'perception', 'survival'] } },
+    ])
+  })
+
+  test('an unmatched tool pick still uses its original source branch', () => {
+    const owner = makeSourceTag('background', 'Urban Bounty Hunter', 'placeholder', 'SCAG')
+    const choice = {
+      id: 'background:tools:choose:0',
+      sourceTag: owner,
+      domain: 'tools' as const,
+      chooseCount: 2,
+      optionPool: ['gaming set', 'musical instrument', "thieves' tools"],
+      selected: [],
+      status: 'pending' as const,
+    }
+    const grant = makeSourceTag('class', 'Rogue', 'fixed', 'PHB')
+    const overlaps: CreatorProficiencyOverlap[] = ['Lute', "Thieves' Tools"].map((previous) => ({
+      id: previous,
+      scope: 'background',
+      choiceId: choice.id,
+      domain: 'tools',
+      owner: owner.sourceName,
+      previous,
+      grant,
+      options: ['Flute'],
+      tools: {
+        choice,
+        pools: {
+          tool: ['Flute', 'Lute', "Thieves' Tools"],
+          'musical instrument': ['Flute', 'Lute'],
+          'gaming set': [],
+          "artisan's tools": [],
+        },
+      },
+    }))
+    expect(getCreatorReplacementCount(overlaps)).toBe(1)
+    expect(areCreatorReplacementsAvailable(overlaps, { Lute: 'Flute' })).toBe(true)
+    expect(areCreatorReplacementsAvailable(overlaps, { "Thieves' Tools": 'Flute' })).toBe(false)
   })
 
   test('version selection replaces parent mechanics atomically and returning to the base restores them once', () => {

@@ -49,6 +49,30 @@ const INHERITED_TABLE_RESOURCES: Readonly<Record<string, readonly string[]>> = {
   'sorcery points': ['class-feature|font of magic|sorcerer|xphb|2|xphb'],
 }
 
+// Authored feature names and first gain levels for the native resource rows.
+const NATIVE_TABLE_PREVIEW_GAINS: Readonly<Record<string, readonly [string, number]>> = {
+  rages: ['Rage', 1],
+  'channel divinity': ['Channel Divinity', 2],
+  'wild shape': ['Wild Shape', 2],
+  'second wind': ['Second Wind', 1],
+  'ki points': ['Ki', 2],
+  'focus points': ["Monk's Focus", 2],
+  'psi points': ['Psionics', 1],
+  'favored enemy': ['Favored Enemy', 1],
+  'sorcery points': ['Font of Magic', 2],
+}
+
+const PROSE_RESOURCE_PREVIEW_LEVELS: Readonly<Record<string, number>> = {
+  'fighter-action-surge': 2,
+  'fighter-indomitable': 9,
+  'fighter-second-wind': 1,
+  'bard-bardic-inspiration': 1,
+  'wizard-arcane-recovery': 1,
+  'paladin-lay-on-hands': 1,
+  'cleric-channel-divinity': 2,
+  'druid-wild-shape': 2,
+}
+
 const SORCEROUS_RESTORATION = 'class-feature|sorcerous restoration|sorcerer|xphb|5|xphb'
 const SORCEROUS_RESTORATION_DIGEST =
   '31a0086f8f9174edde65ac624fd0264ffb279b7e8de25925fd48cec5ad15c703'
@@ -284,6 +308,33 @@ function normalizeId(className: string, label: string): string {
     .toLowerCase()
     .replace(/\s+/g, '-')
     .replace(/[^a-z0-9-]/g, '')}`
+}
+
+export function getClassResourceRuleTarget(
+  owner: Pick<Class5e, 'name' | 'source'>,
+  resource: Pick<ClassResourceDef, 'id' | 'label' | 'declarationTarget'>,
+): string | undefined {
+  if (resource.declarationTarget) return resource.declarationTarget
+  const label = resource.label.trim().toLowerCase()
+  const classRules = findClassReference(owner, CLASS_RESOURCE_RULES)
+  const tableGain =
+    classRules?.labels?.has(label) && resource.id === normalizeId(owner.name, label)
+      ? NATIVE_TABLE_PREVIEW_GAINS[label]
+      : undefined
+  const fixup = classRules?.fixups.find((row) => row.id === resource.id)
+  const name =
+    tableGain?.[0] ?? (fixup?.id === 'paladin-lay-on-hands' ? 'Lay on Hands' : fixup?.label)
+  const level =
+    tableGain && classRules?.name === 'Paladin' && label === 'channel divinity'
+      ? 3
+      : (tableGain?.[1] ?? (fixup ? PROSE_RESOURCE_PREVIEW_LEVELS[fixup.id] : undefined))
+  return getClassFeatureIdentity({
+    name,
+    className: owner.name,
+    classSource: owner.source,
+    level,
+    source: owner.source,
+  })
 }
 
 export function parseTableResources(

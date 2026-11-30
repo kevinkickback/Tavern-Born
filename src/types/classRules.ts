@@ -156,6 +156,8 @@ export interface ClassResourceDef {
   recoveryByLevel?: readonly ClassResourceRecovery[]
   maxFormula?: ClassResourceMaxFormula
   usageText?: string
+  /** Entries from a verified current feature, for rules previews. */
+  previewEntries?: readonly unknown[]
 }
 
 export interface NormalizedClassRules {

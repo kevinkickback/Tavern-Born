@@ -27,6 +27,9 @@ import {
   useSpellLookup,
 } from '@/hooks/data/useGameData'
 import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { findClassReference } from '@/lib/5etools/classReference'
+import { getClassResourceRuleTarget } from '@/lib/5etools/classRuleNormalization'
+import { getEarnedDirectClassFeature } from '@/lib/5etools/earnedClassFeatureSource'
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
@@ -307,6 +310,9 @@ export function CharacterOverviewDetails({
   const spellLookup = useSpellLookup()
   const itemLookup = useItemLookup()
   const equipmentRules = resolveItemReferences(calculation.equipment.all, itemLookup)
+  const equipmentRulesById = new Map(
+    calculation.equipment.all.map((item, index) => [item.id, equipmentRules[index]]),
+  )
   const nonSpellActions = actions.filter(({ source }) => source.kind !== 'spell')
   const filteredData = useFilteredGameData()
   const previewLookup = useRecursiveLookup()
@@ -526,30 +532,39 @@ export function CharacterOverviewDetails({
               <section key={kind}>
                 <h3 className="mb-2 overview-detail-heading">{label}</h3>
                 <ul className={DETAIL_GRID}>
-                  {grouped.map((action) => (
-                    <OverviewRuleEntry
-                      key={action.id}
-                      id={action.id}
-                      name={action.name}
-                      lookup={previewLookup}
-                      source={[
-                        getRacialSourceDisplayName(character, action.source),
-                        action.source.source,
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')}
-                      showSource={repeatedActions.has(normalizeKey(action.name))}
-                      status={!action.active ? 'Inactive' : undefined}
-                      entry={{
-                        type: 'entries',
-                        entries: [
-                          actionMechanics(action).join(' · '),
-                          action.description,
-                          action.inactiveReason && `Inactive: ${action.inactiveReason}`,
-                        ].filter(Boolean),
-                      }}
-                    />
-                  ))}
+                  {grouped.map((action) => {
+                    const weapon =
+                      kind === 'attack' && action.source.kind === 'item' && action.source.entityId
+                        ? equipmentRulesById.get(action.source.entityId)
+                        : undefined
+                    const rules =
+                      weapon && !weapon.sourceIdentityConflict
+                        ? getItemPreviewEntries(weapon, previewLookup)
+                        : [action.description]
+                    return (
+                      <OverviewRuleEntry
+                        key={action.id}
+                        id={action.id}
+                        name={action.name}
+                        lookup={previewLookup}
+                        source={[
+                          getRacialSourceDisplayName(character, action.source),
+                          action.source.source,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                        showSource={repeatedActions.has(normalizeKey(action.name))}
+                        status={!action.active ? 'Inactive' : undefined}
+                        entry={[
+                          ...(kind === 'attack' ? [] : [actionMechanics(action).join(' · ')]),
+                          ...rules,
+                          kind !== 'attack' &&
+                            action.inactiveReason &&
+                            `Inactive: ${action.inactiveReason}`,
+                        ].filter(Boolean)}
+                      />
+                    )
+                  })}
                 </ul>
               </section>
             )
@@ -962,6 +977,21 @@ export function CharacterOverviewDetails({
                 )}
                 {resources.map((resource) => {
                   const id = JSON.stringify([resource.className, resource.classSource, resource.id])
+                  const owner = findClassReference(
+                    { name: resource.className, source: resource.classSource },
+                    character.classProgression,
+                  )
+                  const target = owner && getClassResourceRuleTarget(owner, resource)
+                  const rules =
+                    resource.previewEntries ??
+                    (owner && target
+                      ? getEarnedDirectClassFeature(
+                          character,
+                          owner,
+                          calculation.classChoices.catalogs,
+                          target,
+                        )?.feature.entries
+                      : undefined)
                   return (
                     <OverviewRuleEntry
                       key={id}
@@ -972,13 +1002,11 @@ export function CharacterOverviewDetails({
                         .join(' · ')}
                       showSource={repeatedResources.has(normalizeKey(resource.label))}
                       lookup={previewLookup}
-                      entry={{
-                        type: 'entries',
-                        entries: [
-                          `${resource.current}/${resource.max} available · ${resource.recoveryText}`,
-                          resource.usageText,
-                        ].filter(Boolean),
-                      }}
+                      entry={
+                        rules?.length
+                          ? rules
+                          : [resource.recoveryText, resource.usageText].filter(Boolean)
+                      }
                     />
                   )
                 })}

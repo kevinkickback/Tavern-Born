@@ -58,7 +58,13 @@ export function getCurrentArtificerRules(
       if (!ref?.level || ref.level > owner.levels || !target) return undefined
       const feature = getCurrentDirectClassFeature(cls, catalogs, target)
       return feature
-        ? { name, target, level: ref.level, lines: rulesText(feature.entries ?? []) }
+        ? {
+            name,
+            target,
+            level: ref.level,
+            entries: feature.entries,
+            lines: rulesText(feature.entries ?? []),
+          }
         : undefined
     },
   }
@@ -185,6 +191,7 @@ export function getArtificerClassResources(
     {
       id: 'artificer-flash-of-genius',
       label: flash.name,
+      previewEntries: flash.entries,
       maxPerLevel: Array.from({ length: 20 }, (_, index) =>
         index + 1 >= flash.level ? Math.max(1, intelligence ?? 0) : 0,
       ),

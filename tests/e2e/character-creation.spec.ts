@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import { parseBackgrounds, parseFeats } from '@/lib/5etools/parsers/basic'
+import { parseBackgrounds, parseFeats, parseItems } from '@/lib/5etools/parsers/basic'
 import { parseRaces } from '@/lib/5etools/parsers/races'
+import { prepareToolProficiencySources } from '@/lib/5etools/toolProficiencySource'
 import type { GameData, Race5e } from '@/types/5etools'
 import { makeSpellFixture } from '../fixtures/gameDataFixtures'
 import {
@@ -476,7 +477,14 @@ test('creates a complete character and persists it across a full reload', async 
         ...cls,
         startingProficiencies: {
           ...cls.startingProficiencies,
-          skills: [{ choose: { from: ['history', 'perception'], count: 1 } }],
+          skills: [
+            {
+              choose: {
+                from: ['athletics', 'history', 'insight', 'perception', 'survival'],
+                count: 3,
+              },
+            },
+          ],
         },
       })),
       languages: [
@@ -485,7 +493,7 @@ test('creates a complete character and persists it across a full reload', async 
       ],
       backgrounds: CHARACTER_CREATION_GAME_DATA.backgrounds.map((background) => ({
         ...background,
-        skillProficiencies: [{ history: true }],
+        skillProficiencies: [{ history: true, insight: true }],
         startingEquipment: [{ a: [{ value: 500 }], b: [{ value: 1000 }] }],
       })),
       sources: [
@@ -576,6 +584,10 @@ test('creates a complete character and persists it across a full reload', async 
     await expect(classSkill).toBeFocused()
     await classSkill.click()
     await page.getByRole('option', { name: 'History', exact: true }).click()
+    await classSkill.click()
+    await page.getByRole('option', { name: 'Insight', exact: true }).click()
+    await classSkill.click()
+    await page.getByRole('option', { name: 'Athletics', exact: true }).click()
     await expect(dialog.getByText('Complete', { exact: true })).toBeVisible()
     await expect(classTab).toHaveAccessibleDescription('Class choices are ready.')
     await expect(next).toBeEnabled()
@@ -624,18 +636,34 @@ test('creates a complete character and persists it across a full reload', async 
     await expect(next).toBeEnabled()
     expect(await readPersistedCharacters(page)).toHaveLength(0)
     await next.click()
-    await expect(dialog.getByRole('heading', { name: 'Choose a class' })).toBeVisible()
-    const revisitedClassTab = dialog.getByRole('tab', { name: 'Choices', exact: true })
-    await expect(next).toBeDisabled()
-    await revisitedClassTab.click()
-    await next.press('Enter')
-    const overlappingSkill = dialog.getByRole('button', { name: /^Remove History/ })
-    await expect(overlappingSkill).toBeFocused()
-    await overlappingSkill.click()
-    await dialog.getByRole('combobox', { name: /^Skills · Fighter/ }).click()
+    const overlap = page.getByRole('alertdialog', { name: 'Replace overlapping proficiencies' })
+    const history = overlap.getByRole('combobox', { name: 'Replace History for Fighter' })
+    const insight = overlap.getByRole('combobox', { name: 'Replace Insight for Fighter' })
+    const saveReplacements = overlap.getByRole('button', { name: 'Save & Continue' })
+    await expect(overlap).toHaveAccessibleDescription(
+      /Acolyte background grants History and Insight/,
+    )
+    await expect(saveReplacements).toBeDisabled()
+    await history.click()
+    await expect(page.getByRole('option', { name: /^(Athletics|History|Insight)$/ })).toHaveCount(0)
     await page.getByRole('option', { name: 'Perception', exact: true }).click()
+    await overlap.getByRole('button', { name: 'Return to Backgrounds' }).click()
+    await expect(overlap).toBeHidden()
+    await expect(next).toBeFocused()
+    await expect(dialog.getByRole('button', { name: /Acolyte\s+PHB/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
     await next.click()
-    await next.click()
+    await expect(overlap).toBeVisible()
+    await expect(history).toHaveText('Choose a proficiency')
+    await history.click()
+    await page.getByRole('option', { name: 'Perception', exact: true }).click()
+    await expect(saveReplacements).toBeDisabled()
+    await insight.click()
+    await expect(page.getByRole('option', { name: 'Perception', exact: true })).toHaveCount(0)
+    await page.getByRole('option', { name: 'Survival', exact: true }).click()
+    await saveReplacements.click()
 
     await expect(dialog.getByRole('tab', { name: 'Point Buy' })).toBeVisible()
     await expect(dialog.getByRole('button', { name: 'Reset base scores' })).toHaveCount(0)
@@ -644,9 +672,11 @@ test('creates a complete character and persists it across a full reload', async 
     await expect(dialog.getByText('26 of 27 points remaining')).toBeVisible()
     await expect(next).toBeDisabled()
     await next.press('Enter')
-    await expect(dialog.getByRole('alert')).toHaveText(
-      /Spend all 27 Point Buy points before continuing/,
-    )
+    const headingRow = dialog
+      .getByRole('heading', { name: 'Set ability scores' })
+      .locator('xpath=../..')
+    const pointBuyWarning = headingRow.getByRole('alert')
+    await expect(pointBuyWarning).toHaveText(/Spend all 27 Point Buy points before continuing/)
     for (const [ability, increases] of [
       ['strength', 6],
       ['dexterity', 7],
@@ -656,6 +686,7 @@ test('creates a complete character and persists it across a full reload', async 
       for (let index = 0; index < increases; index++) await increase.click()
     }
     await expect(dialog.getByText('0 of 27 points remaining')).toBeVisible()
+    await expect(pointBuyWarning).toHaveCount(0)
     await next.click()
   })
 
@@ -692,6 +723,9 @@ test('creates a complete character and persists it across a full reload', async 
       const characters = (await readPersistedCharacters(page)) as Array<{
         name?: string
         proficiencies?: { languages: string[]; skills: string[] }
+        provenance?: {
+          choices: Array<{ domain: string; sourceTag: { sourceType: string }; selected: string[] }>
+        }
         backgroundEquipmentChoices?: string[]
         currency?: { gp: number }
       }>
@@ -699,13 +733,17 @@ test('creates a complete character and persists it across a full reload', async 
       return {
         languages: created?.proficiencies?.languages.map((language) => language.toLowerCase()),
         skills: created?.proficiencies?.skills,
+        classSkills: created?.provenance?.choices.find(
+          (choice) => choice.domain === 'skills' && choice.sourceTag.sourceType === 'class',
+        )?.selected,
         backgroundEquipmentChoices: created?.backgroundEquipmentChoices,
         gold: created?.currency?.gp,
       }
     })
     .toMatchObject({
       languages: expect.arrayContaining(['elvish', 'halfling']),
-      skills: expect.arrayContaining(['history', 'perception']),
+      skills: expect.arrayContaining(['athletics', 'history', 'insight', 'perception', 'survival']),
+      classSkills: ['athletics', 'perception', 'survival'],
       backgroundEquipmentChoices: ['b'],
       gold: 10,
     })
@@ -1036,6 +1074,222 @@ test('Creator can replace one spell granted by a background feat without clearin
   await expect(row.getByRole('button', { name: 'Remove Sacred Flame', exact: true })).toBeVisible()
   await expect(row.getByRole('button', { name: 'Remove Guidance', exact: true })).toBeVisible()
   await expect(row.getByText('Complete', { exact: true })).toBeVisible()
+})
+
+test('Creator can continue when there are fewer legal replacements than overlaps', async ({
+  page,
+}) => {
+  const gameData: GameData = {
+    ...CHARACTER_CREATION_GAME_DATA,
+    races: parseRaces({
+      race: [
+        {
+          name: 'Kenku',
+          source: 'PHB',
+          size: ['M'],
+          speed: 30,
+          ability: [{ dex: 2, wis: 1 }],
+          skillProficiencies: [
+            { choose: { from: ['deception', 'sleight of hand', 'stealth'], count: 2 } },
+          ],
+        },
+      ],
+    }) as Race5e[],
+    backgrounds: parseBackgrounds([
+      {
+        name: 'Charlatan',
+        source: 'PHB',
+        skillProficiencies: [{ deception: true, 'sleight of hand': true }],
+      },
+    ]) as GameData['backgrounds'],
+  }
+  await page.goto('/')
+  await ensureStartupPromptResolved(page, 'e2e-creator-partial-overlap', gameData)
+  await page.getByRole('button', { name: 'New Character' }).first().click()
+  const wizard = page.getByRole('dialog', { name: 'Create New Character' })
+  const next = wizard.getByRole('button', { name: 'Next', exact: true })
+  await wizard.getByLabel('Character Name').fill('Limited Replacements')
+  await next.click()
+  await expect(wizard.getByRole('button', { name: /5e Legacy/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await next.click()
+  await next.click()
+  await wizard.getByRole('tab', { name: 'Choices', exact: true }).click()
+  for (const name of [/^Deception$/i, /^Sleight of Hand$/i]) {
+    await wizard.getByRole('combobox', { name: /^Skills · Kenku/ }).click()
+    await page.getByRole('option', { name, exact: true }).click()
+  }
+  await next.click()
+  await next.click()
+  await next.click()
+
+  const overlap = page.getByRole('alertdialog', { name: 'Replace overlapping proficiencies' })
+  await expect(overlap).toHaveAccessibleDescription(/You can replace 1 of 2 picks/)
+  await overlap.getByRole('combobox', { name: 'Replace Deception for Kenku' }).click()
+  await page.getByRole('option', { name: 'Stealth', exact: true }).click()
+  await expect(
+    overlap.getByRole('combobox', { name: /^Replace Sleight of Hand for Kenku$/i }),
+  ).toBeDisabled()
+  await overlap.getByRole('button', { name: 'Save & Continue' }).click()
+  await expect(wizard.getByRole('heading', { name: 'Set ability scores' })).toBeVisible()
+  await wizard.getByRole('button', { name: 'Background, completed' }).click()
+  await next.click()
+  await expect(overlap).toBeHidden()
+  await expect(wizard.getByRole('heading', { name: 'Set ability scores' })).toBeVisible()
+  await wizard.getByRole('tab', { name: 'Standard Array' }).click()
+  await next.click()
+  await wizard.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(wizard).toBeHidden()
+  await expect
+    .poll(async () => (await readPersistedCharacters(page))[0])
+    .toMatchObject({
+      proficiencies: {
+        skills: expect.arrayContaining(['deception', 'sleight of hand', 'stealth']),
+      },
+      provenance: {
+        choices: expect.arrayContaining([
+          expect.objectContaining({ selected: ['sleight of hand', 'stealth'] }),
+        ]),
+      },
+    })
+})
+
+test('5.5e Creator replaces both race and class proficiencies in the Background dialog', async ({
+  page,
+}) => {
+  const officialItems = JSON.parse(readFileSync('resources/srd/data/items.json', 'utf8')).item
+  const tools = parseItems({
+    item: officialItems.filter(
+      ({ name, source }: { name: string; source: string }) =>
+        source === 'XPHB' && ["Thieves' Tools", 'Disguise Kit'].includes(name),
+    ),
+  }) as GameData['items']
+  const gameData: GameData = {
+    ...MINIMAL_GAME_DATA,
+    items: prepareToolProficiencySources(tools, tools),
+    races: parseRaces({
+      race: [
+        {
+          name: 'Trailborn',
+          source: 'XPHB',
+          edition: 'one',
+          size: ['M'],
+          speed: 30,
+          skillProficiencies: [
+            { choose: { from: ['history', 'insight', 'perception'], count: 1 } },
+          ],
+          toolProficiencies: [{ choose: { from: ["thieves' tools", 'disguise kit'], count: 1 } }],
+        },
+      ],
+    }) as Race5e[],
+    classes: [
+      {
+        name: 'Rogue',
+        source: 'XPHB',
+        edition: 'one',
+        hd: { faces: 8, number: 1 },
+        startingProficiencies: {
+          skills: [{ choose: { from: ['stealth', 'perception', 'survival'], count: 1 } }],
+          tools: ["Thieves' Tools"],
+        },
+      },
+    ],
+    backgrounds: parseBackgrounds([
+      {
+        name: 'Criminal',
+        source: 'XPHB',
+        edition: 'one',
+        ability: [{ choose: { weighted: { from: ['con', 'int', 'wis'], weights: [1, 1, 1] } } }],
+        skillProficiencies: [{ history: true, stealth: true }],
+      },
+    ]) as GameData['backgrounds'],
+    sources: [{ abbreviation: 'XPHB', name: "Player's Handbook", group: 'core', year: 2024 }],
+  }
+  await page.goto('/')
+  await ensureStartupPromptResolved(page, 'e2e-creator-revised-overlap', gameData)
+  await page.getByRole('button', { name: 'New Character' }).first().click()
+  const wizard = page.getByRole('dialog', { name: 'Create New Character' })
+  const next = wizard.getByRole('button', { name: 'Next', exact: true })
+  const choices = wizard.getByRole('tab', { name: 'Choices', exact: true })
+  await wizard.getByLabel('Character Name').fill('Revised Creator Overlap')
+  await next.click()
+  await wizard.getByRole('button', { name: /5.5e Revised/ }).click()
+  await next.click()
+  await next.click()
+  await choices.click()
+  await wizard.getByRole('combobox', { name: /^Skills · Trailborn/ }).click()
+  await page.getByRole('option', { name: 'History', exact: true }).click()
+  await wizard.getByRole('combobox', { name: /^Tools · Trailborn/ }).click()
+  await page.getByRole('option', { name: "Thieves' Tools", exact: true }).click()
+  await next.click()
+  await choices.click()
+  await wizard.getByRole('combobox', { name: /^Skills · Rogue/ }).click()
+  await page.getByRole('option', { name: 'Stealth', exact: true }).click()
+  await next.click()
+
+  const overlap = page.getByRole('alertdialog', { name: 'Replace overlapping proficiencies' })
+  await expect(overlap.getByRole('button', { name: 'Return to Classes' })).toBeVisible()
+  await overlap.getByRole('combobox', { name: "Replace Thieves' Tools for Trailborn" }).click()
+  await expect(page.getByRole('option', { name: "Thieves' Tools", exact: true })).toHaveCount(0)
+  await page.getByRole('option', { name: 'Disguise Kit', exact: true }).click()
+  await overlap.getByRole('button', { name: 'Save & Continue' }).click()
+  await expect(wizard.getByRole('heading', { name: 'Choose a background' })).toBeVisible()
+  await next.click()
+  await expect(overlap).toHaveAccessibleDescription(
+    /Criminal background grants History.*Criminal background grants Stealth/,
+  )
+  await overlap.getByRole('combobox', { name: 'Replace Stealth for Rogue' }).click()
+  await page.getByRole('option', { name: 'Perception', exact: true }).click()
+  await overlap.getByRole('combobox', { name: 'Replace History for Trailborn' }).click()
+  await expect(page.getByRole('option', { name: 'Perception', exact: true })).toHaveCount(0)
+  await page.getByRole('option', { name: 'Insight', exact: true }).click()
+  await overlap.getByRole('button', { name: 'Save & Continue' }).click()
+  await expect(wizard.getByRole('heading', { name: 'Set ability scores' })).toBeVisible()
+
+  await wizard.getByRole('button', { name: 'Race, completed' }).click()
+  await choices.click()
+  await expect(wizard.getByRole('button', { name: /^Remove Insight/ })).toBeVisible()
+  await expect(wizard.getByRole('button', { name: /^Remove Disguise Kit/ })).toBeVisible()
+  await expect(wizard.getByRole('button', { name: /^Remove History/ })).toHaveCount(0)
+  await next.click()
+  await choices.click()
+  await expect(wizard.getByRole('button', { name: /^Remove Perception/ })).toBeVisible()
+  await next.click()
+  await next.click()
+  await expect(overlap).toBeHidden()
+  await wizard.getByRole('tab', { name: 'Standard Array' }).click()
+  await next.click()
+  await wizard.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(wizard).toBeHidden()
+  await expect
+    .poll(async () => (await readPersistedCharacters(page))[0])
+    .toMatchObject({
+      originSystem: '2024',
+      proficiencies: {
+        skills: expect.arrayContaining(['history', 'insight', 'perception', 'stealth']),
+      },
+      provenance: {
+        choices: expect.arrayContaining([
+          expect.objectContaining({
+            domain: 'skills',
+            selected: ['insight'],
+            sourceTag: expect.objectContaining({ sourceType: 'race' }),
+          }),
+          expect.objectContaining({
+            domain: 'tools',
+            selected: [expect.stringMatching(/^disguise kit$/i)],
+            sourceTag: expect.objectContaining({ sourceType: 'race' }),
+          }),
+          expect.objectContaining({
+            domain: 'skills',
+            selected: ['perception'],
+            sourceTag: expect.objectContaining({ sourceType: 'class' }),
+          }),
+        ]),
+      },
+    })
 })
 
 test('revised background bonuses update review, starting HP, and the saved character', async ({

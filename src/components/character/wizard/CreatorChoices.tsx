@@ -92,6 +92,9 @@ export function CreatorChoices({
     classChoiceFeatureCatalogs: context.classChoices.catalogs,
     classChoicePrerequisites: context.classChoices.prerequisites,
     effectiveSpellProfiles: profiles,
+    featCatalog: rules.feats,
+    featOriginLookups: context.lookups.primary,
+    classLookup: context.lookups.raw.classesByKey,
   })
   const replaceFeatSpells = (
     target: FeatOptionTarget,
@@ -176,7 +179,7 @@ export function CreatorChoices({
         )
           return null
         const options = proficiencyOptions.get(choice.id) ?? []
-        const conflicts = conflictingProficiencies.get(choice.id)
+        const conflicts = conflictingProficiencies.get(choice.id)?.grants
         const update = (name: string, adding: boolean) => {
           if (store.getState().activeCharacter !== character) return
           if (domain !== 'tools') {

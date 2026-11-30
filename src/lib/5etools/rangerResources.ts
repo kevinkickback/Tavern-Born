@@ -99,6 +99,7 @@ export function getRangerJourneyResources(
       {
         id: `resource:${feature.target}`,
         label: poolLabels.get(feature.name) ?? feature.name,
+        previewEntries: feature.entries,
         maxPerLevel: Array.from({ length: 20 }, (_, index) =>
           index + 1 >= feature.level ? max : 0,
         ),

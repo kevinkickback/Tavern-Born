@@ -8,8 +8,8 @@ import { getNormalizedItemTraits } from './itemClassification'
  * Returns true if the character's armor proficiency list covers the given armor type.
  * Uses substring matching to handle varying label formats from different source books.
  */
-function hasArmorProficiency(
-  proficiencies: string[],
+export function hasArmorProficiency(
+  proficiencies: readonly string[],
   armorType: 'light' | 'medium' | 'heavy' | 'shield',
 ): boolean {
   const keyword = armorType === 'shield' ? 'shield' : armorType

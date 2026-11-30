@@ -8,11 +8,16 @@ import { optionalDeclarationObject as record } from './optionalClassDeclarationS
 import { parseSpellToken } from './spellTokens'
 
 const qualified = '[^|#{}]+\\|[^|#{}]+'
+const unmodified = '[^|#{}]+(?:\\|[^|#{}]+)?'
+const unmodifiedSpell = new RegExp(`^${unmodified}$`)
+const pactRitualLearning = new RegExp(
+  `^You learn the \\{@spell (${unmodified})\\} spell and can cast it as a ritual\\. The spell doesn['’]t count against your number of spells known\\.$`,
+)
 const learning = new RegExp(
   `^You learn the \\{@spell (${qualified})\\} spell and can cast it as a \\{@action Magic\\|XPHB\\} action without expending a spell slot\\.( When you cast the spell, you summon (?:a|an) \\{@creature ${qualified}\\} familiar\\.)?$`,
 )
 const familiarForms = new RegExp(
-  `^When you cast the spell, you choose one of the normal forms for your familiar or one of the following special forms: \\{@creature ${qualified}\\}(?:, \\{@creature ${qualified}\\})*, or \\{@creature ${qualified}\\} \\(see appendix [A-Z] for the familiar's stat block\\)\\.$`,
+  `^When you cast the spell, you choose one of the normal forms for your familiar or one of the following special forms: \\{@creature ${qualified}\\}(?:, \\{@creature ${qualified}\\})*, or \\{@creature ${qualified}\\} \\(see (?:appendix [A-Z]|"[^"()]+") for the familiar's stat block\\)\\.$`,
 )
 const familiarAttack =
   /^Additionally, when you take the \{@action Attack\|XPHB\} action, you can forgo one of your own attacks to allow your familiar to make one attack(?: of its own)? with its \{@variantrule Reaction\|XPHB\}\.$/
@@ -22,6 +27,35 @@ const daily = new RegExp(
 const creatureList = new RegExp(
   `^(?:a|an) \\{@creature ${qualified}\\}(?:(?:, (?:or )?| or )(?:a|an) \\{@creature ${qualified}\\})*$`,
 )
+
+/** A classic boon teaches the ritual listed in its schedule when both declarations agree. */
+export function readDeclaredPactRitual(feature: OptionalFeatureLike) {
+  const clause = feature.entries?.[0]
+  const learned = typeof clause === 'string' ? pactRitualLearning.exec(clause) : null
+  if (!learned || feature.additionalSpells?.length !== 1) return undefined
+
+  const block = record(feature.additionalSpells[0])
+  const ability = typeof block.ability === 'string' && toAbilityName(block.ability)
+  const innate = record(block.innate)
+  const schedule = record(innate._)
+  const rituals = schedule.ritual
+  if (
+    !ability ||
+    Object.keys(block).length !== 2 ||
+    Object.keys(innate).length !== 1 ||
+    Object.keys(schedule).length !== 1 ||
+    !Array.isArray(rituals) ||
+    rituals.length !== 1 ||
+    typeof rituals[0] !== 'string' ||
+    !unmodifiedSpell.test(rituals[0])
+  )
+    return undefined
+
+  const reference = parseSpellToken(rituals[0]).name
+  const printedReference = parseSpellToken(learned[1]).name
+  if (reference && getSpellReferenceKey(reference) === getSpellReferenceKey(printedReference))
+    return { ability, reference }
+}
 
 /** The schedule supplies a qualified spell and ability. The exact prose supplies the cast terms. */
 export function readDeclaredInvocationCast(feature: OptionalFeatureLike | undefined) {

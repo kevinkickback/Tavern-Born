@@ -193,6 +193,7 @@ export function getMonkBaseResources(monk: MonkBaseRules): ClassResourceDef[] {
       label: row.feature.name,
       maxPerLevel: Array.from({ length: 20 }, (_, index) => Number(index + 1 >= row.level)),
       restType: 'long',
+      previewEntries: row.feature.entries,
     },
   ]
 }

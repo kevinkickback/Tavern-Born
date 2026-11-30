@@ -249,14 +249,17 @@ export function useFeatsPageController() {
   const characterSnapshot = useMemo<PrereqCharacterSnapshot>(
     () =>
       buildPrerequisiteSnapshot({
-        character,
+        character: calculationContext?.character ?? character,
         classProgression,
+        classLookup,
         effectiveAbilityScores: calculationContext?.abilityScores.total,
         classChoiceFeatureCatalogs: calculationContext?.classChoices.catalogs,
         classChoicePrerequisites: calculationContext?.classChoices.prerequisites,
         effectiveSpellProfiles: calculationContext?.character.spells.spellProfiles,
+        featCatalog: feats,
+        featOriginLookups: calculationContext?.lookups.primary,
       }),
-    [character, classProgression, calculationContext],
+    [character, classProgression, calculationContext, classLookup, feats],
   )
 
   const {

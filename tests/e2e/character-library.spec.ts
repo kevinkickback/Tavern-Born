@@ -233,36 +233,49 @@ test('secondary sidebar stays collapsed across workspaces and reloads', async ({
   await expect(appearance).toHaveAttribute('aria-current', 'page')
 })
 
-test('character library filters, cancels deletion, then persists a confirmed deletion', async ({
+test('character deletion persists and its confirmation can be skipped and restored', async ({
   page,
 }) => {
+  const [alpha, bravo] = loadLibraryCharacters()
+  await seedAppState(page, {
+    sourcePath: 'e2e-library-seed',
+    characters: [alpha, bravo, { ...alpha, id: 'library-charlie', name: 'Charlie Hero' }],
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, 'e2e-library-seed')
   const main = page.locator('main')
   const search = page.getByRole('searchbox', { name: 'Search characters' })
-  const bravoCard = main.locator('[data-slot="card"]').filter({
-    has: page.getByRole('heading', { name: 'Bravo Mage', exact: true }),
-  })
+  const dialog = page.getByRole('alertdialog', { name: 'Delete character?' })
+  const skipWarning = dialog.getByRole('checkbox', { name: 'Don’t warn me again' })
+  const requestDelete = async (name: string) => {
+    await main
+      .locator('[data-slot="card"]')
+      .filter({ has: page.getByRole('heading', { name, exact: true }) })
+      .hover()
+    await main.getByRole('button', { name: `Delete ${name}` }).click()
+  }
 
   await test.step('filter the library by character metadata', async () => {
     await search.fill('wizard')
     await expect(main.getByText('Bravo Mage').first()).toBeVisible()
     await expect(main.getByText('Alpha Hero')).toHaveCount(0)
-    await expect(search.locator('xpath=..')).toContainText('1 / 2')
+    await expect(search.locator('xpath=..')).toContainText('1 / 3')
     await search.clear()
   })
 
   await test.step('cancel leaves the character untouched', async () => {
-    await bravoCard.hover()
-    await main.getByRole('button', { name: 'Delete Bravo Mage' }).click()
-    const dialog = page.getByRole('alertdialog', { name: 'Delete character?' })
+    await requestDelete('Bravo Mage')
     await expect(dialog.getByText('This action cannot be undone.')).toBeVisible()
+    await skipWarning.check()
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     await expect(main.getByText('Bravo Mage').first()).toBeVisible()
   })
 
-  await test.step('confirm removes only the target and survives reload', async () => {
-    await bravoCard.hover()
-    await main.getByRole('button', { name: 'Delete Bravo Mage' }).click()
-    await page.getByRole('button', { name: 'Delete Character' }).click()
+  await test.step('confirm with the opt-out and persist only the requested deletion', async () => {
+    await requestDelete('Bravo Mage')
+    await expect(skipWarning).not.toBeChecked()
+    await skipWarning.check()
+    await dialog.getByRole('button', { name: 'Delete Character' }).click()
     await expect(page.getByText('Character deleted')).toBeVisible()
     await expect(main.getByText('Bravo Mage')).toHaveCount(0)
     await expect(main.getByText('Alpha Hero').first()).toBeVisible()
@@ -272,12 +285,23 @@ test('character library filters, cancels deletion, then persists a confirmed del
         const characters = (await readPersistedCharacters(page)) as Array<{ id?: string }>
         return characters.map((character) => character.id)
       })
-      .toEqual(['library-alpha'])
+      .toEqual(['library-alpha', 'library-charlie'])
 
     await page.reload()
     await ensureStartupPromptResolved(page, 'e2e-library-seed')
-    await expect(page.getByText('Alpha Hero').first()).toBeVisible()
     await expect(page.getByText('Bravo Mage')).toHaveCount(0)
+  })
+
+  await test.step('skip the prompt after reload, then restore it from Settings', async () => {
+    await requestDelete('Alpha Hero')
+    await expect(main.getByText('Alpha Hero')).toHaveCount(0)
+    await expect(dialog).toHaveCount(0)
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('button', { name: 'Restore warnings' }).click()
+    await page.getByRole('button', { name: 'Characters', exact: true }).click()
+    await requestDelete('Charlie Hero')
+    await expect(dialog).toBeVisible()
+    await expect(skipWarning).not.toBeChecked()
   })
 })
 

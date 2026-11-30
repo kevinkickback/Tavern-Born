@@ -347,6 +347,7 @@ export function getMonkSubclassResources(
       {
         id: `monk-${subclass.source.toLowerCase()}-${name.toLowerCase().replace(/ /g, '-')}`,
         label: name,
+        previewEntries: rule.feature.entries,
         maxPerLevel: Array.from({ length: 20 }, (_, index) => (index + 1 < level ? 0 : max)),
         restType: 'long' as const,
         ...(extraUse && { usageText: extraUse }),

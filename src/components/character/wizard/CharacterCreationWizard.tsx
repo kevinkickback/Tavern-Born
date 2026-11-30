@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import { toast } from 'sonner'
 import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
@@ -41,6 +42,10 @@ import {
   applyBackgroundSelectionCommand,
 } from '@/lib/character/commands/backgroundCommands'
 import { applyClassSelectionCommand } from '@/lib/character/commands/classCommands'
+import {
+  type CreatorProficiencyReplacement,
+  replaceCreatorProficiencyChoices,
+} from '@/lib/character/commands/creatorProficiencyChoices'
 import { synchronizeCreatorRaceChoices } from '@/lib/character/commands/creatorRaceChoices'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
@@ -54,12 +59,22 @@ import { SOURCE_PRESETS } from '@/lib/sourcePresets'
 import { cn } from '@/lib/utils'
 import { buildToolSubtypeOptionsByKind } from '@/pages/build/proficiencies/model/data'
 import { createCharacterEditingDraft } from '@/store/characterEditingContext'
-import { useCharacterStore } from '@/store/characterStore'
+import { parseCharacterUpdate, useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { AbilityScores, Character } from '@/types/character'
 import type { CreatorChoiceReview } from './CreatorChoiceDetails'
+import {
+  CreatorProficiencyOverlapDialog,
+  type CreatorProficiencyOverlapDraft,
+} from './CreatorProficiencyOverlapDialog'
 import { INITIAL_CHARACTER_DATA, WIZARD_STEPS } from './constants'
-import { getCreatorChoiceGroups } from './creatorChoiceGroups'
+import {
+  areCreatorReplacementsAvailable,
+  type CreatorChoiceScope,
+  type CreatorProficiencyOverlap,
+  getCreatorProficiencyOverlaps,
+  getCreatorReplacementCount,
+} from './creatorChoiceGroups'
 import {
   AbilityScoresStep,
   BackgroundStep,
@@ -90,6 +105,22 @@ const STEP_COMPONENTS = {
   abilities: AbilityScoresStep,
   review: ReviewStep,
 } satisfies Record<WizardStepId, unknown>
+
+const proficiencyScopes: Record<CreatorChoiceScope, CreatorChoiceScope[]> = {
+  race: ['race'],
+  class: ['race', 'class'],
+  background: ['race', 'class', 'background'],
+}
+
+function creatorOverlapKey({ id, grant }: CreatorProficiencyOverlap) {
+  return JSON.stringify([
+    id,
+    grant.sourceType,
+    grant.sourceName,
+    grant.sourceRef,
+    grant.grantVariant,
+  ])
+}
 
 function getDefaultAbilityScoresForMethod(method: AbilityScoreMethod): AbilityScores {
   if (method === 'standard-array') return makeDefaultStandardArrayAssignment()
@@ -153,6 +184,10 @@ export function CharacterCreationWizard({
   const originalValues = useRef<Record<string, unknown>>({})
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [confirmResetChoices, setConfirmResetChoices] = useState(false)
+  const [overlapDraft, setOverlapDraft] = useState<CreatorProficiencyOverlapDraft>()
+  const overlapOrigin = useRef<HTMLElement | null>(null)
+  const continueAfterOverlap = useRef(false)
+  const acknowledgedOverlaps = useRef(new Set<string>())
   const resetChoicesOrigin = useRef<HTMLElement | null>(null)
   const discardOrigin = useRef<HTMLElement | null>(null)
   const [validationError, setValidationError] = useState<string | null>(null)
@@ -240,6 +275,10 @@ export function CharacterCreationWizard({
     discardOrigin.current = null
     setConfirmDiscard(false)
     setConfirmResetChoices(false)
+    setOverlapDraft(undefined)
+    overlapOrigin.current = null
+    continueAfterOverlap.current = false
+    acknowledgedOverlaps.current.clear()
     resetChoicesOrigin.current = null
     originalValues.current = {}
     setCurrentStep(1)
@@ -462,6 +501,15 @@ export function CharacterCreationWizard({
       ? choicesDraft?.store
       : undefined
 
+  const activeChoiceStore = stepId === 'race' ? raceDraft.store : originDraftStore
+  useSyncExternalStore(
+    useCallback(
+      (notify) => activeChoiceStore?.subscribe(notify) ?? (() => {}),
+      [activeChoiceStore],
+    ),
+    () => activeChoiceStore?.getState().activeCharacter?.provenance,
+  )
+
   const handleFinish = () =>
     runCreation(
       async () => {
@@ -527,10 +575,119 @@ export function CharacterCreationWizard({
       },
     )
 
+  const getCurrentOverlaps = () => {
+    if (stepId !== 'race' && stepId !== 'class' && stepId !== 'background') return undefined
+    const raceStore = raceDraft.store
+    const race = raceStore?.getState().activeCharacter
+    const store = stepId === 'race' ? raceStore : originDraftStore
+    const character = store?.getState().activeCharacter
+    if (!store || !character || !raceStore || !race) return undefined
+    const calculation = getCachedCharacterCalculationContext(
+      character,
+      wizardData,
+      gameData?.lookups,
+    )
+    const effective =
+      stepId === 'race' && canRetainOriginDraft && originCharacter
+        ? originCharacter
+        : calculation.character
+    const overlaps = proficiencyScopes[stepId]
+      .flatMap((scope) =>
+        getCreatorProficiencyOverlaps(
+          scope === 'race' ? race : character,
+          wizardData,
+          scope,
+          effective,
+          calculation.classChoices,
+        ),
+      )
+      .filter(
+        (overlap) =>
+          overlap.options.length > 0 ||
+          !acknowledgedOverlaps.current.has(creatorOverlapKey(overlap)),
+      )
+    return { scope: stepId, store, character, raceStore, race, calculation, overlaps }
+  }
+
+  const saveReplacementChoices = () => {
+    if (!overlapDraft) return
+    const current = getCurrentOverlaps()
+    try {
+      if (
+        !current ||
+        current.scope !== overlapDraft.scope ||
+        current.overlaps.length !== overlapDraft.overlaps.length
+      )
+        throw new RangeError('The overlapping choices changed. Return to the step and try again.')
+
+      if (!areCreatorReplacementsAvailable(current.overlaps, overlapDraft.picks))
+        throw new RangeError('Choose available proficiencies for the replacement choices.')
+      const replacements = current.overlaps.flatMap((overlap) => {
+        const replacement = overlapDraft.picks[overlap.id]
+        return replacement ? [{ ...overlap, replacement }] : []
+      })
+      if (replacements.length !== getCreatorReplacementCount(current.overlaps))
+        throw new RangeError('Choose all available replacements before continuing.')
+
+      const toolPools = buildToolSubtypeOptionsByKind(wizardData)
+      const prepareDraft = (character: Character, picks: CreatorProficiencyReplacement[]) => {
+        const result = replaceCreatorProficiencyChoices(
+          character,
+          picks,
+          toolPools,
+          wizardData.spells,
+          current.calculation.classChoices,
+        )
+        const { data } = parseCharacterUpdate(character, {
+          ...result.characterPatch,
+          provenance: result.provenanceUpdate,
+        })
+        if (!data) throw new Error('Could not save the replacement choices. Try again.')
+        return data
+      }
+      if (replacements.length) {
+        const next = prepareDraft(current.character, replacements)
+        const raceReplacements = replacements.filter(({ scope }) => scope === 'race')
+        if (current.store !== current.raceStore && raceReplacements.length) {
+          const race = prepareDraft(current.race, raceReplacements)
+          current.raceStore.setState({ activeCharacter: race })
+          setChoicesDraft((draft) => draft && { ...draft, raceSnapshot: race })
+        }
+        current.store.setState({ activeCharacter: next })
+      }
+      for (const overlap of current.overlaps) {
+        if (!overlapDraft.picks[overlap.id])
+          acknowledgedOverlaps.current.add(creatorOverlapKey(overlap))
+      }
+      continueAfterOverlap.current = true
+      setOverlapDraft(undefined)
+    } catch (error) {
+      setOverlapDraft({
+        ...overlapDraft,
+        error: error instanceof Error ? error.message : 'Could not save the replacement choices.',
+      })
+    }
+  }
+
   const handleNext = (resetChoicesConfirmed = false) => {
     if (!stepId) return
-    if (choicesReviewRef.current?.check() === false) {
+    const current = getCurrentOverlaps()
+    const overlaps = current?.overlaps
+    const currentStepOverlap = overlaps?.some(({ scope }) => scope === stepId)
+    if (!currentStepOverlap && choicesReviewRef.current?.check() === false) {
       setValidationError(null)
+      return
+    }
+    if (current && overlaps?.length) {
+      overlapOrigin.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null
+      setValidationError(null)
+      setOverlapDraft({
+        scope: current.scope,
+        overlaps,
+        replacementCount: getCreatorReplacementCount(overlaps),
+        picks: {},
+      })
       return
     }
     const validation = validateStep(stepId, characterData, wizardData)
@@ -545,32 +702,6 @@ export function CharacterCreationWizard({
     if ((stepId === 'class' || stepId === 'background') && !originDraftStore) {
       setValidationError(originDraftError ?? 'Wait for the choices to load.')
       return
-    }
-    if (stepId === 'class' || stepId === 'background') {
-      const current = originDraftStore?.getState().activeCharacter
-      if (current && raceSnapshot) {
-        const effective = getCachedCharacterCalculationContext(
-          current,
-          wizardData,
-          gameData?.lookups,
-        ).character
-        const raceConflict =
-          getCreatorChoiceGroups(raceSnapshot, wizardData, 'race', effective)
-            .conflictingProficiencies.size > 0
-        const classConflict =
-          stepId === 'background' &&
-          getCreatorChoiceGroups(current, wizardData, 'class', effective).conflictingProficiencies
-            .size > 0
-        if (raceConflict || classConflict) {
-          const scope = raceConflict ? 'race' : 'class'
-          setValidationError(null)
-          setCurrentStep(WIZARD_STEPS.findIndex((step) => step.id === scope) + 1)
-          toast.info(
-            `Review the ${scope} choices. A later grant already provides one of those proficiencies.`,
-          )
-          return
-        }
-      }
     }
     if (stepId === 'race' && choicesDraft && !canRetainOriginDraft) {
       if (!resetChoicesConfirmed) {
@@ -588,6 +719,12 @@ export function CharacterCreationWizard({
       setCurrentStep(currentStep + 1)
     } else handleFinish()
   }
+
+  useLayoutEffect(() => {
+    if (!open || overlapDraft || !continueAfterOverlap.current) return
+    continueAfterOverlap.current = false
+    handleNext()
+  })
 
   const revisitStep = (step: number) => {
     if (isCreating || step < 1 || step >= currentStep) return
@@ -667,7 +804,26 @@ export function CharacterCreationWizard({
         </div>
       </div>
     )
-  const intro = stepId === 'content' ? null : renderIntro()
+  const pointBuyBlocked =
+    stepId === 'abilities' &&
+    characterData.abilityScoreMethod === 'point-buy' &&
+    !validateStep(stepId, characterData, wizardData).valid
+  const pointBuyWarning = pointBuyBlocked ? validationError : null
+  const intro =
+    stepId === 'content'
+      ? null
+      : renderIntro(
+          undefined,
+          pointBuyWarning && (
+            <p
+              role="alert"
+              className="ml-auto flex items-center gap-2 text-right text-sm font-normal text-destructive/90"
+            >
+              <Warning className="size-4 shrink-0" aria-hidden="true" />
+              {pointBuyWarning}
+            </p>
+          ),
+        )
   const usesSplitLayout = stepId === 'basics' || stepId === 'rules'
 
   return (
@@ -691,7 +847,7 @@ export function CharacterCreationWizard({
             stepId === 'content' ? 'overflow-hidden max-lg:py-3' : 'overflow-y-auto',
           )}
         >
-          {validationError && stepId !== 'basics' && (
+          {validationError && stepId !== 'basics' && !pointBuyWarning && (
             <Alert
               variant="destructive"
               className={cn('mb-4 shrink-0', stepId === 'rules' && 'mx-4 mt-4 sm:mx-6')}
@@ -734,11 +890,31 @@ export function CharacterCreationWizard({
           isPending={isCreating}
           nextBlocked={
             ((stepId === 'race' || stepId === 'class' || stepId === 'background') &&
-              choicesPending) ||
-            (stepId === 'abilities' &&
-              characterData.abilityScoreMethod === 'point-buy' &&
-              !validateStep(stepId, characterData, wizardData).valid)
+              choicesPending &&
+              !getCurrentOverlaps()?.overlaps.some(({ scope }) => scope === stepId)) ||
+            pointBuyBlocked
           }
+        />
+        <CreatorProficiencyOverlapDialog
+          draft={overlapDraft}
+          onPick={(id, name) =>
+            setOverlapDraft(
+              (draft) =>
+                draft && {
+                  ...draft,
+                  picks: { ...draft.picks, [id]: name },
+                  error: undefined,
+                },
+            )
+          }
+          onReturn={() => setOverlapDraft(undefined)}
+          onSave={saveReplacementChoices}
+          onCloseAutoFocus={(event) => {
+            if (overlapOrigin.current?.isConnected) {
+              event.preventDefault()
+              overlapOrigin.current.focus()
+            }
+          }}
         />
         <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
           <AlertDialogContent

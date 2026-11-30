@@ -87,6 +87,11 @@ its rank. The grant sits outside ordinary preparation capacity. Spells, Actions 
 sheets identify the class that owns each use. Independent daily preparation remains saved if it
 overlaps.
 
+The classic Pact of the Chain reads its fixed spell from the current boon schedule and checks
+the tagged spell and ritual terms against the feature text. The earned Pact Boon owns the
+learned spell outside the ordinary known-spell quota. Source withdrawal suspends that grant
+and preserves the saved boon and any independently owned spell.
+
 ## Selected feature cantrips
 
 `feature-cantrip` keeps the actual choice and declaring feature block/descriptor identity. The

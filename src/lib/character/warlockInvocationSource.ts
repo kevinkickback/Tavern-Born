@@ -1,4 +1,5 @@
 import { getClassChoiceSlotLevels } from '@/lib/5etools/classChoiceNormalization'
+import { readDeclaredPactRitual } from '@/lib/5etools/declaredInvocationCasting'
 import { getCurrentDirectClassFeature } from '@/lib/5etools/directClassFeatureSource'
 import {
   getCurrentSelectedClass,
@@ -11,16 +12,19 @@ import {
   hasCurrentRevisedInvocationOption,
   isRevisedInvocationPoolId,
 } from '@/lib/5etools/warlockInvocationCantripSource'
+import { toAbilityName } from '@/lib/calculations/abilityNames'
 import { normalizeOwnerIdentity as norm } from '@/lib/provenance/normalization'
 import type { Class5e } from '@/types/5etools'
 import type {
   Character,
+  CharacterClassChoiceOption,
   CharacterClassChoiceSelection,
   CharacterClassEntry,
 } from '@/types/character'
 import type { NormalizedCharacterChoice, NormalizedChoiceOptionReference } from '@/types/classRules'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
-import { getClassChoiceCatalogOptionKey } from './classChoiceIdentity'
+import { getClassChoiceCatalogOptionKey, getClassChoiceFeatureId } from './classChoiceIdentity'
+import type { ClassFixedSpellGrant } from './optionalClassFixedSpells'
 import {
   getSavedRevisedInvocationOwner,
   hasEarnedRevisedInvocationSlots,
@@ -53,6 +57,7 @@ const bladeFields = new Set([
   'entries',
 ])
 const invocationFields = new Set([...bladeFields, 'prerequisite', 'basicRules', 'basicRules2024'])
+const pactRitualFields = new Set([...bladeFields, 'additionalSpells', 'basicRules'])
 const classicPassiveInvocationNames = [
   'agonizing blast',
   "devil's sight",
@@ -122,6 +127,17 @@ function isExactNativeOption(option: NormalizedChoiceOptionReference, source: Na
 
 export function isPactBladeOption(option: NormalizedChoiceOptionReference, source: NativeSource) {
   return norm(option.name) === bladeKey && isExactNativeOption(option, source)
+}
+
+export function isClassicPactOfTheChainOption(
+  choiceId: string,
+  option: NormalizedChoiceOptionReference,
+) {
+  return (
+    choiceId === CLASSIC_PACT_BOON_POOL &&
+    norm(option.name) === 'pact of the chain' &&
+    isExactNativeOption(option, 'phb')
+  )
 }
 
 export function isBladeDependentInvocation(
@@ -210,6 +226,43 @@ export function getCurrentClassicPactBoon(
         classicBoonBodies.has(getFeatureSourceDigest(row.entries, false) ?? ''),
     )
   )
+}
+
+export function getCurrentClassicPactRitual(
+  character: Character,
+  catalogs: ClassChoiceFeatureCatalogs | undefined,
+  route: {
+    choice: NormalizedCharacterChoice
+    selection: CharacterClassChoiceSelection
+    option: CharacterClassChoiceOption
+  },
+): ClassFixedSpellGrant | undefined {
+  const { choice, selection, option } = route
+  if (
+    !catalogs ||
+    !isClassicPactOfTheChainOption(choice.id, option) ||
+    selection.inactive ||
+    selection.selected.length !== 1 ||
+    option.slotLevel !== choice.level ||
+    character.classChoiceSelections?.filter((row) => row.choiceId === choice.id).length !== 1
+  )
+    return undefined
+
+  const current = getCurrentWarlock(character, catalogs, 'phb')
+  if (!current || !getCurrentClassicPactBoon(current.cls, choice, catalogs)) return undefined
+  const leaf = getCurrentOptionalLeaf(catalogs, option, 'PB', pactRitualFields)
+  if (!leaf) return undefined
+  const ritual = readDeclaredPactRitual(leaf.leaf)
+  if (!ritual || ritual.ability !== toAbilityName(current.cls.spellcastingAbility ?? ''))
+    return undefined
+
+  return {
+    owner: ['class', 'warlock', 'phb'],
+    target: getClassChoiceFeatureId(selection, option),
+    featureName: leaf.leaf.name,
+    level: option.slotLevel,
+    reference: ritual.reference,
+  }
 }
 
 function getCurrentPactBladeAuthority(

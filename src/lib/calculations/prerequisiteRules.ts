@@ -1,6 +1,8 @@
 import { toAbilityName } from '@/lib/calculations/abilityNames'
 import { buildSpellNameKeySet, parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { getTotalClassLevels } from '@/lib/characterUtils'
+import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Raw5ePrereq } from '@/types/5etools'
 import type { AbilityName, CharacterClassEntry } from '@/types/character'
 
@@ -13,6 +15,10 @@ export interface PrereqCharacterSnapshot {
   raceSource?: string
   abilityScores?: Partial<Record<AbilityName, number>>
   features?: Array<{ name: string }>
+  /** Verified named gains, independent of display or manually entered features. */
+  earnedFeatures?: ReadonlyMap<string, boolean | undefined>
+  ownedFeats?: ReadonlySet<string>
+  unverifiedFeats?: ReadonlySet<string>
   spells?: {
     cantrips?: string[]
     spellsKnown?: string[]
@@ -112,6 +118,35 @@ function isNamedReference(value: unknown): value is string | { name: string; sou
 function anyPrerequisite(results: PrereqResult[]): PrereqResult {
   if (results.some((result) => result.met)) return { met: true }
   return results.find((result) => result.status === 'unsupported') ?? results[0]
+}
+
+/** Pinned 5etools Renderer prerequisite entries render these lists as alternatives. */
+function checkFeatRuleAlternatives(
+  value: unknown,
+  kind: 'feature' | 'feat',
+  character: PrereqCharacterSnapshot,
+): PrereqResult {
+  if (kind === 'feature' ? !character.earnedFeatures : !character.ownedFeats)
+    return unsupported(kind)
+  if (!Array.isArray(value) || !value.length) return unsupported(`${kind} requirement`)
+  const results = value.map((raw): PrereqResult => {
+    if (typeof raw !== 'string' || !raw.trim()) return unsupported(`${kind} requirement`)
+    const parts = raw.split('|').map((part) => part.trim())
+    const [name, source] = parts
+    let met: boolean | undefined
+    if (kind === 'feature' && parts.length === 1) {
+      met = character.earnedFeatures?.get(name.toLowerCase())
+    } else if (kind === 'feat' && parts.length === 2 && name && source && character.ownedFeats) {
+      const key = getFeatSelectionKey({ name, source })
+      if (character.ownedFeats.has(key)) met = true
+      else if (!character.unverifiedFeats?.has(key)) met = false
+    }
+    return met === undefined ? unsupported(`required ${kind}: ${name}`) : { met }
+  })
+  const result = anyPrerequisite(results)
+  return result.met || result.status === 'unsupported'
+    ? result
+    : { met: false, reason: `Requires ${kind}: ${value.join(' or ')}` }
 }
 
 function checkReferenceAlternatives(
@@ -246,6 +281,8 @@ const CHECKED_PREREQUISITE_KEYS = new Set([
   'spell',
   'pact',
   'patron',
+  'feature',
+  'feat',
   'note',
 ])
 
@@ -319,6 +356,13 @@ export function checkPrerequisite(
     else if (!character.hasSpellcastingFeature)
       return { met: false, reason: 'Requires the Spellcasting or Pact Magic feature' }
   }
+  for (const kind of ['feature', 'feat'] as const) {
+    if (prereq[kind] === undefined) continue
+    const result = checkFeatRuleAlternatives(prereq[kind], kind, character)
+    if (!result.met && result.status !== 'unsupported') return result
+    if (result.status === 'unsupported')
+      reviewReasons.push(result.reason?.replace('Requires manual review: ', '') ?? kind)
+  }
   if (prereq.spell !== undefined) {
     const required = Array.isArray(prereq.spell) ? prereq.spell : [prereq.spell]
     const knownCantrips = buildSpellNameKeySet(character.spells?.cantrips ?? [])
@@ -391,7 +435,7 @@ export interface AllPrereqsResult {
  * @param options - Optional checks (spellcastingClasses, ignoreRacePrereq, etc.)
  */
 export function checkAllPrerequisites(
-  item: { prerequisite?: Raw5ePrereq[] },
+  item: { name?: string; source?: string; prerequisite?: Raw5ePrereq[] },
   character: PrereqCharacterSnapshot,
   options: CheckPrereqOptions = {},
 ): AllPrereqsResult {
@@ -408,7 +452,43 @@ export function checkAllPrerequisites(
       failures: ['Requires manual review: prerequisite data'],
     }
   }
-  const results = item.prerequisite.map((prereq) => checkPrerequisite(prereq, character, options))
+  // Heroes of Faerûn p. 41 makes level 4 common to both routes. Older catalogs put it on
+  // only the Spark row. Adapt only that exact printing and shape.
+  const splitSpellfireAdept =
+    normalizeOwnerIdentity(item.name) === 'spellfire adept' &&
+    normalizeOwnerIdentity(item.source) === 'frhof' &&
+    item.prerequisite.length === 2 &&
+    item.prerequisite.some((row) => {
+      if (
+        !isRecord(row) ||
+        Object.keys(row).length !== 2 ||
+        row.level !== 4 ||
+        !Array.isArray(row.feat) ||
+        row.feat.length !== 1 ||
+        typeof row.feat[0] !== 'string'
+      )
+        return false
+      const parts = row.feat[0].split('|').map(normalizeOwnerIdentity)
+      return parts.length === 2 && parts[0] === 'spellfire spark' && parts[1] === 'frhof'
+    })
+  const blocks = splitSpellfireAdept
+    ? item.prerequisite.map((row) => {
+        if (
+          !isRecord(row) ||
+          Object.keys(row).length !== 1 ||
+          !Array.isArray(row.feature) ||
+          row.feature.length !== 2
+        )
+          return row
+        const features = row.feature.map((value) =>
+          typeof value === 'string' ? value.trim().toLowerCase() : undefined,
+        )
+        return features.includes('spellcasting') && features.includes('pact magic')
+          ? { ...row, level: 4 }
+          : row
+      })
+    : item.prerequisite
+  const results = blocks.map((prereq) => checkPrerequisite(prereq, character, options))
   if (results.some((result) => result.met)) return { met: true, status: 'met', failures: [] }
   return {
     met: false,

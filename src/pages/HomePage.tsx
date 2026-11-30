@@ -11,7 +11,7 @@ import {
   Users,
   WarningCircle,
 } from '@phosphor-icons/react'
-import { useCallback, useContext, useMemo, useState } from 'react'
+import { useCallback, useContext, useId, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -54,6 +54,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { WorkspaceBody, WorkspacePage, WorkspaceToolbar } from '@/components/workspace'
 import { useCharacterContentOpening } from '@/hooks/character/useCharacterContentOpening'
@@ -80,11 +81,14 @@ import {
 import { getTotalCharacterLevel } from '@/lib/characterUtils'
 import { getReadinessFocus } from '@/lib/navigation/readinessFocus'
 import { resolvePortraitSrc } from '@/lib/portraitConstants'
+import { dismissConfirmation, isConfirmationDismissed } from '@/lib/storage/hints'
 import { cn } from '@/lib/utils'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Character } from '@/types/character'
+
+const DELETE_CHARACTER_CONFIRMATION = 'delete-character'
 
 function downloadPreparedFile(file: PreparedCharacterDownload | PreparedLibraryRecoveryDownload) {
   const dataBlob = 'blob' in file ? file.blob : new Blob([file.text], { type: 'application/json' })
@@ -277,6 +281,8 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const [confirmSwitchOpen, setConfirmSwitchOpen] = useState(false)
   const [pendingDeleteCharacterId, setPendingDeleteCharacterId] = useState<string | null>(null)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  const [skipDeleteConfirmation, setSkipDeleteConfirmation] = useState(false)
+  const skipDeleteConfirmationId = useId()
   const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState(false)
   const [importReport, setImportReport] = useState<CharacterImportReport | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
@@ -383,32 +389,38 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
     requestOpen(pendingCharacterId)
   }
 
-  const handleDeleteCharacter = useCallback(
-    (id: string) => {
-      if (isLibraryPending) return
-      setPendingDeleteCharacterId(id)
-      setConfirmDeleteOpen(true)
-    },
-    [isLibraryPending],
-  )
-
-  const reportLibraryError = (error: unknown) => {
+  const reportLibraryError = useCallback((error: unknown) => {
     toast.error(
       error instanceof Error ? error.message : 'Could not save library changes. Please try again.',
     )
-  }
+  }, [])
 
-  const confirmDeleteCharacter = () =>
-    runLibraryAction(async () => {
-      if (!pendingDeleteCharacterId) return
-      await deleteCharacters([pendingDeleteCharacterId])
-      toast.success('Character deleted')
-      setSelectedCharacterIds((previous) =>
-        previous.filter((selectedId) => selectedId !== pendingDeleteCharacterId),
-      )
-      setPendingDeleteCharacterId(null)
-      setConfirmDeleteOpen(false)
-    }, reportLibraryError)
+  const removeCharacter = useCallback(
+    (id: string, skipWarning = false) =>
+      runLibraryAction(async () => {
+        await deleteCharacters([id])
+        if (skipWarning) dismissConfirmation(DELETE_CHARACTER_CONFIRMATION)
+        toast.success('Character deleted')
+        setSelectedCharacterIds((previous) => previous.filter((selectedId) => selectedId !== id))
+        setPendingDeleteCharacterId(null)
+        setConfirmDeleteOpen(false)
+      }, reportLibraryError),
+    [deleteCharacters, reportLibraryError, runLibraryAction],
+  )
+
+  const handleDeleteCharacter = useCallback(
+    (id: string) => {
+      if (isLibraryPending) return
+      if (isConfirmationDismissed(DELETE_CHARACTER_CONFIRMATION)) {
+        void removeCharacter(id)
+        return
+      }
+      setSkipDeleteConfirmation(false)
+      setPendingDeleteCharacterId(id)
+      setConfirmDeleteOpen(true)
+    },
+    [isLibraryPending, removeCharacter],
+  )
 
   const handleToggleCharacterSelection = (id: string) => {
     if (isLibraryPending) return
@@ -967,6 +979,15 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
             <AlertDialogTitle>Delete character?</AlertDialogTitle>
             <AlertDialogDescription>This action cannot be undone.</AlertDialogDescription>
           </AlertDialogHeader>
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id={skipDeleteConfirmationId}
+              disabled={isLibraryPending}
+              checked={skipDeleteConfirmation}
+              onCheckedChange={(checked) => setSkipDeleteConfirmation(checked === true)}
+            />
+            <Label htmlFor={skipDeleteConfirmationId}>Don’t warn me again</Label>
+          </div>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isLibraryPending}>Cancel</AlertDialogCancel>
             <AlertDialogAction
@@ -975,7 +996,8 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
               aria-busy={isLibraryPending}
               onClick={(event) => {
                 event.preventDefault()
-                void confirmDeleteCharacter()
+                if (pendingDeleteCharacterId)
+                  void removeCharacter(pendingDeleteCharacterId, skipDeleteConfirmation)
               }}
             >
               {isLibraryPending ? 'Deleting…' : 'Delete Character'}

@@ -136,6 +136,7 @@ export function getStandardSubclassResources(
           id: `feature-uses:${JSON.stringify([[className, norm(entry.source), norm(entry.subclass), norm(entry.subclassSource)], target])}`,
           label,
           inheritedFeature: true,
+          previewEntries: current.feature.entries,
           restType: shortRest ? 'short' : 'long',
           maxPerLevel: Array.from({ length: 20 }, (_, index) =>
             index + 1 < current.level ? 0 : dice ? index + (formula === 'level' ? 1 : 2) : maximum,

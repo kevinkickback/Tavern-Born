@@ -99,7 +99,12 @@ import {
   selectedFeatureSpellOwner,
 } from './selectedFeatureSpellOwnership'
 import { getSavedRevisedInvocationOwner } from './warlockInvocationChoices'
-import { CLASSIC_PACT_BOON_POOL, getCurrentClassicPactBoon } from './warlockInvocationSource'
+import {
+  CLASSIC_PACT_BOON_POOL,
+  getCurrentClassicPactBoon,
+  getCurrentClassicPactRitual,
+  isClassicPactOfTheChainOption,
+} from './warlockInvocationSource'
 
 const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 
@@ -119,6 +124,7 @@ export interface SelectedFeatureCantripSetup {
   spellSchool?: string
   offered: boolean
   reason?: string
+  sourceIssueTitle?: string
 }
 
 /** Discover selected producers; supported syntax does not invent missing attribution/conditions. */
@@ -158,6 +164,21 @@ export function getSelectedFeatureCantripSetups(
         readFixedInvocationSpell(feature)?.limited
       )
         return []
+      if (isClassicPactOfTheChainOption(selection.choiceId, option)) {
+        if (!activeRoute || getCurrentClassicPactRitual(character, catalogs, activeRoute)) return []
+        return [
+          {
+            owner: selectedFeatureSpellOwner(selection),
+            producer,
+            level: option.slotLevel,
+            name: option.name,
+            count: 0,
+            offered: false,
+            sourceIssueTitle: `Restore ${option.name} spell rules`,
+            reason: 'The current boon and its fixed spell declaration could not be verified.',
+          },
+        ]
+      }
       const pactCantrips =
         selection.choiceId === CLASSIC_PACT_BOON_POOL && readDeclaredPactCantrips(feature)
       if (pactCantrips) {

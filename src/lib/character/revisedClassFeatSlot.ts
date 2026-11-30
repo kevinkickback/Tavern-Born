@@ -76,11 +76,16 @@ function progressionAtGain(
   })
 }
 
-function getEarnedSpellcasting(
+export function getEarnedSpellcasting(
   progression: readonly CharacterClassEntry[],
   catalogs: ClassChoiceFeatureCatalogs,
   allowed: ReadonlySet<string> | undefined,
+  required?: 'spellcasting' | 'pact magic',
 ): boolean | undefined {
+  const matches = (name: string) =>
+    required
+      ? name.trim().toLowerCase() === required
+      : /^(spellcasting|pact magic)$/i.test(name.trim())
   let unverified = false
   const found = progression.some((entry) => {
     const classes = catalogs.classes?.filter((row) => findClassReference(entry, [row])) ?? []
@@ -118,7 +123,7 @@ function getEarnedSpellcasting(
             (source) => permitted(allowed, source),
           ))
       )
-        return true
+        return matches(current.declaration.feature.name)
       unverified = true
     } else if (!declaration) {
       const references = [
@@ -129,10 +134,7 @@ function getEarnedSpellcasting(
         ),
       ]
       if (
-        references.some(
-          ({ reference, level }) =>
-            level <= entry.levels && /^(spellcasting|pact magic)$/i.test(reference.name.trim()),
-        )
+        references.some(({ reference, level }) => level <= entry.levels && matches(reference.name))
       )
         unverified = true
     }

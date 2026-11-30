@@ -13,6 +13,11 @@ import { MAX_LIBRARY_BACKUP_SIZE } from '@/lib/character/characterTransfer'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
+import {
+  dismissConfirmation,
+  isConfirmationDismissed,
+  restoreDismissedConfirmations,
+} from '@/lib/storage/hints'
 import { HomePage } from '@/pages/HomePage'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
@@ -153,6 +158,7 @@ describe('home page integration workflows', () => {
 
   afterEach(() => {
     cleanup()
+    restoreDismissedConfirmations()
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
     useCharacterStore.setState(libraryActions)
@@ -295,21 +301,26 @@ describe('home page integration workflows', () => {
     render(<HomePage />)
     await user.click(screen.getByRole('button', { name: 'delete-first' }))
     const successesBefore = vi.mocked(toast.success).mock.calls.length
+    const optOut = screen.getByRole('checkbox', { name: 'Don’t warn me again' })
+    await user.click(optOut)
     await user.click(screen.getByRole('button', { name: 'Delete Character' }))
     expect(screen.getByRole('button', { name: 'Deleting…' }).hasAttribute('disabled')).toBe(true)
     expect(useCharacterStore.getState().characters).toEqual([first])
     expect(vi.mocked(toast.success).mock.calls.length).toBe(successesBefore)
+    expect(isConfirmationDismissed('delete-character')).toBe(false)
     await act(() => {
       rejectDelete(new Error('Storage unavailable'))
     })
     expect(toast.error).toHaveBeenCalledWith('Storage unavailable')
     expect(screen.getByText('Delete character?')).toBeTruthy()
     expect(useCharacterStore.getState().characters).toEqual([first])
+    expect(isConfirmationDismissed('delete-character')).toBe(false)
     await user.click(screen.getByRole('button', { name: 'Delete Character' }))
     await waitFor(() => expect(screen.queryByText('Delete character?')).toBeNull())
     expect(deletion).toHaveBeenCalledTimes(2)
     expect(toast.success).toHaveBeenCalledWith('Character deleted')
     expect(useCharacterStore.getState().characters).toEqual([])
+    expect(isConfirmationDismissed('delete-character')).toBe(true)
   })
 
   test('retains bulk selection after failure and deletes the entire selection in one operation', async () => {
@@ -317,6 +328,7 @@ describe('home page integration workflows', () => {
     const first = makeCharacterFixture({ id: 'first', name: 'First' })
     const second = makeCharacterFixture({ id: 'second', name: 'Second' })
     useCharacterStore.setState({ characters: [first, second] })
+    dismissConfirmation('delete-character')
     const deletion = vi
       .spyOn(useCharacterStore.getState(), 'deleteCharacters')
       .mockRejectedValueOnce(new Error('Storage unavailable'))

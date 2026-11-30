@@ -1,4 +1,30 @@
 <details>
+<summary><strong>v0.8.1</strong></summary>
+
+## 🐛 Fixes (v0.8.1)
+
+* Fixed an incorrect “Needs attention” warning on the Overview page for Warlocks with Pact of the Chain
+* Fixed an issue where attack and resource previews on the Overview page displayed unnecessary information
+* Fixed an issue where the Proficiencies weapon picker offered weapons already covered by a weapon category proficiency
+* Fixed an issue with the feat eligibility checker that incorrectly flagged some feats with “Prerequisites need review”
+* Improved Character Creator feedback when choices overlap between race, class, and background selections
+
+## ✨ Changes (Introduced in v0.8.0)
+
+* Review changed to Overview: See what your character already has and what they still need at a glance; quickly manage AC, HP, movement, and more
+* Added a Level Log under Manage Hit Points, allowing you to review, reroll, or manually adjust HP gains from previous level-ups
+* The Level Up wizard now guides you through character choices as you level up (skip this by using the level controls on the Overview page)
+* The Character Creation wizard now guides you through required race, class, and background choices before moving to the next section
+* Customize PDF can now combine spells from different sources into a single 5e spell page
+* Removed Common as an option for additional language choices and standardized language capitalization in PDFs
+* Added two new optional rules: ignore heavy weapon restriction & allow ability scores over 20
+* Partial additional content is better supported and informs you on what was skipped
+* Complete changelog history now available offline in the app
+* Brand-new logo and icon
+
+</details>
+
+<details>
 <summary><strong>v0.8.0</strong></summary>
 
 ## ✨ Changes
@@ -13,7 +39,6 @@
 * Partial additional content is better supported and informs you on what was skipped
 * Complete changelog history now available offline in the app
 * Brand-new logo and icon
-
 
 </details>
 

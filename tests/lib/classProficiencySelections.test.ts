@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { existsSync, readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
+import { getCreatorProficiencyOverlaps } from '@/components/character/wizard/creatorChoiceGroups'
 import {
   decodeClassFeatureReference,
   getClassFeatureIdentity,
@@ -23,6 +24,7 @@ import {
 } from '@/lib/character/commands/classChoiceCommands'
 import { reconcileOptionalClassFeatureChoicesCommand } from '@/lib/character/commands/classChoiceVariantCommands'
 import { applyClassProgressionUpdate } from '@/lib/character/commands/classCommands'
+import { replaceCreatorProficiencyChoices } from '@/lib/character/commands/creatorProficiencyChoices'
 import { removeManualExpertiseCommand } from '@/lib/character/commands/expertiseCommands'
 import {
   commitFeatOptionsCommand,
@@ -112,6 +114,46 @@ test('Canny rejects missing skill and new known languages, canonical duplicates 
   expect(() => selectCanny(f, 'languages', ['Elvish', ' elvish '])).toThrow()
   expect(() => selectCanny(f, 'languages', ['Elvish', 'Dwarvish', 'Giant'])).toThrow()
   expect(resolveClassChoiceOptions(f.choices[0], f.catalogs, [], 1)).toEqual([])
+})
+
+test('Creator replaces a guided Canny language while preserving the later fixed grant and expertise', () => {
+  const f = makeCannyFixture()
+  const before = configured(f)
+  const character = {
+    ...before,
+    provenance: addGrant(
+      before.provenance,
+      'languages',
+      'Elvish',
+      makeSourceTag('background', 'Background', 'fixed', 'PHB'),
+    ),
+  }
+  const overlaps = getCreatorProficiencyOverlaps(
+    character,
+    f.data,
+    'class',
+    character,
+    authority(f),
+  )
+  expect(overlaps).toMatchObject([{ domain: 'languages', previous: 'elvish' }])
+  const [overlap] = overlaps
+  expect(overlap.options.map((name) => name.toLowerCase())).not.toContain('dwarvish')
+  const replacement = overlap.options.find((name) => name.toLowerCase() === 'giant')!
+  expect(replacement).toBeDefined()
+  const result = replaceCreatorProficiencyChoices(
+    character,
+    [{ ...overlap, replacement }],
+    { tool: [], 'musical instrument': [], "artisan's tools": [], 'gaming set': [] },
+    f.data.spells,
+    authority(f),
+  )
+  expect(result.provenanceUpdate.proficiencies.languages.elvish).toEqual([
+    expect.objectContaining({ sourceType: 'background', grantType: 'fixed' }),
+  ])
+  expect(result.characterPatch.proficiencies?.languages).toEqual(
+    expect.arrayContaining(['elvish', 'dwarvish', 'giant']),
+  )
+  expect(result.characterPatch.proficiencies?.expertise).toContain('survival')
 })
 
 test('source and vocabulary loss suspends only owned benefits, preserves exact bytes and restores idempotently', () => {

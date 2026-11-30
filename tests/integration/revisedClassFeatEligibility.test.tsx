@@ -27,6 +27,7 @@ import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 const read = (file: string) => JSON.parse(readFileSync(`resources/srd/data/${file}`, 'utf8'))
 const feats = (parseFeats(read('feats.json')) as Feat5e[]).filter((feat) => feat.source === 'XPHB')
 const alert = feats.find((feat) => feat.name === 'Alert')!
+const archery = feats.find((feat) => feat.name === 'Archery')!
 const combat = feats.find((feat) => feat.name === 'Boon of Combat Prowess')!
 const recall = feats.find((feat) => feat.name === 'Boon of Spell Recall')!
 const grappler = feats.find((feat) => feat.name === 'Grappler')!
@@ -241,7 +242,7 @@ function gains(order: string[]): HitPointGain[] {
   return order.slice(1).map((className, index) => {
     const classLevel = (levels.get(className) ?? 0) + 1
     levels.set(className, classLevel)
-    const hitDie = className === 'Fighter' ? 10 : 6
+    const hitDie = className === 'Fighter' ? 10 : className === 'Rogue' ? 8 : 6
     return {
       className,
       classSource: 'XPHB',
@@ -289,6 +290,44 @@ test('an incomplete multiclass history leaves Spell Recall casting eligibility u
   )
   act(() => result.current.confirmFeat([recall]))
   expect(reopen().feats).toEqual([])
+})
+
+test('the Fighting Style prerequisite follows the real gain at an ASI and ignores a manual feature', () => {
+  const character = makeCharacterFixture({
+    originSystem: '2024',
+    initialClass: { name: 'Rogue', source: 'XPHB' },
+    classProgression: [
+      { name: 'Rogue', source: 'XPHB', levels: 4 },
+      { name: 'Fighter', source: 'XPHB', levels: 1 },
+    ],
+    features: [{ id: 'manual-style', name: 'Fighting Style', source: 'XPHB', description: '' }],
+    hitPointGains: gains(['Rogue', 'Rogue', 'Rogue', 'Rogue', 'Fighter']),
+  })
+  const before = openClassFeatPicker(character, 'Rogue', 4)
+  expect(checkAllPrerequisites(archery, before.result.current.characterSnapshot).status).toBe('met')
+  expect(checkAllPrerequisites(archery, before.result.current.featPickerSnapshot).status).toBe(
+    'unmet',
+  )
+  act(() => before.result.current.confirmFeat([archery]))
+  expect(reopen().feats).toEqual([])
+  before.unmount()
+
+  const earlierStyle = {
+    ...character,
+    hitPointGains: gains(['Rogue', 'Fighter', 'Rogue', 'Rogue', 'Rogue']),
+  }
+  const after = openClassFeatPicker(earlierStyle, 'Rogue', 4)
+  expect(checkAllPrerequisites(archery, after.result.current.featPickerSnapshot).status).toBe('met')
+  act(() => after.result.current.confirmFeat([archery]))
+  expect(reopen().feats).toContainEqual(
+    expect.objectContaining({ name: 'Archery', source: 'XPHB' }),
+  )
+  after.unmount()
+
+  const incomplete = openClassFeatPicker({ ...character, hitPointGains: [] }, 'Rogue', 4)
+  expect(checkAllPrerequisites(archery, incomplete.result.current.featPickerSnapshot).status).toBe(
+    'unsupported',
+  )
 })
 
 test('replacing a feat cannot use the ability increase it would remove', () => {

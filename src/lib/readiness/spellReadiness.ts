@@ -115,7 +115,7 @@ export function validateSpells(
         `spells:feature-source:${JSON.stringify([setup.owner, setup.producer, setup.level])}`,
         'blocking',
         'sources',
-        `Review ${setup.name} spell choices`,
+        setup.sourceIssueTitle ?? `Review ${setup.name} spell choices`,
         setup.reason,
       ),
     )

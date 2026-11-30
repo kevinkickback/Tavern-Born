@@ -11,6 +11,7 @@ import { buildGameDataLookups, buildSpellLookup } from '@/lib/5etools/lookups'
 import { parseSpellRouteSource } from '@/lib/5etools/spellRouteSources'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { SPECIAL_SPELL_PROFILE_ID } from '@/lib/calculations/spellProfiles.constants'
+import { getSpellProfileSelectionCounts } from '@/lib/calculations/spellProfiles.profiles'
 import {
   buildClassChoiceFeatureCatalogs,
   createClassChoiceCatalogs,
@@ -593,6 +594,204 @@ test('2014 Book of Ancient Secrets chooses, retains and exports ritual-only spel
       ?.cantrips,
   ).toEqual([])
 }, 25_000)
+
+test('Included Rules revised Pact of the Chain grants Find Familiar without a spell choice', () => {
+  const fixture = warlock('2024', 'XPHB')
+  const actor = fixture.select(fixture.initial, 'Pact of the Chain')
+  const calculation = fixture.calc(actor)
+  expect(calculation.fixedClassSpellStatuses).toMatchObject([
+    {
+      featureName: 'Pact of the Chain',
+      reference: 'Find Familiar|XPHB',
+      active: true,
+      castOnly: { castingTime: 'Magic Action' },
+    },
+  ])
+  expect(
+    calculation.character.spells.spellProfiles.find((row) => row.className === 'Warlock'),
+  ).toMatchObject({ spellsKnown: ['Find Familiar|XPHB'], fixedSpells: ['Find Familiar|XPHB'] })
+  expect(
+    validateSpells(actor, calculation, fixture.lookups.spellsByKey).filter((row) =>
+      row.title.includes('Pact of the Chain'),
+    ),
+  ).toEqual([])
+})
+
+test('classic Pact of the Chain learns its fixed ritual and preserves independently added copies', async () => {
+  const fixture = warlock('2014', 'PHB')
+  const levelThree = atLevel(fixture.initial, 3)
+  const actor = fixture.choose(levelThree, 'Pact Boon', ['Pact of the Chain'])
+  const reference = 'Find Familiar|PHB'
+  const chain = fixture.calc(actor)
+  const warlockProfile = (calculation: typeof chain) =>
+    calculation.character.spells.spellProfiles.find((row) => row.className === 'Warlock')!
+  const issues = (calculation: typeof chain) =>
+    validateSpells(actor, calculation, fixture.lookups.spellsByKey).filter((row) =>
+      row.title.includes('Pact of the Chain'),
+    )
+  expect(warlockProfile(chain)).toMatchObject({
+    spellsKnown: [reference],
+    fixedSpells: [reference],
+  })
+  expect(getSpellProfileSelectionCounts(warlockProfile(chain)).spells).toBe(0)
+  expect(issues(chain)).toEqual([])
+
+  const unavailable = fixture.calc(actor, {
+    ...fixture.lookups,
+    spellsByKey: Object.fromEntries(
+      Object.entries(fixture.lookups.spellsByKey).filter(
+        ([, spell]) => spell.name !== 'Find Familiar' || spell.source !== 'PHB',
+      ),
+    ),
+  })
+  expect(warlockProfile(unavailable).spellsKnown).toEqual([])
+  expect(issues(unavailable)).toMatchObject([
+    { title: 'Restore Pact of the Chain spell: find familiar|PHB' },
+  ])
+  expect(warlockProfile(fixture.calc(actor)).spellsKnown).toEqual([reference])
+
+  const withBonus = fixture.bonus(actor, reference)
+  const switched = fixture.choose(withBonus, 'Pact Boon', ['Pact of the Blade'])
+  const lowered = patch(
+    withBonus,
+    applyLevelDown(withBonus, withBonus.provenance, fixture.calc(withBonus)),
+  )
+  for (const changed of [switched, lowered]) {
+    const after = fixture.calc(changed)
+    expect(warlockProfile(after).spellsKnown).toEqual([])
+    expect(
+      after.character.spells.spellProfiles.find((row) => row.id === SPECIAL_SPELL_PROFILE_ID)
+        ?.spellsKnown,
+    ).toEqual([reference])
+  }
+
+  const vm = createCharacterSheetViewModel(actor, fixture.lookups, fixture.lookups)
+  expect(vm.spellRows).toContainEqual(
+    expect.objectContaining({
+      name: 'Find Familiar',
+      ritual: true,
+      castingNote: 'Pact of the Chain: Can be cast as a ritual.',
+    }),
+  )
+  expect(vm.actions).toContainEqual(
+    expect.objectContaining({
+      name: 'Find Familiar',
+      description: expect.stringContaining('Can be cast as a ritual.'),
+    }),
+  )
+  for (const template of ['2014-official', '2014-custom'] as const) {
+    const form = (await PDFDocument.load(await generateTestCharacterSheet(vm, template))).getForm()
+    const fields = form
+      .getFields()
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText() ?? ''] : []))
+    expect(fields.some((value) => value.includes('Find Familiar'))).toBe(true)
+    expect(fields.some((value) => value.includes('Can be cast as a ritual.'))).toBe(true)
+  }
+}, 25_000)
+
+test('classic Pact of the Chain blocks redundant new known choices without removing saved choices', () => {
+  const fixture = warlock('2014', 'PHB')
+  const levelThree = atLevel(fixture.initial, 3)
+  const actor = fixture.choose(levelThree, 'Pact Boon', ['Pact of the Chain'])
+  const slots = getManagedClassSpellSlots(actor.classProgression[0])
+  const earned = slots.find((slot) => slot[1] === 'class-known' && slot[3] === 3)!
+  const earlier = slots.find((slot) => slot[1] === 'class-known' && slot[3] === 1)!
+  const target = { name: 'Find Familiar', source: 'PHB' }
+  const hasFamiliar = (slot: typeof earned) =>
+    getManagedClassSpellPool(
+      actor,
+      slot,
+      fixture.calc(actor).classChoices.spellContext,
+    ).spells.some((spell) => spell.name === target.name && spell.source === target.source)
+  expect(hasFamiliar(earned)).toBe(false)
+  expect(hasFamiliar(earlier)).toBe(true)
+
+  const pick = (character: Character) =>
+    patch(
+      character,
+      setManagedClassSpellChoicesCommand(
+        character,
+        character.provenance,
+        [
+          {
+            slot: earned,
+            target,
+            expected: null,
+            expectedEmptyRevision: 0,
+            policy: 'ignore-class-list',
+          },
+        ],
+        fixture.calc(character).classChoices.spellContext,
+      ),
+    )
+  expect(() => pick(actor)).toThrow('this class already grants that spell at this level')
+  const saved = fixture.choose(pick(levelThree), 'Pact Boon', ['Pact of the Chain'])
+  const switched = fixture.choose(saved, 'Pact Boon', ['Pact of the Blade'])
+  for (const character of [saved, switched]) {
+    expect(fixture.calc(character).managedClassSpellStatuses).toMatchObject([
+      { choice: { slot: earned, target }, active: true },
+    ])
+  }
+})
+
+test('classic Pact of the Chain verifies the spell declaration independently of familiar rules', () => {
+  const fixture = warlock('2014', 'PHB')
+  const actor = fixture.choose(atLevel(fixture.initial, 3), 'Pact Boon', ['Pact of the Chain'])
+  const features = fixture.lookups.classChoiceFeatureCatalogs.optionalFeatures
+  const original = features.find((row) => row.name === 'Pact of the Chain' && row.source === 'PHB')
+  if (!original || typeof original.entries?.[0] !== 'string')
+    throw new Error('Missing classic Pact of the Chain')
+  const grantClause = original.entries[0].replace(
+    '{@spell find familiar}',
+    '{@spell comprehend languages}',
+  )
+  const edited = {
+    ...original,
+    additionalSpells: [{ ability: 'cha', innate: { _: { ritual: ['comprehend languages|PHB'] } } }],
+  }
+  const agreed = {
+    ...edited,
+    entries: [grantClause, 'When you summon your familiar, choose its form.'],
+  }
+  const withFeature = (feature?: OptionalFeatureLike) =>
+    fixture.calc(actor, {
+      ...fixture.lookups,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs({
+        ...fixture.data,
+        optionalfeatures: features.flatMap((row) =>
+          row === original ? (feature ? [feature] : []) : [row],
+        ),
+      }),
+    })
+  expect(withFeature(agreed).fixedClassSpellStatuses).toMatchObject([
+    { reference: 'Comprehend Languages|PHB', active: true },
+  ])
+  const conflict = withFeature(edited)
+  expect(conflict.fixedClassSpellStatuses).toEqual([])
+  expect(
+    validateSpells(actor, conflict, fixture.lookups.spellsByKey).filter((issue) =>
+      issue.title.includes('Pact of the Chain'),
+    ),
+  ).toMatchObject([{ title: 'Restore Pact of the Chain spell rules' }])
+  expect(
+    withFeature({ ...agreed, entries: [grantClause.replace('as a ritual', 'using a spell slot')] })
+      .fixedClassSpellStatuses,
+  ).toEqual([])
+  const withdrawn = withFeature()
+  expect(withdrawn.fixedClassSpellStatuses).toEqual([])
+  expect(
+    validateSpells(actor, withdrawn, fixture.lookups.spellsByKey).filter((issue) =>
+      issue.title.includes('Pact of the Chain'),
+    ),
+  ).toEqual([])
+  expect(
+    validateClassChoices(
+      actor,
+      withdrawn,
+      createClassChoiceCatalogs(withdrawn.classChoices.catalogs!),
+    ).map((issue) => issue.title),
+  ).toContain('Finish Pact Boon')
+})
 
 test('revised replacement may fill the first slot and still follows current Warlock level', () => {
   const fixture = warlock('2024', 'XPHB')

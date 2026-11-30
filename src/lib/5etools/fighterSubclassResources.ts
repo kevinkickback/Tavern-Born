@@ -193,6 +193,7 @@ export function getFighterSubclassResources(
       ? [
           {
             ...def,
+            previewEntries: feature.entries,
             id:
               'fighter-' +
               norm(subclass.source) +
