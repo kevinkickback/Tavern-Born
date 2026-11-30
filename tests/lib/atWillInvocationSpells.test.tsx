@@ -712,24 +712,24 @@ test('classic Pact of the Chain blocks redundant new known choices without remov
   }
 })
 
-test('classic Pact of the Chain follows an agreeing source declaration and suspends conflicting rules', () => {
+test('classic Pact of the Chain verifies the spell declaration independently of familiar rules', () => {
   const fixture = warlock('2014', 'PHB')
   const actor = fixture.choose(atLevel(fixture.initial, 3), 'Pact Boon', ['Pact of the Chain'])
   const features = fixture.lookups.classChoiceFeatureCatalogs.optionalFeatures
   const original = features.find((row) => row.name === 'Pact of the Chain' && row.source === 'PHB')
   if (!original || typeof original.entries?.[0] !== 'string')
     throw new Error('Missing classic Pact of the Chain')
-  const [clause, ...otherEntries] = original.entries
+  const grantClause = original.entries[0].replace(
+    '{@spell find familiar}',
+    '{@spell comprehend languages}',
+  )
   const edited = {
     ...original,
     additionalSpells: [{ ability: 'cha', innate: { _: { ritual: ['comprehend languages|PHB'] } } }],
   }
   const agreed = {
     ...edited,
-    entries: [
-      clause.replace('{@spell find familiar}', '{@spell comprehend languages}'),
-      ...otherEntries,
-    ],
+    entries: [grantClause, 'When you summon your familiar, choose its form.'],
   }
   const withFeature = (feature?: OptionalFeatureLike) =>
     fixture.calc(actor, {
@@ -752,7 +752,7 @@ test('classic Pact of the Chain follows an agreeing source declaration and suspe
     ),
   ).toMatchObject([{ title: 'Restore Pact of the Chain spell rules' }])
   expect(
-    withFeature({ ...agreed, entries: [...agreed.entries, 'Only while wearing the amulet.'] })
+    withFeature({ ...agreed, entries: [grantClause.replace('as a ritual', 'using a spell slot')] })
       .fixedClassSpellStatuses,
   ).toEqual([])
   const withdrawn = withFeature()

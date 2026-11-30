@@ -13,11 +13,6 @@ const unmodifiedSpell = new RegExp(`^${unmodified}$`)
 const pactRitualLearning = new RegExp(
   `^You learn the \\{@spell (${unmodified})\\} spell and can cast it as a ritual\\. The spell doesn['’]t count against your number of spells known\\.$`,
 )
-const pactFamiliarForms = new RegExp(
-  `^When you cast the spell, you can choose one of the normal forms for your familiar or one of the following special forms: \\{@creature ${unmodified}\\}(?:, \\{@creature ${unmodified}\\})*, or \\{@creature ${unmodified}\\}\\.$`,
-)
-const pactFamiliarAttack =
-  /^Additionally, when you take the \{@action Attack\} action, you can forgo one of your own attacks to allow your familiar to (?:use its reaction to )?make one attack of its own\.$/
 const learning = new RegExp(
   `^You learn the \\{@spell (${qualified})\\} spell and can cast it as a \\{@action Magic\\|XPHB\\} action without expending a spell slot\\.( When you cast the spell, you summon (?:a|an) \\{@creature ${qualified}\\} familiar\\.)?$`,
 )
@@ -35,18 +30,9 @@ const creatureList = new RegExp(
 
 /** A classic boon teaches the ritual listed in its schedule when both declarations agree. */
 export function readDeclaredPactRitual(feature: OptionalFeatureLike) {
-  const [clause, forms, attack] = feature.entries ?? []
+  const clause = feature.entries?.[0]
   const learned = typeof clause === 'string' ? pactRitualLearning.exec(clause) : null
-  if (
-    !learned ||
-    feature.entries?.length !== 3 ||
-    typeof forms !== 'string' ||
-    !pactFamiliarForms.test(forms) ||
-    typeof attack !== 'string' ||
-    !pactFamiliarAttack.test(attack) ||
-    feature.additionalSpells?.length !== 1
-  )
-    return undefined
+  if (!learned || feature.additionalSpells?.length !== 1) return undefined
 
   const block = record(feature.additionalSpells[0])
   const ability = typeof block.ability === 'string' && toAbilityName(block.ability)
