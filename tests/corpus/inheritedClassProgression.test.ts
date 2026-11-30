@@ -1076,6 +1076,47 @@ describe.runIf(available)('configured inherited class progression', () => {
     expect(cleared.managedClassSpellChoices).toEqual([])
   })
 
+  test('configured classic Pact of the Chain awards the exact PHB spell with expanded sources', () => {
+    const actor = makeCharacterFixture({
+      originSystem: '2014',
+      allowedSources: [
+        'PHB',
+        'XGE',
+        'TCE',
+        'MPMM',
+        'ERLW',
+        'EGW',
+        'MOT',
+        'VRGR',
+        'GGR',
+        'SCC',
+        'EFA',
+        'FRHOF',
+        'WOW',
+      ],
+      classProgression: [{ name: 'Warlock', source: 'PHB', levels: 3 }],
+    })
+    const selected = selectOptions(actor, 'Pact Boon', {
+      entityType: 'optionalFeature',
+      name: 'Pact of the Chain',
+      source: 'PHB',
+    })
+    const context = calculation(selected)
+    expect(context.fixedClassSpellStatuses).toContainEqual(
+      expect.objectContaining({
+        owner: ['class', 'warlock', 'phb'],
+        level: 3,
+        reference: 'Find Familiar|PHB',
+        active: true,
+      }),
+    )
+    expect(
+      validateSpells(selected, context, lookups.spellsByKey).filter((issue) =>
+        issue.title.includes('Pact of the Chain'),
+      ),
+    ).toEqual([])
+  })
+
   test.each([
     'WoW',
     'XPHB',

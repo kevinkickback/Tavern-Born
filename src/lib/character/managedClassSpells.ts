@@ -38,6 +38,7 @@ import {
   getClericArcanaSpellRule,
 } from '@/lib/5etools/clericArcanaSpells'
 import { hasClassicLightBonusCantrip } from '@/lib/5etools/clericDomainCantripSources'
+import { permitsClassRuleSource } from '@/lib/5etools/earnedClassFeatureSource'
 import { getEntityLookupKey } from '@/lib/5etools/entityIdentity'
 import {
   getIncludedDomainSpellReprints,
@@ -135,6 +136,10 @@ import {
   indexSorcererReplacementTargets,
   replaySorcererBonusSpellReplacements,
 } from './sorcererBonusSpellReplacements'
+import {
+  getCurrentClassicPactRitual,
+  isClassicPactOfTheChainOption,
+} from './warlockInvocationSource'
 
 export interface ManagedClassSpellStatus {
   choice: ManagedClassSpellChoice
@@ -461,11 +466,7 @@ function targetError(
     return 'This spell is outside the schools available for this choice.'
 }
 
-function isAvailableDirectPreparedSpell(
-  spell: Spell5e,
-  spellLevel: number | 'leveled',
-  target: string,
-) {
+function isAvailableFixedSpell(spell: Spell5e, spellLevel: number | 'leveled', target: string) {
   if (
     (spellLevel === 'leveled'
       ? !Number.isInteger(spell.level) || spell.level < 1 || spell.level > 9
@@ -496,8 +497,61 @@ function isDirectPreparationAtGain(
         grant.owner[2] === owner[2] &&
         grant.level <= gain &&
         getSpellReferenceKey(grant.reference) === getSpellReferenceKey(spell.name, spell.source) &&
-        isAvailableDirectPreparedSpell(spell, grant.spellLevel, grant.target),
+        isAvailableFixedSpell(spell, grant.spellLevel, grant.target),
     )
+  )
+}
+
+function getClassicPactRitualProjection(
+  character: Character,
+  context: ManagedClassSpellContext | undefined,
+  targets: ReadonlyMap<string, Spell5e | undefined>,
+) {
+  if (
+    !character.classChoiceSelections?.some(({ choiceId, selected }) =>
+      selected.some((option) => isClassicPactOfTheChainOption(choiceId, option)),
+    )
+  )
+    return undefined
+
+  const route = getEffectiveClassChoiceFeatureRoutes(character, context?.catalogs, {
+    effectiveAbilityScores: context?.abilityScores,
+    effectiveSpellProfiles: context?.independentSpellProfiles,
+  }).selectedOptions.find(({ choice, option }) => isClassicPactOfTheChainOption(choice.id, option))
+  const grant = route && getCurrentClassicPactRitual(character, context?.catalogs, route)
+  if (!grant) return undefined
+
+  const spell = targets.get(getSpellReferenceKey(grant.reference))
+  const available =
+    spell?.meta?.ritual &&
+    isAvailableFixedSpell(spell, 'leveled', grant.target) &&
+    permitsClassRuleSource(character, spell.source)
+  return {
+    grant: {
+      ...grant,
+      reference: spell ? formatSpellReference(spell.name, spell.source) : grant.reference,
+    },
+    castingNote: `${grant.featureName}: Can be cast as a ritual.`,
+    sourceReason: available
+      ? undefined
+      : 'Restore the exact ritual spell printing from the enabled content.',
+  }
+}
+
+function isClassicPactRitualAtGain(
+  ritual: ReturnType<typeof getClassicPactRitualProjection>,
+  slot: ManagedClassSpellSlot,
+  spell: Spell5e,
+) {
+  const [owner, domain, , gain] = slot
+  return (
+    ritual &&
+    !ritual.sourceReason &&
+    domain === 'class-known' &&
+    ritual.grant.owner[1] === owner[1] &&
+    ritual.grant.owner[2] === owner[2] &&
+    ritual.grant.level <= gain &&
+    getSpellNameKey(ritual.grant.reference) === getSpellNameKey(spell.name)
   )
 }
 
@@ -720,12 +774,17 @@ export function getManagedClassSpellPool(
     const key = getSpellReferenceKey(spell.name, spell.source)
     targets.set(key, targets.has(key) ? undefined : spell)
   }
+  const pactRitual =
+    slot[1] === 'class-known' && slot[0][1] === 'warlock' && slot[0][2] === 'phb'
+      ? getClassicPactRitualProjection(character, context, targets)
+      : undefined
   const spells = [...targets.values()].flatMap((spell) =>
     spell &&
     permitted(allowed, spell.source) &&
     !targetError(spell, slot, state) &&
     (!state.arcana || hasDefaultManagedSpellRoute(character, spell, slot, state, context)) &&
     !isDirectPreparationAtGain(directPrepared, slot, spell) &&
+    !isClassicPactRitualAtGain(pactRitual, slot, spell) &&
     !optionalFixed.has(getSpellNameKey(spell.name))
       ? [spell]
       : [],
@@ -790,6 +849,7 @@ export function projectManagedClassSpellState(
         : [],
     ),
   )
+  const pactRitual = getClassicPactRitualProjection(character, context, targets)
   const inheritedDomain = character.classProgression.some(isRevisedInheritedDomainOwner)
   const includedDomainReprints = inheritedDomain
     ? getIncludedDomainSpellReprints(context?.oathSpellSourceByKey)
@@ -877,7 +937,9 @@ export function projectManagedClassSpellState(
     const saved = !newManagedSpellIds?.has(managedClassSpellId(choice.slot))
     const constraint =
       targetError(spell, choice.slot, state, saved) ??
-      (!saved && isDirectPreparationAtGain(directPrepared, choice.slot, spell)
+      (!saved &&
+      (isDirectPreparationAtGain(directPrepared, choice.slot, spell) ||
+        isClassicPactRitualAtGain(pactRitual, choice.slot, spell))
         ? 'Choose another spell; this class already grants that spell at this level.'
         : undefined)
     if (constraint) {
@@ -1056,7 +1118,13 @@ export function projectManagedClassSpellState(
   let profiles = base.spells.spellProfiles
   const artificer = getCurrentArtificerRules(character, context?.catalogs)
   const artificerCantrip = getArtificerGrantedCantrip(artificer)
-  const grants = [
+  const grants: Array<{
+    grant: ClassFixedSpellGrant
+    cantrip?: boolean
+    spellLevel?: number
+    castingNote?: string
+    sourceReason?: string
+  }> = [
     ...(artificer && artificerCantrip
       ? [
           {
@@ -1068,22 +1136,15 @@ export function projectManagedClassSpellState(
               reference: artificerCantrip.reference,
             } satisfies ClassFixedSpellGrant,
             cantrip: true,
-            spellLevel: undefined,
-            castingNote: undefined,
-            sourceReason: undefined,
           },
         ]
       : []),
     ...getOptionalClassFixedSpellGrants(character, context?.catalogs).map((grant) => ({
       grant,
-      cantrip: false,
-      spellLevel: undefined,
-      castingNote: undefined,
-      sourceReason: undefined,
     })),
+    ...(pactRitual ? [pactRitual] : []),
     ...directPrepared.map(({ spellLevel, castingNote, sourceReason, ...grant }) => ({
       grant,
-      cantrip: false,
       spellLevel,
       castingNote,
       sourceReason,
@@ -1091,13 +1152,14 @@ export function projectManagedClassSpellState(
   ]
   for (const { grant, cantrip, spellLevel, castingNote, sourceReason } of grants) {
     const prepared = spellLevel !== undefined
-    const spell = targets.get(getSpellReferenceKey(grant.reference))
+    const spellKey = getSpellReferenceKey(grant.reference)
+    const spell = targets.get(spellKey)
     const reason =
       sourceReason ??
       (!spell ||
       !permitted(allowed, spell.source) ||
       (cantrip && spell.level !== 0) ||
-      (prepared && !isAvailableDirectPreparedSpell(spell, spellLevel, grant.target))
+      (prepared && !isAvailableFixedSpell(spell, spellLevel, grant.target))
         ? 'Restore the exact spell printing from the enabled content.'
         : undefined)
     fixedClassSpellStatuses.push({
