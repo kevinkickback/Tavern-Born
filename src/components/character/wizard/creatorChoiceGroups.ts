@@ -232,7 +232,10 @@ export function getCreatorChoiceGroups(
     toolSubtypeOptionsByKind: toolPools,
   })
   const proficiencyOptions = new Map<string, string[]>()
-  const conflictingProficiencies = new Map<string, Set<string>>()
+  const conflictingProficiencies = new Map<
+    string,
+    { domain: ProficiencyBlockDomain; names: Set<string> }
+  >()
   const choices = scopedChoices.filter((choice) => {
     const { id, domain } = choice
     if (domain === 'feats') {
@@ -277,7 +280,7 @@ export function getCreatorChoiceGroups(
                 normalizeOwnerIdentity(choice.sourceTag.sourceRef)),
         ),
       )
-      if (conflicts.length) conflictingProficiencies.set(id, new Set(conflicts))
+      if (conflicts.length) conflictingProficiencies.set(id, { domain, names: new Set(conflicts) })
     }
     return choice.selected.length > 0 || options.length > 0
   })

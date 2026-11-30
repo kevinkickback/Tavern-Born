@@ -476,7 +476,7 @@ test('creates a complete character and persists it across a full reload', async 
         ...cls,
         startingProficiencies: {
           ...cls.startingProficiencies,
-          skills: [{ choose: { from: ['history', 'perception'], count: 1 } }],
+          skills: [{ choose: { from: ['athletics', 'history', 'perception'], count: 2 } }],
         },
       })),
       languages: [
@@ -576,6 +576,8 @@ test('creates a complete character and persists it across a full reload', async 
     await expect(classSkill).toBeFocused()
     await classSkill.click()
     await page.getByRole('option', { name: 'History', exact: true }).click()
+    await classSkill.click()
+    await page.getByRole('option', { name: 'Athletics', exact: true }).click()
     await expect(dialog.getByText('Complete', { exact: true })).toBeVisible()
     await expect(classTab).toHaveAccessibleDescription('Class choices are ready.')
     await expect(next).toBeEnabled()
@@ -624,14 +626,25 @@ test('creates a complete character and persists it across a full reload', async 
     await expect(next).toBeEnabled()
     expect(await readPersistedCharacters(page)).toHaveLength(0)
     await next.click()
+    const overlap = page.getByRole('alertdialog', { name: 'Overlapping class choices' })
+    await expect(overlap).toHaveAccessibleDescription(/Acolyte already grants History/)
+    await overlap.getByRole('button', { name: 'Back to Background' }).click()
+    await expect(overlap).toBeHidden()
+    await expect(next).toBeFocused()
+    await expect(dialog.getByRole('button', { name: /Acolyte\s+PHB/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await next.click()
+    await expect(overlap).toBeVisible()
+    await overlap.getByRole('button', { name: 'Choose replacements' }).click()
     await expect(dialog.getByRole('heading', { name: 'Choose a class' })).toBeVisible()
     const revisitedClassTab = dialog.getByRole('tab', { name: 'Choices', exact: true })
+    await expect(revisitedClassTab).toHaveAttribute('aria-selected', 'true')
     await expect(next).toBeDisabled()
-    await revisitedClassTab.click()
-    await next.press('Enter')
-    const overlappingSkill = dialog.getByRole('button', { name: /^Remove History/ })
-    await expect(overlappingSkill).toBeFocused()
-    await overlappingSkill.click()
+    await expect(dialog.getByRole('button', { name: /^Remove History/ })).toHaveCount(0)
+    await expect(dialog.getByRole('button', { name: /^Remove Athletics/ })).toBeVisible()
+    await expect(classSkill).toBeFocused()
     await dialog.getByRole('combobox', { name: /^Skills · Fighter/ }).click()
     await page.getByRole('option', { name: 'Perception', exact: true }).click()
     await next.click()
@@ -692,6 +705,9 @@ test('creates a complete character and persists it across a full reload', async 
       const characters = (await readPersistedCharacters(page)) as Array<{
         name?: string
         proficiencies?: { languages: string[]; skills: string[] }
+        provenance?: {
+          choices: Array<{ domain: string; sourceTag: { sourceType: string }; selected: string[] }>
+        }
         backgroundEquipmentChoices?: string[]
         currency?: { gp: number }
       }>
@@ -699,13 +715,17 @@ test('creates a complete character and persists it across a full reload', async 
       return {
         languages: created?.proficiencies?.languages.map((language) => language.toLowerCase()),
         skills: created?.proficiencies?.skills,
+        classSkills: created?.provenance?.choices.find(
+          (choice) => choice.domain === 'skills' && choice.sourceTag.sourceType === 'class',
+        )?.selected,
         backgroundEquipmentChoices: created?.backgroundEquipmentChoices,
         gold: created?.currency?.gp,
       }
     })
     .toMatchObject({
       languages: expect.arrayContaining(['elvish', 'halfling']),
-      skills: expect.arrayContaining(['history', 'perception']),
+      skills: expect.arrayContaining(['athletics', 'history', 'perception']),
+      classSkills: ['athletics', 'perception'],
       backgroundEquipmentChoices: ['b'],
       gold: 10,
     })

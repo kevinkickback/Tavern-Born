@@ -43,11 +43,13 @@ import {
 import { applyClassSelectionCommand } from '@/lib/character/commands/classCommands'
 import { synchronizeCreatorRaceChoices } from '@/lib/character/commands/creatorRaceChoices'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import { resolveProficiencyChoiceCommand } from '@/lib/character/commands/featCommands'
 import {
   buildInitialCharacter,
   getInitialEquipmentPolicy,
 } from '@/lib/character/commands/originSelectionCommand'
 import { getEffectiveMaxHP } from '@/lib/characterUtils'
+import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { resolveRaceGrantFilterOptions } from '@/lib/provenance/raceGrantFilterOptions'
 import { getEffectiveSources, normalizeSelectableAllowedSources } from '@/lib/sourceCompatibility'
 import { SOURCE_PRESETS } from '@/lib/sourcePresets'
@@ -137,6 +139,7 @@ export function CharacterCreationWizard({
   )
   const gameData = useGameDataStore((state) => state.gameData)
   const [currentStep, setCurrentStep] = useState(1)
+  const [openClassChoices, setOpenClassChoices] = useState(false)
   const [completedThrough, setCompletedThrough] = useState(0)
   const activeStep = WIZARD_STEPS[currentStep - 1]
   const stepId = activeStep?.id
@@ -153,6 +156,8 @@ export function CharacterCreationWizard({
   const originalValues = useRef<Record<string, unknown>>({})
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [confirmResetChoices, setConfirmResetChoices] = useState(false)
+  const [backgroundConflictNames, setBackgroundConflictNames] = useState<string[]>([])
+  const backgroundConflictOrigin = useRef<HTMLElement | null>(null)
   const resetChoicesOrigin = useRef<HTMLElement | null>(null)
   const discardOrigin = useRef<HTMLElement | null>(null)
   const [validationError, setValidationError] = useState<string | null>(null)
@@ -236,13 +241,19 @@ export function CharacterCreationWizard({
     })
   }, [open, wizardData.sources])
 
+  const goToStep = (step: number, showClassChoices = false) => {
+    setOpenClassChoices(showClassChoices)
+    setCurrentStep(step)
+  }
+
   const resetAndClose = () => {
     discardOrigin.current = null
     setConfirmDiscard(false)
     setConfirmResetChoices(false)
+    setBackgroundConflictNames([])
     resetChoicesOrigin.current = null
     originalValues.current = {}
-    setCurrentStep(1)
+    goToStep(1)
     setCompletedThrough(0)
     setCharacterData(INITIAL_CHARACTER_DATA)
     setChoicesPending(false)
@@ -527,6 +538,59 @@ export function CharacterCreationWizard({
       },
     )
 
+  const replaceOverlappingClassChoices = () => {
+    const current = originDraftStore?.getState().activeCharacter
+    if (!originDraftStore || !current) {
+      setValidationError('Could not load the current class choices. Try again.')
+      return
+    }
+
+    try {
+      const calculation = getCachedCharacterCalculationContext(
+        current,
+        wizardData,
+        gameData?.lookups,
+      )
+      const conflicts = getCreatorChoiceGroups(
+        current,
+        wizardData,
+        'class',
+        calculation.character,
+      ).conflictingProficiencies
+      let updated = current
+      let patch: Partial<Character> = {}
+      for (const [choiceId, { domain, names }] of conflicts) {
+        for (const name of names) {
+          const result = resolveProficiencyChoiceCommand(
+            updated,
+            updated.provenance,
+            domain,
+            name,
+            false,
+            choiceId,
+            calculation.classChoices.catalogs,
+          )
+          patch = { ...patch, ...result.characterPatch }
+          updated = applyCharacterCommandResult(updated, result)
+        }
+      }
+      if (updated !== current) {
+        originDraftStore
+          .getState()
+          .updateCharacter(current.id, { ...patch, provenance: updated.provenance })
+        if (originDraftStore.getState().activeCharacter === current)
+          throw new Error('Could not clear the overlapping class choices. Try again.')
+      }
+      setValidationError(null)
+      backgroundConflictOrigin.current = null
+      goToStep(WIZARD_STEPS.findIndex((step) => step.id === 'class') + 1, true)
+    } catch (error) {
+      setValidationError(
+        error instanceof Error ? error.message : 'Could not update the class choices.',
+      )
+    }
+  }
+
   const handleNext = (resetChoicesConfirmed = false) => {
     if (!stepId) return
     if (choicesReviewRef.current?.check() === false) {
@@ -554,21 +618,34 @@ export function CharacterCreationWizard({
           wizardData,
           gameData?.lookups,
         ).character
-        const raceConflict =
+        if (
           getCreatorChoiceGroups(raceSnapshot, wizardData, 'race', effective)
             .conflictingProficiencies.size > 0
-        const classConflict =
-          stepId === 'background' &&
-          getCreatorChoiceGroups(current, wizardData, 'class', effective).conflictingProficiencies
-            .size > 0
-        if (raceConflict || classConflict) {
-          const scope = raceConflict ? 'race' : 'class'
+        ) {
           setValidationError(null)
-          setCurrentStep(WIZARD_STEPS.findIndex((step) => step.id === scope) + 1)
+          goToStep(WIZARD_STEPS.findIndex((step) => step.id === 'race') + 1)
           toast.info(
-            `Review the ${scope} choices. A later grant already provides one of those proficiencies.`,
+            'Review the race choices. A later grant already provides one of those proficiencies.',
           )
           return
+        }
+        if (stepId === 'background') {
+          const conflicts = getCreatorChoiceGroups(
+            current,
+            wizardData,
+            'class',
+            effective,
+          ).conflictingProficiencies
+          if (conflicts.size > 0) {
+            const names = [...conflicts.values()].flatMap(({ names }) =>
+              [...names].map(formatProficiencyLabel),
+            )
+            backgroundConflictOrigin.current =
+              document.activeElement instanceof HTMLElement ? document.activeElement : null
+            setValidationError(null)
+            setBackgroundConflictNames([...new Set(names)])
+            return
+          }
         }
       }
     }
@@ -585,14 +662,14 @@ export function CharacterCreationWizard({
     setValidationError(null)
     if (currentStep < WIZARD_STEPS.length) {
       setCompletedThrough(Math.max(completedThrough, currentStep))
-      setCurrentStep(currentStep + 1)
+      goToStep(currentStep + 1)
     } else handleFinish()
   }
 
   const revisitStep = (step: number) => {
     if (isCreating || step < 1 || step >= currentStep) return
     setValidationError(null)
-    setCurrentStep(step)
+    goToStep(step)
   }
 
   const updateCharacterData = (updates: Partial<CharacterWizardData>) => {
@@ -716,6 +793,7 @@ export function CharacterCreationWizard({
               originDraftStore={originDraftStore}
               onChoicesPendingChange={setChoicesPending}
               choicesReviewRef={choicesReviewRef}
+              defaultView={stepId === 'class' && openClassChoices ? 'choices' : undefined}
               recursiveLookup={wizardData.recursiveLookup}
               classes={wizardData.classes}
               backgrounds={wizardData.backgrounds}
@@ -740,6 +818,39 @@ export function CharacterCreationWizard({
               !validateStep(stepId, characterData, wizardData).valid)
           }
         />
+        <AlertDialog
+          open={backgroundConflictNames.length > 0}
+          onOpenChange={(open) => {
+            if (!open) setBackgroundConflictNames([])
+          }}
+        >
+          <AlertDialogContent
+            onCloseAutoFocus={(event) => {
+              if (openClassChoices) {
+                event.preventDefault()
+                choicesReviewRef.current?.check()
+              } else if (backgroundConflictOrigin.current?.isConnected) {
+                event.preventDefault()
+                backgroundConflictOrigin.current.focus()
+              }
+            }}
+          >
+            <AlertDialogHeader>
+              <AlertDialogTitle>Overlapping class choices</AlertDialogTitle>
+              <AlertDialogDescription>
+                {background?.name ?? 'Your background'} already grants{' '}
+                {backgroundConflictNames.join(', ')}. You can change your background or keep it and
+                choose replacements for those class picks.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Back to Background</AlertDialogCancel>
+              <AlertDialogAction onClick={replaceOverlappingClassChoices}>
+                Choose replacements
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         <AlertDialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
           <AlertDialogContent
             onCloseAutoFocus={(event) => {

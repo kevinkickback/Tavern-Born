@@ -176,7 +176,7 @@ export function CreatorChoices({
         )
           return null
         const options = proficiencyOptions.get(choice.id) ?? []
-        const conflicts = conflictingProficiencies.get(choice.id)
+        const conflicts = conflictingProficiencies.get(choice.id)?.names
         const update = (name: string, adding: boolean) => {
           if (store.getState().activeCharacter !== character) return
           if (domain !== 'tools') {
