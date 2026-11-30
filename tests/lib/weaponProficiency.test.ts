@@ -27,6 +27,14 @@ describe('isProficientWithWeapon', () => {
     )
   })
 
+  it('does not interpret a different or variant property UID as standard Finesse', () => {
+    const grant = ['Martial weapons that have the Finesse or Light property']
+    const martial = { name: 'Training Blade', weaponCategory: 'martial' }
+    expect(isProficientWithWeapon(grant, { ...martial, property: ['F|CUSTOM'] })).toBe(false)
+    expect(isProficientWithWeapon(grant, { ...martial, property: ['F|PHB|variant'] })).toBe(false)
+    expect(isProficientWithWeapon(grant, { ...martial, property: ['F'] })).toBe(true)
+  })
+
   it('matches category labels without accepting another category', () => {
     expect(
       isProficientWithWeapon(['simple weapons'], {

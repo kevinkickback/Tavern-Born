@@ -11,7 +11,7 @@ import { getFixedFeatOptionKey, resolveFixedFeatGrant } from '@/lib/featGrants'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import type { SourceTag } from '@/lib/provenance/types'
 import type { Feat5e } from '@/types/5etools'
-import type { Character, FeatOptionSelections } from '@/types/character'
+import type { Character, Feat, FeatOptionSelections } from '@/types/character'
 
 /** Read-only UI focus; this never becomes a saved feat option owner. */
 export function getFeatSetupFocusKey(
@@ -35,9 +35,11 @@ export function getFeatSetupFocusKey(
   ])
 }
 
+type FeatSetupTarget = FeatOptionTarget & Pick<Feat, 'className' | 'classSource' | 'classLevel'>
+
 interface FeatSetupOwner {
   provider?: SourceTag
-  target: FeatOptionTarget & { source: string }
+  target: FeatSetupTarget & { source: string }
   focusKey: string
   label: string
   view: 'character' | 'bonus'
@@ -52,7 +54,7 @@ export function getFeatSetupOwners(
 ): FeatSetupOwner[] {
   const rows: FeatSetupOwner[] = []
   const add = (
-    target: FeatOptionTarget,
+    target: FeatSetupTarget,
     options: FeatOptionSelections | undefined,
     label: string,
     provider?: SourceTag,

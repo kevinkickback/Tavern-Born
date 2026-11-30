@@ -672,9 +672,11 @@ test('creates a complete character and persists it across a full reload', async 
     await expect(dialog.getByText('26 of 27 points remaining')).toBeVisible()
     await expect(next).toBeDisabled()
     await next.press('Enter')
-    await expect(dialog.getByRole('alert')).toHaveText(
-      /Spend all 27 Point Buy points before continuing/,
-    )
+    const headingRow = dialog
+      .getByRole('heading', { name: 'Set ability scores' })
+      .locator('xpath=../..')
+    const pointBuyWarning = headingRow.getByRole('alert')
+    await expect(pointBuyWarning).toHaveText(/Spend all 27 Point Buy points before continuing/)
     for (const [ability, increases] of [
       ['strength', 6],
       ['dexterity', 7],
@@ -684,6 +686,7 @@ test('creates a complete character and persists it across a full reload', async 
       for (let index = 0; index < increases; index++) await increase.click()
     }
     await expect(dialog.getByText('0 of 27 points remaining')).toBeVisible()
+    await expect(pointBuyWarning).toHaveCount(0)
     await next.click()
   })
 

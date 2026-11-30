@@ -194,7 +194,7 @@ export function BuildProficienciesPage() {
     for (const item of [...itemsBase, ...items]) {
       const name = normalizeKey(item.name)
       if (candidates.has(name) && covered.get(name) !== false)
-        covered.set(name, isProficientWithWeapon(grants, item))
+        covered.set(name, !item.sourceIdentityConflict && isProficientWithWeapon(grants, item))
     }
     return [
       ...character.proficiencies.weapons,

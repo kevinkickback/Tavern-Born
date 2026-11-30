@@ -125,8 +125,10 @@ export function isProficientWithWeapon(
       const qualified = stripItemTag(proficiency)
       if (qualified === LIGHT || qualified === LIGHT_OR_FINESSE)
         return getItemPropertyReferences(weapon.property ?? weapon.properties).some((reference) => {
-          const code = getItemPropertyUid(reference).split('|')[0].trim().toUpperCase()
-          return code === 'L' || (code === 'F' && qualified === LIGHT_OR_FINESSE)
+          const [code, source, ...extra] = getItemPropertyUid(reference).split('|').map(normalized)
+          // Bare property UIDs default to PHB; a custom source may reuse the same abbreviation.
+          if (extra.length || (source && source !== 'phb' && source !== 'xphb')) return false
+          return code === 'l' || (code === 'f' && qualified === LIGHT_OR_FINESSE)
         })
     }
     return range.length > 0 && proficiency === `${category} ${range} weapons`

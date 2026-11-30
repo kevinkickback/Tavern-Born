@@ -46,6 +46,7 @@ export function getRogueJourneyResources(
       result.push({
         id: 'rogue-stroke-of-luck',
         label: 'Stroke of Luck',
+        previewEntries: feature?.entries,
         maxPerLevel: maxAtGain(stroke.level, 1),
         restType: 'short',
       })
@@ -82,7 +83,7 @@ export function getRogueJourneyResources(
           levelColumn: 'Rogue Level',
         },
       )
-      if (def) result.push({ id, ...def })
+      if (def) result.push({ id, ...def, previewEntries: feature.entries })
       continue
     }
     const text = classResourceProse(feature.entries).join(' ')
@@ -123,6 +124,7 @@ export function getRogueJourneyResources(
     result.push({
       id,
       label: name,
+      previewEntries: feature.entries,
       maxPerLevel: maxAtGain(feature.level, uses),
       restType: single || partial ? 'short' : 'long',
       ...(partial && { recovery: { shortRest: 1, longRest: 'all' } }),

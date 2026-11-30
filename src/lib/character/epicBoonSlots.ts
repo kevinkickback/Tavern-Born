@@ -27,6 +27,7 @@ import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { getClassChoiceDeclaration } from './classChoiceIdentity'
 import { applyCharacterCommandResult } from './commands/featCommandSupport'
 import { replaceFeatSelectionsCommand } from './commands/featCommands'
+import { getFeatPrerequisiteEvidence } from './featPrerequisiteEvidence'
 import { getFeatSetupOwners } from './featSetupOwners'
 import { getRevisedClassFeatSlot } from './revisedClassFeatSlot'
 
@@ -306,6 +307,7 @@ type Replacement =
 interface SelectionAuthority {
   catalogs: ClassChoiceFeatureCatalogs
   rawClasses?: Readonly<Record<string, Class5e>>
+  originLookups?: NonNullable<Parameters<typeof getFeatPrerequisiteEvidence>[3]>['originLookups']
   feats: readonly Feat5e[]
   /** Calculated against the actor after removing the previous claim. */
   prerequisites: PrereqCharacterSnapshot
@@ -359,6 +361,16 @@ export function replaceEpicBoonSelection(
         )) ||
       !checkAllPrerequisites(feat, {
         ...authority.prerequisites,
+        ...getFeatPrerequisiteEvidence(cleared, authority.catalogs, authority.feats, {
+          progression: earned.progression,
+          maximumLevel: earned.maximumCharacterLevel,
+          rawClasses: authority.rawClasses,
+          originLookups: authority.originLookups,
+        }),
+        progression: earned.progression.map((entry) => ({
+          ...findClassReference(entry, authority.prerequisites.progression),
+          ...entry,
+        })),
         maximumCharacterLevel: earned.maximumCharacterLevel,
         hasSpellcastingFeature: earned.hasSpellcastingFeature,
       }).met

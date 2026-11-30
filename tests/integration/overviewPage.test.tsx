@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { parseClasses, parseClassFeatures } from '@/lib/5etools/parsers'
 import type { CharacterReadinessIssue } from '@/lib/readiness/types'
 import { BuildBackgroundPage } from '@/pages/build/background/BackgroundPage'
 import { OverviewAttention } from '@/pages/build/overview/OverviewAttention'
@@ -13,7 +14,8 @@ import { BuildOverviewPage as OverviewPage } from '@/pages/build/overview/Overvi
 import '@/pages/build/overview/OverviewSections'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { Class5e, Race5e } from '@/types/5etools'
+import type { Class5e, ClassFeature, Race5e } from '@/types/5etools'
+import fighterRules from '../../resources/srd/data/class/class-fighter.json'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import {
   makeClassFixture,
@@ -469,6 +471,13 @@ describe('BuildOverviewPage', () => {
       items: [
         { name: 'Magic Wand', source: 'TEST', type: 'WD', weight: 1, entries: ['A carved wand.'] },
         { name: 'Choice Relic', source: 'TEST', type: 'W', entries: ['A chosen relic.'] },
+        {
+          name: 'Longsword',
+          source: 'TEST',
+          type: 'M',
+          dmg1: '1d8',
+          entries: ['Catalog sword rules.'],
+        },
       ],
     }
     enrichedData.lookups = buildGameDataLookups(enrichedData)
@@ -499,6 +508,16 @@ describe('BuildOverviewPage', () => {
       ],
       feats: [{ id: 'feat-1', name: 'Alert', source: 'TEST', description: '' }],
       equipment: [
+        {
+          id: 'test-sword',
+          name: 'Longsword',
+          source: 'TEST',
+          type: 'M',
+          dmg1: '1d8',
+          quantity: 1,
+          equipped: false,
+          description: 'Player-written sword description.',
+        },
         {
           id: 'item-1',
           name: 'Magic Wand',
@@ -629,6 +648,11 @@ describe('BuildOverviewPage', () => {
     await user.click(attacksHeading)
     const attacks = within(screen.getByRole('tabpanel', { name: 'Attacks & actions' }))
     expect(attacks.queryByText('Magic Missile')).toBeNull()
+    await user.click(attacks.getByRole('button', { name: 'Longsword' }))
+    const weapon = within(screen.getByRole('dialog', { name: 'Longsword preview' }))
+    expect(weapon.getByText('Catalog sword rules.')).toBeTruthy()
+    expect(weapon.queryByText(/to hit|Player-written sword description|Not equipped/)).toBeNull()
+    await user.keyboard('{Escape}')
     expect(attacks.queryByText('Test action description.')).toBeNull()
     await user.click(attacks.getByRole('button', { name: 'Test Manual Action' }))
     expect(screen.getByText('Test action description.')).toBeTruthy()
@@ -647,7 +671,7 @@ describe('BuildOverviewPage', () => {
     expect(screen.queryByText('Spend a use to focus.')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Test Focus' }))
     const resource = within(screen.getByRole('dialog', { name: 'Test Focus preview' }))
-    expect(resource.getByText(/2\/2 available/)).toBeTruthy()
+    expect(resource.queryByText(/2\/2 available/)).toBeNull()
     expect(resource.getByText('Spend a use to focus.')).toBeTruthy()
     await user.keyboard('{Escape}')
 
@@ -670,6 +694,65 @@ describe('BuildOverviewPage', () => {
       expect(preview.getByText(description)).toBeTruthy()
       await user.keyboard('{Escape}')
     }
+  })
+
+  test('uses earned rules for table and prose class resources, with a fallback if rules are missing', async () => {
+    const user = userEvent.setup()
+    const data = useGameDataStore.getState().gameData!
+    const gameData = {
+      ...data,
+      classes: parseClasses(fighterRules) as Class5e[],
+      classFeatures: parseClassFeatures(fighterRules) as ClassFeature[],
+    }
+    gameData.lookups = buildGameDataLookups(gameData)
+    useGameDataStore.setState({ gameData })
+    const current = useCharacterStore.getState().activeCharacter!
+    const character = {
+      ...current,
+      originSystem: '2024' as const,
+      classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 2 }],
+      classResources: { 'fighter-second-wind': 0 },
+      allowedSources: ['PHB', 'XPHB', 'TEST'],
+    }
+    useCharacterStore.setState({ activeCharacter: character, characters: [character] })
+
+    render(
+      <MemoryRouter>
+        <BuildOverviewPage />
+      </MemoryRouter>,
+    )
+
+    await user.click(await screen.findByRole('tab', { name: 'Resources' }))
+    await user.click(screen.getByRole('button', { name: 'Second Wind' }))
+    const preview = within(screen.getByRole('dialog', { name: 'Second Wind preview' }))
+    expect(preview.getByText(/Second Wind column of the Fighter Features table/)).toBeTruthy()
+    expect(preview.queryByText(/0\/2 available/)).toBeNull()
+    await user.keyboard('{Escape}')
+
+    const actionSurge = screen.getByRole('button', { name: 'Action Surge' })
+    await user.click(actionSurge)
+    const surgePreview = within(screen.getByRole('dialog', { name: 'Action Surge preview' }))
+    expect(surgePreview.getByText(/You can push yourself beyond your normal limits/)).toBeTruthy()
+    expect(surgePreview.getByText('Magic')).toBeTruthy()
+    await user.keyboard('{Escape}')
+
+    const missingDocument = {
+      ...fighterRules,
+      classFeature: fighterRules.classFeature.filter(
+        (feature) => feature.name !== 'Action Surge' || feature.source !== 'XPHB',
+      ),
+    }
+    const missingRule = {
+      ...gameData,
+      classes: parseClasses(missingDocument) as Class5e[],
+      classFeatures: parseClassFeatures(missingDocument) as ClassFeature[],
+    }
+    missingRule.lookups = buildGameDataLookups(missingRule)
+    await act(() => useGameDataStore.setState({ gameData: missingRule }))
+    await user.click(screen.getByRole('button', { name: 'Action Surge' }))
+    const fallback = within(screen.getByRole('dialog', { name: 'Action Surge preview' }))
+    expect(fallback.queryByText('Magic')).toBeNull()
+    expect(fallback.getByText('Restores all uses on a short or long rest')).toBeTruthy()
   })
 
   test.each([

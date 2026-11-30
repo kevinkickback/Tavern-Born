@@ -119,6 +119,7 @@ export function getFighterSuperiorityDice(
         label: 'Superiority Dice',
         maxPerLevel,
         restType: 'short',
+        previewEntries: rule?.entries,
       }
     : undefined
 }
@@ -168,6 +169,7 @@ export function getInheritedSuperiorityDice(
         label: 'Superiority Dice',
         maxPerLevel,
         restType: 'short',
+        previewEntries: current.feature.entries,
       }
     : undefined
 }

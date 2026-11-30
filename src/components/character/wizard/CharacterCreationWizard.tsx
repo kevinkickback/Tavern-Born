@@ -804,7 +804,26 @@ export function CharacterCreationWizard({
         </div>
       </div>
     )
-  const intro = stepId === 'content' ? null : renderIntro()
+  const pointBuyBlocked =
+    stepId === 'abilities' &&
+    characterData.abilityScoreMethod === 'point-buy' &&
+    !validateStep(stepId, characterData, wizardData).valid
+  const pointBuyWarning = pointBuyBlocked ? validationError : null
+  const intro =
+    stepId === 'content'
+      ? null
+      : renderIntro(
+          undefined,
+          pointBuyWarning && (
+            <p
+              role="alert"
+              className="ml-auto flex items-center gap-2 text-right text-sm font-normal text-destructive/90"
+            >
+              <Warning className="size-4 shrink-0" aria-hidden="true" />
+              {pointBuyWarning}
+            </p>
+          ),
+        )
   const usesSplitLayout = stepId === 'basics' || stepId === 'rules'
 
   return (
@@ -828,7 +847,7 @@ export function CharacterCreationWizard({
             stepId === 'content' ? 'overflow-hidden max-lg:py-3' : 'overflow-y-auto',
           )}
         >
-          {validationError && stepId !== 'basics' && (
+          {validationError && stepId !== 'basics' && !pointBuyWarning && (
             <Alert
               variant="destructive"
               className={cn('mb-4 shrink-0', stepId === 'rules' && 'mx-4 mt-4 sm:mx-6')}
@@ -873,9 +892,7 @@ export function CharacterCreationWizard({
             ((stepId === 'race' || stepId === 'class' || stepId === 'background') &&
               choicesPending &&
               !getCurrentOverlaps()?.overlaps.some(({ scope }) => scope === stepId)) ||
-            (stepId === 'abilities' &&
-              characterData.abilityScoreMethod === 'point-buy' &&
-              !validateStep(stepId, characterData, wizardData).valid)
+            pointBuyBlocked
           }
         />
         <CreatorProficiencyOverlapDialog

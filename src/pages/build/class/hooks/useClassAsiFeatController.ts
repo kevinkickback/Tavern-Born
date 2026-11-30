@@ -24,6 +24,7 @@ import {
   replaceEpicBoonSelection,
   withoutEpicBoonSelection,
 } from '@/lib/character/epicBoonSlots'
+import { getFeatPrerequisiteEvidence } from '@/lib/character/featPrerequisiteEvidence'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { getRevisedClassFeatSlot } from '@/lib/character/revisedClassFeatSlot'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
@@ -149,15 +150,17 @@ export function useClassAsiFeatController({
   const characterSnapshot = useMemo(
     () =>
       buildPrerequisiteSnapshot({
-        character,
+        character: calculationContext?.character ?? character,
         classProgression,
         classLookup,
         effectiveAbilityScores: calculationContext?.abilityScores.total,
         classChoiceFeatureCatalogs: calculationContext?.classChoices.catalogs,
         classChoicePrerequisites: calculationContext?.classChoices.prerequisites,
         effectiveSpellProfiles: calculationContext?.character.spells.spellProfiles,
+        featCatalog: feats,
+        featOriginLookups: calculationContext?.lookups.primary,
       }),
-    [character, calculationContext, classProgression, classLookup],
+    [character, calculationContext, classProgression, classLookup, feats],
   )
   const totalAsi = useMemo(
     () =>
@@ -293,6 +296,12 @@ export function useClassAsiFeatController({
     return {
       ...characterSnapshot,
       ...slot,
+      ...getFeatPrerequisiteEvidence(remaining.character, remaining.classChoices.catalogs, feats, {
+        progression: slot.progression,
+        maximumLevel: slot.maximumCharacterLevel,
+        rawClasses: remaining.lookups.raw.classesByKey,
+        originLookups: remaining.lookups.primary,
+      }),
       abilityScores: remaining.abilityScores.total,
       features: remaining.character.features,
       spells:
@@ -317,6 +326,7 @@ export function useClassAsiFeatController({
     characterSnapshot,
     epicPicker,
     epicReplacementContext,
+    feats,
   ])
   const featModalFeats = useMemo(() => {
     const counts = new Map<string, number>()
@@ -413,6 +423,7 @@ export function useClassAsiFeatController({
             feats,
             prerequisites: featPickerSnapshot,
             rawClasses: calculationContext?.lookups.raw.classesByKey,
+            originLookups: calculationContext?.lookups.primary,
           }
         : undefined,
     )

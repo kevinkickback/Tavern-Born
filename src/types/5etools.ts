@@ -403,6 +403,8 @@ export interface Raw5ePrereq {
   spell?: string | Array<string | { choose: string; entry: string; entrySummary?: string }>
   pact?: string
   patron?: string
+  feature?: string[]
+  feat?: string[]
   /** Preserve conditions the eligibility checker cannot yet evaluate. */
   [key: string]: unknown
 }

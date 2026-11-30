@@ -574,6 +574,7 @@ export function getCreatorChoiceGroups(
       const printings = equipment.get(normalizeKey(name))
       return (
         printings?.every((item) => {
+          if (item.sourceIdentityConflict) return false
           if (domain === 'weapons')
             return isProficientWithWeapon(
               proficiencies.filter((value) => currentWeapons?.has(normalizeKey(value))),

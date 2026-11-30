@@ -199,6 +199,13 @@ describe('race commands', () => {
     expect(getCreatorProficiencyOverlaps(picked, catalog, 'race', effective)).toMatchObject([
       { previous: 'Shortsword', options: [], grant: { sourceName: 'Fighter' } },
     ])
+    const conflictedCatalog = {
+      ...catalog,
+      itemsBase: items.map((item) =>
+        item.name === 'Shortsword' ? { ...item, sourceIdentityConflict: true } : item,
+      ),
+    }
+    expect(getCreatorProficiencyOverlaps(picked, conflictedCatalog, 'race', effective)).toEqual([])
   })
 
   test('Creator replaces a racial Skilled pick and preserves its other picks and the background grant', () => {

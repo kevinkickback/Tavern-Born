@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test } from 'vitest'
+import { parseItems } from '@/lib/5etools/parsers/basic'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { resolveProficiencyChoiceCommand } from '@/lib/character/commands/featCommands'
@@ -20,10 +21,7 @@ afterEach(() => {
   useGameDataStore.setState({ gameData: null })
 })
 
-test.each([
-  ['2014', 'PHB', 'Fighter', 'Granted'],
-  ['2024', 'XPHB', 'Rogue', 'Available'],
-] as const)('%s Weapons honors the %s %s grant and lets saved picks be removed', (originSystem, source, name, longswordStatus) => {
+function makeWeaponChoice(originSystem: '2014' | '2024', source: string, name: string) {
   const folder = 'resources/srd/data'
   const parsed = parseClassDocument(
     JSON.parse(readFileSync(`${folder}/class/class-${name.toLowerCase()}.json`, 'utf8')),
@@ -52,6 +50,14 @@ test.each([
     (domain, filter) => resolveRaceGrantFilterOptions(domain, filter, data),
   )
   const choice = character.provenance.choices.find(({ domain }) => domain === 'weapons')!
+  return { character, choice, data }
+}
+
+test.each([
+  ['2014', 'PHB', 'Fighter', 'Granted'],
+  ['2024', 'XPHB', 'Rogue', 'Available'],
+] as const)('%s Weapons honors the %s %s grant and lets saved picks be removed', (originSystem, source, name, longswordStatus) => {
+  const { character, choice, data } = makeWeaponChoice(originSystem, source, name)
   const saved = applyCharacterCommandResult(
     character,
     resolveProficiencyChoiceCommand(
@@ -87,4 +93,34 @@ test.each([
   expect(within(longsword).getByText(longswordStatus)).toBeTruthy()
   fireEvent.click(longsword)
   expect(selected()).toEqual(longswordStatus === 'Available' ? ['Longsword'] : [])
+})
+
+test('Weapons requires a verified printing before treating a category-covered choice as granted', async () => {
+  const { character, choice, data } = makeWeaponChoice('2024', 'XPHB', 'Rogue')
+  const shortsword = data.itemsBase.find(({ name }) => name === 'Shortsword')!
+  const [conflicted] = parseItems({ baseitem: [shortsword, { ...shortsword }] }) as Item5e[]
+  expect(conflicted.sourceIdentityConflict).toBe(true)
+  useGameDataStore.setState({
+    gameData: { ...data, itemsBase: [conflicted] },
+  })
+  setActiveCharacter(character)
+  render(
+    <MemoryRouter initialEntries={['/build/proficiencies']}>
+      <BuildProficienciesPage />
+    </MemoryRouter>,
+  )
+  fireEvent.click(screen.getByRole('tab', { name: /^Weapons/ }))
+  const row = () => screen.getByRole('button', { name: /^Shortsword/ })
+  expect(within(row()).getByText('Available')).toBeTruthy()
+  fireEvent.click(row())
+  expect(within(row()).getByText('Chosen')).toBeTruthy()
+
+  act(() => useGameDataStore.setState({ gameData: data }))
+  fireEvent.click(row())
+  await waitFor(() => expect(within(row()).getByText('Granted')).toBeTruthy())
+  expect(
+    useCharacterStore
+      .getState()
+      .activeCharacter?.provenance.choices.find(({ id }) => id === choice.id)?.selected,
+  ).toEqual([])
 })

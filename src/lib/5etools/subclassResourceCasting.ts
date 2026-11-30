@@ -235,6 +235,7 @@ export function getAuthoredSubclassResource(
     ),
     restType: 'long',
     inheritedFeature: true,
+    previewEntries: pool.feature.entries,
     usageText: initiative
       ? `${pool.usage} Regain one when you roll Initiative with none.`
       : pool.usage,

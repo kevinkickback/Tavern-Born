@@ -69,20 +69,21 @@ export function getInheritedClassResources(
 ): ClassResourceDef[] {
   return rules.flatMap(([template, name, label, restType, gains, digest]) => {
     if (norm(entry.name) === template && norm(entry.source) === 'xphb') return []
-    const earned = gains.filter(([level]) =>
-      getEarnedDirectClassFeature(
+    const earned = gains.flatMap(([level, amount]) => {
+      const rule = getEarnedDirectClassFeature(
         character,
         entry,
         catalogs,
         `class-feature|${norm(name)}|${template}|xphb|${level}|xphb`,
         (row) =>
           Array.isArray(row.entries) && getFeatureSourceDigest(row.entries, false) === digest,
-      ),
-    )
-    if (!earned.length || earned[0][0] !== gains[0][0]) return []
+      )
+      return rule ? [{ level, amount, entries: rule.feature.entries }] : []
+    })
+    if (earned[0]?.level !== gains[0][0]) return []
     const maxPerLevel = Array.from({ length: 20 }, (_, index) =>
       earned.reduce(
-        (max, [level, amount]) =>
+        (max, { level, amount }) =>
           max + (index + 1 >= level ? amount * (name === 'Lay on Hands' ? index + 1 : 1) : 0),
         0,
       ),
@@ -94,6 +95,7 @@ export function getInheritedClassResources(
         label,
         maxPerLevel,
         restType,
+        previewEntries: earned[0].entries,
       },
     ]
   })

@@ -210,8 +210,11 @@ export function BuildBackgroundPage() {
         classChoiceFeatureCatalogs: calculationContext?.classChoices.catalogs,
         classChoicePrerequisites: calculationContext?.classChoices.prerequisites,
         effectiveSpellProfiles: calculationContext?.character.spells.spellProfiles,
+        featCatalog: feats,
+        featOriginLookups: calculationContext?.lookups.primary,
+        classLookup: calculationContext?.lookups.raw.classesByKey,
       }),
-    [character, calculationContext],
+    [character, calculationContext, feats],
   )
 
   const handleOpenFeatModal = useCallback((choiceId: string) => {

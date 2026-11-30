@@ -1,7 +1,7 @@
 import { CLASSIC_WILD_SHAPE_RESOURCE_ID, isClassicDruid } from '@/lib/5etools/archdruidSource'
 import { getArtificerClassResources } from '@/lib/5etools/artificerJourneyRules'
 import { getAuthoredFeatureUses } from '@/lib/5etools/authoredFeatureUses'
-import { hasCurrentWarriorOfTheGods } from '@/lib/5etools/barbarianJourneySources'
+import { getCurrentWarriorOfTheGods } from '@/lib/5etools/barbarianJourneySources'
 import { getClassResourceDefs } from '@/lib/5etools/classData'
 import { findClassReference } from '@/lib/5etools/classReference'
 import {
@@ -169,7 +169,7 @@ export function getCharacterClassResources(
           proficiencyBonus,
         ),
       )
-    if (
+    const light =
       catalogs &&
       current &&
       getNativeHealingLightOwner(entry) &&
@@ -177,9 +177,9 @@ export function getCharacterClassResources(
         HEALING_LIGHT_TARGET,
         HEALING_LIGHT_RULE_DIGEST,
       )
-    )
-      earned.push(healingLight)
-    if (hasCurrentWarriorOfTheGods(current, entry)) earned.push(warriorOfTheGods)
+    if (light) earned.push({ ...healingLight, previewEntries: light.entries })
+    const warrior = getCurrentWarriorOfTheGods(current, entry)
+    if (warrior) earned.push({ ...warriorOfTheGods, previewEntries: warrior.entries })
     const superiority =
       getFighterSuperiorityDice(character, entry, catalogs?.classes) ??
       getInheritedSuperiorityDice(character, entry, catalogs)
@@ -259,6 +259,8 @@ export function getCharacterClassResources(
                 : definition.usageText,
           className: entry.name,
           classSource: entry.source,
+          declarationTarget: definition.declarationTarget,
+          previewEntries: definition.previewEntries,
           inherited: !!(definition.inheritedFeature || definition.declarationTarget),
         },
       ]

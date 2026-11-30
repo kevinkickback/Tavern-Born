@@ -279,13 +279,15 @@ export function getSorcererResourceDefs(current: CurrentSorcerer): ClassResource
     }
     resources.push({ ...points, recovery, restType: restoration ? 'short' : 'long' })
   }
-  if (getInnateSorcery(current)) {
+  const innate = getInnateSorcery(current)
+  if (innate) {
     resources.push({
       id: INNATE_SORCERY_ID,
       label: 'Innate Sorcery',
       maxPerLevel: Array(20).fill(2),
       restType: 'long',
       recovery: { longRest: 'all' },
+      previewEntries: innate.entries,
     })
   }
   return resources

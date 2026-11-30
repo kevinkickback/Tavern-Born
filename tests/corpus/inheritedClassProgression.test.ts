@@ -2132,7 +2132,12 @@ describe.runIf(available)('configured inherited class progression', () => {
     expect(resource(tactician, 'Action Surge')).toBeUndefined()
     const veteran = reachLevel(tactician, 2)
     const surge = resource(veteran, 'Action Surge')
-    expect(surge).toMatchObject({ max: 1 })
+    expect(surge).toMatchObject({
+      max: 1,
+      previewEntries: expect.arrayContaining([
+        expect.stringContaining('except the {@action Magic|XPHB} action'),
+      ]),
+    })
     expect(surge?.id).not.toBe(resource(warrior, 'Action Surge')?.id)
     expect(resource({ ...veteran, allowedSources: ['XPHB'] }, 'Action Surge')).toBeUndefined()
   })

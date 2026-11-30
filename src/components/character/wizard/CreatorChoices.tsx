@@ -92,6 +92,9 @@ export function CreatorChoices({
     classChoiceFeatureCatalogs: context.classChoices.catalogs,
     classChoicePrerequisites: context.classChoices.prerequisites,
     effectiveSpellProfiles: profiles,
+    featCatalog: rules.feats,
+    featOriginLookups: context.lookups.primary,
+    classLookup: context.lookups.raw.classesByKey,
   })
   const replaceFeatSpells = (
     target: FeatOptionTarget,

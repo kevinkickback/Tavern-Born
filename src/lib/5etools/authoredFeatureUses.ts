@@ -84,6 +84,7 @@ export function getAuthoredFeatureUses(
         maxPerLevel: Array.from({ length: 20 }, (_, index) => (index + 1 >= level ? maximum : 0)),
         restType: rule.short ? 'short' : 'long',
         inheritedFeature: true,
+        previewEntries: feature.entries,
         ...(rule.usageText && { usageText: rule.usageText }),
         ...(rule.die && {
           recovery: { longRest: 'all', unit: 'dice' },
