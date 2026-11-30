@@ -3,7 +3,7 @@
 
 ## Fixes
 
-* 5e Warlocks with Pact of the Chain now automatically learn *Find Familiar* as a ritual option outside their spells-known limit. The spell appears on the character sheet and no longer prompts for a spell choice.
+* Fixed an incorrect “Needs attention” warning about spell choices for 5e Warlocks with Pact of the Chain.
 
 </details>
 
