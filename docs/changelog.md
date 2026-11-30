@@ -3,7 +3,7 @@
 
 ## Fixes
 
-* Fixed an incorrect “Needs attention” warning about spell choices for 5e Warlocks with Pact of the Chain.
+* Fixed an incorrect “Needs attention” warning about spell choices for Warlocks with Pact of the Chain in both 5e and 5.5e.
 
 </details>
 

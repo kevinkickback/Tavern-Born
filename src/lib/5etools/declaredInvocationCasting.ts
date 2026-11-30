@@ -17,7 +17,7 @@ const learning = new RegExp(
   `^You learn the \\{@spell (${qualified})\\} spell and can cast it as a \\{@action Magic\\|XPHB\\} action without expending a spell slot\\.( When you cast the spell, you summon (?:a|an) \\{@creature ${qualified}\\} familiar\\.)?$`,
 )
 const familiarForms = new RegExp(
-  `^When you cast the spell, you choose one of the normal forms for your familiar or one of the following special forms: \\{@creature ${qualified}\\}(?:, \\{@creature ${qualified}\\})*, or \\{@creature ${qualified}\\} \\(see appendix [A-Z] for the familiar's stat block\\)\\.$`,
+  `^When you cast the spell, you choose one of the normal forms for your familiar or one of the following special forms: \\{@creature ${qualified}\\}(?:, \\{@creature ${qualified}\\})*, or \\{@creature ${qualified}\\} \\(see (?:appendix [A-Z]|"[^"()]+") for the familiar's stat block\\)\\.$`,
 )
 const familiarAttack =
   /^Additionally, when you take the \{@action Attack\|XPHB\} action, you can forgo one of your own attacks to allow your familiar to make one attack(?: of its own)? with its \{@variantrule Reaction\|XPHB\}\.$/

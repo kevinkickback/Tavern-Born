@@ -595,6 +595,28 @@ test('2014 Book of Ancient Secrets chooses, retains and exports ritual-only spel
   ).toEqual([])
 }, 25_000)
 
+test('Included Rules revised Pact of the Chain grants Find Familiar without a spell choice', () => {
+  const fixture = warlock('2024', 'XPHB')
+  const actor = fixture.select(fixture.initial, 'Pact of the Chain')
+  const calculation = fixture.calc(actor)
+  expect(calculation.fixedClassSpellStatuses).toMatchObject([
+    {
+      featureName: 'Pact of the Chain',
+      reference: 'Find Familiar|XPHB',
+      active: true,
+      castOnly: { castingTime: 'Magic Action' },
+    },
+  ])
+  expect(
+    calculation.character.spells.spellProfiles.find((row) => row.className === 'Warlock'),
+  ).toMatchObject({ spellsKnown: ['Find Familiar|XPHB'], fixedSpells: ['Find Familiar|XPHB'] })
+  expect(
+    validateSpells(actor, calculation, fixture.lookups.spellsByKey).filter((row) =>
+      row.title.includes('Pact of the Chain'),
+    ),
+  ).toEqual([])
+})
+
 test('classic Pact of the Chain learns its fixed ritual and preserves independently added copies', async () => {
   const fixture = warlock('2014', 'PHB')
   const levelThree = atLevel(fixture.initial, 3)
