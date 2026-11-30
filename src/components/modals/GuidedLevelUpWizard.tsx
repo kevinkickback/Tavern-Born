@@ -1,5 +1,5 @@
 import { Heart, Scroll, Sword, Users } from '@phosphor-icons/react'
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { ClassToAddSelect } from '@/components/character/ClassToAddSelect'
@@ -27,6 +27,7 @@ import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import {
   getSelectedSubclassData,
   getSubclassSelectionInfo,
+  getSubclassSelectionKey,
   resolveClassProgressionRules,
 } from '@/lib/5etools/classData'
 import { findClassReference } from '@/lib/5etools/classReference'
@@ -66,11 +67,13 @@ import { useGameDataStore } from '@/store/gameDataStore'
 import type { Subclass5e } from '@/types/5etools'
 import type { CharacterClassEntry } from '@/types/character'
 import { GuidedLevelChoices } from './GuidedLevelChoices'
+import { GuidedLevelUpItem, guidedLevelRow, guidedLevelSurface } from './GuidedLevelUpItem'
 import { GuidedLevelUpReview } from './GuidedLevelUpReview'
+import { getGuidedSubclassFeatures } from './guidedSubclassFeatures'
+import { SubclassSelectionModal } from './SubclassSelectionModal'
 
 const classKey = ({ name, source }: Pick<CharacterClassEntry, 'name' | 'source'>) =>
   JSON.stringify([name, source])
-const subclassKey = ({ name, source }: Subclass5e) => JSON.stringify([name, source])
 const emptyEditor = createCharacterEditingDraft(null)
 
 function ClassLevelTargets({
@@ -107,8 +110,10 @@ function ClassLevelTargets({
           </>
         )
         const className = cn(
-          'flex w-full items-center gap-3 rounded-md border p-2.5 text-left transition-colors',
-          isSelected ? 'border-primary/45 bg-primary/10' : 'border-border bg-workspace-pane',
+          guidedLevelSurface,
+          guidedLevelRow,
+          'w-full flex-nowrap text-left transition-colors',
+          isSelected && 'border-primary/45 bg-primary/10',
         )
         return fixed ? (
           <div className={className} key={key}>
@@ -151,6 +156,8 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
   const [roll, setRoll] = useState('')
   const [method, setMethod] = useState<'rolled' | 'manual'>('manual')
   const [subclass, setSubclass] = useState('')
+  const [subclassPickerOpen, setSubclassPickerOpen] = useState(false)
+  const subclassTrigger = useRef<HTMLButtonElement>(null)
   const [disciplineFrom, setDisciplineFrom] = useState('')
   const [disciplineTo, setDisciplineTo] = useState('')
   const rollId = useId()
@@ -265,11 +272,13 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
       const progression = getCharacterClassEntries(leveled)
       const leveledContext = getCachedCharacterCalculationContext(leveled, filtered, raw?.lookups)
       const eligible: Subclass5e[] = []
-      if (
+      const isSubclassGain =
         !selected.entry.subclass &&
         getSubclassSelectionInfo(selected.rules).subclassLevel === classLevel
-      ) {
-        const current = resolveClassProgressionRules(selected.entry, filtered.classes)
+      const current = isSubclassGain
+        ? resolveClassProgressionRules(selected.entry, filtered.classes)
+        : undefined
+      if (current) {
         for (const entry of current?.subclasses ?? []) {
           const reference = { subclass: entry.name, subclassSource: entry.source }
           if (
@@ -296,7 +305,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
             eligible.push(entry)
         }
       }
-      const selectedSubclass = eligible.find((entry) => subclassKey(entry) === subclass)
+      const selectedSubclass = eligible.find((entry) => getSubclassSelectionKey(entry) === subclass)
       let result: CharacterCommandResult = gain
       let choiceError: string | undefined
       if (selectedSubclass) {
@@ -342,6 +351,22 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
         before,
         projected,
         eligible,
+        subclassGains:
+          selectedSubclass && !choiceError
+            ? getGuidedSubclassFeatures(
+                projected,
+                {
+                  ...selected.entry,
+                  levels: classLevel,
+                  subclass: selectedSubclass.name,
+                  subclassSource: selectedSubclass.source,
+                },
+                classLevel,
+                current,
+                leveledContext.classChoices.catalogs,
+                selectedSubclass,
+              )
+            : [],
         selectedSubclass,
         choiceError,
       }
@@ -368,12 +393,13 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
   ])
   const preview = draft?.status === 'preview' ? draft : null
   const error = draft?.status === 'error' ? draft.message : preview?.choiceError
+  const subclassPending = !!preview?.eligible.length && !preview.selectedSubclass
   const editKey =
     preview && selected
       ? JSON.stringify([
           classKey(selected.entry),
           selected.entry.levels,
-          preview.selectedSubclass && subclassKey(preview.selectedSubclass),
+          preview.selectedSubclass && getSubclassSelectionKey(preview.selectedSubclass),
           disciplineFrom,
           disciplineTo,
         ])
@@ -424,6 +450,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
       setStep('subclass')
       return
     }
+    if (step === 'subclass' && (subclassPending || preview.choiceError)) return
     if (step === 'choices') {
       setStep('review')
       return
@@ -441,6 +468,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
     if (
       !preview ||
       preview.choiceError ||
+      subclassPending ||
       !hpReady ||
       !character ||
       !projected ||
@@ -549,7 +577,24 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
                 </TabsContent>
                 <TabsContent value="multiclass" className="pt-3">
                   {multiclasses.length ? (
-                    <div className="space-y-2">
+                    <GuidedLevelUpItem
+                      title="Class to add"
+                      summary={
+                        <ClassToAddSelect
+                          options={multiclasses.map(({ entry, requirement }) => ({
+                            value: classKey(entry),
+                            name: entry.name,
+                            source: entry.source,
+                            disabled: !ignoreRequirements && !requirement.meetsRequirements,
+                            note: requirement.meetsRequirements
+                              ? undefined
+                              : requirement.requirementText,
+                          }))}
+                          value={target}
+                          onValueChange={setClassTarget}
+                        />
+                      }
+                    >
                       <div className="flex items-center justify-end gap-2">
                         <Label
                           htmlFor={ignoreRequirementsId}
@@ -574,20 +619,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
                           }}
                         />
                       </div>
-                      <ClassToAddSelect
-                        options={multiclasses.map(({ entry, requirement }) => ({
-                          value: classKey(entry),
-                          name: entry.name,
-                          source: entry.source,
-                          disabled: !ignoreRequirements && !requirement.meetsRequirements,
-                          note: requirement.meetsRequirements
-                            ? undefined
-                            : requirement.requirementText,
-                        }))}
-                        value={target}
-                        onValueChange={setClassTarget}
-                      />
-                    </div>
+                    </GuidedLevelUpItem>
                   ) : (
                     <p className="text-sm text-muted-foreground">
                       No additional class rules are available.
@@ -614,48 +646,52 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
                 </section>
               )}
               {disciplines && (
-                <div className="space-y-2">
-                  <h3 className="text-sm font-semibold">Known discipline</h3>
-                  <Select
-                    value={disciplineFrom || 'keep'}
-                    onValueChange={(value) => {
-                      setDisciplineFrom(value === 'keep' ? '' : value)
-                      setDisciplineTo('')
-                    }}
-                  >
-                    <SelectTrigger aria-label="Discipline to replace">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="keep">Keep current disciplines</SelectItem>
-                      {disciplines.outgoing.map((slot) => (
-                        <SelectItem
-                          key={getMysticDisciplineSlotKey(slot)}
-                          value={getMysticDisciplineSlotKey(slot)}
-                        >
-                          {slot.current.name} ({slot.current.source})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {disciplineFrom && (
-                    <Select value={disciplineTo} onValueChange={setDisciplineTo}>
-                      <SelectTrigger aria-label="New discipline">
-                        <SelectValue placeholder="Choose a discipline" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {disciplines.incoming.map((row) => {
-                          const key = getPsionicKey(row.name, row.source)
-                          return (
-                            <SelectItem key={key} value={key}>
-                              {row.name} ({row.source})
+                <GuidedLevelUpItem
+                  title="Known discipline"
+                  summary={
+                    <div className="space-y-2">
+                      <Select
+                        value={disciplineFrom || 'keep'}
+                        onValueChange={(value) => {
+                          setDisciplineFrom(value === 'keep' ? '' : value)
+                          setDisciplineTo('')
+                        }}
+                      >
+                        <SelectTrigger aria-label="Discipline to replace">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="keep">Keep current disciplines</SelectItem>
+                          {disciplines.outgoing.map((slot) => (
+                            <SelectItem
+                              key={getMysticDisciplineSlotKey(slot)}
+                              value={getMysticDisciplineSlotKey(slot)}
+                            >
+                              {slot.current.name} ({slot.current.source})
                             </SelectItem>
-                          )
-                        })}
-                      </SelectContent>
-                    </Select>
-                  )}
-                </div>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      {disciplineFrom && (
+                        <Select value={disciplineTo} onValueChange={setDisciplineTo}>
+                          <SelectTrigger aria-label="New discipline">
+                            <SelectValue placeholder="Choose a discipline" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {disciplines.incoming.map((row) => {
+                              const key = getPsionicKey(row.name, row.source)
+                              return (
+                                <SelectItem key={key} value={key}>
+                                  {row.name} ({row.source})
+                                </SelectItem>
+                              )
+                            })}
+                          </SelectContent>
+                        </Select>
+                      )}
+                    </div>
+                  }
+                />
               )}
               {editingSession && editKey !== editingSession.key && (
                 <p className="text-xs text-muted-foreground">
@@ -664,24 +700,47 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
               )}
             </div>
           )}
-          {!invalidated && step === 'subclass' && preview && (
+          {!invalidated && step === 'subclass' && preview && selected && (
             <div className="space-y-2">
-              <Select
-                value={subclass || 'later'}
-                onValueChange={(key) => setSubclass(key === 'later' ? '' : key)}
+              <GuidedLevelUpItem
+                title="Subclass"
+                detail={
+                  preview.selectedSubclass
+                    ? `${preview.selectedSubclass.name} (${preview.selectedSubclass.source})`
+                    : 'Choose a subclass to continue.'
+                }
+                complete={!!preview.selectedSubclass && !preview.choiceError}
+                summary={
+                  preview.subclassGains.length
+                    ? `Gains at level ${selected.entry.levels + 1} · ${[
+                        ...new Set(preview.subclassGains.map(({ name }) => name)),
+                      ].join(', ')}`
+                    : undefined
+                }
               >
-                <SelectTrigger aria-label="Choose a subclass">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="later">Choose later</SelectItem>
-                  {preview.eligible.map((entry) => (
-                    <SelectItem key={subclassKey(entry)} value={subclassKey(entry)}>
-                      {entry.name} ({entry.source})
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                <Button
+                  ref={subclassTrigger}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setSubclassPickerOpen(true)}
+                >
+                  {preview.selectedSubclass ? 'Change subclass' : 'Choose subclass'}
+                </Button>
+              </GuidedLevelUpItem>
+              {subclassPickerOpen && (
+                <SubclassSelectionModal
+                  open
+                  title="Choose a subclass"
+                  subclasses={preview.eligible}
+                  selectedSubclass={preview.selectedSubclass}
+                  returnFocusRef={subclassTrigger}
+                  onOpenChange={setSubclassPickerOpen}
+                  onConfirm={(choice) => {
+                    setSubclass(getSubclassSelectionKey(choice))
+                    setSubclassPickerOpen(false)
+                  }}
+                />
+              )}
               {editingSession && editKey !== editingSession.key && (
                 <p className="text-xs text-muted-foreground">
                   Continuing with a different subclass starts a new set of choices.
@@ -707,40 +766,39 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
             after && (
               <>
                 {average ? (
-                  <p className="text-sm text-muted-foreground">
-                    Hit points use the fixed average of {Math.floor(hitDie / 2) + 1} for a d{hitDie}
-                    .
-                  </p>
+                  <GuidedLevelUpItem
+                    title="Hit points"
+                    icon={<Heart className="size-4" weight="duotone" aria-hidden />}
+                    detail={`Fixed average of ${Math.floor(hitDie / 2) + 1} for a d${hitDie}`}
+                  />
                 ) : (
-                  <section className="space-y-2 rounded-lg border border-border bg-workspace-pane p-3">
-                    <h3 className="flex items-center gap-2 text-sm font-semibold">
-                      <Heart className="size-4 text-primary" weight="duotone" aria-hidden /> Hit
-                      points
-                    </h3>
-                    <Label htmlFor={rollId}>Hit die result (1–{hitDie})</Label>
-                    <div className="flex gap-2">
-                      <Input
-                        id={rollId}
-                        type="number"
-                        min={1}
-                        max={hitDie}
-                        value={roll}
-                        onChange={(event) => {
-                          setMethod('manual')
-                          setRoll(event.target.value)
-                        }}
-                      />
-                      <Button
-                        variant="outline"
-                        onClick={() => {
-                          setMethod('rolled')
-                          setRoll(String(rollDie(hitDie)))
-                        }}
-                      >
-                        Roll d{hitDie}
-                      </Button>
-                    </div>
-                  </section>
+                  <GuidedLevelUpItem
+                    title="Hit points"
+                    icon={<Heart className="size-4" weight="duotone" aria-hidden />}
+                    detail={<Label htmlFor={rollId}>Hit die result (1–{hitDie})</Label>}
+                  >
+                    <Input
+                      id={rollId}
+                      className="w-24"
+                      type="number"
+                      min={1}
+                      max={hitDie}
+                      value={roll}
+                      onChange={(event) => {
+                        setMethod('manual')
+                        setRoll(event.target.value)
+                      }}
+                    />
+                    <Button
+                      variant="outline"
+                      onClick={() => {
+                        setMethod('rolled')
+                        setRoll(String(rollDie(hitDie)))
+                      }}
+                    >
+                      Roll d{hitDie}
+                    </Button>
+                  </GuidedLevelUpItem>
                 )}
                 <GuidedLevelUpReview
                   character={character}
@@ -777,7 +835,9 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
           )}
           {step === 'review' ? (
             <Button
-              disabled={!preview || !hpReady || !!preview.choiceError || invalidated}
+              disabled={
+                !preview || !hpReady || subclassPending || !!preview.choiceError || invalidated
+              }
               onClick={apply}
             >
               Apply level
@@ -788,7 +848,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
                 !preview ||
                 !replacementReady ||
                 invalidated ||
-                (step === 'subclass' && !!preview.choiceError)
+                (step === 'subclass' && (subclassPending || !!preview.choiceError))
               }
               onClick={nextStep}
             >

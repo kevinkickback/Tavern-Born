@@ -1,3 +1,4 @@
+import { MagicWand, Star } from '@phosphor-icons/react'
 import { useLayoutEffect, useMemo } from 'react'
 import { toast } from 'sonner'
 import {
@@ -5,7 +6,10 @@ import {
   CreatorSpellPills,
   RaceChoiceRow,
 } from '@/components/character/RaceChoiceRow'
-import { hasReachableFeatSetup } from '@/components/character/wizard/creatorChoiceGroups'
+import {
+  getCreatorFeatSetupStatus,
+  hasReachableFeatSetup,
+} from '@/components/character/wizard/creatorChoiceGroups'
 import { Button } from '@/components/ui/button'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useClassChoiceFeatureCatalogs } from '@/hooks/character/useClassChoiceFeatureCatalogs'
@@ -22,6 +26,7 @@ import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { isRevisedInvocationPoolId } from '@/lib/5etools/revisedInvocationPoolIdentity'
 import { getAbilityScoreCap, getASILevelsFromClass } from '@/lib/calculations/gameRules'
 import { checkAllPrerequisites } from '@/lib/calculations/prerequisites'
+import { getOrdinalForm } from '@/lib/calculations/spellUtils'
 import {
   type ClassChoiceOptionView,
   getClassChoiceOptionKey,
@@ -51,6 +56,7 @@ import type { OptionalFeatureLike } from '@/types/5etools'
 import type { Character, CharacterClassEntry } from '@/types/character'
 import { FeatOptionsModal } from './FeatOptionsModal'
 import { FeatSelectionModal } from './FeatSelectionModal'
+import { GuidedLevelUpItem } from './GuidedLevelUpItem'
 
 export function GuidedLevelChoices({
   character,
@@ -223,6 +229,19 @@ export function GuidedLevelChoices({
       featRules,
       gameData,
     )
+  const guidedAsiComplete =
+    !!abilityChoice ||
+    (!!chosenFeat &&
+      !!featRules &&
+      (!hasFeatOptions(featRules) ||
+        (!!calculation &&
+          getCreatorFeatSetupStatus(
+            character,
+            calculation.character,
+            { ...featRules, selectionKind: 'ordinary' },
+            featRules,
+            feats,
+          ).complete)))
   const showSpells = creator ? spellStatus.available : !!spellGain
   const available = actionable.length > 0 || hasAsi || showSpells
   const pending =
@@ -236,52 +255,134 @@ export function GuidedLevelChoices({
         ? [choice]
         : [],
   )
-  const spellControls = (
-    <>
-      {spellsChosen.map((choice) => {
-        const { slot, target } = choice
-        const spellLabel = spellsChosen.some(
-          (other) => other.target.name === target.name && other.target.source !== target.source,
-        )
-          ? `${target.name} (${target.source})`
-          : target.name
-        const specialty = slot[1] === 'class-spellbook-specialty'
-        const label = specialty
-          ? `${spellLabel} · ${getManagedClassSpellFeatureLabel(slot) ?? 'Spellbook specialty'}`
-          : spellLabel
-        return (
-          <CreatorChoicePill
-            key={managedClassSpellId(slot)}
-            description={`Source ${target.source}`}
-            remove={
-              specialty
-                ? undefined
-                : {
-                    label: `Remove ${label}`,
-                    onClick: () => {
-                      try {
-                        casting.finishClassSpellChoices([{ slot, expected: choice }])
-                      } catch (error) {
-                        toast.error(
-                          error instanceof Error ? error.message : 'Could not remove spell.',
-                        )
-                      }
-                    },
+  const spellPills = spellsChosen.map((choice) => {
+    const { slot, target } = choice
+    const spellLabel = spellsChosen.some(
+      (other) => other.target.name === target.name && other.target.source !== target.source,
+    )
+      ? `${target.name} (${target.source})`
+      : target.name
+    const specialty = slot[1] === 'class-spellbook-specialty'
+    const label = specialty
+      ? `${spellLabel} · ${getManagedClassSpellFeatureLabel(slot) ?? 'Spellbook specialty'}`
+      : spellLabel
+    return (
+      <CreatorChoicePill
+        key={managedClassSpellId(slot)}
+        description={`Source ${target.source}`}
+        remove={
+          specialty
+            ? undefined
+            : {
+                label: `Remove ${label}`,
+                onClick: () => {
+                  try {
+                    casting.finishClassSpellChoices([{ slot, expected: choice }])
+                  } catch (error) {
+                    toast.error(error instanceof Error ? error.message : 'Could not remove spell.')
                   }
-            }
-          >
-            {label}
-          </CreatorChoicePill>
-        )
-      })}
-      {(!spellStatus.complete || hasSeparateSpellEdits) && (
+                },
+              }
+        }
+      >
+        {label}
+      </CreatorChoicePill>
+    )
+  })
+  const spellActions = (!spellStatus.complete || hasSeparateSpellEdits) && (
+    <Button
+      size="sm"
+      variant="outline"
+      data-creator-choice-control={creator || undefined}
+      onClick={() => casting.setPickerLevel(level)}
+    >
+      {spellsChosen.length > 0 ? 'Edit spells' : 'Choose spells'}
+    </Button>
+  )
+  const spellDetail =
+    spellGain &&
+    [
+      spellGain.cantrips > 0 &&
+        `${spellGain.cantrips} ${spellGain.cantrips === 1 ? 'cantrip' : 'cantrips'}`,
+      spellGain.spells > 0 &&
+        `${spellGain.spells} ${spellGain.spells === 1 ? 'spell' : 'spells'}${spellGain.maxSpellLevel > 0 ? ` (up to ${getOrdinalForm(spellGain.maxSpellLevel)} level)` : ''}`,
+      spellGain.savantSpellbook?.name,
+      spellGain.spellbookSpecialty?.name,
+      spellGain.canSwap && 'Optional spell replacement',
+      spellGain.canTranscribeRituals && 'Transcribe rituals',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+
+  const abilityTitle = boon ? 'Epic Boon' : 'Ability scores or feat'
+  const abilityValue =
+    abilityChoice &&
+    Object.entries(abilityChoice.abilityChanges)
+      .map(([ability, value]) => `${formatProficiencyLabel(ability)} +${value}`)
+      .join(', ')
+  const featSummary = chosenFeat && (
+    <>
+      <CreatorChoicePill
+        description={chosenFeat.source ? `Source ${chosenFeat.source}` : undefined}
+        remove={{
+          label: `Remove ${chosenFeat.name}`,
+          onClick: () => asi.clearFeatSelection(level),
+        }}
+      >
+        {chosenFeat.name}
+      </CreatorChoicePill>
+      <CreatorSpellPills
+        spells={chosenFeat.options?.spells}
+        onChange={
+          !boon && featRules && chosenFeat.options
+            ? (spellsSelected) =>
+                asi.commitFeatWithOptions(
+                  { ...featRules, selectionKind: 'ordinary', initialOptions: chosenFeat.options },
+                  { ...chosenFeat.options, spells: spellsSelected },
+                  spells,
+                )
+            : undefined
+        }
+      />
+    </>
+  )
+  const showFeatAction = !abilityChoice && !chosenFeat && (!boon || boon.current)
+  const showAsiAction = !chosenFeat && (!boon || boon.allowsAsi)
+  const showFeatOptions = featRules && hasFeatOptions(featRules)
+  const abilityActions = (showAsiAction || showFeatAction || abilityChoice || showFeatOptions) && (
+    <>
+      {showAsiAction && (
+        <Button size="sm" variant="outline" onClick={() => asi.setAsiPickerLevel(level)}>
+          {abilityChoice ? 'Edit ability scores' : 'Improve ability scores'}
+        </Button>
+      )}
+      {showFeatAction && (
         <Button
           size="sm"
           variant="outline"
-          data-creator-choice-control={creator || undefined}
-          onClick={() => casting.setPickerLevel(level)}
+          onClick={() => {
+            asi.setFeatPickerLevel(level)
+            asi.setFeatPickerOpen(true)
+          }}
         >
-          {spellsChosen.length > 0 ? 'Edit spells' : 'Choose spells'}
+          Choose feat
+        </Button>
+      )}
+      {abilityChoice && (
+        <Button size="sm" variant="ghost" onClick={() => asi.resetAsi(level)}>
+          Clear choice
+        </Button>
+      )}
+      {showFeatOptions && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            if (boon) asi.editEpicBoonOptions()
+            else asi.setOptionsPendingFeat({ ...featRules, selectionKind: 'ordinary' })
+          }}
+        >
+          Edit feat options
         </Button>
       )}
     </>
@@ -292,13 +393,7 @@ export function GuidedLevelChoices({
       {actionable.length > 0 && (
         <section>
           {!creator && <h3 className="mb-1 text-sm font-semibold">Features & choices</h3>}
-          <ul
-            className={
-              creator
-                ? undefined
-                : 'rounded-md border border-border bg-workspace-pane px-3 [&>li:last-child>section]:border-b-0'
-            }
-          >
+          <ul className={creator ? undefined : 'space-y-2'}>
             {actionable.map((choice) => {
               const progressive = getProgressiveChoiceGainCount(choice, level)
               const views = choices.selectedViewsByChoiceId.get(choice.id) ?? []
@@ -358,7 +453,7 @@ export function GuidedLevelChoices({
                     return feat && hasFeatOptions(feat) ? [{ feat, options: selected.options }] : []
                   }) ?? []
               const detail = count > 0 ? `${picked} / ${count} chosen` : undefined
-              const controls = (
+              const controls = (featOptions.length > 0 || showPicker) && (
                 <>
                   {featOptions.map(({ feat }) => (
                     <Button
@@ -386,158 +481,157 @@ export function GuidedLevelChoices({
                   )}
                 </>
               )
+              const picks = (pickedViews.length > 0 ||
+                featOptions.some(({ options }) => options?.spells?.length)) && (
+                <>
+                  {pickedViews.map((view) => {
+                    const { reference, selectionKey, displayLabel } = view
+                    const key = getClassChoiceOptionKey(reference)
+                    const label =
+                      displayLabel ??
+                      (choice.kind === 'proficiency'
+                        ? formatProficiencyLabel(reference.name)
+                        : reference.name)
+                    return (
+                      <CreatorChoicePill
+                        key={selectionKey ?? key}
+                        description={reference.source ? `Source ${reference.source}` : undefined}
+                        remove={
+                          isClassChoiceOptionEligible(view) && removableKeys.has(key)
+                            ? {
+                                label: `Remove ${label}`,
+                                onClick: () =>
+                                  choices.removeOption(
+                                    choice,
+                                    key,
+                                    progressive === undefined ? undefined : level,
+                                  ),
+                              }
+                            : undefined
+                        }
+                      >
+                        {label}
+                      </CreatorChoicePill>
+                    )
+                  })}
+                  {featOptions.map(({ feat, options }) => (
+                    <CreatorSpellPills
+                      key={getFeatSelectionKey(feat)}
+                      spells={options?.spells}
+                      onChange={
+                        options &&
+                        ((spellsSelected) =>
+                          asi.commitFeatWithOptions(
+                            { ...feat, classFeatChoiceId: choice.id, initialOptions: options },
+                            { ...options, spells: spellsSelected },
+                            spells,
+                          ))
+                      }
+                    />
+                  ))}
+                </>
+              )
+              const choicePending = pendingChoiceIds.has(choice.id)
+              const row = {
+                title: choice.label,
+                detail,
+                pending: choicePending,
+                complete,
+              }
               return (
                 <li key={choice.id}>
-                  <RaceChoiceRow
-                    title={choice.label}
-                    detail={detail}
-                    pending={pendingChoiceIds.has(choice.id)}
-                    complete={complete}
-                  >
-                    {pickedViews.map((view) => {
-                      const { reference, selectionKey, displayLabel } = view
-                      const key = getClassChoiceOptionKey(reference)
-                      const label =
-                        displayLabel ??
-                        (choice.kind === 'proficiency'
-                          ? formatProficiencyLabel(reference.name)
-                          : reference.name)
-                      return (
-                        <CreatorChoicePill
-                          key={selectionKey ?? key}
-                          description={reference.source ? `Source ${reference.source}` : undefined}
-                          remove={
-                            isClassChoiceOptionEligible(view) && removableKeys.has(key)
-                              ? {
-                                  label: `Remove ${label}`,
-                                  onClick: () =>
-                                    choices.removeOption(
-                                      choice,
-                                      key,
-                                      progressive === undefined ? undefined : level,
-                                    ),
-                                }
-                              : undefined
-                          }
-                        >
-                          {label}
-                        </CreatorChoicePill>
-                      )
-                    })}
-                    {featOptions.map(({ feat, options }) => (
-                      <CreatorSpellPills
-                        key={getFeatSelectionKey(feat)}
-                        spells={options?.spells}
-                        onChange={
-                          options &&
-                          ((spellsSelected) =>
-                            asi.commitFeatWithOptions(
-                              { ...feat, classFeatChoiceId: choice.id, initialOptions: options },
-                              { ...options, spells: spellsSelected },
-                              spells,
-                            ))
-                        }
-                      />
-                    ))}
-                    {controls}
-                  </RaceChoiceRow>
+                  {creator ? (
+                    <RaceChoiceRow {...row}>
+                      {picks}
+                      {controls}
+                    </RaceChoiceRow>
+                  ) : (
+                    <GuidedLevelUpItem
+                      {...row}
+                      pending={
+                        choicePending ||
+                        (!!calculation &&
+                          featOptions.some(
+                            ({ feat }) =>
+                              !getCreatorFeatSetupStatus(
+                                character,
+                                calculation.character,
+                                { ...feat, classFeatChoiceId: choice.id },
+                                feat,
+                                feats,
+                              ).complete,
+                          ))
+                      }
+                      summary={picks && <div className="flex flex-wrap gap-2">{picks}</div>}
+                    >
+                      {controls}
+                    </GuidedLevelUpItem>
+                  )}
                 </li>
               )
             })}
           </ul>
         </section>
       )}
-      {hasAsi && (
-        <section
-          className="rounded-md border border-border bg-workspace-pane p-3"
-          data-race-choice-pending={
-            (creator && ((!abilityChoice && !chosenFeat) || asiFeatNeedsOptions)) || undefined
-          }
-        >
-          <h3 className="text-sm font-semibold">{boon ? 'Epic Boon' : 'Ability scores or feat'}</h3>
-          {abilityChoice && (
-            <p className="mt-1 text-sm text-muted-foreground">
-              {Object.entries(abilityChoice.abilityChanges)
-                .map(([ability, value]) => `${ability} +${value}`)
-                .join(', ')}
-            </p>
-          )}
-          <div className="mt-2 flex flex-wrap gap-2">
-            {chosenFeat && (
-              <CreatorChoicePill
-                description={chosenFeat.source ? `Source ${chosenFeat.source}` : undefined}
-                remove={{
-                  label: `Remove ${chosenFeat.name}`,
-                  onClick: () => asi.clearFeatSelection(level),
-                }}
-              >
-                {chosenFeat.name}
-              </CreatorChoicePill>
-            )}
-            <CreatorSpellPills
-              spells={chosenFeat?.options?.spells}
-              onChange={
-                !boon && featRules && chosenFeat?.options
-                  ? (spellsSelected) =>
-                      asi.commitFeatWithOptions(
-                        {
-                          ...featRules,
-                          selectionKind: 'ordinary',
-                          initialOptions: chosenFeat.options,
-                        },
-                        { ...chosenFeat.options, spells: spellsSelected },
-                        spells,
-                      )
-                  : undefined
-              }
-            />
-            {!chosenFeat && (!boon || boon.allowsAsi) && (
-              <Button size="sm" variant="outline" onClick={() => asi.setAsiPickerLevel(level)}>
-                {abilityChoice ? 'Edit ability scores' : 'Improve ability scores'}
-              </Button>
-            )}
-            {!abilityChoice && !chosenFeat && (!boon || boon.current) && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  asi.setFeatPickerLevel(level)
-                  asi.setFeatPickerOpen(true)
-                }}
-              >
-                Choose feat
-              </Button>
-            )}
-            {abilityChoice && (
-              <Button size="sm" variant="ghost" onClick={() => asi.resetAsi(level)}>
-                Clear choice
-              </Button>
-            )}
-            {featRules && hasFeatOptions(featRules) && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => {
-                  if (boon) asi.editEpicBoonOptions()
-                  else asi.setOptionsPendingFeat({ ...featRules, selectionKind: 'ordinary' })
-                }}
-              >
-                Edit feat options
-              </Button>
-            )}
-          </div>
-        </section>
-      )}
-      {showSpells && (
-        <RaceChoiceRow
-          title="Spells"
-          detail="Choose the spells gained at this level"
-          pending={spellStatus.pending}
-          complete={spellStatus.complete}
-        >
-          {spellControls}
-        </RaceChoiceRow>
-      )}
+      {hasAsi &&
+        (creator ? (
+          <section
+            className="rounded-md border border-border bg-workspace-pane p-3"
+            data-race-choice-pending={
+              (!abilityChoice && !chosenFeat) || asiFeatNeedsOptions || undefined
+            }
+          >
+            <h3 className="text-sm font-semibold">{abilityTitle}</h3>
+            {abilityValue && <p className="mt-1 text-sm text-muted-foreground">{abilityValue}</p>}
+            <div className="mt-2 flex flex-wrap gap-2">
+              {featSummary}
+              {abilityActions}
+            </div>
+          </section>
+        ) : (
+          <GuidedLevelUpItem
+            title={abilityTitle}
+            detail={!boon && 'Choose an ability score increase or a feat'}
+            icon={<Star className="size-4" weight="duotone" aria-hidden />}
+            complete={guidedAsiComplete}
+            summary={
+              abilityValue || featSummary ? (
+                <div className="flex flex-wrap gap-2">
+                  {abilityValue && <CreatorChoicePill>{abilityValue}</CreatorChoicePill>}
+                  {featSummary}
+                </div>
+              ) : undefined
+            }
+          >
+            {abilityActions}
+          </GuidedLevelUpItem>
+        ))}
+      {showSpells &&
+        (creator ? (
+          <RaceChoiceRow
+            title="Spells"
+            detail="Choose the spells gained at this level"
+            pending={spellStatus.pending}
+            complete={spellStatus.complete}
+          >
+            {spellPills}
+            {spellActions}
+          </RaceChoiceRow>
+        ) : (
+          <GuidedLevelUpItem
+            title="Spells"
+            detail={spellDetail || 'Review spells at this level'}
+            icon={<MagicWand className="size-4" weight="duotone" aria-hidden />}
+            pending={spellStatus.pending}
+            complete={spellStatus.complete}
+            summary={
+              spellPills.length > 0 && <div className="flex flex-wrap gap-2">{spellPills}</div>
+            }
+          >
+            {spellActions}
+          </GuidedLevelUpItem>
+        ))}
+
       {!creator && !available && (
         <p className="text-sm text-muted-foreground">This level has no additional choices.</p>
       )}
