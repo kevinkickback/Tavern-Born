@@ -9,7 +9,6 @@ export function isDocumentationPath(file: string): boolean {
   return (
     file === 'README.md' ||
     /^docs\/(?!.*(?:^|\/)\.\.\/)[^\\\r\n]+\.md$/.test(file) ||
-    file === 'build/README.md' ||
     file === 'scripts/pdf-sources/README.md'
   )
 }

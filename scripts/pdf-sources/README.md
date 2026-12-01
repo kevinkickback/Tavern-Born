@@ -29,9 +29,10 @@ layout. Both rebuild page/form relationships and prune unused fonts, thumbnails,
 metadata. The 2024 step also verifies lossless image recompression. Never flatten forms, rasterize
 artwork, resize images, or reduce print quality to satisfy a size budget.
 
-Run the template tests and browser export checks described in
-[PDF Generation](../../docs/pdf-generation.md#verification), inspect every generated page visually,
-then run the production build and strict bundle check. Expect only files in `public/pdf/` to change.
+Run the PDF field, assembly, and saved-output tests in `tests/lib/` and the
+[browser template export checks](../../tests/e2e/pdf-templates.spec.ts). Inspect every generated
+page visually, then run the production build and strict bundle check. Expect only files in
+`public/pdf/` to change.
 
 ## Import replacement artwork
 
@@ -45,8 +46,7 @@ node scripts/prepare-character-sheet-templates.mjs --wotc-2024-source "path/to/a
 
 These commands overwrite the corresponding retained input and regenerate its runtime assets.
 The WotC importer also reads the retained Lost Loot form for initial widget geometry. Both flags
-may be supplied together; no command depends on the ignored `docs/review/` directory. Running
-without a source prints usage and exits without changing PDFs.
+may be supplied together. Running without a source prints usage and exits without changing PDFs.
 
 MPMB import copies its first six pages into a fresh document, reconstructs the AcroForm from
 retained widgets, and removes orphan fields, executable actions, unsupported buttons, and ammunition

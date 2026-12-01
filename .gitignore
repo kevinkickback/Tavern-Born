@@ -8,7 +8,7 @@ lerna-debug.log*
 
 # Project data
 /data
-/design
+/build/design/
 
 # Node modules
 /node_modules
@@ -22,12 +22,16 @@ lerna-debug.log*
 .vscode/*
 !.vscode/extensions.json
 
+# OS metadata
+.DS_Store
+Thumbs.db
+
 # Environment and local config
 .env
 *.local
 
-# Tooling/CI artifacts
-docs/review
+# Local documentation
+/docs/local/
 
 # Temp folders
 /temp/

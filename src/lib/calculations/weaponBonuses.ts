@@ -6,8 +6,7 @@ import {
   isSelectableEquipmentItem,
 } from './itemClassification'
 
-// Audited against the pinned producers documented in state-management.md. Tags alone
-// cannot represent bearer choice, deployment, charges or an effect belonging to a spell.
+// Weapon bonus tags alone cannot represent bearer choice, deployment, charges or spell effects.
 const unsupported: Readonly<Record<string, string>> = {
   'Blood Spear|CoS': "The +2 bonus requires Kavan's chosen bearer.",
   'Bloodrage Greataxe|BMT': 'The +2 bonus requires half hit points or fewer.',

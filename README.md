@@ -27,7 +27,7 @@
 <details>
 <summary>🏠 Home</summary>
 
-![Home](docs/images/home.png)
+![Home](docs/assets/home.png)
 *Browse and manage your characters*
 
 </details>
@@ -35,7 +35,7 @@
 <details>
 <summary>🎲 Ability Scores</summary>
 
-![Ability Scores](docs/images/ability_scores.png)
+![Ability Scores](docs/assets/ability_scores.png)
 *Set ability scores using Point Buy, Standard Array, Rolling, or Manual Entry*
 
 </details>
@@ -43,7 +43,7 @@
 <details>
 <summary>📖 Spell Selection</summary>
 
-![Spell Selection](docs/images/spell_select.png)
+![Spell Selection](docs/assets/spell_select.png)
 *Browse and select spells with full descriptions and filters*
 
 </details>
@@ -51,7 +51,7 @@
 <details>
 <summary>✨ Spell List</summary>
 
-![Spell List](docs/images/spell_list.png)
+![Spell List](docs/assets/spell_list.png)
 *Manage prepared spells, cantrips, and view spellcasting details*
 
 </details>
@@ -59,7 +59,7 @@
 <details>
 <summary>⚔️ Equipment</summary>
 
-![Equipment](docs/images/equipment.png)
+![Equipment](docs/assets/equipment.png)
 *Track inventory, weight, attunement slots, armor class, and currency*
 
 </details>
@@ -67,7 +67,7 @@
 <details>
 <summary>⬆️ Level Up & Multiclassing</summary>
 
-![Level Up](docs/images/level_up.png)
+![Level Up](docs/assets/level_up.png)
 *Level up, multiclass, and select ASIs or feats*
 
 </details>
