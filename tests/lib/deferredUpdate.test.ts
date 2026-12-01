@@ -15,6 +15,7 @@ const { installed, updater } = vi.hoisted(() => ({
     checkForUpdates: vi.fn(),
     downloadUpdate: vi.fn(),
     quitAndInstall: vi.fn(),
+    quitAndInstallCalled: false,
   },
 }))
 
@@ -25,7 +26,7 @@ vi.mock('electron', () => ({
     getPath: () => installed.profile,
   },
   BrowserWindow: { getAllWindows: () => [] },
-  net: { isOnline: () => false },
+  net: { isOnline: () => true },
 }))
 vi.mock('electron-updater', () => ({ autoUpdater: updater }))
 
@@ -38,6 +39,7 @@ let receiptPath: string
 async function startUpdateManager() {
   vi.resetModules()
   vi.clearAllMocks()
+  updater.quitAndInstallCalled = false
   const cache = new DownloadedUpdateHelper(cachePath)
   updater.getOrCreateDownloadHelper.mockResolvedValue(cache)
   const manager = await import('../../electron/updateManager')
@@ -86,6 +88,7 @@ describe.skipIf(process.platform === 'darwin')('deferred native update', () => {
     const installerPath = await finishDownload(first.cache)
     const second = await startUpdateManager()
     expect(await second.manager.installDeferredUpdate(vi.fn())).toBe(false)
+    expect(second.manager.getUpdateStatus()).not.toHaveProperty('deferredInstallFailure')
     expect(updater.getOrCreateDownloadHelper).not.toHaveBeenCalled()
 
     await finishDownload(second.cache)
@@ -103,19 +106,33 @@ describe.skipIf(process.platform === 'darwin')('deferred native update', () => {
 
     const fourth = await startUpdateManager()
     expect(await fourth.manager.installDeferredUpdate(recover)).toBe(false)
+    expect(fourth.manager.getUpdateStatus()).not.toHaveProperty('deferredInstallFailure')
     expect(updater.quitAndInstall).not.toHaveBeenCalled()
   })
 
-  test('rejects a replaced installer and consumes the request without touching the cache', async () => {
+  test.each([
+    'missing',
+    'replaced',
+  ] as const)('reports a %s installer and consumes the request without changing the cache', async (problem) => {
     const first = await startUpdateManager()
     const installerPath = await finishDownload(first.cache)
     await first.manager.deferUpdate()
-    await writeFile(installerPath, 'different package')
+    if (problem === 'missing') await rm(installerPath)
+    else await writeFile(installerPath, 'different package')
 
     const reopened = await startUpdateManager()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(await reopened.manager.installDeferredUpdate(vi.fn())).toBe(false)
+    expect(reopened.manager.getUpdateStatus()).toMatchObject({
+      status: 'idle',
+      deferredInstallFailure: { version: installerVersion, reason: 'package' },
+    })
     expect(updater.quitAndInstall).not.toHaveBeenCalled()
-    expect(await readFile(installerPath, 'utf8')).toBe('different package')
+    if (problem === 'missing') {
+      await expect(readFile(installerPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    } else {
+      expect(await readFile(installerPath, 'utf8')).toBe('different package')
+    }
     await expect(readFile(receiptPath)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
@@ -127,12 +144,13 @@ describe.skipIf(process.platform === 'darwin')('deferred native update', () => {
 
     const reopened = await startUpdateManager()
     expect(await reopened.manager.installDeferredUpdate(vi.fn())).toBe(false)
+    expect(reopened.manager.getUpdateStatus()).not.toHaveProperty('deferredInstallFailure')
     expect(updater.getOrCreateDownloadHelper).not.toHaveBeenCalled()
     expect(updater.quitAndInstall).not.toHaveBeenCalled()
     await expect(readFile(receiptPath)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
-  test('resumes startup and allows another check when the installer handoff fails', async () => {
+  test('resumes startup and allows a new install after a deferred handoff fails', async () => {
     const first = await startUpdateManager()
     await finishDownload(first.cache)
     await first.manager.deferUpdate()
@@ -140,14 +158,40 @@ describe.skipIf(process.platform === 'darwin')('deferred native update', () => {
     const reopened = await startUpdateManager()
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     updater.quitAndInstall.mockImplementationOnce(() => {
-      throw new Error('Cannot start the installer')
+      updater.quitAndInstallCalled = true
+      updater.on.mock.calls.find(([event]) => event === 'error')?.[1](
+        new Error('Cannot start the installer'),
+      )
     })
     const recover = vi.fn()
     expect(await reopened.manager.installDeferredUpdate(recover)).toBe(true)
     expect(recover).toHaveBeenCalledTimes(1)
     expect(reopened.manager.acknowledgeInstallerHandoff()).toBe(true)
-    expect(reopened.manager.getUpdateStatus().status).toBe('idle')
+    expect(reopened.manager.getUpdateStatus()).toMatchObject({
+      status: 'idle',
+      deferredInstallFailure: { version: installerVersion, reason: 'launch' },
+    })
     await expect(readFile(receiptPath)).rejects.toMatchObject({ code: 'ENOENT' })
+
+    updater.checkForUpdates.mockResolvedValueOnce({ updateInfo: { version: installerVersion } })
+    expect(await reopened.manager.checkForUpdate()).toMatchObject({
+      status: 'available',
+      version: installerVersion,
+    })
+    expect(reopened.manager.getUpdateStatus()).toHaveProperty('deferredInstallFailure')
+    await finishDownload(reopened.cache)
+    expect(reopened.manager.getUpdateStatus()).toEqual({
+      status: 'downloaded',
+      version: installerVersion,
+    })
+
+    const launch = vi.fn()
+    updater.quitAndInstall.mockImplementationOnce(() => {
+      // BaseUpdater ignores a retry while the earlier install guard is still set.
+      if (!updater.quitAndInstallCalled) launch()
+    })
+    reopened.manager.installUpdate(recover)
+    expect(launch).toHaveBeenCalledOnce()
   })
 
   test('preserves the AppImage launcher until a verified replacement can take its place', async () => {

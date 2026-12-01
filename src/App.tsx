@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { HashRouter, Navigate, Outlet, Route, Routes, useMatch } from 'react-router-dom'
+import { HashRouter, Link, Navigate, Outlet, Route, Routes, useMatch } from 'react-router-dom'
 import { Toaster, toast } from 'sonner'
 import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
 import { AppLayout } from '@/components/layout/AppLayout'
@@ -174,6 +174,7 @@ function App() {
   const [hasAppUpdate, setHasAppUpdate] = useState(false)
   const [progressVersion, setProgressVersion] = useState<string | null>(null)
   const [downloadedVersion, setDownloadedVersion] = useState<string | null>(null)
+  const [deferredUpdateNotice, setDeferredUpdateNotice] = useState<string | null>(null)
   const installAppUpdate = useInstallAppUpdate()
   const progressOpen = progressVersion !== null || (changelogOpen && downloadedVersion !== null)
   const updateReturnFocus = useRef<HTMLElement | null>(null)
@@ -205,6 +206,29 @@ function App() {
   }, [uiScale])
 
   useEffect(() => {
+    if (!canOpenStartupDialogs || !deferredUpdateNotice || downloadedVersion) return
+    const id = 'deferred-app-update-failure'
+    toast.error('Scheduled update could not be installed', {
+      id,
+      description: deferredUpdateNotice,
+      closeButton: true,
+      duration: 10000,
+      action: (
+        <Link
+          to="/settings"
+          className="shrink-0 font-medium text-primary underline"
+          onClick={() => toast.dismiss(id)}
+        >
+          App Updates
+        </Link>
+      ),
+    })
+    return () => {
+      toast.dismiss(id)
+    }
+  }, [canOpenStartupDialogs, deferredUpdateNotice, downloadedVersion])
+
+  useEffect(() => {
     const api = window.electronAPI
     if (!api?.onUpdateAvailable) return
     let subscribed = true
@@ -225,11 +249,21 @@ function App() {
     })
     const unsubscribeDownloaded = api.onUpdateDownloaded?.(({ version }) => {
       setDownloadedVersion(version)
+      setDeferredUpdateNotice(null)
     })
     void api
       .getUpdateStatus?.()
       .then((status) => {
-        if (!subscribed || status.status !== 'downloaded' || !status.version) return
+        if (!subscribed) return
+        const failure = status.deferredInstallFailure
+        if (failure) {
+          setDeferredUpdateNotice(
+            failure.reason === 'package'
+              ? `The downloaded installer for v${failure.version} is missing or could not be used.`
+              : `Tavern Born could not finish the scheduled update to v${failure.version}.`,
+          )
+        }
+        if (status.status !== 'downloaded' || !status.version) return
         if (status.error) {
           toast.error('Could not install the update', {
             description: `${status.error} Close and reopen Tavern Born to try again.`,
@@ -286,6 +320,7 @@ function App() {
                   path="/settings"
                   element={
                     <SettingsPage
+                      deferredUpdateNotice={downloadedVersion ? null : deferredUpdateNotice}
                       pendingUpdate={
                         downloadedVersion
                           ? { ...installAppUpdate, version: downloadedVersion }

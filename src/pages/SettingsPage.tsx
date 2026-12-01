@@ -7,7 +7,7 @@ import { GeneralPanel, type GeneralPanelProps } from '@/components/settings/Gene
 import { WorkspaceBody, WorkspacePage } from '@/components/workspace'
 import { getSettingsSection } from '@/lib/navigation/settingsNavigation'
 
-export function SettingsPage({ pendingUpdate }: GeneralPanelProps) {
+export function SettingsPage({ pendingUpdate, deferredUpdateNotice }: GeneralPanelProps) {
   const location = useLocation()
   const activePanel = getSettingsSection(location.search)
 
@@ -21,7 +21,12 @@ export function SettingsPage({ pendingUpdate }: GeneralPanelProps) {
     <WorkspacePage>
       <WorkspaceBody key={activePanel.id} role="region" aria-label={activePanel.label}>
         <div className="mx-auto w-full max-w-4xl px-6 py-5">
-          {activePanel.id === 'general' && <GeneralPanel pendingUpdate={pendingUpdate} />}
+          {activePanel.id === 'general' && (
+            <GeneralPanel
+              pendingUpdate={pendingUpdate}
+              deferredUpdateNotice={deferredUpdateNotice}
+            />
+          )}
           {activePanel.id === 'appearance' && <AppearancePanel />}
           {activePanel.id === 'data' && <DataSourceConfigurator />}
           {activePanel.id === 'about' && <AboutPanel />}
