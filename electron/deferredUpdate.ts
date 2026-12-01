@@ -129,7 +129,11 @@ export async function prepareDeferredInstall(
   installation: UpdateInstallation,
   openCache: () => Promise<DownloadedUpdateHelper>,
   isNewerVersion: (version: string) => boolean,
-): Promise<{ version: string; appImage?: string } | null> {
+): Promise<
+  | { status: 'unavailable'; version: string }
+  | { status: 'ready'; version: string; appImage?: string }
+  | null
+> {
   const stored = await readFile(receiptPath, 'utf8').catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return null
     throw error
@@ -140,26 +144,32 @@ export async function prepareDeferredInstall(
   const receipt = JSON.parse(stored) as Partial<DeferredUpdate> | null
   if (!isCompatibleReceipt(receipt, installation) || !isNewerVersion(receipt.version)) return null
 
-  const cache = await openCache()
   const { fileName, isAdminRightsRequired, sha512, version } = receipt
-  const installerPath = join(cache.cacheDirForPendingUpdate, fileName)
-  if (!(await lstat(cache.cacheDirForPendingUpdate)).isDirectory()) return null
-  if (!(await lstat(installerPath)).isFile()) return null
-  if (installation.extension === '.appimage') {
-    const appImage = await replaceDeferredAppImage(installerPath, installation.executable, sha512)
-    return appImage ? { version, appImage } : null
-  }
-  if (!(await matchesChecksum(installerPath, sha512))) return null
+  const unavailable = { status: 'unavailable' as const, version }
+  try {
+    const cache = await openCache()
+    const installerPath = join(cache.cacheDirForPendingUpdate, fileName)
+    if (!(await lstat(cache.cacheDirForPendingUpdate)).isDirectory()) return unavailable
+    if (!(await lstat(installerPath)).isFile()) return unavailable
+    if (installation.extension === '.appimage') {
+      const appImage = await replaceDeferredAppImage(installerPath, installation.executable, sha512)
+      return appImage ? { status: 'ready', version, appImage } : unavailable
+    }
+    if (!(await matchesChecksum(installerPath, sha512))) return unavailable
 
-  const file = { url: fileName, sha512, isAdminRightsRequired }
-  const info = { version, files: [file], path: fileName, sha512, releaseDate: '' }
-  await cache.setDownloadedFile(
-    installerPath,
-    null,
-    info,
-    { url: pathToFileURL(installerPath), info: file },
-    fileName,
-    false,
-  )
-  return { version }
+    const file = { url: fileName, sha512, isAdminRightsRequired }
+    const info = { version, files: [file], path: fileName, sha512, releaseDate: '' }
+    await cache.setDownloadedFile(
+      installerPath,
+      null,
+      info,
+      { url: pathToFileURL(installerPath), info: file },
+      fileName,
+      false,
+    )
+    return { status: 'ready', version }
+  } catch (error) {
+    console.warn('Could not prepare the deferred app update.', error)
+    return unavailable
+  }
 }

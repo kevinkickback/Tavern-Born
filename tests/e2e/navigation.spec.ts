@@ -426,6 +426,80 @@ test('installs a deferred download directly from App Updates', async ({ page }) 
   await expect.poll(() => calls).toEqual(['download', 'later', 'install', 'install'])
 })
 
+test('recovers a failed deferred update from App Updates after startup', async ({ page }) => {
+  await page.goto('/')
+  await seedBundledCache(page)
+  await page.evaluate(() => localStorage.setItem('tb:bundled-srd-intro:v1', '1'))
+  await page.addInitScript(() => {
+    const version = '1.2.3'
+    const offer = { version, changelog: null, useReleaseDownloadPage: false }
+    const unsubscribe = () => {}
+    const availabilityListeners = new Set<(data: typeof offer) => void>()
+    let notifyDownloaded: (data: { version: string }) => void
+    Object.defineProperty(window, 'electronAPI', {
+      value: {
+        getAppVersion: async () => '1.2.2',
+        getUpdateStatus: async () => ({
+          status: 'idle',
+          deferredInstallFailure: { version, reason: 'package' },
+        }),
+        onConfirmClose: () => unsubscribe,
+        onUpdateAvailable: (callback: (data: typeof offer) => void) => {
+          availabilityListeners.add(callback)
+          return () => {
+            availabilityListeners.delete(callback)
+          }
+        },
+        onUpdateDownloaded: (callback: typeof notifyDownloaded) => {
+          notifyDownloaded = callback
+          return unsubscribe
+        },
+        onUpdateNotAvailable: () => unsubscribe,
+        onUpdateError: () => unsubscribe,
+        onDownloadProgress: () => unsubscribe,
+        onUpdateCancelled: () => unsubscribe,
+        checkForUpdate: () => {
+          for (const listener of availabilityListeners) listener(offer)
+          return Promise.resolve({ success: true, data: { status: 'available', version } })
+        },
+        downloadUpdate: () => {
+          notifyDownloaded({ version })
+          return Promise.resolve({ success: true })
+        },
+        deferUpdate: () => Promise.resolve(),
+      },
+    })
+  })
+  const home = await holdCharacterLibrary(page)
+  const notice = page.getByText('Scheduled update could not be installed', { exact: true })
+  try {
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect.poll(home.requested).toBe(true)
+    await expect(page.getByTestId('app-loading-overlay')).toBeVisible()
+    await expect(notice).toBeHidden()
+  } finally {
+    home.release()
+  }
+
+  await expect(notice).toBeVisible()
+  await page.getByRole('link', { name: 'App Updates', exact: true }).click()
+  await expect(notice).toBeHidden()
+  await expect(page.getByRole('heading', { name: 'App Updates' })).toBeVisible()
+  const failedPackage = page.getByText(
+    'The downloaded installer for v1.2.3 is missing or could not be used. Check for updates to download it again.',
+  )
+  await expect(failedPackage).toBeVisible()
+
+  await page.getByRole('button', { name: 'Check Now' }).click()
+  await page.getByRole('button', { name: 'App update available' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Download', exact: true }).click()
+  const ready = page.getByRole('dialog', { name: 'Update Ready' })
+  await ready.getByRole('button', { name: 'Later', exact: true }).click()
+  await expect(ready).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Install Update', exact: true })).toBeVisible()
+  await expect(failedPackage).toHaveCount(0)
+})
+
 test('browses bundled changelog history offline in a compact viewport', async ({ page }) => {
   await page.goto('/')
   await seedBundledCache(page)

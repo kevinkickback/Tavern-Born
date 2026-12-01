@@ -13,6 +13,11 @@ const GITHUB_OWNER = 'kevinkickback'
 const GITHUB_REPO = 'Tavern-Born'
 const GITHUB_RELEASES_BASE = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`
 
+interface DeferredInstallFailure {
+  version: string
+  reason: 'package' | 'launch'
+}
+
 export interface UpdateStatus {
   status:
     | 'idle'
@@ -26,6 +31,7 @@ export interface UpdateStatus {
   changelog?: string
   error?: string
   progress?: ProgressInfo
+  deferredInstallFailure?: DeferredInstallFailure
 }
 
 let cancellationToken: CancellationToken | null = null
@@ -35,6 +41,7 @@ let startupCheckTimeout: ReturnType<typeof setTimeout> | null = null
 let devSimInterval: ReturnType<typeof setInterval> | null = null
 let useReleaseDownloadPage = false
 let downloadedUpdate: { status: 'downloaded'; version: string; error?: string } | null = null
+let deferredInstallFailure: DeferredInstallFailure | null = null
 let installHandoff: { recover: () => void; failed: boolean } | null = null
 let nativeChecks = 0
 let nativeDownloads = 0
@@ -137,6 +144,7 @@ function setStatus(status: UpdateStatus) {
 }
 
 function markUpdateDownloaded(version: string) {
+  deferredInstallFailure = null
   downloadedUpdate = { status: 'downloaded', version }
   sendToRenderer('update-downloaded', { version })
 }
@@ -186,6 +194,7 @@ async function fetchChangelog(version: string): Promise<string | null> {
 export function initAutoUpdater() {
   useReleaseDownloadPage = process.platform === 'darwin' || !!process.env.PORTABLE_EXECUTABLE_DIR
   downloadedUpdate = null
+  deferredInstallFailure = null
   installHandoff = null
   if (useReleaseDownloadPage) return
 
@@ -490,6 +499,7 @@ export async function deferUpdate(): Promise<void> {
 
 export async function installDeferredUpdate(recover: () => void): Promise<boolean> {
   if (!app.isPackaged || useReleaseDownloadPage) return false
+  let attemptedVersion: string | undefined
   try {
     const installation = getUpdateInstallation()
     const pending = await prepareDeferredInstall(
@@ -499,6 +509,11 @@ export async function installDeferredUpdate(recover: () => void): Promise<boolea
       (version) => compareSemver(version, installation.installedVersion) > 0,
     )
     if (!pending) return false
+    attemptedVersion = pending.version
+    if (pending.status === 'unavailable') {
+      deferredInstallFailure = { version: pending.version, reason: 'package' }
+      return false
+    }
     if (pending.appImage) {
       // Electron's native relaunch reports failure even though its declaration returns void.
       const relaunched: unknown = app.relaunch({
@@ -513,11 +528,13 @@ export async function installDeferredUpdate(recover: () => void): Promise<boolea
     installUpdate(() => {
       console.warn('Could not start the deferred installer.', downloadedUpdate?.error)
       downloadedUpdate = null
+      deferredInstallFailure = { version: pending.version, reason: 'launch' }
       recover()
     })
     return true
   } catch (error) {
     downloadedUpdate = null
+    if (attemptedVersion) deferredInstallFailure = { version: attemptedVersion, reason: 'launch' }
     console.warn('Could not restore the deferred app update.', error)
     return false
   }
@@ -549,11 +566,18 @@ export function installUpdate(recover: () => void): void {
 export function acknowledgeInstallerHandoff(): boolean {
   const failed = installHandoff?.failed ?? false
   installHandoff = null
+  if (failed && deferredInstallFailure?.reason === 'launch') {
+    // Electron vetoes the pending quit after this acknowledgment. The pinned BaseUpdater
+    // keeps its install guard set when an asynchronous launch error arrives before that quit.
+    const updater = autoUpdater as typeof autoUpdater & { quitAndInstallCalled?: boolean }
+    if (updater.quitAndInstallCalled === true) updater.quitAndInstallCalled = false
+  }
   return failed
 }
 
 export function getUpdateStatus(): UpdateStatus {
-  return downloadedUpdate ?? currentStatus
+  const status = downloadedUpdate ?? currentStatus
+  return deferredInstallFailure ? { ...status, deferredInstallFailure } : status
 }
 
 export function startAutoCheckSchedule() {

@@ -27,9 +27,10 @@ function isUpdateCheckStatus(value: unknown): value is UpdateCheckStatus {
 
 export interface GeneralPanelProps {
   pendingUpdate?: AppUpdateInstall & { version: string }
+  deferredUpdateNotice?: string | null
 }
 
-export function GeneralPanel({ pendingUpdate }: GeneralPanelProps) {
+export function GeneralPanel({ pendingUpdate, deferredUpdateNotice }: GeneralPanelProps) {
   const preferencesReady = useAppPreferencesHydrated()
   const autoUpdate = useAppPreferencesStore((s) => s.autoUpdate)
   const setAutoUpdate = useAppPreferencesStore((s) => s.setAutoUpdate)
@@ -178,6 +179,11 @@ export function GeneralPanel({ pendingUpdate }: GeneralPanelProps) {
                   ? `v${pendingUpdate.version} is ready. Tavern Born will restart to install it.`
                   : 'Check for a new release right now.'}
               </p>
+              {deferredUpdateNotice && (
+                <p className="text-xs text-destructive mt-0.5">
+                  {deferredUpdateNotice} Check for updates to download it again.
+                </p>
+              )}
               {pendingUpdate?.error && (
                 <p role="alert" className="text-xs text-destructive mt-0.5">
                   {pendingUpdate.error}
