@@ -1,11 +1,17 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { type ComponentProps, useState } from 'react'
 import { toast } from 'sonner'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { ChangelogModal } from '@/components/updates/ChangelogModal'
 import { UpdateProgressModal } from '@/components/updates/UpdateProgressModal'
+import { useInstallAppUpdate } from '@/hooks/useInstallAppUpdate'
 import { useCharacterStore } from '@/store/characterStore'
+
+function UpdateProgressHarness(props: Omit<ComponentProps<typeof UpdateProgressModal>, 'install'>) {
+  const install = useInstallAppUpdate()
+  return <UpdateProgressModal {...props} install={install} />
+}
 
 describe('update modals', () => {
   afterEach(() => {
@@ -97,7 +103,7 @@ describe('update modals', () => {
       },
     })
 
-    render(<UpdateProgressModal open version="2.0.0" onOpenChange={vi.fn()} />)
+    render(<UpdateProgressHarness open version="2.0.0" onOpenChange={vi.fn()} />)
 
     await waitFor(() => expect(screen.getByText('Update Failed')).toBeTruthy())
     expect(screen.getByText('Download service unavailable')).toBeTruthy()
@@ -128,7 +134,7 @@ describe('update modals', () => {
       },
     })
 
-    render(<UpdateProgressModal open version="2.0.0" onOpenChange={vi.fn()} />)
+    render(<UpdateProgressHarness open version="2.0.0" onOpenChange={vi.fn()} />)
     act(() => notifyCancelled?.())
     expect(screen.getByText('Download Cancelled')).toBeTruthy()
 
@@ -173,7 +179,7 @@ describe('update modals', () => {
     })
     const onOpenChange = vi.fn()
     const modal = (
-      <UpdateProgressModal version="2.0.0" open downloaded onOpenChange={onOpenChange} />
+      <UpdateProgressHarness version="2.0.0" open downloaded onOpenChange={onOpenChange} />
     )
     const { rerender } = render(modal)
     await user.click(screen.getByRole('button', { name: 'Later' }))
@@ -187,7 +193,7 @@ describe('update modals', () => {
     expect(save).not.toHaveBeenCalled()
     expect(installUpdate).not.toHaveBeenCalled()
 
-    rerender(<UpdateProgressModal version="2.0.0" open={false} onOpenChange={onOpenChange} />)
+    rerender(<UpdateProgressHarness version="2.0.0" open={false} onOpenChange={onOpenChange} />)
     rerender(modal)
     await user.click(screen.getByRole('button', { name: 'Save and restart' }))
     expect(save).toHaveBeenCalledTimes(1)
@@ -221,7 +227,7 @@ describe('update modals', () => {
       },
     })
 
-    render(<UpdateProgressModal version="2.0.0" open downloaded onOpenChange={onOpenChange} />)
+    render(<UpdateProgressHarness version="2.0.0" open downloaded onOpenChange={onOpenChange} />)
     await user.keyboard('{Escape}')
     expect(onOpenChange).toHaveBeenCalledWith(false)
     expect(deferUpdate).not.toHaveBeenCalled()

@@ -8,12 +8,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import type { AppUpdateInstall } from '@/hooks/useInstallAppUpdate'
 import { useCharacterStore } from '@/store/characterStore'
 
 interface UpdateProgressModalProps {
   open: boolean
   version: string
   downloaded?: boolean
+  install: AppUpdateInstall
   onOpenChange: (open: boolean) => void
   onCloseAutoFocus?: () => void
 }
@@ -32,6 +34,7 @@ export function UpdateProgressModal({
   open,
   version,
   downloaded = false,
+  install,
   onOpenChange,
   onCloseAutoFocus,
 }: UpdateProgressModalProps) {
@@ -41,12 +44,11 @@ export function UpdateProgressModal({
   const [bytesPerSecond, setBytesPerSecond] = useState(0)
   const [total, setTotal] = useState(0)
   const [transferred, setTransferred] = useState(0)
-  const [restarting, setRestarting] = useState(false)
   const [deferring, setDeferring] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const cancelledRef = useRef(false)
-  const restartRequested = useRef(false)
-  const busy = restarting || deferring
+  const busy = install.installing || deferring
+  const readyError = error ?? install.error
   const draftDirty = useCharacterStore((state) => state.hasUnsavedChanges())
 
   const beginDownload = useCallback(async () => {
@@ -90,8 +92,6 @@ export function UpdateProgressModal({
       setBytesPerSecond(0)
       setTotal(0)
       setTransferred(0)
-      restartRequested.current = false
-      setRestarting(false)
       setError(null)
       return
     }
@@ -137,36 +137,6 @@ export function UpdateProgressModal({
     }
   }, [beginDownload, downloaded, open])
 
-  const handleRestart = useCallback(async () => {
-    const api = window.electronAPI
-    if (!api || restartRequested.current) return
-    restartRequested.current = true
-    setRestarting(true)
-    setError(null)
-    try {
-      const draft = useCharacterStore.getState()
-      if (draft.hasUnsavedChanges()) await draft.saveActiveCharacter()
-      if (useCharacterStore.getState().hasUnsavedChanges()) {
-        throw new Error('Your character still has unsaved changes. Save again before restarting.')
-      }
-      await api.installUpdate()
-    } catch (restartError) {
-      restartRequested.current = false
-      setRestarting(false)
-      setError(restartError instanceof Error ? restartError.message : 'The app could not restart.')
-    }
-  }, [])
-
-  useEffect(() => {
-    const protectDraft = (event: BeforeUnloadEvent) => {
-      if (restartRequested.current && useCharacterStore.getState().hasUnsavedChanges()) {
-        event.preventDefault()
-      }
-    }
-    window.addEventListener('beforeunload', protectDraft)
-    return () => window.removeEventListener('beforeunload', protectDraft)
-  }, [])
-
   const handleCancel = useCallback(() => {
     window.electronAPI?.cancelUpdate()
   }, [])
@@ -198,7 +168,7 @@ export function UpdateProgressModal({
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!restartRequested.current && !deferring) onOpenChange(nextOpen)
+        if (!busy) onOpenChange(nextOpen)
       }}
     >
       <DialogContent
@@ -221,10 +191,12 @@ export function UpdateProgressModal({
           </DialogTitle>
           <DialogDescription>
             {phase === 'downloading' && 'Please wait while the update is being downloaded.'}
-            {phase === 'downloaded' &&
-              (draftDirty
-                ? 'Save and restart to install now, or choose Later to install the next time you open Tavern Born.'
-                : 'Restart to install now, or choose Later to install the next time you open Tavern Born.')}
+            {phase === 'downloaded' && (
+              <>
+                {draftDirty ? 'Save and restart' : 'Restart'} to install now. Choose Later to
+                install from Settings or the next time you open Tavern Born.
+              </>
+            )}
             {phase === 'error' && (error ?? 'An error occurred during download.')}
             {phase === 'cancelled' && 'The download was cancelled.'}
           </DialogDescription>
@@ -256,18 +228,29 @@ export function UpdateProgressModal({
 
         {phase === 'downloaded' && (
           <div className="space-y-3">
-            {error && (
+            {readyError && (
               <p role="alert" className="text-sm text-destructive">
-                {error}
+                {readyError}
               </p>
             )}
             <div className="flex justify-end gap-2">
               <Button variant="ghost" size="sm" disabled={busy} onClick={() => void handleLater()}>
                 {deferring ? 'Scheduling…' : 'Later'}
               </Button>
-              <Button size="sm" disabled={busy} onClick={() => void handleRestart()}>
-                {restarting && <SpinnerGap size={14} className="animate-spin" />}
-                {restarting ? 'Preparing to restart…' : draftDirty ? 'Save and restart' : 'Restart'}
+              <Button
+                size="sm"
+                disabled={busy}
+                onClick={() => {
+                  setError(null)
+                  void install.start()
+                }}
+              >
+                {install.installing && <SpinnerGap size={14} className="animate-spin" />}
+                {install.installing
+                  ? 'Preparing to restart…'
+                  : draftDirty
+                    ? 'Save and restart'
+                    : 'Restart'}
               </Button>
             </div>
           </div>

@@ -20,6 +20,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { UpdateProgressModal } from '@/components/updates/UpdateProgressModal'
 import { useDataInit } from '@/hooks/data/useDataInit'
 import { useAppUpdatePreference } from '@/hooks/useAppUpdatePreference'
+import { useInstallAppUpdate } from '@/hooks/useInstallAppUpdate'
 import { setAccentTheme, setAppearanceTheme } from '@/lib/themeManager'
 import { OverviewRoute } from '@/pages/build/overview/OverviewRoute'
 import { CompendiumSkeleton } from '@/pages/compendium/CompendiumSkeleton'
@@ -173,6 +174,7 @@ function App() {
   const [hasAppUpdate, setHasAppUpdate] = useState(false)
   const [progressVersion, setProgressVersion] = useState<string | null>(null)
   const [downloadedVersion, setDownloadedVersion] = useState<string | null>(null)
+  const installAppUpdate = useInstallAppUpdate()
   const progressOpen = progressVersion !== null || (changelogOpen && downloadedVersion !== null)
   const updateReturnFocus = useRef<HTMLElement | null>(null)
   const [initialRouteReady, setInitialRouteReady] = useState(false)
@@ -280,7 +282,18 @@ function App() {
               <Route element={workspaceRoute}>
                 <Route path="/" element={<HomePage showCompatibilityDialog={startupComplete} />} />
                 <Route path="/compendium" element={<CompendiumPage />} />
-                <Route path="/settings" element={<SettingsPage />} />
+                <Route
+                  path="/settings"
+                  element={
+                    <SettingsPage
+                      pendingUpdate={
+                        downloadedVersion
+                          ? { ...installAppUpdate, version: downloadedVersion }
+                          : undefined
+                      }
+                    />
+                  }
+                />
               </Route>
               <Route path="/settings/*" element={<Navigate to="/settings" replace />} />
               <Route path="*" element={workspaceRoute} />
@@ -340,6 +353,7 @@ function App() {
             open={progressOpen && canOpenStartupDialogs}
             version={downloadedVersion ?? progressVersion ?? ''}
             downloaded={downloadedVersion !== null}
+            install={installAppUpdate}
             onCloseAutoFocus={() => updateReturnFocus.current?.focus()}
             onOpenChange={(open) => {
               if (!open) {
