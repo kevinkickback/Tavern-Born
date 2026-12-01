@@ -153,11 +153,19 @@ describe('update modals', () => {
         }),
     )
     const installUpdate = vi.fn(async () => undefined)
+    let acknowledgeDeferral: (() => void) | undefined
+    const deferUpdate = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          acknowledgeDeferral = resolve
+        }),
+    )
     Object.defineProperty(window, 'electronAPI', {
       configurable: true,
       value: {
         downloadUpdate: vi.fn(async () => ({ success: true })),
         installUpdate,
+        deferUpdate,
         onDownloadProgress: vi.fn(() => vi.fn()),
         onUpdateError: vi.fn(() => vi.fn()),
         onUpdateCancelled: vi.fn(() => vi.fn()),
@@ -169,6 +177,12 @@ describe('update modals', () => {
     )
     const { rerender } = render(modal)
     await user.click(screen.getByRole('button', { name: 'Later' }))
+    expect(deferUpdate).toHaveBeenCalledTimes(1)
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(
+      (screen.getByRole('button', { name: 'Save and restart' }) as HTMLButtonElement).disabled,
+    ).toBe(true)
+    await act(async () => acknowledgeDeferral?.())
     expect(onOpenChange).toHaveBeenCalledWith(false)
     expect(save).not.toHaveBeenCalled()
     expect(installUpdate).not.toHaveBeenCalled()
@@ -188,6 +202,38 @@ describe('update modals', () => {
     await act(async () => acknowledgeSave?.())
     expect(save).toHaveBeenCalledTimes(2)
     expect(installUpdate).toHaveBeenCalledTimes(1)
+  })
+
+  test('keeps the update ready when scheduling fails and allows retry', async () => {
+    const user = userEvent.setup()
+    const deferUpdate = vi.fn(async () => undefined)
+    deferUpdate.mockRejectedValueOnce(new Error('Profile could not be written'))
+    const installUpdate = vi.fn()
+    const onOpenChange = vi.fn()
+    Object.defineProperty(window, 'electronAPI', {
+      configurable: true,
+      value: {
+        deferUpdate,
+        installUpdate,
+        onDownloadProgress: vi.fn(() => vi.fn()),
+        onUpdateError: vi.fn(() => vi.fn()),
+        onUpdateCancelled: vi.fn(() => vi.fn()),
+      },
+    })
+
+    render(<UpdateProgressModal version="2.0.0" open downloaded onOpenChange={onOpenChange} />)
+    await user.keyboard('{Escape}')
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(deferUpdate).not.toHaveBeenCalled()
+    onOpenChange.mockClear()
+
+    await user.click(screen.getByRole('button', { name: 'Later' }))
+    expect(screen.getByRole('alert').textContent).toContain('The update could not be scheduled.')
+    expect(onOpenChange).not.toHaveBeenCalled()
+    expect(installUpdate).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Later' }))
+    expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
   test.each([

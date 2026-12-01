@@ -42,9 +42,11 @@ export function UpdateProgressModal({
   const [total, setTotal] = useState(0)
   const [transferred, setTransferred] = useState(0)
   const [restarting, setRestarting] = useState(false)
+  const [deferring, setDeferring] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const cancelledRef = useRef(false)
   const restartRequested = useRef(false)
+  const busy = restarting || deferring
   const draftDirty = useCharacterStore((state) => state.hasUnsavedChanges())
 
   const beginDownload = useCallback(async () => {
@@ -177,22 +179,37 @@ export function UpdateProgressModal({
     onOpenChange(false)
   }, [onOpenChange])
 
+  const handleLater = useCallback(async () => {
+    const api = window.electronAPI
+    if (!api) return
+    setDeferring(true)
+    setError(null)
+    try {
+      await api.deferUpdate()
+      handleDismiss()
+    } catch {
+      setError('The update could not be scheduled. Try again or choose Restart.')
+    } finally {
+      setDeferring(false)
+    }
+  }, [handleDismiss])
+
   return (
     <Dialog
       open={open}
       onOpenChange={(nextOpen) => {
-        if (!restartRequested.current) onOpenChange(nextOpen)
+        if (!restartRequested.current && !deferring) onOpenChange(nextOpen)
       }}
     >
       <DialogContent
         className="w-full max-w-xs sm:max-w-sm p-3 sm:p-6"
-        closeDisabled={restarting}
+        closeDisabled={busy}
         onCloseAutoFocus={onCloseAutoFocus}
         onPointerDownOutside={(event) => {
-          if (!downloaded || restartRequested.current) event.preventDefault()
+          if (!downloaded || busy) event.preventDefault()
         }}
         onEscapeKeyDown={(event) => {
-          if (!downloaded || restartRequested.current) event.preventDefault()
+          if (!downloaded || busy) event.preventDefault()
         }}
       >
         <DialogHeader>
@@ -206,8 +223,8 @@ export function UpdateProgressModal({
             {phase === 'downloading' && 'Please wait while the update is being downloaded.'}
             {phase === 'downloaded' &&
               (draftDirty
-                ? 'Save your character and restart to install the update.'
-                : 'Restart Tavern Born to install the update.')}
+                ? 'Save and restart to install now, or choose Later to install the next time you open Tavern Born.'
+                : 'Restart to install now, or choose Later to install the next time you open Tavern Born.')}
             {phase === 'error' && (error ?? 'An error occurred during download.')}
             {phase === 'cancelled' && 'The download was cancelled.'}
           </DialogDescription>
@@ -245,10 +262,10 @@ export function UpdateProgressModal({
               </p>
             )}
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" size="sm" disabled={restarting} onClick={handleDismiss}>
-                Later
+              <Button variant="ghost" size="sm" disabled={busy} onClick={() => void handleLater()}>
+                {deferring ? 'Scheduling…' : 'Later'}
               </Button>
-              <Button size="sm" disabled={restarting} onClick={() => void handleRestart()}>
+              <Button size="sm" disabled={busy} onClick={() => void handleRestart()}>
                 {restarting && <SpinnerGap size={14} className="animate-spin" />}
                 {restarting ? 'Preparing to restart…' : draftDirty ? 'Save and restart' : 'Restart'}
               </Button>

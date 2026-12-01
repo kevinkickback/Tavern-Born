@@ -33,9 +33,11 @@ import {
   assertUpdateCanInstall,
   cancelDownload,
   checkForUpdate,
+  deferUpdate,
   downloadUpdate,
   getUpdateStatus,
   initAutoUpdater,
+  installDeferredUpdate,
   installUpdate,
   openUpdateDownloadPage,
   startAutoCheckSchedule,
@@ -62,6 +64,7 @@ let mainWindowReadyToShow = false
 let hasUnsavedChanges = false
 let forceClose = false
 let updateRestart: { window: BrowserWindow; cancelClose: (message: string) => void } | null = null
+let updateDeferral: Promise<void> | null = null
 let localDataRoots = new Set<string>()
 let selectingLocalDataRoot = false
 let pendingLocalDataRoot: string | null = null
@@ -587,6 +590,15 @@ async function initializeDesktop(): Promise<void> {
     return restartToInstallUpdate(window)
   })
 
+  ipcMain.handle('update:defer', (event) => {
+    assertTrustedIpcSender(event)
+    if (event.sender !== mainWindow?.webContents) throw new Error('Update request rejected.')
+    updateDeferral ??= deferUpdate().finally(() => {
+      updateDeferral = null
+    })
+    return updateDeferral
+  })
+
   ipcMain.handle('update:status', (event) => {
     assertTrustedIpcSender(event)
     return getUpdateStatus()
@@ -609,8 +621,12 @@ async function initializeDesktop(): Promise<void> {
     return getReleaseHistory(changelogMarkdown, app.getVersion())
   })
 
-  desktopState = 'ready'
-  await activateMainWindow()
+  const openDesktop = async () => {
+    desktopState = 'ready'
+    await activateMainWindow()
+  }
+  const installing = await installDeferredUpdate(() => void openDesktop().catch(console.error))
+  if (!installing) await openDesktop()
 }
 
 function configureWebContents(contents: Electron.WebContents): void {
@@ -658,6 +674,7 @@ if (app.requestSingleInstanceLock()) {
 
     desktopState = 'closing'
     await flushWindowStateWrites()
+    await updateDeferral?.catch(() => {})
     if (reopenAfterClose) {
       reopenAfterClose = false
       desktopState = 'ready'

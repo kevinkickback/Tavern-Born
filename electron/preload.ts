@@ -60,6 +60,7 @@ const electronAPI = {
     ipcRenderer.invoke('update:open-download-page'),
   cancelUpdate: (): Promise<UpdateResult> => ipcRenderer.invoke('update:cancel'),
   installUpdate: (): Promise<void> => ipcRenderer.invoke('update:install'),
+  deferUpdate: (): Promise<void> => ipcRenderer.invoke('update:defer'),
   getUpdateStatus: (): Promise<UpdateStatus> => ipcRenderer.invoke('update:status'),
   setAutoCheck: (enabled: boolean): Promise<void> =>
     ipcRenderer.invoke('update:set-auto-check', enabled),
