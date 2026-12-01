@@ -55,13 +55,13 @@ describe('whole-PR routing', () => {
     'README.md',
     'docs/new-guide.md',
     'docs/contracts/new.md',
-    'build/README.md',
     'scripts/pdf-sources/README.md',
   ])('recognizes documentation path %s', (file) => expect(isDocumentationPath(file)).toBe(true))
   test.each([
     'src/example.ts',
     'docs/runtime.ts',
     'docs/assets/icon.png',
+    'build/README.md',
     'resources/srd/THIRD_PARTY_NOTICES.md',
     '.github/workflows/ci.yml',
     'package-lock.json',
