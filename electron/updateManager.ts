@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { app, BrowserWindow, net, shell } from 'electron'
 import {
   autoUpdater,
@@ -5,6 +6,7 @@ import {
   type ProgressInfo,
   type UpdateInfo,
 } from 'electron-updater'
+import { getDownloadCache, prepareDeferredInstall, saveDeferredUpdate } from './deferredUpdate'
 import type { UpdateEventPayloads, UpdateSignal } from './updateEvents'
 
 const GITHUB_OWNER = 'kevinkickback'
@@ -460,6 +462,65 @@ export function cancelDownload(): boolean {
     return true
   }
   return false
+}
+
+function getUpdateInstallation() {
+  const appImage = process.platform === 'linux' ? process.env.APPIMAGE : undefined
+  return {
+    installedVersion: app.getVersion(),
+    executable: appImage || process.execPath,
+    architecture: process.arch,
+    extension: process.platform === 'win32' ? '.exe' : appImage ? '.appimage' : '.deb',
+  }
+}
+
+function getDeferredUpdatePath(): string {
+  return join(app.getPath('userData'), 'deferred-app-update.json')
+}
+
+export async function deferUpdate(): Promise<void> {
+  if (!app.isPackaged) return
+  if (useReleaseDownloadPage || !downloadedUpdate || downloadedUpdate.error) {
+    throw new Error('Download the update before scheduling it.')
+  }
+  const version = downloadedUpdate.version
+  const cache = await getDownloadCache(autoUpdater)
+  await saveDeferredUpdate(getDeferredUpdatePath(), getUpdateInstallation(), cache, version)
+}
+
+export async function installDeferredUpdate(recover: () => void): Promise<boolean> {
+  if (!app.isPackaged || useReleaseDownloadPage) return false
+  try {
+    const installation = getUpdateInstallation()
+    const pending = await prepareDeferredInstall(
+      getDeferredUpdatePath(),
+      installation,
+      () => getDownloadCache(autoUpdater),
+      (version) => compareSemver(version, installation.installedVersion) > 0,
+    )
+    if (!pending) return false
+    if (pending.appImage) {
+      // Electron's native relaunch reports failure even though its declaration returns void.
+      const relaunched: unknown = app.relaunch({
+        execPath: pending.appImage,
+        args: process.argv.slice(1),
+      })
+      if (relaunched === false) throw new Error('Could not reopen the updated AppImage.')
+      app.quit()
+      return true
+    }
+    markUpdateDownloaded(pending.version)
+    installUpdate(() => {
+      console.warn('Could not start the deferred installer.', downloadedUpdate?.error)
+      downloadedUpdate = null
+      recover()
+    })
+    return true
+  } catch (error) {
+    downloadedUpdate = null
+    console.warn('Could not restore the deferred app update.', error)
+    return false
+  }
 }
 
 export function assertUpdateCanInstall() {
