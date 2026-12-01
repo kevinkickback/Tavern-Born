@@ -353,6 +353,79 @@ test('opens an update requested from the toast after the startup overlay clears'
   }
 })
 
+test('installs a deferred download directly from App Updates', async ({ page }) => {
+  await page.goto('/')
+  await seedBundledCache(page)
+  await page.evaluate(() => localStorage.setItem('tb:bundled-srd-intro:v1', '1'))
+
+  const calls: string[] = []
+  await page.exposeFunction('recordUpdateCall', (action: string) => {
+    calls.push(action)
+    if (action === 'install' && calls.filter((call) => call === 'install').length === 1) {
+      throw new Error('Installer is temporarily unavailable.')
+    }
+  })
+  await page.addInitScript(() => {
+    const { recordUpdateCall } = window as typeof window & {
+      recordUpdateCall: (action: string) => Promise<void>
+    }
+    const version = '1.2.3'
+    const unsubscribe = () => {}
+    let notifyDownloaded: (data: { version: string }) => void
+    Object.defineProperty(window, 'electronAPI', {
+      value: {
+        getAppVersion: async () => '1.2.2',
+        getUpdateStatus: async () => ({ status: 'idle' }),
+        onConfirmClose: () => unsubscribe,
+        onUpdateAvailable: (callback: (update: object) => void) => {
+          queueMicrotask(() =>
+            callback({ version, changelog: null, useReleaseDownloadPage: false }),
+          )
+          return unsubscribe
+        },
+        onUpdateDownloaded: (callback: typeof notifyDownloaded) => {
+          notifyDownloaded = callback
+          return unsubscribe
+        },
+        onDownloadProgress: () => unsubscribe,
+        onUpdateError: () => unsubscribe,
+        onUpdateCancelled: () => unsubscribe,
+        checkForUpdate: () => recordUpdateCall('check'),
+        downloadUpdate: async () => {
+          await recordUpdateCall('download')
+          notifyDownloaded({ version })
+          return { success: true }
+        },
+        deferUpdate: () => recordUpdateCall('later'),
+        installUpdate: () => recordUpdateCall('install'),
+      },
+    })
+  })
+  await page.reload()
+  await page.getByRole('button', { name: 'Settings' }).click()
+  await expect(page.getByRole('button', { name: 'Check Now' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'App update available' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Download', exact: true }).click()
+  const ready = page.getByRole('dialog', { name: 'Update Ready' })
+  await ready.getByRole('button', { name: 'Later', exact: true }).click()
+  await expect(ready).toBeHidden()
+  expect(calls).toEqual(['download', 'later'])
+
+  await page.getByRole('link', { name: 'Appearance' }).click()
+  await page.getByRole('link', { name: 'General' }).click()
+  const install = page.getByRole('button', { name: 'Install Update', exact: true })
+  await expect(install).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Check Now' })).toHaveCount(0)
+  await expect(page.getByText('v1.2.3 is ready.', { exact: false })).toBeVisible()
+
+  await install.click()
+  await expect(page.getByRole('alert')).toContainText('Installer is temporarily unavailable.')
+  await install.click()
+  await expect(page.getByRole('button', { name: 'Preparing to restart…' })).toBeDisabled()
+  await expect.poll(() => calls).toEqual(['download', 'later', 'install', 'install'])
+})
+
 test('browses bundled changelog history offline in a compact viewport', async ({ page }) => {
   await page.goto('/')
   await seedBundledCache(page)

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { ChangelogModal } from '@/components/updates/ChangelogModal'
 import { Section } from '@/components/workspace'
+import type { AppUpdateInstall } from '@/hooks/useInstallAppUpdate'
 import type { ChangelogEntry } from '@/lib/changelog'
 import { resetAllHints, restoreDismissedConfirmations } from '@/lib/storage/hints'
 import { useAppPreferencesHydrated, useAppPreferencesStore } from '@/store/appPreferencesStore'
@@ -24,7 +25,11 @@ function isUpdateCheckStatus(value: unknown): value is UpdateCheckStatus {
   return ['available', 'downloaded', 'not-available', 'error'].includes(String(value.status))
 }
 
-export function GeneralPanel() {
+export interface GeneralPanelProps {
+  pendingUpdate?: AppUpdateInstall & { version: string }
+}
+
+export function GeneralPanel({ pendingUpdate }: GeneralPanelProps) {
   const preferencesReady = useAppPreferencesHydrated()
   const autoUpdate = useAppPreferencesStore((s) => s.autoUpdate)
   const setAutoUpdate = useAppPreferencesStore((s) => s.setAutoUpdate)
@@ -126,11 +131,21 @@ export function GeneralPanel() {
     }
   }, [])
 
+  const upToDate = !pendingUpdate && statusMessage === 'You are on the latest version.'
+  const busy = pendingUpdate ? pendingUpdate.installing : checking
+  const updateAction = pendingUpdate
+    ? pendingUpdate.installing
+      ? 'Preparing to restart…'
+      : 'Install Update'
+    : upToDate
+      ? 'Up to Date'
+      : 'Check Now'
+
   return (
     <div>
       <Section
         title="App Updates"
-        description="Manage how and when the app checks for new releases."
+        description="Check for new releases and install downloaded updates."
         className="pt-0"
       >
         <div className="space-y-4">
@@ -155,31 +170,38 @@ export function GeneralPanel() {
 
           <div className="flex items-start justify-between gap-4">
             <div>
-              <p className="text-sm font-medium">Manual Update</p>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Check for a new release right now.
+              <p className="text-sm font-medium">
+                {pendingUpdate ? 'Update Ready' : 'Manual Update'}
               </p>
-              {statusMessage && statusMessage !== 'You are on the latest version.' && (
+              <p className="text-xs text-muted-foreground mt-0.5">
+                {pendingUpdate
+                  ? `v${pendingUpdate.version} is ready. Tavern Born will restart to install it.`
+                  : 'Check for a new release right now.'}
+              </p>
+              {pendingUpdate?.error && (
+                <p role="alert" className="text-xs text-destructive mt-0.5">
+                  {pendingUpdate.error}
+                </p>
+              )}
+              {!pendingUpdate && statusMessage && !upToDate && (
                 <p className="text-xs text-muted-foreground mt-0.5">{statusMessage}</p>
               )}
             </div>
             <Button
               variant="outline"
               size="sm"
-              onClick={handleCheckNow}
-              disabled={checking}
+              onClick={pendingUpdate?.start ?? handleCheckNow}
+              disabled={busy}
               className={`shrink-0 ${
-                statusMessage === 'You are on the latest version.'
-                  ? 'border-success text-success hover:text-success hover:bg-success/10'
-                  : ''
+                upToDate ? 'border-success text-success hover:text-success hover:bg-success/10' : ''
               }`}
             >
-              {statusMessage === 'You are on the latest version.' ? (
+              {upToDate ? (
                 <CheckCircle weight="bold" />
               ) : (
-                <ArrowsClockwise weight="bold" className={checking ? 'animate-spin' : ''} />
+                <ArrowsClockwise weight="bold" className={busy ? 'animate-spin' : ''} />
               )}
-              {statusMessage === 'You are on the latest version.' ? 'Up to Date' : 'Check Now'}
+              {updateAction}
             </Button>
           </div>
 
