@@ -83,24 +83,32 @@ export function CreatorSpellPills({
 }
 
 export function RaceChoiceRow({
+  ref,
   title,
   detail,
   status,
   pending,
   complete,
+  highlighted,
   children,
 }: {
+  ref?: Ref<HTMLElement>
   title: string
   detail?: ReactNode
   status?: string
   pending?: boolean
   complete?: boolean
+  highlighted?: boolean
   children: ReactNode
 }) {
   return (
     <section
+      ref={ref}
       data-race-choice-pending={pending || undefined}
-      className="grid min-w-0 gap-2 border-b border-border/70 py-3 @lg:grid-cols-[minmax(8rem,1fr)_minmax(0,1.7fr)] @lg:items-center @lg:gap-4"
+      className={cn(
+        'grid min-w-0 gap-2 border-b border-border/70 py-3 @lg:grid-cols-[minmax(8rem,1fr)_minmax(0,1.7fr)] @lg:items-center @lg:gap-4',
+        highlighted && 'animate-route-focus',
+      )}
     >
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">

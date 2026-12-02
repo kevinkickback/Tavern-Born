@@ -276,6 +276,7 @@ export function RacialAbilityBonusPanel({
 
 export function BackgroundAbilityBonusPanel({
   data,
+  layout,
   block,
   blockIndex,
   choices,
@@ -286,6 +287,7 @@ export function BackgroundAbilityBonusPanel({
   ...focus
 }: PanelFocus & {
   data: BackgroundAbilityData
+  layout?: 'inline'
   block?: BackgroundAbilityData['blocks'][number]
   blockIndex: number
   choices: string[]
@@ -297,6 +299,58 @@ export function BackgroundAbilityBonusPanel({
   const canClear = !fixedAssignment && choices.some(Boolean) && onClear
   if (data.blocks.length === 0 && !canClear) return null
 
+  const complete = isBackgroundAbilitySelectionComplete(data, blockIndex, choices)
+  const distributionPicker = data.blocks.length > 1 && (
+    <DistributionPicker
+      label="Background bonus distribution"
+      options={data.blocks.map((entry, value) => ({
+        value,
+        label: entry.weights.map((weight) => `+${weight}`).join(' / '),
+      }))}
+      active={blockIndex}
+      onChange={(index) => onChoicesChange(index, [])}
+    />
+  )
+  const choiceControls = block?.weights.map((amount, slotIndex) => (
+    <BonusSelect
+      // biome-ignore lint/suspicious/noArrayIndexKey: duplicate weights are distinct positional slots
+      key={`${amount}|${slotIndex}`}
+      label={`Background ability bonus +${amount}${block.weights.filter((weight) => weight === amount).length > 1 ? `, choice ${slotIndex + 1}` : ''}`}
+      amount={amount}
+      selected={(layout === 'inline' && fixedAssignment ? block.from : choices)[slotIndex] ?? ''}
+      pending={markUnfilled && !choices[slotIndex]}
+      showPill={markUnfilled}
+      compact={layout === 'inline'}
+      abilities={block.from}
+      taken={new Set(choices.filter((_, index) => index !== slotIndex))}
+      disabled={fixedAssignment}
+      onChange={(ability) =>
+        onChoicesChange(
+          blockIndex,
+          block.weights.map((_, index) => (index === slotIndex ? ability : (choices[index] ?? ''))),
+        )
+      }
+    />
+  ))
+  if (layout === 'inline')
+    return (
+      <RaceChoiceRow title="Ability Score Improvement" complete={complete}>
+        {distributionPicker}
+        <div className="flex min-w-0 flex-wrap items-center gap-2 @lg:justify-end">
+          {choiceControls}
+        </div>
+        {block && fixedAssignment && !complete && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => onChoicesChange(blockIndex, [...block.from])}
+          >
+            Apply bonuses
+          </Button>
+        )}
+      </RaceChoiceRow>
+    )
+
   return (
     <BonusPanel
       title="Background bonuses"
@@ -306,24 +360,11 @@ export function BackgroundAbilityBonusPanel({
           : 'These bonuses are no longer available with the current source data.'
       }
       testId="background-ability-choices"
-      complete={
-        markUnfilled &&
-        (!!fixedAssignment || isBackgroundAbilitySelectionComplete(data, blockIndex, choices))
-      }
+      complete={markUnfilled && (!!fixedAssignment || complete)}
       {...focus}
       controls={
         <div className="flex flex-wrap items-center gap-2">
-          {data.blocks.length > 1 && (
-            <DistributionPicker
-              label="Background bonus distribution"
-              options={data.blocks.map((entry, value) => ({
-                value,
-                label: entry.weights.map((weight) => `+${weight}`).join(' / '),
-              }))}
-              active={blockIndex}
-              onChange={(index) => onChoicesChange(index, [])}
-            />
-          )}
+          {distributionPicker}
           {canClear && (
             <Button variant="ghost" size="sm" onClick={onClear}>
               Clear bonuses
@@ -332,28 +373,7 @@ export function BackgroundAbilityBonusPanel({
         </div>
       }
     >
-      {block?.weights.map((amount, slotIndex) => (
-        <BonusSelect
-          // biome-ignore lint/suspicious/noArrayIndexKey: duplicate weights are distinct positional slots
-          key={`${amount}|${slotIndex}`}
-          label={`Background ability bonus +${amount}${block.weights.filter((weight) => weight === amount).length > 1 ? `, choice ${slotIndex + 1}` : ''}`}
-          amount={amount}
-          selected={choices[slotIndex] ?? ''}
-          pending={markUnfilled && !choices[slotIndex]}
-          showPill={markUnfilled}
-          abilities={block.from}
-          taken={new Set(choices.filter((_, index) => index !== slotIndex))}
-          disabled={fixedAssignment}
-          onChange={(ability) =>
-            onChoicesChange(
-              blockIndex,
-              block.weights.map((_, index) =>
-                index === slotIndex ? ability : (choices[index] ?? ''),
-              ),
-            )
-          }
-        />
-      ))}
+      {choiceControls}
     </BonusPanel>
   )
 }

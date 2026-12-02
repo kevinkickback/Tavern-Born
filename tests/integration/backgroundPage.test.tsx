@@ -1,13 +1,15 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { parseBackgrounds } from '@/lib/5etools/parsers/basic'
 import { ensureOriginLanguageBaseline } from '@/lib/calculations/languageOrigin'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { emptyProvenance } from '@/lib/character/createCharacter'
+import { addReadinessFocus, provenanceChoiceReadinessId } from '@/lib/navigation/readinessFocus'
 import { BuildBackgroundPage } from '@/pages/build/background/BackgroundPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -20,6 +22,9 @@ vi.mock('@/components/modals/FeatOptionsModal', () => ({
 }))
 
 Element.prototype.scrollIntoView = () => undefined
+Element.prototype.hasPointerCapture = () => false
+Element.prototype.setPointerCapture = () => undefined
+Element.prototype.releasePointerCapture = () => undefined
 
 describe('BackgroundPage', () => {
   const background: Background5e = {
@@ -54,7 +59,11 @@ describe('BackgroundPage', () => {
       activeCharacterId: character.id,
       activeCharacter: character,
     })
-    const baseGameData = makeGameDataFixture({ backgrounds: [background], feats: [feat] })
+    const baseGameData = makeGameDataFixture({
+      backgrounds: [background],
+      feats: [feat],
+      languages: [{ name: 'Elvish', source: 'TEST', type: 'standard' }],
+    })
     useGameDataStore.setState({
       gameData: { ...baseGameData, lookups: buildGameDataLookups(baseGameData) },
     })
@@ -123,26 +132,97 @@ describe('BackgroundPage', () => {
 
     await user.click(screen.getByRole('button', { name: /Fixture Background$/ }))
 
+    const options = within(screen.getByRole('region', { name: 'Background Options' }))
     await waitFor(() => expect(screen.getByText('Not configured')).toBeTruthy())
-    expect(
-      screen.getByText(
-        /Choose 2 abilities from STR, DEX, CON \(\+2 and \+1, one bonus per ability\)/,
-      ),
-    ).toBeTruthy()
-    expect(screen.getByText(/Choose 3 abilities from STR, DEX, CON \(\+1 each\)/)).toBeTruthy()
+    const rulesSummary = screen.getByText(/Choose 3 abilities from STR, DEX, CON/)
+    expect(options.queryByText(rulesSummary.textContent!)).toBeNull()
+    expect(options.getByRole('heading', { name: 'Ability Score Improvement' })).toBeTruthy()
+    expect(options.queryByRole('combobox', { name: /Languages/ })).toBeNull()
+    const distribution = options.getByRole('group', { name: 'Background bonus distribution' })
+    await user.click(options.getByRole('combobox', { name: 'Background ability bonus +2' }))
+    await user.click(screen.getByRole('option', { name: 'STR' }))
+    expect(options.queryByText('Complete')).toBeNull()
+    await user.click(options.getByRole('combobox', { name: 'Background ability bonus +1' }))
+    await user.click(screen.getByRole('option', { name: 'DEX' }))
+    expect(options.getByText('Complete')).toBeTruthy()
+    expect(screen.getByText('STR +2 · DEX +1')).toBeTruthy()
+
+    await user.click(within(distribution).getByRole('button', { name: '+1 / +1 / +1' }))
+    expect(useCharacterStore.getState().activeCharacter?.backgroundAsiChoices).toEqual([
+      'strength',
+      'dexterity',
+      'constitution',
+    ])
+    expect(screen.getByText('STR +1 · DEX +1 · CON +1')).toBeTruthy()
     expect(screen.queryByTestId('feat-options-modal')).toBeNull()
     expect(screen.queryByText('Current Bonuses')).toBeNull()
     expect(screen.queryByText('Provided by background')).toBeNull()
-    const configureLink = screen.getByRole('link', { name: 'Configure feat' })
+    const configureLink = options.getByRole('link', { name: 'Configure feat' })
     expect(configureLink.getAttribute('href')).toBe(
       '/feats?view=character&feat=Configurable+Fixture+Feat&source=TEST&focus=feat',
     )
-    expect(configureLink.parentElement?.className).toContain('flex-col')
-    expect(screen.getByRole('link', { name: 'Edit bonuses' }).getAttribute('href')).toBe(
-      '/build/ability-scores?focus=background-bonuses',
-    )
-    expect(screen.getAllByText('Origin Feat')).toHaveLength(1)
+    expect(options.getByRole('heading', { name: 'Origin Feat' })).toBeTruthy()
     expect(screen.getByText('A 2024 background description from the source data.')).toBeTruthy()
+  })
+
+  test('filters the sorted 2014 catalog without changing the selected background or its language choices', async () => {
+    const before = makeCharacterFixture({
+      originSystem: '2014',
+      background: '',
+      backgroundSource: undefined,
+      allowedSources: ['TEST', 'OTHER', 'BOOK'],
+    })
+    useCharacterStore.setState({
+      activeCharacter: before,
+      activeCharacterId: before.id,
+      characters: [before],
+    })
+    const data = makeGameDataFixture({
+      backgrounds: parseBackgrounds([
+        { name: 'West Scholar', source: 'OTHER' },
+        {
+          name: 'Ancient Scholar',
+          source: 'TEST',
+          languageProficiencies: [{ choose: { from: ['elvish', 'dwarvish'], count: 1 } }],
+        },
+      ]) as Background5e[],
+      sources: [
+        { abbreviation: 'BOOK', name: 'Items Only', group: 'official' },
+        { abbreviation: 'TEST', name: 'First Book', group: 'official' },
+        { abbreviation: 'OTHER', name: 'Second Book', group: 'official' },
+      ],
+    })
+    useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <BuildBackgroundPage />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+    const user = userEvent.setup()
+    const rows = screen.getAllByRole('button', { name: /Scholar$/ })
+    expect(within(rows[0]).getByText('Ancient Scholar')).toBeTruthy()
+    const source = screen.getByRole('combobox', { name: 'Background source' })
+    await user.click(source)
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'All sources',
+      'First Book (TEST)',
+      'Second Book (OTHER)',
+    ])
+    await user.click(screen.getByRole('option', { name: 'All sources' }))
+    await user.click(rows[0])
+    const options = within(screen.getByRole('region', { name: 'Background Options' }))
+    await user.click(options.getByRole('combobox', { name: /Languages.*Ancient Scholar/ }))
+    await user.click(screen.getByRole('option', { name: 'Elvish' }))
+    const withLanguage = useCharacterStore.getState().activeCharacter
+    expect(withLanguage?.proficiencies.languages).toContain('elvish')
+    await user.click(source)
+    await user.click(screen.getByRole('option', { name: 'Second Book (OTHER)' }))
+    expect(screen.queryByRole('button', { name: 'Ancient Scholar' })).toBeNull()
+    expect(options.getByRole('button', { name: /Remove Elvish/ })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Ancient Scholar' })).toBeTruthy()
+    expect(useCharacterStore.getState().activeCharacter).toBe(withLanguage)
   })
 
   test('reports a missing fixed feat instead of configuring a different source', async () => {
@@ -170,6 +250,49 @@ describe('BackgroundPage', () => {
         'configurable fixture feat'
       ]?.[0].sourceRef,
     ).toBe('TEST')
+  })
+
+  test('an origin feat readiness link scrolls to its option, including when its feat rules disappear', async () => {
+    const blank = useCharacterStore.getState().activeCharacter!
+    const choiceBackground = {
+      ...background,
+      feats: [{ anyFromCategory: { category: ['O'], count: 1 } }],
+    }
+    const actor = applyCharacterCommandResult(
+      blank,
+      applyBackgroundSelectionCommand(blank, blank.provenance, choiceBackground, [], new Map()),
+    )
+    const choice = actor.provenance.choices.find(({ domain }) => domain === 'feats')!
+    useCharacterStore.setState({ activeCharacter: actor, characters: [actor] })
+    const install = (feats: Feat5e[]) => {
+      const data = makeGameDataFixture({ backgrounds: [choiceBackground], feats })
+      useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
+    }
+    install([{ ...feat, category: 'O' }])
+    const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+    try {
+      render(
+        <TooltipProvider>
+          <MemoryRouter
+            initialEntries={[
+              addReadinessFocus('/build/background', provenanceChoiceReadinessId(choice.id)),
+            ]}
+          >
+            <BuildBackgroundPage />
+          </MemoryRouter>
+        </TooltipProvider>,
+      )
+      const pick = screen.getByRole('button', { name: 'Choose feat' })
+      await waitFor(() => expect(scroll.mock.contexts).toContain(pick.closest('section')))
+
+      act(() => install([]))
+      const warning = screen.getByText('Restore the required sources to see eligible feats.')
+      expect(screen.queryByRole('button', { name: 'Choose feat' })).toBeNull()
+      await waitFor(() => expect(scroll.mock.contexts).toContain(warning.closest('section')))
+      expect(useCharacterStore.getState().activeCharacter).toBe(actor)
+    } finally {
+      scroll.mockRestore()
+    }
   })
 
   test('explains an unqualified fixed grant even when its unique feat printing is loaded', async () => {

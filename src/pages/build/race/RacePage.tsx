@@ -4,11 +4,10 @@ import {
   Eye,
   Lightning,
   PersonSimple,
-  SlidersHorizontal,
   Sparkle,
   Star,
 } from '@phosphor-icons/react'
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { RacialAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
 import { RaceChoiceRow } from '@/components/character/RaceChoiceRow'
@@ -37,6 +36,12 @@ import {
   WorkspacePaneHeader,
   WorkspacePaneSearch,
 } from '@/components/workspace'
+import { WorkspaceOriginOptions } from '@/components/workspace/WorkspaceOriginOptions'
+import {
+  getWorkspaceSourceCode,
+  useWorkspaceSourceFilter,
+  WorkspaceSourceFilter,
+} from '@/components/workspace/WorkspaceSourceFilter'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceMutations'
 import { useProvenanceLedger } from '@/hooks/character/useProvenanceLedger'
@@ -90,10 +95,6 @@ function getSubraceSelectionValue(name: string, source?: string) {
   return JSON.stringify([name, source ?? ''])
 }
 
-function getRaceSourceCode(source: string) {
-  return source.trim().toUpperCase()
-}
-
 export function BuildRacePage() {
   const [searchParams] = useSearchParams()
   const character = useCharacterStore((s) => s.activeCharacter)
@@ -105,7 +106,6 @@ export function BuildRacePage() {
   const { resolveFeatChoiceSelection, commitFeatWithOptions } = useFeatProvenanceMutations()
   const { ledger } = useProvenanceLedger()
   const [raceSearch, setRaceSearch] = useState('')
-  const [raceSourceFilter, setRaceSourceFilter] = useState('all')
   const [leftCollapsed, setLeftCollapsed] = useState(false)
   const [detailCollapsed, setDetailCollapsed] = useState(false)
   const [compactPane, setCompactPane] = useState<CompactPane>('left')
@@ -115,7 +115,6 @@ export function BuildRacePage() {
     target: FeatOptionsTarget
     options?: FeatOptionSelections
   } | null>(null)
-  const choicesHeadingId = useId()
   const selectedRaceRef = useRef<HTMLDivElement | null>(null)
   const workspacePaneHint = useOneTimeHint(
     'race-workspace-panes',
@@ -129,31 +128,25 @@ export function BuildRacePage() {
         const namedSubraces = getAvailableSubraces(race)
         const sourceCodes = new Set(
           [race.source, ...namedSubraces.map((subrace) => subrace.source || race.source)]
-            .map(getRaceSourceCode)
+            .map(getWorkspaceSourceCode)
             .filter(Boolean),
         )
         return { race, namedSubraces, sourceCodes }
       }),
     [races],
   )
-  const sourceOptions = useMemo(() => {
-    const names = new Map(
-      sources.map(({ abbreviation, name }) => [getRaceSourceCode(abbreviation), name]),
-    )
-    const codes = new Set(raceCatalog.flatMap(({ sourceCodes }) => [...sourceCodes]))
-    return [...codes]
-      .map((code) => ({ code, name: names.get(code) ?? code }))
-      .sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code))
-  }, [raceCatalog, sources])
-  const activeSource = sourceOptions.find(({ code }) => code === raceSourceFilter)?.code ?? 'all'
-  if (raceSourceFilter !== activeSource) setRaceSourceFilter(activeSource)
+  const availableSourceCodes = useMemo(
+    () => new Set(raceCatalog.flatMap(({ sourceCodes }) => [...sourceCodes])),
+    [raceCatalog],
+  )
+  const sourceFilter = useWorkspaceSourceFilter(availableSourceCodes, sources)
+  const { activeSource } = sourceFilter
 
   const filteredRaces = useMemo(() => {
     const q = raceSearch.trim().toLowerCase()
     return raceCatalog.filter(
       ({ race, sourceCodes }) =>
-        (activeSource === 'all' || sourceCodes.has(activeSource)) &&
-        race.name.toLowerCase().includes(q),
+        (!activeSource || sourceCodes.has(activeSource)) && race.name.toLowerCase().includes(q),
     )
   }, [activeSource, raceCatalog, raceSearch])
 
@@ -337,7 +330,7 @@ export function BuildRacePage() {
     useRouteFocusTarget<HTMLDivElement>(readinessFocus === 'identity:race')
 
   useEffect(() => {
-    const target = raceSearch || activeSource !== 'all' ? raceSelectionRef : selectedRaceRef
+    const target = raceSearch || activeSource ? raceSelectionRef : selectedRaceRef
     target.current?.scrollIntoView({ behavior: 'auto', block: 'start', inline: 'nearest' })
   }, [activeSource, raceSearch, raceSelectionRef])
 
@@ -392,29 +385,7 @@ export function BuildRacePage() {
                   onChange={(event) => setRaceSearch(event.target.value)}
                   containerClassName="min-w-0 flex-1 translate-y-px border-0 bg-transparent p-0"
                 />
-                <Select value={activeSource} onValueChange={setRaceSourceFilter}>
-                  <SelectTrigger
-                    aria-label="Race source"
-                    size="sm"
-                    className="w-32 shrink-0 px-2 text-xs"
-                  >
-                    <SelectValue>
-                      <span className="truncate">
-                        {activeSource === 'all' ? 'All sources' : activeSource}
-                      </span>
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent align="end" className="max-w-xs">
-                    <SelectItem value="all">All sources</SelectItem>
-                    {sourceOptions.map(({ code, name }) => (
-                      <SelectItem key={code} value={code}>
-                        <span className="whitespace-normal">
-                          {name === code ? code : `${name} (${code})`}
-                        </span>
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <WorkspaceSourceFilter label="Race source" {...sourceFilter} />
                 <span className="w-14 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
                   {filteredRaces.length} / {races.length}
                 </span>
@@ -489,213 +460,193 @@ export function BuildRacePage() {
                 </div>
               </ScrollArea>
 
-              <section
+              <WorkspaceOriginOptions
                 ref={choicesRef}
-                aria-labelledby={choicesHeadingId}
-                className={cn(
-                  'flex h-[clamp(8rem,25dvh,22.5rem)] max-h-[50%] shrink-0 flex-col overflow-hidden border-t border-primary/35 bg-primary/10',
-                  choicesHighlighted && 'animate-route-focus',
-                )}
+                title="Race Options"
+                className={choicesHighlighted ? 'animate-route-focus' : undefined}
+                emptyMessage={
+                  hasChoices
+                    ? undefined
+                    : displayRace
+                      ? 'This race has no options to configure.'
+                      : character.race
+                        ? 'Restore the race’s sources to see its options.'
+                        : 'Select a race to see its options.'
+                }
               >
-                <h3
-                  id={choicesHeadingId}
-                  className="flex shrink-0 items-center gap-2 border-b border-primary/25 bg-primary/5 px-4 py-2.5 text-sm font-semibold text-foreground"
-                >
-                  <SlidersHorizontal className="size-4 text-primary" aria-hidden="true" />
-                  Race Options
-                </h3>
-                <div className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain px-4">
-                  {selectedRace && subraces.length > 0 && (
-                    <RaceChoiceRow title={subraceLabel}>
-                      <Select
-                        value={
-                          selectedSubrace
-                            ? getSubraceSelectionValue(selectedSubrace.name, selectedSubrace.source)
-                            : character.subrace
-                              ? getSubraceSelectionValue(character.subrace, character.subraceSource)
-                              : ''
-                        }
-                        onValueChange={(value) => {
-                          const nextSubrace = subraces.find(
-                            (candidate) =>
-                              getSubraceSelectionValue(candidate.name, candidate.source) === value,
-                          )
-                          if (!nextSubrace) return
-                          applySubraceChange(selectedRace, nextSubrace)
-                        }}
-                      >
-                        <SelectTrigger
-                          aria-label={subraceLabel}
-                          className="h-8 min-w-40 max-w-full bg-background text-xs"
-                        >
-                          <SelectValue
-                            placeholder={
-                              requiresAncestry ? 'Choose an ancestry' : 'Choose a subrace'
-                            }
-                          >
-                            {renderSubraceLabel(subraceName, subraceSource)}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          {subraces.map((subrace) => (
-                            <SelectItem
-                              key={getSubraceSelectionValue(subrace.name, subrace.source)}
-                              value={getSubraceSelectionValue(subrace.name, subrace.source)}
-                              className="text-xs"
-                            >
-                              {renderSubraceLabel(
-                                getSubraceDisplayName(parentName, subrace.name),
-                                subrace.source,
-                              )}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </RaceChoiceRow>
-                  )}
-                  {requiresAncestry && subraces.length === 0 && (
-                    <p className="py-3 text-xs text-muted-foreground">
-                      No draconic ancestries are available from the selected content.
-                    </p>
-                  )}
-
-                  {selectedRaceFeatChoices.map((choice) => {
-                    const selectedRef = getFeatChoiceSelectedRefs(choice)[0]
-                    const isResolved = !!selectedRef
-                    const hasLoadedOwner =
-                      choice.sourceTag.sourceType === 'race'
-                        ? Boolean(selectedRace)
-                        : Boolean(selectedSubrace)
-                    const poolLabel = choice.optionPool
-                      .filter((option) => option.startsWith('category:'))
-                      .map((option) => featCategoryToFull(option.replace('category:', '')))
-                      .join(', ')
-                    const resolvedFeat = selectedRef?.source?.trim()
-                      ? (feats as Feat5e[]).find(
-                          (feat) => getFeatSelectionKey(feat) === getFeatSelectionKey(selectedRef),
+                {selectedRace && subraces.length > 0 && (
+                  <RaceChoiceRow title={subraceLabel}>
+                    <Select
+                      value={
+                        selectedSubrace
+                          ? getSubraceSelectionValue(selectedSubrace.name, selectedSubrace.source)
+                          : character.subrace
+                            ? getSubraceSelectionValue(character.subrace, character.subraceSource)
+                            : ''
+                      }
+                      onValueChange={(value) => {
+                        const nextSubrace = subraces.find(
+                          (candidate) =>
+                            getSubraceSelectionValue(candidate.name, candidate.source) === value,
                         )
-                      : undefined
-
-                    return (
-                      <RaceChoiceRow key={choice.id} title="Racial feat">
-                        {isResolved ? (
-                          <>
-                            <Badge
-                              variant="outline"
-                              className="h-auto max-w-full shrink whitespace-normal border-success/50 px-2 text-xs text-success"
-                            >
-                              <Check className="size-3 shrink-0" aria-hidden="true" />
-                              {resolvedFeat?.name ?? selectedRef?.name}
-                              {selectedRef?.source && ` · ${selectedRef.source}`}
-                            </Badge>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-8 px-2 text-xs"
-                              onClick={() => handleOpenFeatModal(choice.id)}
-                            >
-                              Change
-                            </Button>
-                            {hasLoadedOwner && resolvedFeat && hasFeatOptions(resolvedFeat) && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-8 text-xs"
-                                onClick={() =>
-                                  setOptionsPendingFeat({
-                                    target: { ...resolvedFeat, provenanceChoiceId: choice.id },
-                                    options: selectedRef?.options,
-                                  })
-                                }
-                              >
-                                {selectedRef?.options ? 'Edit feat options' : 'Configure feat'}
-                              </Button>
+                        if (!nextSubrace) return
+                        applySubraceChange(selectedRace, nextSubrace)
+                      }}
+                    >
+                      <SelectTrigger
+                        aria-label={subraceLabel}
+                        className="h-8 min-w-40 max-w-full bg-background text-xs"
+                      >
+                        <SelectValue
+                          placeholder={requiresAncestry ? 'Choose an ancestry' : 'Choose a subrace'}
+                        >
+                          {renderSubraceLabel(subraceName, subraceSource)}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        {subraces.map((subrace) => (
+                          <SelectItem
+                            key={getSubraceSelectionValue(subrace.name, subrace.source)}
+                            value={getSubraceSelectionValue(subrace.name, subrace.source)}
+                            className="text-xs"
+                          >
+                            {renderSubraceLabel(
+                              getSubraceDisplayName(parentName, subrace.name),
+                              subrace.source,
                             )}
-                          </>
-                        ) : (
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </RaceChoiceRow>
+                )}
+                {requiresAncestry && subraces.length === 0 && (
+                  <p className="py-3 text-xs text-muted-foreground">
+                    No draconic ancestries are available from the selected content.
+                  </p>
+                )}
+
+                {selectedRaceFeatChoices.map((choice) => {
+                  const selectedRef = getFeatChoiceSelectedRefs(choice)[0]
+                  const isResolved = !!selectedRef
+                  const hasLoadedOwner =
+                    choice.sourceTag.sourceType === 'race'
+                      ? Boolean(selectedRace)
+                      : Boolean(selectedSubrace)
+                  const poolLabel = choice.optionPool
+                    .filter((option) => option.startsWith('category:'))
+                    .map((option) => featCategoryToFull(option.replace('category:', '')))
+                    .join(', ')
+                  const resolvedFeat = selectedRef?.source?.trim()
+                    ? (feats as Feat5e[]).find(
+                        (feat) => getFeatSelectionKey(feat) === getFeatSelectionKey(selectedRef),
+                      )
+                    : undefined
+
+                  return (
+                    <RaceChoiceRow key={choice.id} title="Racial feat">
+                      {isResolved ? (
+                        <>
+                          <Badge
+                            variant="outline"
+                            className="h-auto max-w-full shrink whitespace-normal border-success/50 px-2 text-xs text-success"
+                          >
+                            <Check className="size-3 shrink-0" aria-hidden="true" />
+                            {resolvedFeat?.name ?? selectedRef?.name}
+                            {selectedRef?.source && ` · ${selectedRef.source}`}
+                          </Badge>
                           <Button
                             size="sm"
-                            variant="outline"
-                            className="h-8 gap-1.5 text-xs"
+                            variant="ghost"
+                            className="h-8 px-2 text-xs"
                             onClick={() => handleOpenFeatModal(choice.id)}
                           >
-                            <Star className="size-3.5" weight="duotone" />
-                            {poolLabel ? `Choose ${poolLabel} feat` : 'Choose feat'}
+                            Change
                           </Button>
-                        )}
-                      </RaceChoiceRow>
-                    )
-                  })}
-                  {canChooseSize && (
-                    <RaceChoiceRow title="Size">
-                      <Select
-                        value={character.raceSize ?? ''}
-                        onValueChange={(value) => {
-                          const raceSize = sizeOptions.find((size) => size === value)
-                          const store = useCharacterStore.getState()
-                          if (raceSize && store.activeCharacter === character)
-                            store.updateCharacter(character.id, { raceSize })
-                        }}
-                      >
-                        <SelectTrigger
-                          aria-label="Racial size"
-                          className="h-8 min-w-40 max-w-full bg-background text-xs"
+                          {hasLoadedOwner && resolvedFeat && hasFeatOptions(resolvedFeat) && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 text-xs"
+                              onClick={() =>
+                                setOptionsPendingFeat({
+                                  target: { ...resolvedFeat, provenanceChoiceId: choice.id },
+                                  options: selectedRef?.options,
+                                })
+                              }
+                            >
+                              {selectedRef?.options ? 'Edit feat options' : 'Configure feat'}
+                            </Button>
+                          )}
+                        </>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8 gap-1.5 text-xs"
+                          onClick={() => handleOpenFeatModal(choice.id)}
                         >
-                          <SelectValue placeholder="Choose size" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {sizeOptions.map((value) => (
-                            <SelectItem key={value} value={value}>
-                              {RACE_SIZE_LABELS[value]}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                          <Star className="size-3.5" weight="duotone" />
+                          {poolLabel ? `Choose ${poolLabel} feat` : 'Choose feat'}
+                        </Button>
+                      )}
                     </RaceChoiceRow>
-                  )}
-                  {canChooseAsi && raceAsiData && (
-                    <RacialAbilityBonusPanel
-                      layout="inline"
-                      data={raceAsiData}
-                      selections={calculationContext?.character.raceAsiChoices ?? []}
-                      distribution={character.raceAsiBlockIndex === 1 ? 1 : 0}
-                      onDistributionChange={
-                        flexibleRaceAsi && selectedRace
-                          ? (value) =>
-                              applyRaceAsiDistribution(selectedRace, selectedSubrace, value)
-                          : undefined
-                      }
-                      onChoicesChange={applyRaceAsiChoices}
-                    />
-                  )}
-                  {supportingChoices && (
-                    <CreatorChoices
-                      key={JSON.stringify([
-                        selectedRaceKey,
-                        character.subrace,
-                        character.subraceSource,
-                      ])}
-                      scope="race"
-                      groups={supportingChoices}
-                      layout="workbench"
-                    />
-                  )}
-                  {!hasChoices && (
-                    <div className="flex min-h-full items-center justify-center gap-3 py-3 text-xs text-muted-foreground">
-                      <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary">
-                        <SlidersHorizontal className="size-4" aria-hidden="true" />
-                      </span>
-                      <p>
-                        {displayRace
-                          ? 'This race has no options to configure.'
-                          : character.race
-                            ? 'Restore the race’s sources to see its options.'
-                            : 'Select a race to see its options.'}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </section>
+                  )
+                })}
+                {canChooseSize && (
+                  <RaceChoiceRow title="Size">
+                    <Select
+                      value={character.raceSize ?? ''}
+                      onValueChange={(value) => {
+                        const raceSize = sizeOptions.find((size) => size === value)
+                        const store = useCharacterStore.getState()
+                        if (raceSize && store.activeCharacter === character)
+                          store.updateCharacter(character.id, { raceSize })
+                      }}
+                    >
+                      <SelectTrigger
+                        aria-label="Racial size"
+                        className="h-8 min-w-40 max-w-full bg-background text-xs"
+                      >
+                        <SelectValue placeholder="Choose size" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {sizeOptions.map((value) => (
+                          <SelectItem key={value} value={value}>
+                            {RACE_SIZE_LABELS[value]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </RaceChoiceRow>
+                )}
+                {canChooseAsi && raceAsiData && (
+                  <RacialAbilityBonusPanel
+                    layout="inline"
+                    data={raceAsiData}
+                    selections={calculationContext?.character.raceAsiChoices ?? []}
+                    distribution={character.raceAsiBlockIndex === 1 ? 1 : 0}
+                    onDistributionChange={
+                      flexibleRaceAsi && selectedRace
+                        ? (value) => applyRaceAsiDistribution(selectedRace, selectedSubrace, value)
+                        : undefined
+                    }
+                    onChoicesChange={applyRaceAsiChoices}
+                  />
+                )}
+                {supportingChoices && (
+                  <CreatorChoices
+                    key={JSON.stringify([
+                      selectedRaceKey,
+                      character.subrace,
+                      character.subraceSource,
+                    ])}
+                    scope="race"
+                    groups={supportingChoices}
+                    layout="workbench"
+                  />
+                )}
+              </WorkspaceOriginOptions>
             </div>
           }
           right={

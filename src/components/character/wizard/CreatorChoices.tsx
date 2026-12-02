@@ -15,6 +15,7 @@ import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCa
 import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceMutations'
 import { useSpellProfileMutations } from '@/hooks/character/useSpellProfileMutations'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
+import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { resolveFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getNativeRacialSpellOwners } from '@/lib/calculations/nativeRacialSpells'
@@ -41,10 +42,12 @@ export function CreatorChoices({
   scope,
   groups,
   layout = 'inline',
+  focusedChoiceId,
 }: {
   scope: CreatorChoiceScope
   groups?: ReturnType<typeof getCreatorChoiceGroups>
   layout?: 'inline' | 'workbench'
+  focusedChoiceId?: string
 }) {
   const isWorkbench = layout === 'workbench'
   const store = useCharacterEditingStore()
@@ -61,6 +64,7 @@ export function CreatorChoices({
     options?: FeatOptionSelections
   }>()
   const [spellChoice, setSpellChoice] = useState<{ profileId: string; choiceId: string }>()
+  const focus = useRouteFocusTarget<HTMLElement>(!!focusedChoiceId)
   if (!character || !context) return null
 
   const {
@@ -112,6 +116,7 @@ export function CreatorChoices({
     <div className="min-w-0">
       {choices.map((choice) => {
         const { domain, selected, chooseCount, sourceTag } = choice
+        const isFocused = choice.id === focusedChoiceId
         const owner = `${sourceTag.sourceName}${sourceTag.sourceRef ? ` (${sourceTag.sourceRef})` : ''}`
         if (domain === 'feats') {
           const existing = getFeatChoiceSelectedRefs(choice)[0]
@@ -145,7 +150,11 @@ export function CreatorChoices({
           return (
             <RaceChoiceRow
               key={choice.id}
-              title={existing?.name ?? 'Feat'}
+              ref={isFocused ? focus.ref : undefined}
+              highlighted={isFocused && focus.highlighted}
+              title={
+                existing?.name ?? (isWorkbench && scope === 'background' ? 'Origin Feat' : 'Feat')
+              }
               detail={!isWorkbench && owner}
               pending={pendingChoices.has(choice.id)}
               complete={
@@ -251,6 +260,8 @@ export function CreatorChoices({
         return (
           <RaceChoiceRow
             key={choice.id}
+            ref={isFocused ? focus.ref : undefined}
+            highlighted={isFocused && focus.highlighted}
             title={repeatedDomain ? `${title} · ${sourceTag.sourceName}` : title}
             detail={
               !isWorkbench &&

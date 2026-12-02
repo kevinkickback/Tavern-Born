@@ -15,6 +15,7 @@ import {
   type ResolvedEquipmentBlock,
 } from '@/lib/5etools/startingEquipment'
 import { resolveRecursiveEntity } from '@/lib/renderer/recursiveTooltip'
+import { cn } from '@/lib/utils'
 import type { StartingEquipmentItemChoices, StartingItemReference } from '@/types/character'
 import { CreatorChoiceComplete } from './RaceChoiceRow'
 
@@ -28,6 +29,7 @@ interface StartingEquipmentBlocksProps {
   needsApplication?: boolean
   onApply?: () => void
   markUnfilled?: boolean
+  layout?: 'workbench'
 }
 
 export function StartingEquipmentBlocks({
@@ -40,7 +42,9 @@ export function StartingEquipmentBlocks({
   needsApplication,
   onApply,
   markUnfilled,
+  layout,
 }: StartingEquipmentBlocksProps) {
+  const isWorkbench = layout === 'workbench'
   const recursiveLookup = useRecursiveLookup()
   const contents = (
     block: number,
@@ -120,8 +124,12 @@ export function StartingEquipmentBlocks({
     (block) => !block.isFixed || block.options._.genericChoices?.length,
   )
   const included = blocks.filter(
-    (block) => block.isFixed && !block.options._.genericChoices?.length,
+    (block) =>
+      block.isFixed &&
+      !block.options._.genericChoices?.length &&
+      (!isWorkbench || block.options._.fixedIssues?.length),
   )
+  const showChoiceHeading = !isWorkbench || decisions.length > 1
   const canApplyCurrentPackage =
     needsApplication &&
     onApply &&
@@ -160,15 +168,20 @@ export function StartingEquipmentBlocks({
             <fieldset
               key={block.index}
               aria-label={`${label} choice ${block.index + 1} configuration`}
-              className="min-w-0 space-y-2.5 overflow-hidden rounded-lg border border-teal-500/25 bg-teal-500/5 px-3 py-2.5"
+              className={cn(
+                'min-w-0 space-y-2.5 overflow-hidden',
+                !isWorkbench && 'rounded-lg border border-teal-500/25 bg-teal-500/5 px-3 py-2.5',
+              )}
             >
-              <div className="flex items-center gap-2 text-sm font-semibold">
-                <Backpack
-                  className="h-4 w-4 shrink-0 text-teal-600/80 dark:text-teal-400/70"
-                  weight="duotone"
-                />
-                <span>Choice {block.index + 1}</span>
-              </div>
+              {showChoiceHeading && (
+                <div className="flex items-center gap-2 text-sm font-semibold">
+                  <Backpack
+                    className="h-4 w-4 shrink-0 text-teal-600/80 dark:text-teal-400/70"
+                    weight="duotone"
+                  />
+                  <span>Choice {block.index + 1}</span>
+                </div>
+              )}
               <div>{contents(block.index, '_', block.options._)}</div>
             </fieldset>
           )
@@ -181,7 +194,10 @@ export function StartingEquipmentBlocks({
           <fieldset
             key={block.index}
             aria-label={`${label} choice ${block.index + 1} configuration`}
-            className="min-w-0 overflow-hidden rounded-lg border border-teal-500/25 bg-teal-500/5 px-3 py-2.5"
+            className={cn(
+              'min-w-0 overflow-hidden',
+              !isWorkbench && 'rounded-lg border border-teal-500/25 bg-teal-500/5 px-3 py-2.5',
+            )}
           >
             <Tabs
               value={needsReselection ? '' : optionKey}
@@ -191,20 +207,26 @@ export function StartingEquipmentBlocks({
             >
               <div className="space-y-2" data-race-choice-pending={packagePending || undefined}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                    <Backpack
-                      className="h-4 w-4 shrink-0 text-teal-600/80 dark:text-teal-400/70"
-                      weight="duotone"
-                    />
-                    <span>Choice {block.index + 1}</span>
-                    {markUnfilled &&
-                      !packagePending &&
-                      canUsePackage &&
-                      !selectedPackage.issues?.length && <CreatorChoiceComplete />}
-                  </div>
+                  {showChoiceHeading && (
+                    <div className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+                      <Backpack
+                        className="h-4 w-4 shrink-0 text-teal-600/80 dark:text-teal-400/70"
+                        weight="duotone"
+                      />
+                      <span>Choice {block.index + 1}</span>
+                      {markUnfilled &&
+                        !packagePending &&
+                        canUsePackage &&
+                        !selectedPackage.issues?.length && <CreatorChoiceComplete />}
+                    </div>
+                  )}
                   <TabsList
                     aria-label={`${label} choice ${block.index + 1}`}
-                    className="ml-auto h-7 max-w-full overflow-x-auto border-teal-600/25 bg-teal-950/10 dark:border-teal-400/20 dark:bg-teal-950/35"
+                    className={cn(
+                      'ml-auto h-7 max-w-full overflow-x-auto',
+                      !isWorkbench &&
+                        'border-teal-600/25 bg-teal-950/10 dark:border-teal-400/20 dark:bg-teal-950/35',
+                    )}
                   >
                     {block.choiceKeys.map((key) => (
                       <TabsTrigger
@@ -215,7 +237,11 @@ export function StartingEquipmentBlocks({
                             isStartingEquipmentPackageAvailable(block.options[key])) ||
                           undefined
                         }
-                        className="text-xs text-teal-900/65 hover:text-teal-950 focus-visible:border-teal-500/50 focus-visible:ring-teal-500/35 data-[state=active]:border-teal-600/35 data-[state=active]:bg-teal-500/20 data-[state=active]:text-teal-950 dark:text-teal-100/60 dark:hover:text-teal-50 dark:data-[state=active]:border-teal-400/35 dark:data-[state=active]:text-teal-50"
+                        className={cn(
+                          'text-xs',
+                          !isWorkbench &&
+                            'text-teal-900/65 hover:text-teal-950 focus-visible:border-teal-500/50 focus-visible:ring-teal-500/35 data-[state=active]:border-teal-600/35 data-[state=active]:bg-teal-500/20 data-[state=active]:text-teal-950 dark:text-teal-100/60 dark:hover:text-teal-50 dark:data-[state=active]:border-teal-400/35 dark:data-[state=active]:text-teal-50',
+                        )}
                       >
                         Package {key.toUpperCase()}
                       </TabsTrigger>
@@ -239,7 +265,9 @@ export function StartingEquipmentBlocks({
       })}
       {included.length > 0 && (
         <section aria-label={`${label} included equipment`} className="space-y-1.5 pt-2">
-          <h4 className="text-xs font-medium text-muted-foreground">Included equipment</h4>
+          {!isWorkbench && (
+            <h4 className="text-xs font-medium text-muted-foreground">Included equipment</h4>
+          )}
           {included.map((block) => (
             <div key={block.index}>{contents(block.index, '_', block.options._)}</div>
           ))}

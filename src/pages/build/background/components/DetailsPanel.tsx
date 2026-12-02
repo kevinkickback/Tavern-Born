@@ -23,6 +23,7 @@ interface BuildBackgroundDetailsPanelProps {
   toolNames: string[]
   equipmentBlocks: ResolvedEquipmentBlock[]
   bgEquipmentChoices: string[]
+  missingBackground?: boolean
 }
 
 function EquipmentSection({
@@ -273,6 +274,7 @@ export function BuildBackgroundDetailsPanel({
   toolNames,
   equipmentBlocks,
   bgEquipmentChoices,
+  missingBackground,
 }: BuildBackgroundDetailsPanelProps) {
   return (
     <ScrollArea className="flex-1 overflow-hidden">
@@ -298,7 +300,9 @@ export function BuildBackgroundDetailsPanel({
           )
         ) : (
           <div className="flex h-32 items-center justify-center text-sm text-muted-foreground">
-            Select a background to view details
+            {missingBackground
+              ? 'Background rules unavailable. Restore the selected sources to view details.'
+              : 'Select a background to view details'}
           </div>
         )}
       </WorkspaceDetailContent>
