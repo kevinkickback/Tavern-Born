@@ -146,7 +146,7 @@ describe('BuildAbilityScoresPage', () => {
     })
     renderPage()
 
-    const section = within(screen.getByRole('region', { name: 'Class Improvements' }))
+    const section = within(screen.getByRole('region', { name: 'Ability Score Improvements' }))
     const add = section.getByRole('button', { name: 'Add Improvement' })
     await user.click(add)
     const slots = within(screen.getByRole('dialog', { name: 'Choose an ASI Slot' }))
@@ -190,6 +190,45 @@ describe('BuildAbilityScoresPage', () => {
     expect(section.getByText('2 ASI slots available')).toBeTruthy()
     expect(useCharacterStore.getState().activeCharacter?.asiChoices).toEqual(initial.asiChoices)
     expect(useCharacterStore.getState().activeCharacter?.feats).toEqual(character.feats)
+  })
+
+  test('hides the improvement section when its only earned slot was spent on a feat', () => {
+    const initial = makeCharacterFixture({
+      allowedSources: ['PHB'],
+      classProgression: [{ name: 'Fighter', source: 'PHB', levels: 4 }],
+    })
+    const character = applyCharacterCommandResult(
+      initial,
+      replaceFeatSelectionsCommand(initial, initial.provenance, [
+        { name: 'Alert', source: 'PHB', className: 'Fighter', classSource: 'PHB', classLevel: 4 },
+      ]),
+    )
+    const catalog = {
+      ...useGameDataStore.getState().gameData!,
+      classes: [
+        makeClassFixture({
+          name: 'Fighter',
+          source: 'PHB',
+          classFeatures: ['Ability Score Improvement|Fighter|PHB|4'],
+          classFeatureRefs: undefined,
+        }),
+      ],
+    }
+    useGameDataStore.setState({ gameData: { ...catalog, lookups: buildGameDataLookups(catalog) } })
+    useCharacterStore.setState({
+      activeCharacter: initial,
+      activeCharacterId: initial.id,
+      characters: [initial],
+    })
+    renderPage()
+
+    const section = within(screen.getByRole('region', { name: 'Ability Score Improvements' }))
+    expect(section.getByRole('button', { name: 'Add Improvement' })).toBeTruthy()
+
+    act(() => {
+      useCharacterStore.setState({ activeCharacter: character, characters: [character] })
+    })
+    expect(screen.queryByRole('region', { name: 'Ability Score Improvements' })).toBeNull()
   })
 
   test('commits the displayed Standard Array when an older character has no method', async () => {

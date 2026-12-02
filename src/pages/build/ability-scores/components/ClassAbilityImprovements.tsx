@@ -1,6 +1,7 @@
 import { PencilSimple, Plus, SlidersHorizontal, Trash } from '@phosphor-icons/react'
 import { useId, useState } from 'react'
 import { toast } from 'sonner'
+import { AbilityBonusRow, AbilityBonusSection } from '@/components/character/AbilityBonusSection'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -143,7 +144,6 @@ export function ClassAbilityImprovements({
     action: 'edit' | 'remove'
   } | null>(null)
   const [skipWarning, setSkipWarning] = useState(false)
-  const headingId = useId()
   const warningId = useId()
 
   const targetFor = (slot: FeatClassSlot, existing?: AsiChoice): ImprovementTarget => ({
@@ -185,55 +185,49 @@ export function ClassAbilityImprovements({
       setWarning(change)
     }
   }
-  if (!slots.length && !applied.length) return null
+  if (!available.length && !applied.length) return null
 
   return (
-    <section aria-labelledby={headingId} className="mt-4 border-t border-border pt-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 id={headingId} className="flex items-center gap-2 text-sm font-semibold">
-          <SlidersHorizontal className="size-4 text-primary" aria-hidden />
-          Class Improvements
-        </h3>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">
-            {available.length
-              ? `${available.length} ASI ${available.length === 1 ? 'slot' : 'slots'} available`
-              : 'All earned ASI slots are in use.'}
-          </span>
-          <Button
-            size="sm"
-            disabled={!available.length}
-            onClick={() => {
-              if (available.length === 1) chooseSlot(available[0])
-              else setSlotChooserFor(character.id)
-            }}
-          >
-            <Plus aria-hidden />
-            Add Improvement
-          </Button>
-        </div>
-      </div>
-      {applied.length > 0 && (
-        <ul className="mt-2 divide-y divide-border">
-          {applied.map(({ choice, slot }) => {
+    <>
+      <AbilityBonusSection
+        title="Ability Score Improvements"
+        icon={<SlidersHorizontal className="size-4" />}
+        actions={
+          available.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-muted-foreground">
+                {available.length} ASI {available.length === 1 ? 'slot' : 'slots'} available
+              </span>
+              <Button
+                size="sm"
+                onClick={() => {
+                  if (available.length === 1) chooseSlot(available[0])
+                  else setSlotChooserFor(character.id)
+                }}
+              >
+                <Plus aria-hidden />
+                Add Improvement
+              </Button>
+            </div>
+          )
+        }
+      >
+        {applied.length > 0 &&
+          applied.map(({ choice, slot }) => {
             const label = formatFeatClassSlot(slot, character.classProgression)
             const matches = (feat: Parameters<typeof isClassAsiFeatForSlot>[0]) =>
               isClassAsiFeatForSlot(feat, slot.className, slot.classSource, slot.classLevel)
             const canEdit = slots.some(matches) && !character.feats.some(matches)
             return (
-              <li
-                key={choice.id}
-                className="flex flex-wrap items-center justify-between gap-2 py-2"
-              >
+              <AbilityBonusRow key={choice.id} label={label}>
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="text-sm font-medium">{label}</span>
                   {Object.entries(choice.abilityChanges).map(([ability, bonus]) => (
                     <Badge key={ability} variant="outline">
                       {formatAbilityBonus(ability, bonus)}
                     </Badge>
                   ))}
                 </div>
-                <div className="ml-auto flex shrink-0 items-center gap-1">
+                <div className="flex shrink-0 items-center gap-1">
                   {canEdit && (
                     <Button
                       variant="ghost"
@@ -257,11 +251,10 @@ export function ClassAbilityImprovements({
                     <Trash aria-hidden />
                   </Button>
                 </div>
-              </li>
+              </AbilityBonusRow>
             )
           })}
-        </ul>
-      )}
+      </AbilityBonusSection>
 
       <Dialog
         open={slotChooserFor === character.id}
@@ -350,6 +343,6 @@ export function ClassAbilityImprovements({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </section>
+    </>
   )
 }

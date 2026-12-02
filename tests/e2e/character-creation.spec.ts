@@ -889,10 +889,15 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await expect(description).toHaveCount(0)
   await choose('Racial size', 'Medium')
   await next.press('Enter')
-  await expect(dialog.getByRole('combobox', { name: /^Racial ability bonus/ })).toBeFocused()
+  const racial = choices.getByRole('region', { name: 'Racial bonuses' })
+  await expect(racial.getByRole('combobox', { name: /^Racial ability bonus/ })).toBeFocused()
   await expect(next).toBeDisabled()
   await expect(choicesTab).toHaveAccessibleDescription(/Complete the race choices/)
   await choose(/^Racial ability bonus/, 'DEX')
+  await expect(
+    racial.getByRole('button', { name: /^Remove DEX from Racial ability bonus/ }),
+  ).toBeVisible()
+  await expect(racial.getByText('Complete', { exact: true })).toBeVisible()
   await expect(next).toBeDisabled()
   await choose(/^Languages · Trailborn/, 'Elvish')
   await expect(next).toBeDisabled()

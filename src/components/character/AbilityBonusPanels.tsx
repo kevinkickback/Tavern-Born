@@ -1,4 +1,6 @@
+import { Sparkle } from '@phosphor-icons/react'
 import type { ReactNode, Ref } from 'react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -19,6 +21,7 @@ import {
 } from '@/lib/calculations/abilityScores'
 import { updateRaceAsiChoices } from '@/lib/calculations/originAbilityChoices'
 import { cn } from '@/lib/utils'
+import { AbilityBonusRow, AbilityBonusSection } from './AbilityBonusSection'
 import { CreatorChoiceComplete, CreatorChoicePill, RaceChoiceRow } from './RaceChoiceRow'
 
 interface PanelFocus {
@@ -186,6 +189,7 @@ const RACIAL_DISTRIBUTIONS = [
 export function RacialAbilityBonusPanel({
   data: { fixed, choices },
   layout,
+  className,
   selections,
   distribution,
   onDistributionChange,
@@ -195,6 +199,7 @@ export function RacialAbilityBonusPanel({
 }: PanelFocus & {
   data: RaceAbilityData
   layout?: 'inline'
+  className?: string
   selections: string[][]
   distribution: RaceLineageAsiBlockIndex
   onDistributionChange?: (value: RaceLineageAsiBlockIndex) => void
@@ -229,7 +234,7 @@ export function RacialAbilityBonusPanel({
           selected={selections[blockIndex]?.[slotIndex] ?? ''}
           pending={markUnfilled && !selections[blockIndex]?.[slotIndex]}
           showPill={markUnfilled}
-          compact={layout === 'inline'}
+          compact
           abilities={block.from}
           taken={taken}
           onChange={(ability) =>
@@ -254,23 +259,33 @@ export function RacialAbilityBonusPanel({
     )
 
   return (
-    <BonusPanel
+    <AbilityBonusSection
       title="Racial bonuses"
-      testId="race-ability-choices"
-      complete={markUnfilled && !hasUnresolvedRaceAbilityChoices({ fixed, choices }, selections)}
-      {...focus}
-      controls={distributionPicker}
+      icon={<Sparkle className="size-4" />}
+      data-testid="race-ability-choices"
+      status={
+        markUnfilled &&
+        !hasUnresolvedRaceAbilityChoices({ fixed, choices }, selections) && (
+          <CreatorChoiceComplete />
+        )
+      }
+      ref={focus.sectionRef}
+      className={cn(focus.highlighted && 'animate-route-focus', className)}
+      actions={distributionPicker}
     >
-      {fixed.map((bonus) => (
-        <span
-          key={`${bonus.source}|${bonus.ability}|${bonus.value}`}
-          className="flex min-h-9 items-center rounded-md border border-border bg-background/35 px-3 text-xs font-semibold"
-        >
-          {formatAbilityBonus(bonus.ability, bonus.value)}
-        </span>
-      ))}
-      {choiceControls}
-    </BonusPanel>
+      {fixed.length > 0 && (
+        <AbilityBonusRow label="Fixed bonuses">
+          {fixed.map((bonus) => (
+            <Badge key={`${bonus.source}|${bonus.ability}|${bonus.value}`} variant="outline">
+              {formatAbilityBonus(bonus.ability, bonus.value)}
+            </Badge>
+          ))}
+        </AbilityBonusRow>
+      )}
+      {choiceControls.length > 0 && (
+        <AbilityBonusRow label="Choose abilities">{choiceControls}</AbilityBonusRow>
+      )}
+    </AbilityBonusSection>
   )
 }
 

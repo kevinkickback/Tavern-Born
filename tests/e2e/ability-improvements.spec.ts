@@ -12,6 +12,8 @@ test('Ability Scores applies class improvements to totals and keeps Class in syn
   const fighter = parseClassDocument(JSON.parse(readFileSync(file, 'utf8')), file)
   const character = makeCharacterFixture({
     name: 'Ability Improvements',
+    race: 'Trailborn',
+    raceSource: 'PHB',
     allowedSources: ['PHB'],
     classProgression: [{ name: 'Fighter', source: 'PHB', levels: 4 }],
   })
@@ -21,6 +23,13 @@ test('Ability Scores applies class improvements to totals and keeps Class in syn
     sourcePath: 'e2e-ability-improvement',
     gameData: {
       ...MINIMAL_GAME_DATA,
+      races: [
+        {
+          name: 'Trailborn',
+          source: 'PHB',
+          ability: [{ con: 1, choose: { from: ['dex', 'wis'], count: 1, amount: 1 } }],
+        },
+      ],
       classes: fighter.classes as Class5e[],
       classFeatures: fighter.classFeatures as ClassFeature[],
     },
@@ -30,15 +39,24 @@ test('Ability Scores applies class improvements to totals and keeps Class in syn
   await selectCharacterFromHome(page, character.name)
   const abilityScores = page.getByRole('link', { name: 'Ability Scores', exact: true })
   await abilityScores.click()
-  const improvements = page.getByRole('region', { name: 'Class Improvements' })
+  const racial = page.getByRole('region', { name: 'Racial bonuses' })
+  await expect(racial.getByText('CON +1')).toBeVisible()
+  await racial.getByRole('combobox', { name: /^Racial ability bonus/ }).click()
+  await page.getByRole('option', { name: 'DEX', exact: true }).click()
+  await expect(racial.getByRole('combobox', { name: /^Racial ability bonus/ })).toHaveText('DEX')
+
+  const improvements = page.getByRole('region', { name: 'Ability Score Improvements' })
   await expect(improvements.getByText('1 ASI slot available')).toBeVisible()
   await improvements.getByRole('button', { name: 'Add Improvement' }).click()
   const picker = page.getByRole('dialog', { name: 'Ability Score Improvement — Fighter · Level 4' })
   await picker.getByRole('button', { name: /^STR\b/ }).click()
   await picker.getByRole('button', { name: 'Apply', exact: true }).click()
   await expect(improvements.getByText('STR +2')).toBeVisible()
+  await expect(improvements.getByRole('button', { name: 'Add Improvement' })).toHaveCount(0)
+  await expect(improvements.getByText('All earned ASI slots are in use.')).toHaveCount(0)
   const strength = page.getByRole('button', { name: 'Show strength details' })
   await expect(strength.getByText('Bonus +2')).toBeVisible()
+  await improvements.scrollIntoViewIfNeeded()
   await page.screenshot({ path: info.outputPath('class-improvements.png') })
 
   const classPage = page.getByRole('link', { name: 'Class', exact: true })

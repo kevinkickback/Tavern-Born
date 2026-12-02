@@ -506,20 +506,19 @@ export function RaceStep({
                 </RaceChoiceRow>
               )}
               {!subracePending && hasAbilityChoice && asi && (
-                <div className="pt-2 [&_[data-testid=race-ability-choices]]:mt-0 [&_[data-testid=race-ability-choices]]:max-w-none">
-                  <RacialAbilityBonusPanel
-                    data={{ ...asi, fixed: [] }}
-                    selections={data.raceAsiChoices}
-                    distribution={data.raceAsiBlockIndex}
-                    markUnfilled
-                    onDistributionChange={
-                      hasFlexibleRaceOriginAsi(parent, child)
-                        ? (value) => onChange({ raceAsiBlockIndex: value, raceAsiChoices: [] })
-                        : undefined
-                    }
-                    onChoicesChange={(raceAsiChoices) => onChange({ raceAsiChoices })}
-                  />
-                </div>
+                <RacialAbilityBonusPanel
+                  className="mt-2"
+                  data={{ ...asi, fixed: [] }}
+                  selections={data.raceAsiChoices}
+                  distribution={data.raceAsiBlockIndex}
+                  markUnfilled
+                  onDistributionChange={
+                    hasFlexibleRaceOriginAsi(parent, child)
+                      ? (value) => onChange({ raceAsiBlockIndex: value, raceAsiChoices: [] })
+                      : undefined
+                  }
+                  onChoicesChange={(raceAsiChoices) => onChange({ raceAsiChoices })}
+                />
               )}
               {raceDraft?.error ? (
                 <p className="text-sm text-destructive" role="alert">
