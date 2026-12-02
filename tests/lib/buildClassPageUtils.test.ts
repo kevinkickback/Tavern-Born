@@ -4,8 +4,8 @@ import { getCharacterClassEntries } from '@/lib/characterUtils'
 import {
   buildLevelsToShow,
   countTotalAsiAcrossClasses,
-  countTotalFeatSlots,
   filterClassSpells,
+  getAsiFeatSlots,
 } from '@/pages/build/class/model/pageUtils'
 import type { Class5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
@@ -90,7 +90,7 @@ describe('buildClassPageUtils', () => {
     ).toBe(3)
   })
 
-  test('countTotalFeatSlots subtracts ASI choices from earned ASI slots', () => {
+  test('lists earned ASI feat slots with their exact class and availability', () => {
     const character = makeCharacterFixture({
       classProgression: [{ name: 'Fighter', source: 'PHB', levels: 8 }],
       asiChoices: [
@@ -128,15 +128,11 @@ describe('buildClassPageUtils', () => {
         },
       ],
     })
-    const { byKey } = makeLookup([fighter])
-
-    expect(
-      countTotalFeatSlots({
-        classProgression: getCharacterClassEntries(character),
-        character,
-        classLookup: byKey,
-      }),
-    ).toBe(2)
+    expect(getAsiFeatSlots(character, getCharacterClassEntries(character), [fighter])).toEqual([
+      { className: 'Fighter', classSource: 'PHB', classLevel: 4, available: false },
+      { className: 'Fighter', classSource: 'PHB', classLevel: 6, available: true },
+      { className: 'Fighter', classSource: 'PHB', classLevel: 8, available: true },
+    ])
   })
 
   test('buildLevelsToShow merges feature, asi, subclass, spell, and progression trigger levels', () => {

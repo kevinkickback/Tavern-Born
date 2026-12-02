@@ -1,4 +1,5 @@
-import { Lightning, Plus, Star, WarningCircle } from '@phosphor-icons/react'
+import { Plus, Star, WarningCircle } from '@phosphor-icons/react'
+import { useId, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { FeatOptionsModal } from '@/components/modals/FeatOptionsModal'
 import { FeatSelectionModal } from '@/components/modals/FeatSelectionModal'
@@ -13,8 +14,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Label } from '@/components/ui/label'
 import { SplitPane } from '@/components/ui/SplitPane'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
@@ -27,12 +36,23 @@ import { getClassFeatureSpellSemantics } from '@/lib/5etools/featureSpellSemanti
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { getRacialSourceDisplayName } from '@/lib/calculations/raceDisplay'
+import {
+  type FeatClassSlot,
+  formatFeatClassSlot,
+  getFeatClassSlot,
+} from '@/lib/character/featClassSlot'
 import { getFeatSetupFocusKey } from '@/lib/character/featSetupOwners'
 import { getReadinessFocus } from '@/lib/navigation/readinessFocus'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import { dismissConfirmation, isConfirmationDismissed } from '@/lib/storage/hints'
 import { cn } from '@/lib/utils'
+import { isClassAsiFeatForSlot } from '@/pages/build/class/model/asi'
+import { useCharacterStore } from '@/store/characterStore'
+import { useGameDataStore } from '@/store/gameDataStore'
 import type { Feat5e } from '@/types/5etools'
+import type { Character } from '@/types/character'
 import { NoCharCard } from '../_shared'
+import { AsiFeatPicker, type AsiFeatPickerTarget } from './components/AsiFeatPicker'
 import { FeatDetailCard, FeatDetailsInspector } from './components/FeatCards'
 import {
   FEATS_HINT_WIDTH,
@@ -42,6 +62,8 @@ import {
   useFeatsPageController,
 } from './hooks/useFeatsPageController'
 
+const REMOVE_FEAT_CONFIRMATION = 'remove-feat'
+
 export function FeatsPage() {
   const [searchParams] = useSearchParams()
   const readinessFocus = getReadinessFocus(searchParams)
@@ -50,6 +72,8 @@ export function FeatsPage() {
     activeFeatData,
     focusedFeatOwnerKey,
     activeFeatName,
+    asiSlots,
+    availableAsiSlots,
     bonusFeats,
     bonusInitialSelectedIds,
     bonusModalFeats,
@@ -110,6 +134,46 @@ export function FeatsPage() {
     showCharacterGroup,
     showEditHint,
   } = controller
+  const [addChoice, setAddChoice] = useState<{ characterId: string; chooseSlot: boolean } | null>(
+    null,
+  )
+  const [asiPicker, setAsiPicker] = useState<AsiFeatPickerTarget | null>(null)
+  const [removal, setRemoval] = useState<{
+    character: Character
+    name: string
+    slot?: FeatClassSlot
+    isAsi: boolean
+    remove: () => void
+  } | null>(null)
+  const [skipRemovalWarning, setSkipRemovalWarning] = useState(false)
+  const skipWarningId = useId()
+
+  const openAsiPicker = (slot: FeatClassSlot) => {
+    const current = useCharacterStore.getState().activeCharacter
+    if (!current || current.id !== character?.id) return
+    setAddChoice(null)
+    setAsiPicker({ slot, character: current, catalog: useGameDataStore.getState().gameData })
+  }
+  const openAddFeat = () => {
+    if (!character) return
+    if (availableAsiSlots.length) setAddChoice({ characterId: character.id, chooseSlot: false })
+    else setBonusModalOpen(true)
+  }
+  const requestRemoval = (
+    name: string,
+    remove: () => void,
+    slot?: FeatClassSlot,
+    isAsi = false,
+  ) => {
+    const current = useCharacterStore.getState().activeCharacter
+    if (!current || current.id !== character?.id) return
+    if (isConfirmationDismissed(REMOVE_FEAT_CONFIRMATION)) {
+      remove()
+      return
+    }
+    setSkipRemovalWarning(false)
+    setRemoval({ character: current, name, slot, isAsi, remove })
+  }
 
   const isFocusedFeat = (name: string, source: string, ownerKey?: string) =>
     searchParams.has('featOwner')
@@ -198,6 +262,14 @@ export function FeatsPage() {
                     })}
                   </div>
                 </div>
+                <Button
+                  size="sm"
+                  className={cn('h-8 shrink-0 text-xs', detailCollapsed && '@min-[840px]:mr-16')}
+                  onClick={openAddFeat}
+                >
+                  <Plus aria-hidden />
+                  Add Feat
+                </Button>
               </WorkspacePaneHeader>
               <ScrollArea className="flex-1 overflow-hidden">
                 <div className="mx-auto w-full max-w-5xl space-y-4 p-4">
@@ -225,7 +297,8 @@ export function FeatsPage() {
                               {remainingASI} ASI slot{remainingASI !== 1 ? 's' : ''} available
                             </span>
                             <span className="text-xs text-muted-foreground ml-2">
-                              Visit the Class page to choose feats or stat increases.
+                              Use Add Feat to fill a slot, or choose a stat increase on the Class
+                              page.
                             </span>
                           </div>
                         </div>
@@ -272,11 +345,11 @@ export function FeatsPage() {
                           />
                           <div className="flex-1 min-w-0">
                             <span className="text-sm font-medium text-warning-foreground">
-                              {pendingOptionCount} feat{pendingOptionCount !== 1 ? 's' : ''} need
-                              setup
+                              {pendingOptionCount}{' '}
+                              {pendingOptionCount === 1 ? 'feat needs' : 'feats need'} setup
                             </span>
                             <span className="text-xs text-muted-foreground ml-2">
-                              Use the "Complete Setup" button on each feat below.
+                              Use the highlighted Setup button on each feat.
                             </span>
                           </div>
                         </div>
@@ -284,415 +357,23 @@ export function FeatsPage() {
                     </div>
                   )}
 
-                  {showCharacterGroup && (
-                    <section className="w-full">
-                      <div className="flex h-10 items-center justify-between border-b border-border px-1">
-                        <div className="flex items-center gap-2">
-                          <Star
-                            className="h-4 w-4 text-violet-600 dark:text-violet-400"
-                            weight="duotone"
-                          />
-                          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                            Character Feats
-                          </span>
-                        </div>
-                        <Badge variant="outline" className="text-xs h-5 px-2">
-                          {characterFeatCount} total
-                        </Badge>
-                      </div>
-                      <div className="mt-3">
-                        {hasCharacterSection ? (
-                          <div className="space-y-3">
-                            {(character.feats ?? []).map((feat) => {
-                              const featData = (feats as Feat5e[]).find(
-                                (candidate) =>
-                                  getFeatSelectionKey(candidate) === getFeatSelectionKey(feat),
+                  {(showCharacterGroup && hasCharacterSection) ||
+                  (showBonusGroup && bonusFeats.length > 0) ? (
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] items-start gap-2.5">
+                      {showCharacterGroup && (
+                        <>
+                          {(character.feats ?? []).map((feat) => {
+                            const slot = getFeatClassSlot(feat)
+                            const asiSlot =
+                              slot &&
+                              asiSlots.find(({ className, classSource, classLevel }) =>
+                                isClassAsiFeatForSlot(slot, className, classSource, classLevel),
                               )
-                              const isPending = pendingOptionFeatIds.has(getFeatSelectionKey(feat))
-                              const isConfigured = !isPending && !!feat.options
-                              return (
-                                <FeatDetailCard
-                                  key={feat.id}
-                                  feat={feat}
-                                  featData={featData}
-                                  characterSnapshot={characterSnapshot}
-                                  highlighted={isFocusedFeat(
-                                    feat.name,
-                                    feat.source,
-                                    getFeatSetupFocusKey({ ...feat, selectionKind: 'ordinary' }),
-                                  )}
-                                  selected={isSelectedFeatCard(
-                                    feat.name,
-                                    feat.source,
-                                    getFeatSetupFocusKey({ ...feat, selectionKind: 'ordinary' }),
-                                  )}
-                                  onSelect={(name, source) =>
-                                    handleSelectFeat(
-                                      name,
-                                      source,
-                                      getFeatSetupFocusKey({ ...feat, selectionKind: 'ordinary' }),
-                                    )
-                                  }
-                                  onRemove={handleRemoveFeat}
-                                  onCompleteSetup={isPending ? handleCompleteSetup : undefined}
-                                  onEditSetup={isConfigured ? handleEditSetup : undefined}
-                                  optionsPending={isPending}
-                                  optionsConfigured={isConfigured}
-                                />
-                              )
-                            })}
-                            {classProgressionFeats.map(({ choice, feat }) => {
-                              const featData = (feats as Feat5e[]).find(
-                                (candidate) =>
-                                  getFeatSelectionKey(candidate) === getFeatSelectionKey(feat),
-                              )
-                              const needsOptions = !!featData && hasFeatOptions(featData)
-                              return (
-                                <FeatDetailCard
-                                  key={JSON.stringify([choice.id, getFeatSelectionKey(feat)])}
-                                  feat={feat}
-                                  featData={featData}
-                                  characterSnapshot={characterSnapshot}
-                                  highlighted={isFocusedFeat(
-                                    feat.name,
-                                    feat.source,
-                                    getFeatSetupFocusKey({ ...feat, classFeatChoiceId: choice.id }),
-                                  )}
-                                  selected={isSelectedFeatCard(
-                                    feat.name,
-                                    feat.source,
-                                    getFeatSetupFocusKey({ ...feat, classFeatChoiceId: choice.id }),
-                                  )}
-                                  onSelect={(name, source) =>
-                                    handleSelectFeat(
-                                      name,
-                                      source,
-                                      getFeatSetupFocusKey({
-                                        ...feat,
-                                        classFeatChoiceId: choice.id,
-                                      }),
-                                    )
-                                  }
-                                  grantedBy={`${choice.className}: ${choice.progressionName}`}
-                                  classFeatChoiceId={choice.id}
-                                  optionsPending={
-                                    needsOptions &&
-                                    !isSetupComplete(feat, feat.options, {
-                                      classFeatChoiceId: choice.id,
-                                    })
-                                  }
-                                  optionsConfigured={
-                                    (!!feat.options ||
-                                      feat.classSpellSetup ||
-                                      !!getClassFeatureSpellSemantics(
-                                        'feat',
-                                        feat.name,
-                                        feat.source,
-                                      )) &&
-                                    (!needsOptions ||
-                                      isSetupComplete(feat, feat.options, {
-                                        classFeatChoiceId: choice.id,
-                                      }))
-                                  }
-                                  onCompleteSetup={handleCompleteSetup}
-                                  onEditSetup={handleEditSetup}
-                                />
-                              )
-                            })}
-                            {racialFixedFeats.map((granted) => (
-                              <FeatDetailCard
-                                key={`fixed-${granted.name}|${granted.source}|${granted.grantVariant ?? ''}|${granted.sourceLabel}`}
-                                feat={{
-                                  id: `fixed-${granted.name}`,
-                                  name: granted.name,
-                                  source: granted.source,
-                                }}
-                                featData={granted.featData}
-                                characterSnapshot={characterSnapshot}
-                                selected={isSelectedFeatCard(
-                                  granted.name,
-                                  granted.source,
-                                  granted.focusKey,
-                                )}
-                                highlighted={isFocusedFeat(
-                                  granted.name,
-                                  granted.source,
-                                  granted.focusKey,
-                                )}
-                                onSelect={(name, source) =>
-                                  handleSelectFeat(name, source, granted.focusKey)
-                                }
-                                grantedBy={granted.sourceDisplayLabel}
-                                grantVariant={granted.grantVariant}
-                                fixedGrant
-                                grantVariantLabel={granted.variantLabel}
-                                optionsPending={
-                                  !!granted.featData &&
-                                  hasFeatOptions(granted.featData) &&
-                                  !granted.optionsComplete
-                                }
-                                optionsConfigured={
-                                  granted.optionsSaved &&
-                                  (!granted.featData || granted.optionsComplete)
-                                }
-                                onCompleteSetup={handleCompleteSetup}
-                                onEditSetup={handleEditSetup}
-                              />
-                            ))}
-                            {resolvedRacialChoices.flatMap((choice) =>
-                              getChoiceFeatSelections(choice).map((selection) => {
-                                const data = (feats as Feat5e[]).find(
-                                  (feat) =>
-                                    !!selection.source?.trim() &&
-                                    getFeatSelectionKey(feat) === getFeatSelectionKey(selection),
-                                )
-                                const selectedName = data?.name ?? selection.name
-                                const selectedSource = selection.source ?? data?.source ?? ''
-                                const needsOptions = !!data && hasFeatOptions(data)
-                                return (
-                                  <FeatDetailCard
-                                    key={JSON.stringify([
-                                      choice.id,
-                                      getFeatSelectionKey(selection),
-                                    ])}
-                                    feat={{
-                                      id: `choice-${choice.id}-${selectedName}|${selectedSource}`,
-                                      name: selectedName,
-                                      source: selectedSource,
-                                    }}
-                                    featData={data}
-                                    characterSnapshot={characterSnapshot}
-                                    selected={isSelectedFeatCard(
-                                      selectedName,
-                                      selectedSource,
-                                      getFeatSetupFocusKey({
-                                        name: selectedName,
-                                        source: selectedSource,
-                                        provenanceChoiceId: choice.id,
-                                      }),
-                                    )}
-                                    highlighted={isFocusedFeat(
-                                      selectedName,
-                                      selectedSource,
-                                      getFeatSetupFocusKey({
-                                        name: selectedName,
-                                        source: selectedSource,
-                                        provenanceChoiceId: choice.id,
-                                      }),
-                                    )}
-                                    onSelect={(name, source) =>
-                                      handleSelectFeat(
-                                        name,
-                                        source,
-                                        getFeatSetupFocusKey({
-                                          name: selectedName,
-                                          source: selectedSource,
-                                          provenanceChoiceId: choice.id,
-                                        }),
-                                      )
-                                    }
-                                    grantedBy={`${choice.sourceTag.sourceType}: ${getRacialSourceDisplayName(character, choice.sourceTag)}`}
-                                    onRemove={() =>
-                                      handleRemoveGrantedChoice(
-                                        choice.id,
-                                        selection.name,
-                                        selection.source,
-                                      )
-                                    }
-                                    provenanceChoiceId={choice.id}
-                                    optionsPending={
-                                      needsOptions &&
-                                      !isSetupComplete(selection, selection.options, {
-                                        provenanceChoiceId: choice.id,
-                                      })
-                                    }
-                                    optionsConfigured={
-                                      !!selection.options &&
-                                      (!needsOptions ||
-                                        isSetupComplete(selection, selection.options, {
-                                          provenanceChoiceId: choice.id,
-                                        }))
-                                    }
-                                    onCompleteSetup={handleCompleteSetup}
-                                    onEditSetup={handleEditSetup}
-                                  />
-                                )
-                              }),
-                            )}
-                            {originFixedFeats.map((granted) => (
-                              <FeatDetailCard
-                                key={`fixed-${granted.name}|${granted.source}|${granted.grantVariant ?? ''}|${granted.sourceLabel}`}
-                                feat={{
-                                  id: `fixed-${granted.name}`,
-                                  name: granted.name,
-                                  source: granted.source,
-                                }}
-                                featData={granted.featData}
-                                characterSnapshot={characterSnapshot}
-                                selected={isSelectedFeatCard(
-                                  granted.name,
-                                  granted.source,
-                                  granted.focusKey,
-                                )}
-                                highlighted={isFocusedFeat(
-                                  granted.name,
-                                  granted.source,
-                                  granted.focusKey,
-                                )}
-                                onSelect={(name, source) =>
-                                  handleSelectFeat(name, source, granted.focusKey)
-                                }
-                                grantedBy={granted.sourceDisplayLabel}
-                                grantVariant={granted.grantVariant}
-                                fixedGrant
-                                grantVariantLabel={granted.variantLabel}
-                                optionsPending={
-                                  !!granted.featData &&
-                                  hasFeatOptions(granted.featData) &&
-                                  !granted.optionsComplete
-                                }
-                                optionsConfigured={
-                                  granted.optionsSaved &&
-                                  (!granted.featData || granted.optionsComplete)
-                                }
-                                onCompleteSetup={handleCompleteSetup}
-                                onEditSetup={handleEditSetup}
-                                isOrigin
-                              />
-                            ))}
-                            {resolvedOriginChoices.flatMap((choice) =>
-                              getChoiceFeatSelections(choice).map((selection) => {
-                                const data = (feats as Feat5e[]).find(
-                                  (feat) =>
-                                    !!selection.source?.trim() &&
-                                    getFeatSelectionKey(feat) === getFeatSelectionKey(selection),
-                                )
-                                const selectedName = data?.name ?? selection.name
-                                const selectedSource = selection.source ?? data?.source ?? ''
-                                const needsOptions = !!data && hasFeatOptions(data)
-                                return (
-                                  <FeatDetailCard
-                                    key={JSON.stringify([
-                                      choice.id,
-                                      getFeatSelectionKey(selection),
-                                    ])}
-                                    feat={{
-                                      id: `choice-${choice.id}-${selectedName}|${selectedSource}`,
-                                      name: selectedName,
-                                      source: selectedSource,
-                                    }}
-                                    featData={data}
-                                    characterSnapshot={characterSnapshot}
-                                    selected={isSelectedFeatCard(
-                                      selectedName,
-                                      selectedSource,
-                                      getFeatSetupFocusKey({
-                                        name: selectedName,
-                                        source: selectedSource,
-                                        provenanceChoiceId: choice.id,
-                                      }),
-                                    )}
-                                    highlighted={isFocusedFeat(
-                                      selectedName,
-                                      selectedSource,
-                                      getFeatSetupFocusKey({
-                                        name: selectedName,
-                                        source: selectedSource,
-                                        provenanceChoiceId: choice.id,
-                                      }),
-                                    )}
-                                    onSelect={(name, source) =>
-                                      handleSelectFeat(
-                                        name,
-                                        source,
-                                        getFeatSetupFocusKey({
-                                          name: selectedName,
-                                          source: selectedSource,
-                                          provenanceChoiceId: choice.id,
-                                        }),
-                                      )
-                                    }
-                                    grantedBy={`${choice.sourceTag.sourceType}: ${getRacialSourceDisplayName(character, choice.sourceTag)}`}
-                                    onRemove={() =>
-                                      handleRemoveGrantedChoice(
-                                        choice.id,
-                                        selection.name,
-                                        selection.source,
-                                      )
-                                    }
-                                    provenanceChoiceId={choice.id}
-                                    optionsPending={
-                                      needsOptions &&
-                                      !isSetupComplete(selection, selection.options, {
-                                        provenanceChoiceId: choice.id,
-                                      })
-                                    }
-                                    optionsConfigured={
-                                      !!selection.options &&
-                                      (!needsOptions ||
-                                        isSetupComplete(selection, selection.options, {
-                                          provenanceChoiceId: choice.id,
-                                        }))
-                                    }
-                                    onCompleteSetup={handleCompleteSetup}
-                                    onEditSetup={handleEditSetup}
-                                    isOrigin
-                                  />
-                                )
-                              }),
-                            )}
-                          </div>
-                        ) : (
-                          <div className="min-h-48 flex flex-col items-center justify-center text-center p-6">
-                            <Star
-                              className="h-8 w-8 text-muted-foreground/30 mb-3"
-                              weight="duotone"
-                            />
-                            <h3 className="text-sm font-semibold">No Character Feats</h3>
-                            <p className="mt-1 text-xs text-muted-foreground max-w-sm">
-                              Feats are gained from class ASI selections, your race, or background.
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                    </section>
-                  )}
-
-                  {showBonusGroup && (
-                    <section className="w-full">
-                      <div className="flex min-h-10 items-center justify-between border-b border-border px-1 pt-1 pb-2">
-                        <div className="flex items-center gap-2">
-                          <Lightning className="h-4 w-4 text-primary" weight="duotone" />
-                          <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                            Bonus Feats
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <Badge variant="outline" className="h-5 px-2 text-xs">
-                            {bonusFeats.length} total
-                          </Badge>
-                          {bonusFeats.length > 0 && (
-                            <Button
-                              size="sm"
-                              variant="default"
-                              className="h-8 cursor-pointer px-3 text-xs"
-                              onClick={() => setBonusModalOpen(true)}
-                            >
-                              <Plus className="mr-1 h-3.5 w-3.5" />
-                              Add Feat
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                      {bonusFeats.length > 0 ? (
-                        <div className="mt-3 space-y-3">
-                          {bonusFeats.map((feat) => {
                             const featData = (feats as Feat5e[]).find(
-                              (entry) => getFeatSelectionKey(entry) === getFeatSelectionKey(feat),
+                              (candidate) =>
+                                getFeatSelectionKey(candidate) === getFeatSelectionKey(feat),
                             )
-                            const isPending = pendingOptionBonusFeatIds.has(
-                              getFeatSelectionKey(feat),
-                            )
+                            const isPending = pendingOptionFeatIds.has(getFeatSelectionKey(feat))
                             const isConfigured = !isPending && !!feat.options
                             return (
                               <FeatDetailCard
@@ -703,54 +384,389 @@ export function FeatsPage() {
                                 highlighted={isFocusedFeat(
                                   feat.name,
                                   feat.source,
-                                  getFeatSetupFocusKey({ ...feat, selectionKind: 'bonus' }),
+                                  getFeatSetupFocusKey({ ...feat, selectionKind: 'ordinary' }),
                                 )}
                                 selected={isSelectedFeatCard(
                                   feat.name,
                                   feat.source,
-                                  getFeatSetupFocusKey({ ...feat, selectionKind: 'bonus' }),
+                                  getFeatSetupFocusKey({ ...feat, selectionKind: 'ordinary' }),
                                 )}
                                 onSelect={(name, source) =>
                                   handleSelectFeat(
                                     name,
                                     source,
-                                    getFeatSetupFocusKey({ ...feat, selectionKind: 'bonus' }),
+                                    getFeatSetupFocusKey({ ...feat, selectionKind: 'ordinary' }),
                                   )
                                 }
-                                onRemove={handleRemoveBonusFeat}
-                                onCompleteSetup={isPending ? handleCompleteBonusSetup : undefined}
-                                onEditSetup={isConfigured ? handleEditBonusSetup : undefined}
+                                grantedBy={
+                                  slot
+                                    ? `${asiSlot ? 'ASI · ' : ''}${formatFeatClassSlot(asiSlot ?? slot, character.classProgression)}`
+                                    : undefined
+                                }
+                                onReplace={asiSlot ? () => openAsiPicker(asiSlot) : undefined}
+                                onRemove={() =>
+                                  requestRemoval(
+                                    feat.name,
+                                    () => handleRemoveFeat(feat.name, feat.source),
+                                    slot,
+                                    !!asiSlot,
+                                  )
+                                }
+                                onCompleteSetup={isPending ? handleCompleteSetup : undefined}
+                                onEditSetup={isConfigured ? handleEditSetup : undefined}
                                 optionsPending={isPending}
                                 optionsConfigured={isConfigured}
-                                isBonus
                               />
                             )
                           })}
-                        </div>
-                      ) : (
-                        <div className="flex min-h-40 flex-col items-center justify-center p-6 text-center">
-                          <Lightning
-                            className="mb-2 h-6 w-6 text-muted-foreground"
-                            weight="duotone"
-                          />
-                          <h3 className="text-sm font-semibold">No Bonus Feats</h3>
-                          <p className="mt-1 max-w-md text-xs text-muted-foreground">
-                            Track feats granted outside normal progression, such as a free feat from
-                            your DM or one provided by a legendary item. These do not use normal
-                            feat slots.
-                          </p>
-                          <Button
-                            size="sm"
-                            variant="default"
-                            className="mt-4 h-8 cursor-pointer px-3 text-xs"
-                            onClick={() => setBonusModalOpen(true)}
-                          >
-                            <Plus className="mr-1 h-3.5 w-3.5" />
-                            Add Bonus Feat
-                          </Button>
-                        </div>
+                          {classProgressionFeats.map(({ choice, feat }) => {
+                            const featData = (feats as Feat5e[]).find(
+                              (candidate) =>
+                                getFeatSelectionKey(candidate) === getFeatSelectionKey(feat),
+                            )
+                            const needsOptions = !!featData && hasFeatOptions(featData)
+                            return (
+                              <FeatDetailCard
+                                key={JSON.stringify([choice.id, getFeatSelectionKey(feat)])}
+                                feat={feat}
+                                featData={featData}
+                                characterSnapshot={characterSnapshot}
+                                highlighted={isFocusedFeat(
+                                  feat.name,
+                                  feat.source,
+                                  getFeatSetupFocusKey({ ...feat, classFeatChoiceId: choice.id }),
+                                )}
+                                selected={isSelectedFeatCard(
+                                  feat.name,
+                                  feat.source,
+                                  getFeatSetupFocusKey({ ...feat, classFeatChoiceId: choice.id }),
+                                )}
+                                onSelect={(name, source) =>
+                                  handleSelectFeat(
+                                    name,
+                                    source,
+                                    getFeatSetupFocusKey({
+                                      ...feat,
+                                      classFeatChoiceId: choice.id,
+                                    }),
+                                  )
+                                }
+                                grantedBy={`${choice.className}: ${choice.progressionName}`}
+                                classFeatChoiceId={choice.id}
+                                optionsPending={
+                                  needsOptions &&
+                                  !isSetupComplete(feat, feat.options, {
+                                    classFeatChoiceId: choice.id,
+                                  })
+                                }
+                                optionsConfigured={
+                                  (!!feat.options ||
+                                    feat.classSpellSetup ||
+                                    !!getClassFeatureSpellSemantics(
+                                      'feat',
+                                      feat.name,
+                                      feat.source,
+                                    )) &&
+                                  (!needsOptions ||
+                                    isSetupComplete(feat, feat.options, {
+                                      classFeatChoiceId: choice.id,
+                                    }))
+                                }
+                                onCompleteSetup={handleCompleteSetup}
+                                onEditSetup={handleEditSetup}
+                              />
+                            )
+                          })}
+                          {racialFixedFeats.map((granted) => (
+                            <FeatDetailCard
+                              key={`fixed-${granted.name}|${granted.source}|${granted.grantVariant ?? ''}|${granted.sourceLabel}`}
+                              feat={{
+                                id: `fixed-${granted.name}`,
+                                name: granted.name,
+                                source: granted.source,
+                              }}
+                              featData={granted.featData}
+                              characterSnapshot={characterSnapshot}
+                              selected={isSelectedFeatCard(
+                                granted.name,
+                                granted.source,
+                                granted.focusKey,
+                              )}
+                              highlighted={isFocusedFeat(
+                                granted.name,
+                                granted.source,
+                                granted.focusKey,
+                              )}
+                              onSelect={(name, source) =>
+                                handleSelectFeat(name, source, granted.focusKey)
+                              }
+                              grantedBy={granted.sourceDisplayLabel}
+                              grantVariant={granted.grantVariant}
+                              fixedGrant
+                              grantVariantLabel={granted.variantLabel}
+                              optionsPending={
+                                !!granted.featData &&
+                                hasFeatOptions(granted.featData) &&
+                                !granted.optionsComplete
+                              }
+                              optionsConfigured={
+                                granted.optionsSaved &&
+                                (!granted.featData || granted.optionsComplete)
+                              }
+                              onCompleteSetup={handleCompleteSetup}
+                              onEditSetup={handleEditSetup}
+                            />
+                          ))}
+                          {resolvedRacialChoices.flatMap((choice) =>
+                            getChoiceFeatSelections(choice).map((selection) => {
+                              const data = (feats as Feat5e[]).find(
+                                (feat) =>
+                                  !!selection.source?.trim() &&
+                                  getFeatSelectionKey(feat) === getFeatSelectionKey(selection),
+                              )
+                              const selectedName = data?.name ?? selection.name
+                              const selectedSource = selection.source ?? data?.source ?? ''
+                              const needsOptions = !!data && hasFeatOptions(data)
+                              return (
+                                <FeatDetailCard
+                                  key={JSON.stringify([choice.id, getFeatSelectionKey(selection)])}
+                                  feat={{
+                                    id: `choice-${choice.id}-${selectedName}|${selectedSource}`,
+                                    name: selectedName,
+                                    source: selectedSource,
+                                  }}
+                                  featData={data}
+                                  characterSnapshot={characterSnapshot}
+                                  selected={isSelectedFeatCard(
+                                    selectedName,
+                                    selectedSource,
+                                    getFeatSetupFocusKey({
+                                      name: selectedName,
+                                      source: selectedSource,
+                                      provenanceChoiceId: choice.id,
+                                    }),
+                                  )}
+                                  highlighted={isFocusedFeat(
+                                    selectedName,
+                                    selectedSource,
+                                    getFeatSetupFocusKey({
+                                      name: selectedName,
+                                      source: selectedSource,
+                                      provenanceChoiceId: choice.id,
+                                    }),
+                                  )}
+                                  onSelect={(name, source) =>
+                                    handleSelectFeat(
+                                      name,
+                                      source,
+                                      getFeatSetupFocusKey({
+                                        name: selectedName,
+                                        source: selectedSource,
+                                        provenanceChoiceId: choice.id,
+                                      }),
+                                    )
+                                  }
+                                  grantedBy={`${choice.sourceTag.sourceType}: ${getRacialSourceDisplayName(character, choice.sourceTag)}`}
+                                  onRemove={() =>
+                                    requestRemoval(selection.name, () =>
+                                      handleRemoveGrantedChoice(
+                                        choice.id,
+                                        selection.name,
+                                        selection.source,
+                                      ),
+                                    )
+                                  }
+                                  provenanceChoiceId={choice.id}
+                                  optionsPending={
+                                    needsOptions &&
+                                    !isSetupComplete(selection, selection.options, {
+                                      provenanceChoiceId: choice.id,
+                                    })
+                                  }
+                                  optionsConfigured={
+                                    !!selection.options &&
+                                    (!needsOptions ||
+                                      isSetupComplete(selection, selection.options, {
+                                        provenanceChoiceId: choice.id,
+                                      }))
+                                  }
+                                  onCompleteSetup={handleCompleteSetup}
+                                  onEditSetup={handleEditSetup}
+                                />
+                              )
+                            }),
+                          )}
+                          {originFixedFeats.map((granted) => (
+                            <FeatDetailCard
+                              key={`fixed-${granted.name}|${granted.source}|${granted.grantVariant ?? ''}|${granted.sourceLabel}`}
+                              feat={{
+                                id: `fixed-${granted.name}`,
+                                name: granted.name,
+                                source: granted.source,
+                              }}
+                              featData={granted.featData}
+                              characterSnapshot={characterSnapshot}
+                              selected={isSelectedFeatCard(
+                                granted.name,
+                                granted.source,
+                                granted.focusKey,
+                              )}
+                              highlighted={isFocusedFeat(
+                                granted.name,
+                                granted.source,
+                                granted.focusKey,
+                              )}
+                              onSelect={(name, source) =>
+                                handleSelectFeat(name, source, granted.focusKey)
+                              }
+                              grantedBy={granted.sourceDisplayLabel}
+                              grantVariant={granted.grantVariant}
+                              fixedGrant
+                              grantVariantLabel={granted.variantLabel}
+                              optionsPending={
+                                !!granted.featData &&
+                                hasFeatOptions(granted.featData) &&
+                                !granted.optionsComplete
+                              }
+                              optionsConfigured={
+                                granted.optionsSaved &&
+                                (!granted.featData || granted.optionsComplete)
+                              }
+                              onCompleteSetup={handleCompleteSetup}
+                              onEditSetup={handleEditSetup}
+                              isOrigin
+                            />
+                          ))}
+                          {resolvedOriginChoices.flatMap((choice) =>
+                            getChoiceFeatSelections(choice).map((selection) => {
+                              const data = (feats as Feat5e[]).find(
+                                (feat) =>
+                                  !!selection.source?.trim() &&
+                                  getFeatSelectionKey(feat) === getFeatSelectionKey(selection),
+                              )
+                              const selectedName = data?.name ?? selection.name
+                              const selectedSource = selection.source ?? data?.source ?? ''
+                              const needsOptions = !!data && hasFeatOptions(data)
+                              return (
+                                <FeatDetailCard
+                                  key={JSON.stringify([choice.id, getFeatSelectionKey(selection)])}
+                                  feat={{
+                                    id: `choice-${choice.id}-${selectedName}|${selectedSource}`,
+                                    name: selectedName,
+                                    source: selectedSource,
+                                  }}
+                                  featData={data}
+                                  characterSnapshot={characterSnapshot}
+                                  selected={isSelectedFeatCard(
+                                    selectedName,
+                                    selectedSource,
+                                    getFeatSetupFocusKey({
+                                      name: selectedName,
+                                      source: selectedSource,
+                                      provenanceChoiceId: choice.id,
+                                    }),
+                                  )}
+                                  highlighted={isFocusedFeat(
+                                    selectedName,
+                                    selectedSource,
+                                    getFeatSetupFocusKey({
+                                      name: selectedName,
+                                      source: selectedSource,
+                                      provenanceChoiceId: choice.id,
+                                    }),
+                                  )}
+                                  onSelect={(name, source) =>
+                                    handleSelectFeat(
+                                      name,
+                                      source,
+                                      getFeatSetupFocusKey({
+                                        name: selectedName,
+                                        source: selectedSource,
+                                        provenanceChoiceId: choice.id,
+                                      }),
+                                    )
+                                  }
+                                  grantedBy={`${choice.sourceTag.sourceType}: ${getRacialSourceDisplayName(character, choice.sourceTag)}`}
+                                  onRemove={() =>
+                                    requestRemoval(selection.name, () =>
+                                      handleRemoveGrantedChoice(
+                                        choice.id,
+                                        selection.name,
+                                        selection.source,
+                                      ),
+                                    )
+                                  }
+                                  provenanceChoiceId={choice.id}
+                                  optionsPending={
+                                    needsOptions &&
+                                    !isSetupComplete(selection, selection.options, {
+                                      provenanceChoiceId: choice.id,
+                                    })
+                                  }
+                                  optionsConfigured={
+                                    !!selection.options &&
+                                    (!needsOptions ||
+                                      isSetupComplete(selection, selection.options, {
+                                        provenanceChoiceId: choice.id,
+                                      }))
+                                  }
+                                  onCompleteSetup={handleCompleteSetup}
+                                  onEditSetup={handleEditSetup}
+                                  isOrigin
+                                />
+                              )
+                            }),
+                          )}
+                        </>
                       )}
-                    </section>
+                      {showBonusGroup &&
+                        bonusFeats.map((feat) => {
+                          const featData = (feats as Feat5e[]).find(
+                            (entry) => getFeatSelectionKey(entry) === getFeatSelectionKey(feat),
+                          )
+                          const isPending = pendingOptionBonusFeatIds.has(getFeatSelectionKey(feat))
+                          const isConfigured = !isPending && !!feat.options
+                          return (
+                            <FeatDetailCard
+                              key={feat.id}
+                              feat={feat}
+                              featData={featData}
+                              characterSnapshot={characterSnapshot}
+                              highlighted={isFocusedFeat(
+                                feat.name,
+                                feat.source,
+                                getFeatSetupFocusKey({ ...feat, selectionKind: 'bonus' }),
+                              )}
+                              selected={isSelectedFeatCard(
+                                feat.name,
+                                feat.source,
+                                getFeatSetupFocusKey({ ...feat, selectionKind: 'bonus' }),
+                              )}
+                              onSelect={(name, source) =>
+                                handleSelectFeat(
+                                  name,
+                                  source,
+                                  getFeatSetupFocusKey({ ...feat, selectionKind: 'bonus' }),
+                                )
+                              }
+                              onRemove={() =>
+                                requestRemoval(feat.name, () =>
+                                  handleRemoveBonusFeat(feat.name, feat.source),
+                                )
+                              }
+                              onCompleteSetup={isPending ? handleCompleteBonusSetup : undefined}
+                              onEditSetup={isConfigured ? handleEditBonusSetup : undefined}
+                              optionsPending={isPending}
+                              optionsConfigured={isConfigured}
+                              isBonus
+                            />
+                          )
+                        })}
+                    </div>
+                  ) : (
+                    <p className="py-8 text-center text-sm text-muted-foreground">
+                      {featView === 'bonus' ? 'No bonus feats yet.' : 'No feats yet.'}
+                    </p>
                   )}
                 </div>
               </ScrollArea>
@@ -772,6 +788,116 @@ export function FeatsPage() {
           }
         />
       </WorkspaceBody>
+
+      <Dialog
+        open={addChoice?.characterId === character.id}
+        onOpenChange={(open) => {
+          if (!open) setAddChoice(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>{addChoice?.chooseSlot ? 'Choose an ASI Slot' : 'Add Feat'}</DialogTitle>
+            <DialogDescription>
+              {addChoice?.chooseSlot
+                ? 'Choose the class and level that grant this feat.'
+                : 'Use an earned Ability Score Improvement slot or add a bonus feat.'}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-56 space-y-2 overflow-y-auto">
+            {addChoice?.chooseSlot ? (
+              availableAsiSlots.map((slot) => (
+                <Button
+                  key={JSON.stringify([slot.className, slot.classSource, slot.classLevel])}
+                  variant="outline"
+                  className="w-full justify-start"
+                  onClick={() => openAsiPicker(slot)}
+                >
+                  {formatFeatClassSlot(slot)}
+                  <span className="ml-auto text-xs text-muted-foreground">{slot.classSource}</span>
+                </Button>
+              ))
+            ) : (
+              <>
+                <Button
+                  className="w-full"
+                  disabled={!availableAsiSlots.length}
+                  onClick={() => {
+                    if (availableAsiSlots.length === 1) openAsiPicker(availableAsiSlots[0])
+                    else setAddChoice({ characterId: character.id, chooseSlot: true })
+                  }}
+                >
+                  Choose an ASI Feat
+                </Button>
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() => {
+                    setAddChoice(null)
+                    setBonusModalOpen(true)
+                  }}
+                >
+                  Add a Bonus Feat
+                </Button>
+              </>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {asiPicker && (
+        <AsiFeatPicker
+          target={asiPicker}
+          onClose={() => setAsiPicker(null)}
+          onSave={() => setFeatView((view) => (view === 'bonus' ? 'character' : view))}
+        />
+      )}
+
+      <AlertDialog
+        open={removal?.character.id === character.id}
+        onOpenChange={(open) => {
+          if (!open) setRemoval(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove {removal?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {removal?.slot ? (
+                <>
+                  This removes the feat and frees the class slot at{' '}
+                  {formatFeatClassSlot(removal.slot, removal.character.classProgression)}.
+                  {removal.isAsi &&
+                    ' Use Add Feat to fill the ASI slot or choose a stat increase on the Class page.'}
+                </>
+              ) : (
+                'This removes the feat and the benefits from this selection.'
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id={skipWarningId}
+              checked={skipRemovalWarning}
+              onCheckedChange={(checked) => setSkipRemovalWarning(checked === true)}
+            />
+            <Label htmlFor={skipWarningId}>Don’t warn me again</Label>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (removal?.character !== useCharacterStore.getState().activeCharacter) return
+                if (skipRemovalWarning) dismissConfirmation(REMOVE_FEAT_CONFIRMATION)
+                removal?.remove()
+              }}
+            >
+              Remove Feat
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Bonus feat modal — no selection limit */}
       <FeatSelectionModal

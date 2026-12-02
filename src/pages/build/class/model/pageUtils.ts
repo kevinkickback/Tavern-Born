@@ -29,6 +29,8 @@ import {
   type ClassChoiceFeatureCatalogs,
   getEarnedFixedClassChoiceOptions,
 } from '@/lib/character/classChoiceOptions'
+import { EPIC_BOON_LEVEL, type EpicBoonSlot } from '@/lib/character/epicBoonSlots'
+import type { FeatClassSlot } from '@/lib/character/featClassSlot'
 import { optionalClassOwner } from '@/lib/character/optionalClassFeatureIdentity'
 import type {
   ClassFeatureDisplay,
@@ -37,6 +39,7 @@ import type {
 import type { Class5e, Subclass5e } from '@/types/5etools'
 import type { Character, CharacterClassEntry } from '@/types/character'
 import type { NormalizedCharacterChoice } from '@/types/classRules'
+import { isClassAsiFeatForSlot } from './asi'
 
 /** Store the selected owner and printing, rather than a catalog-content snapshot. */
 export interface SubclassDetailsSelection {
@@ -365,25 +368,40 @@ export function countTotalAsiAcrossClasses({
   return count
 }
 
-export function countTotalFeatSlots({
-  classProgression,
-  character,
-  classLookup,
-}: CountAsiAndFeatSlotsParams): number {
-  if (!character) return 0
-
-  let count = 0
-  for (const entry of classProgression) {
-    const cls = resolveClassForEntry(entry, classLookup)
-    const earned = getASILevelsFromClass(cls).filter((level) => level <= (entry.levels ?? 0))
-    const usedForAsi = (character.asiChoices ?? []).filter(
-      (choice) =>
-        earned.includes(choice.level) &&
-        !!findClassReference(entry, [{ name: choice.className, source: choice.classSource }]),
-    ).length
-    count += earned.length - usedForAsi
-  }
-  return count
+export function getAsiFeatSlots(
+  character: Character | null,
+  classProgression: CharacterClassEntry[],
+  classes: readonly Class5e[],
+  epicBoonSlots?: readonly EpicBoonSlot[],
+): Array<FeatClassSlot & { available: boolean }> {
+  if (!character) return []
+  return classProgression.flatMap((entry) => {
+    const cls = findClassReference(entry, classes)
+    if (!entry.source || !cls || cls.sourceIdentityConflict) return []
+    const classSource = entry.source
+    const hasEpicBoon = epicBoonSlots?.some(({ owner }) => findClassReference(entry, [owner]))
+    const usedLevels = new Set<number>()
+    for (const feat of character.feats) {
+      if (feat.classLevel && isClassAsiFeatForSlot(feat, entry.name, classSource))
+        usedLevels.add(feat.classLevel)
+    }
+    for (const choice of character.asiChoices ?? []) {
+      if (findClassReference(entry, [{ name: choice.className, source: choice.classSource }]))
+        usedLevels.add(choice.level)
+    }
+    return getASILevelsFromClass(cls).flatMap((classLevel) =>
+      classLevel <= entry.levels && !(hasEpicBoon && classLevel === EPIC_BOON_LEVEL)
+        ? [
+            {
+              className: entry.name,
+              classSource,
+              classLevel,
+              available: !usedLevels.has(classLevel),
+            },
+          ]
+        : [],
+    )
+  })
 }
 
 export function buildLevelsToShow({

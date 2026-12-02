@@ -79,6 +79,8 @@ describe('buildClassAsiUtils', () => {
     }
 
     expect(isClassAsiFeatForSlot(artificerFeat, 'Artificer', 'PHB', 4)).toBe(true)
+    expect(isClassAsiFeatForSlot(artificerFeat, ' artificer ', 'phb', 4)).toBe(true)
+    expect(isClassAsiFeatForSlot(artificerFeat, 'Artificer', 'XPHB', 4)).toBe(false)
     expect(isClassAsiFeatForSlot(artificerFeat, 'Wizard', 'PHB', 4)).toBe(false)
     expect(isClassAsiFeatForSlot(artificerFeat, 'Artificer', 'PHB', 8)).toBe(false)
   })

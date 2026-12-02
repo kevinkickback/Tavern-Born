@@ -3,7 +3,11 @@ import { expect, test } from '@playwright/test'
 import { parseFeats } from '@/lib/5etools/parsers/basic'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
-import { replaceBonusFeatSelectionsCommand } from '@/lib/character/commands/featCommands'
+import {
+  editFeatOptionsCommand,
+  replaceBonusFeatSelectionsCommand,
+  replaceFeatSelectionsCommand,
+} from '@/lib/character/commands/featCommands'
 import type { Class5e, ClassFeature, Feat5e, GameData } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -112,7 +116,7 @@ test('feat selection shows benefits and keeps portaled previews interactive over
   await selectCharacterFromHome(page, character.name)
   await page.goto('/#/feats')
 
-  await page.getByRole('button', { name: 'Add Bonus Feat' }).click()
+  await page.getByRole('button', { name: 'Add Feat' }).click()
   const dialog = page.getByRole('dialog', { name: 'Select Feats' })
   await expect(dialog).toBeVisible()
   await expect(
@@ -157,4 +161,167 @@ test('feat selection shows benefits and keeps portaled previews interactive over
   await expect(dialog.getByRole('button', { name: 'Prone', exact: true })).not.toBeInViewport()
   await expect(preview).toBeVisible()
   await expect(preview.getByTitle('Unpin tooltip')).toBeVisible()
+})
+
+test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ page }, info) => {
+  const docs = ['fighter', 'rogue'].map((name) => {
+    const file = `resources/srd/data/class/class-${name}.json`
+    return parseClassDocument(JSON.parse(readFileSync(file, 'utf8')), file)
+  })
+  const character = makeCharacterFixture({
+    name: 'Feat Slots',
+    allowedSources: ['PHB'],
+    classProgression: [
+      { name: 'Fighter', source: 'PHB', levels: 4 },
+      { name: 'Rogue', source: 'PHB', levels: 4 },
+    ],
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-asi-feat-management',
+    gameData: {
+      ...FEAT_GAME_DATA,
+      classes: docs.flatMap(({ classes }) => classes as Class5e[]),
+      classFeatures: docs.flatMap(({ classFeatures }) => classFeatures as ClassFeature[]),
+    },
+    characters: [character],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.goto('/#/feats')
+
+  const add = page.getByRole('button', { name: 'Add Feat', exact: true })
+  const chooseFeat = async (title: string | RegExp, name: string) => {
+    const picker = page.getByRole('dialog', { name: title })
+    await picker.getByRole('textbox', { name: /search/i }).fill(name)
+    await picker.locator('button[aria-pressed]').filter({ hasText: name }).click()
+    await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await expect(picker).toBeHidden()
+  }
+  await expect(page.getByText('2 ASI slots available')).toBeVisible()
+  await add.click()
+  const addChoice = page.getByRole('dialog', { name: 'Add Feat', exact: true })
+  await addChoice.getByRole('button', { name: 'Choose an ASI Feat' }).click()
+  const slots = page.getByRole('dialog', { name: 'Choose an ASI Slot' })
+  await expect(slots.getByRole('button', { name: /Fighter · Level 4/ })).toBeVisible()
+  await slots.getByRole('button', { name: /Rogue · Level 4/ }).click()
+  const roguePicker = /Select ASI Feat · Rogue · Level 4/
+  await chooseFeat(roguePicker, 'Watchful Fixture')
+  await expect(page.getByText('ASI · Rogue · Level 4', { exact: true })).toBeVisible()
+  await expect(page.getByText('1 ASI slot available')).toBeVisible()
+  await expect(page.getByText(/Always on the lookout/)).toHaveCount(0)
+  await page.getByRole('button', { name: 'Select Watchful Fixture' }).click()
+  await expect(page.getByText(/Always on the lookout/)).toBeVisible()
+  await page.getByRole('button', { name: /^Sources\b/ }).click()
+  await expect(page.getByText('(Rogue · Level 4)', { exact: true })).toBeVisible()
+
+  await add.click()
+  await addChoice.getByRole('button', { name: 'Add a Bonus Feat' }).click()
+  await chooseFeat('Select Feats', 'Fixture Feat 01')
+  await expect(page.getByRole('button', { name: 'Select Fixture Feat 01' })).toBeVisible()
+  await expect(page.getByText('1 ASI slot available')).toBeVisible()
+
+  const replace = page.getByRole('button', { name: 'Replace Watchful Fixture' })
+  const originalRemove = page.getByRole('button', { name: 'Remove Watchful Fixture' })
+  expect((await replace.boundingBox())!.x).toBeLessThan((await originalRemove.boundingBox())!.x)
+  const asiTile = await page.getByRole('button', { name: 'Select Watchful Fixture' }).boundingBox()
+  const bonusTile = await page.getByRole('button', { name: 'Select Fixture Feat 01' }).boundingBox()
+  expect(bonusTile!.x).toBeGreaterThan(asiTile!.x)
+  expect(bonusTile!.y).toBeCloseTo(asiTile!.y, 0)
+  await page.screenshot({ path: info.outputPath('feat-management.png') })
+  await replace.click()
+  await chooseFeat(roguePicker, 'Fixture Feat 02')
+  await expect(originalRemove).toHaveCount(0)
+  await expect(page.getByText('ASI · Rogue · Level 4', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Select Fixture Feat 01' })).toBeVisible()
+
+  await page.setViewportSize({ width: 900, height: 760 })
+  await page.getByRole('tab', { name: 'Feats', exact: true }).click()
+  await expect(add).toBeVisible()
+  await page.getByRole('button', { name: 'Remove Fixture Feat 02' }).click()
+  const removal = page.getByRole('alertdialog', { name: 'Remove Fixture Feat 02?' })
+  await expect(removal.getByText(/frees the class slot at Rogue · Level 4/)).toBeVisible()
+  await removal.getByRole('button', { name: 'Remove Feat', exact: true }).click()
+  await expect(page.getByText('2 ASI slots available')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Select Fixture Feat 01' })).toBeVisible()
+})
+
+test('feat tiles align with different sources, tags and setup actions', async ({ page }, info) => {
+  const fighterPath = 'resources/srd/data/class/class-fighter.json'
+  const fighter = parseClassDocument(JSON.parse(readFileSync(fighterPath, 'utf8')), fighterPath)
+  const skilled = JSON.parse(
+    readFileSync('tests/fixtures/skilledFeatSources.json', 'utf8'),
+  ) as Feat5e[]
+  const classic = skilled.find((feat) => feat.source === 'PHB')!
+  const pending = {
+    ...classic,
+    name: 'Workshop Training Fixture',
+    source: 'TCE',
+    reprintedAs: undefined,
+  }
+  const draft = makeCharacterFixture({
+    name: 'Mixed Feat Cards',
+    allowedSources: ['PHB', 'TCE'],
+    classProgression: [{ name: 'Fighter', source: 'PHB', levels: 4 }],
+  })
+  const ordinary = applyCharacterCommandResult(
+    draft,
+    replaceFeatSelectionsCommand(draft, draft.provenance, [
+      { ...classic, className: 'Fighter', classSource: 'PHB', classLevel: 4 },
+    ]),
+  )
+  const bonus = applyCharacterCommandResult(
+    ordinary,
+    replaceBonusFeatSelectionsCommand(ordinary, ordinary.provenance, [
+      pending,
+      ...fillerFeats.slice(0, 4),
+    ]),
+  )
+  const character = characterPersistenceSchema.parse(
+    applyCharacterCommandResult(
+      bonus,
+      editFeatOptionsCommand(
+        bonus,
+        bonus.provenance,
+        { ...classic, selectionKind: 'ordinary' },
+        {},
+        {
+          skills: ['Arcana', 'History', 'Nature'],
+        },
+      ),
+    ),
+  )
+  await page.setViewportSize({ width: 1920, height: 950 })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-feat-card-alignment',
+    gameData: {
+      ...FEAT_GAME_DATA,
+      feats: [...FEAT_GAME_DATA.feats, classic, pending],
+      classes: fighter.classes as Class5e[],
+      classFeatures: fighter.classFeatures as ClassFeature[],
+    },
+    characters: [character],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.goto('/#/feats')
+
+  const tiles = page.locator('[data-slot="feat-tile"]')
+  await expect(tiles).toHaveCount(6)
+  await expect(tiles.nth(0).getByRole('button', { name: 'Edit Setup' })).toBeVisible()
+  await expect(tiles.nth(0).getByRole('button', { name: 'Replace Skilled' })).toBeVisible()
+  await expect(tiles.nth(1).getByRole('button', { name: 'Complete Setup' })).toBeVisible()
+  await expect(tiles.nth(2).getByRole('button', { name: /setup/i })).toHaveCount(0)
+  const bounds = await tiles.evaluateAll((cards) =>
+    cards.map((card) => {
+      const { x, y, height } = card.getBoundingClientRect()
+      return { x, y, height }
+    }),
+  )
+  expect(new Set(bounds.map(({ height }) => height)).size).toBe(1)
+  expect(bounds[0].y).toBe(bounds[1].y)
+  expect(bounds[0].x).toBeLessThan(bounds[1].x)
+  await page.screenshot({ path: info.outputPath('feat-card-alignment.png') })
 })

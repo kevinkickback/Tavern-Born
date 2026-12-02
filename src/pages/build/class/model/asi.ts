@@ -1,14 +1,15 @@
+import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { AsiChoice, Feat } from '@/types/character'
 
 export function isClassAsiFeatForSlot(
-  feat: Feat,
+  feat: Pick<Feat, 'className' | 'classSource' | 'classLevel'>,
   className: string,
   classSource: string | undefined,
   level?: number,
 ): boolean {
   return (
-    feat.className === className &&
-    (feat.classSource ?? '') === (classSource ?? '') &&
+    normalizeOwnerIdentity(feat.className) === normalizeOwnerIdentity(className) &&
+    normalizeOwnerIdentity(feat.classSource) === normalizeOwnerIdentity(classSource) &&
     (level == null || feat.classLevel === level)
   )
 }

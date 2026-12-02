@@ -2,7 +2,10 @@ import {
   getRacialSourceDisplayName,
   type RaceDisplaySelection,
 } from '@/lib/calculations/raceDisplay'
-import { normalizeOwnerIdentity, stripItemTag, toDisplayName } from './normalization'
+import { formatFeatClassSlot, getFeatClassSlot } from '@/lib/character/featClassSlot'
+import type { CharacterClassEntry, Feat } from '@/types/character'
+import { getFeatSelectionKey, getSelectedFeatOwnerKey } from './featSelectionIdentity'
+import { normalizeKey, normalizeOwnerIdentity, stripItemTag, toDisplayName } from './normalization'
 import type {
   ProficiencyProvenance,
   ProvenanceLedger,
@@ -106,8 +109,58 @@ export function getAllProficiencyRows(
 }
 
 /** Derive feat source rows. */
-export function getFeatRows(ledger: ProvenanceLedger): SourceRow[] {
-  return rowsFromMap(ledger.feats, 'Feats')
+export function getFeatRows(
+  ledger: ProvenanceLedger,
+  selected: readonly Feat[] = [],
+  classes?: readonly CharacterClassEntry[],
+): SourceRow[] {
+  const classFeats = new Map(
+    selected.flatMap((feat) => {
+      const slot = getFeatClassSlot(feat)
+      return slot ? [[getFeatSelectionKey(feat), { feat, slot }] as const] : []
+    }),
+  )
+  return Object.entries(ledger.feats).flatMap(([key, tags]) => {
+    if (!tags.length) return rowsFromMap({ [key]: tags }, 'Feats')
+    const displayed = new Set<string>()
+    return tags.flatMap((tag): SourceRow[] => {
+      const manualSelection =
+        tag.sourceType === 'manual' &&
+        tag.grantType === 'choice' &&
+        normalizeKey(tag.sourceName) === key
+      const classFeat =
+        manualSelection && tag.grantVariant === getSelectedFeatOwnerKey('ordinary')
+          ? classFeats.get(getFeatSelectionKey({ name: tag.sourceName, source: tag.sourceRef }))
+          : undefined
+      const owner = classFeat
+        ? formatFeatClassSlot(classFeat.slot, classes)
+        : tag.sourceType === 'manual'
+          ? tag.grantVariant === getSelectedFeatOwnerKey('bonus')
+            ? 'Bonus'
+            : 'Manual'
+          : tag.sourceRef
+            ? `${tag.sourceName} · ${tag.sourceRef}`
+            : tag.sourceName
+      const variant = tag.grantType === 'fixed' ? tag.grantVariant?.trim() : undefined
+      const attribution = variant ? `${owner} · ${toDisplayName(variant)}` : owner
+      const itemName =
+        classFeat?.feat.name ?? (manualSelection ? tag.sourceName : toDisplayName(key))
+      const itemSource = manualSelection ? tag.sourceRef : tag.grantSource
+      const rowKey = JSON.stringify([itemName, normalizeOwnerIdentity(itemSource), attribution])
+      if (displayed.has(rowKey)) return []
+      displayed.add(rowKey)
+      return [
+        {
+          itemName,
+          itemSource,
+          category: 'Feats',
+          attribution,
+          sourceTypes: [classFeat ? 'class' : tag.sourceType],
+          isPending: false,
+        },
+      ]
+    })
+  })
 }
 
 /** Derive feature (optional features) source rows. */

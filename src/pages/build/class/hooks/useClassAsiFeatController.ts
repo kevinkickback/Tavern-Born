@@ -54,6 +54,7 @@ interface ClassAsiFeatControllerParams {
   viewingClassSource?: string
   classLookup: Record<string, Class5e | undefined>
   feats: Feat5e[]
+  initialFeatPickerLevel?: number
 }
 
 export function useClassAsiFeatController({
@@ -62,13 +63,14 @@ export function useClassAsiFeatController({
   viewingClassSource,
   classLookup,
   feats,
+  initialFeatPickerLevel,
 }: ClassAsiFeatControllerParams) {
   const editingStore = useCharacterEditingStore()
   const calculationContext = useCharacterCalculationContext(character)
   const updateCharacter = useStore(editingStore, (state) => state.updateCharacter)
   const { replaceFeatSelections, editFeatWithOptions } = useFeatProvenanceMutations()
-  const [featPickerOpen, setFeatPickerOpen] = useState(false)
-  const [featPickerLevel, setFeatLevel] = useState<number | null>(null)
+  const [featPickerOpen, setFeatPickerOpen] = useState(initialFeatPickerLevel !== undefined)
+  const [featPickerLevel, setFeatLevel] = useState<number | null>(initialFeatPickerLevel ?? null)
   const [asiPickerLevel, setAsiLevel] = useState<number | null>(null)
   const [asiModeByLevel, setAsiModeByLevel] = useState<Record<string, 'asi' | 'feat'>>({})
   const [optionsPendingFeat, setPendingFeat] = useState<PendingFeat | null>(null)
@@ -443,7 +445,14 @@ export function useClassAsiFeatController({
   }
 
   const confirmFeat = (selectedFeats: Feat5e[]) => {
-    if (!character || !viewingClass || !viewingClassSource || featPickerLevel == null) return
+    if (
+      !character ||
+      editingStore.getState().activeCharacter !== character ||
+      !viewingClass ||
+      !viewingClassSource ||
+      featPickerLevel == null
+    )
+      return
     if (epicFeatPicker || featPickerOrigin.current) {
       if (
         !epicFeatPicker ||
@@ -481,16 +490,19 @@ export function useClassAsiFeatController({
       setFeatPickerLevel(null)
       return
     }
+    const selected = selectedFeats[0]
+    if (
+      selectedFeats.length === 1 &&
+      featPickerInitialSelectedIds.includes(getFeatSelectionKey(selected))
+    ) {
+      setFeatPickerOpen(false)
+      setFeatPickerLevel(null)
+      return
+    }
     if (revisedFeatSlot) {
-      if (editingStore.getState().activeCharacter !== character || selectedFeats.length > 1) return
-      const selected = selectedFeats[0]
+      if (selectedFeats.length > 1) return
       if (selected) {
         const key = getFeatSelectionKey(selected)
-        if (featPickerInitialSelectedIds.includes(key)) {
-          setFeatPickerOpen(false)
-          setFeatPickerLevel(null)
-          return
-        }
         const live = featModalFeats.find((feat) => getFeatSelectionKey(feat) === key)
         if (!slot || !live || !checkAllPrerequisites(live, featPickerSnapshot).met) {
           toast.info('Review this slot’s feat prerequisites and try again.')

@@ -24,7 +24,7 @@ import {
   getFeatSelectionKey,
   isFeatOptionTargetActive,
 } from '@/lib/character/commands/featCommandIdentity'
-import { countReservedEpicBoonFeatSlots, projectEpicBoonSlots } from '@/lib/character/epicBoonSlots'
+import { projectEpicBoonSlots } from '@/lib/character/epicBoonSlots'
 import { getFeatSetupFocusKey, getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { getFeatSetupStatus, isFeatSetupComplete } from '@/lib/character/featSetupProgress'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
@@ -36,10 +36,11 @@ import {
 import type { FeatSelectionKind } from '@/lib/provenance/featSelectionIdentity'
 import type { ChoiceRecord } from '@/lib/provenance/types'
 import { isHintDismissed, setHintDismissed } from '@/lib/storage/hints'
-import { countTotalFeatSlots } from '@/pages/build/class/model/pageUtils'
+import { getAsiFeatSlots } from '@/pages/build/class/model/pageUtils'
 import { useCharacterStore } from '@/store/characterStore'
+import { useGameDataStore } from '@/store/gameDataStore'
 import type { Feat5e, Spell5e } from '@/types/5etools'
-import type { FeatOptionSelections } from '@/types/character'
+import type { Character, FeatOptionSelections } from '@/types/character'
 
 const FEATS_EDIT_HINT_ID = 'feats-edit-setup'
 const FEATS_EDIT_BTN_SELECTOR = '[data-feat-edit-setup-btn="true"]'
@@ -91,7 +92,7 @@ export function useFeatsPageController() {
       isFeatOptionTargetActive(visibleCharacter, target),
     [character, visibleCharacter],
   )
-  const { feats, spells } = useFilteredGameData()
+  const { classes, feats, spells } = useFilteredGameData()
   const rawFeatLookup = useFeatLookup()
   const rawFeats = useMemo(() => Object.values(rawFeatLookup), [rawFeatLookup])
   const rawSpellLookup = useSpellLookup()
@@ -144,7 +145,16 @@ export function useFeatsPageController() {
     const linkedView = searchParams.get('view')
     return linkedView === 'character' || linkedView === 'bonus' ? linkedView : 'all'
   })
-  const [bonusModalOpen, setBonusModalOpen] = useState(false)
+  const [bonusDraft, setBonusDraft] = useState<{
+    character: Character
+    catalog: ReturnType<typeof useGameDataStore.getState>['gameData']
+  } | null>(null)
+  const bonusModalOpen = !!bonusDraft
+  const setBonusModalOpen = (open: boolean) => {
+    setBonusDraft(
+      open && character ? { character, catalog: useGameDataStore.getState().gameData } : null,
+    )
+  }
   const [featOptionsTarget, setFeatOptionsTarget] = useState<FeatOptionsTarget | null>(null)
   const isSetupComplete = useCallback(
     (
@@ -232,13 +242,12 @@ export function useFeatsPageController() {
   )
 
   const classProgression = useMemo(() => getCharacterClassEntries(character), [character])
-  const totalFeatSlots = useMemo(
-    () => countTotalFeatSlots({ classProgression, character: visibleCharacter, classLookup }),
-    [classProgression, visibleCharacter, classLookup],
+  const asiSlots = useMemo(
+    () => getAsiFeatSlots(character, classProgression, classes, epicBoonSlots),
+    [character, classProgression, classes, epicBoonSlots],
   )
-  const usedASI =
-    (visibleCharacter?.feats?.length ?? 0) + countReservedEpicBoonFeatSlots(epicBoonSlots)
-  const remainingASI = totalFeatSlots - usedASI
+  const availableAsiSlots = asiSlots.filter((slot) => slot.available)
+  const remainingASI = availableAsiSlots.length
   const classProgressionFeats = useMemo(
     () =>
       (visibleCharacter?.classFeatChoices ?? []).flatMap((choice) =>
@@ -367,7 +376,7 @@ export function useFeatsPageController() {
 
   const handleRemoveFeat = useCallback(
     (featName: string, featSource: string) => {
-      if (!character) return
+      if (!character || useCharacterStore.getState().activeCharacter !== character) return
       const remaining = (character.feats ?? [])
         .filter(
           (feat) =>
@@ -382,26 +391,38 @@ export function useFeatsPageController() {
   )
   const handleRemoveGrantedChoice = useCallback(
     (choiceId: string, featName: string, featSource?: string) => {
+      if (!character || useCharacterStore.getState().activeCharacter !== character) return
       removeFeatChoiceSelection(choiceId, featName, featSource)
       if (isSelectedFeat(selectedFeat, featName, featSource)) setSelectedFeat(null)
     },
-    [removeFeatChoiceSelection, selectedFeat],
+    [character, removeFeatChoiceSelection, selectedFeat],
   )
   const handleBonusModalConfirm = useCallback(
     (selectedFeats: Feat5e[]) => {
-      const previousIds = new Set((character?.specialFeats ?? []).map(getFeatSelectionKey))
+      setBonusDraft(null)
+      if (
+        !bonusDraft ||
+        bonusDraft.character !== useCharacterStore.getState().activeCharacter ||
+        bonusDraft.catalog !== useGameDataStore.getState().gameData
+      ) {
+        toast.info('The character or available feats changed. Reopen the bonus feat picker.')
+        return
+      }
+      const previousIds = new Set(
+        (bonusDraft.character.specialFeats ?? []).map(getFeatSelectionKey),
+      )
       replaceBonusFeatSelections(selectedFeats)
+      setFeatView((view) => (view === 'character' ? 'bonus' : view))
       const newlyAdded = selectedFeats.find(
         (feat) => !previousIds.has(getFeatSelectionKey(feat)) && hasFeatOptions(feat),
       )
-      setBonusModalOpen(false)
       if (newlyAdded) setFeatOptionsTarget({ ...newlyAdded, selectionKind: 'bonus' })
     },
-    [character?.specialFeats, replaceBonusFeatSelections],
+    [bonusDraft, replaceBonusFeatSelections],
   )
   const handleRemoveBonusFeat = useCallback(
     (featName: string, featSource: string) => {
-      if (!character) return
+      if (!character || useCharacterStore.getState().activeCharacter !== character) return
       replaceBonusFeatSelections(
         (character.specialFeats ?? []).filter(
           (feat) =>
@@ -750,6 +771,8 @@ export function useFeatsPageController() {
     focusedFeatOwnerKey,
     activeFeatData,
     activeFeatName,
+    asiSlots,
+    availableAsiSlots,
     bonusFeats,
     bonusInitialSelectedIds,
     bonusModalFeats,
@@ -809,7 +832,5 @@ export function useFeatsPageController() {
     showBonusGroup: featView === 'all' || featView === 'bonus',
     showCharacterGroup: featView === 'all' || featView === 'character',
     showEditHint,
-    totalFeatSlots,
-    usedASI,
   }
 }

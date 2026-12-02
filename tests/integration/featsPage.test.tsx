@@ -7,14 +7,19 @@ import {
   renderHook,
   screen,
   waitFor,
+  within,
 } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { buildClassLookup } from '@/lib/5etools/lookups'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
-import { replaceFeatSelectionsCommand } from '@/lib/character/commands/featCommands'
+import {
+  replaceBonusFeatSelectionsCommand,
+  replaceFeatSelectionsCommand,
+} from '@/lib/character/commands/featCommands'
 import { makeSourceTag } from '@/lib/provenance'
+import { restoreDismissedConfirmations } from '@/lib/storage/hints'
 import { FeatsPage } from '@/pages/feats/FeatsPage'
 import { useFeatsPageController } from '@/pages/feats/hooks/useFeatsPageController'
 import { emptyProvenance, useCharacterStore } from '@/store/characterStore'
@@ -194,6 +199,7 @@ describe('FeatsPage bonus feat configuration', () => {
     )
 
   beforeEach(() => {
+    restoreDismissedConfirmations()
     rawFeatLookup = {}
     const character = makeCharacterFixture({ specialFeats: [] })
     useCharacterStore.setState({
@@ -237,7 +243,7 @@ describe('FeatsPage bonus feat configuration', () => {
     renderPage()
 
     expect(screen.queryByRole('tab', { name: /Needs Setup/ })).toBeNull()
-    const addBonusFeat = screen.getByRole('button', { name: 'Add Bonus Feat' })
+    const addBonusFeat = screen.getByRole('button', { name: 'Add Feat' })
     expect(addBonusFeat.className).toContain('bg-primary')
     fireEvent.click(addBonusFeat)
     expect(
@@ -258,6 +264,23 @@ describe('FeatsPage bonus feat configuration', () => {
     expect(screen.getByRole('button', { name: 'Edit Setup' }).className).toContain(
       'border-accent/40',
     )
+  })
+
+  test('an open bonus picker cannot discard a bonus feat saved after it opened', () => {
+    renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Add Feat' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Select bonus feat' }))
+    const character = useCharacterStore.getState().activeCharacter!
+    const updated = applyCharacterCommandResult(
+      character,
+      replaceBonusFeatSelectionsCommand(character, character.provenance, [configurableFeat2024]),
+    )
+    act(() => {
+      useCharacterStore.setState({ activeCharacter: updated })
+    })
+    fireEvent.click(dialog.getByRole('button', { name: 'Select Skilled' }))
+    expect(useCharacterStore.getState().activeCharacter).toBe(updated)
+    expect(screen.queryByRole('dialog', { name: 'Select bonus feat' })).toBeNull()
   })
 
   test('uses accent Edit Setup buttons for character and bonus feats', () => {
@@ -289,7 +312,9 @@ describe('FeatsPage bonus feat configuration', () => {
     }
     const addFeatButton = screen.getByRole('button', { name: 'Add Feat' })
     expect(addFeatButton.className).toContain('bg-primary')
-    expect(addFeatButton.parentElement?.parentElement?.className).toContain('pb-2')
+    expect(
+      addFeatButton.closest('header')?.contains(screen.getByRole('tablist', { name: 'Feat view' })),
+    ).toBe(true)
     expect(screen.getByRole('status').textContent).toContain(
       "You can revise a configured feat's spells, skills, or other choices later.",
     )
@@ -325,7 +350,7 @@ describe('FeatsPage bonus feat configuration', () => {
 
     expect(screen.getByRole('tab', { name: 'Feats' }).getAttribute('aria-selected')).toBe('true')
     expect(screen.getAllByText('You gain the following benefits.').length).toBeGreaterThan(0)
-    expect(screen.getByText('Cleric')).toBeTruthy()
+    expect(screen.getByText(/· Cleric$/)).toBeTruthy()
     await waitFor(() =>
       expect(
         screen.getByRole('button', { name: 'Select Magic Initiate' }).parentElement?.className,
@@ -373,7 +398,16 @@ describe('FeatsPage bonus feat configuration', () => {
     expect(screen.getAllByText('XPHB').length).toBeGreaterThan(0)
 
     const removeButtons = screen.getAllByRole('button', { name: 'Remove Skilled' })
-    act(() => fireEvent.click(removeButtons[0]))
+    fireEvent.click(removeButtons[0])
+    const dialog = () => within(screen.getByRole('alertdialog', { name: 'Remove Skilled?' }))
+    fireEvent.click(dialog().getByRole('checkbox', { name: 'Don’t warn me again' }))
+    fireEvent.click(dialog().getByRole('button', { name: 'Cancel' }))
+    expect(useCharacterStore.getState().activeCharacter?.feats).toHaveLength(2)
+    fireEvent.click(removeButtons[0])
+    const skip = dialog().getByRole('checkbox', { name: 'Don’t warn me again' })
+    expect(skip.getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(skip)
+    fireEvent.click(dialog().getByRole('button', { name: 'Remove Feat' }))
     expect(useCharacterStore.getState().activeCharacter?.feats).toEqual([
       expect.objectContaining({ name: 'Skilled', source: 'XPHB' }),
     ])
@@ -382,6 +416,7 @@ describe('FeatsPage bonus feat configuration', () => {
     ).toBe('true')
     expect(screen.getByText('You can take this feat more than once.')).toBeTruthy()
     act(() => fireEvent.click(screen.getByRole('button', { name: 'Remove Skilled' })))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(screen.queryByText('You can take this feat more than once.')).toBeNull()
   })
 
@@ -413,7 +448,7 @@ describe('FeatsPage bonus feat configuration', () => {
     renderPage('/feats?view=character')
     expect(screen.getByText('Feat data unavailable')).toBeTruthy()
     expect(screen.getByText('MISSING')).toBeTruthy()
-    expect(screen.getByText('Cleric')).toBeTruthy()
+    expect(screen.getByText(/· Cleric$/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Complete Setup' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Edit Setup' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Select magic initiate' }))
