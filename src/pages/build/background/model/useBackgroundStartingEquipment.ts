@@ -41,18 +41,6 @@ export function useBackgroundStartingEquipment(
     () => resolveBackgroundEquipmentBlocks(startingEquipment, itemLookup, itemChoices, policy),
     [startingEquipment, itemLookup, itemChoices, policy],
   )
-  const committedBlocks = useMemo(
-    () =>
-      draft
-        ? resolveBackgroundEquipmentBlocks(
-            startingEquipment,
-            itemLookup,
-            character?.backgroundEquipmentItemChoices,
-            policy,
-          )
-        : blocks,
-    [blocks, character, draft, itemLookup, policy, startingEquipment],
-  )
   const needsApplication =
     !!character &&
     !!policy?.ownerAvailable &&
@@ -94,7 +82,7 @@ export function useBackgroundStartingEquipment(
   } satisfies ComponentProps<typeof StartingEquipmentBlocks>
   return {
     picker,
-    committedBlocks,
+    policy,
     ownerAvailable: !!policy?.ownerAvailable,
     resetDraft: () => setEquipmentDraft(undefined),
   }

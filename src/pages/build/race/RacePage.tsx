@@ -51,7 +51,7 @@ import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { featCategoryToFull } from '@/lib/5etools/classData'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
-import { formatAbilityBonus, getAsiDisplay } from '@/lib/calculations/abilityScoreDisplay'
+import { getAsiDisplay } from '@/lib/calculations/abilityScoreDisplay'
 import { hasFlexibleRaceOriginAsi } from '@/lib/calculations/abilityScores'
 import { resolveFeatChoicePool } from '@/lib/calculations/featChoices'
 import { normalizeRaceSelectionForOriginSystem } from '@/lib/calculations/originSystem'
@@ -199,12 +199,6 @@ export function BuildRacePage() {
     Boolean(calculationContext?.raceResolution.parentRace) &&
     (!character?.subrace || Boolean(calculationContext?.raceResolution.subraceData))
   const sizeOptions = getRaceSizeOptions(displayRace)
-  const effectiveSize = getEffectiveRaceSize(
-    displayRace,
-    character?.raceSize,
-    hasResolvedRaceSelection,
-  )
-  const effectiveSizeOption = sizeOptions.find((size) => size === effectiveSize)
   const canChooseSize = Boolean(catalogRace) && hasResolvedRaceSelection && sizeOptions.length > 1
   const raceAsiData = calculationContext?.abilityScores.raceAsiData
   const flexibleRaceAsi = hasFlexibleRaceOriginAsi(
@@ -230,16 +224,14 @@ export function BuildRacePage() {
       return undefined
     return { ...groups, choices, fixedFeatOwners }
   }, [calculationContext, rules, selectedRace, selectedSubrace])
-  const asi = hasResolvedRaceSelection
-    ? getAsiDisplay(
-        calculationContext?.abilityScores.normalizedRaceSelection.race,
-        (character?.raceAsiBlockIndex ?? 0) as 0 | 1,
-        calculationContext?.character.raceAsiChoices,
-        calculationContext?.abilityScores.normalizedRaceSelection.subrace,
-      )
-    : Object.entries(calculationContext?.abilityScores.racialBonuses ?? {}).map(
-        ([ability, value]) => formatAbilityBonus(ability, value),
-      )
+  const abilityOffers = (flexibleRaceAsi ? ([0, 1] as const) : ([0] as const))
+    .map((index) =>
+      getAsiDisplay(normalizedSelection.race, index, undefined, normalizedSelection.subrace).join(
+        ' · ',
+      ),
+    )
+    .filter(Boolean)
+    .join(' or ')
 
   // Racial feat choices from provenance
   const selectedRaceFeatChoices = useMemo(
@@ -596,7 +588,7 @@ export function BuildRacePage() {
                 {canChooseSize && (
                   <RaceChoiceRow title="Size">
                     <Select
-                      value={character.raceSize ?? ''}
+                      value={getEffectiveRaceSize(displayRace, character.raceSize)}
                       onValueChange={(value) => {
                         const raceSize = sizeOptions.find((size) => size === value)
                         const store = useCharacterStore.getState()
@@ -608,7 +600,7 @@ export function BuildRacePage() {
                         aria-label="Racial size"
                         className="h-8 min-w-40 max-w-full bg-background text-xs"
                       >
-                        <SelectValue placeholder="Choose size" />
+                        <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
                         {sizeOptions.map((value) => (
@@ -688,7 +680,7 @@ export function BuildRacePage() {
                             icon: <Sparkle className="size-4 text-primary" weight="fill" />,
                             label: 'Ability Bonuses',
                             value: (() => {
-                              if (asi.length > 0) return asi.join(' · ')
+                              if (abilityOffers) return abilityOffers
                               return character.originSystem === '2024'
                                 ? 'Provided by background'
                                 : 'No racial bonus'
@@ -699,9 +691,9 @@ export function BuildRacePage() {
                               <ArrowsOutCardinal className="size-4 text-primary" weight="fill" />
                             ),
                             label: 'Size',
-                            value: effectiveSizeOption
-                              ? RACE_SIZE_LABELS[effectiveSizeOption]
-                              : (effectiveSize ?? '—'),
+                            value: sizeOptions.length
+                              ? sizeOptions.map((size) => RACE_SIZE_LABELS[size]).join(' or ')
+                              : (displayRace.size?.[0] ?? '—'),
                           },
                           {
                             icon: <Lightning className="size-4 text-primary" weight="fill" />,
@@ -727,9 +719,7 @@ export function BuildRacePage() {
                               <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                                 {label}
                               </p>
-                              <p className="mt-0.5 line-clamp-2 text-sm font-semibold tabular-nums">
-                                {value}
-                              </p>
+                              <p className="mt-0.5 text-sm font-semibold tabular-nums">{value}</p>
                             </div>
                           </div>
                         ))}

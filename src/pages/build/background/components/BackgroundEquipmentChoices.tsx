@@ -1,4 +1,4 @@
-import { type ComponentProps, useRef, useState } from 'react'
+import { type ComponentProps, useLayoutEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { GenericEquipmentSelect } from '@/components/character/GenericEquipmentSelect'
 import { CreatorChoicePill, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
@@ -12,13 +12,13 @@ import {
 } from '@/components/ui/select'
 import {
   formatEquipmentChoiceLabel,
-  formatEquipmentOptionEntries,
   getEquipmentBlockSelection,
   isStartingEquipmentItemChoiceComplete,
   isStartingEquipmentPackageAvailable,
   type ResolvedEquipmentBlock,
 } from '@/lib/5etools/startingEquipment'
 import { startingItemKey } from '@/lib/5etools/startingEquipmentPolicy'
+import { getBackgroundEquipmentLabels } from '@/pages/build/background/model/data'
 
 type EquipmentPicker = ComponentProps<typeof StartingEquipmentBlocks>
 
@@ -68,6 +68,14 @@ function EquipmentChoiceSelect({
   const [editing, setEditing] = useState(false)
   const chooser = useRef<HTMLButtonElement>(null)
   const tag = useRef<HTMLButtonElement>(null)
+  const returnToTag = useRef(false)
+  useLayoutEffect(() => {
+    if (editing) chooser.current?.focus()
+    else if (returnToTag.current) {
+      returnToTag.current = false
+      tag.current?.focus()
+    }
+  }, [editing])
   const isChosen = !!selected && !editing
   return (
     <RaceChoiceRow title={title} complete={isChosen} status={status}>
@@ -84,7 +92,6 @@ function EquipmentChoiceSelect({
         </CreatorChoicePill>
       ) : (
         <Select
-          defaultOpen={editing}
           onOpenChange={(open) => {
             if (!open) setEditing(false)
           }}
@@ -99,7 +106,16 @@ function EquipmentChoiceSelect({
             }
           }}
         >
-          <SelectTrigger ref={chooser} aria-label={label}>
+          <SelectTrigger
+            ref={chooser}
+            aria-label={label}
+            onKeyDown={(event) => {
+              if (!editing || event.key !== 'Escape') return
+              event.preventDefault()
+              returnToTag.current = true
+              setEditing(false)
+            }}
+          >
             <SelectValue placeholder={placeholder} />
           </SelectTrigger>
           <SelectContent
@@ -132,15 +148,10 @@ function packageOptions(
 ): EquipmentOption[] {
   return block.choiceKeys.map((value) => {
     const pkg = block.options[value]
-    const itemRequests = (pkg.genericChoices ?? [])
-      .filter((choice) => !isStartingEquipmentItemChoiceComplete(choice, itemChoices[choice.key]))
-      .map(({ token, quantity }) => `Choose ${quantity} × ${formatEquipmentChoiceLabel(token)}`)
     return {
       value,
       label:
-        [...formatEquipmentOptionEntries({ ...pkg, genericChoices: [] }), ...itemRequests].join(
-          ', ',
-        ) || 'No additional items or coin',
+        getBackgroundEquipmentLabels(pkg, itemChoices).join(', ') || 'No additional items or coin',
       disabled: !isStartingEquipmentPackageAvailable(pkg),
     }
   })
@@ -169,7 +180,7 @@ export function BackgroundEquipmentChoices({
                   : 'Starting Equipment'
               }
               label={`Background starting equipment choice ${block.index + 1}`}
-              placeholder="Choose a package"
+              placeholder="Choose items"
               options={options}
               selected={options.find(({ value }) => value === selectedPackage)}
               status={
@@ -207,7 +218,7 @@ export function BackgroundEquipmentChoices({
               key={choice.key}
               title={title}
               label={label}
-              placeholder="Choose an item"
+              placeholder="Choose item"
               options={options}
               selected={selected}
               status={

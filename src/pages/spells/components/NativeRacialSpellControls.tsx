@@ -134,7 +134,9 @@ export function NativeRacialSpellControls({
               aria-label={`${label} ${abilityLabel}`}
               className={rowLayout ? 'min-w-40 max-w-full' : undefined}
             >
-              <SelectValue placeholder={`Choose ${abilityLabel}`} />
+              <SelectValue
+                placeholder={isWorkbench ? 'Choose ability' : `Choose ${abilityLabel}`}
+              />
             </SelectTrigger>
             <SelectContent>
               {profile.castingAbilityOptions?.map((ability) => (

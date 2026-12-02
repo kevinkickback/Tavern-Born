@@ -1,6 +1,6 @@
 import { Scroll, Star } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { createSearchParams, Link, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { BackgroundAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
 import { RaceChoiceRow } from '@/components/character/RaceChoiceRow'
@@ -34,13 +34,13 @@ import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { resolveBackgroundReference } from '@/lib/5etools/entityResolvers'
 import { buildBackgroundLookup } from '@/lib/5etools/lookups'
-import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import {
   getBackgroundEquipmentBlocks,
   getEquipmentBlockSelection,
   hasInvalidStartingEquipmentPackage,
   resolveBackgroundEquipmentBlocks,
 } from '@/lib/5etools/startingEquipment'
+import { formatBackgroundAbilityPatterns } from '@/lib/calculations/abilityScoreDisplay'
 import {
   getBackgroundAbilityData,
   isBackgroundAbilitySelectionComplete,
@@ -50,6 +50,8 @@ import { normalizeBackgroundForOriginSystem } from '@/lib/calculations/originSys
 import { sameStartingReference } from '@/lib/character/startingEquipmentGrants'
 import { resolveFixedFeatGrant } from '@/lib/featGrants'
 import { findFocusedProvenanceChoice, getReadinessFocus } from '@/lib/navigation/readinessFocus'
+import { applyBackgroundGrants } from '@/lib/provenance/applyBackgroundGrants'
+import { emptyProvenance } from '@/lib/provenance/ledger'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { isHintDismissed, setHintDismissed, subscribeToHintReset } from '@/lib/storage/hints'
 import { cn } from '@/lib/utils'
@@ -59,10 +61,7 @@ import {
   getBackgroundEquipmentDecisions,
 } from '@/pages/build/background/components/BackgroundEquipmentChoices'
 import { BuildBackgroundDetailsPanel } from '@/pages/build/background/components/DetailsPanel'
-import {
-  getBackgroundAbilitySummary,
-  getBackgroundProficiencyDetails,
-} from '@/pages/build/background/model/data'
+import { getBackgroundProficiencyDetails } from '@/pages/build/background/model/data'
 import { useBackgroundStartingEquipment } from '@/pages/build/background/model/useBackgroundStartingEquipment'
 import { useCharacterStore } from '@/store/characterStore'
 
@@ -120,22 +119,52 @@ export function BuildBackgroundPage() {
         { backgroundsByKey: rawBackgroundLookup },
       )
     : undefined
-  const normalizedBg = normalizeBackgroundForOriginSystem(
-    selectedBg,
-    character?.originSystem ?? '2014',
+  const originSystem = character?.originSystem ?? '2014'
+  const normalizedBg = useMemo(
+    () => normalizeBackgroundForOriginSystem(selectedBg, originSystem),
+    [selectedBg, originSystem],
+  )
+  const backgroundRules = useMemo(
+    () =>
+      normalizedBg
+        ? applyBackgroundGrants(normalizedBg, emptyProvenance(), {
+            suppressLanguageGrants: originSystem === '2024',
+          })
+        : emptyProvenance(),
+    [normalizedBg, originSystem],
   )
   const bgEquipmentChoices = character?.backgroundEquipmentChoices ?? []
   const bgEquipmentItemChoices = character?.backgroundEquipmentItemChoices ?? {}
   const {
     picker: equipmentPicker,
-    committedBlocks,
+    policy,
     ownerAvailable,
   } = useBackgroundStartingEquipment(character, selectedBg, applyBackgroundSelection)
   const equipmentBlocks = equipmentPicker.blocks
   const equipmentDecisions = ownerAvailable
     ? getBackgroundEquipmentDecisions(equipmentBlocks, equipmentPicker.choices, bgEquipmentChoices)
     : []
-  const equipmentUnavailable = !ownerAvailable && committedBlocks.length > 0
+  const startingEquipment = selectedBg?.startingEquipment
+  const equipmentOffers = useMemo(
+    () => resolveBackgroundEquipmentBlocks(startingEquipment, itemLookup, undefined, policy),
+    [startingEquipment, itemLookup, policy],
+  )
+  const equipmentUnavailable = !ownerAvailable && equipmentOffers.length > 0
+  const applyCurrentEquipment =
+    equipmentPicker.needsApplication &&
+    equipmentBlocks.every(
+      (block) => !getEquipmentBlockSelection(block, equipmentPicker.choices).needsReselection,
+    )
+      ? equipmentPicker.onApply
+      : undefined
+  const hasEquipmentActions = equipmentDecisions.length > 0 || !!applyCurrentEquipment
+  const offeredFeats = useMemo(
+    () =>
+      Object.entries(backgroundRules.feats).flatMap(([name, tags]) =>
+        tags.map((tag) => resolveFixedFeatGrant(feats, name, tag, rawFeats)),
+      ),
+    [backgroundRules.feats, feats, rawFeats],
+  )
   const canShowEquipmentHint =
     showEquipmentHint &&
     character?.originSystem === '2024' &&
@@ -158,20 +187,6 @@ export function BuildBackgroundPage() {
     return counts
   }, [backgrounds, itemLookup])
 
-  const fixedBgFeats = useMemo(() => {
-    if (!selectedBg) return []
-    return Object.entries(ledger.feats).flatMap(([name, tags]) =>
-      tags
-        .filter(
-          (tag) =>
-            tag.sourceType === 'background' &&
-            tag.grantType === 'fixed' &&
-            normalizeOwnerIdentity(tag.sourceName) === normalizeOwnerIdentity(selectedBg.name) &&
-            normalizeOwnerIdentity(tag.sourceRef) === normalizeOwnerIdentity(selectedBg.source),
-        )
-        .map((tag) => resolveFixedFeatGrant(feats, name, tag, rawFeats)),
-    )
-  }, [selectedBg, ledger.feats, feats, rawFeats])
   const choiceGroups = useMemo(() => {
     if (!selectedBg || !calculationContext) return undefined
     const groups = getCreatorChoiceGroups(calculationContext.character, rules, 'background')
@@ -207,10 +222,10 @@ export function BuildBackgroundPage() {
     (focusedChoice?.sourceTag.sourceType === 'background' &&
       focusedChoice.domain === 'equipment') ||
     readinessFocus === 'starting-equipment:background'
-  const equipmentFocusesDetails = equipmentFocused && equipmentDecisions.length === 0
+  const equipmentFocusesDetails = equipmentFocused && !hasEquipmentActions
   const lastEquipmentAttention = useRef<string | null>(null)
   const { ref: equipmentChoiceRef, highlighted: equipmentChoiceHighlighted } =
-    useRouteFocusTarget<HTMLDivElement>(equipmentFocused)
+    useRouteFocusTarget<HTMLElement>(equipmentFocused)
   useEffect(() => {
     if (equipmentFocused && lastEquipmentAttention.current !== readinessFocus)
       setCompactPane(equipmentFocusesDetails ? 'right' : 'left')
@@ -271,19 +286,11 @@ export function BuildBackgroundPage() {
     !!block &&
     fixedAssignment &&
     !isBackgroundAbilitySelectionComplete(bgAsiData, blockIndex, abilityChoices)
-  const summary = getBackgroundAbilitySummary(bgAsiData, blockIndex, abilityChoices)
-  const configurableFeats = fixedBgFeats.filter(({ feat }) => feat && hasFeatOptions(feat))
-  const applyCurrentEquipment =
-    equipmentPicker.needsApplication &&
-    equipmentBlocks.every(
-      (block) => !getEquipmentBlockSelection(block, equipmentPicker.choices).needsReselection,
-    )
-      ? equipmentPicker.onApply
-      : undefined
+  const abilityOffers = formatBackgroundAbilityPatterns(bgAsiData).join(' or ')
   const hasOptions =
     hasAbilityOptions ||
-    equipmentDecisions.length > 0 ||
-    configurableFeats.length > 0 ||
+    canApplyFixedAbility ||
+    hasEquipmentActions ||
     unavailableFeatChoices.length > 0 ||
     !!choiceGroups?.choices.length
   const emptyMessage = hasOptions
@@ -421,7 +428,7 @@ export function BuildBackgroundPage() {
                 title="Background Options"
                 emptyMessage={emptyMessage}
               >
-                {hasAbilityOptions && normalizedBg && (
+                {(hasAbilityOptions || canApplyFixedAbility) && normalizedBg && (
                   <BackgroundAbilityBonusPanel
                     layout="inline"
                     data={bgAsiData}
@@ -440,33 +447,6 @@ export function BuildBackgroundPage() {
                       )
                     }}
                   />
-                )}
-                {configurableFeats.length > 0 && (
-                  <RaceChoiceRow title="Origin Feat">
-                    {configurableFeats.map(({ name, source, variant }) => (
-                      <Button
-                        key={JSON.stringify([name, source, variant])}
-                        asChild
-                        size="sm"
-                        variant="outline"
-                        title={name}
-                      >
-                        <Link
-                          to={{
-                            pathname: '/feats',
-                            search: createSearchParams({
-                              view: 'character',
-                              feat: name,
-                              source,
-                              focus: 'feat',
-                            }).toString(),
-                          }}
-                        >
-                          Configure feat
-                        </Link>
-                      </Button>
-                    ))}
-                  </RaceChoiceRow>
                 )}
                 {!!choiceGroups?.choices.length && (
                   <CreatorChoices
@@ -489,19 +469,41 @@ export function BuildBackgroundPage() {
                     </p>
                   </RaceChoiceRow>
                 ))}
-                {equipmentDecisions.length > 0 && (
-                  <div
+                {hasEquipmentActions && (
+                  <section
                     ref={equipmentChoiceRef}
                     className={equipmentChoiceHighlighted ? 'animate-route-focus' : undefined}
                     data-background-equipment-hint
                   >
+                    {applyCurrentEquipment && (
+                      <RaceChoiceRow title="Starting Equipment">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            try {
+                              applyCurrentEquipment()
+                            } catch (error) {
+                              toast.error(
+                                error instanceof Error
+                                  ? error.message
+                                  : 'The package could not be applied.',
+                              )
+                            }
+                          }}
+                        >
+                          Apply current package
+                        </Button>
+                      </RaceChoiceRow>
+                    )}
                     <BackgroundEquipmentChoices
                       key={selectedBackgroundKey}
                       decisions={equipmentDecisions}
                       picker={equipmentPicker}
                       focusFallback={() => optionsRef.current?.focus()}
                     />
-                  </div>
+                  </section>
                 )}
               </WorkspaceOriginOptions>
             </div>
@@ -523,35 +525,20 @@ export function BuildBackgroundPage() {
                         {selectedBg.edition === 'one' ? '2024 rules' : '2014 rules'}
                       </span>
                     </div>
-                    {(block || fixedBgFeats.length > 0) && (
+                    {(abilityOffers || offeredFeats.length > 0) && (
                       <div className="mt-3 flex flex-wrap items-start gap-x-6 gap-y-3 border-t border-border pt-3">
-                        {block && (
+                        {abilityOffers && (
                           <div className="min-w-0">
                             <h4 className="text-xs font-semibold">Ability Bonuses</h4>
-                            <p className="mt-1 text-xs text-muted-foreground">{summary.current}</p>
                             <p className="mt-1 max-w-prose text-xs text-muted-foreground">
-                              {summary.options}
+                              {abilityOffers}
                             </p>
-                            {canApplyFixedAbility && normalizedBg && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="mt-2"
-                                onClick={() =>
-                                  applyBackgroundAbilityChoices(normalizedBg, blockIndex, [
-                                    ...block.from,
-                                  ])
-                                }
-                              >
-                                Apply bonuses
-                              </Button>
-                            )}
                           </div>
                         )}
-                        {fixedBgFeats.length > 0 && (
+                        {offeredFeats.length > 0 && (
                           <div className="min-w-0">
                             <h4 className="text-xs font-semibold">Origin Feat</h4>
-                            {fixedBgFeats.map((grant) => (
+                            {offeredFeats.map((grant) => (
                               <div
                                 key={JSON.stringify([grant.name, grant.source, grant.variant])}
                                 className="mt-1"
@@ -583,14 +570,8 @@ export function BuildBackgroundPage() {
               )}
               <BuildBackgroundDetailsPanel
                 selectedBackground={selectedBg}
-                proficiencies={getBackgroundProficiencyDetails(
-                  calculationContext?.character ?? character,
-                  selectedBg,
-                  choiceGroups?.toolPools,
-                )}
-                equipmentBlocks={committedBlocks}
-                bgEquipmentChoices={bgEquipmentChoices}
-                onApplyEquipment={applyCurrentEquipment}
+                proficiencies={getBackgroundProficiencyDetails(selectedBg, backgroundRules)}
+                equipmentBlocks={equipmentOffers}
                 equipmentUnavailable={equipmentUnavailable}
                 equipmentFocusRef={equipmentFocusesDetails ? equipmentChoiceRef : undefined}
                 equipmentHighlighted={equipmentFocusesDetails && equipmentChoiceHighlighted}

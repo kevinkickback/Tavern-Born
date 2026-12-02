@@ -1,20 +1,16 @@
 import { Brain, Translate, Wrench } from '@phosphor-icons/react'
 import type { ReactNode, Ref } from 'react'
-import { toast } from 'sonner'
 import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { WorkspaceDetailContent } from '@/components/workspace'
-import {
-  formatEquipmentOptionEntries,
-  type ResolvedEquipmentBlock,
-} from '@/lib/5etools/startingEquipment'
+import type { ResolvedEquipmentBlock } from '@/lib/5etools/startingEquipment'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { cn } from '@/lib/utils'
 import {
   type BackgroundProficiencyDetails,
   getBackgroundEntries,
+  getBackgroundEquipmentLabels,
   getBackgroundNarrativeEntries,
 } from '@/pages/build/background/model/data'
 import type { Background5e } from '@/types/5etools'
@@ -23,60 +19,67 @@ interface BuildBackgroundDetailsPanelProps {
   selectedBackground?: Background5e
   proficiencies: Record<'skills' | 'languages' | 'tools', BackgroundProficiencyDetails>
   equipmentBlocks: ResolvedEquipmentBlock[]
-  bgEquipmentChoices: string[]
-  onApplyEquipment?: () => void
   equipmentUnavailable?: boolean
-  equipmentFocusRef?: Ref<HTMLDivElement>
+  equipmentFocusRef?: Ref<HTMLElement>
   equipmentHighlighted?: boolean
   missingBackground?: boolean
 }
 
 function EquipmentSection({
   equipmentBlocks,
-  bgEquipmentChoices,
-  onApplyEquipment,
   ref,
   highlighted,
   unavailable,
 }: {
   equipmentBlocks: ResolvedEquipmentBlock[]
-  bgEquipmentChoices: string[]
-  onApplyEquipment?: () => void
-  ref?: Ref<HTMLDivElement>
+  ref?: Ref<HTMLElement>
   highlighted?: boolean
   unavailable?: boolean
 }) {
-  const allItems: string[] = []
   const issues = new Set<string>()
-  for (const block of equipmentBlocks) {
-    const key = block.isFixed
-      ? '_'
-      : (bgEquipmentChoices[block.index] || block.choiceKeys[0]).toLowerCase()
-    const pkg = block.options[key]
-    if (!pkg) continue
-    allItems.push(...formatEquipmentOptionEntries(pkg))
-    for (const issue of pkg.fixedIssues ?? []) issues.add(issue)
-  }
-  if (allItems.length === 0 && issues.size === 0 && !onApplyEquipment && !unavailable) return null
+  const offers = equipmentBlocks.flatMap((block) => {
+    const branches = block.isFixed ? ['_'] : block.choiceKeys
+    const entries = branches.flatMap((key) => {
+      const pkg = block.options[key]
+      if (!pkg) return []
+      for (const issue of pkg.fixedIssues ?? []) issues.add(issue)
+      const labels = getBackgroundEquipmentLabels(pkg)
+      return block.isFixed
+        ? labels.map((label, index) => ({ key: `${key}:${index}`, label }))
+        : [{ key, label: labels.join(', ') || 'No additional items or coin' }]
+    })
+    return entries.length
+      ? [{ index: block.index, hasAlternatives: branches.length > 1, entries }]
+      : []
+  })
+  if (!offers.length && !issues.size && !unavailable) return null
 
   return (
-    <div ref={ref} className={highlighted ? 'animate-route-focus' : undefined}>
+    <section
+      ref={ref}
+      aria-label="Starting Equipment"
+      className={highlighted ? 'animate-route-focus' : undefined}
+    >
       <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
         Starting Equipment
       </h4>
-      {allItems.length > 0 && (
+      {offers.length > 0 && (
         <div className="border-y border-border">
-          {allItems.map((item, i) => (
-            <div
-              // biome-ignore lint/suspicious/noArrayIndexKey: stable positional list
-              key={i}
-              className={cn(
-                'flex items-center gap-3 px-4 py-2',
-                i < allItems.length - 1 && 'border-b border-border/50',
+          {offers.map(({ index, hasAlternatives, entries }) => (
+            <div key={index} className="border-b border-border/50 px-4 py-2 last:border-b-0">
+              {hasAlternatives && (
+                <p className="mb-1 text-xs font-medium text-muted-foreground">Choose one</p>
               )}
-            >
-              <span className="text-xs text-muted-foreground shrink-0">•</span>
-              <span className="text-xs">{item}</span>
+              <ul className="space-y-1">
+                {entries.map(({ key, label }) => (
+                  <li key={key} className="flex items-baseline gap-3 text-xs">
+                    <span className="shrink-0 text-muted-foreground" aria-hidden="true">
+                      •
+                    </span>
+                    <span>{label}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           ))}
         </div>
@@ -91,26 +94,7 @@ function EquipmentSection({
           Restore the background’s sources to change its starting equipment.
         </p>
       )}
-      {onApplyEquipment && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="mt-2"
-          onClick={() => {
-            try {
-              onApplyEquipment()
-            } catch (error) {
-              toast.error(
-                error instanceof Error ? error.message : 'The package could not be applied.',
-              )
-            }
-          }}
-        >
-          Apply current package
-        </Button>
-      )}
-    </div>
+    </section>
   )
 }
 
@@ -138,13 +122,9 @@ function ProficiencyTile({
       <div className="space-y-2">
         {proficiencies.badges.length > 0 && (
           <div className="flex flex-wrap gap-1">
-            {proficiencies.badges.map((name) => (
-              <Badge
-                key={name}
-                variant="secondary"
-                className="max-w-full whitespace-normal text-xs"
-              >
-                {formatProficiencyLabel(name)}
+            {proficiencies.badges.map(({ id, label }) => (
+              <Badge key={id} variant="secondary" className="max-w-full whitespace-normal text-xs">
+                {formatProficiencyLabel(label)}
               </Badge>
             ))}
           </div>
@@ -154,18 +134,13 @@ function ProficiencyTile({
             <p className="text-xs font-medium text-muted-foreground">{instruction}</p>
             {options.length > 0 && (
               <div className="flex flex-wrap gap-1">
-                {options.map(({ name, status }) => (
+                {options.map((name) => (
                   <Badge
                     key={name}
                     variant="outline"
-                    className={cn(
-                      'max-w-full whitespace-normal text-xs',
-                      status === 'Selected' && 'border-primary/30 bg-primary/10 text-primary',
-                      status === 'Already proficient' && 'text-muted-foreground',
-                    )}
+                    className="max-w-full whitespace-normal text-xs"
                   >
                     {formatProficiencyLabel(name)}
-                    {status && ` · ${status}`}
                   </Badge>
                 ))}
               </div>
@@ -265,8 +240,6 @@ export function BuildBackgroundDetailsPanel({
   selectedBackground,
   proficiencies,
   equipmentBlocks,
-  bgEquipmentChoices,
-  onApplyEquipment,
   equipmentFocusRef,
   equipmentHighlighted,
   equipmentUnavailable,
@@ -291,7 +264,7 @@ export function BuildBackgroundDetailsPanel({
       )}
       <ProficiencyTile
         icon={<Wrench className="size-4" weight="fill" />}
-        label={revised ? 'Tool Proficiency' : 'Tools'}
+        label="Tool Proficiency"
         proficiencies={proficiencies.tools}
       />
     </div>
@@ -301,8 +274,6 @@ export function BuildBackgroundDetailsPanel({
       ref={equipmentFocusRef}
       highlighted={equipmentHighlighted}
       equipmentBlocks={equipmentBlocks}
-      bgEquipmentChoices={bgEquipmentChoices}
-      onApplyEquipment={onApplyEquipment}
       unavailable={equipmentUnavailable}
     />
   )

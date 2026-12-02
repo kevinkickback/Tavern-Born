@@ -336,6 +336,15 @@ export function BackgroundAbilityBonusPanel({
     return (
       <RaceChoiceRow title="Ability Score Improvement" complete={complete}>
         {distributionPicker}
+        {fixedAssignment && block && !complete && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => onChoicesChange(blockIndex, [...block.from])}
+          >
+            Apply bonuses
+          </Button>
+        )}
         {!fixedAssignment && (
           <div className="flex min-w-0 flex-wrap items-center gap-2 @lg:justify-end">
             {choiceControls}

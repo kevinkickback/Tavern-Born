@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useStore } from 'zustand'
 import { FeatOptionsModal } from '@/components/modals/FeatOptionsModal'
 import { FeatSelectionModal } from '@/components/modals/FeatSelectionModal'
@@ -38,6 +38,12 @@ import {
   getCreatorRacialSpellOptions,
 } from './creatorChoiceGroups'
 
+const workbenchProficiencyCopy = {
+  skills: { title: 'Skill Proficiency', placeholder: 'Choose skills' },
+  languages: { title: 'Language Proficiency', placeholder: 'Choose language' },
+  tools: { title: 'Tool Proficiency', placeholder: 'Choose tool' },
+}
+
 export function CreatorChoices({
   scope,
   groups,
@@ -50,6 +56,7 @@ export function CreatorChoices({
   focusedChoiceId?: string
 }) {
   const isWorkbench = layout === 'workbench'
+  const editFeatsHere = !isWorkbench || scope !== 'background'
   const store = useCharacterEditingStore()
   const character = useStore(store, (state) => state.activeCharacter)
   const context = useCharacterCalculationContext(character)
@@ -58,6 +65,7 @@ export function CreatorChoices({
   const profiles = context?.character.spells.spellProfiles ?? []
   const spellActions = useSpellProfileMutations(profiles)
   const [featChoiceId, setFeatChoiceId] = useState<string>()
+  const clearedOriginFeat = useRef<string | null>(null)
   const [featOptions, setFeatOptions] = useState<{
     feat: Feat5e
     target: FeatOptionTarget
@@ -127,10 +135,39 @@ export function CreatorChoices({
           const options = existing?.options
           const controls = (
             <>
-              <Button size="sm" variant="outline" onClick={() => setFeatChoiceId(choice.id)}>
-                {existing ? 'Change feat' : 'Choose feat'}
-              </Button>
-              {selectedRules && hasFeatOptions(selectedRules) && (
+              {!editFeatsHere && existing ? (
+                <CreatorChoicePill
+                  description={existing.source}
+                  remove={{
+                    label: `Remove ${existing.name} from Origin Feat`,
+                    onClick: () => {
+                      clearedOriginFeat.current = choice.id
+                      featActions.removeFeatChoiceSelection(
+                        choice.id,
+                        existing.name,
+                        existing.source,
+                      )
+                    },
+                  }}
+                >
+                  {existing.name}
+                </CreatorChoicePill>
+              ) : (
+                <Button
+                  ref={(button) => {
+                    if (button && clearedOriginFeat.current === choice.id) {
+                      clearedOriginFeat.current = null
+                      button.focus()
+                    }
+                  }}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setFeatChoiceId(choice.id)}
+                >
+                  {existing ? 'Change feat' : 'Choose feat'}
+                </Button>
+              )}
+              {editFeatsHere && selectedRules && hasFeatOptions(selectedRules) && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -152,14 +189,13 @@ export function CreatorChoices({
               key={choice.id}
               ref={isFocused ? focus.ref : undefined}
               highlighted={isFocused && focus.highlighted}
-              title={
-                existing?.name ?? (isWorkbench && scope === 'background' ? 'Origin Feat' : 'Feat')
-              }
+              title={editFeatsHere ? (existing?.name ?? 'Feat') : 'Origin Feat'}
               detail={!isWorkbench && owner}
-              pending={pendingChoices.has(choice.id)}
+              pending={pendingChoices.has(choice.id) && (editFeatsHere || !existing)}
               complete={
                 !!selectedRules &&
-                (!hasFeatOptions(selectedRules) ||
+                (!editFeatsHere ||
+                  !hasFeatOptions(selectedRules) ||
                   (!!target &&
                     getCreatorFeatSetupStatus(
                       character,
@@ -170,14 +206,16 @@ export function CreatorChoices({
                     ).complete))
               }
             >
-              <CreatorSpellPills
-                spells={options?.spells}
-                onChange={
-                  target && options
-                    ? (spells) => replaceFeatSpells(target, options, spells)
-                    : undefined
-                }
-              />
+              {editFeatsHere && (
+                <CreatorSpellPills
+                  spells={options?.spells}
+                  onChange={
+                    target && options
+                      ? (spells) => replaceFeatSpells(target, options, spells)
+                      : undefined
+                  }
+                />
+              )}
               {controls}
             </RaceChoiceRow>
           )
@@ -211,7 +249,11 @@ export function CreatorChoices({
             })
           }
         }
-        const title = formatProficiencyLabel(domain)
+        const copy =
+          isWorkbench && (domain === 'skills' || domain === 'languages' || domain === 'tools')
+            ? workbenchProficiencyCopy[domain]
+            : undefined
+        const title = copy?.title ?? formatProficiencyLabel(domain)
         const label = `${title} · ${owner}`
         const progress = `${selected.length} / ${chooseCount} chosen`
         const repeatedDomain =
@@ -244,7 +286,7 @@ export function CreatorChoices({
             {selected.length < chooseCount && options.length > 0 && (
               <Select value="" onValueChange={(name) => update(name, true)}>
                 <SelectTrigger aria-label={label} className="min-w-40">
-                  <SelectValue placeholder={`Choose ${title.toLowerCase()}`} />
+                  <SelectValue placeholder={copy?.placeholder ?? `Choose ${title.toLowerCase()}`} />
                 </SelectTrigger>
                 <SelectContent>
                   {options.map((name) => (
@@ -349,7 +391,7 @@ export function CreatorChoices({
             )
               return
             featActions.resolveFeatChoiceSelection(activeFeat.id, feat)
-            if (hasFeatOptions(feat))
+            if (editFeatsHere && hasFeatOptions(feat))
               setFeatOptions({ feat, target: { ...feat, provenanceChoiceId: activeFeat.id } })
           }}
         />

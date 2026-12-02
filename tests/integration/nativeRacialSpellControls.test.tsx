@@ -134,6 +134,7 @@ test('Build Race shares Aarakocra casting ability with Spells before Gust of Win
   expect(choices.getByRole('heading', { name: 'Spellcasting Ability' })).toBeTruthy()
   expect(choices.queryByText(/Choose the ability used for these spells/)).toBeNull()
   const castingAbility = choices.getByRole('combobox', { name: 'Aarakocra spellcasting ability' })
+  expect(castingAbility.textContent).toBe('Choose ability')
   expect(choices.queryByRole('combobox', { name: 'Racial size' })).toBeNull()
   await user.click(castingAbility)
   await user.click(screen.getByRole('option', { name: 'Wisdom' }))

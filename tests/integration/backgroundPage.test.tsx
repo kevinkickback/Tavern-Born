@@ -153,6 +153,10 @@ describe('BackgroundPage', () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Fixture Background' }))
     const options = within(screen.getByRole('region', { name: 'Background Options' }))
+    const details = screen.getByRole('region', { name: 'Starting Equipment' })
+    expect(within(details).getByText('bronze discus, 5 gp')).toBeTruthy()
+    expect(within(details).getByText('leather ball, 10 gp')).toBeTruthy()
+    const offers = details.textContent
     const choosePackage = () =>
       options.getByRole('combobox', { name: 'Background starting equipment choice 1' })
     await user.click(
@@ -165,7 +169,6 @@ describe('BackgroundPage', () => {
       'b',
     ])
     expect(options.queryByText('5 gp')).toBeNull()
-    expect(screen.getByText('5 gp')).toBeTruthy()
     await user.click(choosePackage())
     expect(screen.queryByRole('option', { name: /Package [AB]/ })).toBeNull()
     await user.click(screen.getByRole('option', { name: 'leather ball, 10 gp' }))
@@ -174,11 +177,15 @@ describe('BackgroundPage', () => {
       options.queryByRole('combobox', { name: /Background starting equipment choice/ }),
     ).toBeNull()
     expect(tag.textContent).toContain('10 gp')
-    expect(screen.getByText('10 gp')).toBeTruthy()
+    expect(details.textContent).toBe(offers)
     await waitFor(() => expect(document.activeElement).toBe(tag))
     const applied = useCharacterStore.getState().activeCharacter
     await user.keyboard('{Enter}')
     expect(useCharacterStore.getState().activeCharacter).toBe(applied)
+    expect(document.activeElement).toBe(choosePackage())
+    expect(choosePackage().getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('listbox')).toBeNull()
+    await user.keyboard('{Enter}')
     expect(screen.getByRole('option', { name: 'bronze discus, 5 gp' })).toBeTruthy()
     await user.keyboard('{Escape}')
     await waitFor(() =>
@@ -187,9 +194,11 @@ describe('BackgroundPage', () => {
       ),
     )
     await user.keyboard('{Enter}')
+    await user.keyboard('{Enter}')
     await user.click(screen.getByRole('option', { name: 'bronze discus, 5 gp' }))
     expect(options.getByRole('button', { name: /Change bronze discus, 5 gp/ })).toBeTruthy()
     expect(options.getByRole('button', { name: /Change past trophy/ })).toBeTruthy()
+    expect(details.textContent).toBe(offers)
     expect(useCharacterStore.getState().activeCharacter?.currency?.gp).toBe(
       applied!.currency!.gp - 5,
     )
@@ -261,6 +270,10 @@ describe('BackgroundPage', () => {
     expect(screen.getByText('Robe')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Acolyte' }))
     expect(options.queryByText('Robe')).toBeNull()
+    const equipmentDetails = screen.getByRole('region', { name: 'Starting Equipment' })
+    const offers = equipmentDetails.textContent
+    expect(within(equipmentDetails).getByText('Prayer book')).toBeTruthy()
+    expect(within(equipmentDetails).getByText('Prayer wheel')).toBeTruthy()
     const chooser = /Choose holy symbol, starting equipment choice 1/i
     await user.click(options.getByRole('combobox', { name: chooser }))
     expect(screen.getAllByRole('option').map((entry) => entry.textContent)).toEqual([
@@ -289,6 +302,20 @@ describe('BackgroundPage', () => {
     ).toBe(false)
     await waitFor(() => expect(document.activeElement).toBe(tag))
     await user.keyboard('{Enter}')
+    const reopenedChooser = options.getByRole('combobox', { name: chooser })
+    expect(reopenedChooser.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(reopenedChooser)
+    expect(screen.queryByRole('listbox')).toBeNull()
+    await user.keyboard('{Escape}')
+    expect(document.activeElement).toBe(
+      options.getByRole('button', { name: 'Change Emblem for holy symbol' }),
+    )
+    await user.keyboard('{Enter}')
+    const activeChooser = options.getByRole('combobox', { name: chooser })
+    await user.tab()
+    expect(document.activeElement).not.toBe(activeChooser)
+    expect(useCharacterStore.getState().activeCharacter).toBe(withEmblem)
+    await user.click(activeChooser)
     await user.click(screen.getByRole('option', { name: 'Reliquary' }))
     expect(
       await options.findByRole('button', { name: 'Change Reliquary for holy symbol' }),
@@ -304,9 +331,10 @@ describe('BackgroundPage', () => {
     )
     await user.click(screen.getByRole('option', { name: 'Prayer wheel' }))
     expect(options.getByRole('button', { name: /Change Prayer wheel/i })).toBeTruthy()
+    expect(equipmentDetails.textContent).toBe(offers)
   })
 
-  test('selects a 2024 background without forcing fixed-feat configuration', async () => {
+  test('shows a fixed feat as a rule and keeps its configuration off the Background page', async () => {
     const blank = useCharacterStore.getState().activeCharacter!
     const actor = {
       ...blank,
@@ -341,11 +369,11 @@ describe('BackgroundPage', () => {
     await user.click(screen.getByRole('button', { name: /Fixture Background$/ }))
 
     const options = within(screen.getByRole('region', { name: 'Background Options' }))
-    await waitFor(() => expect(screen.getByText('Not configured')).toBeTruthy())
     const rulesSummary = screen.getByText(/Choose 3 abilities from STR, DEX, CON/)
+    const abilityOffers = rulesSummary.textContent
     expect(options.queryByText(rulesSummary.textContent!)).toBeNull()
     expect(options.getByRole('heading', { name: 'Ability Score Improvement' })).toBeTruthy()
-    expect(options.queryByRole('combobox', { name: /Languages/ })).toBeNull()
+    expect(options.queryByRole('combobox', { name: /Language Proficiency/ })).toBeNull()
     const distribution = options.getByRole('group', { name: 'Background bonus distribution' })
     await user.click(options.getByRole('combobox', { name: 'Background ability bonus +2' }))
     await user.click(screen.getByRole('option', { name: 'STR' }))
@@ -353,7 +381,10 @@ describe('BackgroundPage', () => {
     await user.click(options.getByRole('combobox', { name: 'Background ability bonus +1' }))
     await user.click(screen.getByRole('option', { name: 'DEX' }))
     expect(options.getByText('Complete')).toBeTruthy()
-    expect(screen.getByText('STR +2 · DEX +1')).toBeTruthy()
+    expect(screen.getByText(/Choose 3 abilities from STR, DEX, CON/).textContent).toBe(
+      abilityOffers,
+    )
+    expect(screen.queryByText('STR +2 · DEX +1')).toBeNull()
 
     await user.click(within(distribution).getByRole('button', { name: '+1 / +1 / +1' }))
     expect(useCharacterStore.getState().activeCharacter?.backgroundAsiChoices).toEqual([
@@ -361,24 +392,31 @@ describe('BackgroundPage', () => {
       'dexterity',
       'constitution',
     ])
-    expect(screen.getByText('STR +1 · DEX +1 · CON +1')).toBeTruthy()
+    expect(screen.getByText(/Choose 3 abilities from STR, DEX, CON/).textContent).toBe(
+      abilityOffers,
+    )
     expect(options.queryByRole('combobox', { name: /Background ability bonus/ })).toBeNull()
     expect(screen.queryByTestId('feat-options-modal')).toBeNull()
     expect(screen.queryByText('Current Bonuses')).toBeNull()
     expect(screen.queryByText('Provided by background')).toBeNull()
-    const configureLink = options.getByRole('link', { name: 'Configure feat' })
-    expect(configureLink.getAttribute('href')).toBe(
-      '/feats?view=character&feat=Configurable+Fixture+Feat&source=TEST&focus=feat',
-    )
-    expect(options.getByRole('heading', { name: 'Origin Feat' })).toBeTruthy()
+    expect(options.queryByRole('button', { name: 'Configure feat' })).toBeNull()
+    expect(options.queryByRole('link', { name: 'Configure feat' })).toBeNull()
+    expect(screen.getByText('Configurable Fixture Feat')).toBeTruthy()
     expect(screen.getByText('A 2024 background description from the source data.')).toBeTruthy()
     const tools = within(screen.getByRole('region', { name: 'Tool Proficiency' }))
-    expect(tools.getByText('Choose 1 musical instrument')).toBeTruthy()
-    expect(tools.getByText('Lute · Already proficient')).toBeTruthy()
-    await user.click(options.getByRole('combobox', { name: /Tools.*Fixture Background/ }))
+    expect(tools.getByText('Choose 1 musical instrument').getAttribute('data-slot')).toBe('badge')
+    expect(tools.queryByText('Lute')).toBeNull()
+    expect(tools.queryByText('Flute')).toBeNull()
+    const toolPicker = options.getByRole('combobox', {
+      name: /Tool Proficiency.*Fixture Background/,
+    })
+    expect(toolPicker.textContent).toBe('Choose tool')
+    await user.click(toolPicker)
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Flute'])
     await user.click(screen.getByRole('option', { name: 'Flute' }))
-    expect(tools.getByText('Flute · Selected')).toBeTruthy()
+    expect(options.getByRole('button', { name: /Remove Flute/ })).toBeTruthy()
+    expect(tools.getByText('Choose 1 musical instrument')).toBeTruthy()
+    expect(tools.queryByText('Flute')).toBeNull()
   })
 
   test('filters the sorted 2014 catalog without changing the selected background or its language choices', async () => {
@@ -437,10 +475,14 @@ describe('BackgroundPage', () => {
     expect(languages.getByText('2 Standard')).toBeTruthy()
     expect(languages.queryByText('Dwarvish')).toBeNull()
     expect(languages.queryByText('Elvish')).toBeNull()
-    await user.click(options.getByRole('combobox', { name: /Languages.*Ancient Scholar/ }))
+    const languagePicker = options.getByRole('combobox', {
+      name: /Language Proficiency.*Ancient Scholar/,
+    })
+    expect(languagePicker.textContent).toBe('Choose language')
+    await user.click(languagePicker)
     await user.click(screen.getByRole('option', { name: 'Elvish' }))
-    expect(languages.getByText('1 Standard')).toBeTruthy()
-    expect(languages.getByText('Elvish')).toBeTruthy()
+    expect(languages.getByText('2 Standard')).toBeTruthy()
+    expect(languages.queryByText('Elvish')).toBeNull()
     const withLanguage = useCharacterStore.getState().activeCharacter
     expect(withLanguage?.proficiencies.languages).toContain('Elvish')
     await user.click(source)
@@ -451,7 +493,7 @@ describe('BackgroundPage', () => {
     expect(useCharacterStore.getState().activeCharacter).toBe(withLanguage)
   })
 
-  test('shows the full Investigator pool and updates the exact Background picks without offering an owned skill', async () => {
+  test('shows all Investigator offers unchanged while Options filters owned skills and tracks picks', async () => {
     const blank = makeCharacterFixture({
       originSystem: '2014',
       background: '',
@@ -495,29 +537,32 @@ describe('BackgroundPage', () => {
     )
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: 'Investigator' }))
-    const details = within(screen.getByRole('region', { name: 'Skill Proficiencies' }))
+    const skillRules = screen.getByRole('region', { name: 'Skill Proficiencies' })
+    const offers = skillRules.textContent
+    const details = within(skillRules)
     const options = within(screen.getByRole('region', { name: 'Background Options' }))
     expect(details.getByText('Choose 2')).toBeTruthy()
-    expect(details.getByText('Insight · Already proficient')).toBeTruthy()
+    expect(details.getByText('Insight')).toBeTruthy()
     expect(details.getByText('Investigation')).toBeTruthy()
     expect(details.getByText('Perception')).toBeTruthy()
 
-    await user.click(options.getByRole('combobox', { name: /Skills.*Investigator/ }))
+    const skillPicker = options.getByRole('combobox', { name: /Skill Proficiency.*Investigator/ })
+    expect(skillPicker.textContent).toBe('Choose skills')
+    await user.click(skillPicker)
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
       'Investigation',
       'Perception',
     ])
     await user.click(screen.getByRole('option', { name: 'Investigation' }))
-    expect(details.getByText('Investigation · Selected')).toBeTruthy()
+    expect(skillRules.textContent).toBe(offers)
 
-    await user.click(options.getByRole('combobox', { name: /Skills.*Investigator/ }))
+    await user.click(options.getByRole('combobox', { name: /Skill Proficiency.*Investigator/ }))
     await user.click(screen.getByRole('option', { name: 'Perception' }))
-    expect(details.getByText('Perception · Selected')).toBeTruthy()
+    expect(options.getByRole('button', { name: /Remove Perception/ })).toBeTruthy()
+    expect(skillRules.textContent).toBe(offers)
     await user.click(options.getByRole('button', { name: /Remove Investigation/ }))
-    expect(details.getByText('Investigation')).toBeTruthy()
-    expect(details.queryByText('Investigation · Selected')).toBeNull()
-    expect(details.getByText('Perception · Selected')).toBeTruthy()
-    expect(details.getByText('Insight · Already proficient')).toBeTruthy()
+    expect(options.queryByRole('button', { name: /Remove Investigation/ })).toBeNull()
+    expect(skillRules.textContent).toBe(offers)
   })
 
   test('reports a missing fixed feat instead of configuring a different source', async () => {
@@ -565,6 +610,9 @@ describe('BackgroundPage', () => {
     }
     install([{ ...feat, category: 'O' }])
     const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+    const viewportHeight = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockReturnValue(480)
     try {
       render(
         <TooltipProvider>
@@ -585,8 +633,28 @@ describe('BackgroundPage', () => {
       expect(screen.queryByRole('button', { name: 'Choose feat' })).toBeNull()
       await waitFor(() => expect(scroll.mock.contexts).toContain(warning.closest('section')))
       expect(useCharacterStore.getState().activeCharacter).toBe(actor)
+
+      act(() => install([{ ...feat, category: 'O' }]))
+      const user = userEvent.setup()
+      await user.click(screen.getByRole('button', { name: 'Choose feat' }))
+      const picker = within(screen.getByRole('dialog', { name: 'Select Feats' }))
+      await user.click(await picker.findByRole('button', { name: /Configurable Fixture Feat/ }))
+      await user.click(picker.getByRole('button', { name: 'Confirm' }))
+      const tag = await screen.findByRole('button', {
+        name: 'Remove Configurable Fixture Feat from Origin Feat',
+      })
+      expect(screen.queryByTestId('feat-options-modal')).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Choose feat' })).toBeNull()
+      await user.click(tag)
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Choose feat' }))
+      expect(
+        useCharacterStore
+          .getState()
+          .activeCharacter?.provenance.choices.find(({ id }) => id === choice.id)?.selected,
+      ).toEqual([])
     } finally {
       scroll.mockRestore()
+      viewportHeight.mockRestore()
     }
   })
 
@@ -618,7 +686,7 @@ describe('BackgroundPage', () => {
     ).toMatchObject({ sourceRef: 'TEST', grantSource: '' })
   })
 
-  test('retains exact fixed feat configuration when its source is filtered out', async () => {
+  test('shows the exact fixed feat rules when its source is filtered out', async () => {
     const data = makeGameDataFixture({
       backgrounds: [{ ...background, feats: [{ 'Configurable Fixture Feat|OTHER': true }] }],
       feats: [{ ...feat, source: 'OTHER' }],
@@ -632,9 +700,8 @@ describe('BackgroundPage', () => {
       </TooltipProvider>,
     )
     await userEvent.setup().click(screen.getByRole('button', { name: /Fixture Background$/ }))
-    expect(screen.getByRole('link', { name: 'Configure feat' }).getAttribute('href')).toBe(
-      '/feats?view=character&feat=Configurable+Fixture+Feat&source=OTHER&focus=feat',
-    )
+    expect(screen.getByText('Configurable Fixture Feat')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Configure feat' })).toBeNull()
     expect(screen.queryByText(/Feat data unavailable/)).toBeNull()
   })
 })
