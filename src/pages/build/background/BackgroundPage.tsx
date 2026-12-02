@@ -22,6 +22,7 @@ import {
   WorkspacePaneHeader,
   WorkspacePaneSearch,
 } from '@/components/workspace'
+import { useKeepSelectionInView } from '@/components/workspace/useKeepSelectionInView'
 import { WorkspaceOriginOptions } from '@/components/workspace/WorkspaceOriginOptions'
 import {
   getWorkspaceSourceCode,
@@ -215,6 +216,10 @@ export function BuildBackgroundPage() {
   )
   const { ref: backgroundSelectionRef, highlighted: backgroundSelectionHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(readinessFocus === 'identity:background')
+  const selectedBackgroundKey = selectedBg
+    ? JSON.stringify([selectedBg.name, selectedBg.source])
+    : null
+  useKeepSelectionInView(backgroundSelectionRef, selectedBackgroundRef, selectedBackgroundKey)
   const equipmentFocused =
     (focusedChoice?.sourceTag.sourceType === 'background' &&
       focusedChoice.domain === 'equipment') ||
@@ -238,9 +243,6 @@ export function BuildBackgroundPage() {
     return <NoCharCard icon={<Scroll weight="duotone" />} noun="choose a background" />
   }
 
-  const selectedBackgroundKey = selectedBg
-    ? JSON.stringify([selectedBg.name, selectedBg.source])
-    : null
   const handleBackground = (name: string, source: string) => {
     const bg = resolveBackgroundReference(
       { name, source },

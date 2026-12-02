@@ -42,19 +42,17 @@ function measureHeight(
   { available, chrome, rows }: PaneMeasurements,
   details?: number,
 ): HeightRange {
-  const max = Math.floor(Math.min(available * 0.8, Math.max(available * 0.55, available - 72)))
-  const min = Math.min(max, chrome + 12)
-  const autoMax = Math.min(max, Math.floor(available * 0.5))
+  const manualMax = Math.floor(
+    Math.min(available * 0.8, Math.max(available * 0.55, available - 72)),
+  )
+  const autoMax =
+    details === undefined
+      ? Math.min(manualMax, Math.floor(available * 0.5))
+      : Math.max(Math.min(manualMax, chrome + 32), available - details)
+  const min = Math.min(manualMax, chrome + 12)
   const autoMin = Math.min(autoMax, Math.max(min, Math.ceil(available * 0.15)))
   const automatic = clamp(rows > 0 ? chrome + rows : Math.round(available * 0.35), autoMin, autoMax)
-  return {
-    min: Math.min(min, automatic),
-    max,
-    automatic:
-      details === undefined
-        ? automatic
-        : Math.max(Math.min(chrome + 32, automatic), Math.min(automatic, available - details)),
-  }
+  return { min: Math.min(min, automatic), max: Math.max(manualMax, autoMax), automatic }
 }
 
 export function WorkspaceOriginOptions({

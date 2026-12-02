@@ -30,6 +30,7 @@ import {
   WorkspacePaneHeader,
   WorkspacePaneSearch,
 } from '@/components/workspace'
+import { useKeepSelectionInView } from '@/components/workspace/useKeepSelectionInView'
 import { WorkspaceOriginOptions } from '@/components/workspace/WorkspaceOriginOptions'
 import {
   getWorkspaceSourceCode,
@@ -282,6 +283,7 @@ export function BuildRacePage() {
   )
   const { ref: raceSelectionRef, highlighted: raceSelectionHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(readinessFocus === 'identity:race')
+  useKeepSelectionInView(raceSelectionRef, selectedRaceRef, selectedRaceKey)
 
   useEffect(() => {
     const target = raceSearch || activeSource ? raceSelectionRef : selectedRaceRef

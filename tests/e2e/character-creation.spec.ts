@@ -954,7 +954,7 @@ test('creates a character with unfinished Race, Class, and Background options', 
 test('edits race options in the responsive Race step and saves the latest draft', async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1366, height: 900 })
+  await page.setViewportSize({ width: 1366, height: 1024 })
   await page.goto('/')
   const trailborn = {
     name: 'Trailborn',
@@ -981,7 +981,12 @@ test('edits race options in the responsive Race step and saves the latest draft'
     sourcePath: 'e2e-creator-race-choices',
     gameData: {
       ...CHARACTER_CREATION_GAME_DATA,
-      races: parseRaces({ race: [trailborn, { ...trailborn, name: 'Woodborn' }] }) as Race5e[],
+      races: parseRaces({
+        race: [
+          trailborn,
+          { ...trailborn, name: 'Woodborn', ability: [{ con: 1 }], languageProficiencies: [] },
+        ],
+      }) as Race5e[],
       spells: [
         makeSpellFixture({
           name: 'Light',
@@ -1021,7 +1026,26 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await expect(
     choices.getByRole('combobox', { name: /Woodborn spellcasting ability/ }),
   ).toBeVisible()
+  const woodbornHeight = (await choices.boundingBox())!.height
   await dialog.getByRole('button', { name: /Trailborn\s+PHB/ }).click()
+  await expect(
+    choices.getByRole('combobox', { name: /Trailborn spellcasting ability/ }),
+  ).toBeVisible()
+  await expect
+    .poll(async () => (await choices.boundingBox())!.height)
+    .toBeGreaterThan(woodbornHeight)
+  const resize = choices.getByRole('separator', { name: 'Resize Race Options' })
+  const bodyId = await resize.getAttribute('aria-controls')
+  const optionsBody = choices.locator(`[id="${bodyId}"]`)
+  await expect
+    .poll(() => optionsBody.evaluate((body) => body.scrollHeight - body.clientHeight))
+    .toBe(0)
+  expect(
+    await choices.evaluate((section) => section.clientHeight / section.parentElement!.clientHeight),
+  ).toBeGreaterThan(0.5)
+  await expect
+    .poll(() => description.evaluate((section) => section.scrollHeight - section.clientHeight))
+    .toBe(0)
   await expect(description.getByText(/^CON \+1 · Choose 1 ability/)).toBeVisible()
   await expect(description.getByText(/^Common,/)).toBeVisible()
   await expect(description.getByText('Perception', { exact: true })).toBeVisible()
@@ -1046,7 +1070,6 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await expect
     .poll(async () => (await choices.boundingBox())!.y - (await description.boundingBox())!.y)
     .toBeGreaterThan(0)
-  const resize = choices.getByRole('separator', { name: 'Resize Race Options' })
   await expect
     .poll(() => description.evaluate((section) => section.scrollHeight - section.clientHeight))
     .toBe(0)
