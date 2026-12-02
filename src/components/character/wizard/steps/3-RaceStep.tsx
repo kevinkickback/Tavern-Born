@@ -366,6 +366,7 @@ export function RaceStep({
       <CreatorChoiceDetails
         key={JSON.stringify([selectedRace?.name, selectedRace?.source])}
         kind="Race"
+        layoutKey={JSON.stringify([selectedSubrace?.name, selectedSubrace?.source])}
         entity={selectedRace}
         subtitle={subtitle}
         description={description}

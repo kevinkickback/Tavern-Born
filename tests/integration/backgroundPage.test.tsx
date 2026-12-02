@@ -264,11 +264,11 @@ describe('BackgroundPage', () => {
       </TooltipProvider>,
     )
     const user = userEvent.setup()
-    const options = within(screen.getByRole('region', { name: 'Background Options' }))
     await user.click(screen.getByRole('button', { name: 'Fixed Gear' }))
-    expect(options.getByText('This background has no options to configure.')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Background Options' })).toBeNull()
     expect(screen.getByText('Robe')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Acolyte' }))
+    const options = within(screen.getByRole('region', { name: 'Background Options' }))
     expect(options.queryByText('Robe')).toBeNull()
     const equipmentDetails = screen.getByRole('region', { name: 'Starting Equipment' })
     const offers = equipmentDetails.textContent

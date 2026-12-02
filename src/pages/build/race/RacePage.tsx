@@ -266,7 +266,6 @@ export function BuildRacePage() {
 
   const hasChoices =
     (selectedRace && subraces.length > 0) ||
-    requiresAncestry ||
     canChooseSize ||
     canChooseAsi ||
     selectedRaceFeatChoices.length > 0 ||
@@ -417,16 +416,14 @@ export function BuildRacePage() {
                 <WorkspaceOriginOptions
                   ref={choicesRef}
                   title="Race Options"
+                  origin="race"
+                  hasChoices={!!hasChoices}
+                  layoutKey={JSON.stringify([
+                    selectedRaceKey,
+                    selectedSubrace?.name,
+                    selectedSubrace?.source,
+                  ])}
                   className={choicesHighlighted ? 'animate-route-focus' : undefined}
-                  emptyMessage={
-                    hasChoices
-                      ? undefined
-                      : displayRace
-                        ? 'This race has no options to configure.'
-                        : character.race
-                          ? 'Restore the race’s sources to see its options.'
-                          : 'Select a race to see its options.'
-                  }
                 >
                   {selectedRace && subraces.length > 0 && (
                     <SubraceOption
@@ -441,11 +438,6 @@ export function BuildRacePage() {
                       ancestry={requiresAncestry}
                       onChange={(subrace) => applySubraceChange(selectedRace, subrace)}
                     />
-                  )}
-                  {requiresAncestry && subraces.length === 0 && (
-                    <p className="py-3 text-xs text-muted-foreground">
-                      No draconic ancestries are available from the selected content.
-                    </p>
                   )}
 
                   {selectedRaceFeatChoices.map((choice) => {
@@ -585,6 +577,11 @@ export function BuildRacePage() {
               )}
               <ScrollArea className="flex-1 overflow-hidden">
                 <WorkspaceDetailContent>
+                  {requiresAncestry && subraces.length === 0 && (
+                    <p className="mb-4 text-sm text-muted-foreground">
+                      No draconic ancestries are available from the selected content.
+                    </p>
+                  )}
                   {displayRace ? (
                     <div className="space-y-6">
                       <div className="grid grid-cols-2 border-y border-border">

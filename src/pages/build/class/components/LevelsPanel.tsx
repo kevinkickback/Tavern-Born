@@ -949,13 +949,18 @@ export function BuildClassLevelsPanel({
           ref={classChoiceRef}
           className={classChoiceHighlighted ? 'animate-route-focus' : undefined}
           title="Class Options"
+          origin="class"
+          hasChoices={optionGroups.length > 0}
+          layoutKey={JSON.stringify([
+            viewingClass,
+            viewingClassSource,
+            viewingClassLevel,
+            viewingEntry?.subclass,
+            viewingEntry?.subclassSource,
+          ])}
           contentKey={selectedOptionLevel}
           headerAction={
-            <Select
-              value={selectedOptionLevel}
-              onValueChange={setRequestedOptionLevel}
-              disabled={!optionGroups.length}
-            >
+            <Select value={selectedOptionLevel} onValueChange={setRequestedOptionLevel}>
               <SelectTrigger
                 aria-label="Filter class options by level"
                 size="sm"
@@ -972,13 +977,6 @@ export function BuildClassLevelsPanel({
                 ))}
               </SelectContent>
             </Select>
-          }
-          emptyMessage={
-            optionGroups.length
-              ? undefined
-              : viewingClass
-                ? 'This class has no options to configure at its current level.'
-                : 'Choose a class to see its options.'
           }
         >
           {visibleOptionGroups.map(({ level, content }) => (

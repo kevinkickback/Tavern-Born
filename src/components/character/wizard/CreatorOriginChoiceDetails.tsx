@@ -57,9 +57,13 @@ function OriginChoiceDetails({ abilityChoices, ...details }: OriginChoiceDetails
   const [equipment, setEquipment] = useState(false)
   if (!character || !calculation) return <CreatorChoiceDetails {...details} />
   const groups = getCreatorChoiceGroups(character, rules, scope, calculation.character)
+  const initialClass = scope === 'class' ? character.classProgression[0] : undefined
   return (
     <CreatorChoiceDetails
       {...details}
+      layoutKey={
+        initialClass && JSON.stringify([initialClass.subclass, initialClass.subclassSource])
+      }
       description={
         <>
           {details.description}

@@ -30,6 +30,13 @@ test('Ability Scores applies class improvements to totals and keeps Class in syn
           ability: [{ con: 1, choose: { from: ['dex', 'wis'], count: 1, amount: 1 } }],
         },
       ],
+      backgrounds: [
+        {
+          name: 'Soldier',
+          source: 'PHB',
+          startingEquipment: [{ a: [{ value: 100 }], b: [{ value: 200 }] }],
+        },
+      ],
       classes: fighter.classes as Class5e[],
       classFeatures: fighter.classFeatures as ClassFeature[],
     },
@@ -74,4 +81,28 @@ test('Ability Scores applies class improvements to totals and keeps Class in syn
   await classPage.click()
   await expect(classOptions.getByRole('button', { name: 'STR +2' })).toHaveCount(0)
   await expect(classOptions.getByRole('combobox', { name: 'Improvement type' })).toBeVisible()
+
+  const openOptions = async (name: string) => {
+    await page.getByRole('link', { name, exact: true }).click()
+    const grip = page.getByRole('separator', { name: `Resize ${name} Options` })
+    await expect(grip).toHaveAttribute('aria-valuenow', /^\d+$/)
+    return grip
+  }
+  const savedHeights = new Map<string, string>()
+  for (const [name, key] of [
+    ['Race', 'End'],
+    ['Class', 'Home'],
+    ['Background', 'ArrowUp'],
+  ]) {
+    const grip = await openOptions(name)
+    const automatic = await grip.getAttribute('aria-valuenow')
+    await grip.press(key)
+    await expect(grip).not.toHaveAttribute('aria-valuenow', automatic!)
+    savedHeights.set(name, (await grip.getAttribute('aria-valuenow'))!)
+  }
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  for (const [name, value] of savedHeights) {
+    await expect(await openOptions(name)).toHaveAttribute('aria-valuenow', value)
+  }
 })

@@ -439,8 +439,7 @@ describe('Race page summary', () => {
     act(() => {
       useGameDataStore.setState({ gameData: makeGameDataFixture({ races: [] }) })
     })
-    expect(choices.queryByRole('combobox')).toBeNull()
-    expect(choices.getByText('Restore the race’s sources to see its options.')).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Race Options' })).toBeNull()
     expect(useCharacterStore.getState().activeCharacter).toBe(character)
     expect(useCharacterStore.getState().hasUnsavedChanges()).toBe(false)
   })
@@ -536,12 +535,19 @@ describe('Race page summary', () => {
     expect(choices.getByRole('combobox', { name: /Racial ability bonus/ }).textContent).toBe('STR')
   })
 
-  test('does not offer editing for fixed race bonuses', () => {
+  test.each([
+    { race: 'Fixed Lineage', source: 'TEST', unavailableAncestry: false },
+    { race: 'Dragonborn', source: 'PHB', unavailableAncestry: true },
+  ])('collapses Race Options for $race with no applicable choices', ({
+    race,
+    source,
+    unavailableAncestry,
+  }) => {
     const character = makeCharacterFixture({
       originSystem: '2014',
-      race: 'Fixed Lineage',
-      raceSource: 'TEST',
-      allowedSources: ['TEST'],
+      race,
+      raceSource: source,
+      allowedSources: [source],
       raceAsiChoices: [],
     })
     useCharacterStore.setState({
@@ -553,8 +559,8 @@ describe('Race page summary', () => {
       gameData: makeGameDataFixture({
         races: [
           makeRaceFixture({
-            name: 'Fixed Lineage',
-            source: 'TEST',
+            name: race,
+            source,
             ability: [{ str: 2 }],
             size: ['M'],
             speed: 30,
@@ -572,9 +578,12 @@ describe('Race page summary', () => {
     )
 
     expect(screen.getByText('STR +2')).toBeTruthy()
-    const choices = within(screen.getByRole('region', { name: 'Race Options' }))
-    expect(choices.getByText('This race has no options to configure.')).toBeTruthy()
-    expect(choices.queryByRole('combobox')).toBeNull()
+    if (unavailableAncestry) {
+      expect(
+        screen.getByText(/No draconic ancestries are available/).closest('[hidden]'),
+      ).toBeNull()
+    }
+    expect(screen.queryByRole('region', { name: 'Race Options' })).toBeNull()
   })
 
   test('keeps both offered distributions and the fixed child bonus when switching modes', async () => {
@@ -746,7 +755,6 @@ describe('Race page summary', () => {
     )
 
     expect(screen.getByText('Provided by background')).toBeTruthy()
-    const choices = within(screen.getByRole('region', { name: 'Race Options' }))
-    expect(choices.queryByRole('combobox', { name: /Racial ability bonus/ })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Race Options' })).toBeNull()
   })
 })

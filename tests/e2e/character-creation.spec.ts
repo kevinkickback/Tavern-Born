@@ -611,9 +611,7 @@ test('creates a complete character and persists it across a full reload', async 
     await expect(dialog.locator('[data-allowed-sources-count]')).toHaveCount(0)
     await dialog.getByRole('button', { name: 'Next' }).click()
     await dialog.getByRole('button', { name: /Human\s+PHB/ }).click()
-    await expect(dialog.getByRole('region', { name: 'Race Options' })).toContainText(
-      'no options to configure',
-    )
+    await expect(dialog.getByRole('region', { name: 'Race Options' })).toHaveCount(0)
     await dialog.getByRole('button', { name: 'Next' }).click()
 
     await dialog.getByRole('button', { name: /Fighter\s+PHB/ }).click()
@@ -1038,11 +1036,20 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await expect
     .poll(async () => (await choices.boundingBox())!.y - (await description.boundingBox())!.y)
     .toBeGreaterThan(0)
+  const automaticHeight = (await choices.boundingBox())!.height
+  const size = choices.getByRole('combobox', { name: 'Racial size' })
+  await expect(size).toHaveText('Medium')
+  await choose('Racial size', 'Small')
+  await choose(/^Racial ability bonus/, 'DEX')
+  expect((await choices.boundingBox())!.height).toBe(automaticHeight)
   await page.setViewportSize({ width: 1280, height: 720 })
   await expect
     .poll(async () => (await choices.boundingBox())!.y - (await description.boundingBox())!.y)
     .toBeGreaterThan(0)
   const resize = choices.getByRole('separator', { name: 'Resize Race Options' })
+  await expect
+    .poll(() => description.evaluate((section) => section.scrollHeight - section.clientHeight))
+    .toBe(0)
   const originalHeight = (await choices.boundingBox())!.height
   await resize.press('ArrowUp')
   await expect
@@ -1056,10 +1063,6 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await resize.press('ArrowUp')
   await resize.press('ArrowUp')
   await page.screenshot({ path: test.info().outputPath('creator-race-options.png') })
-  const size = choices.getByRole('combobox', { name: 'Racial size' })
-  await expect(size).toHaveText('Medium')
-  await choose('Racial size', 'Small')
-  await choose(/^Racial ability bonus/, 'DEX')
   await expect(racial.getByRole('combobox', { name: /^Racial ability bonus/ })).toHaveText('DEX')
   await expect(racial.getByText('Complete', { exact: true })).toBeVisible()
   await expect(next).toBeEnabled()
@@ -1126,6 +1129,14 @@ test('edits race options in the responsive Race step and saves the latest draft'
     .toBeCloseTo(compactHeight + 32, 0)
   expect((await resize.boundingBox())!.y).toBeCloseTo(compactGrip.y - 32, 0)
   await page.setViewportSize({ width: 900, height: 640 })
+  const savedHeight = (await resize.getAttribute('aria-valuenow'))!
+  await dialog.getByRole('button', { name: 'Back', exact: true }).click()
+  await next.click()
+  await expect(resize).toHaveAttribute('aria-valuenow', savedHeight)
+  await resize.press('Enter')
+  await expect
+    .poll(() => description.evaluate((section) => section.scrollHeight - section.clientHeight))
+    .toBe(0)
   await expect(choices.getByRole('button', { name: /^Remove Elvish/ })).toBeVisible()
   await expect(size).toHaveText('Small')
   await choices.scrollIntoViewIfNeeded()

@@ -289,16 +289,6 @@ export function BuildBackgroundPage() {
     hasEquipmentActions ||
     unavailableFeatChoices.length > 0 ||
     !!choiceGroups?.choices.length
-  const emptyMessage = hasOptions
-    ? undefined
-    : equipmentUnavailable
-      ? 'Restore the background’s sources to see its options.'
-      : selectedBg
-        ? 'This background has no options to configure.'
-        : character.background
-          ? 'Restore the background’s sources to see its options.'
-          : 'Select a background to see its options.'
-
   return (
     <WorkspacePage className="p-3" data-background-workspace>
       <AnchoredHint
@@ -421,7 +411,9 @@ export function BuildBackgroundPage() {
                   ref={optionsRef}
                   tabIndex={-1}
                   title="Background Options"
-                  emptyMessage={emptyMessage}
+                  origin="background"
+                  hasChoices={hasOptions}
+                  layoutKey={selectedBackgroundKey ?? undefined}
                 >
                   {hasAbilityOptions && normalizedBg && (
                     <BackgroundAbilityBonusPanel

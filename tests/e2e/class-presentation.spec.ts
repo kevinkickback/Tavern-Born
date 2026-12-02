@@ -85,7 +85,11 @@ test('@focused Class header, level filter and replacement choices preserve indep
   await expect(header.getByText(subclass.name, { exact: true })).toHaveCount(0)
   await expect(header.getByRole('status', { name: 'Class level' })).toHaveText('Level 6')
   const options = page.getByRole('region', { name: 'Class Options' })
-  expect((await options.boundingBox())?.height).toBeCloseTo(360, 0)
+  const height = () => options.evaluate((section) => section.getBoundingClientRect().height)
+  const combinedHeight = () => options.evaluate((section) => section.parentElement!.clientHeight)
+  const initial = await height()
+  expect(initial / (await combinedHeight())).toBeGreaterThanOrEqual(0.15)
+  expect(initial / (await combinedHeight())).toBeLessThanOrEqual(0.5)
   const resize = options.getByRole('separator', { name: 'Resize Class Options' })
   const grip = (await resize.boundingBox())!
   const gripX = grip.x + grip.width / 2
@@ -94,7 +98,8 @@ test('@focused Class header, level filter and replacement choices preserve indep
   await page.mouse.down()
   await page.mouse.move(gripX, gripY - 64, { steps: 4 })
   await page.mouse.up()
-  await expect.poll(async () => (await options.boundingBox())!.height).toBeGreaterThan(360)
+  await expect.poll(height).toBeCloseTo(initial + 64, 0)
+  const manualHeight = await height()
   const filter = options.getByRole('combobox', { name: 'Filter class options by level' })
   const level = options.getByRole('region', { name: 'Level 1 options' })
   const levelTwo = options.getByRole('region', { name: 'Level 2 options' })
@@ -105,6 +110,14 @@ test('@focused Class header, level filter and replacement choices preserve indep
   await page.getByRole('option', { name: 'Level 2', exact: true }).click()
   await expect(level).toHaveCount(0)
   await expect(levelTwo).toBeVisible()
+  expect(await height()).toBe(manualHeight)
+  await resize.dblclick()
+  await expect.poll(height).toBeLessThan(manualHeight)
+  const bodyId = await resize.getAttribute('aria-controls')
+  const optionBody = options.locator(`[id="${bodyId}"]`)
+  await expect
+    .poll(() => optionBody.evaluate((body) => body.scrollHeight - body.clientHeight))
+    .toBe(0)
   const features = page.getByRole('region', { name: 'Class features', exact: true })
   const equipment = features.getByRole('button', { name: 'Starting equipment', exact: true })
   await expect(equipment.getByText('Lvl 1', { exact: true })).toBeVisible()
@@ -227,7 +240,9 @@ test('@focused Class header, level filter and replacement choices preserve indep
   await page.screenshot({ path: info.outputPath('class-1440p.png') })
 
   await page.setViewportSize({ width: 1280, height: 720 })
-  expect((await options.boundingBox())?.height).toBeCloseTo(252, 0)
+  await expect
+    .poll(async () => (await height()) / (await combinedHeight()))
+    .toBeLessThanOrEqual(0.5)
   await expect(multiclass).toBeVisible()
   await expect(switcher).toBeVisible()
   const [headingBox, multiclassBox, switcherBox, paneBox] = await Promise.all([
@@ -249,14 +264,10 @@ test('@focused Class header, level filter and replacement choices preserve indep
     selectedClassBox!.x + selectedClassBox!.width,
     0,
   )
-  const headerHeight = (name: string) =>
-    page
-      .getByRole('heading', { name, exact: true })
-      .locator('..')
-      .evaluate((element) => element.getBoundingClientRect().height)
-  const optionsHeight = await headerHeight('Class Options')
+
   await page.screenshot({ path: info.outputPath('class-minimum-window.png') })
   await resize.press('End')
+  expect((await height()) / (await combinedHeight())).toBeGreaterThan(0.5)
   const optionBottom = await options.evaluate((section) => {
     return (
       section.getBoundingClientRect().bottom - section.parentElement!.getBoundingClientRect().bottom
@@ -282,6 +293,6 @@ test('@focused Class header, level filter and replacement choices preserve indep
 
   for (const origin of ['Race', 'Background']) {
     await page.getByRole('link', { name: origin, exact: true }).click()
-    expect(await headerHeight(`${origin} Options`)).toBeCloseTo(optionsHeight, 0)
+    await expect(page.getByRole('region', { name: `${origin} Options` })).toHaveCount(0)
   }
 })
