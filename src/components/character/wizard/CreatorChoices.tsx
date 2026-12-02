@@ -47,16 +47,14 @@ const workbenchProficiencyCopy = {
 export function CreatorChoices({
   scope,
   groups,
-  layout = 'inline',
+  editFeatsHere = true,
   focusedChoiceId,
 }: {
   scope: CreatorChoiceScope
   groups?: ReturnType<typeof getCreatorChoiceGroups>
-  layout?: 'inline' | 'workbench'
+  editFeatsHere?: boolean
   focusedChoiceId?: string
 }) {
-  const isWorkbench = layout === 'workbench'
-  const editFeatsHere = !isWorkbench || scope !== 'background'
   const store = useCharacterEditingStore()
   const character = useStore(store, (state) => state.activeCharacter)
   const context = useCharacterCalculationContext(character)
@@ -133,9 +131,10 @@ export function CreatorChoices({
             rules.feats.find((feat) => getFeatSelectionKey(feat) === getFeatSelectionKey(existing))
           const target = existing && { ...existing, provenanceChoiceId: choice.id }
           const options = existing?.options
+          const pending = pendingChoices.has(choice.id) && (editFeatsHere || !existing)
           const controls = (
             <>
-              {!editFeatsHere && existing ? (
+              {scope === 'background' && existing ? (
                 <CreatorChoicePill
                   description={existing.source}
                   remove={{
@@ -162,6 +161,7 @@ export function CreatorChoices({
                   }}
                   size="sm"
                   variant="outline"
+                  data-creator-choice-control={(pending && !existing) || undefined}
                   onClick={() => setFeatChoiceId(choice.id)}
                 >
                   {existing ? 'Change feat' : 'Choose feat'}
@@ -171,6 +171,7 @@ export function CreatorChoices({
                 <Button
                   size="sm"
                   variant="outline"
+                  data-creator-choice-control={pending || undefined}
                   onClick={() =>
                     setFeatOptions({
                       feat: selectedRules,
@@ -189,9 +190,8 @@ export function CreatorChoices({
               key={choice.id}
               ref={isFocused ? focus.ref : undefined}
               highlighted={isFocused && focus.highlighted}
-              title={editFeatsHere ? (existing?.name ?? 'Feat') : 'Origin Feat'}
-              detail={!isWorkbench && owner}
-              pending={pendingChoices.has(choice.id) && (editFeatsHere || !existing)}
+              title={scope === 'background' ? 'Origin Feat' : (existing?.name ?? 'Feat')}
+              pending={pending}
               complete={
                 !!selectedRules &&
                 (!editFeatsHere ||
@@ -250,20 +250,18 @@ export function CreatorChoices({
           }
         }
         const copy =
-          isWorkbench && (domain === 'skills' || domain === 'languages' || domain === 'tools')
+          domain === 'skills' || domain === 'languages' || domain === 'tools'
             ? workbenchProficiencyCopy[domain]
             : undefined
         const title = copy?.title ?? formatProficiencyLabel(domain)
         const label = `${title} · ${owner}`
         const progress = `${selected.length} / ${chooseCount} chosen`
-        const repeatedDomain =
-          isWorkbench &&
-          choices.some(
-            (other) =>
-              other.id !== choice.id &&
-              other.domain === domain &&
-              other.sourceTag.sourceName !== sourceTag.sourceName,
-          )
+        const repeatedDomain = choices.some(
+          (other) =>
+            other.id !== choice.id &&
+            other.domain === domain &&
+            other.sourceTag.sourceName !== sourceTag.sourceName,
+        )
         const status = conflicts
           ? 'Replace a duplicate pick'
           : chooseCount > 1 && selected.length < chooseCount
@@ -305,13 +303,7 @@ export function CreatorChoices({
             ref={isFocused ? focus.ref : undefined}
             highlighted={isFocused && focus.highlighted}
             title={repeatedDomain ? `${title} · ${sourceTag.sourceName}` : title}
-            detail={
-              !isWorkbench &&
-              (conflicts
-                ? `${owner} · Replace a pick granted by another source`
-                : `${owner} · ${progress}`)
-            }
-            status={isWorkbench ? status : undefined}
+            status={status}
             pending={pendingChoices.has(choice.id)}
             complete={selected.length >= chooseCount}
           >
@@ -323,10 +315,12 @@ export function CreatorChoices({
         const feat = owner.data
         if (!feat) return null
         const { options } = owner
+        const pending = pendingFixedFeats.has(owner.focusKey)
         const button = (
           <Button
             size="sm"
             variant="outline"
+            data-creator-choice-control={pending || undefined}
             onClick={() => setFeatOptions({ feat, target: owner.target, options: owner.options })}
           >
             {owner.options ? 'Edit feat options' : 'Configure feat'}
@@ -336,8 +330,7 @@ export function CreatorChoices({
           <RaceChoiceRow
             key={owner.focusKey}
             title={feat.name}
-            detail={!isWorkbench && owner.label}
-            pending={pendingFixedFeats.has(owner.focusKey)}
+            pending={pending}
             complete={
               getCreatorFeatSetupStatus(
                 character,
@@ -362,7 +355,7 @@ export function CreatorChoices({
         <NativeRacialSpellControls
           profiles={racialProfiles}
           owners={racialOwners}
-          layout={layout}
+          layout="workbench"
           pending={pendingSpells}
           onSetSuite={spellActions.setRacialSpellSuite}
           onSetAbility={spellActions.setRacialCastingAbility}

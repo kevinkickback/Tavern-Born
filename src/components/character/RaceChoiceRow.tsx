@@ -123,7 +123,12 @@ export function RaceChoiceRow({
         </div>
         {detail && <p className="mt-0.5 text-xs text-muted-foreground">{detail}</p>}
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-2 @lg:justify-end">{children}</div>
+      <div
+        data-slot="choice-controls"
+        className="flex min-w-0 flex-wrap items-center gap-2 @lg:justify-end"
+      >
+        {children}
+      </div>
     </section>
   )
 }

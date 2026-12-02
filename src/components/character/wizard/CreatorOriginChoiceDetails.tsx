@@ -1,6 +1,13 @@
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useMemo, useState } from 'react'
+import { StartingEquipmentOffers } from '@/components/character/StartingEquipmentOffers'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
+import { useItemLookup } from '@/hooks/data/useGameData'
+import { useStartingEquipmentPolicy } from '@/hooks/data/useStartingEquipment'
+import {
+  resolveBackgroundEquipmentBlocks,
+  resolveClassEquipmentBlocks,
+} from '@/lib/5etools/startingEquipment'
 import {
   CharacterEditingContext,
   type createCharacterEditingDraft,
@@ -40,17 +47,30 @@ function OriginChoiceDetails({
   ...details
 }: OriginChoiceDetailsContent) {
   const character = useEditingCharacter()
+  const scope = details.kind === 'Class' ? 'class' : 'background'
+  const itemLookup = useItemLookup()
+  const equipmentPolicy = useStartingEquipmentPolicy(scope, details.entity)
+  const declaredEquipment = details.entity?.startingEquipment
+  const equipmentOffers = useMemo(() => {
+    const resolve =
+      scope === 'class' ? resolveClassEquipmentBlocks : resolveBackgroundEquipmentBlocks
+    return resolve(declaredEquipment, itemLookup, {}, equipmentPolicy)
+  }, [scope, declaredEquipment, itemLookup, equipmentPolicy])
   const calculation = useCharacterCalculationContext(character)
   const rules = useFilteredGameData()
   const [features, setFeatures] = useState({ available: false, pending: false })
   const [equipment, setEquipment] = useState({ available: false, pending: false })
   if (!character || !calculation) return <CreatorChoiceDetails {...details} />
-  const scope = details.kind === 'Class' ? 'class' : 'background'
   const groups = getCreatorChoiceGroups(character, rules, scope, calculation.character)
   return (
     <CreatorChoiceDetails
       {...details}
-      keepChoicesMounted
+      description={
+        <>
+          {details.description}
+          <StartingEquipmentOffers equipmentBlocks={equipmentOffers} />
+        </>
+      }
       hasChoices={
         !!(
           abilityChoices ||
@@ -62,7 +82,7 @@ function OriginChoiceDetails({
       }
       pending={abilitiesPending || groups.hasPending || features.pending || equipment.pending}
       choices={
-        <section aria-label={`${details.kind} choices`} className="min-w-0 space-y-2">
+        <div className="min-w-0">
           {abilityChoices}
           <CreatorChoices scope={scope} groups={groups} />
           {details.kind === 'Class' && (
@@ -91,7 +111,7 @@ function OriginChoiceDetails({
               )
             }
           />
-        </section>
+        </div>
       }
     />
   )

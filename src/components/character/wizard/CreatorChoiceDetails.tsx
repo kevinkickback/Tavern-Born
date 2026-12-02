@@ -1,4 +1,3 @@
-import { Check } from '@phosphor-icons/react'
 import {
   type ReactNode,
   type Ref,
@@ -6,9 +5,8 @@ import {
   useImperativeHandle,
   useLayoutEffect,
   useRef,
-  useState,
 } from 'react'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { WorkspaceOriginOptions } from '@/components/workspace/WorkspaceOriginOptions'
 import { cn } from '@/lib/utils'
 import { CreatorEntityDetails } from '../DetailCards'
 
@@ -50,7 +48,6 @@ export function CreatorChoiceDetails({
   description,
   choices,
   hasChoices = !!choices,
-  keepChoicesMounted = false,
   pending = false,
   onChoicesPendingChange,
   choicesReviewRef,
@@ -61,96 +58,73 @@ export function CreatorChoiceDetails({
   description: ReactNode
   choices?: ReactNode
   hasChoices?: boolean
-  keepChoicesMounted?: boolean
   pending?: boolean
 }) {
-  const [view, setView] = useState('description')
   const statusId = useId()
-  const tabRef = useRef<HTMLButtonElement>(null)
-  const panelRef = useRef<HTMLDivElement>(null)
+  const optionsRef = useRef<HTMLElement>(null)
   useLayoutEffect(() => onChoicesPendingChange?.(pending), [onChoicesPendingChange, pending])
   useImperativeHandle(choicesReviewRef, () => ({
     check: () => {
       if (!pending) return true
-      if (view === 'description') {
-        tabRef.current?.focus()
-        if (tabRef.current) flashChoice(tabRef.current)
-      } else {
-        const rows = panelRef.current?.querySelectorAll<HTMLElement>('[data-race-choice-pending]')
-        rows?.forEach(flashChoice)
-        const first = rows?.[0]
-        const control =
-          first?.querySelector<HTMLElement>(
-            '[data-creator-choice-control], [role="combobox"]:not(:disabled)',
-          ) ?? first?.querySelector<HTMLElement>('button:not(:disabled)')
-        const target = control ?? first
-        target?.focus()
-      }
+      const options = optionsRef.current
+      if (!options) return false
+      const rows = options.querySelectorAll<HTMLElement>('[data-race-choice-pending]')
+      rows.forEach(flashChoice)
+      const first = rows[0]
+      const control =
+        first?.querySelector<HTMLElement>('[data-creator-choice-control]:not(:disabled)') ??
+        first?.querySelector<HTMLElement>('[role="combobox"]:not(:disabled)') ??
+        first?.querySelector<HTMLElement>('button:not(:disabled)')
+      const target = control ?? options
+      target.focus()
       return false
     },
   }))
   return (
-    <Tabs
-      value={hasChoices ? view : 'description'}
-      onValueChange={setView}
-      activationMode="manual"
-      className="min-h-0 min-w-0"
+    <CreatorEntityDetails
+      entity={entity}
+      subtitle={subtitle}
+      placeholder={`Select a ${kind.toLowerCase()} to view details`}
     >
-      <CreatorEntityDetails
-        entity={entity}
-        subtitle={subtitle}
-        placeholder={`Select a ${kind.toLowerCase()} to view details`}
-        titleActions={
-          hasChoices && (
-            <TabsList aria-label={`${kind} details`}>
-              <TabsTrigger value="description">Description</TabsTrigger>
-              <TabsTrigger
-                value="choices"
-                ref={tabRef}
-                aria-describedby={statusId}
-                className={cn(
-                  pending &&
-                    'border-primary/45 bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary',
-                )}
-              >
-                {pending ? (
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
-                ) : (
-                  <Check
-                    weight="bold"
-                    className="size-3.5 text-emerald-700 dark:text-emerald-400"
-                    aria-hidden="true"
-                  />
-                )}
-                Choices
-              </TabsTrigger>
-            </TabsList>
-          )
-        }
+      <div
+        className={cn(
+          'grid min-h-0 flex-1 gap-3 md:overflow-hidden',
+          hasChoices ? 'creator-choice-layout' : 'md:grid-rows-[minmax(0,1fr)_auto]',
+        )}
       >
-        {hasChoices && (
-          <p id={statusId} className="sr-only" aria-live="polite">
-            {pending
-              ? `Complete the ${kind.toLowerCase()} choices to continue.`
-              : `${kind} choices are ready.`}
-          </p>
-        )}
-        {hasChoices ? (
-          <TabsContent value="description" className="min-h-0 space-y-4 md:overflow-y-auto md:pr-2">
-            {description}
-          </TabsContent>
-        ) : (
-          description
-        )}
-        <TabsContent
-          ref={panelRef}
-          value="choices"
-          forceMount={keepChoicesMounted || undefined}
-          className="min-h-0 data-[state=inactive]:hidden md:overflow-y-auto md:pr-2"
+        <section
+          aria-label={`${kind} Details`}
+          className="@container min-h-0 min-w-0 space-y-2 px-0.5 md:overflow-y-auto md:overscroll-contain md:pr-2"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: Scrollable rules also need keyboard access.
+          tabIndex={0}
         >
-          {choices}
-        </TabsContent>
-      </CreatorEntityDetails>
-    </Tabs>
+          {description}
+        </section>
+        <WorkspaceOriginOptions
+          ref={optionsRef}
+          title={`${kind} Options`}
+          tabIndex={-1}
+          aria-describedby={hasChoices ? statusId : undefined}
+          className="creator-options h-auto max-h-none min-h-0 rounded-md border border-primary/30 [&>div:first-child]:min-h-9 [&>div]:px-3 [&_[data-slot=choice-row]]:py-2"
+          headerAction={
+            pending && <span className="text-xs font-medium text-primary">Choices remaining</span>
+          }
+        >
+          {hasChoices && (
+            <p id={statusId} className="sr-only" aria-live="polite">
+              {pending
+                ? `Complete the ${kind.toLowerCase()} choices to continue.`
+                : `${kind} choices are ready.`}
+            </p>
+          )}
+          <div hidden={!hasChoices}>{choices}</div>
+          {!hasChoices && (
+            <p className="py-2.5 text-xs text-muted-foreground">
+              This {kind.toLowerCase()} has no options to configure.
+            </p>
+          )}
+        </WorkspaceOriginOptions>
+      </div>
+    </CreatorEntityDetails>
   )
 }

@@ -192,6 +192,33 @@
     max-height: 61.25rem !important;
   }
 
+  @media (min-width: 48rem) {
+    .creator-choice-layout {
+      grid-template-rows: minmax(0, 1fr) minmax(0, 1.15fr);
+    }
+  }
+
+  @media (min-width: 48rem) and (max-height: 47.5rem) {
+    @container (min-width: 32rem) {
+      .creator-choice-layout {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+        grid-template-rows: minmax(0, 1fr);
+      }
+    }
+  }
+
+  @container (min-width: 21rem) {
+    .creator-options [data-slot="choice-row"] {
+      grid-template-columns: minmax(7.5rem, 1fr) minmax(0, 1.2fr);
+      align-items: center;
+      column-gap: 0.75rem;
+    }
+
+    .creator-options [data-slot="choice-controls"] {
+      justify-content: end;
+    }
+  }
+
   .page-header-band {
     position: relative;
   }

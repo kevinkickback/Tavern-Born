@@ -1,29 +1,19 @@
 import { MagnifyingGlass, X } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { RacialAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
+import { RaceSizeOption, SubraceOption } from '@/components/character/RaceIdentityOptions'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { getAsiDisplay } from '@/lib/calculations/abilityScoreDisplay'
 import {
   getRaceAbilityData,
   hasFlexibleRaceOriginAsi,
   hasUnresolvedRaceAbilityChoices,
 } from '@/lib/calculations/abilityScores'
-import { getRaceSummary } from '@/lib/calculations/entrySummary'
 import {
   normalizeRaceSelectionForOriginSystem,
   usesRaceOriginBenefits,
 } from '@/lib/calculations/originSystem'
-import {
-  getSubraceDisplayName,
-  isSubraceDisplayNameAmbiguous,
-} from '@/lib/calculations/raceDisplay'
+import { getSubraceDisplayName } from '@/lib/calculations/raceDisplay'
 import {
   getAvailableSubraces,
   getDamageTraitDisplay,
@@ -41,8 +31,7 @@ import { cn } from '@/lib/utils'
 import { CharacterEditingContext } from '@/store/characterEditingContext'
 import type { Race5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
-import { DetailRow } from '../../DetailCards'
-import { CreatorChoicePill, RaceChoiceRow } from '../../RaceChoiceRow'
+import { DetailRow, DetailSection } from '../../DetailCards'
 import { TraitTooltip } from '../../TraitTooltip'
 import { CreatorChoiceDetails, type CreatorChoiceReviewProps } from '../CreatorChoiceDetails'
 import { CreatorChoices } from '../CreatorChoices'
@@ -77,7 +66,6 @@ export function RaceStep({
   choicesReviewRef,
 }: RaceStepProps) {
   const [search, setSearch] = useState('')
-  const [viewReset, resetView] = useState(0)
   const raceCharacter = useSyncExternalStore(
     raceDraft?.store?.subscribe ?? subscribeToEmptyDraft,
     () => raceDraft?.store?.getState().activeCharacter,
@@ -172,7 +160,6 @@ export function RaceStep({
       : normalizedSelection.subrace || normalizedSelection.race
 
   const handleSelectRace = (race: Race5e) => {
-    resetView((version) => version + 1)
     if (race === selectedRace) return
     const subraces = getWizardSubraces(race)
     const child = subraces.length === 1 ? subraces[0] : undefined
@@ -229,8 +216,6 @@ export function RaceStep({
   const sizeOptions = getRaceSizeOptions(displayRace)
   const hasSubraceChoice = subraces.length > 1
   const hasSizeChoice = sizeOptions.length > 1
-  const selectedSize =
-    data.raceSize && sizeOptions.includes(data.raceSize) ? data.raceSize : undefined
   const hasAbilityChoice = !!asi?.choices.length
   const groups =
     raceCharacter &&
@@ -245,92 +230,65 @@ export function RaceStep({
       (groups.choices.length || groups.racialProfiles.length || groups.fixedFeatOwners.length)
     )
   const subracePending = hasSubraceChoice && !selectedSubrace
-  const sizePending = !subracePending && hasSizeChoice && !selectedSize
   const abilitiesPending =
     !subracePending && !!asi && hasUnresolvedRaceAbilityChoices(asi, data.raceAsiChoices)
-  const choicesPending = subracePending || sizePending || abilitiesPending || !!groups?.hasPending
+  const choicesPending = subracePending || abilitiesPending || !!groups?.hasPending
   const speed = getSpeedDisplay(displayRace)
   const parent = normalizedSelection.race
   const child = normalizedSelection.subrace
-  const asiSummary = getAsiDisplay(parent, data.raceAsiBlockIndex, data.raceAsiChoices, child)
   const languages = getLanguageDisplay(displayRace)
   const skills = getSkillProfDisplay(displayRace)
   const traits = getRaceTraits(displayRace)
   const resistances = getDamageTraitDisplay(displayRace?.resist)
-  const immunities = getDamageTraitDisplay(displayRace?.immune)
-  const conditionImmunities = getDamageTraitDisplay(displayRace?.conditionImmune)
-  const raceSummary = getRaceSummary(displayRace)
+  const immuneDamage = getDamageTraitDisplay(displayRace?.immune)
+  const immuneConditions = getDamageTraitDisplay(displayRace?.conditionImmune)
+  const immunities = [
+    immuneDamage !== '—' && immuneDamage,
+    immuneConditions !== '—' && `${immuneConditions} (condition)`,
+  ].filter(Boolean)
   const subtitle =
     selectedRace && selectedSubrace
       ? getSubraceDisplayName(selectedRace.name, selectedSubrace.name)
       : undefined
+  const abilityOffers = [getAsiDisplay(parent, 0, undefined, child).join(' · ')]
+  if (hasFlexibleRaceOriginAsi(parent, child))
+    abilityOffers.push(getAsiDisplay(parent, 1, undefined, child).join(' · '))
+  const facts = [
+    {
+      label: 'Ability Scores',
+      value: showsRaceBonuses ? abilityOffers.filter(Boolean).join(' or ') : '',
+    },
+    { label: 'Languages', value: languages },
+    { label: 'Skill Proficiencies', value: skills.join(', ') },
+    { label: 'Resistances', value: resistances === '—' ? '' : resistances },
+    { label: 'Immunities', value: immunities.join(', ') },
+  ]
 
   const description = selectedRace && (
     <>
-      {raceSummary && (
-        <div className="max-w-[72ch] space-y-1.5">
-          <p className="text-sm leading-relaxed text-muted-foreground">{raceSummary}</p>
-        </div>
-      )}
-
-      {/* Quick stats */}
-      <div className="grid grid-cols-3 divide-x divide-border border-y border-border bg-workspace-pane">
-        <div className="flex min-w-0 flex-col px-2.5 py-2.5">
-          <span className="text-xs font-semibold uppercase text-muted-foreground">Size</span>
-          <span className="mt-0.5 text-sm font-semibold">
-            {sizeOptions.map((value) => RACE_SIZE_LABELS[value]).join(' / ') ||
-              size.join(' / ') ||
-              '—'}
-          </span>
-        </div>
-        <div className="flex min-w-0 flex-col px-2.5 py-2.5">
-          <span className="text-xs font-semibold uppercase text-muted-foreground">Speed</span>
-          <span className="mt-0.5 text-sm font-semibold">{speed || '—'}</span>
-        </div>
-        <div className="flex min-w-0 flex-col px-2.5 py-2.5">
-          <span className="text-xs font-semibold uppercase text-muted-foreground">Darkvision</span>
-          <span className="mt-0.5 text-sm font-semibold">
-            {displayRace?.darkvision ? `${displayRace.darkvision} ft.` : '—'}
-          </span>
-        </div>
+      <div className="flex flex-wrap items-start gap-x-2 divide-x divide-border border-y border-border bg-workspace-pane">
+        <DetailSection label="Size">
+          {sizeOptions.map((value) => RACE_SIZE_LABELS[value]).join(' / ') ||
+            size.join(' / ') ||
+            '—'}
+        </DetailSection>
+        {speed && <DetailSection label="Speed">{speed}</DetailSection>}
+        {displayRace?.darkvision ? (
+          <DetailSection label="Darkvision">{displayRace.darkvision} ft.</DetailSection>
+        ) : null}
       </div>
-
-      <div className="border-t border-border">
-        {showsRaceBonuses && (
-          <DetailRow label="Ability Scores">
-            <p className="text-sm text-muted-foreground">{asiSummary.join(' · ') || 'None'}</p>
-          </DetailRow>
-        )}
-        <DetailRow label="Languages">
-          <p className="text-sm text-muted-foreground">{languages || 'None'}</p>
-        </DetailRow>
-        <DetailRow label="Skill Proficiencies">
-          <p className="text-sm text-muted-foreground">{skills.join(', ') || 'None'}</p>
-        </DetailRow>
-        <DetailRow label="Resistances">
-          <p className="text-sm text-muted-foreground">
-            {resistances === '—' ? 'None' : resistances}
-          </p>
-        </DetailRow>
-        <DetailRow label="Immunities">
-          <p className="text-sm text-muted-foreground">
-            {[
-              immunities !== '—' && immunities,
-              conditionImmunities !== '—' && `${conditionImmunities} (condition)`,
-            ]
-              .filter(Boolean)
-              .join(', ') || 'None'}
-          </p>
-        </DetailRow>
+      <div>
+        {facts
+          .filter(({ value }) => value)
+          .map(({ label, value }) => (
+            <DetailRow key={label} label={label}>
+              <p className="text-sm text-muted-foreground">{value}</p>
+            </DetailRow>
+          ))}
       </div>
-
-      <div className="rounded-lg border border-border bg-card p-4">
-        <h4 className="mb-3 text-xs font-semibold uppercase text-muted-foreground">
-          Racial Traits
-        </h4>
-        {traits.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No traits available</p>
-        ) : (
+      {traits.length > 0 && (
+        <div className="space-y-1.5 border-t border-border/70 pt-2">
+          <h4 className="text-xs font-semibold text-muted-foreground">Racial Traits</h4>
           <div className="flex flex-wrap gap-1.5">
             {traits.map((trait) => (
               <TraitTooltip
@@ -343,8 +301,8 @@ export function RaceStep({
               />
             ))}
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </>
   )
 
@@ -418,7 +376,7 @@ export function RaceStep({
       </div>
 
       <CreatorChoiceDetails
-        key={JSON.stringify([selectedRace?.name, selectedRace?.source, viewReset])}
+        key={JSON.stringify([selectedRace?.name, selectedRace?.source])}
         kind="Race"
         entity={selectedRace}
         subtitle={subtitle}
@@ -429,86 +387,28 @@ export function RaceStep({
         choices={
           hasChoices &&
           selectedRace && (
-            <section aria-label="Race choices" className="space-y-2">
+            <div className="min-w-0">
               {hasSubraceChoice && (
-                <RaceChoiceRow
-                  title={requiresAncestry ? 'Draconic Ancestry' : 'Subrace'}
-                  detail="Choose a lineage"
+                <SubraceOption
+                  parentName={selectedRace.name}
+                  options={orderedSubraces}
+                  selected={selectedSubrace}
+                  ancestry={requiresAncestry}
                   pending={subracePending}
-                  complete={!!selectedSubrace}
-                >
-                  {orderedSubraces.map((sr) => {
-                    const name = getSubraceDisplayName(selectedRace.name, sr.name)
-                    const isActive =
-                      sr.name === data.subrace && (sr.source ?? '') === (data.subraceSource ?? '')
-                    return (
-                      <button
-                        key={`${sr.name}|${sr.source ?? ''}`}
-                        type="button"
-                        aria-pressed={isActive}
-                        onClick={() => handleSelectSubrace(sr)}
-                        className={cn(
-                          'rounded-md border px-3 py-1.5 text-sm font-medium transition-colors',
-                          isActive
-                            ? 'border-primary/50 bg-primary/15 text-primary'
-                            : 'border-border bg-workspace-pane text-muted-foreground hover:border-primary/35 hover:text-foreground',
-                        )}
-                      >
-                        {name}
-                        {sr.source &&
-                          isSubraceDisplayNameAmbiguous(selectedRace.name, name, subraces) && (
-                            <>
-                              {' · '}
-                              <span className="text-[10px] opacity-75">{sr.source}</span>
-                            </>
-                          )}
-                      </button>
-                    )
-                  })}
-                </RaceChoiceRow>
+                  onChange={handleSelectSubrace}
+                />
               )}
               {!subracePending && hasSizeChoice && (
-                <RaceChoiceRow
-                  title="Size"
-                  detail="Choose your character’s size"
-                  pending={sizePending}
-                  complete={!!selectedSize}
-                >
-                  {selectedSize ? (
-                    <CreatorChoicePill
-                      remove={{
-                        label: `Remove ${RACE_SIZE_LABELS[selectedSize]} as racial size`,
-                        onClick: () => onChange({ raceSize: undefined }),
-                      }}
-                    >
-                      {RACE_SIZE_LABELS[selectedSize]}
-                    </CreatorChoicePill>
-                  ) : (
-                    <Select
-                      value={selectedSize ?? ''}
-                      onValueChange={(value) => {
-                        const raceSize = sizeOptions.find((size) => size === value)
-                        if (raceSize) onChange({ raceSize })
-                      }}
-                    >
-                      <SelectTrigger aria-label="Racial size" className="min-w-40">
-                        <SelectValue placeholder="Choose size" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {sizeOptions.map((value) => (
-                          <SelectItem key={value} value={value}>
-                            {RACE_SIZE_LABELS[value]}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  )}
-                </RaceChoiceRow>
+                <RaceSizeOption
+                  race={displayRace}
+                  selected={data.raceSize}
+                  onChange={(raceSize) => onChange({ raceSize })}
+                />
               )}
               {!subracePending && hasAbilityChoice && asi && (
                 <RacialAbilityBonusPanel
-                  className="mt-2"
-                  data={{ ...asi, fixed: [] }}
+                  layout="inline"
+                  data={asi}
                   selections={data.raceAsiChoices}
                   distribution={data.raceAsiBlockIndex}
                   markUnfilled
@@ -532,7 +432,7 @@ export function RaceStep({
                   </CharacterEditingContext.Provider>
                 )
               )}
-            </section>
+            </div>
           )
         }
       />

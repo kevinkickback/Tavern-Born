@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { RacialAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
 import { RaceChoiceRow } from '@/components/character/RaceChoiceRow'
+import { RaceSizeOption, SubraceOption } from '@/components/character/RaceIdentityOptions'
 import { CreatorChoices } from '@/components/character/wizard/CreatorChoices'
 import { getCreatorChoiceGroups } from '@/components/character/wizard/creatorChoiceGroups'
 import { sortCreatorOptions } from '@/components/character/wizard/sortCreatorOptions'
@@ -21,13 +22,6 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { type CompactPane, SplitPane } from '@/components/ui/SplitPane'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import {
   AnchoredHint,
   WorkspaceBody,
@@ -56,15 +50,11 @@ import { hasFlexibleRaceOriginAsi } from '@/lib/calculations/abilityScores'
 import { resolveFeatChoicePool } from '@/lib/calculations/featChoices'
 import { normalizeRaceSelectionForOriginSystem } from '@/lib/calculations/originSystem'
 import { buildPrerequisiteSnapshot } from '@/lib/calculations/prerequisites'
-import {
-  getSubraceDisplayName,
-  isSubraceDisplayNameAmbiguous,
-} from '@/lib/calculations/raceDisplay'
+import { getSubraceDisplayName } from '@/lib/calculations/raceDisplay'
 import {
   getAvailableSubraces,
   getDamageTraitDisplay,
   getDarkvisionDisplay,
-  getEffectiveRaceSize,
   getLanguageDisplay,
   getRaceSizeOptions,
   getRaceTraits,
@@ -90,10 +80,6 @@ import type { Feat5e, Race5e, Spell5e } from '@/types/5etools'
 import type { FeatOptionSelections } from '@/types/character'
 
 type FeatOptionsTarget = Feat5e & { provenanceChoiceId: string }
-
-function getSubraceSelectionValue(name: string, source?: string) {
-  return JSON.stringify([name, source ?? ''])
-}
 
 export function BuildRacePage() {
   const [searchParams] = useSearchParams()
@@ -154,7 +140,6 @@ export function BuildRacePage() {
   ) as Race5e | undefined
   const selectedRace = calculationContext?.raceResolution.parentRace
   const requiresAncestry = requiresDraconicAncestry(selectedRace)
-  const subraceLabel = requiresAncestry ? 'Draconic Ancestry' : 'Subrace'
   const subraces = getAvailableSubraces(catalogRace)
   const selectedSubrace = calculationContext?.raceResolution.subraceData
   const parentName = selectedRace?.name ?? character?.race ?? ''
@@ -169,20 +154,6 @@ export function BuildRacePage() {
       (subrace) =>
         normalizeOwnerIdentity(subrace.name) === normalizeOwnerIdentity(character.subrace) &&
         normalizeOwnerIdentity(subrace.source) === normalizeOwnerIdentity(subraceSource),
-    )
-  const subraceLabels =
-    savedSubraceUnavailable && character.subrace
-      ? [...subraces, { name: character.subrace }]
-      : subraces
-  const renderSubraceLabel = (name: string, source?: string) =>
-    source && isSubraceDisplayNameAmbiguous(parentName, name, subraceLabels) ? (
-      <>
-        {name}
-        {' · '}
-        <span className="text-muted-foreground">{source}</span>
-      </>
-    ) : (
-      name
     )
   const normalizedSelection = normalizeRaceSelectionForOriginSystem(
     selectedRace,
@@ -457,50 +428,18 @@ export function BuildRacePage() {
                 }
               >
                 {selectedRace && subraces.length > 0 && (
-                  <RaceChoiceRow title={subraceLabel}>
-                    <Select
-                      value={
-                        selectedSubrace
-                          ? getSubraceSelectionValue(selectedSubrace.name, selectedSubrace.source)
-                          : character.subrace
-                            ? getSubraceSelectionValue(character.subrace, character.subraceSource)
-                            : ''
-                      }
-                      onValueChange={(value) => {
-                        const nextSubrace = subraces.find(
-                          (candidate) =>
-                            getSubraceSelectionValue(candidate.name, candidate.source) === value,
-                        )
-                        if (!nextSubrace) return
-                        applySubraceChange(selectedRace, nextSubrace)
-                      }}
-                    >
-                      <SelectTrigger
-                        aria-label={subraceLabel}
-                        className="h-8 min-w-40 max-w-full bg-background text-xs"
-                      >
-                        <SelectValue
-                          placeholder={requiresAncestry ? 'Choose an ancestry' : 'Choose a subrace'}
-                        >
-                          {renderSubraceLabel(subraceName, subraceSource)}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {subraces.map((subrace) => (
-                          <SelectItem
-                            key={getSubraceSelectionValue(subrace.name, subrace.source)}
-                            value={getSubraceSelectionValue(subrace.name, subrace.source)}
-                            className="text-xs"
-                          >
-                            {renderSubraceLabel(
-                              getSubraceDisplayName(parentName, subrace.name),
-                              subrace.source,
-                            )}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </RaceChoiceRow>
+                  <SubraceOption
+                    parentName={parentName}
+                    options={subraces}
+                    selected={
+                      selectedSubrace ??
+                      (character.subrace
+                        ? { name: character.subrace, source: character.subraceSource }
+                        : undefined)
+                    }
+                    ancestry={requiresAncestry}
+                    onChange={(subrace) => applySubraceChange(selectedRace, subrace)}
+                  />
                 )}
                 {requiresAncestry && subraces.length === 0 && (
                   <p className="py-3 text-xs text-muted-foreground">
@@ -576,31 +515,15 @@ export function BuildRacePage() {
                   )
                 })}
                 {canChooseSize && (
-                  <RaceChoiceRow title="Size">
-                    <Select
-                      value={getEffectiveRaceSize(displayRace, character.raceSize)}
-                      onValueChange={(value) => {
-                        const raceSize = sizeOptions.find((size) => size === value)
-                        const store = useCharacterStore.getState()
-                        if (raceSize && store.activeCharacter === character)
-                          store.updateCharacter(character.id, { raceSize })
-                      }}
-                    >
-                      <SelectTrigger
-                        aria-label="Racial size"
-                        className="h-8 min-w-40 max-w-full bg-background text-xs"
-                      >
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {sizeOptions.map((value) => (
-                          <SelectItem key={value} value={value}>
-                            {RACE_SIZE_LABELS[value]}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </RaceChoiceRow>
+                  <RaceSizeOption
+                    race={displayRace}
+                    selected={character.raceSize}
+                    onChange={(raceSize) => {
+                      const store = useCharacterStore.getState()
+                      if (store.activeCharacter === character)
+                        store.updateCharacter(character.id, { raceSize })
+                    }}
+                  />
                 )}
                 {canChooseAsi && raceAsiData && (
                   <RacialAbilityBonusPanel
@@ -625,7 +548,6 @@ export function BuildRacePage() {
                     ])}
                     scope="race"
                     groups={supportingChoices}
-                    layout="workbench"
                   />
                 )}
               </WorkspaceOriginOptions>

@@ -19,6 +19,7 @@ export function WorkbenchChoiceSelect({
   options,
   selected,
   status,
+  pending,
   onChange,
   focusFallback,
 }: {
@@ -29,6 +30,7 @@ export function WorkbenchChoiceSelect({
   options: WorkbenchChoiceOption[]
   selected?: WorkbenchChoiceOption
   status?: string
+  pending?: boolean
   onChange: (value: string) => void
   focusFallback?: () => void
 }) {
@@ -46,7 +48,13 @@ export function WorkbenchChoiceSelect({
   }, [editing])
   const isChosen = !!selected && !editing
   return (
-    <RaceChoiceRow title={title} label={label} complete={isChosen && !status} status={status}>
+    <RaceChoiceRow
+      title={title}
+      label={label}
+      complete={isChosen && !status}
+      status={status}
+      pending={pending}
+    >
       {isChosen ? (
         <CreatorChoicePill
           description={selected.label}
@@ -79,6 +87,7 @@ export function WorkbenchChoiceSelect({
           <SelectTrigger
             ref={chooser}
             aria-label={label}
+            data-choice-editing={editing || undefined}
             onKeyDown={(event) => {
               if (!editing || event.key !== 'Escape') return
               event.preventDefault()

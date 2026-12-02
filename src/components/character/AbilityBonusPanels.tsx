@@ -22,7 +22,7 @@ import {
 import { updateRaceAsiChoices } from '@/lib/calculations/originAbilityChoices'
 import { cn } from '@/lib/utils'
 import { AbilityBonusRow, AbilityBonusSection } from './AbilityBonusSection'
-import { CreatorChoiceComplete, CreatorChoicePill, RaceChoiceRow } from './RaceChoiceRow'
+import { RaceChoiceRow } from './RaceChoiceRow'
 
 interface PanelFocus {
   sectionRef?: Ref<HTMLElement>
@@ -37,14 +37,12 @@ function BonusPanel({
   testId,
   sectionRef,
   highlighted,
-  complete,
 }: PanelFocus & {
   title: string
   description?: string
   controls?: ReactNode
   children: ReactNode
   testId: string
-  complete?: boolean
 }) {
   return (
     <section
@@ -59,7 +57,6 @@ function BonusPanel({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-            {complete && <CreatorChoiceComplete />}
           </div>
           {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
         </div>
@@ -118,7 +115,6 @@ function BonusSelect({
   taken,
   disabled,
   pending,
-  showPill,
   compact,
   onChange,
 }: {
@@ -129,11 +125,9 @@ function BonusSelect({
   taken: Set<string>
   disabled?: boolean
   pending?: boolean
-  showPill?: boolean
   compact?: boolean
   onChange: (ability: string) => void
 }) {
-  const selectedName = abilities.find((ability) => ability === selected)
   return (
     <div
       data-race-choice-pending={pending || undefined}
@@ -143,40 +137,29 @@ function BonusSelect({
       )}
     >
       <span className="shrink-0 text-xs font-semibold text-muted-foreground">+{amount}</span>
-      {showPill && selectedName && !disabled ? (
-        <CreatorChoicePill
-          remove={{
-            label: `Remove ${ABILITY_ABBREVIATIONS[selectedName]} from ${label}`,
-            onClick: () => onChange(''),
-          }}
+      <Select value={selected} disabled={disabled} onValueChange={onChange}>
+        <SelectTrigger
+          className={cn(
+            'h-8 min-w-0 flex-1 border-0 bg-transparent text-xs shadow-none focus:ring-0',
+            compact ? 'gap-1 px-1' : 'px-2',
+          )}
+          aria-label={label}
         >
-          {ABILITY_ABBREVIATIONS[selectedName]}
-        </CreatorChoicePill>
-      ) : (
-        <Select value={selected} disabled={disabled} onValueChange={onChange}>
-          <SelectTrigger
-            className={cn(
-              'h-8 min-w-0 flex-1 border-0 bg-transparent text-xs shadow-none focus:ring-0',
-              compact ? 'gap-1 px-1' : 'px-2',
-            )}
-            aria-label={label}
-          >
-            <SelectValue placeholder={compact ? 'Ability' : 'Ability…'} />
-          </SelectTrigger>
-          <SelectContent>
-            {abilities.map((ability) => (
-              <SelectItem
-                key={ability}
-                value={ability}
-                disabled={taken.has(ability)}
-                className="text-xs"
-              >
-                {ABILITY_ABBREVIATIONS[ability]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
+          <SelectValue placeholder={compact ? 'Ability' : 'Ability…'} />
+        </SelectTrigger>
+        <SelectContent>
+          {abilities.map((ability) => (
+            <SelectItem
+              key={ability}
+              value={ability}
+              disabled={taken.has(ability)}
+              className="text-xs"
+            >
+              {ABILITY_ABBREVIATIONS[ability]}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   )
 }
@@ -189,7 +172,6 @@ const RACIAL_DISTRIBUTIONS = [
 export function RacialAbilityBonusPanel({
   data: { fixed, choices },
   layout,
-  className,
   selections,
   distribution,
   onDistributionChange,
@@ -199,7 +181,6 @@ export function RacialAbilityBonusPanel({
 }: PanelFocus & {
   data: RaceAbilityData
   layout?: 'inline'
-  className?: string
   selections: string[][]
   distribution: RaceLineageAsiBlockIndex
   onDistributionChange?: (value: RaceLineageAsiBlockIndex) => void
@@ -233,7 +214,6 @@ export function RacialAbilityBonusPanel({
           amount={block.amount}
           selected={selections[blockIndex]?.[slotIndex] ?? ''}
           pending={markUnfilled && !selections[blockIndex]?.[slotIndex]}
-          showPill={markUnfilled}
           compact
           abilities={block.from}
           taken={taken}
@@ -248,6 +228,7 @@ export function RacialAbilityBonusPanel({
   if (layout === 'inline')
     return (
       <RaceChoiceRow
+        label="Ability Score Improvement"
         title="Ability Score Improvement"
         complete={!hasUnresolvedRaceAbilityChoices({ fixed, choices }, selections)}
       >
@@ -263,14 +244,8 @@ export function RacialAbilityBonusPanel({
       title="Racial bonuses"
       icon={<Sparkle className="size-4" />}
       data-testid="race-ability-choices"
-      status={
-        markUnfilled &&
-        !hasUnresolvedRaceAbilityChoices({ fixed, choices }, selections) && (
-          <CreatorChoiceComplete />
-        )
-      }
       ref={focus.sectionRef}
-      className={cn(focus.highlighted && 'animate-route-focus', className)}
+      className={focus.highlighted ? 'animate-route-focus' : undefined}
       actions={distributionPicker}
     >
       {fixed.length > 0 && (
@@ -334,7 +309,6 @@ export function BackgroundAbilityBonusPanel({
       amount={amount}
       selected={choices[slotIndex] ?? ''}
       pending={markUnfilled && !choices[slotIndex]}
-      showPill={markUnfilled}
       compact={layout === 'inline'}
       abilities={block.from}
       taken={new Set(choices.filter((_, index) => index !== slotIndex))}
@@ -349,7 +323,11 @@ export function BackgroundAbilityBonusPanel({
   ))
   if (layout === 'inline')
     return (
-      <RaceChoiceRow title="Ability Score Improvement" complete={complete}>
+      <RaceChoiceRow
+        label="Ability Score Improvement"
+        title="Ability Score Improvement"
+        complete={complete}
+      >
         {distributionPicker}
         {fixedAssignment && block && !complete && (
           <Button
@@ -377,7 +355,6 @@ export function BackgroundAbilityBonusPanel({
           : 'These bonuses are no longer available with the current source data.'
       }
       testId="background-ability-choices"
-      complete={markUnfilled && (!!fixedAssignment || complete)}
       {...focus}
       controls={
         <div className="flex flex-wrap items-center gap-2">

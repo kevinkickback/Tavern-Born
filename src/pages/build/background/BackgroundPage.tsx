@@ -6,13 +6,13 @@ import { BackgroundAbilityBonusPanel } from '@/components/character/AbilityBonus
 import { RaceChoiceRow } from '@/components/character/RaceChoiceRow'
 import {
   getWorkbenchEquipmentDecisions,
+  WorkbenchEquipmentApplication,
   WorkbenchEquipmentChoices,
 } from '@/components/character/WorkbenchEquipmentChoices'
 import { CreatorChoices } from '@/components/character/wizard/CreatorChoices'
 import { getCreatorChoiceGroups } from '@/components/character/wizard/creatorChoiceGroups'
 import { sortCreatorOptions } from '@/components/character/wizard/sortCreatorOptions'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { type CompactPane, SplitPane } from '@/components/ui/SplitPane'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
@@ -447,7 +447,7 @@ export function BuildBackgroundPage() {
                     key={JSON.stringify([selectedBackgroundKey, focusedOptionId])}
                     scope="background"
                     groups={choiceGroups}
-                    layout="workbench"
+                    editFeatsHere={false}
                     focusedChoiceId={focusedOptionId}
                   />
                 )}
@@ -470,26 +470,7 @@ export function BuildBackgroundPage() {
                     data-background-equipment-hint
                   >
                     {applyCurrentEquipment && (
-                      <RaceChoiceRow title="Starting Equipment">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            try {
-                              applyCurrentEquipment()
-                            } catch (error) {
-                              toast.error(
-                                error instanceof Error
-                                  ? error.message
-                                  : 'The package could not be applied.',
-                              )
-                            }
-                          }}
-                        >
-                          Apply current package
-                        </Button>
-                      </RaceChoiceRow>
+                      <WorkbenchEquipmentApplication onApply={applyCurrentEquipment} />
                     )}
                     <WorkbenchEquipmentChoices
                       owner="Background"

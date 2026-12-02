@@ -1,11 +1,9 @@
 import { useRef } from 'react'
-import { toast } from 'sonner'
-import { RaceChoiceRow } from '@/components/character/RaceChoiceRow'
 import {
   getWorkbenchEquipmentDecisions,
+  WorkbenchEquipmentApplication,
   WorkbenchEquipmentChoices,
 } from '@/components/character/WorkbenchEquipmentChoices'
-import { Button } from '@/components/ui/button'
 import {
   getEquipmentBlockSelection,
   getSelectedEquipmentPackage,
@@ -94,6 +92,7 @@ export function BuildClassEquipmentOptions({
   itemChoices,
   onBlockChange,
   onItemChange,
+  markUnfilled,
 }: {
   options: ReturnType<typeof getClassEquipmentOptions>
   blocks: readonly ResolvedEquipmentBlock[]
@@ -101,6 +100,7 @@ export function BuildClassEquipmentOptions({
   itemChoices: Readonly<StartingEquipmentItemChoices>
   onBlockChange: (block: number, option: string) => void
   onItemChange: (block: number, option: string, key: string, items: StartingItemReference[]) => void
+  markUnfilled?: boolean
 }) {
   const focusRef = useRef<HTMLDivElement>(null)
   return (
@@ -110,29 +110,22 @@ export function BuildClassEquipmentOptions({
         decisions={options.decisions}
         picker={{ blocks, choices, itemChoices, onBlockChange, onItemChange }}
         focusFallback={() => focusRef.current?.focus()}
+        markUnfilled={markUnfilled}
       />
       {(options.needsApplication || options.issues.length > 0) && (
-        <RaceChoiceRow title="Starting Equipment" status={options.issues.join(' ') || undefined}>
-          {options.needsApplication && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                const first = blocks[0]
-                if (!first) return
-                try {
-                  onBlockChange(first.index, getEquipmentBlockSelection(first, choices).optionKey)
-                } catch (error) {
-                  toast.error(
-                    error instanceof Error ? error.message : 'The package could not be applied.',
-                  )
+        <WorkbenchEquipmentApplication
+          status={options.issues.join(' ') || undefined}
+          pending={markUnfilled && options.needsApplication}
+          onApply={
+            options.needsApplication
+              ? () => {
+                  const first = blocks[0]
+                  if (first)
+                    onBlockChange(first.index, getEquipmentBlockSelection(first, choices).optionKey)
                 }
-              }}
-            >
-              Apply current package
-            </Button>
-          )}
-        </RaceChoiceRow>
+              : undefined
+          }
+        />
       )}
     </div>
   )

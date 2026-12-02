@@ -832,6 +832,11 @@ export function CharacterCreationWizard({
         aria-describedby={undefined}
         viewportPortalHostRef={setPortalHost}
         onPointerDownOutside={(event) => event.preventDefault()}
+        onEscapeKeyDown={(event) => {
+          // The dialog sees Escape before an inline selector can cancel its edit.
+          if (event.target instanceof HTMLElement && event.target.closest('[data-choice-editing]'))
+            event.preventDefault()
+        }}
         closeDisabled={isCreating}
         aria-busy={isCreating}
         className="character-wizard-modal flex flex-col gap-0 overflow-hidden border-border bg-workspace-detail p-0 [&_[data-slot=dialog-close]]:right-3 [&_[data-slot=dialog-close]]:top-3 [&_[data-slot=dialog-close]]:z-20 [&_[data-slot=dialog-close]]:flex [&_[data-slot=dialog-close]]:size-8 [&_[data-slot=dialog-close]]:items-center [&_[data-slot=dialog-close]]:justify-center [&_[data-slot=dialog-close]]:border [&_[data-slot=dialog-close]]:border-border [&_[data-slot=dialog-close]]:bg-workspace-pane"

@@ -259,29 +259,29 @@ async function createCharacter(
   await expect(dialog.getByRole('heading', { name: 'Choose sourcebooks' })).toBeVisible()
   await dialog.getByRole('button', { name: 'Next' }).click()
   await dialog.getByRole('button', { name: new RegExp(`Human\\s+${options.raceSource}`) }).click()
-  const raceChoicesTab = dialog.getByRole('tab', { name: 'Choices', exact: true })
-  if (options.subrace || options.racialBonuses || (await raceChoicesTab.isVisible()))
-    await raceChoicesTab.click()
   if (options.subrace) {
-    const subrace = dialog.getByRole('button', { name: options.subrace, exact: true })
-    if (await subrace.isVisible()) await subrace.click()
-    else
+    const subrace = dialog.getByRole('combobox', { name: 'Subrace', exact: true })
+    if (await subrace.isVisible()) {
+      await subrace.click()
+      await page.getByRole('option', { name: options.subrace, exact: true }).click()
+    } else
       await expect(
         dialog.getByRole('heading', { name: `Human (${options.subrace})` }),
       ).toBeVisible()
   }
   if (options.racialBonuses) {
-    const selectors = dialog.getByTestId('race-ability-choices').getByRole('combobox')
-    for (const ability of options.racialBonuses) {
-      await selectors.first().click()
+    const selectors = dialog
+      .getByRole('group', { name: 'Ability Score Improvement' })
+      .getByRole('combobox')
+    for (const [index, ability] of options.racialBonuses.entries()) {
+      await selectors.nth(index).click()
       await page.getByRole('option', { name: ability, exact: true }).click()
     }
   }
   if (options.raceSource === 'XPHB') {
-    await dialog.getByRole('combobox', { name: 'Racial size' }).click()
-    await page.getByRole('option', { name: 'Medium', exact: true }).click()
+    await expect(dialog.getByRole('combobox', { name: 'Racial size' })).toHaveText('Medium')
   }
-  await dialog.getByRole('combobox', { name: /^Skills ·/ }).click()
+  await dialog.getByRole('combobox', { name: /^Skill Proficiency ·/ }).click()
   await page.getByRole('option', { name: 'Acrobatics', exact: true }).click()
   if (options.subrace) {
     await dialog.getByRole('button', { name: 'Choose feat', exact: true }).click()
@@ -295,7 +295,6 @@ async function createCharacter(
     .getByRole('button', { name: new RegExp(`${options.className}\\s+${options.classSource}`) })
     .click()
   if (options.classSource === 'XPHB') {
-    await dialog.getByRole('tab', { name: 'Choices', exact: true }).click()
     await dialog.getByRole('button', { name: 'Choose Weapon Mastery' }).click()
     const mastery = page.getByRole('dialog', { name: 'Choose weapons for Weapon Mastery' })
     for (const name of MASTERY_WEAPONS.slice(0, 3))
@@ -312,12 +311,11 @@ async function createCharacter(
     })
     .click()
   if (options.backgroundSource === 'XPHB') {
-    await dialog.getByRole('tab', { name: 'Choices', exact: true }).click()
     for (const [label, pick] of [
       ['Background ability bonus +2', 'STR'],
       ['Background ability bonus +1', 'CON'],
-      [/^Languages ·/, 'Dwarvish'],
-      [/^Languages ·/, 'Elvish'],
+      [/^Language Proficiency ·/, 'Dwarvish'],
+      [/^Language Proficiency ·/, 'Elvish'],
     ] as const) {
       await dialog.getByRole('combobox', { name: label }).click()
       await page.getByRole('option', { name: pick, exact: true }).click()
@@ -859,7 +857,7 @@ test('Creator hides the Wizard spell picker when full and reopens a choice from 
   await creator.getByLabel('Character Name').fill('Spell pill test')
   for (let step = 0; step < 4; step++) await next.click()
   await creator.getByRole('button', { name: /^Wizard\s+PHB/ }).click()
-  await creator.getByRole('tab', { name: 'Choices', exact: true }).click()
+
   await creator.getByRole('button', { name: 'Choose spells', exact: true }).click()
   const draft = page.getByRole('dialog', { name: 'Wizard spells at level 1' })
   const pickSpell = async (pickerName: string, name: string) => {

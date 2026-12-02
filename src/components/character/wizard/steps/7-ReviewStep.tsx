@@ -12,7 +12,7 @@ import { getAbilityModifier, getAbilityScoreCap } from '@/lib/calculations/gameR
 import { getOriginSystemLabel } from '@/lib/calculations/originSystem'
 import { getRaceDisplayName } from '@/lib/calculations/raceDisplay'
 import {
-  getRaceSizeOptions,
+  getEffectiveRaceSize,
   getSpeedDisplay,
   mergeRaceWithSubrace,
   RACE_SIZE_LABELS,
@@ -74,15 +74,11 @@ export function ReviewStep({
   const hasDarkvision = displayRace?.darkvision !== undefined && displayRace.darkvision > 0
 
   const speedValue = getSpeedDisplay(displayRace)
-  const sizeOptions = getRaceSizeOptions(displayRace)
+  const effectiveSize = getEffectiveRaceSize(displayRace, data.raceSize)
   const sizeValue =
-    data.raceSize && sizeOptions.includes(data.raceSize)
-      ? RACE_SIZE_LABELS[data.raceSize]
-      : sizeOptions.length > 1
-        ? 'Not selected'
-        : (sizeOptions[0] && RACE_SIZE_LABELS[sizeOptions[0]]) ||
-          displayRace?.size?.[0] ||
-          'Not specified'
+    RACE_SIZE_LABELS[effectiveSize as keyof typeof RACE_SIZE_LABELS] ??
+    effectiveSize ??
+    'Not specified'
 
   const variantRuleRows = [
     {
