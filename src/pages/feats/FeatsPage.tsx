@@ -58,6 +58,7 @@ import {
   FEATS_HINT_WIDTH,
   type FeatView,
   getChoiceFeatSelections,
+  getFeatCardOwnerKey,
   isSelectedFeat,
   useFeatsPageController,
 } from './hooks/useFeatsPageController'
@@ -179,7 +180,13 @@ export function FeatsPage() {
     searchParams.has('featOwner')
       ? !!ownerKey && ownerKey === focusedFeatOwnerKey
       : (readinessFocus?.startsWith(`feat:setup:${getEntityLookupKey(name, source)}:`) ?? false) ||
-        (searchParams.get('focus') === 'feat' && isSelectedFeat(selectedFeat, name, source))
+        (searchParams.get('focus') === 'feat' &&
+          !!searchParams.get('source') &&
+          getFeatSelectionKey({
+            name: searchParams.get('feat') ?? '',
+            source: searchParams.get('source') ?? '',
+          }) === getFeatSelectionKey({ name, source }) &&
+          isSelectedFeat(selectedFeat, name, source))
   const isSelectedFeatCard = (name: string, source: string, ownerKey?: string) =>
     isSelectedFeat(selectedFeat, name, source) &&
     (!selectedFeat?.ownerKey || selectedFeat.ownerKey === ownerKey)
@@ -490,15 +497,15 @@ export function FeatsPage() {
                               selected={isSelectedFeatCard(
                                 granted.name,
                                 granted.source,
-                                granted.focusKey,
+                                granted.ownerKey,
                               )}
                               highlighted={isFocusedFeat(
                                 granted.name,
                                 granted.source,
-                                granted.focusKey,
+                                granted.ownerKey,
                               )}
                               onSelect={(name, source) =>
-                                handleSelectFeat(name, source, granted.focusKey)
+                                handleSelectFeat(name, source, granted.ownerKey)
                               }
                               grantedBy={granted.sourceDisplayLabel}
                               grantVariant={granted.grantVariant}
@@ -526,6 +533,11 @@ export function FeatsPage() {
                               )
                               const selectedName = data?.name ?? selection.name
                               const selectedSource = selection.source ?? data?.source ?? ''
+                              const ownerKey = getFeatCardOwnerKey({
+                                name: selectedName,
+                                source: selectedSource,
+                                provenanceChoiceId: choice.id,
+                              })
                               const needsOptions = !!data && hasFeatOptions(data)
                               return (
                                 <FeatDetailCard
@@ -540,31 +552,15 @@ export function FeatsPage() {
                                   selected={isSelectedFeatCard(
                                     selectedName,
                                     selectedSource,
-                                    getFeatSetupFocusKey({
-                                      name: selectedName,
-                                      source: selectedSource,
-                                      provenanceChoiceId: choice.id,
-                                    }),
+                                    ownerKey,
                                   )}
                                   highlighted={isFocusedFeat(
                                     selectedName,
                                     selectedSource,
-                                    getFeatSetupFocusKey({
-                                      name: selectedName,
-                                      source: selectedSource,
-                                      provenanceChoiceId: choice.id,
-                                    }),
+                                    ownerKey,
                                   )}
                                   onSelect={(name, source) =>
-                                    handleSelectFeat(
-                                      name,
-                                      source,
-                                      getFeatSetupFocusKey({
-                                        name: selectedName,
-                                        source: selectedSource,
-                                        provenanceChoiceId: choice.id,
-                                      }),
-                                    )
+                                    handleSelectFeat(name, source, ownerKey)
                                   }
                                   grantedBy={`${choice.sourceTag.sourceType}: ${getRacialSourceDisplayName(character, choice.sourceTag)}`}
                                   onRemove={() =>
@@ -609,15 +605,15 @@ export function FeatsPage() {
                               selected={isSelectedFeatCard(
                                 granted.name,
                                 granted.source,
-                                granted.focusKey,
+                                granted.ownerKey,
                               )}
                               highlighted={isFocusedFeat(
                                 granted.name,
                                 granted.source,
-                                granted.focusKey,
+                                granted.ownerKey,
                               )}
                               onSelect={(name, source) =>
-                                handleSelectFeat(name, source, granted.focusKey)
+                                handleSelectFeat(name, source, granted.ownerKey)
                               }
                               grantedBy={granted.sourceDisplayLabel}
                               grantVariant={granted.grantVariant}
@@ -646,6 +642,11 @@ export function FeatsPage() {
                               )
                               const selectedName = data?.name ?? selection.name
                               const selectedSource = selection.source ?? data?.source ?? ''
+                              const ownerKey = getFeatCardOwnerKey({
+                                name: selectedName,
+                                source: selectedSource,
+                                provenanceChoiceId: choice.id,
+                              })
                               const needsOptions = !!data && hasFeatOptions(data)
                               return (
                                 <FeatDetailCard
@@ -660,31 +661,15 @@ export function FeatsPage() {
                                   selected={isSelectedFeatCard(
                                     selectedName,
                                     selectedSource,
-                                    getFeatSetupFocusKey({
-                                      name: selectedName,
-                                      source: selectedSource,
-                                      provenanceChoiceId: choice.id,
-                                    }),
+                                    ownerKey,
                                   )}
                                   highlighted={isFocusedFeat(
                                     selectedName,
                                     selectedSource,
-                                    getFeatSetupFocusKey({
-                                      name: selectedName,
-                                      source: selectedSource,
-                                      provenanceChoiceId: choice.id,
-                                    }),
+                                    ownerKey,
                                   )}
                                   onSelect={(name, source) =>
-                                    handleSelectFeat(
-                                      name,
-                                      source,
-                                      getFeatSetupFocusKey({
-                                        name: selectedName,
-                                        source: selectedSource,
-                                        provenanceChoiceId: choice.id,
-                                      }),
-                                    )
+                                    handleSelectFeat(name, source, ownerKey)
                                   }
                                   grantedBy={`${choice.sourceTag.sourceType}: ${getRacialSourceDisplayName(character, choice.sourceTag)}`}
                                   onRemove={() =>

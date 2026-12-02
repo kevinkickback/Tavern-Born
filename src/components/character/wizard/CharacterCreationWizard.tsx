@@ -46,7 +46,10 @@ import {
   type CreatorProficiencyReplacement,
   replaceCreatorProficiencyChoices,
 } from '@/lib/character/commands/creatorProficiencyChoices'
-import { synchronizeCreatorRaceChoices } from '@/lib/character/commands/creatorRaceChoices'
+import {
+  applyCreatorRaceAsi,
+  synchronizeCreatorRaceChoices,
+} from '@/lib/character/commands/creatorRaceChoices'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
   buildInitialCharacter,
@@ -523,7 +526,12 @@ export function CharacterCreationWizard({
             'Review the current character choices before creating the character.',
           )
         const character: Character = {
-          ...draft,
+          ...applyCreatorRaceAsi(
+            draft,
+            raceResolution,
+            characterData.raceAsiBlockIndex,
+            characterData.raceAsiChoices,
+          ),
           name: characterData.name,
           portrait: characterData.portrait,
           portraitTransform: characterData.portraitTransform,

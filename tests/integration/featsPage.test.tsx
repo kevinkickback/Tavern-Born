@@ -18,7 +18,7 @@ import {
   replaceBonusFeatSelectionsCommand,
   replaceFeatSelectionsCommand,
 } from '@/lib/character/commands/featCommands'
-import { makeSourceTag } from '@/lib/provenance'
+import { addGrant, makeSourceTag } from '@/lib/provenance'
 import { restoreDismissedConfirmations } from '@/lib/storage/hints'
 import { FeatsPage } from '@/pages/feats/FeatsPage'
 import { useFeatsPageController } from '@/pages/feats/hooks/useFeatsPageController'
@@ -372,6 +372,52 @@ describe('FeatsPage bonus feat configuration', () => {
     ).toEqual({ spellcastingClass: 'Cleric Spells' })
   })
 
+  test.each([
+    'choice',
+    'fixed',
+  ] as const)('selects just one retained %s feat when two owners have the same name and no printing', (grantType) => {
+    const character = makeCharacterFixture()
+    const providers = [
+      makeSourceTag('race', character.race, grantType, character.raceSource),
+      makeSourceTag('background', character.background, grantType, character.backgroundSource),
+    ]
+    const provenance = emptyProvenance()
+    if (grantType === 'choice') {
+      provenance.choices = providers.map((sourceTag) => ({
+        id: `${sourceTag.sourceType}-training`,
+        domain: 'feats',
+        sourceTag,
+        chooseCount: 1,
+        optionPool: [],
+        selected: ['Training'],
+        status: 'resolved',
+      }))
+    }
+    const withGrants = providers.reduce(
+      (ledger, sourceTag) =>
+        addGrant(
+          ledger,
+          'feats',
+          'Training',
+          grantType === 'fixed' ? { ...sourceTag, grantSource: '' } : sourceTag,
+        ),
+      provenance,
+    )
+    const saved = characterPersistenceSchema.parse({ ...character, provenance: withGrants })
+    useCharacterStore.setState({
+      characters: [saved],
+      activeCharacterId: saved.id,
+      activeCharacter: saved,
+    })
+    renderPage()
+
+    const tiles = screen.getAllByRole('button', { name: /^Select Training$/i })
+    expect(tiles.map((tile) => tile.getAttribute('aria-pressed'))).toEqual(['true', 'false'])
+    fireEvent.click(tiles[1])
+    expect(tiles.map((tile) => tile.getAttribute('aria-pressed'))).toEqual(['false', 'true'])
+    expect(screen.getByText('No description available.')).toBeTruthy()
+  })
+
   test('selects and removes regular feats by name and source', () => {
     const initial = makeCharacterFixture()
     const selected = replaceFeatSelectionsCommand(initial, initial.provenance, [
@@ -392,6 +438,8 @@ describe('FeatsPage bonus feat configuration', () => {
     renderPage()
 
     const selectButtons = screen.getAllByRole('button', { name: 'Select Skilled' })
+    expect(selectButtons[0].getAttribute('aria-pressed')).toBe('true')
+    expect(selectButtons[1].getAttribute('aria-pressed')).toBe('false')
     fireEvent.click(selectButtons[1])
     expect(selectButtons[0].getAttribute('aria-pressed')).toBe('false')
     expect(selectButtons[1].getAttribute('aria-pressed')).toBe('true')
@@ -446,7 +494,7 @@ describe('FeatsPage bonus feat configuration', () => {
       characters: [character],
     })
     renderPage('/feats?view=character')
-    expect(screen.getByText('Feat data unavailable')).toBeTruthy()
+    expect(screen.getAllByText('Feat data unavailable')).toHaveLength(2)
     expect(screen.getByText('MISSING')).toBeTruthy()
     expect(screen.getByText(/· Cleric$/)).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Complete Setup' })).toBeNull()

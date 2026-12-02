@@ -3,6 +3,7 @@ import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSp
 import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { canChangeSkilledSkills } from '@/lib/character/featSkillSelections'
+import { hasResolvedRaceAbilitySelection } from '@/lib/character/raceAbilityState'
 import type { ToolProficiencyPools } from '@/lib/character/toolProficiencyChoices'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
@@ -21,6 +22,34 @@ import {
 import type { InitialCharacterLookups } from './originSelectionCommand'
 import { projectProficiencyCommandResult } from './proficiencyProjection'
 import { applyRaceAsiChoicesCommand, applyRaceAsiDistributionCommand } from './raceCommands'
+
+export function applyCreatorRaceAsi(
+  character: Character,
+  { parentRace, subraceData }: ResolvedRaceReference,
+  distribution: 0 | 1,
+  choices: string[][],
+): Character {
+  if (
+    !parentRace ||
+    character.originSystem === '2024' ||
+    !hasResolvedRaceAbilitySelection(character, parentRace, subraceData)
+  )
+    return character
+  const distributed = applyCharacterCommandResult(
+    character,
+    applyRaceAsiDistributionCommand(
+      character,
+      character.provenance,
+      parentRace,
+      subraceData,
+      distribution,
+    ),
+  )
+  return applyCharacterCommandResult(
+    distributed,
+    applyRaceAsiChoicesCommand(distributed, distributed.provenance, choices),
+  )
+}
 
 /** Apply edits from the same exact race to a complete Creator draft without rebuilding other owners. */
 export function synchronizeCreatorRaceChoices(
@@ -157,16 +186,12 @@ export function synchronizeCreatorRaceChoices(
       continue
     applyFeatOptions(target, options)
   }
-  apply(
-    applyRaceAsiDistributionCommand(
-      current,
-      current.provenance,
-      parentRace,
-      subraceData,
-      raceDraft.raceAsiBlockIndex ?? 0,
-    ),
+  current = applyCreatorRaceAsi(
+    current,
+    resolution,
+    raceDraft.raceAsiBlockIndex ?? 0,
+    raceDraft.raceAsiChoices ?? [],
   )
-  apply(applyRaceAsiChoicesCommand(current, current.provenance, raceDraft.raceAsiChoices ?? []))
   const racialProfiles = raceDraft.spells.spellProfiles.filter(
     (profile) => profile.type === 'racial',
   )

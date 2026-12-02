@@ -460,7 +460,7 @@ test('Overview keeps setup choices and class actions reachable at different widt
   await chooseCharacter(states[1].name)
   await expect(attention.getByRole('heading', { name: 'Needs attention' })).toBeVisible()
   await expect(attention.getByRole('listitem')).toHaveCount(1)
-  await expect(attention.getByText('1 required', { exact: true })).toBeVisible()
+  await expect(attention.getByText(/^\d+ required$/)).toHaveCount(0)
   await expect(attention.getByRole('button', { name: /View all/ })).toHaveCount(0)
   await expect(attention.getByRole('link', { name: /Finish Language 1/ })).toBeVisible()
   await expect(manual.getByRole('button', { name: /Add a level to/ })).toHaveCount(0)
@@ -468,7 +468,7 @@ test('Overview keeps setup choices and class actions reachable at different widt
   await expect(details.getByRole('tabpanel', { name: 'Equipment' })).toBeVisible()
 
   await chooseCharacter(states[2].name)
-  await expect(attention.getByText('20 required', { exact: true })).toBeVisible()
+  await expect(attention.getByRole('heading', { name: 'Needs attention' })).toBeVisible()
   const previewCount = await attention.getByRole('listitem').count()
   expect(previewCount).toBeGreaterThan(0)
   expect(previewCount).toBeLessThan(20)
@@ -531,7 +531,7 @@ test('Overview keeps setup choices and class actions reachable at different widt
     has: page.getByRole('button', { name: 'Choose equipment here' }),
   })
   await expect(equipmentRow).toBeVisible()
-  await expect(attention.getByText('6 required', { exact: true })).toBeVisible()
+  await expect(attention.getByRole('heading', { name: 'Needs attention' })).toBeVisible()
   const thirdAction = attention.getByRole('link', { name: /^Finish Language 2/ })
   await thirdAction.focus()
   await expect(thirdAction).toBeInViewport()

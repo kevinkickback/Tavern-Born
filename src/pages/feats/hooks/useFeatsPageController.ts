@@ -34,7 +34,7 @@ import {
   resolveFixedFeatGrant,
 } from '@/lib/featGrants'
 import type { FeatSelectionKind } from '@/lib/provenance/featSelectionIdentity'
-import type { ChoiceRecord } from '@/lib/provenance/types'
+import type { ChoiceRecord, SourceTag } from '@/lib/provenance/types'
 import { isHintDismissed, setHintDismissed } from '@/lib/storage/hints'
 import { getAsiFeatSlots } from '@/pages/build/class/model/pageUtils'
 import { useCharacterStore } from '@/store/characterStore'
@@ -72,6 +72,46 @@ export function isSelectedFeat(
 ): boolean {
   return (
     selected !== null && getFeatSelectionKey(selected) === getFeatSelectionKey({ name, source })
+  )
+}
+
+export function getFeatCardOwnerKey(target: FeatOptionTarget, provider?: SourceTag) {
+  const focusKey = getFeatSetupFocusKey(target, provider)
+  if (focusKey) return focusKey
+  // A retained feat still needs a tile identity when its printing is unknown.
+  const ownerKey = getFeatOptionOwnerKey(target)
+  return provider
+    ? JSON.stringify([
+        ownerKey,
+        provider.sourceType,
+        provider.sourceName,
+        provider.sourceRef,
+        provider.grantSource,
+        provider.grantVariant,
+      ])
+    : ownerKey
+}
+
+function matchesFeatCard(picked: SelectedFeatIdentity | null, row: SelectedFeatIdentity) {
+  return (
+    isSelectedFeat(picked, row.name, row.source) &&
+    (!picked?.ownerKey || picked.ownerKey === row.ownerKey)
+  )
+}
+
+function toSelectedFeat(target: FeatOptionTarget): SelectedFeatIdentity {
+  return {
+    name: target.name,
+    source: target.source ?? '',
+    ownerKey: getFeatCardOwnerKey(target),
+  }
+}
+
+function toSelectedChoiceFeats(choices: ChoiceRecord[]) {
+  return choices.flatMap((choice) =>
+    getChoiceFeatSelections(choice).map((feat) =>
+      toSelectedFeat({ ...feat, provenanceChoiceId: choice.id }),
+    ),
   )
 }
 
@@ -130,7 +170,7 @@ export function useFeatsPageController() {
   const [compactPane, setCompactPane] = useState<CompactPane>(
     hasLinkedFeat && !focusLinkedConfiguration ? 'right' : 'left',
   )
-  const [selectedFeat, setSelectedFeat] = useState<SelectedFeatIdentity | null>(() =>
+  const [pickedFeat, setPickedFeat] = useState<SelectedFeatIdentity | null>(() =>
     focusedOwner
       ? {
           name: focusedOwner.target.name,
@@ -208,10 +248,10 @@ export function useFeatsPageController() {
   useEffect(() => {
     if (exactFocus === null) {
       if (linkedFeatName && linkedFeatSource)
-        setSelectedFeat({ name: linkedFeatName, source: linkedFeatSource })
+        setPickedFeat({ name: linkedFeatName, source: linkedFeatSource })
       return
     }
-    setSelectedFeat(
+    setPickedFeat(
       focusedFeatOwnerKey && focusedName && focusedSource
         ? { name: focusedName, source: focusedSource, ownerKey: focusedFeatOwnerKey }
         : null,
@@ -234,7 +274,7 @@ export function useFeatsPageController() {
 
   const handleSelectFeat = useCallback(
     (featName: string, featSource: string, ownerKey?: string) => {
-      setSelectedFeat({ name: featName, source: featSource, ownerKey })
+      setPickedFeat({ name: featName, source: featSource, ownerKey })
       setDetailCollapsed(false)
       setCompactPane('right')
     },
@@ -321,7 +361,7 @@ export function useFeatsPageController() {
               grantVariant: resolved.variant,
               variantLabel: resolved.variantLabel,
               fixedSpellcastingClass: resolved.fixedSpellcastingClass,
-              focusKey: getFeatSetupFocusKey(
+              ownerKey: getFeatCardOwnerKey(
                 {
                   name: resolved.name,
                   source: resolved.source,
@@ -385,17 +425,29 @@ export function useFeatsPageController() {
         )
         .map((feat) => ({ name: feat.name, source: feat.source }) as Feat5e)
       replaceFeatSelections(remaining)
-      if (isSelectedFeat(selectedFeat, featName, featSource)) setSelectedFeat(null)
+      if (
+        matchesFeatCard(
+          pickedFeat,
+          toSelectedFeat({ name: featName, source: featSource, selectionKind: 'ordinary' }),
+        )
+      )
+        setPickedFeat(null)
     },
-    [character, replaceFeatSelections, selectedFeat],
+    [character, replaceFeatSelections, pickedFeat],
   )
   const handleRemoveGrantedChoice = useCallback(
     (choiceId: string, featName: string, featSource?: string) => {
       if (!character || useCharacterStore.getState().activeCharacter !== character) return
       removeFeatChoiceSelection(choiceId, featName, featSource)
-      if (isSelectedFeat(selectedFeat, featName, featSource)) setSelectedFeat(null)
+      if (
+        matchesFeatCard(
+          pickedFeat,
+          toSelectedFeat({ name: featName, source: featSource, provenanceChoiceId: choiceId }),
+        )
+      )
+        setPickedFeat(null)
     },
-    [character, removeFeatChoiceSelection, selectedFeat],
+    [character, removeFeatChoiceSelection, pickedFeat],
   )
   const handleBonusModalConfirm = useCallback(
     (selectedFeats: Feat5e[]) => {
@@ -430,9 +482,15 @@ export function useFeatsPageController() {
             getFeatSelectionKey({ name: featName, source: featSource }),
         ),
       )
-      if (isSelectedFeat(selectedFeat, featName, featSource)) setSelectedFeat(null)
+      if (
+        matchesFeatCard(
+          pickedFeat,
+          toSelectedFeat({ name: featName, source: featSource, selectionKind: 'bonus' }),
+        )
+      )
+        setPickedFeat(null)
     },
-    [character, replaceBonusFeatSelections, selectedFeat],
+    [character, replaceBonusFeatSelections, pickedFeat],
   )
   const openClassSpellSetup = useCallback(
     (name: string, source: string, choiceId?: string) => {
@@ -762,6 +820,38 @@ export function useFeatsPageController() {
     pendingRacialChoices.length > 0 ||
     pendingOriginChoices.length > 0 ||
     pendingOptionCount > 0
+  // Match the grid order and use the same exact owner as an explicit tile click.
+  const characterSelections: SelectedFeatIdentity[] = [
+    ...(visibleCharacter?.feats ?? []).map((feat) =>
+      toSelectedFeat({ ...feat, selectionKind: 'ordinary' }),
+    ),
+    ...classProgressionFeats.map(({ choice, feat }) =>
+      toSelectedFeat({ ...feat, classFeatChoiceId: choice.id }),
+    ),
+    ...racialFixedFeats,
+    ...toSelectedChoiceFeats(resolvedRacialChoices),
+    ...originFixedFeats,
+    ...toSelectedChoiceFeats(resolvedOriginChoices),
+  ]
+  const bonusSelections = bonusFeats.map((feat) =>
+    toSelectedFeat({ ...feat, selectionKind: 'bonus' }),
+  )
+  const visibleSelections =
+    featView === 'all'
+      ? [...characterSelections, ...bonusSelections]
+      : featView === 'character'
+        ? characterSelections
+        : bonusSelections
+  const selectedFeat =
+    visibleSelections.find((row) => matchesFeatCard(pickedFeat, row)) ??
+    (hasLinkedFeat &&
+    linkedFeatName &&
+    linkedFeatSource &&
+    isSelectedFeat(pickedFeat, linkedFeatName, linkedFeatSource) &&
+    (!focusedFeatOwnerKey || pickedFeat?.ownerKey === focusedFeatOwnerKey)
+      ? pickedFeat
+      : null) ??
+    (exactFocus === null ? (visibleSelections[0] ?? null) : null)
   const activeFeatName = selectedFeat?.name ?? null
   const activeFeatData =
     (feats as Feat5e[]).find((feat) => isSelectedFeat(selectedFeat, feat.name, feat.source)) ??

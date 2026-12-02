@@ -210,8 +210,9 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
   await chooseFeat(roguePicker, 'Watchful Fixture')
   await expect(page.getByText('ASI · Rogue · Level 4', { exact: true })).toBeVisible()
   await expect(page.getByText('1 ASI slot available')).toBeVisible()
-  await expect(page.getByText(/Always on the lookout/)).toHaveCount(0)
-  await page.getByRole('button', { name: 'Select Watchful Fixture' }).click()
+  const watchful = page.getByRole('button', { name: 'Select Watchful Fixture' })
+  await expect(watchful).toHaveAttribute('aria-pressed', 'true')
+  await expect(watchful.locator('..').getByText(/Always on the lookout/)).toHaveCount(0)
   await expect(page.getByText(/Always on the lookout/)).toBeVisible()
   await page.getByRole('button', { name: /^Sources\b/ }).click()
   await expect(page.getByText('(Rogue · Level 4)', { exact: true })).toBeVisible()
@@ -310,6 +311,11 @@ test('feat tiles align with different sources, tags and setup actions', async ({
 
   const tiles = page.locator('[data-slot="feat-tile"]')
   await expect(tiles).toHaveCount(6)
+  await expect(tiles.nth(0).getByRole('button', { name: 'Select Skilled' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(page.getByRole('heading', { name: 'Skilled', exact: true })).toHaveCount(2)
   await expect(tiles.nth(0).getByRole('button', { name: 'Edit Setup' })).toBeVisible()
   await expect(tiles.nth(0).getByRole('button', { name: 'Replace Skilled' })).toBeVisible()
   await expect(tiles.nth(1).getByRole('button', { name: 'Complete Setup' })).toBeVisible()

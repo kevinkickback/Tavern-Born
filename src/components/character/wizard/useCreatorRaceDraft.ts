@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import type { useWizardGameData } from '@/hooks/data/useWizardGameData'
 import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
+import { applyCreatorRaceAsi } from '@/lib/character/commands/creatorRaceChoices'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
 import {
-  applyRaceAsiChoicesCommand,
-  applyRaceAsiDistributionCommand,
   applySubraceSelectionCommand,
   type ResolveRaceChoiceOptions,
 } from '@/lib/character/commands/raceCommands'
@@ -129,19 +128,11 @@ export function useCreatorRaceDraft(
     if (appliedInputs.current?.store === current.store && appliedInputs.current.key === inputKey)
       return
     try {
-      const distributed = applyCharacterCommandResult(
+      const resolved = applyCreatorRaceAsi(
         character,
-        applyRaceAsiDistributionCommand(
-          character,
-          character.provenance,
-          parentRace,
-          subraceData,
-          data.raceAsiBlockIndex,
-        ),
-      )
-      const resolved = applyCharacterCommandResult(
-        distributed,
-        applyRaceAsiChoicesCommand(distributed, distributed.provenance, data.raceAsiChoices),
+        resolution,
+        data.raceAsiBlockIndex,
+        data.raceAsiChoices,
       )
       current.store.getState().updateCharacter(character.id, {
         ...resolved,
@@ -165,7 +156,7 @@ export function useCreatorRaceDraft(
     data.variantRules,
     inputKey,
     parentRace,
-    subraceData,
+    resolution,
   ])
   return {
     store: current?.store,

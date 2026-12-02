@@ -1151,6 +1151,12 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await choose(/^Language Proficiency · Acolyte/, 'Gnomish')
   await next.click()
   await dialog.getByRole('tab', { name: 'Standard Array' }).click()
+  const abilityBonuses = dialog.getByRole('region', { name: 'Racial bonuses' })
+  await expect(abilityBonuses.getByText('CON +1')).toBeVisible()
+  await expect(abilityBonuses.getByRole('combobox', { name: /^Racial ability bonus/ })).toHaveText(
+    'DEX',
+  )
+  await choose(/^Racial ability bonus/, 'STR')
   await next.click()
   await expect(dialog.getByText('Small', { exact: true })).toBeVisible()
   await dialog.getByRole('button', { name: 'Race, completed' }).click()
@@ -1168,6 +1174,9 @@ test('edits race options in the responsive Race step and saves the latest draft'
     dialog.getByRole('button', { name: /^Remove Halfling from Language Proficiency · Acolyte/ }),
   ).toBeVisible()
   await next.click()
+  const racialBonus = abilityBonuses.getByRole('combobox', { name: /^Racial ability bonus/ })
+  await expect(racialBonus).toHaveText('STR')
+  await choose(/^Racial ability bonus/, 'DEX')
   await next.click()
   await dialog.getByRole('button', { name: 'Create' }).click()
   await expect(dialog).toBeHidden()

@@ -249,15 +249,13 @@ export function OverviewAttention({
         </h2>
         <p
           className={cn(
-            'text-sm font-semibold tabular-nums',
-            needsAttention ? 'text-warning-foreground' : 'text-info-foreground',
-            isCaughtUp && 'sr-only',
+            'text-sm font-semibold tabular-nums text-info-foreground',
+            !hasSuggestions && 'sr-only',
           )}
           aria-live="polite"
         >
-          {needsAttention && `${readiness.blockingIssues.length} required`}
           {hasSuggestions &&
-            `${needsAttention ? ' · ' : ''}${readiness.recommendations.length} ${readiness.recommendations.length === 1 ? 'suggestion' : 'suggestions'}`}
+            `${readiness.recommendations.length} ${readiness.recommendations.length === 1 ? 'suggestion' : 'suggestions'}`}
         </p>
       </div>
       {isCaughtUp && (
