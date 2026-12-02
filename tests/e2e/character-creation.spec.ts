@@ -689,9 +689,6 @@ test('creates a complete character and persists it across a full reload', async 
     await expect(next).toBeEnabled()
 
     await page.setViewportSize({ width: 900, height: 640 })
-    await expect
-      .poll(async () => (await chooseOne.boundingBox())!.y - (await included.boundingBox())!.y)
-      .toBeGreaterThan(0)
     await backgroundPackage.scrollIntoViewIfNeeded()
     await expect(backgroundPackage).toBeInViewport()
     await backgroundPackage.click()
@@ -747,23 +744,16 @@ test('creates a complete character and persists it across a full reload', async 
     await expect(dialog.getByText('27 of 27 points remaining')).toBeVisible()
     await dialog.getByRole('button', { name: 'Increase strength' }).click()
     await expect(dialog.getByText('26 of 27 points remaining')).toBeVisible()
-    await expect(next).toBeDisabled()
-    await next.press('Enter')
-    const headingRow = dialog
-      .getByRole('heading', { name: 'Set ability scores' })
-      .locator('xpath=../..')
-    const pointBuyWarning = headingRow.getByRole('alert')
-    await expect(pointBuyWarning).toHaveText(/Spend all 27 Point Buy points before continuing/)
+    await expect(next).toBeEnabled()
     for (const [ability, increases] of [
       ['strength', 6],
       ['dexterity', 7],
-      ['constitution', 7],
+      ['constitution', 6],
     ] as const) {
       const increase = dialog.getByRole('button', { name: `Increase ${ability}` })
       for (let index = 0; index < increases; index++) await increase.click()
     }
-    await expect(dialog.getByText('0 of 27 points remaining')).toBeVisible()
-    await expect(pointBuyWarning).toHaveCount(0)
+    await expect(dialog.getByText('2 of 27 points remaining')).toBeVisible()
     await next.click()
   })
 
@@ -858,13 +848,13 @@ test('creates a complete character and persists it across a full reload', async 
     'aria-selected',
     'true',
   )
-  await expect(page.getByText('0 of 27 points remaining')).toBeVisible()
-  await page.getByRole('button', { name: 'Decrease dexterity' }).click()
   await expect(page.getByText('2 of 27 points remaining')).toBeVisible()
+  await page.getByRole('button', { name: 'Decrease dexterity' }).click()
+  await expect(page.getByText('4 of 27 points remaining')).toBeVisible()
   const increaseWisdom = page.getByRole('button', { name: 'Increase wisdom' })
   await increaseWisdom.click()
   await increaseWisdom.click()
-  await expect(page.getByText('0 of 27 points remaining')).toBeVisible()
+  await expect(page.getByText('2 of 27 points remaining')).toBeVisible()
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect
     .poll(async () => {
@@ -1050,9 +1040,22 @@ test('edits race options in the responsive Race step and saves the latest draft'
     .toBeGreaterThan(0)
   await page.setViewportSize({ width: 1280, height: 720 })
   await expect
-    .poll(async () => (await choices.boundingBox())!.x - (await description.boundingBox())!.x)
+    .poll(async () => (await choices.boundingBox())!.y - (await description.boundingBox())!.y)
     .toBeGreaterThan(0)
-  await page.screenshot({ path: test.info().outputPath('creator-race-side-by-side.png') })
+  const resize = choices.getByRole('separator', { name: 'Resize Race Options' })
+  const originalHeight = (await choices.boundingBox())!.height
+  await resize.press('ArrowUp')
+  await expect
+    .poll(async () => (await choices.boundingBox())!.height)
+    .toBeGreaterThan(originalHeight)
+  await resize.press('Home')
+  await expect(resize).toHaveAttribute(
+    'aria-valuenow',
+    (await resize.getAttribute('aria-valuemin'))!,
+  )
+  await resize.press('ArrowUp')
+  await resize.press('ArrowUp')
+  await page.screenshot({ path: test.info().outputPath('creator-race-options.png') })
   const size = choices.getByRole('combobox', { name: 'Racial size' })
   await expect(size).toHaveText('Medium')
   await choose('Racial size', 'Small')
@@ -1103,12 +1106,25 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await page.setViewportSize({ width: 900, height: 640 })
   await expect(description).toBeVisible()
   await expect
-    .poll(async () => (await choices.boundingBox())!.x - (await description.boundingBox())!.x)
+    .poll(async () => (await choices.boundingBox())!.y - (await description.boundingBox())!.y)
     .toBeGreaterThan(0)
   await page.setViewportSize({ width: 760, height: 640 })
   await expect
     .poll(async () => (await choices.boundingBox())!.y - (await description.boundingBox())!.y)
     .toBeGreaterThan(0)
+  await resize.scrollIntoViewIfNeeded()
+  const compactGrip = (await resize.boundingBox())!
+  const compactHeight = (await choices.boundingBox())!.height
+  const compactGripX = compactGrip.x + compactGrip.width / 2
+  const compactGripY = compactGrip.y + compactGrip.height / 2
+  await page.mouse.move(compactGripX, compactGripY)
+  await page.mouse.down()
+  await page.mouse.move(compactGripX, compactGripY - 32, { steps: 4 })
+  await page.mouse.up()
+  await expect
+    .poll(async () => (await choices.boundingBox())!.height)
+    .toBeCloseTo(compactHeight + 32, 0)
+  expect((await resize.boundingBox())!.y).toBeCloseTo(compactGrip.y - 32, 0)
   await page.setViewportSize({ width: 900, height: 640 })
   await expect(choices.getByRole('button', { name: /^Remove Elvish/ })).toBeVisible()
   await expect(size).toHaveText('Small')

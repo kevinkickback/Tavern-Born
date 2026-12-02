@@ -351,137 +351,139 @@ export function BuildBackgroundPage() {
                   {filteredBackgrounds.length} / {backgrounds.length}
                 </span>
               </WorkspacePaneHeader>
-              <ScrollArea className="flex-1 overflow-hidden">
-                <div
-                  ref={backgroundSelectionRef}
-                  className={cn(
-                    'rounded-lg',
-                    backgroundSelectionHighlighted && 'animate-route-focus',
-                  )}
-                >
-                  {filteredBackgrounds.length === 0 && orderedBackgrounds.length > 0 && (
-                    <p className="px-4 py-3 text-xs text-muted-foreground">
-                      No backgrounds match your filters.
-                    </p>
-                  )}
-                  {filteredBackgrounds.map((bg) => {
-                    const key = JSON.stringify([bg.name, bg.source])
-                    const isSelected = selectedBackgroundKey === key
-                    const optionCount = optionCountByBackground.get(key) ?? 0
-                    return (
-                      <div
-                        key={key}
-                        ref={isSelected ? selectedBackgroundRef : null}
-                        className={cn(
-                          'relative flex w-full items-center gap-3 border-b border-border/70 px-3 py-2.5 transition-colors [scroll-margin-top:8px]',
-                          isSelected
-                            ? 'bg-surface-selected text-foreground'
-                            : 'hover:bg-surface-hover',
-                        )}
-                      >
-                        {isSelected && (
-                          <span className="absolute inset-y-1.5 left-0 w-0.5 bg-primary" />
-                        )}
-                        <button
-                          type="button"
-                          aria-pressed={isSelected}
-                          onClick={() => handleBackground(bg.name, bg.source)}
-                          className="flex items-center gap-3 min-w-0 flex-1 text-left"
-                        >
-                          <div
-                            aria-hidden="true"
-                            className={cn(
-                              'flex size-8 shrink-0 select-none items-center justify-center rounded-md text-xs font-semibold',
-                              isSelected
-                                ? 'bg-primary/20 text-primary'
-                                : 'bg-muted text-muted-foreground',
-                            )}
-                          >
-                            {bg.name.charAt(0).toUpperCase()}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-semibold text-sm truncate">{bg.name}</div>
-                          </div>
-                        </button>
-                        <div className="flex max-w-[50%] min-w-0 flex-wrap items-center justify-end gap-1">
-                          {optionCount > 0 && (
-                            <Badge variant="secondary" className="px-1.5 py-0">
-                              {optionCount} item option{optionCount === 1 ? '' : 's'}
-                            </Badge>
-                          )}
-                          <Badge variant="outline">{bg.source}</Badge>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </ScrollArea>
-              <WorkspaceOriginOptions
-                ref={optionsRef}
-                tabIndex={-1}
-                title="Background Options"
-                emptyMessage={emptyMessage}
-              >
-                {hasAbilityOptions && normalizedBg && (
-                  <BackgroundAbilityBonusPanel
-                    layout="inline"
-                    data={bgAsiData}
-                    block={block}
-                    blockIndex={blockIndex}
-                    choices={abilityChoices}
-                    fixedAssignment={fixedAssignment}
-                    onChoicesChange={(index, picks) => {
-                      const selectedBlock = bgAsiData.blocks[index]
-                      applyBackgroundAbilityChoices(
-                        normalizedBg,
-                        index,
-                        selectedBlock && isFixedBackgroundAbilityBlock(selectedBlock)
-                          ? [...selectedBlock.from]
-                          : picks,
-                      )
-                    }}
-                  />
-                )}
-                {!!choiceGroups?.choices.length && (
-                  <CreatorChoices
-                    key={JSON.stringify([selectedBackgroundKey, focusedOptionId])}
-                    scope="background"
-                    groups={choiceGroups}
-                    editFeatsHere={false}
-                    focusedChoiceId={focusedOptionId}
-                  />
-                )}
-                {unavailableFeatChoices.map(({ id }) => (
-                  <RaceChoiceRow
-                    key={id}
-                    ref={id === focusedChoice?.id ? unavailableFeatFocus.ref : undefined}
-                    highlighted={id === focusedChoice?.id && unavailableFeatFocus.highlighted}
-                    title="Origin Feat"
-                  >
-                    <p className="text-xs text-warning-foreground">
-                      Restore the required sources to see eligible feats.
-                    </p>
-                  </RaceChoiceRow>
-                ))}
-                {hasEquipmentActions && (
-                  <section
-                    ref={equipmentChoiceRef}
-                    className={equipmentChoiceHighlighted ? 'animate-route-focus' : undefined}
-                    data-background-equipment-hint
-                  >
-                    {applyCurrentEquipment && (
-                      <WorkbenchEquipmentApplication onApply={applyCurrentEquipment} />
+              <div className="flex min-h-0 flex-1 flex-col">
+                <ScrollArea className="min-h-0 flex-1 overflow-hidden">
+                  <div
+                    ref={backgroundSelectionRef}
+                    className={cn(
+                      'rounded-lg',
+                      backgroundSelectionHighlighted && 'animate-route-focus',
                     )}
-                    <WorkbenchEquipmentChoices
-                      owner="Background"
-                      key={selectedBackgroundKey}
-                      decisions={equipmentDecisions}
-                      picker={equipmentPicker}
-                      focusFallback={() => optionsRef.current?.focus()}
+                  >
+                    {filteredBackgrounds.length === 0 && orderedBackgrounds.length > 0 && (
+                      <p className="px-4 py-3 text-xs text-muted-foreground">
+                        No backgrounds match your filters.
+                      </p>
+                    )}
+                    {filteredBackgrounds.map((bg) => {
+                      const key = JSON.stringify([bg.name, bg.source])
+                      const isSelected = selectedBackgroundKey === key
+                      const optionCount = optionCountByBackground.get(key) ?? 0
+                      return (
+                        <div
+                          key={key}
+                          ref={isSelected ? selectedBackgroundRef : null}
+                          className={cn(
+                            'relative flex w-full items-center gap-3 border-b border-border/70 px-3 py-2.5 transition-colors [scroll-margin-top:8px]',
+                            isSelected
+                              ? 'bg-surface-selected text-foreground'
+                              : 'hover:bg-surface-hover',
+                          )}
+                        >
+                          {isSelected && (
+                            <span className="absolute inset-y-1.5 left-0 w-0.5 bg-primary" />
+                          )}
+                          <button
+                            type="button"
+                            aria-pressed={isSelected}
+                            onClick={() => handleBackground(bg.name, bg.source)}
+                            className="flex items-center gap-3 min-w-0 flex-1 text-left"
+                          >
+                            <div
+                              aria-hidden="true"
+                              className={cn(
+                                'flex size-8 shrink-0 select-none items-center justify-center rounded-md text-xs font-semibold',
+                                isSelected
+                                  ? 'bg-primary/20 text-primary'
+                                  : 'bg-muted text-muted-foreground',
+                              )}
+                            >
+                              {bg.name.charAt(0).toUpperCase()}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-semibold text-sm truncate">{bg.name}</div>
+                            </div>
+                          </button>
+                          <div className="flex max-w-[50%] min-w-0 flex-wrap items-center justify-end gap-1">
+                            {optionCount > 0 && (
+                              <Badge variant="secondary" className="px-1.5 py-0">
+                                {optionCount} item option{optionCount === 1 ? '' : 's'}
+                              </Badge>
+                            )}
+                            <Badge variant="outline">{bg.source}</Badge>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </ScrollArea>
+                <WorkspaceOriginOptions
+                  ref={optionsRef}
+                  tabIndex={-1}
+                  title="Background Options"
+                  emptyMessage={emptyMessage}
+                >
+                  {hasAbilityOptions && normalizedBg && (
+                    <BackgroundAbilityBonusPanel
+                      layout="inline"
+                      data={bgAsiData}
+                      block={block}
+                      blockIndex={blockIndex}
+                      choices={abilityChoices}
+                      fixedAssignment={fixedAssignment}
+                      onChoicesChange={(index, picks) => {
+                        const selectedBlock = bgAsiData.blocks[index]
+                        applyBackgroundAbilityChoices(
+                          normalizedBg,
+                          index,
+                          selectedBlock && isFixedBackgroundAbilityBlock(selectedBlock)
+                            ? [...selectedBlock.from]
+                            : picks,
+                        )
+                      }}
                     />
-                  </section>
-                )}
-              </WorkspaceOriginOptions>
+                  )}
+                  {!!choiceGroups?.choices.length && (
+                    <CreatorChoices
+                      key={JSON.stringify([selectedBackgroundKey, focusedOptionId])}
+                      scope="background"
+                      groups={choiceGroups}
+                      editFeatsHere={false}
+                      focusedChoiceId={focusedOptionId}
+                    />
+                  )}
+                  {unavailableFeatChoices.map(({ id }) => (
+                    <RaceChoiceRow
+                      key={id}
+                      ref={id === focusedChoice?.id ? unavailableFeatFocus.ref : undefined}
+                      highlighted={id === focusedChoice?.id && unavailableFeatFocus.highlighted}
+                      title="Origin Feat"
+                    >
+                      <p className="text-xs text-warning-foreground">
+                        Restore the required sources to see eligible feats.
+                      </p>
+                    </RaceChoiceRow>
+                  ))}
+                  {hasEquipmentActions && (
+                    <section
+                      ref={equipmentChoiceRef}
+                      className={equipmentChoiceHighlighted ? 'animate-route-focus' : undefined}
+                      data-background-equipment-hint
+                    >
+                      {applyCurrentEquipment && (
+                        <WorkbenchEquipmentApplication onApply={applyCurrentEquipment} />
+                      )}
+                      <WorkbenchEquipmentChoices
+                        owner="Background"
+                        key={selectedBackgroundKey}
+                        decisions={equipmentDecisions}
+                        picker={equipmentPicker}
+                        focusFallback={() => optionsRef.current?.focus()}
+                      />
+                    </section>
+                  )}
+                </WorkspaceOriginOptions>
+              </div>
             </div>
           }
           right={

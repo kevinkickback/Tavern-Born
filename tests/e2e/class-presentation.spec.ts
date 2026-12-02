@@ -86,6 +86,15 @@ test('@focused Class header, level filter and replacement choices preserve indep
   await expect(header.getByRole('status', { name: 'Class level' })).toHaveText('Level 6')
   const options = page.getByRole('region', { name: 'Class Options' })
   expect((await options.boundingBox())?.height).toBeCloseTo(360, 0)
+  const resize = options.getByRole('separator', { name: 'Resize Class Options' })
+  const grip = (await resize.boundingBox())!
+  const gripX = grip.x + grip.width / 2
+  const gripY = grip.y + grip.height / 2
+  await page.mouse.move(gripX, gripY)
+  await page.mouse.down()
+  await page.mouse.move(gripX, gripY - 64, { steps: 4 })
+  await page.mouse.up()
+  await expect.poll(async () => (await options.boundingBox())!.height).toBeGreaterThan(360)
   const filter = options.getByRole('combobox', { name: 'Filter class options by level' })
   const level = options.getByRole('region', { name: 'Level 1 options' })
   const levelTwo = options.getByRole('region', { name: 'Level 2 options' })
@@ -96,7 +105,7 @@ test('@focused Class header, level filter and replacement choices preserve indep
   await page.getByRole('option', { name: 'Level 2', exact: true }).click()
   await expect(level).toHaveCount(0)
   await expect(levelTwo).toBeVisible()
-  const features = page.getByRole('region', { name: 'Class features' })
+  const features = page.getByRole('region', { name: 'Class features', exact: true })
   const equipment = features.getByRole('button', { name: 'Starting equipment', exact: true })
   await expect(equipment.getByText('Lvl 1', { exact: true })).toBeVisible()
   expect(
@@ -247,6 +256,17 @@ test('@focused Class header, level filter and replacement choices preserve indep
       .evaluate((element) => element.getBoundingClientRect().height)
   const optionsHeight = await headerHeight('Class Options')
   await page.screenshot({ path: info.outputPath('class-minimum-window.png') })
+  await resize.press('End')
+  const optionBottom = await options.evaluate((section) => {
+    return (
+      section.getBoundingClientRect().bottom - section.parentElement!.getBoundingClientRect().bottom
+    )
+  })
+  expect(optionBottom).toBeCloseTo(0, 0)
+  expect(
+    await features.evaluate((section) => section.parentElement!.clientHeight),
+  ).toBeGreaterThanOrEqual(72)
+  await resize.press('Home')
 
   await page.setViewportSize({ width: 900, height: 760 })
   await page.getByRole('tab', { name: 'Class and options' }).click()

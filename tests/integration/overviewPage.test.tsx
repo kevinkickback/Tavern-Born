@@ -17,6 +17,7 @@ import { useGameDataStore } from '@/store/gameDataStore'
 import type { Class5e, ClassFeature, Race5e } from '@/types/5etools'
 import fighterRules from '../../resources/srd/data/class/class-fighter.json'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeBundledClassCastingLayer } from '../fixtures/classCastingFixtures'
 import {
   makeClassFixture,
   makeGameDataFixture,
@@ -449,8 +450,11 @@ describe('BuildOverviewPage', () => {
   test('shows the complete character snapshot in gameplay tabs', async () => {
     const user = userEvent.setup()
     const gameData = useGameDataStore.getState().gameData!
+    const wizardData = makeBundledClassCastingLayer('class/class-wizard.json')
     const enrichedData = {
       ...gameData,
+      classes: [...gameData.classes, ...wizardData.classes],
+      classCastingSources: wizardData.classCastingSources,
       organizations: [
         {
           name: 'The Harpers',
@@ -461,6 +465,7 @@ describe('BuildOverviewPage', () => {
       ],
       feats: [{ name: 'Alert', source: 'TEST', entries: ['Always ready for danger.'] }],
       classFeatures: [
+        ...wizardData.classFeatures,
         {
           name: 'Second Wind',
           source: 'TEST',
@@ -486,6 +491,8 @@ describe('BuildOverviewPage', () => {
     const current = useCharacterStore.getState().activeCharacter!
     const character = {
       ...current,
+      classProgression: [...current.classProgression, { name: 'Wizard', source: 'PHB', levels: 1 }],
+      allowedSources: [...(current.allowedSources ?? []), 'PHB'],
       portrait: 'assets/images/characters/placeholder_char_card.jpg',
       hitPoints: { current: 7, temporary: 3 },
       details: {
@@ -553,6 +560,7 @@ describe('BuildOverviewPage', () => {
       ],
       spells: {
         ...current.spells,
+        spellSlots: { 1: { max: 2, used: 1 } },
         spellProfiles: current.spells.spellProfiles.map((profile) =>
           profile.type === 'special'
             ? { ...profile, spellsKnown: ['Magic Missile|TEST'] }
@@ -634,10 +642,17 @@ describe('BuildOverviewPage', () => {
     await user.keyboard('{Escape}')
 
     await user.click(screen.getByRole('tab', { name: 'Feats' }))
+    expect(screen.getByRole('heading', { name: 'Optional Features' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Alert' }))
     expect(screen.getByText('Always ready for danger.')).toBeTruthy()
     await user.keyboard('{Escape}')
     await user.click(screen.getByRole('tab', { name: 'Spells' }))
+    const spellPanel = within(screen.getByRole('tabpanel', { name: 'Spells' }))
+    expect(spellPanel.getByText('Wizard', { exact: true }).classList.contains('text-accent')).toBe(
+      true,
+    )
+    expect(spellPanel.getByRole('heading', { name: 'Spell slots' })).toBeTruthy()
+    expect(spellPanel.getByText('Level 1: 2', { exact: true })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Magic Missile' }))
     expect(screen.getByText('Three glowing darts.')).toBeTruthy()
     await user.keyboard('{Escape}')
@@ -655,6 +670,8 @@ describe('BuildOverviewPage', () => {
     expect(screen.getByText('Test action description.')).toBeTruthy()
     await user.keyboard('{Escape}')
     await user.click(screen.getByRole('tab', { name: 'Equipment' }))
+    expect(screen.getByRole('heading', { name: 'Inventory' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Currency' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Magic Wand ×1' }))
     expect(screen.getByText('A carved wand.')).toBeTruthy()
     expect(screen.getByText('1 lb each')).toBeTruthy()
@@ -663,6 +680,7 @@ describe('BuildOverviewPage', () => {
     ).toBeNull()
     await user.keyboard('{Escape}')
     await user.click(screen.getByRole('tab', { name: 'Resources' }))
+    expect(screen.queryByRole('heading', { name: 'Spell slots' })).toBeNull()
     expect(screen.getByText('Poisoned')).toBeTruthy()
     expect(screen.queryByText('Organization')).toBeNull()
     expect(screen.queryByText('Spend a use to focus.')).toBeNull()
@@ -671,6 +689,9 @@ describe('BuildOverviewPage', () => {
     expect(resource.queryByText(/2\/2 available/)).toBeNull()
     expect(resource.getByText('Spend a use to focus.')).toBeTruthy()
     await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('tab', { name: 'Sources' }))
+    expect(screen.getByRole('heading', { name: 'Content' })).toBeTruthy()
 
     const restrictedCharacter = { ...character, allowedSources: ['OTHER'] }
     await act(() => {

@@ -58,6 +58,15 @@
     }
   }
 
+  .overview-inventory-layout,
+  .overview-action-groups {
+    @apply grid gap-y-3;
+
+    > section + section {
+      @apply border-t border-border pt-3;
+    }
+  }
+
   .overview-proficiency-marker {
     @apply text-base leading-none;
   }
@@ -261,6 +270,32 @@
 
         > :last-child {
           @apply border-l border-border pt-0 pl-5;
+        }
+      }
+
+      .overview-inventory-layout:has(> :nth-child(2)) {
+        @apply gap-x-5;
+        grid-template-columns: minmax(0, 3fr) minmax(10rem, 1fr);
+
+        > :nth-child(2) {
+          @apply border-s border-t-0 ps-5 pt-0;
+        }
+      }
+
+      .overview-action-groups {
+        @apply grid-cols-2 gap-x-5;
+
+        > section + section {
+          @apply border-t-0 pt-0;
+        }
+
+        > [data-attack-group],
+        > :only-child {
+          @apply col-span-full;
+        }
+
+        > [data-attack-group]:not(:only-child) {
+          @apply border-b border-border pb-3;
         }
       }
 

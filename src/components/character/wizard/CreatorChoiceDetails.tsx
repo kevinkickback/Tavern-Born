@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { WorkspaceOriginOptions } from '@/components/workspace/WorkspaceOriginOptions'
-import { cn } from '@/lib/utils'
 import { CreatorEntityDetails } from '../DetailCards'
 
 export function CreatorChoiceDetails({
@@ -24,15 +23,10 @@ export function CreatorChoiceDetails({
       subtitle={subtitle}
       placeholder={`Select a ${kind.toLowerCase()} to view details`}
     >
-      <div
-        className={cn(
-          'grid min-h-0 flex-1 gap-3 md:overflow-hidden',
-          hasChoices ? 'creator-choice-layout' : 'md:grid-rows-[minmax(0,1fr)_auto]',
-        )}
-      >
+      <div className="flex h-[clamp(18rem,65dvh,34rem)] min-h-0 min-w-0 flex-none flex-col overflow-hidden md:h-auto md:flex-1">
         <section
           aria-label={`${kind} Details`}
-          className="@container min-h-0 min-w-0 space-y-2 px-0.5 md:overflow-y-auto md:overscroll-contain md:pr-2"
+          className="@container min-h-0 min-w-0 flex-1 space-y-2 overflow-y-auto pb-2 pr-2 md:overscroll-contain"
           // biome-ignore lint/a11y/noNoninteractiveTabindex: Scrollable rules also need keyboard access.
           tabIndex={0}
         >
@@ -40,7 +34,8 @@ export function CreatorChoiceDetails({
         </section>
         <WorkspaceOriginOptions
           title={`${kind} Options`}
-          className="creator-options h-auto max-h-none min-h-0 rounded-md border border-primary/30 [&>div:first-child]:min-h-9 [&>div]:px-3 [&_[data-slot=choice-row]]:py-2"
+          wizard
+          className="creator-options [&_[data-slot=choice-row]]:py-2"
         >
           <div hidden={!hasChoices}>{choices}</div>
           {!hasChoices && (

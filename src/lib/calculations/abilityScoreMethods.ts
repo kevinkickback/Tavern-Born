@@ -14,15 +14,28 @@ function formatScoreList(scores: readonly number[]): string {
   return `${scores.slice(0, -1).join(', ')}, and ${scores[scores.length - 1]}`
 }
 
-export function isPointBuyComplete(scores: readonly number[], originSystem: OriginSystem): boolean {
-  const { pointBuyMin, pointBuyMax, pointBuyCosts, pointBuyBudget } =
-    CORE_RULES_METADATA[originSystem]
+function getPointBuyPointsSpent(scores: readonly number[], originSystem: OriginSystem) {
+  const { pointBuyMin, pointBuyMax, pointBuyCosts } = CORE_RULES_METADATA[originSystem]
   const costs: Readonly<Record<number, number>> = pointBuyCosts
 
+  const isValid = scores.every(
+    (score) => Number.isInteger(score) && score >= pointBuyMin && score <= pointBuyMax,
+  )
+  return isValid ? scores.reduce((spent, score) => spent + (costs[score] ?? 0), 0) : undefined
+}
+
+export function isPointBuyWithinBudget(
+  scores: readonly number[],
+  originSystem: OriginSystem,
+): boolean {
+  const spent = getPointBuyPointsSpent(scores, originSystem)
+  return spent !== undefined && spent <= CORE_RULES_METADATA[originSystem].pointBuyBudget
+}
+
+export function isPointBuyComplete(scores: readonly number[], originSystem: OriginSystem): boolean {
   return (
-    scores.every(
-      (score) => Number.isInteger(score) && score >= pointBuyMin && score <= pointBuyMax,
-    ) && scores.reduce((spent, score) => spent + (costs[score] ?? 0), 0) === pointBuyBudget
+    getPointBuyPointsSpent(scores, originSystem) ===
+    CORE_RULES_METADATA[originSystem].pointBuyBudget
   )
 }
 

@@ -108,6 +108,24 @@ test('Overview loads live character details and saves level changes', async ({ p
         name: 'Vaela at rest',
         portrait: undefined,
         equipment: [],
+        manualActions: [
+          {
+            id: 'manual:focus',
+            name: 'Focus',
+            description: 'Take a moment to focus.',
+            kind: 'action',
+            active: true,
+            source: { kind: 'manual', name: 'Focus' },
+          },
+          {
+            id: 'manual:regroup',
+            name: 'Regroup',
+            description: 'Prepare to regroup.',
+            kind: 'bonus-action',
+            active: true,
+            source: { kind: 'manual', name: 'Regroup' },
+          },
+        ],
       },
     ],
   })
@@ -207,6 +225,11 @@ test('Overview loads live character details and saves level changes', async ({ p
   const inventory = details.getByRole('tabpanel', { name: 'Equipment', exact: true })
   await expect(inventory.getByRole('button', { name: 'Lantern ×1', exact: true })).toBeVisible()
   await expect(inventory.getByText('28 GP')).toBeVisible()
+  const inventoryHeading = inventory.getByRole('heading', { name: 'Inventory' })
+  const currencyHeading = inventory.getByRole('heading', { name: 'Currency' })
+  expect((await currencyHeading.boundingBox())!.x).toBeGreaterThan(
+    (await inventoryHeading.boundingBox())!.x,
+  )
   await tabs.getByRole('tab', { name: 'Sources', exact: true }).click()
   const sourceRows = details.getByRole('list', { name: 'Content sources' }).getByRole('listitem')
   await expect(sourceRows).toHaveCount(3)
@@ -286,6 +309,20 @@ test('Overview loads live character details and saves level changes', async ({ p
   await expect(attention.getByRole('button', { name: /View all/ })).toHaveCount(0)
   await tabs.getByRole('tab', { name: 'Equipment', exact: true }).click()
   await expect(equipment.getByText('No equipment carried.')).toBeVisible()
+
+  await page.setViewportSize({ width: 1672, height: 1110 })
+  await tabs.getByRole('tab', { name: 'Attacks & actions' }).click()
+  const actionPanel = details.getByRole('tabpanel', { name: 'Attacks & actions' })
+  await expect(actionPanel.getByRole('heading', { name: 'Attacks', exact: true })).toHaveCount(0)
+  const actionHeading = actionPanel.getByRole('heading', { name: 'Actions', exact: true })
+  const bonusHeading = actionPanel.getByRole('heading', { name: 'Bonus Actions', exact: true })
+  expect((await bonusHeading.boundingBox())!.x).toBeGreaterThan(
+    (await actionHeading.boundingBox())!.x,
+  )
+  expect((await bonusHeading.boundingBox())!.y).toBeCloseTo(
+    (await actionHeading.boundingBox())!.y,
+    0,
+  )
 })
 
 test('Overview keeps setup choices and class actions reachable at different widths', async ({

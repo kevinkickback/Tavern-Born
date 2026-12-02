@@ -1,5 +1,5 @@
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
-import { isPointBuyComplete } from '@/lib/calculations/abilityScoreMethods'
+import { isPointBuyWithinBudget } from '@/lib/calculations/abilityScoreMethods'
 import { getAbilityScoreCap } from '@/lib/calculations/gameRules'
 import { getAvailableSubraces, requiresDraconicAncestry } from '@/lib/calculations/raceUtils'
 import type { Race5e } from '@/types/5etools'
@@ -79,12 +79,16 @@ export function validateStep(
     }
     if (
       characterData.abilityScoreMethod === 'point-buy' &&
-      !isPointBuyComplete(Object.values(characterData.abilityScores), characterData.originSystem)
+      !isPointBuyWithinBudget(
+        Object.values(characterData.abilityScores),
+        characterData.originSystem,
+      )
     ) {
-      const { pointBuyBudget } = CORE_RULES_METADATA[characterData.originSystem]
+      const { pointBuyBudget, pointBuyMin, pointBuyMax } =
+        CORE_RULES_METADATA[characterData.originSystem]
       return {
         valid: false,
-        error: `Spend all ${pointBuyBudget} Point Buy points before continuing.`,
+        error: `Set Point Buy scores from ${pointBuyMin} to ${pointBuyMax} and spend at most ${pointBuyBudget} points.`,
       }
     }
   }

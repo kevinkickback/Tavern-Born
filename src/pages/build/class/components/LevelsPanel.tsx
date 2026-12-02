@@ -908,97 +908,99 @@ export function BuildClassLevelsPanel({
         )}
       </ClassProgressionControls>
 
-      <ScrollArea className="@container min-h-0 flex-1 overflow-hidden">
-        {classProgression.length === 0 ? (
-          <div
-            ref={classPickerRef}
-            className={cn(
-              'flex h-40 flex-col items-center justify-center gap-3 rounded-lg text-muted-foreground',
-              classPickerHighlighted && 'animate-route-focus',
-            )}
-          >
-            <Sword className="h-8 w-8 opacity-30" weight="duotone" />
-            <p className="text-sm">No class selected</p>
-            <Button size="sm" onClick={onOpenClassPicker}>
-              Choose a Class
-            </Button>
-          </div>
-        ) : ruleFeatures.length ? (
-          <section aria-label="Class features" className="px-4 py-2">
-            <h4 className="py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Class features
-            </h4>
-            <BuildClassPassiveFeatureList
-              passiveFeatures={ruleFeatures}
-              focusLevel={focusIsOnAnOptionLevel ? undefined : focusLevel}
-              selectedFeature={selectedFeature}
-              viewingSubclassData={viewingSubclassData}
-              detailCollapsed={detailCollapsed}
-              onSelectFeature={onSelectFeature}
-              onExpandDetails={onExpandDetails}
-            />
-          </section>
-        ) : (
-          <p className="py-8 text-center text-sm text-muted-foreground">
-            No feature data available
-          </p>
-        )}
-      </ScrollArea>
-      <WorkspaceOriginOptions
-        ref={classChoiceRef}
-        className={classChoiceHighlighted ? 'animate-route-focus' : undefined}
-        title="Class Options"
-        contentKey={selectedOptionLevel}
-        headerAction={
-          <Select
-            value={selectedOptionLevel}
-            onValueChange={setRequestedOptionLevel}
-            disabled={!optionGroups.length}
-          >
-            <SelectTrigger
-              aria-label="Filter class options by level"
-              size="sm"
-              className="w-28 shrink-0 bg-background text-xs"
+      <div className="flex min-h-0 flex-1 flex-col">
+        <ScrollArea className="@container min-h-0 flex-1 overflow-hidden">
+          {classProgression.length === 0 ? (
+            <div
+              ref={classPickerRef}
+              className={cn(
+                'flex h-40 flex-col items-center justify-center gap-3 rounded-lg text-muted-foreground',
+                classPickerHighlighted && 'animate-route-focus',
+              )}
             >
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent align="end">
-              <SelectItem value="all">All levels</SelectItem>
-              {optionGroups.map(({ level }) => (
-                <SelectItem key={level} value={String(level)}>
-                  Level {level}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        }
-        emptyMessage={
-          optionGroups.length
-            ? undefined
-            : viewingClass
-              ? 'This class has no options to configure at its current level.'
-              : 'Choose a class to see its options.'
-        }
-      >
-        {visibleOptionGroups.map(({ level, content }) => (
-          <section
-            key={level}
-            aria-label={`Level ${level} options`}
-            ref={level === focusLevel ? levelRef : undefined}
-            className={cn(
-              'pb-1',
-              level === focusLevel && levelHighlighted && 'animate-route-focus',
-            )}
-          >
-            <div className="flex flex-wrap items-center gap-2 border-b border-primary/25 py-2.5">
-              <h4 className="text-xs font-semibold uppercase tracking-wide text-primary">
-                Level {level}
-              </h4>
+              <Sword className="h-8 w-8 opacity-30" weight="duotone" />
+              <p className="text-sm">No class selected</p>
+              <Button size="sm" onClick={onOpenClassPicker}>
+                Choose a Class
+              </Button>
             </div>
-            {content}
-          </section>
-        ))}
-      </WorkspaceOriginOptions>
+          ) : ruleFeatures.length ? (
+            <section aria-label="Class features" className="px-4 py-2">
+              <h4 className="py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Class features
+              </h4>
+              <BuildClassPassiveFeatureList
+                passiveFeatures={ruleFeatures}
+                focusLevel={focusIsOnAnOptionLevel ? undefined : focusLevel}
+                selectedFeature={selectedFeature}
+                viewingSubclassData={viewingSubclassData}
+                detailCollapsed={detailCollapsed}
+                onSelectFeature={onSelectFeature}
+                onExpandDetails={onExpandDetails}
+              />
+            </section>
+          ) : (
+            <p className="py-8 text-center text-sm text-muted-foreground">
+              No feature data available
+            </p>
+          )}
+        </ScrollArea>
+        <WorkspaceOriginOptions
+          ref={classChoiceRef}
+          className={classChoiceHighlighted ? 'animate-route-focus' : undefined}
+          title="Class Options"
+          contentKey={selectedOptionLevel}
+          headerAction={
+            <Select
+              value={selectedOptionLevel}
+              onValueChange={setRequestedOptionLevel}
+              disabled={!optionGroups.length}
+            >
+              <SelectTrigger
+                aria-label="Filter class options by level"
+                size="sm"
+                className="w-28 shrink-0 bg-background text-xs"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent align="end">
+                <SelectItem value="all">All levels</SelectItem>
+                {optionGroups.map(({ level }) => (
+                  <SelectItem key={level} value={String(level)}>
+                    Level {level}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
+          emptyMessage={
+            optionGroups.length
+              ? undefined
+              : viewingClass
+                ? 'This class has no options to configure at its current level.'
+                : 'Choose a class to see its options.'
+          }
+        >
+          {visibleOptionGroups.map(({ level, content }) => (
+            <section
+              key={level}
+              aria-label={`Level ${level} options`}
+              ref={level === focusLevel ? levelRef : undefined}
+              className={cn(
+                'pb-1',
+                level === focusLevel && levelHighlighted && 'animate-route-focus',
+              )}
+            >
+              <div className="flex flex-wrap items-center gap-2 border-b border-primary/25 py-2.5">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-primary">
+                  Level {level}
+                </h4>
+              </div>
+              {content}
+            </section>
+          ))}
+        </WorkspaceOriginOptions>
+      </div>
     </div>
   )
 }

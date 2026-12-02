@@ -523,13 +523,13 @@ export function CharacterOverviewDetails({
   const actionsSection = (
     <>
       {nonSpellActions.length ? (
-        <div className="space-y-4">
+        <div className="overview-action-groups">
           {ACTION_GROUPS.map(({ kind, label }) => {
             const grouped = nonSpellActions.filter((action) => action.kind === kind)
             if (!grouped.length) return null
             const repeatedActions = duplicateNames(grouped)
             return (
-              <section key={kind}>
+              <section key={kind} data-attack-group={kind === 'attack' || undefined}>
                 <h3 className="mb-2 overview-detail-heading">{label}</h3>
                 <ul className={DETAIL_GRID}>
                   {grouped.map((action) => {
@@ -708,6 +708,7 @@ export function CharacterOverviewDetails({
 
   const featsSection = (
     <>
+      <h3 className="mb-2 overview-detail-heading">Optional Features</h3>
       {selectedFeats.length ? (
         <ul className={DETAIL_GRID}>
           {selectedFeats.map((feat) => {
@@ -749,7 +750,7 @@ export function CharacterOverviewDetails({
           <div className="overview-spellcasting divide-y divide-border">
             {spellcastingProfiles.map((detail) => (
               <div key={detail.profileId} className="py-2 text-sm first:pt-0">
-                <strong>{detail.sourceName}</strong>
+                <strong className="text-accent">{detail.sourceName}</strong>
                 <p className="text-muted-foreground">
                   {capitalizeLabel(detail.spellcastingAbility ?? 'Unselected ability')} · Save DC{' '}
                   {detail.spellSaveDC ?? '—'} · Spell attack{' '}
@@ -769,8 +770,7 @@ export function CharacterOverviewDetails({
                       key={`${slot.isPactMagic ? 'pact' : 'shared'}-${slot.level}`}
                       variant="outline"
                     >
-                      {slot.isPactMagic ? 'Pact ' : ''}Level {slot.level}: {slot.available}/
-                      {slot.max}
+                      {slot.isPactMagic ? 'Pact ' : ''}Level {slot.level}: {slot.max}
                     </Badge>
                   ))}
                 </div>
@@ -810,50 +810,55 @@ export function CharacterOverviewDetails({
   )
 
   const equipmentSection = (
-    <>
-      {calculation.equipment.all.length ? (
-        <ul className={DETAIL_GRID}>
-          {calculation.equipment.all.map((item, index) => {
-            const resolved = equipmentRules[index]
-            const previewEntries = resolved
-              ? getItemPreviewEntries(resolved, previewLookup, item.description)
-              : [item.description]
-            const rarity =
-              item.rarity && normalizeKey(item.rarity) !== 'none'
-                ? capitalizeLabel(item.rarity)
-                : undefined
-            return (
-              <OverviewRuleEntry
-                lookup={previewLookup}
-                key={item.id}
-                id={item.id}
-                name={`${item.name} ×${item.quantity}`}
-                source={item.source}
-                showSource={repeatedItems.has(normalizeKey(item.name))}
-                status={
-                  [
-                    item._unresolved
-                      ? 'Unresolved source'
-                      : resolved &&
-                          !availableItemKeys.has(getEntityLookupKey(resolved.name, resolved.source))
-                        ? 'Source unavailable'
-                        : undefined,
-                    item.equipped ? 'Equipped' : undefined,
-                    item.attuned ? 'Attuned' : undefined,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ') || undefined
-                }
-                entry={rarity ? [rarity, ...previewEntries] : previewEntries}
-              />
-            )
-          })}
-        </ul>
-      ) : (
-        <p className="text-sm text-muted-foreground">No equipment carried.</p>
-      )}
+    <div className="overview-inventory-layout">
+      <section className="min-w-0">
+        <h3 className="mb-2 overview-detail-heading">Inventory</h3>
+        {calculation.equipment.all.length ? (
+          <ul className={DETAIL_GRID}>
+            {calculation.equipment.all.map((item, index) => {
+              const resolved = equipmentRules[index]
+              const previewEntries = resolved
+                ? getItemPreviewEntries(resolved, previewLookup, item.description)
+                : [item.description]
+              const rarity =
+                item.rarity && normalizeKey(item.rarity) !== 'none'
+                  ? capitalizeLabel(item.rarity)
+                  : undefined
+              return (
+                <OverviewRuleEntry
+                  lookup={previewLookup}
+                  key={item.id}
+                  id={item.id}
+                  name={`${item.name} ×${item.quantity}`}
+                  source={item.source}
+                  showSource={repeatedItems.has(normalizeKey(item.name))}
+                  status={
+                    [
+                      item._unresolved
+                        ? 'Unresolved source'
+                        : resolved &&
+                            !availableItemKeys.has(
+                              getEntityLookupKey(resolved.name, resolved.source),
+                            )
+                          ? 'Source unavailable'
+                          : undefined,
+                      item.equipped ? 'Equipped' : undefined,
+                      item.attuned ? 'Attuned' : undefined,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || undefined
+                  }
+                  entry={rarity ? [rarity, ...previewEntries] : previewEntries}
+                />
+              )
+            })}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">No equipment carried.</p>
+        )}
+      </section>
       {character.currency && (
-        <div className="mt-2 border-t border-border pt-2">
+        <section className="min-w-0">
           <h3 className="overview-detail-heading">Currency</h3>
           <ul className="mt-1.5 flex flex-wrap gap-1.5">
             {CURRENCY.map(([coin, label, color]) => (
@@ -868,9 +873,9 @@ export function CharacterOverviewDetails({
               </li>
             ))}
           </ul>
-        </div>
+        </section>
       )}
-    </>
+    </div>
   )
 
   const defensiveLists = [
@@ -941,10 +946,7 @@ export function CharacterOverviewDetails({
             )}
         </section>
       </div>
-      {(hitDicePools.length > 0 ||
-        resources.length > 0 ||
-        unlimitedWildShape ||
-        spellcasting.slots.length > 0) && (
+      {(hitDicePools.length > 0 || resources.length > 0 || unlimitedWildShape) && (
         <div className="overview-detail-stack min-w-0">
           {hitDicePools.length > 0 && (
             <section>
@@ -1013,43 +1015,28 @@ export function CharacterOverviewDetails({
               </ul>
             </section>
           )}
-          {spellcasting.slots.length > 0 && (
-            <section>
-              <h3 className="overview-detail-heading">Spell slots</h3>
-              <dl className={cn(DETAIL_GRID, 'mt-1 gap-x-3')}>
-                {spellcasting.slots.map((slot) => (
-                  <div
-                    key={`${slot.isPactMagic ? 'pact' : 'shared'}-${slot.level}`}
-                    className="flex flex-wrap items-baseline gap-x-2"
-                  >
-                    <dt>
-                      {slot.isPactMagic ? 'Pact level' : 'Level'} {slot.level}
-                    </dt>
-                    <dd className="font-semibold text-primary tabular-nums">{slot.max}</dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          )}
         </div>
       )}
     </div>
   )
 
   const sourcesSection = (
-    <ul aria-label="Content sources" className={cn(DETAIL_GRID, 'overview-source-grid text-sm')}>
-      {sources.map(({ id, name, unavailable }) => (
-        <li key={id} className="overview-detail-item wrap-anywhere">
-          <span className="block font-medium">{name}</span>
-          {(name !== id || unavailable) && (
-            <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-              {name !== id && <span>{id}</span>}
-              {unavailable && <span>Unavailable</span>}
-            </span>
-          )}
-        </li>
-      ))}
-    </ul>
+    <>
+      <h3 className="mb-2 overview-detail-heading">Content</h3>
+      <ul aria-label="Content sources" className={cn(DETAIL_GRID, 'overview-source-grid text-sm')}>
+        {sources.map(({ id, name, unavailable }) => (
+          <li key={id} className="overview-detail-item wrap-anywhere">
+            <span className="block font-medium">{name}</span>
+            {(name !== id || unavailable) && (
+              <span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+                {name !== id && <span>{id}</span>}
+                {unavailable && <span>Unavailable</span>}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </>
   )
 
   const detailTabs = [
