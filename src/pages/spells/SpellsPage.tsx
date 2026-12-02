@@ -151,7 +151,6 @@ export function SpellsPage() {
     setRacialCastingAbility,
   } = useSpellProfileMutations(spellProfiles)
 
-  const [racialChoiceModalOpen, setRacialChoiceModalOpen] = useState(false)
   const [bonusSpellModalOpen, setBonusSpellModalOpen] = useState(false)
   const [classSpellOffer, setClassSpellOffer] = useState<ClassSpellOffer>()
   const [spellSearch, setSpellSearch] = useState('')
@@ -292,7 +291,6 @@ export function SpellsPage() {
                   context ?? {},
                 ))),
       )
-      available.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
       map.set(
         detail.profileId,
         available.map((spell) => {
@@ -303,8 +301,6 @@ export function SpellsPage() {
             item: {
               profileId: profile.id,
               profileLabel: getSpellProfileDisplayLabel(profile),
-              className: profile.className,
-              classSource: profile.classSource,
               name: formatSpellReference(spell.name, spell.source),
               level: spell.level,
               kind: 'spell',
@@ -312,7 +308,6 @@ export function SpellsPage() {
               alwaysPrepared,
               isFixed: fixedSet.has(spellKey),
               removable: false,
-              isPreparedCaster: true,
               castingNote: getFixedClassSpellCastingNotes(
                 calculationContext.fixedClassSpellStatuses,
                 formatSpellReference(spell.name, spell.source),
@@ -367,10 +362,7 @@ export function SpellsPage() {
           profileId: profile.id,
           profileLabel: getSpellProfileDisplayLabel(profile),
           removable: profile.type !== 'racial',
-          className: profile.className,
-          classSource: profile.classSource,
           alwaysPrepared,
-          isPreparedCaster: detail?.isPreparedCaster,
           name,
           level: spell?.level ?? 0,
           kind: 'cantrip',
@@ -392,10 +384,7 @@ export function SpellsPage() {
           profileId: profile.id,
           profileLabel: getSpellProfileDisplayLabel(profile),
           removable: profile.type !== 'racial',
-          className: profile.className,
-          classSource: profile.classSource,
           alwaysPrepared,
-          isPreparedCaster: detail?.isPreparedCaster,
           name,
           level: spell?.level ?? 1,
           kind: 'spell',
@@ -433,16 +422,7 @@ export function SpellsPage() {
       }
     }
 
-    return items.sort((a, b) => {
-      const aSpecial = a.profileId.startsWith('special:')
-      const bSpecial = b.profileId.startsWith('special:')
-      if (aSpecial !== bSpecial) return aSpecial ? 1 : -1
-      if (a.profileLabel !== b.profileLabel) {
-        return a.profileLabel.localeCompare(b.profileLabel)
-      }
-      if (a.level !== b.level) return a.level - b.level
-      return a.name.localeCompare(b.name)
-    })
+    return items
   }, [calculationContext, detailsByProfileId, ledger, spellByName, spellProfiles])
 
   const groupedItems = useMemo(() => {
@@ -690,7 +670,6 @@ export function SpellsPage() {
 
       setRacialSpellChoice(activeRacialChoice.profileId, activeRacialChoice.choiceId, names)
 
-      setRacialChoiceModalOpen(false)
       setActiveRacialChoice(null)
     },
     [activeRacialChoice, setRacialSpellChoice],
@@ -726,7 +705,6 @@ export function SpellsPage() {
       pool: choice.pool,
       selected: choice.selected,
     })
-    setRacialChoiceModalOpen(true)
   }
 
   const handleConfirmBonusSpells = (names: string[]) => {
@@ -832,18 +810,12 @@ export function SpellsPage() {
 
       <WorkspaceBody className="flex overflow-hidden">
         <SplitPane
-          className={cn(
-            'my-0 h-full overflow-visible',
-            !listCollapsed && !detailCollapsed && 'gap-3',
-          )}
+          className="my-0 h-full overflow-visible"
           leftClassName={cn(
-            '@container/spell-list rounded-lg bg-workspace-pane',
+            '@container/spell-list rounded-lg',
             listCollapsed ? 'border-0' : 'border border-border',
           )}
-          rightClassName={cn(
-            'rounded-lg bg-workspace-detail',
-            detailCollapsed ? 'border-0' : 'border border-border',
-          )}
+          rightClassName={cn('rounded-lg', detailCollapsed ? 'border-0' : 'border border-border')}
           leftCollapsed={listCollapsed}
           rightCollapsed={detailCollapsed}
           onLeftCollapsedChange={setListCollapsed}
@@ -870,7 +842,7 @@ export function SpellsPage() {
                           aria-selected={active}
                           onClick={() => setSelectedSpellView(value)}
                           className={cn(
-                            'relative flex h-full cursor-pointer items-center gap-2 border-b-2 px-1 text-xs font-semibold transition-colors',
+                            'flex h-full cursor-pointer items-center gap-2 border-b-2 px-1 text-xs font-semibold transition-colors',
                             active
                               ? 'border-primary text-foreground'
                               : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',
@@ -1025,11 +997,10 @@ export function SpellsPage() {
       </WorkspaceBody>
 
       <SpellSelectionModal
-        open={racialChoiceModalOpen && !!racialChoiceModalConfig}
+        open={!!racialChoiceModalConfig}
         selectionMode="racial-choice"
         returnFocusRef={racialPickerReturnRef}
         onOpenChange={(open) => {
-          setRacialChoiceModalOpen(open)
           if (!open) setActiveRacialChoice(null)
         }}
         title={racialChoiceModalConfig?.title}

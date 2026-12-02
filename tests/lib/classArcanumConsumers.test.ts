@@ -4,7 +4,6 @@ import { expect, test } from 'vitest'
 import { deriveCharacterActions } from '@/lib/calculations/actions'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getManagedSpellCastingNotes } from '@/lib/calculations/managedSpellCasting'
-import { buildSpellProfileDisplayModels } from '@/lib/calculations/spellProfileDisplayModel'
 import {
   createCharacterSheetViewModel,
   withoutSheetDescriptions,
@@ -65,21 +64,20 @@ test.each([
       expect(action.active).toBe(true)
       expect(action.description).toContain('once per long rest, without expending a spell slot')
     }
-    const models = buildSpellProfileDisplayModels({
-      spellProfiles: [profile],
-      groupedItems: new Map(),
-      detailsByProfileId: new Map(
-        calculation.classCasting.details.map((row) => [row.profileId, row]),
-      ),
-      managedClassSpellStatuses: calculation.managedClassSpellStatuses,
-    })
-    expect(models[0].missingSpells).toBe(calculation.classCasting.details[0].knownSpellLimit)
     expect(
       Object.keys(calculation.classCasting.slots.mergedPactWithUsage)
         .map(Number)
         .every((level) => level <= 5),
     ).toBe(true)
     const issues = validateSpells(saved, calculation, primary.spellsByKey)
+    const ordinaryChoices = issues.filter(({ title }) =>
+      /^Finish Warlock spell choices at level \d+$/.test(title),
+    )
+    const unfilled = ordinaryChoices.reduce((total, { explanation }) => {
+      expect(explanation).toMatch(/^\d+ choices are earned here; 0 are active\.$/)
+      return total + Number.parseInt(explanation, 10)
+    }, 0)
+    expect(unfilled).toBe(calculation.classCasting.details[0].knownSpellLimit)
     expect(issues.filter((row) => row.title.includes('Mystic Arcanum'))).toHaveLength(
       visible ? 3 : 4,
     )
