@@ -631,18 +631,6 @@ export function isStartingEquipmentItemChoiceComplete(
   )
 }
 
-export function needsStartingEquipmentPackageChoice(
-  block: ResolvedEquipmentBlock,
-  choices: readonly string[],
-): boolean {
-  if (block.isFixed) return false
-  const { optionKey, needsReselection } = getEquipmentBlockSelection(block, choices)
-  return (
-    (needsReselection || !isStartingEquipmentPackageAvailable(block.options[optionKey])) &&
-    block.choiceKeys.some((key) => isStartingEquipmentPackageAvailable(block.options[key]))
-  )
-}
-
 /** Reuse the already-resolved view when deriving the selected UI package; do not rescan catalogs. */
 export function getSelectedEquipmentPackage(
   blocks: readonly ResolvedEquipmentBlock[],

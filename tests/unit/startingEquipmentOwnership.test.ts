@@ -7,9 +7,10 @@ import { parseItems } from '@/lib/5etools/parsers/basic'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import {
   buildItemLookup,
+  getEquipmentBlockSelection,
   getSelectedEquipmentPackage,
   isStartingEquipmentItemChoiceComplete,
-  needsStartingEquipmentPackageChoice,
+  isStartingEquipmentPackageAvailable,
   resolveClassEquipmentBlocks,
   resolveEquipmentWithBlockChoices,
 } from '@/lib/5etools/startingEquipment'
@@ -132,7 +133,7 @@ describe('starting equipment source, quantities and ownership', () => {
     )
   })
 
-  test('an unavailable default package needs a different tab when an alternative is available', () => {
+  test('an unavailable default package leaves the available alternative selectable', () => {
     const [block] = resolveClassEquipmentBlocks(
       { defaultData: [{ a: ['Missing Shield|PHB'], b: [{ value: 1000 }] }] },
       lookup,
@@ -140,8 +141,11 @@ describe('starting equipment source, quantities and ownership', () => {
     expect(block.options.a.fixedIssues).toEqual([
       'Restore the exact item rules for Missing Shield.',
     ])
-    expect(needsStartingEquipmentPackageChoice(block, [])).toBe(true)
-    expect(needsStartingEquipmentPackageChoice(block, ['b'])).toBe(false)
+    const defaultPackage = getEquipmentBlockSelection(block, [])
+    const alternatePackage = getEquipmentBlockSelection(block, ['b'])
+    expect(isStartingEquipmentPackageAvailable(block.options[defaultPackage.optionKey])).toBe(false)
+    expect(alternatePackage).toEqual({ optionKey: 'b', needsReselection: false })
+    expect(isStartingEquipmentPackageAvailable(block.options.b)).toBe(true)
   })
 
   test('equivalent filter ordering stays valid; unknown and conflicting constraints remain unresolved', () => {

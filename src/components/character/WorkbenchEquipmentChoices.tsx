@@ -20,11 +20,11 @@ import { startingItemKey } from '@/lib/5etools/startingEquipmentPolicy'
 
 type EquipmentPicker = Pick<
   ComponentProps<typeof StartingEquipmentBlocks>,
-  'blocks' | 'choices' | 'itemChoices' | 'onBlockChange' | 'onItemChange'
+  'choices' | 'itemChoices' | 'onBlockChange' | 'onItemChange'
 >
 
 export function getWorkbenchEquipmentDecisions(
-  blocks: EquipmentPicker['blocks'],
+  blocks: readonly ResolvedEquipmentBlock[],
   choices: EquipmentPicker['choices'],
   committedChoices: EquipmentPicker['choices'],
 ) {

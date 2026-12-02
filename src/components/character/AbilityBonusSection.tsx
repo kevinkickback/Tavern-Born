@@ -4,7 +4,6 @@ import { cn } from '@/lib/utils'
 export function AbilityBonusSection({
   title,
   icon,
-  status,
   actions,
   children,
   className,
@@ -12,7 +11,6 @@ export function AbilityBonusSection({
 }: Omit<ComponentProps<'section'>, 'title'> & {
   title: string
   icon: ReactNode
-  status?: ReactNode
   actions?: ReactNode
 }) {
   const headingId = useId()
@@ -33,7 +31,6 @@ export function AbilityBonusSection({
           <h3 id={headingId} className="min-w-0 text-sm font-semibold">
             {title}
           </h3>
-          {status}
         </div>
         {actions}
       </div>

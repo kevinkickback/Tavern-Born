@@ -106,7 +106,7 @@ export function BuildClassEquipmentOptions({
       <WorkbenchEquipmentChoices
         owner="Class"
         decisions={options.decisions}
-        picker={{ blocks, choices, itemChoices, onBlockChange, onItemChange }}
+        picker={{ choices, itemChoices, onBlockChange, onItemChange }}
         focusFallback={() => focusRef.current?.focus()}
       />
       {(options.needsApplication || options.issues.length > 0) && (

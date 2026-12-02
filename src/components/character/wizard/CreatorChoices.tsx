@@ -82,7 +82,6 @@ export function CreatorChoices({
     toolPools,
     pendingChoices,
     pendingFixedFeats,
-    pendingSpells,
   } = groups ?? getCreatorChoiceGroups(character, rules, scope, context.character)
   const racialOwners = racialProfiles.length
     ? getNativeRacialSpellOwners(character, context.raceResolution)
@@ -352,7 +351,6 @@ export function CreatorChoices({
           profiles={racialProfiles}
           owners={racialOwners}
           layout="workbench"
-          pending={pendingSpells}
           onSetSuite={spellActions.setRacialSpellSuite}
           onSetAbility={spellActions.setRacialCastingAbility}
           onEditChoice={(profileId, choiceId) => setSpellChoice({ profileId, choiceId })}
