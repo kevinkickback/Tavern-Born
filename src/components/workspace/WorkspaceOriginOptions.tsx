@@ -75,7 +75,10 @@ export function WorkspaceOriginOptions({
   return (
     <section
       aria-labelledby={headingId}
-      className={cn('flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden', className)}
+      className={cn(
+        'flex min-h-0 min-w-0 shrink-0 flex-col overflow-hidden bg-primary/10',
+        className,
+      )}
       style={{ ...style, height }}
       {...props}
     >
@@ -121,12 +124,7 @@ export function WorkspaceOriginOptions({
           setRequested(clamp(next))
         }}
       />
-      <div
-        className={cn(
-          'flex min-h-10 shrink-0 items-center justify-between gap-2 border-b border-border py-0.5',
-          !wizard && 'px-4',
-        )}
-      >
+      <div className="flex min-h-10 shrink-0 items-center justify-between gap-2 border-b border-primary/25 bg-primary/5 px-3 py-0.5 sm:px-4">
         <h3
           id={headingId}
           className="flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground"
@@ -140,8 +138,8 @@ export function WorkspaceOriginOptions({
         id={contentId}
         key={contentKey}
         className={cn(
-          '@container min-h-0 flex-1 overflow-y-auto [&_[data-slot=choice-row]]:border-border',
-          wizard ? 'md:overscroll-contain' : 'overscroll-contain px-4',
+          '@container min-h-0 flex-1 overflow-y-auto px-3 sm:px-4 [&_[data-slot=choice-row]]:border-border',
+          wizard ? 'md:overscroll-contain' : 'overscroll-contain',
         )}
       >
         {emptyMessage ? (

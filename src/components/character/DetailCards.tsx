@@ -22,7 +22,7 @@ export function CreatorEntityDetails({
     </span>
   )
   return (
-    <div className="@container flex min-w-0 flex-1 flex-col md:min-h-0 md:overflow-hidden">
+    <div className="@container flex min-w-0 flex-1 flex-col rounded-lg border border-border bg-workspace-canvas p-3 sm:px-4 md:min-h-0 md:overflow-hidden">
       {entity ? (
         <>
           <div className="mb-3 flex shrink-0 items-start gap-x-3 border-b border-border pb-2">

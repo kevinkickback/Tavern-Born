@@ -20,7 +20,10 @@ export function AbilityBonusSection({
     <section
       {...props}
       aria-labelledby={headingId}
-      className={cn('@container mt-4 border-t border-border pt-3', className)}
+      className={cn(
+        '@container mt-4 border-t border-primary/35 bg-primary/10 px-3 pt-3 pb-1',
+        className,
+      )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">

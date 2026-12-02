@@ -297,6 +297,10 @@
         > [data-attack-group]:not(:only-child) {
           @apply border-b border-border pb-3;
         }
+
+        > :nth-child(even of :not([data-attack-group])) {
+          @apply border-s border-border ps-5;
+        }
       }
 
       .overview-trait-groups {

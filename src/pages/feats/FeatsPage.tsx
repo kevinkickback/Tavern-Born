@@ -272,7 +272,7 @@ export function FeatsPage() {
                 </Button>
               </WorkspacePaneHeader>
               <ScrollArea className="flex-1 overflow-hidden">
-                <div className="mx-auto w-full max-w-5xl space-y-4 p-4">
+                <div className="w-full max-w-5xl space-y-4 p-4">
                   <AnchoredHint
                     position={showEditHint ? hintPosition : null}
                     width={FEATS_HINT_WIDTH}
@@ -359,7 +359,7 @@ export function FeatsPage() {
 
                   {(showCharacterGroup && hasCharacterSection) ||
                   (showBonusGroup && bonusFeats.length > 0) ? (
-                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))] items-start gap-2.5">
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] items-start gap-2.5">
                       {showCharacterGroup && (
                         <>
                           {(character.feats ?? []).map((feat) => {

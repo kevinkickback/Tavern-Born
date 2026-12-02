@@ -316,6 +316,7 @@ test('Overview loads live character details and saves level changes', async ({ p
   await expect(actionPanel.getByRole('heading', { name: 'Attacks', exact: true })).toHaveCount(0)
   const actionHeading = actionPanel.getByRole('heading', { name: 'Actions', exact: true })
   const bonusHeading = actionPanel.getByRole('heading', { name: 'Bonus Actions', exact: true })
+  await expect(bonusHeading.locator('..')).toHaveCSS('border-inline-start-width', '1px')
   expect((await bonusHeading.boundingBox())!.x).toBeGreaterThan(
     (await actionHeading.boundingBox())!.x,
   )

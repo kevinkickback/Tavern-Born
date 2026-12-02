@@ -323,5 +323,14 @@ test('feat tiles align with different sources, tags and setup actions', async ({
   expect(new Set(bounds.map(({ height }) => height)).size).toBe(1)
   expect(bounds[0].y).toBe(bounds[1].y)
   expect(bounds[0].x).toBeLessThan(bounds[1].x)
+  const view = page.getByRole('tablist', { name: 'Feat view' })
+  expect(bounds[0].x).toBeCloseTo((await view.boundingBox())!.x, 0)
   await page.screenshot({ path: info.outputPath('feat-card-alignment.png') })
+
+  const widthWithMultipleFeats = (await tiles.first().boundingBox())!.width
+  await view.getByRole('tab', { name: /^Character/ }).click()
+  await expect(tiles).toHaveCount(1)
+  const single = (await tiles.first().boundingBox())!
+  expect(single.x).toBeCloseTo(bounds[0].x, 0)
+  expect(single.width).toBeCloseTo(widthWithMultipleFeats, 0)
 })
