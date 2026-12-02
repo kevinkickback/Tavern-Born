@@ -1,7 +1,9 @@
 import { Brain, Translate, Wrench } from '@phosphor-icons/react'
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
+import { toast } from 'sonner'
 import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { WorkspaceDetailContent } from '@/components/workspace'
 import {
@@ -23,53 +25,92 @@ interface BuildBackgroundDetailsPanelProps {
   toolNames: string[]
   equipmentBlocks: ResolvedEquipmentBlock[]
   bgEquipmentChoices: string[]
+  onApplyEquipment?: () => void
+  equipmentUnavailable?: boolean
+  equipmentFocusRef?: Ref<HTMLDivElement>
+  equipmentHighlighted?: boolean
   missingBackground?: boolean
 }
 
 function EquipmentSection({
   equipmentBlocks,
   bgEquipmentChoices,
+  onApplyEquipment,
+  ref,
+  highlighted,
+  unavailable,
 }: {
   equipmentBlocks: ResolvedEquipmentBlock[]
   bgEquipmentChoices: string[]
+  onApplyEquipment?: () => void
+  ref?: Ref<HTMLDivElement>
+  highlighted?: boolean
+  unavailable?: boolean
 }) {
   const allItems: string[] = []
+  const issues = new Set<string>()
   for (const block of equipmentBlocks) {
-    if (block.isFixed) {
-      const pkg = block.options._
-      if (pkg) allItems.push(...formatEquipmentOptionEntries(pkg))
-    } else {
-      const choiceKey = (
-        bgEquipmentChoices[block.index] ??
-        block.choiceKeys[0] ??
-        'a'
-      ).toLowerCase()
-      const pkg = block.options[choiceKey]
-      if (pkg) allItems.push(...formatEquipmentOptionEntries(pkg))
-    }
+    const key = block.isFixed
+      ? '_'
+      : (bgEquipmentChoices[block.index] || block.choiceKeys[0]).toLowerCase()
+    const pkg = block.options[key]
+    if (!pkg) continue
+    allItems.push(...formatEquipmentOptionEntries(pkg))
+    for (const issue of pkg.fixedIssues ?? []) issues.add(issue)
   }
-  if (allItems.length === 0) return null
+  if (allItems.length === 0 && issues.size === 0 && !onApplyEquipment && !unavailable) return null
 
   return (
-    <div>
+    <div ref={ref} className={highlighted ? 'animate-route-focus' : undefined}>
       <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
         Starting Equipment
       </h4>
-      <div className="border-y border-border">
-        {allItems.map((item, i) => (
-          <div
-            // biome-ignore lint/suspicious/noArrayIndexKey: stable positional list
-            key={i}
-            className={cn(
-              'flex items-center gap-3 px-4 py-2',
-              i < allItems.length - 1 && 'border-b border-border/50',
-            )}
-          >
-            <span className="text-xs text-muted-foreground shrink-0">•</span>
-            <span className="text-xs">{item}</span>
-          </div>
-        ))}
-      </div>
+      {allItems.length > 0 && (
+        <div className="border-y border-border">
+          {allItems.map((item, i) => (
+            <div
+              // biome-ignore lint/suspicious/noArrayIndexKey: stable positional list
+              key={i}
+              className={cn(
+                'flex items-center gap-3 px-4 py-2',
+                i < allItems.length - 1 && 'border-b border-border/50',
+              )}
+            >
+              <span className="text-xs text-muted-foreground shrink-0">•</span>
+              <span className="text-xs">{item}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {[...issues].map((issue) => (
+        <p key={issue} className="mt-2 text-xs text-warning-foreground">
+          {issue}
+        </p>
+      ))}
+      {unavailable && (
+        <p className="mt-2 text-xs text-warning-foreground">
+          Restore the background’s sources to change its starting equipment.
+        </p>
+      )}
+      {onApplyEquipment && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-2"
+          onClick={() => {
+            try {
+              onApplyEquipment()
+            } catch (error) {
+              toast.error(
+                error instanceof Error ? error.message : 'The package could not be applied.',
+              )
+            }
+          }}
+        >
+          Apply current package
+        </Button>
+      )}
     </div>
   )
 }
@@ -104,14 +145,12 @@ function BackgroundDetails2024({
   background,
   skillNames,
   toolNames,
-  equipmentBlocks,
-  bgEquipmentChoices,
+  equipment,
 }: {
   background: Background5e
   skillNames: string[]
   toolNames: string[]
-  equipmentBlocks: ResolvedEquipmentBlock[]
-  bgEquipmentChoices: string[]
+  equipment: ReactNode
 }) {
   const narrativeEntries = getBackgroundNarrativeEntries(background)
 
@@ -131,7 +170,7 @@ function BackgroundDetails2024({
         />
       </div>
 
-      <EquipmentSection equipmentBlocks={equipmentBlocks} bgEquipmentChoices={bgEquipmentChoices} />
+      {equipment}
 
       {narrativeEntries.length > 0 && (
         <div className="mx-auto w-full max-w-[72ch]">
@@ -162,15 +201,13 @@ function BackgroundDetails2014({
   skillNames,
   languageNames,
   toolNames,
-  equipmentBlocks,
-  bgEquipmentChoices,
+  equipment,
 }: {
   background: Background5e
   skillNames: string[]
   languageNames: string[]
   toolNames: string[]
-  equipmentBlocks: ResolvedEquipmentBlock[]
-  bgEquipmentChoices: string[]
+  equipment: ReactNode
 }) {
   const namedSections = getBackgroundEntries(background).filter((s) => !!s.name)
 
@@ -240,7 +277,7 @@ function BackgroundDetails2014({
         </div>
       </div>
 
-      <EquipmentSection equipmentBlocks={equipmentBlocks} bgEquipmentChoices={bgEquipmentChoices} />
+      {equipment}
 
       {namedSections.length > 0 && (
         <div className="mx-auto w-full max-w-[72ch]">
@@ -274,8 +311,22 @@ export function BuildBackgroundDetailsPanel({
   toolNames,
   equipmentBlocks,
   bgEquipmentChoices,
+  onApplyEquipment,
+  equipmentFocusRef,
+  equipmentHighlighted,
+  equipmentUnavailable,
   missingBackground,
 }: BuildBackgroundDetailsPanelProps) {
+  const equipment = (
+    <EquipmentSection
+      ref={equipmentFocusRef}
+      highlighted={equipmentHighlighted}
+      equipmentBlocks={equipmentBlocks}
+      bgEquipmentChoices={bgEquipmentChoices}
+      onApplyEquipment={onApplyEquipment}
+      unavailable={equipmentUnavailable}
+    />
+  )
   return (
     <ScrollArea className="flex-1 overflow-hidden">
       <WorkspaceDetailContent>
@@ -285,8 +336,7 @@ export function BuildBackgroundDetailsPanel({
               background={selectedBackground}
               skillNames={skillNames}
               toolNames={toolNames}
-              equipmentBlocks={equipmentBlocks}
-              bgEquipmentChoices={bgEquipmentChoices}
+              equipment={equipment}
             />
           ) : (
             <BackgroundDetails2014
@@ -294,8 +344,7 @@ export function BuildBackgroundDetailsPanel({
               skillNames={skillNames}
               languageNames={languageNames}
               toolNames={toolNames}
-              equipmentBlocks={equipmentBlocks}
-              bgEquipmentChoices={bgEquipmentChoices}
+              equipment={equipment}
             />
           )
         ) : (

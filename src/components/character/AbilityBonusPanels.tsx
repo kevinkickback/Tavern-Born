@@ -317,7 +317,7 @@ export function BackgroundAbilityBonusPanel({
       key={`${amount}|${slotIndex}`}
       label={`Background ability bonus +${amount}${block.weights.filter((weight) => weight === amount).length > 1 ? `, choice ${slotIndex + 1}` : ''}`}
       amount={amount}
-      selected={(layout === 'inline' && fixedAssignment ? block.from : choices)[slotIndex] ?? ''}
+      selected={choices[slotIndex] ?? ''}
       pending={markUnfilled && !choices[slotIndex]}
       showPill={markUnfilled}
       compact={layout === 'inline'}
@@ -336,17 +336,10 @@ export function BackgroundAbilityBonusPanel({
     return (
       <RaceChoiceRow title="Ability Score Improvement" complete={complete}>
         {distributionPicker}
-        <div className="flex min-w-0 flex-wrap items-center gap-2 @lg:justify-end">
-          {choiceControls}
-        </div>
-        {block && fixedAssignment && !complete && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => onChoicesChange(blockIndex, [...block.from])}
-          >
-            Apply bonuses
-          </Button>
+        {!fixedAssignment && (
+          <div className="flex min-w-0 flex-wrap items-center gap-2 @lg:justify-end">
+            {choiceControls}
+          </div>
         )}
       </RaceChoiceRow>
     )

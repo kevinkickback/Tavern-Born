@@ -41,6 +41,18 @@ export function useBackgroundStartingEquipment(
     () => resolveBackgroundEquipmentBlocks(startingEquipment, itemLookup, itemChoices, policy),
     [startingEquipment, itemLookup, itemChoices, policy],
   )
+  const committedBlocks = useMemo(
+    () =>
+      draft
+        ? resolveBackgroundEquipmentBlocks(
+            startingEquipment,
+            itemLookup,
+            character?.backgroundEquipmentItemChoices,
+            policy,
+          )
+        : blocks,
+    [blocks, character, draft, itemLookup, policy, startingEquipment],
+  )
   const needsApplication =
     !!character &&
     !!policy?.ownerAvailable &&
@@ -55,7 +67,7 @@ export function useBackgroundStartingEquipment(
     const rawBlocks = getBackgroundEquipmentBlocks(startingEquipment)
     const active = rawBlocks.map((_, index) => {
       const block = blocks.find((row) => row.index === index)
-      return block?.isFixed ? '' : nextChoices[index] || block?.choiceKeys[0] || ''
+      return block?.isFixed ? '' : (nextChoices[index] ?? '')
     })
     if (hasInvalidStartingEquipmentPackage(rawBlocks, active)) {
       setEquipmentDraft({ character, background, choices: active, itemChoices: nextItems })
@@ -82,6 +94,7 @@ export function useBackgroundStartingEquipment(
   } satisfies ComponentProps<typeof StartingEquipmentBlocks>
   return {
     picker,
+    committedBlocks,
     ownerAvailable: !!policy?.ownerAvailable,
     resetDraft: () => setEquipmentDraft(undefined),
   }

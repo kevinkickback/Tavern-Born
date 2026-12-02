@@ -4,7 +4,6 @@ import { createSearchParams, Link, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { BackgroundAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
 import { RaceChoiceRow } from '@/components/character/RaceChoiceRow'
-import { StartingEquipmentBlocks } from '@/components/character/StartingEquipmentBlocks'
 import { CreatorChoices } from '@/components/character/wizard/CreatorChoices'
 import { getCreatorChoiceGroups } from '@/components/character/wizard/creatorChoiceGroups'
 import { sortCreatorOptions } from '@/components/character/wizard/sortCreatorOptions'
@@ -39,9 +38,7 @@ import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import {
   getBackgroundEquipmentBlocks,
   getEquipmentBlockSelection,
-  getSelectedEquipmentPackage,
   hasInvalidStartingEquipmentPackage,
-  isStartingEquipmentItemChoiceComplete,
   resolveBackgroundEquipmentBlocks,
 } from '@/lib/5etools/startingEquipment'
 import {
@@ -57,6 +54,10 @@ import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { isHintDismissed, setHintDismissed, subscribeToHintReset } from '@/lib/storage/hints'
 import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
+import {
+  BackgroundEquipmentChoices,
+  getBackgroundEquipmentDecisions,
+} from '@/pages/build/background/components/BackgroundEquipmentChoices'
 import { BuildBackgroundDetailsPanel } from '@/pages/build/background/components/DetailsPanel'
 import {
   getBackgroundAbilitySummary,
@@ -95,6 +96,7 @@ export function BuildBackgroundPage() {
     useBackgroundProvenanceMutations()
   const { ledger } = useProvenanceLedger()
   const selectedBackgroundRef = useRef<HTMLDivElement | null>(null)
+  const optionsRef = useRef<HTMLElement>(null)
   const paneHint = useOneTimeHint(
     'background-workspace-panes',
     '[data-background-workspace] :is([data-slot="split-pane-compact-controls"], [data-slot="split-pane-collapse-controls"])',
@@ -126,12 +128,16 @@ export function BuildBackgroundPage() {
   )
   const bgEquipmentChoices = character?.backgroundEquipmentChoices ?? []
   const bgEquipmentItemChoices = character?.backgroundEquipmentItemChoices ?? {}
-  const { picker: equipmentPicker, ownerAvailable } = useBackgroundStartingEquipment(
-    character,
-    selectedBg,
-    applyBackgroundSelection,
-  )
+  const {
+    picker: equipmentPicker,
+    committedBlocks,
+    ownerAvailable,
+  } = useBackgroundStartingEquipment(character, selectedBg, applyBackgroundSelection)
   const equipmentBlocks = equipmentPicker.blocks
+  const equipmentDecisions = ownerAvailable
+    ? getBackgroundEquipmentDecisions(equipmentBlocks, equipmentPicker.choices, bgEquipmentChoices)
+    : []
+  const equipmentUnavailable = !ownerAvailable && committedBlocks.length > 0
   const canShowEquipmentHint =
     showEquipmentHint &&
     character?.originSystem === '2024' &&
@@ -199,12 +205,19 @@ export function BuildBackgroundPage() {
   )
   const { ref: backgroundSelectionRef, highlighted: backgroundSelectionHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(readinessFocus === 'identity:background')
+  const equipmentFocused =
+    (focusedChoice?.sourceTag.sourceType === 'background' &&
+      focusedChoice.domain === 'equipment') ||
+    readinessFocus === 'starting-equipment:background'
+  const equipmentFocusesDetails = equipmentFocused && equipmentDecisions.length === 0
+  const lastEquipmentAttention = useRef<string | null>(null)
   const { ref: equipmentChoiceRef, highlighted: equipmentChoiceHighlighted } =
-    useRouteFocusTarget<HTMLDivElement>(
-      (focusedChoice?.sourceTag.sourceType === 'background' &&
-        focusedChoice.domain === 'equipment') ||
-        readinessFocus === 'starting-equipment:background',
-    )
+    useRouteFocusTarget<HTMLDivElement>(equipmentFocused)
+  useEffect(() => {
+    if (equipmentFocused && lastEquipmentAttention.current !== readinessFocus)
+      setCompactPane(equipmentFocusesDetails ? 'right' : 'left')
+    lastEquipmentAttention.current = readinessFocus
+  }, [equipmentFocused, equipmentFocusesDetails, readinessFocus])
 
   useEffect(() => {
     const target = bgSearch || activeSource ? backgroundSelectionRef : selectedBackgroundRef
@@ -255,44 +268,35 @@ export function BuildBackgroundPage() {
   const abilityChoices =
     blockIndex === savedBlockIndex ? (character.backgroundAsiChoices ?? []) : []
   const fixedAssignment = isFixedBackgroundAbilityBlock(block)
-  const hasAbilityOptions =
+  const hasAbilityOptions = !!block && (!fixedAssignment || bgAsiData.blocks.length > 1)
+  const canApplyFixedAbility =
     !!block &&
-    (!fixedAssignment ||
-      bgAsiData.blocks.length > 1 ||
-      !isBackgroundAbilitySelectionComplete(bgAsiData, blockIndex, abilityChoices))
+    fixedAssignment &&
+    !isBackgroundAbilitySelectionComplete(bgAsiData, blockIndex, abilityChoices)
   const summary = getBackgroundAbilitySummary(bgAsiData, blockIndex, abilityChoices)
   const configurableFeats = fixedBgFeats.filter(({ feat }) => feat && hasFeatOptions(feat))
-  const selectedEquipment = getSelectedEquipmentPackage(equipmentBlocks, equipmentPicker.choices)
-  const hasEquipmentOptions =
-    equipmentPicker.needsApplication ||
-    equipmentBlocks.some((block) => !block.isFixed) ||
-    !!selectedEquipment.genericChoices?.length ||
-    !!selectedEquipment.issues?.length
-  const equipmentComplete =
-    ownerAvailable &&
-    !equipmentPicker.needsApplication &&
-    !selectedEquipment.unavailablePackage &&
-    !selectedEquipment.issues?.length &&
+  const applyCurrentEquipment =
+    equipmentPicker.needsApplication &&
     equipmentBlocks.every(
-      (block) => !getEquipmentBlockSelection(block, bgEquipmentChoices).needsReselection,
-    ) &&
-    (selectedEquipment.genericChoices?.every((choice) =>
-      isStartingEquipmentItemChoiceComplete(choice, bgEquipmentItemChoices[choice.key]),
-    ) ??
-      true)
+      (block) => !getEquipmentBlockSelection(block, equipmentPicker.choices).needsReselection,
+    )
+      ? equipmentPicker.onApply
+      : undefined
   const hasOptions =
     hasAbilityOptions ||
-    hasEquipmentOptions ||
+    equipmentDecisions.length > 0 ||
     configurableFeats.length > 0 ||
     unavailableFeatChoices.length > 0 ||
     !!choiceGroups?.choices.length
   const emptyMessage = hasOptions
     ? undefined
-    : selectedBg
-      ? 'This background has no options to configure.'
-      : character.background
-        ? 'Restore the background’s sources to see its options.'
-        : 'Select a background to see its options.'
+    : equipmentUnavailable
+      ? 'Restore the background’s sources to see its options.'
+      : selectedBg
+        ? 'This background has no options to configure.'
+        : character.background
+          ? 'Restore the background’s sources to see its options.'
+          : 'Select a background to see its options.'
 
   return (
     <WorkspacePage className="p-3" data-background-workspace>
@@ -413,7 +417,12 @@ export function BuildBackgroundPage() {
                   })}
                 </div>
               </ScrollArea>
-              <WorkspaceOriginOptions title="Background Options" emptyMessage={emptyMessage}>
+              <WorkspaceOriginOptions
+                ref={optionsRef}
+                tabIndex={-1}
+                title="Background Options"
+                emptyMessage={emptyMessage}
+              >
                 {hasAbilityOptions && normalizedBg && (
                   <BackgroundAbilityBonusPanel
                     layout="inline"
@@ -482,16 +491,18 @@ export function BuildBackgroundPage() {
                     </p>
                   </RaceChoiceRow>
                 ))}
-                {hasEquipmentOptions && (
+                {equipmentDecisions.length > 0 && (
                   <div
                     ref={equipmentChoiceRef}
                     className={equipmentChoiceHighlighted ? 'animate-route-focus' : undefined}
+                    data-background-equipment-hint
                   >
-                    <RaceChoiceRow title="Starting Equipment" complete={equipmentComplete}>
-                      <div className="min-w-0 w-full" data-background-equipment-hint>
-                        <StartingEquipmentBlocks {...equipmentPicker} layout="workbench" />
-                      </div>
-                    </RaceChoiceRow>
+                    <BackgroundEquipmentChoices
+                      key={selectedBackgroundKey}
+                      decisions={equipmentDecisions}
+                      picker={equipmentPicker}
+                      focusFallback={() => optionsRef.current?.focus()}
+                    />
                   </div>
                 )}
               </WorkspaceOriginOptions>
@@ -523,6 +534,20 @@ export function BuildBackgroundPage() {
                             <p className="mt-1 max-w-prose text-xs text-muted-foreground">
                               {summary.options}
                             </p>
+                            {canApplyFixedAbility && normalizedBg && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="mt-2"
+                                onClick={() =>
+                                  applyBackgroundAbilityChoices(normalizedBg, blockIndex, [
+                                    ...block.from,
+                                  ])
+                                }
+                              >
+                                Apply bonuses
+                              </Button>
+                            )}
                           </div>
                         )}
                         {fixedBgFeats.length > 0 && (
@@ -563,8 +588,12 @@ export function BuildBackgroundPage() {
                 skillNames={getBackgroundSkillNames(selectedBg)}
                 languageNames={getBackgroundLanguageNames(selectedBg)}
                 toolNames={getBackgroundToolNames(selectedBg)}
-                equipmentBlocks={equipmentBlocks}
+                equipmentBlocks={committedBlocks}
                 bgEquipmentChoices={bgEquipmentChoices}
+                onApplyEquipment={applyCurrentEquipment}
+                equipmentUnavailable={equipmentUnavailable}
+                equipmentFocusRef={equipmentFocusesDetails ? equipmentChoiceRef : undefined}
+                equipmentHighlighted={equipmentFocusesDetails && equipmentChoiceHighlighted}
                 missingBackground={!!character.background && !selectedBg}
               />
             </div>
@@ -580,8 +609,7 @@ export function BuildBackgroundPage() {
         }}
         dismissLabel="Dismiss background starting equipment hint"
       >
-        Use the package tabs to choose the items and coin your background grants. Class starting
-        equipment is handled separately.
+        Choose a starting package for this background. You can change it from its tag.
       </AnchoredHint>
     </WorkspacePage>
   )

@@ -13,7 +13,12 @@ async function openClass(page: Page) {
 }
 async function openPicker(page: Page, role: 'Class' | 'Background', block = 1) {
   await page
-    .getByRole('button', { name: `${role} starting equipment choice ${block} specific items` })
+    .getByRole('button', {
+      name:
+        role === 'Background'
+          ? /Choose martial weapons, starting equipment choice 1/i
+          : `Class starting equipment choice ${block} specific items`,
+    })
     .click()
   return page.getByRole('dialog', { name: 'Starting items', exact: true })
 }
@@ -69,27 +74,24 @@ test('@focused the background package hint is dismissible and specific to 2024 c
     await page.getByRole('link', { name: 'Background', exact: true }).click()
     await expect(details).toBeVisible()
   }
-  const equipmentChoices = async () => {
-    const tabs = page.getByRole('tablist', { name: 'Background starting equipment choice 1' })
-    await expect(tabs).toBeVisible()
-    await tabs.scrollIntoViewIfNeeded()
-    return tabs
-  }
+  const options = page.getByRole('region', { name: 'Background Options' })
+  const chooser = options.getByRole('combobox', { name: 'Background starting equipment choice 1' })
+  const tag = options.getByRole('button', { name: /Change 50 gp/ })
 
   await openBackground(classic.name)
-  await details.click()
-  await equipmentChoices()
+  await expect(chooser).toBeVisible()
   await expect(hint).toHaveCount(0)
 
   await page.goto('/')
   await openBackground(revised.name)
   await expect(hint).toHaveCount(0)
   await page.getByRole('button', { name: /Revised Courier/ }).click()
-  const tabs = await equipmentChoices()
+  await chooser.scrollIntoViewIfNeeded()
   await expect(hint).toBeVisible()
-  const alternate = tabs.getByRole('tab', { name: 'Package B', exact: true })
-  await alternate.click()
-  await expect(alternate).toHaveAttribute('aria-selected', 'true')
+  await chooser.click()
+  await page.getByRole('option', { name: '50 gp', exact: true }).click()
+  await expect(tag).toBeFocused()
+  await expect(chooser).toHaveCount(0)
   await hint.click()
   await expect(hint).toHaveCount(0)
 
@@ -100,19 +102,17 @@ test('@focused the background package hint is dismissible and specific to 2024 c
         (row) => !!row && typeof row === 'object' && 'id' in row && row.id === revised.id,
       ),
     )
-    .toMatchObject({ background: 'Revised Courier' })
+    .toMatchObject({ background: 'Revised Courier', backgroundEquipmentChoices: ['b'] })
   await page.goto('/')
   await openBackground(revised.name)
-  await details.click()
-  await equipmentChoices()
+  await expect(tag).toBeVisible()
   await expect(hint).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('button', { name: 'Show tips again', exact: true }).click()
   await page.goto('/')
   await openBackground(revised.name)
-  await details.click()
-  await equipmentChoices()
+  await tag.scrollIntoViewIfNeeded()
   await expect(hint).toBeVisible()
 
   await page.getByRole('button', { name: 'Rules', exact: true }).click()
@@ -122,8 +122,8 @@ test('@focused the background package hint is dismissible and specific to 2024 c
   await expect(source).toHaveAttribute('aria-pressed', 'false')
   await page.getByRole('button', { name: 'Builder', exact: true }).click()
   await page.getByRole('link', { name: 'Background', exact: true }).click()
-  await details.click()
-  await equipmentChoices()
+  await expect(chooser).toHaveCount(0)
+  await expect(tag).toHaveCount(0)
   await expect(hint).toHaveCount(0)
 })
 
@@ -201,7 +201,6 @@ test('@focused starting packages support keyboard tabs, independent quantities, 
   await pick(page, 'Warhammer')
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
   await page.getByRole('link', { name: 'Background', exact: true }).click()
-  await page.getByRole('tab', { name: 'Background details', exact: true }).click()
   dialog = await openPicker(page, 'Background')
   await pick(page, 'Warhammer')
   await dialog
@@ -210,6 +209,8 @@ test('@focused starting packages support keyboard tabs, independent quantities, 
   await page.screenshot({ path: info.outputPath('starting-items-quantities.png') })
   expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+  const backgroundTag = page.getByRole('button', { name: /Change martial weapons: 2× Warhammer/i })
+  await expect(backgroundTag).toBeFocused()
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   const saved = async () =>
     characterPersistenceSchema.parse(
@@ -239,6 +240,8 @@ test('@focused starting packages support keyboard tabs, independent quantities, 
   ).toEqual([1, 1])
   await page.reload()
   await selectCharacterFromHome(page, character.name)
+  await page.getByRole('link', { name: 'Background', exact: true }).click()
+  await expect(backgroundTag).toBeVisible()
   await openClass(page)
   dialog = await openPicker(page, 'Class')
   await expect(

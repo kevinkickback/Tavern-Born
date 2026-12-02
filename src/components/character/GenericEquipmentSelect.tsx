@@ -6,10 +6,11 @@ import { useItemLookup, useItemTextContext } from '@/hooks/data/useGameData'
 import {
   formatEquipmentChoiceLabel,
   type GenericEquipmentChoice,
+  isStartingEquipmentItemChoiceComplete,
 } from '@/lib/5etools/startingEquipment'
 import { startingItemKey } from '@/lib/5etools/startingEquipmentPolicy'
 import type { StartingItemReference } from '@/types/character'
-import { CreatorChoiceComplete } from './RaceChoiceRow'
+import { CreatorChoiceComplete, CreatorChoicePill } from './RaceChoiceRow'
 
 export interface GenericEquipmentSelectProps {
   choice: GenericEquipmentChoice
@@ -17,6 +18,7 @@ export interface GenericEquipmentSelectProps {
   onChange: (items: StartingItemReference[]) => void
   ariaLabel?: string
   showCompletion?: boolean
+  layout?: 'workbench'
 }
 
 export function GenericEquipmentSelect({
@@ -25,6 +27,7 @@ export function GenericEquipmentSelect({
   onChange,
   ariaLabel = 'Choose a specific item',
   showCompletion,
+  layout,
 }: GenericEquipmentSelectProps) {
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -52,37 +55,77 @@ export function GenericEquipmentSelect({
       .filter((ref) => !items.some((item) => startingItemKey(item) === startingItemKey(ref)))
       .map((ref) => [startingItemKey(ref), `${ref.name} (${ref.source})`]),
   )
+  const complete = isStartingEquipmentItemChoiceComplete(choice, value)
+  const choiceLabel = formatEquipmentChoiceLabel(choice.token)
+  const openPicker = () => {
+    confirmation.current = onChange
+    setOpen(true)
+  }
+  const summary =
+    layout === 'workbench' && complete
+      ? [...new Map(value.map((ref) => [startingItemKey(ref), ref]))]
+          .map(([key, ref]) => {
+            const count = initialQuantities[key]
+            const ambiguous = choice.candidates.some(
+              (candidate) => candidate.name === ref.name && candidate.source !== ref.source,
+            )
+            return `${count > 1 ? `${count}× ` : ''}${ref.name}${ambiguous ? ` (${ref.source})` : ''}`
+          })
+          .join(', ')
+      : ''
   return (
     <>
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <p className="text-xs font-medium text-foreground">
-              {formatEquipmentChoiceLabel(choice.token)}
+      {layout === 'workbench' ? (
+        complete ? (
+          <CreatorChoicePill
+            description={summary}
+            remove={{
+              label: `Change ${choiceLabel.toLowerCase()}: ${summary}`,
+              onClick: openPicker,
+              ref: trigger,
+            }}
+          >
+            {summary}
+          </CreatorChoicePill>
+        ) : (
+          <Button
+            ref={trigger}
+            type="button"
+            variant="outline"
+            size="sm"
+            aria-label={ariaLabel}
+            disabled={items.length === 0}
+            onClick={openPicker}
+          >
+            Choose {choice.quantity === 1 ? 'item' : `${choice.quantity} items`}
+          </Button>
+        )
+      ) : (
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <p className="text-xs font-medium text-foreground">{choiceLabel}</p>
+              {showCompletion && value.length === choice.quantity && unavailable.size === 0 && (
+                <CreatorChoiceComplete />
+              )}
+            </div>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {value.length} / {choice.quantity} selected
             </p>
-            {showCompletion && value.length === choice.quantity && unavailable.size === 0 && (
-              <CreatorChoiceComplete />
-            )}
           </div>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            {value.length} / {choice.quantity} selected
-          </p>
+          <Button
+            ref={trigger}
+            type="button"
+            variant={value.length ? 'outline' : 'default'}
+            size="sm"
+            aria-label={ariaLabel}
+            className="h-7 shrink-0 text-xs"
+            onClick={openPicker}
+          >
+            {value.length ? 'Edit' : 'Choose'}
+          </Button>
         </div>
-        <Button
-          ref={trigger}
-          type="button"
-          variant={value.length ? 'outline' : 'default'}
-          size="sm"
-          aria-label={ariaLabel}
-          className="h-7 shrink-0 text-xs"
-          onClick={() => {
-            confirmation.current = onChange
-            setOpen(true)
-          }}
-        >
-          {value.length ? 'Edit' : 'Choose'}
-        </Button>
-      </div>
+      )}
       {unavailable.size > 0 && (
         <p className="text-xs text-muted-foreground">
           Unavailable: {[...unavailable.values()].join(', ')}

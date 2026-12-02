@@ -14,6 +14,7 @@ import { BuildBackgroundPage } from '@/pages/build/background/BackgroundPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Background5e, Feat5e } from '@/types/5etools'
+import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
@@ -102,22 +103,205 @@ describe('BackgroundPage', () => {
       </TooltipProvider>,
     )
     const user = userEvent.setup()
-    const choose = (index: number) =>
-      within(
-        screen.getByRole('tablist', { name: `Background starting equipment choice ${index}` }),
-      ).getByRole('tab', { name: 'Package A' })
-    await user.click(choose(1))
-    expect(choose(1).getAttribute('aria-selected')).toBe('true')
+    const choose = async (index: number, grants: string) => {
+      await user.click(
+        screen.getByRole('combobox', { name: `Background starting equipment choice ${index}` }),
+      )
+      await user.click(screen.getByRole('option', { name: grants }))
+    }
+    await choose(1, '1 gp')
+    expect(screen.getByRole('button', { name: /Change 1 gp/ })).toBeTruthy()
     expect(useCharacterStore.getState().activeCharacter?.backgroundEquipmentChoices).toEqual([
       'b',
       'b',
     ])
-    await user.click(choose(2))
+    await choose(2, '3 gp')
     expect(useCharacterStore.getState().activeCharacter?.backgroundEquipmentChoices).toEqual([
       'a',
       'a',
     ])
     expect(useCharacterStore.getState().activeCharacter?.currency?.gp).toBe(actor.currency!.gp - 2)
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('region', { name: 'Background Options' }),
+      ),
+    )
+  })
+
+  test('a selectable package becomes a tag and editing keeps the current grants until replacement', async () => {
+    const revised = {
+      ...background,
+      startingEquipment: [
+        {
+          a: [{ special: 'bronze discus' }, { value: 500 }],
+          b: [{ special: 'leather ball' }, { value: 1000 }],
+        },
+        { a: [{ special: 'lucky charm' }], b: [{ special: 'past trophy' }] },
+      ],
+    }
+    const data = makeGameDataFixture({ backgrounds: [revised], feats: [feat] })
+    useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <BuildBackgroundPage />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Fixture Background' }))
+    const options = within(screen.getByRole('region', { name: 'Background Options' }))
+    const choosePackage = () =>
+      options.getByRole('combobox', { name: 'Background starting equipment choice 1' })
+    await user.click(
+      options.getByRole('combobox', { name: 'Background starting equipment choice 2' }),
+    )
+    await user.click(screen.getByRole('option', { name: 'past trophy' }))
+    expect(options.getByRole('button', { name: /Change past trophy/ })).toBeTruthy()
+    expect(useCharacterStore.getState().activeCharacter?.backgroundEquipmentChoices).toEqual([
+      '',
+      'b',
+    ])
+    expect(options.queryByText('5 gp')).toBeNull()
+    expect(screen.getByText('5 gp')).toBeTruthy()
+    await user.click(choosePackage())
+    expect(screen.queryByRole('option', { name: /Package [AB]/ })).toBeNull()
+    await user.click(screen.getByRole('option', { name: 'leather ball, 10 gp' }))
+    const tag = options.getByRole('button', { name: /Change leather ball, 10 gp/ })
+    expect(
+      options.queryByRole('combobox', { name: /Background starting equipment choice/ }),
+    ).toBeNull()
+    expect(tag.textContent).toContain('10 gp')
+    expect(screen.getByText('10 gp')).toBeTruthy()
+    await waitFor(() => expect(document.activeElement).toBe(tag))
+    const applied = useCharacterStore.getState().activeCharacter
+    await user.keyboard('{Enter}')
+    expect(useCharacterStore.getState().activeCharacter).toBe(applied)
+    expect(screen.getByRole('option', { name: 'bronze discus, 5 gp' })).toBeTruthy()
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        options.getByRole('button', { name: /Change leather ball/ }),
+      ),
+    )
+    await user.keyboard('{Enter}')
+    await user.click(screen.getByRole('option', { name: 'bronze discus, 5 gp' }))
+    expect(options.getByRole('button', { name: /Change bronze discus, 5 gp/ })).toBeTruthy()
+    expect(options.getByRole('button', { name: /Change past trophy/ })).toBeTruthy()
+    expect(useCharacterStore.getState().activeCharacter?.currency?.gp).toBe(
+      applied!.currency!.gp - 5,
+    )
+  })
+
+  test('fixed equipment stays in Details and a confirmed classic item becomes a tag', async () => {
+    const blank = makeCharacterFixture({
+      originSystem: '2014',
+      background: '',
+      backgroundSource: undefined,
+      allowedSources: ['PHB'],
+    })
+    useCharacterStore.setState({
+      activeCharacter: blank,
+      activeCharacterId: blank.id,
+      characters: [blank],
+    })
+    const backgrounds = parseBackgrounds([
+      { name: 'Fixed Gear', source: 'PHB', startingEquipment: [{ _: ['robe|phb'] }] },
+      {
+        name: 'Acolyte',
+        source: 'PHB',
+        entries: [
+          {
+            type: 'list',
+            items: [
+              {
+                type: 'item',
+                name: 'Equipment:',
+                entry:
+                  'A {@item holy symbol|phb} (a gift to you when you entered the priesthood), and a {@item robe|phb}.',
+              },
+            ],
+          },
+        ],
+        startingEquipment: [
+          { _: ['holy symbol|phb', 'robe|phb'] },
+          { a: [{ special: 'Prayer book' }], b: [{ special: 'Prayer wheel' }] },
+        ],
+      },
+    ]) as Background5e[]
+    const data = makeGameDataFixture({
+      backgrounds,
+      items: [
+        { name: 'Robe', source: 'PHB', type: 'G' },
+        {
+          name: 'Holy Symbol',
+          source: 'PHB',
+          type: 'SCF',
+          items: ['amulet|phb', 'emblem|phb', 'reliquary|phb'],
+        },
+        { name: 'Amulet', source: 'PHB', type: 'SCF' },
+        { name: 'Emblem', source: 'PHB', type: 'SCF' },
+        { name: 'Reliquary', source: 'PHB', type: 'SCF' },
+      ],
+    })
+    useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <BuildBackgroundPage />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+    const user = userEvent.setup()
+    const options = within(screen.getByRole('region', { name: 'Background Options' }))
+    await user.click(screen.getByRole('button', { name: 'Fixed Gear' }))
+    expect(options.getByText('This background has no options to configure.')).toBeTruthy()
+    expect(screen.getByText('Robe')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Acolyte' }))
+    expect(options.queryByText('Robe')).toBeNull()
+    const chooser = /Choose holy symbol, starting equipment choice 1/i
+    await user.click(options.getByRole('combobox', { name: chooser }))
+    expect(screen.getAllByRole('option').map((entry) => entry.textContent)).toEqual([
+      'Amulet',
+      'Emblem',
+      'Reliquary',
+    ])
+    await user.click(screen.getByRole('option', { name: 'Emblem' }))
+    const tag = await options.findByRole('button', { name: 'Change Emblem for holy symbol' })
+    expect(options.queryByRole('combobox', { name: chooser })).toBeNull()
+    expect(
+      options.getByRole('combobox', { name: 'Background starting equipment choice 2' }),
+    ).toBeTruthy()
+    const withEmblem = useCharacterStore.getState().activeCharacter!
+    expect(withEmblem.backgroundEquipmentChoices).toEqual(['', ''])
+    expect(withEmblem.equipment.map(({ name }) => name)).toContain('Prayer book')
+    expect(
+      characterPersistenceSchema.parse(JSON.parse(JSON.stringify(withEmblem)))
+        .backgroundEquipmentChoices,
+    ).toEqual(['', ''])
+    expect(
+      characterPersistenceSchema.safeParse({
+        ...withEmblem,
+        backgroundEquipmentChoices: ['', 'b'],
+      }).success,
+    ).toBe(false)
+    await waitFor(() => expect(document.activeElement).toBe(tag))
+    await user.keyboard('{Enter}')
+    await user.click(screen.getByRole('option', { name: 'Reliquary' }))
+    expect(
+      await options.findByRole('button', { name: 'Change Reliquary for holy symbol' }),
+    ).toBeTruthy()
+    expect(useCharacterStore.getState().activeCharacter?.equipment.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(['Robe', 'Reliquary']),
+    )
+    expect(
+      useCharacterStore.getState().activeCharacter?.equipment.some(({ name }) => name === 'Emblem'),
+    ).toBe(false)
+    await user.click(
+      options.getByRole('combobox', { name: 'Background starting equipment choice 2' }),
+    )
+    await user.click(screen.getByRole('option', { name: 'Prayer wheel' }))
+    expect(options.getByRole('button', { name: /Change Prayer wheel/i })).toBeTruthy()
   })
 
   test('selects a 2024 background without forcing fixed-feat configuration', async () => {
@@ -154,6 +338,7 @@ describe('BackgroundPage', () => {
       'constitution',
     ])
     expect(screen.getByText('STR +1 · DEX +1 · CON +1')).toBeTruthy()
+    expect(options.queryByRole('combobox', { name: /Background ability bonus/ })).toBeNull()
     expect(screen.queryByTestId('feat-options-modal')).toBeNull()
     expect(screen.queryByText('Current Bonuses')).toBeNull()
     expect(screen.queryByText('Provided by background')).toBeNull()
