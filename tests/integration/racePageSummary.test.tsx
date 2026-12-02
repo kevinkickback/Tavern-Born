@@ -60,6 +60,94 @@ describe('Race page summary', () => {
     vi.clearAllMocks()
   })
 
+  test('orders the 2024 race list by name and filters exact printings by race or subrace book', async () => {
+    const race = makeRaceFixture({ name: 'Zebra', source: 'XPHB' })
+    const character = buildInitialCharacter(
+      {
+        initial: {
+          name: '2024 Race catalog',
+          originSystem: '2024',
+          allowedSources: ['MPMM', 'PEAK', 'XDMG'],
+        },
+        race,
+      },
+      new Map(),
+      () => [],
+    )
+    const data = makeGameDataFixture({
+      races: [
+        race,
+        makeRaceFixture({
+          name: 'Alder',
+          source: 'XPHB',
+          subraces: [makeRaceFixture({ name: 'Glacier', source: 'PEAK' })],
+        }),
+        makeRaceFixture({ name: 'Birch', source: 'MPMM' }),
+        makeRaceFixture({ name: 'Alder', source: 'MPMM' }),
+      ],
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook', group: 'official' },
+        { abbreviation: 'MPMM', name: 'Monsters of the Multiverse', group: 'official' },
+        { abbreviation: 'PEAK', name: 'High Peaks', group: 'official' },
+        { abbreviation: 'XDMG', name: 'Dungeon Master’s Guide', group: 'official' },
+      ],
+    })
+    data.lookups = buildGameDataLookups(data)
+    useGameDataStore.setState({ gameData: data })
+    useCharacterStore.setState({
+      characters: [character],
+      activeCharacterId: character.id,
+      activeCharacter: character,
+      isActiveCharacterDirty: false,
+    })
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <BuildRacePage />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+
+    const rows = () => screen.getAllByRole('button', { name: /^(Alder|Birch|Zebra)$/ })
+    expect(rows().map((row) => within(row).getByText(/^(Alder|Birch|Zebra)$/).textContent)).toEqual(
+      ['Alder', 'Alder', 'Birch', 'Zebra'],
+    )
+    expect(within(rows()[0].parentElement!).getByText('MPMM')).toBeTruthy()
+
+    const user = userEvent.setup()
+    const source = screen.getByRole('combobox', { name: 'Race source' })
+    await user.click(source)
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'All sources',
+      'High Peaks (PEAK)',
+      'Monsters of the Multiverse (MPMM)',
+      'Player’s Handbook (XPHB)',
+    ])
+    await user.click(screen.getByRole('option', { name: 'High Peaks (PEAK)' }))
+    expect(rows()).toHaveLength(1)
+    expect(within(rows()[0].parentElement!).getByText('XPHB')).toBeTruthy()
+    const search = screen.getByRole('searchbox', { name: 'Search races' })
+    await user.type(search, 'Birch')
+    expect(screen.getByText('No races match your filters.')).toBeTruthy()
+    await user.click(source)
+    await user.click(screen.getByRole('option', { name: 'Monsters of the Multiverse (MPMM)' }))
+    expect(rows()).toHaveLength(1)
+    expect(screen.getByRole('button', { name: /^Birch$/ })).toBeTruthy()
+    act(() => {
+      useGameDataStore.setState({
+        gameData: { ...data, races: data.races.filter((race) => race.source !== 'MPMM') },
+      })
+    })
+    expect(source.textContent).toBe('All sources')
+    act(() => {
+      useGameDataStore.setState({ gameData: data })
+    })
+    expect(source.textContent).toBe('All sources')
+    expect(screen.getByRole('heading', { name: 'Zebra' })).toBeTruthy()
+    expect(useCharacterStore.getState().activeCharacter).toBe(character)
+    expect(useCharacterStore.getState().hasUnsavedChanges()).toBe(false)
+  })
+
   test.each([
     'parent',
     'child',

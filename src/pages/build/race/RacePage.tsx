@@ -14,6 +14,7 @@ import { RacialAbilityBonusPanel } from '@/components/character/AbilityBonusPane
 import { RaceChoiceRow } from '@/components/character/RaceChoiceRow'
 import { CreatorChoices } from '@/components/character/wizard/CreatorChoices'
 import { getCreatorChoiceGroups } from '@/components/character/wizard/creatorChoiceGroups'
+import { sortCreatorOptions } from '@/components/character/wizard/sortCreatorOptions'
 import { GameContent } from '@/components/editor/GameContent'
 import { FeatOptionsModal } from '@/components/modals/FeatOptionsModal'
 import { FeatSelectionModal } from '@/components/modals/FeatSelectionModal'
@@ -89,17 +90,22 @@ function getSubraceSelectionValue(name: string, source?: string) {
   return JSON.stringify([name, source ?? ''])
 }
 
+function getRaceSourceCode(source: string) {
+  return source.trim().toUpperCase()
+}
+
 export function BuildRacePage() {
   const [searchParams] = useSearchParams()
   const character = useCharacterStore((s) => s.activeCharacter)
   const calculationContext = useCharacterCalculationContext(character)
   const rules = useFilteredGameData()
-  const { races, feats, spells } = rules
+  const { races, feats, spells, sources } = rules
   const { applyRaceSelection, applySubraceChange, applyRaceAsiChoices, applyRaceAsiDistribution } =
     useRaceProvenanceMutations()
   const { resolveFeatChoiceSelection, commitFeatWithOptions } = useFeatProvenanceMutations()
   const { ledger } = useProvenanceLedger()
   const [raceSearch, setRaceSearch] = useState('')
+  const [raceSourceFilter, setRaceSourceFilter] = useState('all')
   const [leftCollapsed, setLeftCollapsed] = useState(false)
   const [detailCollapsed, setDetailCollapsed] = useState(false)
   const [compactPane, setCompactPane] = useState<CompactPane>('left')
@@ -117,18 +123,39 @@ export function BuildRacePage() {
     Boolean(character),
   )
 
+  const raceCatalog = useMemo(
+    () =>
+      sortCreatorOptions(races).map((race) => {
+        const namedSubraces = getAvailableSubraces(race)
+        const sourceCodes = new Set(
+          [race.source, ...namedSubraces.map((subrace) => subrace.source || race.source)]
+            .map(getRaceSourceCode)
+            .filter(Boolean),
+        )
+        return { race, namedSubraces, sourceCodes }
+      }),
+    [races],
+  )
+  const sourceOptions = useMemo(() => {
+    const names = new Map(
+      sources.map(({ abbreviation, name }) => [getRaceSourceCode(abbreviation), name]),
+    )
+    const codes = new Set(raceCatalog.flatMap(({ sourceCodes }) => [...sourceCodes]))
+    return [...codes]
+      .map((code) => ({ code, name: names.get(code) ?? code }))
+      .sort((a, b) => a.name.localeCompare(b.name) || a.code.localeCompare(b.code))
+  }, [raceCatalog, sources])
+  const activeSource = sourceOptions.find(({ code }) => code === raceSourceFilter)?.code ?? 'all'
+  if (raceSourceFilter !== activeSource) setRaceSourceFilter(activeSource)
+
   const filteredRaces = useMemo(() => {
     const q = raceSearch.trim().toLowerCase()
-    if (!q) return races
-    return races.filter((r) => r.name.toLowerCase().includes(q))
-  }, [races, raceSearch])
-
-  // Scroll to the selected race row on mount and whenever search changes.
-  // Does not fire on race selection (raceSearch doesn't change when clicking).
-  // biome-ignore lint/correctness/useExhaustiveDependencies: raceSearch is the DOM-update trigger
-  useEffect(() => {
-    selectedRaceRef.current?.scrollIntoView({ behavior: 'auto', block: 'start', inline: 'nearest' })
-  }, [raceSearch])
+    return raceCatalog.filter(
+      ({ race, sourceCodes }) =>
+        (activeSource === 'all' || sourceCodes.has(activeSource)) &&
+        race.name.toLowerCase().includes(q),
+    )
+  }, [activeSource, raceCatalog, raceSearch])
 
   const catalogRace = races.find((r) =>
     matchesGameDataEntry(character?.race, character?.raceSource, r),
@@ -309,6 +336,11 @@ export function BuildRacePage() {
   const { ref: raceSelectionRef, highlighted: raceSelectionHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(readinessFocus === 'identity:race')
 
+  useEffect(() => {
+    const target = raceSearch || activeSource !== 'all' ? raceSelectionRef : selectedRaceRef
+    target.current?.scrollIntoView({ behavior: 'auto', block: 'start', inline: 'nearest' })
+  }, [activeSource, raceSearch, raceSelectionRef])
+
   if (!character) {
     return <NoCharCard icon={<PersonSimple weight="duotone" />} noun="choose a race" />
   }
@@ -360,6 +392,27 @@ export function BuildRacePage() {
                   onChange={(event) => setRaceSearch(event.target.value)}
                   containerClassName="min-w-0 flex-1 translate-y-px border-0 bg-transparent p-0"
                 />
+                <Select value={activeSource} onValueChange={setRaceSourceFilter}>
+                  <SelectTrigger
+                    aria-label="Race source"
+                    size="sm"
+                    className="max-w-32 shrink-0 text-xs"
+                  >
+                    <SelectValue>
+                      {activeSource === 'all' ? 'All sources' : activeSource}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent align="end" className="max-w-xs">
+                    <SelectItem value="all">All sources</SelectItem>
+                    {sourceOptions.map(({ code, name }) => (
+                      <SelectItem key={code} value={code}>
+                        <span className="whitespace-normal">
+                          {name === code ? code : `${name} (${code})`}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <span className="w-14 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
                   {filteredRaces.length} / {races.length}
                 </span>
@@ -369,10 +422,14 @@ export function BuildRacePage() {
                   ref={raceSelectionRef}
                   className={cn('rounded-lg', raceSelectionHighlighted && 'animate-route-focus')}
                 >
-                  {filteredRaces.map((race) => {
+                  {filteredRaces.length === 0 && raceCatalog.length > 0 && (
+                    <p className="px-4 py-3 text-xs text-muted-foreground">
+                      No races match your filters.
+                    </p>
+                  )}
+                  {filteredRaces.map(({ race, namedSubraces }) => {
                     const raceKey = `${race.name}|${race.source ?? ''}`
                     const isSelected = selectedRaceKey === raceKey
-                    const namedSubraces = getAvailableSubraces(race)
                     const hasSubraces = namedSubraces.length > 0
                     return (
                       <div
@@ -434,7 +491,7 @@ export function BuildRacePage() {
                 ref={choicesRef}
                 aria-labelledby={choicesHeadingId}
                 className={cn(
-                  'mx-3 mt-2 mb-3 flex h-[clamp(8rem,25dvh,22.5rem)] max-h-[50%] shrink-0 flex-col overflow-hidden rounded-lg border border-primary/35 bg-primary/10',
+                  'flex h-[clamp(8rem,25dvh,22.5rem)] max-h-[50%] shrink-0 flex-col overflow-hidden border-t border-primary/35 bg-primary/10',
                   choicesHighlighted && 'animate-route-focus',
                 )}
               >
