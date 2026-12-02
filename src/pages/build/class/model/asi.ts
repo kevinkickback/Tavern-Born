@@ -14,6 +14,20 @@ export function isClassAsiFeatForSlot(
   )
 }
 
+export function isAsiChoiceForSlot(
+  choice: AsiChoice,
+  className: string,
+  classSource: string,
+  level?: number,
+): boolean {
+  return isClassAsiFeatForSlot(
+    { className: choice.className, classSource: choice.classSource, classLevel: choice.level },
+    className,
+    classSource,
+    level,
+  )
+}
+
 interface ApplyAsiParams {
   currentAsiChoices: AsiChoice[]
   className: string
@@ -31,12 +45,7 @@ export function applyClassAsiChoice({
 }: ApplyAsiParams): AsiChoice[] {
   return [
     ...currentAsiChoices.filter(
-      (choice) =>
-        !(
-          choice.level === level &&
-          choice.className === className &&
-          choice.classSource === classSource
-        ),
+      (choice) => !isAsiChoiceForSlot(choice, className, classSource, level),
     ),
     {
       id: `asi-${className}-${classSource}-${level}`,
@@ -61,20 +70,8 @@ export function resetClassAsiChoice({
   classSource,
   level,
 }: ResetAsiParams): AsiChoice[] | null {
-  const exists = currentAsiChoices.some(
-    (choice) =>
-      choice.level === level &&
-      choice.className === className &&
-      choice.classSource === classSource,
+  const remaining = currentAsiChoices.filter(
+    (choice) => !isAsiChoiceForSlot(choice, className, classSource, level),
   )
-  if (!exists) return null
-
-  return currentAsiChoices.filter(
-    (choice) =>
-      !(
-        choice.level === level &&
-        choice.className === className &&
-        choice.classSource === classSource
-      ),
-  )
+  return remaining.length === currentAsiChoices.length ? null : remaining
 }

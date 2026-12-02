@@ -32,7 +32,7 @@ describe('buildClassAsiUtils', () => {
         {
           id: 'asi-Fighter-4',
           className: 'Fighter',
-          classSource: 'PHB',
+          classSource: ' phb ',
           level: 4,
           abilityChanges: { strength: 2 },
         },

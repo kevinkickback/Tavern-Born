@@ -31,6 +31,7 @@ import { getCharacterClassEntries } from '@/lib/characterUtils'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import {
   applyClassAsiChoice,
+  isAsiChoiceForSlot,
   isClassAsiFeatForSlot,
   resetClassAsiChoice,
 } from '@/pages/build/class/model/asi'
@@ -55,6 +56,7 @@ interface ClassAsiFeatControllerParams {
   classLookup: Record<string, Class5e | undefined>
   feats: Feat5e[]
   initialFeatPickerLevel?: number
+  initialAsiPickerLevel?: number
 }
 
 export function useClassAsiFeatController({
@@ -64,6 +66,7 @@ export function useClassAsiFeatController({
   classLookup,
   feats,
   initialFeatPickerLevel,
+  initialAsiPickerLevel,
 }: ClassAsiFeatControllerParams) {
   const editingStore = useCharacterEditingStore()
   const calculationContext = useCharacterCalculationContext(character)
@@ -71,7 +74,7 @@ export function useClassAsiFeatController({
   const { replaceFeatSelections, editFeatWithOptions } = useFeatProvenanceMutations()
   const [featPickerOpen, setFeatPickerOpen] = useState(initialFeatPickerLevel !== undefined)
   const [featPickerLevel, setFeatLevel] = useState<number | null>(initialFeatPickerLevel ?? null)
-  const [asiPickerLevel, setAsiLevel] = useState<number | null>(null)
+  const [asiPickerLevel, setAsiLevel] = useState<number | null>(initialAsiPickerLevel ?? null)
   const [asiModeByLevel, setAsiModeByLevel] = useState<Record<string, 'asi' | 'feat'>>({})
   const [optionsPendingFeat, setPendingFeat] = useState<PendingFeat | null>(null)
   const featPickerOrigin = useRef<EpicBoonEditContext | null>(null)
@@ -135,7 +138,10 @@ export function useClassAsiFeatController({
   const appliedAsiChoicesForClass = useMemo(
     () =>
       (character?.asiChoices ?? []).filter(
-        (choice) => choice.className === viewingClass && choice.classSource === viewingClassSource,
+        (choice) =>
+          !!viewingClass &&
+          !!viewingClassSource &&
+          isAsiChoiceForSlot(choice, viewingClass, viewingClassSource),
       ),
     [character?.asiChoices, viewingClass, viewingClassSource],
   )
@@ -542,7 +548,13 @@ export function useClassAsiFeatController({
     )
   }
   const applyAsi = (level: number, abilityChanges: Record<string, 1 | 2>) => {
-    if (!character || !viewingClass || !viewingClassSource) return
+    if (
+      !character ||
+      editingStore.getState().activeCharacter !== character ||
+      !viewingClass ||
+      !viewingClassSource
+    )
+      return
     if (epicAsiPicker || asiPickerOrigin.current) {
       const feat = feats.find(isEpicBoonAsiFeat)
       if (

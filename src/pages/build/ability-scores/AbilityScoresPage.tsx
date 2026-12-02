@@ -35,6 +35,7 @@ import {
 import { getPendingBackgroundAbilityRows } from '@/lib/provenance/abilityBonusRows'
 import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
+import { ClassAbilityImprovements } from '@/pages/build/ability-scores/components/ClassAbilityImprovements'
 import { BuildAbilityScoresDetailsPanel } from '@/pages/build/ability-scores/components/DetailsPanel'
 import { buildSkillDetailsMap, selectSkillDetails } from '@/pages/build/ability-scores/model/data'
 import { useCharacterStore } from '@/store/characterStore'
@@ -71,7 +72,7 @@ export function BuildAbilityScoresPage() {
   const { ref: backgroundBonusesRef, highlighted: backgroundBonusesHighlighted } =
     useRouteFocusTarget<HTMLElement>(focusBackgroundBonuses)
   const updateCharacter = useCharacterStore((s) => s.updateCharacter)
-  const { skills } = useFilteredGameData()
+  const { skills, classes } = useFilteredGameData()
   const skillList = useSkillList()
   const skillToAbilityMap = useSkillToAbilityMap()
   const { scores, setScore, setAllScores } = useAbilityScores()
@@ -318,6 +319,11 @@ export function BuildAbilityScoresPage() {
                         highlighted={backgroundBonusesHighlighted}
                       />
                     )}
+                    <ClassAbilityImprovements
+                      key={character.id}
+                      character={character}
+                      classes={classes}
+                    />
                   </div>
                 </div>
               </ScrollArea>

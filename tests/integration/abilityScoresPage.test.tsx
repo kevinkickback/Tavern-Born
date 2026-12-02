@@ -2,12 +2,17 @@ import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import { replaceFeatSelectionsCommand } from '@/lib/character/commands/featCommands'
 import { setCollapseState } from '@/lib/storage/collapseState'
+import { isConfirmationDismissed, restoreDismissedConfirmations } from '@/lib/storage/hints'
 import { BuildAbilityScoresPage } from '@/pages/build/ability-scores/AbilityScoresPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Background5e, GameData, Race5e } from '@/types/5etools'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeClassFixture } from '../fixtures/gameDataFixtures'
 
 Element.prototype.hasPointerCapture = () => false
 Element.prototype.setPointerCapture = () => undefined
@@ -39,6 +44,7 @@ describe('BuildAbilityScoresPage', () => {
     )
 
   beforeEach(() => {
+    restoreDismissedConfirmations()
     setCollapseState('sources:build-ability-scores', true)
     const character = makeCharacterFixture({
       originSystem: '2024',
@@ -86,6 +92,104 @@ describe('BuildAbilityScoresPage', () => {
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+  })
+
+  test('adds, edits and removes improvements in the exact class slot from Ability Scores', async () => {
+    const user = userEvent.setup()
+    const initial = makeCharacterFixture({
+      allowedSources: ['PHB'],
+      classProgression: [
+        { name: 'Fighter', source: 'PHB', levels: 8 },
+        { name: 'Rogue', source: 'PHB', levels: 4 },
+      ],
+      asiChoices: [
+        {
+          id: 'old-improvement',
+          className: 'Fighter',
+          classSource: 'PHB',
+          level: 8,
+          abilityChanges: { wisdom: 2 },
+        },
+      ],
+    })
+    const character = applyCharacterCommandResult(
+      initial,
+      replaceFeatSelectionsCommand(initial, initial.provenance, [
+        { name: 'Alert', source: 'PHB', className: 'Fighter', classSource: 'PHB', classLevel: 4 },
+      ]),
+    )
+    const gameData = useGameDataStore.getState().gameData!
+    const catalog = {
+      ...gameData,
+      classes: [
+        makeClassFixture({
+          name: 'Fighter',
+          classFeatures: [
+            'Ability Score Improvement|Fighter|PHB|4',
+            'Ability Score Improvement|Fighter|PHB|6',
+            'Ability Score Improvement|Fighter|PHB|8',
+          ],
+          classFeatureRefs: undefined,
+        }),
+        makeClassFixture({
+          name: 'Rogue',
+          classFeatures: ['Ability Score Improvement|Rogue|PHB|4'],
+          classFeatureRefs: undefined,
+        }),
+      ],
+    }
+    useGameDataStore.setState({ gameData: { ...catalog, lookups: buildGameDataLookups(catalog) } })
+    useCharacterStore.setState({
+      characters: [character],
+      activeCharacter: character,
+      activeCharacterId: character.id,
+    })
+    renderPage()
+
+    const section = within(screen.getByRole('region', { name: 'Class Improvements' }))
+    const add = section.getByRole('button', { name: 'Add Improvement' })
+    await user.click(add)
+    const slots = within(screen.getByRole('dialog', { name: 'Choose an ASI Slot' }))
+    expect(slots.getByRole('button', { name: /Fighter · Level 6/ })).toBeTruthy()
+    expect(slots.queryByRole('button', { name: /Fighter · Level (4|8)/ })).toBeNull()
+    await user.click(slots.getByRole('button', { name: /Rogue · Level 4/ }))
+    const picker = () =>
+      within(screen.getByRole('dialog', { name: /Ability Score Improvement.*Rogue · Level 4/ }))
+    await user.click(picker().getByRole('button', { name: /^STR\b/ }))
+    await user.click(picker().getByRole('button', { name: 'Apply' }))
+    expect(section.getByText('STR +2')).toBeTruthy()
+    expect(section.getByText('1 ASI slot available')).toBeTruthy()
+
+    const edit = section.getByRole('button', { name: 'Edit Rogue · Level 4 improvement' })
+    const warning = () => within(screen.getByRole('alertdialog'))
+    await user.click(section.getByRole('button', { name: 'Remove Rogue · Level 4 improvement' }))
+    await user.click(warning().getByRole('checkbox', { name: 'Don’t warn me again' }))
+    act(() => {
+      const currentCatalog = useGameDataStore.getState().gameData!
+      useGameDataStore.setState({ gameData: { ...currentCatalog } })
+    })
+    await user.click(warning().getByRole('button', { name: 'Remove Improvement' }))
+    expect(section.getByText('STR +2')).toBeTruthy()
+    expect(isConfirmationDismissed('change-class-improvement')).toBe(false)
+
+    await user.click(edit)
+    expect(warning().getByText(/Rogue · Level 4/)).toBeTruthy()
+    await user.click(warning().getByRole('button', { name: 'Cancel' }))
+    expect(section.getByText('STR +2')).toBeTruthy()
+    await user.click(edit)
+    await user.click(warning().getByRole('checkbox', { name: 'Don’t warn me again' }))
+    await user.click(warning().getByRole('button', { name: 'Continue' }))
+    await user.click(picker().getByRole('button', { name: /^DEX\b/ }))
+    await user.click(picker().getByRole('button', { name: 'Apply' }))
+    expect(section.queryByText('STR +2')).toBeNull()
+    expect(section.getByText('DEX +2')).toBeTruthy()
+
+    await user.click(section.getByRole('button', { name: 'Remove Rogue · Level 4 improvement' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(section.queryByText('DEX +2')).toBeNull()
+    expect(section.getByText('2 ASI slots available')).toBeTruthy()
+    expect(useCharacterStore.getState().activeCharacter?.asiChoices).toEqual(initial.asiChoices)
+    expect(useCharacterStore.getState().activeCharacter?.feats).toEqual(character.feats)
   })
 
   test('commits the displayed Standard Array when an older character has no method', async () => {

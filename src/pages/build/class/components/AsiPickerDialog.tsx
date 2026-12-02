@@ -19,6 +19,7 @@ import type { AbilityName, AbilityScores } from '@/types/character'
 export interface AsiPickerDialogProps {
   open: boolean
   level: number
+  classSlotLabel?: string
   baseScores: AbilityScores
   scoreCap: number
   requireFullIncrease?: boolean
@@ -32,6 +33,7 @@ type Mode = 'single' | 'split'
 export function AsiPickerDialog({
   open,
   level,
+  classSlotLabel,
   baseScores,
   scoreCap,
   requireFullIncrease = false,
@@ -99,8 +101,11 @@ export function AsiPickerDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {requireFullIncrease ? 'Ability Score Improvement' : 'Ability Score Increase'} — Level{' '}
-            {level}
+            {requireFullIncrease || classSlotLabel
+              ? 'Ability Score Improvement'
+              : 'Ability Score Increase'}
+            {' — '}
+            {classSlotLabel ?? `Level ${level}`}
           </DialogTitle>
           <DialogDescription>Choose how to spend your ability score increase.</DialogDescription>
         </DialogHeader>

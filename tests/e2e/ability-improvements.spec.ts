@@ -1,0 +1,59 @@
+import { readFileSync } from 'node:fs'
+import { expect, test } from '@playwright/test'
+import { parseClassDocument } from '@/lib/5etools/parsers/classes'
+import type { Class5e, ClassFeature } from '@/types/5etools'
+import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { MINIMAL_GAME_DATA, seedAppState, selectCharacterFromHome } from './helpers/startup'
+
+test('Ability Scores applies class improvements to totals and keeps Class in sync', async ({
+  page,
+}, info) => {
+  const file = 'resources/srd/data/class/class-fighter.json'
+  const fighter = parseClassDocument(JSON.parse(readFileSync(file, 'utf8')), file)
+  const character = makeCharacterFixture({
+    name: 'Ability Improvements',
+    allowedSources: ['PHB'],
+    classProgression: [{ name: 'Fighter', source: 'PHB', levels: 4 }],
+  })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-ability-improvement',
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      classes: fighter.classes as Class5e[],
+      classFeatures: fighter.classFeatures as ClassFeature[],
+    },
+    characters: [character],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  const abilityScores = page.getByRole('link', { name: 'Ability Scores', exact: true })
+  await abilityScores.click()
+  const improvements = page.getByRole('region', { name: 'Class Improvements' })
+  await expect(improvements.getByText('1 ASI slot available')).toBeVisible()
+  await improvements.getByRole('button', { name: 'Add Improvement' }).click()
+  const picker = page.getByRole('dialog', { name: 'Ability Score Improvement — Fighter · Level 4' })
+  await picker.getByRole('button', { name: /^STR\b/ }).click()
+  await picker.getByRole('button', { name: 'Apply', exact: true }).click()
+  await expect(improvements.getByText('STR +2')).toBeVisible()
+  const strength = page.getByRole('button', { name: 'Show strength details' })
+  await expect(strength.getByText('Bonus +2')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('class-improvements.png') })
+
+  const classPage = page.getByRole('link', { name: 'Class', exact: true })
+  await classPage.click()
+  const classOptions = page.getByRole('region', { name: 'Class Options' })
+  await expect(classOptions.getByRole('button', { name: 'STR +2' })).toBeVisible()
+  await abilityScores.click()
+
+  await improvements.getByRole('button', { name: /Remove Fighter · Level 4 improvement/ }).click()
+  const remove = page.getByRole('alertdialog', { name: 'Remove Ability Score Improvement?' })
+  await expect(remove.getByText(/frees the ASI slot at Fighter · Level 4/)).toBeVisible()
+  await remove.getByRole('button', { name: 'Remove Improvement', exact: true }).click()
+  await expect(improvements.getByText('1 ASI slot available')).toBeVisible()
+  await expect(strength.getByText('Bonus +2')).toHaveCount(0)
+  await classPage.click()
+  await expect(classOptions.getByRole('button', { name: 'STR +2' })).toHaveCount(0)
+  await expect(classOptions.getByRole('combobox', { name: 'Improvement type' })).toBeVisible()
+})
