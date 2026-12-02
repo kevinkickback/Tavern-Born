@@ -19,7 +19,7 @@ import {
 } from '@/lib/calculations/abilityScores'
 import { updateRaceAsiChoices } from '@/lib/calculations/originAbilityChoices'
 import { cn } from '@/lib/utils'
-import { CreatorChoiceComplete, CreatorChoicePill } from './RaceChoiceRow'
+import { CreatorChoiceComplete, CreatorChoicePill, RaceChoiceRow } from './RaceChoiceRow'
 
 interface PanelFocus {
   sectionRef?: Ref<HTMLElement>
@@ -177,6 +177,7 @@ const RACIAL_DISTRIBUTIONS = [
 
 export function RacialAbilityBonusPanel({
   data: { fixed, choices },
+  layout,
   selections,
   distribution,
   onDistributionChange,
@@ -185,6 +186,7 @@ export function RacialAbilityBonusPanel({
   ...focus
 }: PanelFocus & {
   data: RaceAbilityData
+  layout?: 'inline'
   selections: string[][]
   distribution: RaceLineageAsiBlockIndex
   onDistributionChange?: (value: RaceLineageAsiBlockIndex) => void
@@ -193,22 +195,57 @@ export function RacialAbilityBonusPanel({
 }) {
   if (fixed.length === 0 && choices.length === 0) return null
 
+  const distributionPicker = onDistributionChange && (
+    <DistributionPicker
+      label="Racial bonus distribution"
+      options={RACIAL_DISTRIBUTIONS}
+      active={distribution}
+      onChange={onDistributionChange}
+    />
+  )
+  const choiceControls = choices.flatMap((block, blockIndex) =>
+    Array.from({ length: block.count }, (_, slotIndex) => {
+      const taken = new Set(
+        choices.flatMap((_, groupIndex) =>
+          (selections[groupIndex] ?? []).filter(
+            (_, index) => groupIndex !== blockIndex || index !== slotIndex,
+          ),
+        ),
+      )
+      return (
+        <BonusSelect
+          // biome-ignore lint/suspicious/noArrayIndexKey: ability choice slots are stored by block and slot position
+          key={`${blockIndex}|${slotIndex}|${block.amount}|${block.from.join(',')}`}
+          label={`Racial ability bonus +${block.amount}, group ${blockIndex + 1}, choice ${slotIndex + 1}`}
+          amount={block.amount}
+          selected={selections[blockIndex]?.[slotIndex] ?? ''}
+          pending={markUnfilled && !selections[blockIndex]?.[slotIndex]}
+          showPill={markUnfilled}
+          abilities={block.from}
+          taken={taken}
+          onChange={(ability) =>
+            onChoicesChange(updateRaceAsiChoices(selections, blockIndex, slotIndex, ability))
+          }
+        />
+      )
+    }),
+  )
+
+  if (layout === 'inline')
+    return (
+      <RaceChoiceRow title="Racial bonuses">
+        {distributionPicker}
+        {choiceControls}
+      </RaceChoiceRow>
+    )
+
   return (
     <BonusPanel
       title="Racial bonuses"
       testId="race-ability-choices"
       complete={markUnfilled && !hasUnresolvedRaceAbilityChoices({ fixed, choices }, selections)}
       {...focus}
-      controls={
-        onDistributionChange && (
-          <DistributionPicker
-            label="Racial bonus distribution"
-            options={RACIAL_DISTRIBUTIONS}
-            active={distribution}
-            onChange={onDistributionChange}
-          />
-        )
-      }
+      controls={distributionPicker}
     >
       {fixed.map((bonus) => (
         <span
@@ -218,33 +255,7 @@ export function RacialAbilityBonusPanel({
           {formatAbilityBonus(bonus.ability, bonus.value)}
         </span>
       ))}
-      {choices.flatMap((block, blockIndex) =>
-        Array.from({ length: block.count }, (_, slotIndex) => {
-          const taken = new Set(
-            choices.flatMap((_, groupIndex) =>
-              (selections[groupIndex] ?? []).filter(
-                (_, index) => groupIndex !== blockIndex || index !== slotIndex,
-              ),
-            ),
-          )
-          return (
-            <BonusSelect
-              // biome-ignore lint/suspicious/noArrayIndexKey: ability choice slots are stored by block and slot position
-              key={`${blockIndex}|${slotIndex}|${block.amount}|${block.from.join(',')}`}
-              label={`Racial ability bonus +${block.amount}, group ${blockIndex + 1}, choice ${slotIndex + 1}`}
-              amount={block.amount}
-              selected={selections[blockIndex]?.[slotIndex] ?? ''}
-              pending={markUnfilled && !selections[blockIndex]?.[slotIndex]}
-              showPill={markUnfilled}
-              abilities={block.from}
-              taken={taken}
-              onChange={(ability) =>
-                onChoicesChange(updateRaceAsiChoices(selections, blockIndex, slotIndex, ability))
-              }
-            />
-          )
-        }),
-      )}
+      {choiceControls}
     </BonusPanel>
   )
 }

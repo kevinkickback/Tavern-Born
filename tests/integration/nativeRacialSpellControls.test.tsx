@@ -18,6 +18,7 @@ import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { getNativeExpandedSpellReferences } from '@/lib/calculations/nativeRacialSpells'
 import { setManagedClassSpellChoicesCommand } from '@/lib/character/commands/managedClassSpellCommands'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
+import { BuildRacePage } from '@/pages/build/race/RacePage'
 import { SpellsPage } from '@/pages/spells/SpellsPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -81,6 +82,7 @@ function install(races: Race5e[]) {
       .concat([
         makeSpellFixture({ name: 'Light', source: 'PHB', level: 0 }),
         makeSpellFixture({ name: 'Mage Hand', source: 'PHB', level: 0 }),
+        makeSpellFixture({ name: 'Gust of Wind', source: 'PHB', level: 2 }),
         ...managedFixture.spells.filter(
           (row) => ['Shield', 'Fireball'].includes(row.name) && row.source === 'PHB',
         ),
@@ -108,6 +110,47 @@ function reopened() {
     JSON.parse(JSON.stringify(useCharacterStore.getState().activeCharacter)),
   )
 }
+
+test('Build Race shares Aarakocra casting ability with Spells before Gust of Wind is earned', async () => {
+  const race: Race5e = {
+    name: 'Aarakocra',
+    source: 'MPMM',
+    size: ['M'],
+    additionalSpells: [
+      { innate: { 3: ['gust of wind'] }, ability: { choose: ['int', 'wis', 'cha'] } },
+    ],
+  }
+  install([race])
+  setActiveCharacter({ ...makeNativeRacialCharacter(race), allowedSources: ['PHB', 'MPMM'] })
+  const user = userEvent.setup()
+  const view = render(
+    <TooltipProvider>
+      <MemoryRouter>
+        <BuildRacePage />
+      </MemoryRouter>
+    </TooltipProvider>,
+  )
+  const choices = within(screen.getByRole('region', { name: 'Choices' }))
+  const castingAbility = choices.getByRole('combobox', { name: 'Aarakocra casting ability' })
+  expect(choices.queryByRole('combobox', { name: 'Racial size' })).toBeNull()
+  await user.click(castingAbility)
+  await user.click(screen.getByRole('option', { name: 'Wisdom' }))
+  await user.click(castingAbility)
+  await user.click(screen.getByRole('option', { name: 'Charisma' }))
+  const saved = reopened()
+  expect(saved.spells.spellProfiles.find(({ type }) => type === 'racial')).toMatchObject({
+    castingAbility: 'cha',
+    spellsKnown: [],
+  })
+  view.unmount()
+  setActiveCharacter(saved)
+  page()
+  await user.click(screen.getByRole('tab', { name: /^Racial/ }))
+  expect(screen.getByRole('combobox', { name: 'Aarakocra casting ability' }).textContent).toBe(
+    'Charisma',
+  )
+  expect(screen.queryByText('Gust of Wind', { exact: true })).toBeNull()
+})
 
 test('a fixed Tiefling suite has rows without a status-only setup card, and opening or switching views preserves the clean character', () => {
   const race: Race5e = {

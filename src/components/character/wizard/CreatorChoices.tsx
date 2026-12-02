@@ -40,9 +40,11 @@ import {
 export function CreatorChoices({
   scope,
   groups,
+  layout = 'inline',
 }: {
   scope: CreatorChoiceScope
   groups?: ReturnType<typeof getCreatorChoiceGroups>
+  layout?: 'inline' | 'workbench'
 }) {
   const store = useCharacterEditingStore()
   const character = useStore(store, (state) => state.activeCharacter)
@@ -291,7 +293,7 @@ export function CreatorChoices({
         <NativeRacialSpellControls
           profiles={racialProfiles}
           owners={racialOwners}
-          layout="inline"
+          layout={layout}
           pending={pendingSpells}
           onSetSuite={spellActions.setRacialSpellSuite}
           onSetAbility={spellActions.setRacialCastingAbility}

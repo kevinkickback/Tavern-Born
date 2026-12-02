@@ -17,7 +17,7 @@ import type { SpellProfile } from '@/types/character'
 interface Props {
   profiles: SpellProfile[]
   owners: NativeRacialSpellOwner[] | null
-  layout?: 'inline'
+  layout?: 'inline' | 'workbench'
   pending?: ReadonlyMap<string, { suite: boolean; ability: boolean; picks: ReadonlySet<string> }>
   onSetSuite: (profileId: string, suiteId: string | undefined) => void
   onEditChoice: (profileId: string, choiceId: string) => void
@@ -36,8 +36,9 @@ export function NativeRacialSpellControls({
   onClearChoice,
   onSetAbility,
 }: Props) {
+  const rowLayout = layout !== undefined
   return (
-    <div className={layout === 'inline' ? undefined : 'mb-4 space-y-3'}>
+    <div className={rowLayout ? undefined : 'mb-4 space-y-3'}>
       {profiles.map((profile) => {
         const state = profile.racial
         if (!state) return null
@@ -72,7 +73,7 @@ export function NativeRacialSpellControls({
             >
               <SelectTrigger
                 aria-label={`${label} spell suite`}
-                className={layout === 'inline' ? 'min-w-40 max-w-full' : 'flex-1'}
+                className={rowLayout ? 'min-w-40 max-w-full' : 'min-w-0 flex-1'}
               >
                 <SelectValue placeholder="Choose spell suite" />
               </SelectTrigger>
@@ -110,7 +111,7 @@ export function NativeRacialSpellControls({
           >
             <SelectTrigger
               aria-label={`${label} casting ability`}
-              className={layout === 'inline' ? 'min-w-40 max-w-full' : undefined}
+              className={rowLayout ? 'min-w-40 max-w-full' : undefined}
             >
               <SelectValue placeholder="Choose casting ability" />
             </SelectTrigger>
@@ -132,7 +133,7 @@ export function NativeRacialSpellControls({
           const selection = choice.selected
             .map((reference) => parseSpellReference(reference).name)
             .join(', ')
-          const action = layout === 'inline' && !choice.selected.length ? 'Choose' : 'Edit'
+          const action = rowLayout && !choice.selected.length ? 'Choose' : 'Edit'
           const controls = (
             <>
               {(layout !== 'inline' || choice.selected.length < choice.count) && (
@@ -147,7 +148,7 @@ export function NativeRacialSpellControls({
                   {action === 'Edit' && layout === 'inline' ? 'Edit spells' : action}
                 </Button>
               )}
-              {layout !== 'inline' && (
+              {!rowLayout && (
                 <Button
                   variant="outline"
                   size="sm"
@@ -160,7 +161,7 @@ export function NativeRacialSpellControls({
               )}
             </>
           )
-          if (layout === 'inline')
+          if (rowLayout)
             return (
               <RaceChoiceRow
                 key={choice.id}
@@ -213,7 +214,7 @@ export function NativeRacialSpellControls({
             cleared.
           </p>
         )
-        if (layout === 'inline')
+        if (rowLayout)
           return (
             <section key={profile.id} aria-label={`${label} spell setup`}>
               {suiteControls && (
@@ -223,7 +224,7 @@ export function NativeRacialSpellControls({
                   pending={progress?.suite}
                   complete={!!state.suite}
                 >
-                  {state.suite ? (
+                  {layout === 'inline' && state.suite ? (
                     <CreatorChoicePill
                       remove={{
                         label: `Clear ${label} spell suite`,
@@ -244,7 +245,7 @@ export function NativeRacialSpellControls({
                   pending={progress?.ability}
                   complete={!!profile.castingAbility}
                 >
-                  {profile.castingAbility ? (
+                  {layout === 'inline' && profile.castingAbility ? (
                     <CreatorChoicePill
                       remove={{
                         label: `Remove ${abilityName(profile.castingAbility)} as ${label} casting ability`,
@@ -254,7 +255,19 @@ export function NativeRacialSpellControls({
                       {abilityName(profile.castingAbility)}
                     </CreatorChoicePill>
                   ) : (
-                    abilityControl
+                    <>
+                      {abilityControl}
+                      {layout === 'workbench' && profile.castingAbility && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          aria-label={`Clear ${label} casting ability`}
+                          onClick={() => onSetAbility(profile.id, '')}
+                        >
+                          Clear
+                        </Button>
+                      )}
+                    </>
                   )}
                 </RaceChoiceRow>
               )}
