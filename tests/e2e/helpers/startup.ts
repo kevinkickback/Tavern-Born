@@ -237,8 +237,8 @@ export async function openCharacterFromHome(page: Page, name: string) {
 
 export async function selectCharacterFromHome(page: Page, name: string) {
   await openCharacterFromHome(page, name)
-  await page.getByRole('button', { name: 'Builder' }).click()
-  await expect(page.getByRole('complementary', { name: 'Builder navigation' })).toBeVisible()
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
+  await expect(page.getByRole('complementary', { name: 'Editor navigation' })).toBeVisible()
 }
 
 export function readPersistedCharacters(page: Page): Promise<unknown[]> {

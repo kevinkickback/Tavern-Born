@@ -591,7 +591,7 @@ export function GuidedLevelUpReview({
                 ))}
               </ul>
               <p className="mt-2 text-xs text-muted-foreground">
-                These choices can be completed in Builder after applying.
+                These choices can be completed in the Editor after applying.
               </p>
             </>
           }

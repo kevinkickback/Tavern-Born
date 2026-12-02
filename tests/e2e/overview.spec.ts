@@ -157,7 +157,7 @@ test('Overview loads live character details and saves level changes', async ({ p
   const summary = page.getByRole('region', { name: 'Character overview' })
   const details = page.getByRole('region', { name: 'Character Details' })
   const body = page.locator('[data-slot="workspace-body"]')
-  const builder = page.getByRole('button', { name: 'Builder', exact: true })
+  const builder = page.getByRole('button', { name: 'Editor', exact: true })
   const skeleton = page.getByTestId('overview-sections-placeholder')
   await page.evaluate(() => {
     const observer = new MutationObserver(() => {

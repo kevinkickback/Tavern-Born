@@ -136,7 +136,7 @@ test('@focused the background package hint is dismissible and specific to 2024 c
   const source = page.getByRole('button', { name: /Equipment Test Source/ })
   await source.click()
   await expect(source).toHaveAttribute('aria-pressed', 'false')
-  await page.getByRole('button', { name: 'Builder', exact: true }).click()
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
   await page.getByRole('link', { name: 'Background', exact: true }).click()
   await expect(chooser).toHaveCount(0)
   await expect(tag).toHaveCount(0)

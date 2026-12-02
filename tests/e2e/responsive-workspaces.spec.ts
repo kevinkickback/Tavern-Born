@@ -35,7 +35,7 @@ test('split workspaces remain usable at the minimum app width', async ({ page })
   await ensureStartupPromptResolved(page, 'e2e-responsive-workspaces')
   await selectCharacterFromHome(page, 'Equipment E2E Hero')
   await page.setViewportSize({ width: 1440, height: 800 })
-  await expect(page.getByRole('complementary', { name: 'Builder navigation' })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Editor navigation' })).toBeVisible()
 
   for (const workspace of SPLIT_WORKSPACES) {
     await page.goto(`/#${workspace.route}`)

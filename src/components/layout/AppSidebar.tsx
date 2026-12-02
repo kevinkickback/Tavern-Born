@@ -100,7 +100,7 @@ const workspaces: Workspace[] = [
   },
   {
     id: 'build',
-    label: 'Builder',
+    label: 'Editor',
     path: '/build/overview',
     icon: Wrench,
     requiresCharacter: true,
@@ -117,6 +117,11 @@ const workspaces: Workspace[] = [
           { label: 'Class', path: '/build/class', icon: Sword },
           { label: 'Background', path: '/build/background', icon: IdentificationCard },
           { label: 'Ability Scores', path: '/build/ability-scores', icon: Barbell },
+        ],
+      },
+      {
+        label: 'Management',
+        items: [
           { label: 'Proficiencies', path: '/build/proficiencies', icon: Certificate },
           { label: 'Feats', path: '/feats', icon: Medal },
           { label: 'Spells', path: '/spells', icon: MagicWand },

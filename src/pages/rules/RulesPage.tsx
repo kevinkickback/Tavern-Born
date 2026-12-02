@@ -247,7 +247,7 @@ export function RulesPage() {
           <Alert className="border-warning/35 bg-warning/10 text-foreground [&>svg]:text-warning">
             <Warning />
             <AlertDescription>
-              Changing a rule does not remove choices already made. Review the affected Builder page
+              Changing a rule does not remove choices already made. Review the affected Editor page
               when changing a rule your character has already used.
             </AlertDescription>
           </Alert>

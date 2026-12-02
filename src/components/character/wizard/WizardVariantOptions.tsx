@@ -30,7 +30,7 @@ const RULE_OPTIONS = [
   {
     key: 'optionalClassFeatures',
     label: 'Allow Optional Class Features',
-    description: 'Enable optional features for selection in Builder.',
+    description: 'Enable optional features for selection in the Editor.',
   },
   {
     key: 'anyRaceSubclasses',

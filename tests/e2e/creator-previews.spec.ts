@@ -446,7 +446,7 @@ test('draft books supply race, class and background details while linked items r
 
 test('Builder class training uses the active character books', async ({ page }) => {
   await openExistingCharacter(page)
-  await page.getByRole('button', { name: 'Builder', exact: true }).click()
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   const trigger = page.getByRole('button', { name: 'Simple weapons', exact: true })
   await trigger.focus()

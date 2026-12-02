@@ -57,7 +57,7 @@ test('shows the Compendium skeleton only while entering its cold route', async (
   })
 
   const rail = page.getByRole('navigation', { name: 'Primary workspaces' })
-  const builder = rail.getByRole('button', { name: 'Builder', exact: true })
+  const builder = rail.getByRole('button', { name: 'Editor', exact: true })
   const compendium = rail.getByRole('button', { name: 'Compendium', exact: true })
   const skeleton = page.getByTestId('compendium-skeleton')
   const search = page.getByRole('searchbox', { name: 'Search compendium' })

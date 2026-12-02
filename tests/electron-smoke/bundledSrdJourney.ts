@@ -139,7 +139,7 @@ async function openCharacter(page: Page, name: string) {
   await expect(cardTitle).toBeVisible()
   await cardTitle.click()
   await expect(page.getByRole('banner').getByText(name, { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Builder' }).click()
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
 }
 
 test.skip(!HAS_DEVELOPMENT_SRD, 'requires an approved or generated SRD snapshot')

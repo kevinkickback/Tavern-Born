@@ -155,7 +155,7 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
   await expect(page.getByText('1 / 3')).toBeVisible()
 
   await page.setViewportSize({ width: 900, height: 720 })
-  await expect(page.getByRole('complementary', { name: 'Builder navigation' })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Editor navigation' })).toBeVisible()
 
   const paneSwitcher = page.getByRole('tablist', { name: 'Workspace pane' })
   await expect(paneSwitcher).toBeVisible()

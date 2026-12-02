@@ -8,7 +8,7 @@ import {
 } from './helpers/startup'
 
 async function navigateToClassPage(page: import('@playwright/test').Page) {
-  await page.getByRole('button', { name: 'Build' }).click()
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
   await page.getByRole('link', { name: 'Class' }).click()
 }
 
