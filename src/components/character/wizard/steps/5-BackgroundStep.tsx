@@ -19,7 +19,7 @@ import type { RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
 import { cn } from '@/lib/utils'
 import { getBackgroundProficiencyDetails } from '@/pages/build/background/model/data'
 import type { Background5e } from '@/types/5etools'
-import { DetailRow, DetailSection } from '../../DetailCards'
+import { DetailFeatures, DetailRow, DetailSection } from '../../DetailCards'
 import { TraitTooltip } from '../../TraitTooltip'
 import {
   CreatorOriginChoiceDetails,
@@ -248,22 +248,20 @@ export function BackgroundStep({
                 </DetailRow>
               )}
               {featureEntries.length > 0 && backgroundFeature && (
-                <DetailRow label="Feature">
-                  <div>
-                    <TraitTooltip
-                      name={backgroundFeature.name}
-                      source={selectedBackground.source}
-                      entries={featureEntries}
-                      previewKey={JSON.stringify([
-                        'background-feature',
-                        selectedBackground.name,
-                        selectedBackground.source,
-                        backgroundFeature.name,
-                      ])}
-                      recursiveLookup={recursiveLookup}
-                    />
-                  </div>
-                </DetailRow>
+                <DetailFeatures label="Background Feature">
+                  <TraitTooltip
+                    name={backgroundFeature.name}
+                    source={selectedBackground.source}
+                    entries={featureEntries}
+                    previewKey={JSON.stringify([
+                      'background-feature',
+                      selectedBackground.name,
+                      selectedBackground.source,
+                      backgroundFeature.name,
+                    ])}
+                    recursiveLookup={recursiveLookup}
+                  />
+                </DetailFeatures>
               )}
             </div>
           )

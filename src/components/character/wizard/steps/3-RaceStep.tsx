@@ -27,7 +27,7 @@ import { cn } from '@/lib/utils'
 import { CharacterEditingContext } from '@/store/characterEditingContext'
 import type { Race5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
-import { DetailRow, DetailSection } from '../../DetailCards'
+import { DetailFeatures, DetailRow, DetailSection } from '../../DetailCards'
 import { TraitTooltip } from '../../TraitTooltip'
 import { CreatorChoiceDetails } from '../CreatorChoiceDetails'
 import { CreatorChoices } from '../CreatorChoices'
@@ -278,21 +278,18 @@ export function RaceStep({
           ))}
       </div>
       {traits.length > 0 && (
-        <div className="space-y-1.5 border-t border-border/70 pt-2">
-          <h4 className="text-xs font-semibold text-muted-foreground">Racial Traits</h4>
-          <div className="flex flex-wrap gap-1.5">
-            {traits.map((trait) => (
-              <TraitTooltip
-                key={trait.key}
-                previewKey={JSON.stringify(['race-trait', trait.key])}
-                name={trait.name}
-                source={displayRace?.source}
-                entries={trait.entries}
-                recursiveLookup={recursiveLookup}
-              />
-            ))}
-          </div>
-        </div>
+        <DetailFeatures label="Racial Traits">
+          {traits.map((trait) => (
+            <TraitTooltip
+              key={trait.key}
+              previewKey={JSON.stringify(['race-trait', trait.key])}
+              name={trait.name}
+              source={displayRace?.source}
+              entries={trait.entries}
+              recursiveLookup={recursiveLookup}
+            />
+          ))}
+        </DetailFeatures>
       )}
     </>
   )

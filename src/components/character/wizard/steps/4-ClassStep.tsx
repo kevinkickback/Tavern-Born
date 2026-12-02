@@ -9,7 +9,7 @@ import {
 import type { RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
 import { cn } from '@/lib/utils'
 import type { Class5e } from '@/types/5etools'
-import { DetailHtmlSection, DetailSection } from '../../DetailCards'
+import { DetailFeatures, DetailHtmlSection, DetailSection } from '../../DetailCards'
 import { TraitTooltip } from '../../TraitTooltip'
 import {
   CreatorOriginChoiceDetails,
@@ -179,30 +179,25 @@ export function ClassStep({
               </div>
 
               {classFeatures.length > 0 && (
-                <div className="border-t border-border/70 pt-2">
-                  <h4 className="mb-1.5 text-xs font-semibold text-muted-foreground">
-                    Class Features
-                  </h4>
-                  <div className="flex flex-wrap gap-1.5">
-                    {classFeatures.map((feature) => (
-                      <TraitTooltip
-                        key={`${feature.name}|${feature.source ?? ''}`}
-                        previewKey={JSON.stringify([
-                          'class-feature',
-                          selectedClass.name,
-                          selectedClass.source,
-                          feature.name,
-                          feature.source,
-                          feature.entries,
-                        ])}
-                        name={feature.name}
-                        source={feature.source}
-                        entries={feature.entries}
-                        recursiveLookup={recursiveLookup}
-                      />
-                    ))}
-                  </div>
-                </div>
+                <DetailFeatures label="Class Features">
+                  {classFeatures.map((feature) => (
+                    <TraitTooltip
+                      key={`${feature.name}|${feature.source ?? ''}`}
+                      previewKey={JSON.stringify([
+                        'class-feature',
+                        selectedClass.name,
+                        selectedClass.source,
+                        feature.name,
+                        feature.source,
+                        feature.entries,
+                      ])}
+                      name={feature.name}
+                      source={feature.source}
+                      entries={feature.entries}
+                      recursiveLookup={recursiveLookup}
+                    />
+                  ))}
+                </DetailFeatures>
               )}
             </>
           )

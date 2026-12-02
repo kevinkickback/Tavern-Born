@@ -63,7 +63,7 @@ function OriginChoiceDetails({ abilityChoices, ...details }: OriginChoiceDetails
       description={
         <>
           {details.description}
-          <StartingEquipmentOffers equipmentBlocks={equipmentOffers} columns={scope === 'class'} />
+          <StartingEquipmentOffers equipmentBlocks={equipmentOffers} />
         </>
       }
       hasChoices={

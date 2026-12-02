@@ -52,6 +52,15 @@ export function DetailSection({ label, children }: { label: string; children: Re
   )
 }
 
+export function DetailFeatures({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section className="space-y-1.5 border-t border-border/70 pt-2">
+      <h4 className="text-xs font-semibold text-muted-foreground">{label}</h4>
+      <div className="flex flex-wrap items-start gap-1.5">{children}</div>
+    </section>
+  )
+}
+
 export function DetailRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid gap-x-3 gap-y-0.5 border-b border-border/70 py-1.5 last:border-0 @min-[19rem]:grid-cols-[minmax(7rem,1fr)_2fr]">

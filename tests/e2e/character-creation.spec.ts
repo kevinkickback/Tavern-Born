@@ -530,6 +530,11 @@ test('creates a complete character and persists it across a full reload', async 
         entries: [
           ...(background.entries ?? []),
           { type: 'entries', name: 'Equipment:', entries: ['A {@item holy symbol|PHB}.'] },
+          {
+            type: 'entries',
+            name: 'Feature: Shelter of the Faithful',
+            entries: ['The local temple offers help to you and your companions.'],
+          },
         ],
         startingEquipment: [
           { _: ['holy symbol|phb'] },
@@ -654,6 +659,15 @@ test('creates a complete character and persists it across a full reload', async 
 
     await dialog.getByRole('button', { name: /Acolyte\s+PHB/ }).click()
     await expect(dialog.getByRole('region', { name: 'Background Options' })).toBeVisible()
+    const backgroundDetails = dialog.getByRole('region', { name: 'Background Details' })
+    const featureLabel = backgroundDetails.getByRole('heading', { name: 'Background Feature' })
+    const feature = backgroundDetails.getByRole('button', { name: 'Shelter of the Faithful' })
+    expect((await feature.boundingBox())!.x).toBe((await featureLabel.boundingBox())!.x)
+    const equipment = backgroundDetails.getByRole('region', { name: 'Starting Equipment' })
+    const included = equipment.getByRole('heading', { name: 'Included' })
+    const chooseOne = equipment.getByRole('heading', { name: 'Choose one' })
+    expect((await included.boundingBox())!.y).toBe((await chooseOne.boundingBox())!.y)
+    expect((await included.boundingBox())!.x).toBeLessThan((await chooseOne.boundingBox())!.x)
     await expect(next).toBeEnabled()
     const languages = dialog.getByRole('combobox', { name: /^Language Proficiency · Acolyte/ })
     await languages.click()
@@ -675,6 +689,9 @@ test('creates a complete character and persists it across a full reload', async 
     await expect(next).toBeEnabled()
 
     await page.setViewportSize({ width: 900, height: 640 })
+    await expect
+      .poll(async () => (await chooseOne.boundingBox())!.y - (await included.boundingBox())!.y)
+      .toBeGreaterThan(0)
     await backgroundPackage.scrollIntoViewIfNeeded()
     await expect(backgroundPackage).toBeInViewport()
     await backgroundPackage.click()
