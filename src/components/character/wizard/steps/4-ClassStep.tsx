@@ -150,7 +150,7 @@ export function ClassStep({
         description={
           selectedClass && (
             <>
-              <div className="flex flex-wrap gap-x-2 divide-x divide-border border-y border-border bg-workspace-pane">
+              <div className="grid auto-cols-fr grid-flow-col divide-x divide-border border-y border-border bg-workspace-pane">
                 <DetailSection label="Hit Dice">d{selectedClass.hd?.faces ?? 6}</DetailSection>
 
                 <DetailSection label="Saving Throws">{savingThrows}</DetailSection>
@@ -160,28 +160,22 @@ export function ClassStep({
                 )}
               </div>
 
-              <div>
-                {armorHtml && (
-                  <DetailHtmlSection
-                    label="Armor Proficiencies"
-                    html={armorHtml}
-                    recursiveLookup={recursiveLookup}
-                  />
-                )}
-                {weaponsHtml && (
-                  <DetailHtmlSection
-                    label="Weapon Proficiencies"
-                    html={weaponsHtml}
-                    recursiveLookup={recursiveLookup}
-                  />
-                )}
-                {toolsHtml && (
-                  <DetailHtmlSection
-                    label="Tool Proficiencies"
-                    html={toolsHtml}
-                    recursiveLookup={recursiveLookup}
-                  />
-                )}
+              <div className="grid grid-cols-1 divide-y divide-border border-y border-border @min-[21rem]:grid-cols-3 @min-[21rem]:divide-x @min-[21rem]:divide-y-0">
+                <DetailHtmlSection
+                  label="Armor Proficiencies"
+                  html={armorHtml}
+                  recursiveLookup={recursiveLookup}
+                />
+                <DetailHtmlSection
+                  label="Weapon Proficiencies"
+                  html={weaponsHtml}
+                  recursiveLookup={recursiveLookup}
+                />
+                <DetailHtmlSection
+                  label="Tool Proficiencies"
+                  html={toolsHtml}
+                  recursiveLookup={recursiveLookup}
+                />
               </div>
 
               {classFeatures.length > 0 && (

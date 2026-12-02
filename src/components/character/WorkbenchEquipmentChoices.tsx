@@ -14,7 +14,6 @@ import {
   getStartingEquipmentChoiceLabels,
   isStartingEquipmentItemChoiceComplete,
   isStartingEquipmentPackageAvailable,
-  needsStartingEquipmentPackageChoice,
   type ResolvedEquipmentBlock,
 } from '@/lib/5etools/startingEquipment'
 import { startingItemKey } from '@/lib/5etools/startingEquipmentPolicy'
@@ -64,15 +63,13 @@ function packageOptions(
 
 export function WorkbenchEquipmentApplication({
   onApply,
-  pending,
   status,
 }: {
   onApply?: () => void
-  pending?: boolean
   status?: string
 }) {
   return (
-    <RaceChoiceRow title="Starting Equipment" status={status} pending={pending}>
+    <RaceChoiceRow title="Starting Equipment" status={status}>
       {onApply && (
         <Button
           type="button"
@@ -100,13 +97,11 @@ export function WorkbenchEquipmentChoices({
   picker,
   owner,
   focusFallback,
-  markUnfilled,
 }: {
   decisions: ReturnType<typeof getWorkbenchEquipmentDecisions>
   picker: EquipmentPicker
   owner: 'Background' | 'Class'
   focusFallback: () => void
-  markUnfilled?: boolean
 }) {
   const Block = owner === 'Class' ? 'fieldset' : 'div'
   const multiplePackages = decisions.filter(({ choosePackage }) => choosePackage).length > 1
@@ -132,7 +127,6 @@ export function WorkbenchEquipmentChoices({
               label={`${owner} starting equipment choice ${block.index + 1}`}
               placeholder="Choose items"
               options={options}
-              pending={markUnfilled && needsStartingEquipmentPackageChoice(block, picker.choices)}
               selected={options.find(({ value }) => value === selectedPackage)}
               changeLabel={
                 selectedPackage
@@ -154,7 +148,6 @@ export function WorkbenchEquipmentChoices({
         const title = formatEquipmentChoiceLabel(choice.token)
         const label = `Choose ${title.toLowerCase()}, starting equipment choice ${block.index + 1}`
         const complete = isStartingEquipmentItemChoiceComplete(choice, value)
-        const pending = markUnfilled && choice.candidates.length > 0 && !complete
         if (choice.quantity === 1 && choice.candidates.length > 0) {
           const candidates = choice.candidates.flatMap((item) =>
             item.source ? [{ name: item.name, source: item.source }] : [],
@@ -178,7 +171,6 @@ export function WorkbenchEquipmentChoices({
               placeholder="Choose item"
               options={options}
               selected={selected}
-              pending={pending}
               changeLabel={
                 selected ? `Change ${selected.label} for ${title.toLowerCase()}` : undefined
               }
@@ -196,7 +188,7 @@ export function WorkbenchEquipmentChoices({
           )
         }
         return (
-          <RaceChoiceRow key={choice.key} title={title} complete={complete} pending={pending}>
+          <RaceChoiceRow key={choice.key} title={title} complete={complete}>
             <GenericEquipmentSelect
               choice={choice}
               value={value}

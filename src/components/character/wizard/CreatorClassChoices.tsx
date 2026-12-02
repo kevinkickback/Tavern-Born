@@ -20,19 +20,19 @@ export function CreatorClassChoices({
   character,
   context,
   classes,
-  onStatusChange,
+  onAvailabilityChange,
 }: {
   character: Character
   context: CharacterCalculationContext
   classes: Class5e[]
-  onStatusChange: (available: boolean, pending: boolean) => void
+  onAvailabilityChange: (available: boolean) => void
 }) {
   const store = useCharacterEditingStore()
   const [pickerOpen, setPickerOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const entry = character.classProgression[0]
   const profiles = context.character.spells.spellProfiles
-  const [guided, setGuided] = useState({ available: false, pending: false })
+  const [guidedAvailable, setGuidedAvailable] = useState(false)
   const cls = entry && findClassReference(entry, classes)
   const { subclassLevel, subclassFeatureName } = getSubclassSelectionInfo(cls)
   const subclasses =
@@ -91,9 +91,8 @@ export function CreatorClassChoices({
   }
 
   const needsSubclass = subclasses.length > 0 && !selected
-  const available = subclasses.length > 0 || guided.available
-  const pending = needsSubclass || guided.pending
-  useLayoutEffect(() => onStatusChange(available, pending), [available, pending, onStatusChange])
+  const available = subclasses.length > 0 || guidedAvailable
+  useLayoutEffect(() => onAvailabilityChange(available), [available, onAvailabilityChange])
   return (
     <>
       {subclasses.length > 0 && (
@@ -128,11 +127,7 @@ export function CreatorClassChoices({
         <GuidedLevelChoices
           character={character}
           entry={entry}
-          onStatusChange={(available, pending) =>
-            setGuided((old) =>
-              old.available === available && old.pending === pending ? old : { available, pending },
-            )
-          }
+          onAvailabilityChange={setGuidedAvailable}
         />
       )}
     </>

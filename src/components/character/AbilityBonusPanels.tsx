@@ -114,7 +114,6 @@ function BonusSelect({
   abilities,
   taken,
   disabled,
-  pending,
   compact,
   onChange,
 }: {
@@ -124,13 +123,11 @@ function BonusSelect({
   abilities: AbilityName[]
   taken: Set<string>
   disabled?: boolean
-  pending?: boolean
   compact?: boolean
   onChange: (ability: string) => void
 }) {
   return (
     <div
-      data-race-choice-pending={pending || undefined}
       className={cn(
         'flex items-center rounded-md border border-border bg-background/35 p-1',
         compact ? 'w-24 gap-1 pl-2' : 'min-w-44 gap-2 pl-3',
@@ -176,7 +173,6 @@ export function RacialAbilityBonusPanel({
   distribution,
   onDistributionChange,
   onChoicesChange,
-  markUnfilled,
   ...focus
 }: PanelFocus & {
   data: RaceAbilityData
@@ -185,7 +181,6 @@ export function RacialAbilityBonusPanel({
   distribution: RaceLineageAsiBlockIndex
   onDistributionChange?: (value: RaceLineageAsiBlockIndex) => void
   onChoicesChange: (next: string[][]) => void
-  markUnfilled?: boolean
 }) {
   if (fixed.length === 0 && choices.length === 0) return null
 
@@ -213,7 +208,6 @@ export function RacialAbilityBonusPanel({
           label={`Racial ability bonus +${block.amount}, group ${blockIndex + 1}, choice ${slotIndex + 1}`}
           amount={block.amount}
           selected={selections[blockIndex]?.[slotIndex] ?? ''}
-          pending={markUnfilled && !selections[blockIndex]?.[slotIndex]}
           compact
           abilities={block.from}
           taken={taken}
@@ -273,7 +267,6 @@ export function BackgroundAbilityBonusPanel({
   fixedAssignment,
   onChoicesChange,
   onClear,
-  markUnfilled,
   ...focus
 }: PanelFocus & {
   data: BackgroundAbilityData
@@ -284,7 +277,6 @@ export function BackgroundAbilityBonusPanel({
   fixedAssignment?: boolean
   onChoicesChange: (index: number, choices: string[]) => void
   onClear?: () => void
-  markUnfilled?: boolean
 }) {
   const canClear = !fixedAssignment && choices.some(Boolean) && onClear
   if (data.blocks.length === 0 && !canClear) return null
@@ -308,7 +300,6 @@ export function BackgroundAbilityBonusPanel({
       label={`Background ability bonus +${amount}${block.weights.filter((weight) => weight === amount).length > 1 ? `, choice ${slotIndex + 1}` : ''}`}
       amount={amount}
       selected={choices[slotIndex] ?? ''}
-      pending={markUnfilled && !choices[slotIndex]}
       compact={layout === 'inline'}
       abilities={block.from}
       taken={new Set(choices.filter((_, index) => index !== slotIndex))}

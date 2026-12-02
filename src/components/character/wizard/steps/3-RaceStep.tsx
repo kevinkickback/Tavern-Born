@@ -4,11 +4,7 @@ import { RacialAbilityBonusPanel } from '@/components/character/AbilityBonusPane
 import { RaceSizeOption, SubraceOption } from '@/components/character/RaceIdentityOptions'
 import { Input } from '@/components/ui/input'
 import { getAsiDisplay } from '@/lib/calculations/abilityScoreDisplay'
-import {
-  getRaceAbilityData,
-  hasFlexibleRaceOriginAsi,
-  hasUnresolvedRaceAbilityChoices,
-} from '@/lib/calculations/abilityScores'
+import { getRaceAbilityData, hasFlexibleRaceOriginAsi } from '@/lib/calculations/abilityScores'
 import {
   normalizeRaceSelectionForOriginSystem,
   usesRaceOriginBenefits,
@@ -33,14 +29,14 @@ import type { Race5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { DetailRow, DetailSection } from '../../DetailCards'
 import { TraitTooltip } from '../../TraitTooltip'
-import { CreatorChoiceDetails, type CreatorChoiceReviewProps } from '../CreatorChoiceDetails'
+import { CreatorChoiceDetails } from '../CreatorChoiceDetails'
 import { CreatorChoices } from '../CreatorChoices'
 import { type CreatorChoiceCatalog, getCreatorChoiceGroups } from '../creatorChoiceGroups'
 import { sortCreatorOptions } from '../sortCreatorOptions'
 import type { StepProps } from '../types'
 import type { useCreatorRaceDraft } from '../useCreatorRaceDraft'
 
-interface RaceStepProps extends StepProps, CreatorChoiceReviewProps {
+interface RaceStepProps extends StepProps {
   races: Race5e[]
   recursiveLookup: RecursiveLookup
   raceDraft?: ReturnType<typeof useCreatorRaceDraft>
@@ -62,8 +58,6 @@ export function RaceStep({
   raceDraft,
   choiceCatalog,
   laterOriginDraft,
-  onChoicesPendingChange,
-  choicesReviewRef,
 }: RaceStepProps) {
   const [search, setSearch] = useState('')
   const raceCharacter = useSyncExternalStore(
@@ -230,9 +224,6 @@ export function RaceStep({
       (groups.choices.length || groups.racialProfiles.length || groups.fixedFeatOwners.length)
     )
   const subracePending = hasSubraceChoice && !selectedSubrace
-  const abilitiesPending =
-    !subracePending && !!asi && hasUnresolvedRaceAbilityChoices(asi, data.raceAsiChoices)
-  const choicesPending = subracePending || abilitiesPending || !!groups?.hasPending
   const speed = getSpeedDisplay(displayRace)
   const parent = normalizedSelection.race
   const child = normalizedSelection.subrace
@@ -266,16 +257,16 @@ export function RaceStep({
 
   const description = selectedRace && (
     <>
-      <div className="flex flex-wrap items-start gap-x-2 divide-x divide-border border-y border-border bg-workspace-pane">
+      <div className="grid grid-cols-3 divide-x divide-border border-y border-border bg-workspace-pane">
         <DetailSection label="Size">
           {sizeOptions.map((value) => RACE_SIZE_LABELS[value]).join(' / ') ||
             size.join(' / ') ||
             '—'}
         </DetailSection>
-        {speed && <DetailSection label="Speed">{speed}</DetailSection>}
-        {displayRace?.darkvision ? (
-          <DetailSection label="Darkvision">{displayRace.darkvision} ft.</DetailSection>
-        ) : null}
+        <DetailSection label="Speed">{speed || '—'}</DetailSection>
+        <DetailSection label="Darkvision">
+          {displayRace?.darkvision ? `${displayRace.darkvision} ft.` : '—'}
+        </DetailSection>
       </div>
       <div>
         {facts
@@ -381,9 +372,6 @@ export function RaceStep({
         entity={selectedRace}
         subtitle={subtitle}
         description={description}
-        pending={choicesPending}
-        onChoicesPendingChange={onChoicesPendingChange}
-        choicesReviewRef={choicesReviewRef}
         choices={
           hasChoices &&
           selectedRace && (
@@ -411,7 +399,6 @@ export function RaceStep({
                   data={asi}
                   selections={data.raceAsiChoices}
                   distribution={data.raceAsiBlockIndex}
-                  markUnfilled
                   onDistributionChange={
                     hasFlexibleRaceOriginAsi(parent, child)
                       ? (value) => onChange({ raceAsiBlockIndex: value, raceAsiChoices: [] })

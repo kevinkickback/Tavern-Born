@@ -161,7 +161,6 @@ export function CreatorChoices({
                   }}
                   size="sm"
                   variant="outline"
-                  data-creator-choice-control={(pending && !existing) || undefined}
                   onClick={() => setFeatChoiceId(choice.id)}
                 >
                   {existing ? 'Change feat' : 'Choose feat'}
@@ -171,7 +170,6 @@ export function CreatorChoices({
                 <Button
                   size="sm"
                   variant="outline"
-                  data-creator-choice-control={pending || undefined}
                   onClick={() =>
                     setFeatOptions({
                       feat: selectedRules,
@@ -272,7 +270,6 @@ export function CreatorChoices({
             {selected.map((name) => (
               <CreatorChoicePill
                 key={name}
-                pending={conflicts?.has(name)}
                 remove={{
                   label: `Remove ${formatProficiencyLabel(name)} from ${label}`,
                   onClick: () => update(name, false),
@@ -320,7 +317,6 @@ export function CreatorChoices({
           <Button
             size="sm"
             variant="outline"
-            data-creator-choice-control={pending || undefined}
             onClick={() => setFeatOptions({ feat, target: owner.target, options: owner.options })}
           >
             {owner.options ? 'Edit feat options' : 'Configure feat'}

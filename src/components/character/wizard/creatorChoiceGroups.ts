@@ -702,12 +702,6 @@ export function getCreatorChoiceGroups(
       getCreatorRacialSpellPending(profile, rules.spells),
     ]),
   )
-  const hasPending =
-    pendingChoices.size > 0 ||
-    pendingFixedFeats.size > 0 ||
-    [...pendingSpells.values()].some(
-      ({ suite, ability, picks }) => suite || ability || picks.size > 0,
-    )
   return {
     choices,
     racialProfiles,
@@ -719,6 +713,5 @@ export function getCreatorChoiceGroups(
     pendingChoices,
     pendingFixedFeats,
     pendingSpells,
-    hasPending,
   }
 }

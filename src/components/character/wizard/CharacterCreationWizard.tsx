@@ -62,7 +62,6 @@ import { createCharacterEditingDraft } from '@/store/characterEditingContext'
 import { parseCharacterUpdate, useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { AbilityScores, Character } from '@/types/character'
-import type { CreatorChoiceReview } from './CreatorChoiceDetails'
 import {
   CreatorProficiencyOverlapDialog,
   type CreatorProficiencyOverlapDraft,
@@ -173,8 +172,6 @@ export function CharacterCreationWizard({
   const stepId = activeStep?.id
   const StepIcon = activeStep?.icon
   const [characterData, setCharacterData] = useState<CharacterWizardData>(INITIAL_CHARACTER_DATA)
-  const [choicesPending, setChoicesPending] = useState(false)
-  const choicesReviewRef = useRef<CreatorChoiceReview>(null)
   const [choicesDraft, setChoicesDraft] = useState<{
     rulesKey: string
     raceSnapshot: Character
@@ -284,7 +281,6 @@ export function CharacterCreationWizard({
     setCurrentStep(1)
     setCompletedThrough(0)
     setCharacterData(INITIAL_CHARACTER_DATA)
-    setChoicesPending(false)
     raceDraft.reset()
     setChoicesDraft(undefined)
     setOriginDraftError(undefined)
@@ -673,11 +669,6 @@ export function CharacterCreationWizard({
     if (!stepId) return
     const current = getCurrentOverlaps()
     const overlaps = current?.overlaps
-    const currentStepOverlap = overlaps?.some(({ scope }) => scope === stepId)
-    if (!currentStepOverlap && choicesReviewRef.current?.check() === false) {
-      setValidationError(null)
-      return
-    }
     if (current && overlaps?.length) {
       overlapOrigin.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -875,8 +866,6 @@ export function CharacterCreationWizard({
               laterOriginDraft={canRetainOriginDraft ? (originCharacter ?? undefined) : undefined}
               choiceCatalog={wizardData}
               originDraftStore={originDraftStore}
-              onChoicesPendingChange={setChoicesPending}
-              choicesReviewRef={choicesReviewRef}
               recursiveLookup={wizardData.recursiveLookup}
               classes={wizardData.classes}
               backgrounds={wizardData.backgrounds}
@@ -893,12 +882,7 @@ export function CharacterCreationWizard({
           onRevisit={revisitStep}
           onNext={() => handleNext()}
           isPending={isCreating}
-          nextBlocked={
-            ((stepId === 'race' || stepId === 'class' || stepId === 'background') &&
-              choicesPending &&
-              !getCurrentOverlaps()?.overlaps.some(({ scope }) => scope === stepId)) ||
-            pointBuyBlocked
-          }
+          nextBlocked={pointBuyBlocked}
         />
         <CreatorProficiencyOverlapDialog
           draft={overlapDraft}

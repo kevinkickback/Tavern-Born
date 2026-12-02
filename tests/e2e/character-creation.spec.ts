@@ -613,12 +613,23 @@ test('creates a complete character and persists it across a full reload', async 
 
     await dialog.getByRole('button', { name: /Fighter\s+PHB/ }).click()
     const next = dialog.getByRole('button', { name: 'Next' })
-    const classOptions = dialog.getByRole('region', { name: 'Class Options' })
-    await expect(next).toBeDisabled()
-    await expect(classOptions).toHaveAccessibleDescription(/Complete the class choices/)
+    await expect(dialog.getByRole('region', { name: 'Class Options' })).toBeVisible()
+    await expect(next).toBeEnabled()
+    const classDetails = dialog.getByRole('region', { name: 'Class Details' })
+    const proficiencyNames = ['Armor Proficiencies', 'Weapon Proficiencies', 'Tool Proficiencies']
+    const training = await Promise.all(
+      proficiencyNames.map((name) => classDetails.getByRole('heading', { name }).boundingBox()),
+    )
+    expect(training.map((box) => box!.y)).toEqual(Array(3).fill(training[0]!.y))
+    expect(training[0]!.x).toBeLessThan(training[1]!.x)
+    expect(training[1]!.x).toBeLessThan(training[2]!.x)
+    const classOffers = classDetails.getByRole('region', { name: 'Starting Equipment' })
+    const firstOffer = (await classOffers.getByText('2 gp', { exact: true }).boundingBox())!
+    const secondOffer = (await classOffers.getByText('3 gp', { exact: true }).boundingBox())!
+    expect(firstOffer.y).toBe(secondOffer.y)
+    expect(firstOffer.x).toBeLessThan(secondOffer.x)
+    await page.screenshot({ path: test.info().outputPath('creator-class-columns.png') })
     const classSkill = dialog.getByRole('combobox', { name: /^Skill Proficiency · Fighter/ })
-    await next.press('Enter')
-    await expect(classSkill).toBeFocused()
     await classSkill.click()
     await page.getByRole('option', { name: 'History', exact: true }).click()
     await classSkill.click()
@@ -626,8 +637,6 @@ test('creates a complete character and persists it across a full reload', async 
     await classSkill.click()
     await page.getByRole('option', { name: 'Athletics', exact: true }).click()
     const subclassAction = dialog.getByRole('button', { name: 'Choose Martial Archetype' })
-    await next.press('Enter')
-    await expect(subclassAction).toBeFocused()
     await subclassAction.click()
     const subclassPicker = page.getByRole('dialog', { name: 'Choose Martial Archetype' })
     await subclassPicker.getByRole('button').filter({ hasText: 'Champion' }).click()
@@ -640,28 +649,23 @@ test('creates a complete character and persists it across a full reload', async 
     await expect(
       dialog.getByRole('button', { name: 'Change 3 gp for starting equipment' }),
     ).toBeVisible()
-    await expect(classOptions).toHaveAccessibleDescription('Class choices are ready.')
     await expect(next).toBeEnabled()
     await next.click()
 
     await dialog.getByRole('button', { name: /Acolyte\s+PHB/ }).click()
     await expect(dialog.getByRole('region', { name: 'Background Options' })).toBeVisible()
-    await expect(next).toBeDisabled()
+    await expect(next).toBeEnabled()
     const languages = dialog.getByRole('combobox', { name: /^Language Proficiency · Acolyte/ })
-    await next.press('Enter')
-    await expect(languages).toBeFocused()
     await languages.click()
     await page.getByRole('option', { name: 'Elvish', exact: true }).click()
-    await expect(next).toBeDisabled()
+    await expect(next).toBeEnabled()
     await languages.click()
     await page.getByRole('option', { name: 'Halfling', exact: true }).click()
     const backgroundPackage = dialog.getByRole('combobox', {
       name: 'Background starting equipment choice 2',
     })
     const holySymbol = dialog.getByRole('combobox', { name: /Choose holy symbol/ })
-    await expect(next).toBeDisabled()
-    await next.press('Enter')
-    await expect(holySymbol).toBeFocused()
+    await expect(next).toBeEnabled()
     await holySymbol.click()
     await page.getByRole('option', { name: 'Amulet', exact: true }).click()
     await expect(
@@ -856,6 +860,92 @@ test('creates a complete character and persists it across a full reload', async 
     .toMatchObject({ dexterity: 14, wisdom: 10 })
 })
 
+test('creates a character with unfinished Race, Class, and Background options', async ({
+  page,
+}) => {
+  const races = parseRaces(
+    JSON.parse(readFileSync('resources/srd/data/races.json', 'utf8')),
+  ) as Race5e[]
+  const dragonborn = races.find(({ name, source }) => name === 'Dragonborn' && source === 'PHB')!
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-creator-unfinished-options',
+    gameData: {
+      ...CHARACTER_CREATION_GAME_DATA,
+      races: [dragonborn],
+      languages: [
+        ...CHARACTER_CREATION_GAME_DATA.languages,
+        { name: 'Halfling', source: 'PHB', type: 'standard' },
+      ],
+      classes: CHARACTER_CREATION_GAME_DATA.classes.map((cls) => ({
+        ...cls,
+        startingProficiencies: {
+          ...cls.startingProficiencies,
+          skills: [{ choose: { from: ['athletics', 'history'], count: 1 } }],
+        },
+      })),
+    },
+    characters: [],
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, 'e2e-creator-unfinished-options')
+  await page.getByRole('button', { name: 'New Character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create New Character' })
+  const next = creator.getByRole('button', { name: 'Next', exact: true })
+  await creator.getByLabel('Character Name').fill('Unfinished Options')
+  for (let index = 0; index < 3; index++) await next.click()
+
+  await expect(creator.getByRole('combobox', { name: 'Draconic Ancestry' })).toHaveText(
+    'Choose an ancestry',
+  )
+  await expect(creator.getByRole('heading', { name: 'Darkvision' }).locator('..')).toHaveText(
+    'Darkvision—',
+  )
+  await expect(creator.getByText('Choices remaining', { exact: true })).toHaveCount(0)
+  await expect(next).toBeEnabled()
+  await next.click()
+
+  await expect(
+    creator.getByRole('combobox', { name: /^Skill Proficiency · Fighter/ }),
+  ).toBeVisible()
+  await expect(next).toBeEnabled()
+  await next.click()
+
+  const language = creator.getByRole('combobox', { name: /^Language Proficiency · Acolyte/ })
+  await language.click()
+  await page.getByRole('option', { name: 'Elvish', exact: true }).click()
+  await expect(language).toBeVisible()
+  await expect(next).toBeEnabled()
+  await next.click()
+
+  await creator.getByRole('tab', { name: 'Standard Array' }).click()
+  await next.click()
+  await creator.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(creator).toBeHidden()
+  await expect
+    .poll(async () => {
+      const [saved] = (await readPersistedCharacters(page)) as Array<{
+        race?: string
+        subrace?: string
+        proficiencies?: { languages?: string[]; skills?: string[] }
+      }>
+      return (
+        saved && {
+          race: saved.race,
+          subrace: saved.subrace ?? null,
+          languages: saved.proficiencies?.languages?.map((item) => item.toLowerCase()),
+          skills: saved.proficiencies?.skills,
+        }
+      )
+    })
+    .toMatchObject({
+      race: 'Dragonborn',
+      subrace: null,
+      languages: expect.arrayContaining(['elvish']),
+      skills: [],
+    })
+})
+
 test('edits race options in the responsive Race step and saves the latest draft', async ({
   page,
 }) => {
@@ -921,25 +1011,11 @@ test('edits race options in the responsive Race step and saves the latest draft'
   const description = dialog.getByRole('region', { name: 'Race Details' })
   const choices = dialog.getByRole('region', { name: 'Race Options' })
   const racial = choices.getByRole('group', { name: 'Ability Score Improvement' })
-  const racialBonus = racial.getByRole('combobox', { name: /^Racial ability bonus/ })
-  await expect(next).toBeDisabled()
-  await next.press('Enter')
-  await expect(racialBonus).toBeFocused()
-  await expect(dialog.getByRole('alert')).toHaveCount(0)
+  await expect(next).toBeEnabled()
   await dialog.getByRole('button', { name: /Woodborn\s+PHB/ }).click()
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  const flashFrames = await next.evaluate((button) => {
-    ;(button as HTMLButtonElement).click()
-    const cue = button.ownerDocument.activeElement
-      ?.closest('[data-race-choice-pending]')
-      ?.getAnimations()
-      .find((animation) => animation.id === 'race-choice-flash')
-    return (cue?.effect as KeyframeEffect | null)?.getKeyframes() ?? []
-  })
-  expect(flashFrames).not.toHaveLength(0)
-  expect(flashFrames.every((frame) => !frame.transform)).toBe(true)
-  await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await expect(racialBonus).toBeFocused()
+  await expect(
+    choices.getByRole('combobox', { name: /Woodborn spellcasting ability/ }),
+  ).toBeVisible()
   await dialog.getByRole('button', { name: /Trailborn\s+PHB/ }).click()
   await expect(description.getByText(/^CON \+1 · Choose 1 ability/)).toBeVisible()
   await expect(description.getByText(/^Common,/)).toBeVisible()
@@ -963,26 +1039,20 @@ test('edits race options in the responsive Race step and saves the latest draft'
   const size = choices.getByRole('combobox', { name: 'Racial size' })
   await expect(size).toHaveText('Medium')
   await choose('Racial size', 'Small')
-  await next.press('Enter')
-  await expect(racialBonus).toBeFocused()
-  await expect(next).toBeDisabled()
-  await expect(choices).toHaveAccessibleDescription(/Complete the race choices/)
   await choose(/^Racial ability bonus/, 'DEX')
   await expect(racial.getByRole('combobox', { name: /^Racial ability bonus/ })).toHaveText('DEX')
   await expect(racial.getByText('Complete', { exact: true })).toBeVisible()
-  await expect(next).toBeDisabled()
+  await expect(next).toBeEnabled()
   await choose(/^Language Proficiency · Trailborn/, 'Elvish')
-  await expect(next).toBeDisabled()
+  await expect(next).toBeEnabled()
   const castingAbility = choices.getByRole('combobox', { name: /Trailborn spellcasting ability/ })
-  await next.press('Enter')
-  await expect(castingAbility).toBeFocused()
   await choose(/Trailborn spellcasting ability/, 'Intelligence')
   const abilityPill = choices.getByRole('button', {
     name: /^Remove Intelligence as Trailborn spellcasting ability/,
   })
   await expect(abilityPill).toBeVisible()
   await expect(castingAbility).toHaveCount(0)
-  await expect(next).toBeDisabled()
+  await expect(next).toBeEnabled()
   const spellButton = choices.getByRole('button', { name: /(?:Choose|Edit) .*spell choice 1/ })
   const picker = page.getByRole('dialog', { name: 'Choose racial cantrips' })
   const chooseLight = async () => {
@@ -1004,15 +1074,14 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await spellPill.click()
   await expect(spellPill).toHaveCount(0)
   await expect(abilityPill).toBeVisible()
-  await expect(next).toBeDisabled()
+  await expect(next).toBeEnabled()
   await chooseLight()
   await abilityPill.click()
   await expect(castingAbility).toBeVisible()
   await expect(spellPill).toBeVisible()
-  await expect(next).toBeDisabled()
+  await expect(next).toBeEnabled()
   await choose(/Trailborn spellcasting ability/, 'Intelligence')
   await expect(next).toBeEnabled()
-  await expect(choices).toHaveAccessibleDescription('Race choices are ready.')
 
   await page.setViewportSize({ width: 900, height: 640 })
   await expect(description).toBeVisible()
@@ -1043,7 +1112,7 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await dialog.getByRole('button', { name: 'Race, completed' }).click()
 
   await choices.getByRole('button', { name: /^Remove Elvish/ }).click()
-  await expect(next).toBeDisabled()
+  await expect(next).toBeEnabled()
   await dialog.getByRole('combobox', { name: /^Language Proficiency · Trailborn/ }).click()
   await expect(page.getByRole('option', { name: 'Elvish', exact: true })).toBeVisible()
   await page.getByRole('option', { name: 'Dwarvish', exact: true }).click()
@@ -1156,10 +1225,8 @@ test('Creator can replace one spell granted by a background feat without clearin
   await expect(row.getByRole('button', { name: 'Remove Guidance', exact: true })).toBeVisible()
   await expect(row.getByText('Complete', { exact: true })).toHaveCount(0)
   const edit = row.getByRole('button', { name: 'Edit feat options' })
-  await expect(next).toBeDisabled()
-  await next.press('Enter')
-  await expect(edit).toBeFocused()
-  await edit.press('Enter')
+  await expect(next).toBeEnabled()
+  await edit.click()
   await picker.getByText('Sacred Flame', { exact: true }).click()
   await picker.getByRole('button', { name: 'Finish', exact: true }).click()
   await expect(row.getByRole('button', { name: 'Remove Sacred Flame', exact: true })).toBeVisible()
@@ -1468,12 +1535,7 @@ test('revised background bonuses update review, starting HP, and the saved chara
     }
   }
   await expect(dialog.getByText('Magic Initiate (Cleric)', { exact: true })).toBeVisible()
-  const backgroundOptions = dialog.getByRole('region', { name: 'Background Options' })
-  await expect(next).toBeDisabled()
-  await next.press('Enter')
-  await expect(
-    backgroundOptions.getByRole('combobox', { name: 'Background ability bonus +2' }),
-  ).toBeFocused()
+  await expect(next).toBeEnabled()
   await dialog.getByRole('button', { name: '+1 / +1 / +1', exact: true }).click()
   const improvement = dialog.getByRole('group', { name: 'Ability Score Improvement' })
   await expect(improvement.getByText('Complete', { exact: true })).toBeVisible()
@@ -1486,8 +1548,7 @@ test('revised background bonuses update review, starting HP, and the saved chara
   await dialog.getByRole('button', { name: '+2 / +1', exact: true }).click()
   await dialog.getByRole('combobox', { name: 'Background ability bonus +2' }).click()
   await page.getByRole('option', { name: 'INT', exact: true }).click()
-  await next.press('Enter')
-  await expect(dialog.getByRole('combobox', { name: 'Background ability bonus +1' })).toBeFocused()
+  await expect(next).toBeEnabled()
   await expect(dialog.getByRole('alert')).toHaveCount(0)
   await dialog.getByRole('combobox', { name: 'Background ability bonus +1' }).click()
   await expect(page.getByRole('option', { name: 'INT', exact: true })).toHaveAttribute(

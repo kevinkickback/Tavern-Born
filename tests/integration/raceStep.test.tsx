@@ -111,7 +111,7 @@ describe('RaceStep', () => {
     })
   })
 
-  test('requires an explicit source-backed 2014 Dragonborn ancestry and keeps later choices', async () => {
+  test('allows leaving 2014 Dragonborn ancestry open and validates an explicit source-backed choice', async () => {
     const races = parseRaces(
       JSON.parse(readFileSync('resources/srd/data/races.json', 'utf-8')),
     ) as Race5e[]
@@ -137,8 +137,8 @@ describe('RaceStep', () => {
     const firstAncestry = { subrace: 'Dragonborn (Black)', subraceSource: 'PHB' }
     expect(onChange).not.toHaveBeenCalled()
     const pools = { races: [dragonborn], classes: [], backgrounds: [] }
-    expect(validateStep('race', data, pools)).toMatchObject({ valid: false })
-    expect(validateStep('review', data, pools)).toMatchObject({ valid: false })
+    expect(validateStep('race', data, pools)).toMatchObject({ valid: true })
+    expect(validateStep('review', data, pools)).toMatchObject({ valid: true })
     expect(validateStep('race', { ...data, ...firstAncestry }, pools).valid).toBe(true)
 
     const user = userEvent.setup()

@@ -163,9 +163,6 @@ export function NativeRacialSpellControls({
                 <Button
                   variant="outline"
                   size="sm"
-                  data-creator-choice-control={
-                    layout === 'inline' || progress?.picks.has(choice.id) || undefined
-                  }
                   disabled={!live}
                   aria-label={`${action} ${label} spell choice ${index + 1}`}
                   onClick={() => onEditChoice(profile.id, choice.id)}

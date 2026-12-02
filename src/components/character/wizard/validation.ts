@@ -56,6 +56,7 @@ export function validateStep(
 
   if (
     (step === 'race' || step === 'review') &&
+    characterData.subrace &&
     requiresDraconicAncestry({ name: characterData.race, source: characterData.raceSource })
   ) {
     const race = gameData?.races.find(requiresDraconicAncestry)

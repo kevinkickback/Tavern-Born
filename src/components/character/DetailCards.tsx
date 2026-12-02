@@ -15,7 +15,7 @@ export function CreatorEntityDetails({
   children: ReactNode
 }) {
   const source = entity && (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-workspace-pane px-2 py-0.5 text-xs text-muted-foreground">
+    <span className="ml-auto inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border bg-workspace-pane px-2 py-0.5 text-xs text-muted-foreground">
       <BookOpen className="size-3.5" aria-hidden="true" />
       <span className="font-mono">{entity.source}</span>
       {entity.page !== undefined && <span>p. {entity.page}</span>}
@@ -25,8 +25,8 @@ export function CreatorEntityDetails({
     <div className="@container flex min-w-0 flex-1 flex-col rounded-lg border border-border bg-workspace-canvas p-3 md:min-h-0 md:overflow-hidden sm:px-4">
       {entity ? (
         <>
-          <div className="mb-3 flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
-            <h3 className="min-w-0 text-xl font-semibold tracking-tight wrap-anywhere">
+          <div className="mb-3 flex shrink-0 items-start gap-x-3">
+            <h3 className="min-w-0 flex-1 text-xl font-semibold tracking-tight wrap-anywhere">
               {entity.name}
               {subtitle && <span className="text-primary"> ({subtitle})</span>}
             </h3>
@@ -45,9 +45,9 @@ export function CreatorEntityDetails({
 
 export function DetailSection({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="min-w-0 px-2.5 py-1.5">
+    <div className="min-w-0 px-2.5 py-1.5 text-center wrap-anywhere">
       <h3 className="text-xs text-muted-foreground">{label}</h3>
-      <p className="text-sm font-medium">{children}</p>
+      <div className="mt-0.5 text-sm font-medium">{children}</div>
     </div>
   )
 }
@@ -71,7 +71,7 @@ export function DetailHtmlSection({
   recursiveLookup?: RecursiveLookup
 }) {
   return (
-    <DetailRow label={label}>
+    <DetailSection label={label}>
       {html ? (
         <GameContent
           entry={html}
@@ -79,8 +79,8 @@ export function DetailHtmlSection({
           className="text-sm [&_a]:text-primary [&_a]:no-underline"
         />
       ) : (
-        <p className="text-sm text-muted-foreground">None</p>
+        <p className="text-sm text-muted-foreground">—</p>
       )}
-    </DetailRow>
+    </DetailSection>
   )
 }

@@ -9,9 +9,6 @@ import { useItemLookup } from '@/hooks/data/useGameData'
 import { useStartingEquipmentPolicy } from '@/hooks/data/useStartingEquipment'
 import {
   getEquipmentBlockSelection,
-  getSelectedEquipmentPackage,
-  isStartingEquipmentItemChoiceComplete,
-  needsStartingEquipmentPackageChoice,
   resolveClassEquipmentBlocks,
 } from '@/lib/5etools/startingEquipment'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
@@ -28,12 +25,12 @@ export function CreatorStartingEquipment({
   character,
   rules,
   background,
-  onStatusChange,
+  onAvailabilityChange,
 }: {
   character: Character
   rules?: Class5e
   background?: Background5e
-  onStatusChange?: (available: boolean, pending: boolean) => void
+  onAvailabilityChange?: (available: boolean) => void
 }) {
   const editing = useCharacterEditingStore()
   const lookup = useItemLookup()
@@ -86,21 +83,10 @@ export function CreatorStartingEquipment({
     picker.blocks.every(
       (block) => !getEquipmentBlockSelection(block, picker.choices).needsReselection,
     )
-  const active = rules ? { blocks, choices, itemChoices } : picker
-  const pkg = getSelectedEquipmentPackage(active.blocks, active.choices)
   const needsApplication = rules ? classOptions.needsApplication : canApplyBackground
   const available =
     (rules ? classOptions.decisions : backgroundDecisions).length > 0 || needsApplication
-  const pending =
-    available &&
-    (active.blocks.some((block) => needsStartingEquipmentPackageChoice(block, active.choices)) ||
-      !!pkg.genericChoices?.some(
-        (choice) =>
-          choice.candidates.length > 0 &&
-          !isStartingEquipmentItemChoiceComplete(choice, active.itemChoices[choice.key]),
-      ) ||
-      (needsApplication && !pkg.issues?.length))
-  useLayoutEffect(() => onStatusChange?.(available, pending), [available, pending, onStatusChange])
+  useLayoutEffect(() => onAvailabilityChange?.(available), [available, onAvailabilityChange])
 
   if (!available) return null
   if (rules)
@@ -110,7 +96,6 @@ export function CreatorStartingEquipment({
         blocks={blocks}
         choices={choices}
         itemChoices={itemChoices}
-        markUnfilled
         onBlockChange={(index, choice) => applyClassEquipmentChoice(rules, index, choice)}
         onItemChange={(index, choice, id, items) =>
           applyClassEquipmentChoice(rules, index, choice, { ...itemChoices, [id]: items })
@@ -119,15 +104,12 @@ export function CreatorStartingEquipment({
     )
   return (
     <div ref={focusRef} tabIndex={-1}>
-      {canApplyBackground && (
-        <WorkbenchEquipmentApplication onApply={picker.onApply} pending={pending} />
-      )}
+      {canApplyBackground && <WorkbenchEquipmentApplication onApply={picker.onApply} />}
       <WorkbenchEquipmentChoices
         owner="Background"
         decisions={backgroundDecisions}
         picker={picker}
         focusFallback={() => focusRef.current?.focus()}
-        markUnfilled
       />
     </div>
   )

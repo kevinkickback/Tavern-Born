@@ -92,7 +92,6 @@ export function BuildClassEquipmentOptions({
   itemChoices,
   onBlockChange,
   onItemChange,
-  markUnfilled,
 }: {
   options: ReturnType<typeof getClassEquipmentOptions>
   blocks: readonly ResolvedEquipmentBlock[]
@@ -100,7 +99,6 @@ export function BuildClassEquipmentOptions({
   itemChoices: Readonly<StartingEquipmentItemChoices>
   onBlockChange: (block: number, option: string) => void
   onItemChange: (block: number, option: string, key: string, items: StartingItemReference[]) => void
-  markUnfilled?: boolean
 }) {
   const focusRef = useRef<HTMLDivElement>(null)
   return (
@@ -110,12 +108,10 @@ export function BuildClassEquipmentOptions({
         decisions={options.decisions}
         picker={{ blocks, choices, itemChoices, onBlockChange, onItemChange }}
         focusFallback={() => focusRef.current?.focus()}
-        markUnfilled={markUnfilled}
       />
       {(options.needsApplication || options.issues.length > 0) && (
         <WorkbenchEquipmentApplication
           status={options.issues.join(' ') || undefined}
-          pending={markUnfilled && options.needsApplication}
           onApply={
             options.needsApplication
               ? () => {

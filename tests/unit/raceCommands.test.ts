@@ -127,8 +127,12 @@ describe('race commands', () => {
       feats: [feat],
       languages: [{ name: 'Common' }],
     }
-    expect(getCreatorChoiceGroups(character, catalog, 'race').hasPending).toBe(true)
-    expect(getCreatorChoiceGroups(selected, catalog, 'race').hasPending).toBe(false)
+    expect(getCreatorChoiceGroups(character, catalog, 'race').pendingChoices.has(choice.id)).toBe(
+      true,
+    )
+    expect(getCreatorChoiceGroups(selected, catalog, 'race').pendingChoices.has(choice.id)).toBe(
+      false,
+    )
     expect(
       getCreatorChoiceGroups(
         selected,

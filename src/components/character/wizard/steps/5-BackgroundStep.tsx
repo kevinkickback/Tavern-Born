@@ -8,7 +8,6 @@ import { formatBackgroundAbilityPatterns } from '@/lib/calculations/abilityScore
 import {
   type BackgroundAbilityData,
   getBackgroundAbilityData,
-  isBackgroundAbilitySelectionComplete,
 } from '@/lib/calculations/abilityScores'
 import { isFixedBackgroundAbilityBlock } from '@/lib/calculations/originAbilityChoices'
 import { normalizeBackgroundForOriginSystem } from '@/lib/calculations/originSystem'
@@ -20,7 +19,7 @@ import type { RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
 import { cn } from '@/lib/utils'
 import { getBackgroundProficiencyDetails } from '@/pages/build/background/model/data'
 import type { Background5e } from '@/types/5etools'
-import { DetailRow } from '../../DetailCards'
+import { DetailRow, DetailSection } from '../../DetailCards'
 import { TraitTooltip } from '../../TraitTooltip'
 import {
   CreatorOriginChoiceDetails,
@@ -102,11 +101,6 @@ export function BackgroundStep({
   const fixed = isFixedBackgroundAbilityBlock(block)
   const hasAbilityChoice =
     !!backgroundAbilityData && !!block && (!fixed || backgroundAbilityData.blocks.length > 1)
-  const abilitiesPending = !!(
-    hasAbilityChoice &&
-    !fixed &&
-    !isBackgroundAbilitySelectionComplete(backgroundAbilityData, blockIndex, choices)
-  )
   const abilityChoices = hasAbilityChoice && (
     <BackgroundAbilityBonusPanel
       layout="inline"
@@ -115,7 +109,6 @@ export function BackgroundStep({
       blockIndex={blockIndex}
       choices={choices}
       fixedAssignment={fixed}
-      markUnfilled
       onChoicesChange={(index, picks) =>
         onChange({ backgroundAsi: { blockIndex: index, choices: picks } })
       }
@@ -196,36 +189,41 @@ export function BackgroundStep({
         kind="Background"
         entity={selectedBackground}
         {...choiceProps}
-        abilitiesPending={abilitiesPending}
         abilityChoices={abilityChoices}
         description={
           selectedBackground && (
             <div>
-              {(['skills', 'languages', 'tools'] as const).map((domain) => {
-                const proficiency = proficiencies[domain]
-                if (!proficiency.badges.length && !proficiency.choices.length) return null
-                const label = {
-                  skills: 'Skill Proficiencies',
-                  languages: 'Languages',
-                  tools: 'Tool Proficiencies',
-                }[domain]
-                return (
-                  <DetailRow key={domain} label={label}>
-                    <div className="flex flex-wrap gap-1">
-                      {proficiency.badges.map(({ id, label }) => (
-                        <Badge key={id} variant="outline">
-                          {formatProficiencyLabel(label)}
-                        </Badge>
-                      ))}
-                      {proficiency.choices.map(({ id, instruction, options }) => (
-                        <p key={id} className="basis-full text-xs text-muted-foreground">
-                          {instruction} from {options.map(formatProficiencyLabel).join(', ')}
-                        </p>
-                      ))}
-                    </div>
-                  </DetailRow>
-                )
-              })}
+              {Object.values(proficiencies).some(
+                ({ badges, choices }) => badges.length || choices.length,
+              ) && (
+                <div className="grid auto-cols-fr divide-y divide-border border-y border-border bg-workspace-pane @min-[23rem]:grid-flow-col @min-[23rem]:divide-x @min-[23rem]:divide-y-0">
+                  {(['skills', 'languages', 'tools'] as const).map((domain) => {
+                    const proficiency = proficiencies[domain]
+                    if (!proficiency.badges.length && !proficiency.choices.length) return null
+                    const label = {
+                      skills: 'Skill Proficiencies',
+                      languages: 'Languages',
+                      tools: 'Tool Proficiencies',
+                    }[domain]
+                    return (
+                      <DetailSection key={domain} label={label}>
+                        <div className="flex flex-wrap justify-center gap-1">
+                          {proficiency.badges.map(({ id, label }) => (
+                            <Badge key={id} variant="outline">
+                              {formatProficiencyLabel(label)}
+                            </Badge>
+                          ))}
+                          {proficiency.choices.map(({ id, instruction, options }) => (
+                            <p key={id} className="basis-full text-xs text-muted-foreground">
+                              {instruction} from {options.map(formatProficiencyLabel).join(', ')}
+                            </p>
+                          ))}
+                        </div>
+                      </DetailSection>
+                    )
+                  })}
+                </div>
+              )}
               {abilityPatterns.length > 0 && (
                 <DetailRow label="Ability Score Bonuses">
                   <p className="text-sm text-muted-foreground">{abilityPatterns.join(' or ')}</p>

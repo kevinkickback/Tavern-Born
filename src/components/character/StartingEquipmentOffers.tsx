@@ -3,17 +3,20 @@ import {
   getStartingEquipmentChoiceLabels,
   type ResolvedEquipmentBlock,
 } from '@/lib/5etools/startingEquipment'
+import { cn } from '@/lib/utils'
 
 export function StartingEquipmentOffers({
   equipmentBlocks,
   ref,
   highlighted,
   unavailable,
+  columns,
 }: {
   equipmentBlocks: ResolvedEquipmentBlock[]
   ref?: Ref<HTMLElement>
   highlighted?: boolean
   unavailable?: string
+  columns?: boolean
 }) {
   const issues = new Set<string>()
   const offers = equipmentBlocks.flatMap((block) => {
@@ -28,7 +31,14 @@ export function StartingEquipmentOffers({
         : [{ key, label: labels.join(', ') || 'No additional items or coin' }]
     })
     return entries.length
-      ? [{ index: block.index, hasAlternatives: branches.length > 1, entries }]
+      ? [
+          {
+            index: block.index,
+            fixed: block.isFixed,
+            hasAlternatives: branches.length > 1,
+            entries,
+          },
+        ]
       : []
   })
   if (!offers.length && !issues.size && !unavailable) return null
@@ -43,24 +53,45 @@ export function StartingEquipmentOffers({
         Starting Equipment
       </h4>
       {offers.length > 0 && (
-        <div className="border-y border-border">
-          {offers.map(({ index, hasAlternatives, entries }) => (
-            <div key={index} className="border-b border-border/50 px-4 py-2 last:border-b-0">
-              {hasAlternatives && (
-                <p className="mb-1 text-xs font-medium text-muted-foreground">Choose one</p>
-              )}
-              <ul className="space-y-1">
-                {entries.map(({ key, label }) => (
-                  <li key={key} className="flex items-baseline gap-3 text-xs">
-                    <span className="shrink-0 text-muted-foreground" aria-hidden="true">
-                      •
-                    </span>
-                    <span>{label}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+        <div
+          className={cn(
+            'border-y border-border',
+            columns && 'grid @min-[21rem]:grid-cols-3 @min-[21rem]:gap-px @min-[21rem]:bg-border',
+          )}
+        >
+          {offers.map(({ index, fixed, hasAlternatives, entries }) => {
+            const fullWidth = columns && (fixed || offers.length === 1)
+            return (
+              <div
+                key={index}
+                className={cn(
+                  'min-w-0 border-b border-border/50 px-4 py-2 last:border-b-0',
+                  columns && 'bg-workspace-canvas @min-[21rem]:border-0 @min-[21rem]:px-2',
+                  fullWidth && '@min-[21rem]:col-span-full',
+                )}
+              >
+                {hasAlternatives && (
+                  <p className="mb-1 text-xs font-medium text-muted-foreground">Choose one</p>
+                )}
+                <ul
+                  className={cn(
+                    'space-y-1',
+                    fullWidth &&
+                      '@min-[21rem]:grid @min-[21rem]:grid-cols-3 @min-[21rem]:gap-x-2 @min-[21rem]:space-y-0',
+                  )}
+                >
+                  {entries.map(({ key, label }) => (
+                    <li key={key} className="flex items-baseline gap-3 text-xs">
+                      <span className="shrink-0 text-muted-foreground" aria-hidden="true">
+                        •
+                      </span>
+                      <span className="min-w-0 wrap-anywhere">{label}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )
+          })}
         </div>
       )}
       {[...issues].map((issue) => (

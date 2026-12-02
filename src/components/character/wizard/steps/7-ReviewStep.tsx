@@ -146,7 +146,7 @@ export function ReviewStep({
               )}
             >
               {hasDarkvision && <Eye className="h-3.5 w-3.5" />}
-              {hasDarkvision ? `${displayRace?.darkvision} ft` : 'None'}
+              {hasDarkvision ? `${displayRace?.darkvision} ft` : '—'}
             </span>
           </div>
           <InfoRow

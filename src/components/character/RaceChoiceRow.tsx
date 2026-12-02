@@ -11,12 +11,10 @@ export const creatorChoicePillClass =
 export function CreatorChoicePill({
   children,
   remove,
-  pending,
   description,
 }: {
   children: ReactNode
   remove?: { label: string; onClick: () => void; ref?: Ref<HTMLButtonElement> }
-  pending?: boolean
   description?: string
 }) {
   return remove ? (
@@ -29,7 +27,6 @@ export function CreatorChoicePill({
       aria-label={remove.label}
       aria-description={description}
       title={description}
-      data-creator-choice-control={pending || undefined}
       onClick={remove.onClick}
     >
       <span className="min-w-0 truncate">{children}</span>
@@ -109,7 +106,6 @@ export function RaceChoiceRow({
       role={label ? 'group' : undefined}
       aria-label={label}
       data-slot="choice-row"
-      data-race-choice-pending={pending || undefined}
       className={cn(
         'grid min-w-0 gap-2 border-b border-border/70 py-3 @lg:grid-cols-[minmax(8rem,1fr)_minmax(0,1.7fr)] @lg:items-center @lg:gap-4',
         highlighted && 'animate-route-focus',

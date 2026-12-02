@@ -61,11 +61,11 @@ import { GuidedLevelUpItem } from './GuidedLevelUpItem'
 export function GuidedLevelChoices({
   character,
   entry,
-  onStatusChange,
+  onAvailabilityChange,
 }: {
   character: Character
   entry: CharacterClassEntry
-  onStatusChange?: (available: boolean, pending: boolean) => void
+  onAvailabilityChange?: (available: boolean) => void
 }) {
   const gameData = useFilteredGameData()
   const {
@@ -146,7 +146,7 @@ export function GuidedLevelChoices({
     feats.find((feat) => getFeatSelectionKey(feat) === getFeatSelectionKey(chosenFeat))
   const spellGain = casting.choicesByLevel.get(level)
   const pendingFeat = asi.optionsPendingFeat
-  const creator = !!onStatusChange
+  const creator = !!onAvailabilityChange
   const incomplete = useMemo(
     () =>
       new Set(
@@ -217,18 +217,6 @@ export function GuidedLevelChoices({
   const hasSeparateSpellEdits =
     !creator &&
     (spellGain?.canSwap || spellGain?.canTranscribeRituals || spellGain?.spellbookSpecialty)
-  const asiFeatNeedsOptions =
-    creator &&
-    !!calculation &&
-    !!featRules &&
-    hasFeatOptions(featRules) &&
-    hasReachableFeatSetup(
-      character,
-      calculation.character,
-      { ...featRules, selectionKind: 'ordinary' },
-      featRules,
-      gameData,
-    )
   const guidedAsiComplete =
     !!abilityChoice ||
     (!!chosenFeat &&
@@ -244,11 +232,7 @@ export function GuidedLevelChoices({
           ).complete)))
   const showSpells = creator ? spellStatus.available : !!spellGain
   const available = actionable.length > 0 || hasAsi || showSpells
-  const pending =
-    pendingChoiceIds.size > 0 ||
-    (hasAsi && ((!abilityChoice && !chosenFeat) || asiFeatNeedsOptions)) ||
-    spellStatus.pending
-  useLayoutEffect(() => onStatusChange?.(available, pending), [available, pending, onStatusChange])
+  useLayoutEffect(() => onAvailabilityChange?.(available), [available, onAvailabilityChange])
   const spellsChosen = (calculation?.managedClassSpellStatuses ?? []).flatMap(
     ({ active, choice }) =>
       active && choice.slot[3] === level && getManagedClassSpellOwnerEntry(choice.slot, [entry])
@@ -290,12 +274,7 @@ export function GuidedLevelChoices({
     )
   })
   const spellActions = (!spellStatus.complete || hasSeparateSpellEdits) && (
-    <Button
-      size="sm"
-      variant="outline"
-      data-creator-choice-control={creator || undefined}
-      onClick={() => casting.setPickerLevel(level)}
-    >
+    <Button size="sm" variant="outline" onClick={() => casting.setPickerLevel(level)}>
       {spellsChosen.length > 0 ? 'Edit spells' : 'Choose spells'}
     </Button>
   )
@@ -352,12 +331,7 @@ export function GuidedLevelChoices({
   const abilityActions = (showAsiAction || showFeatAction || abilityChoice || showFeatOptions) && (
     <>
       {showAsiAction && (
-        <Button
-          size="sm"
-          variant="outline"
-          data-creator-choice-control={(creator && !abilityChoice) || undefined}
-          onClick={() => asi.setAsiPickerLevel(level)}
-        >
+        <Button size="sm" variant="outline" onClick={() => asi.setAsiPickerLevel(level)}>
           {abilityChoice ? 'Edit ability scores' : 'Improve ability scores'}
         </Button>
       )}
@@ -365,7 +339,6 @@ export function GuidedLevelChoices({
         <Button
           size="sm"
           variant="outline"
-          data-creator-choice-control={creator || undefined}
           onClick={() => {
             asi.setFeatPickerLevel(level)
             asi.setFeatPickerOpen(true)
@@ -383,7 +356,6 @@ export function GuidedLevelChoices({
         <Button
           size="sm"
           variant="outline"
-          data-creator-choice-control={asiFeatNeedsOptions || undefined}
           onClick={() => {
             if (boon) asi.editEpicBoonOptions()
             else asi.setOptionsPendingFeat({ ...featRules, selectionKind: 'ordinary' })
@@ -468,7 +440,6 @@ export function GuidedLevelChoices({
                       key={getFeatSelectionKey(feat)}
                       size="sm"
                       variant="outline"
-                      data-creator-choice-control={choicePending || undefined}
                       onClick={() =>
                         asi.setOptionsPendingFeat({ ...feat, classFeatChoiceId: choice.id })
                       }
@@ -480,7 +451,6 @@ export function GuidedLevelChoices({
                     <Button
                       size="sm"
                       variant="outline"
-                      data-creator-choice-control={choicePending || undefined}
                       aria-label={`${picked ? 'Edit' : 'Choose'} ${choice.label}`}
                       onClick={() =>
                         choices.open(choice, progressive === undefined ? undefined : level)
@@ -591,7 +561,6 @@ export function GuidedLevelChoices({
         (creator ? (
           <RaceChoiceRow
             title={boon ? abilityTitle : 'Ability Score Improvement'}
-            pending={(!abilityChoice && !chosenFeat) || asiFeatNeedsOptions}
             complete={guidedAsiComplete}
           >
             {abilityValue && <CreatorChoicePill>{abilityValue}</CreatorChoicePill>}
