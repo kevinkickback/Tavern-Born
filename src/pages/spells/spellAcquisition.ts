@@ -1,8 +1,10 @@
 import {
   getInvocationRitualBookProducer,
   isInvocationRitualTranscriptionSlot,
+  isSelectedInvocationRitualSlot,
 } from '@/lib/5etools/selectedFeatureSpellIdentity'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
+import { getSchoolName } from '@/lib/calculations/spellUtils'
 import {
   allowsManagedSpellListBypass,
   getManagedClassSpellFeatureLabel,
@@ -26,10 +28,19 @@ export type AcquisitionKind = 'cantrip' | 'spell' | 'spellbook choice' | 'ritual
 
 export interface ClassSpellOffer {
   entry: CharacterClassEntry
-  slot: ManagedClassSpellSlot
+  slots: [ManagedClassSpellSlot, ...ManagedClassSpellSlot[]]
   kind: AcquisitionKind
   label: string
   remaining: number
+}
+
+function sharesGainPool(slot: ManagedClassSpellSlot): boolean {
+  return (
+    slot[1] === 'feature-cantrip' ||
+    isSelectedInvocationRitualSlot(slot) ||
+    (['class-cantrip', 'class-known', 'class-spellbook'].includes(slot[1]) &&
+      !getManagedClassSpellFeatureLabel(slot))
+  )
 }
 
 export function getClassSpellAcquisition(
@@ -58,16 +69,13 @@ export function getClassSpellAcquisition(
         !isInvocationRitualTranscriptionSlot(slot) &&
         !occupied.has(managedClassSpellId(slot)),
     )
-    const gains = new Map<string, { slot: ManagedClassSpellSlot; count: number }>()
+    const gains = new Map<string, ClassSpellOffer['slots']>()
     for (const slot of vacant) {
-      // Ordinary gains share a pool. Authored features can assign different pools per ordinal.
-      const ordinary =
-        ['class-cantrip', 'class-known', 'class-spellbook'].includes(slot[1]) &&
-        !getManagedClassSpellFeatureLabel(slot)
-      const gainKey = JSON.stringify(ordinary ? slot.slice(0, 4) : slot)
+      // These gains share a declaration-level pool, subject to school privileges below.
+      const gainKey = JSON.stringify(sharesGainPool(slot) ? slot.slice(0, 4) : slot)
       const gain = gains.get(gainKey)
-      if (gain) gain.count++
-      else gains.set(gainKey, { slot, count: 1 })
+      if (gain) gain.push(slot)
+      else gains.set(gainKey, [slot])
     }
     for (const { slot } of getInvocationRitualTranscriptionOffers(
       character,
@@ -75,10 +83,23 @@ export function getClassSpellAcquisition(
       featureSetups,
     )) {
       while (occupied.has(managedClassSpellId(slot))) slot[4]++
-      gains.set(managedClassSpellId(slot), { slot, count: 0 })
+      gains.set(managedClassSpellId(slot), [slot])
     }
 
-    return [...gains.values()].flatMap(({ slot, count }): ClassSpellOffer[] => {
+    const pools = [...gains.values()].flatMap((slots) => {
+      const [first, second, ...rest] = slots
+      const pool = getManagedClassSpellPool(character, first, context, statuses)
+      if (!second || !pool.privileged || !pool.schools?.length) return [{ slots, pool }]
+      // The unrestricted ordinal at this gain must retain its own school eligibility.
+      const restricted = getManagedClassSpellPool(character, second, context, statuses)
+      return [
+        { slots: [first] as ClassSpellOffer['slots'], pool },
+        { slots: [second, ...rest] as ClassSpellOffer['slots'], pool: restricted },
+      ]
+    })
+
+    return pools.flatMap(({ slots, pool }): ClassSpellOffer[] => {
+      const [slot] = slots
       const peerGroup = managedClassSpellUniquenessGroup(slot)
       const peerNames = new Set(
         choices
@@ -90,7 +111,6 @@ export function getClassSpellAcquisition(
           )
           .map(({ target }) => getSpellNameKey(target.name)),
       )
-      const pool = getManagedClassSpellPool(character, slot, context, statuses)
       const bypass = allowsManagedSpellListBypass(slot)
       if (
         !pool.spells.some(
@@ -120,9 +140,14 @@ export function getClassSpellAcquisition(
         feature && kind !== 'cantrip' && pool.allowedLevels?.length === 1
           ? ` · Spell level ${pool.allowedLevels[0]}`
           : ''
-      const ordinal = feature && kind !== 'ritual' ? ` · Choice ${slot[4] + 1}` : ''
-      const label = `${entry.name} · Lv ${slot[3]} ${source}${ranks}${ordinal}`
-      return [{ entry, slot, kind, label, remaining: count }]
+      const ordinal =
+        feature && kind !== 'ritual' && !sharesGainPool(slot) ? ` · Choice ${slot[4] + 1}` : ''
+      const schools =
+        !feature && kind !== 'cantrip' && pool.schools?.length
+          ? ` · ${pool.privileged ? 'Any school' : pool.schools.map(getSchoolName).join(' or ')}`
+          : ''
+      const label = `${entry.name} · Lv ${slot[3]} ${source}${ranks}${ordinal}${schools}`
+      return [{ entry, slots, kind, label, remaining: kind === 'ritual' ? 0 : slots.length }]
     })
   })
 }

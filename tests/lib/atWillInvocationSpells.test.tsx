@@ -89,7 +89,7 @@ beforeAll(async () => {
 
 afterAll(() => vi.unstubAllGlobals())
 
-test('the revised Tome offers distinguish its cantrips from ordinary Warlock cantrips', () => {
+test('the revised Tome offers its three cantrips as a separate batch from ordinary Warlock cantrips', () => {
   const fixture = warlock('2024', 'XPHB')
   const actor = fixture.choose(fixture.initial, 'Eldritch Invocations', ['Pact of the Tome'])
   const calculation = fixture.calc(actor)
@@ -97,15 +97,14 @@ test('the revised Tome offers distinguish its cantrips from ordinary Warlock can
   if (!context) throw new Error('Missing current Warlock spell context')
   const offers = getClassSpellAcquisition(actor, context, calculation.managedClassSpellStatuses)
   const cantrips = offers.filter((offer) => offer.kind === 'cantrip')
-  expect(cantrips.find(({ slot }) => slot[1] === 'class-cantrip')?.label).toBe(
+  expect(cantrips.find(({ slots }) => slots[0][1] === 'class-cantrip')?.label).toBe(
     'Warlock · Lv 1 Cantrips',
   )
-  const tome = cantrips.filter(({ slot }) => slot[1] === 'feature-cantrip')
-  expect(tome.map(({ label }) => label)).toEqual([
-    'Warlock · Lv 1 Pact of the Tome cantrip · Choice 1',
-    'Warlock · Lv 1 Pact of the Tome cantrip · Choice 2',
-    'Warlock · Lv 1 Pact of the Tome cantrip · Choice 3',
-  ])
+  const tome = cantrips.filter(({ slots }) => slots[0][1] === 'feature-cantrip')
+  expect(tome).toHaveLength(1)
+  expect(tome[0].label).toBe('Warlock · Lv 1 Pact of the Tome cantrip')
+  expect(tome[0].remaining).toBe(3)
+  expect(tome[0].slots.map((slot) => slot[4])).toEqual([0, 1, 2])
 })
 
 function patch(

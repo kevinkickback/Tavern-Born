@@ -760,7 +760,7 @@ export function SpellsPage() {
     ...classOffers.map((offer) => ({
       view: toClassProfileId(offer.entry.name, offer.entry.source) as ClassSpellView,
       offer: {
-        id: managedClassSpellId(offer.slot),
+        id: managedClassSpellId(offer.slots[0]),
         label: offer.kind === 'ritual' ? `${offer.label} · Transcribe a ritual` : offer.label,
         kind: offer.kind,
         remaining: offer.remaining,
@@ -1052,12 +1052,12 @@ export function SpellsPage() {
       />
       {classSpellOffer && calculationContext && (
         <ManagedClassSpellsDialog
-          key={managedClassSpellId(classSpellOffer.slot)}
-          acquisitionSlot={classSpellOffer.slot}
+          key={managedClassSpellId(classSpellOffer.slots[0])}
+          acquisitionSlots={classSpellOffer.slots}
           returnFocusRef={addButtonRef}
           character={character}
           entry={classSpellOffer.entry}
-          level={classSpellOffer.slot[3]}
+          level={classSpellOffer.slots[0][3]}
           context={classSpellContext}
           statuses={calculationContext.managedClassSpellStatuses}
           onOpenChange={(open) => {

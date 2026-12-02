@@ -1,5 +1,6 @@
 import { CaretDown, Check, Lock, Trash } from '@phosphor-icons/react'
 import { type ReactNode, useId, useMemo, useState } from 'react'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
@@ -10,8 +11,11 @@ import type {
 import { formatSpellDisplayName, getSchoolName, isRitualSpell } from '@/lib/calculations/spellUtils'
 import { cn } from '@/lib/utils'
 import type { Spell5e } from '@/types/5etools'
+import './spell-rows.css'
 
 export type PreparationFilter = 'all' | 'prepared' | 'unprepared'
+
+const SPELL_TAG = 'h-auto rounded px-1.5 py-0 text-[10px] leading-4'
 
 interface SpellRow {
   key: string
@@ -137,6 +141,9 @@ export function SpellProfileManager({
         {levels.map(({ level, rows }) => {
           const heading = level === 0 ? 'Cantrips' : `Level ${level}`
           const expanded = !collapsed.has(level)
+          const hasPreparation = rows.some(
+            ({ item, preparable }) => preparable || (item.alwaysPrepared && item.kind === 'spell'),
+          )
           return (
             <section
               key={level}
@@ -144,7 +151,7 @@ export function SpellProfileManager({
               data-slot="spell-level-group"
               className="mb-3 inline-block w-full min-w-0 break-inside-avoid align-top"
             >
-              <h2 className="border-b border-border">
+              <h2 className="border-b border-primary/25">
                 <button
                   type="button"
                   aria-expanded={expanded}
@@ -157,12 +164,12 @@ export function SpellProfileManager({
                       return next
                     })
                   }
-                  className="flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-t px-2 text-left text-xs font-semibold text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-ring"
+                  className="flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-t bg-primary/10 px-2 text-left text-xs font-semibold text-foreground transition-colors hover:bg-primary/20 focus-visible:outline-ring"
                 >
                   <CaretDown
                     aria-hidden
                     className={cn(
-                      'size-3.5 text-muted-foreground transition-transform motion-reduce:transition-none',
+                      'size-3.5 text-primary transition-transform motion-reduce:transition-none',
                       !expanded && '-rotate-90',
                     )}
                   />
@@ -176,18 +183,19 @@ export function SpellProfileManager({
                 {expanded &&
                   rows.map(({ key, item, spell, preparable, prepared, atLimit }) => {
                     const name = formatSpellDisplayName(item.name, spell?.name)
+                    const preparationLocked = item.alwaysPrepared && item.kind === 'spell'
+                    const schoolCode = spell?.school?.toUpperCase()
+                    const school = schoolCode && getSchoolName(schoolCode)
                     const sourceContext = selectionSourceByProfileAndSpell.get(
                       `${item.profileId}|${item.name}`,
                     )
                     const state = item.castOnly
                       ? 'Granted cast'
-                      : item.alwaysPrepared && item.kind === 'spell'
-                        ? 'Always prepared'
-                        : item.levelUpPrepared
-                          ? 'Prepared at level-up'
-                          : item.isFixed
-                            ? 'Granted'
-                            : undefined
+                      : item.levelUpPrepared && !preparationLocked
+                        ? 'Prepared at level-up'
+                        : item.isFixed
+                          ? 'Granted'
+                          : undefined
                     const title = prepared
                       ? 'Prepared — click to unprepare'
                       : atLimit
@@ -198,20 +206,90 @@ export function SpellProfileManager({
                         key={key}
                         className="flex min-h-10 min-w-0 items-center gap-2 px-2 py-1.5 transition-colors hover:bg-workspace-row-hover"
                       >
+                        {hasPreparation && (
+                          <div className="flex size-8 shrink-0 items-center justify-center">
+                            {preparationLocked ? (
+                              <span
+                                role="img"
+                                aria-label="Always prepared, exempt from the preparation limit"
+                                title="Always prepared · Exempt from the preparation limit"
+                                className="inline-flex text-primary"
+                              >
+                                <Lock weight="fill" className="size-4" aria-hidden />
+                              </span>
+                            ) : (
+                              preparable && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  data-spell-prepare-toggle="true"
+                                  aria-pressed={prepared}
+                                  aria-label={`Prepare ${name}`}
+                                  title={title}
+                                  disabled={!prepared && atLimit}
+                                  onClick={() => onTogglePrepared(item.profileId, item.name)}
+                                  className="size-8"
+                                >
+                                  <span
+                                    className={cn(
+                                      'flex size-4 items-center justify-center rounded-full border border-muted-foreground',
+                                      prepared &&
+                                        'border-primary bg-primary text-primary-foreground',
+                                    )}
+                                  >
+                                    {prepared && (
+                                      <Check weight="bold" className="size-3" aria-hidden />
+                                    )}
+                                  </span>
+                                </Button>
+                              )
+                            )}
+                          </div>
+                        )}
                         <div className="min-w-0 flex-1">
                           {renderSpellName({ item, spell, sourceContext })}
-                          <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
+                          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
                             {(showProfileLabels || item.castOnly) && (
                               <span>{item.profileLabel}</span>
                             )}
-                            {state && (
-                              <span className={cn(item.alwaysPrepared && 'text-primary')}>
-                                {state}
-                              </span>
+                            {state && <span>{state}</span>}
+                            {school && (
+                              <Badge
+                                variant="outline"
+                                className={cn(SPELL_TAG, 'spell-school-tag')}
+                                data-school={schoolCode}
+                                title={school}
+                              >
+                                <span className="sr-only">{school}</span>
+                                <span aria-hidden>{school.slice(0, 3)}</span>
+                              </Badge>
                             )}
-                            {spell && isRitualSpell(spell) && <span>Ritual</span>}
-                            {item.alwaysPrepared && item.kind === 'spell' && (
-                              <span title="Exempt from the preparation limit">Exempt</span>
+                            {isRitualSpell(spell) && (
+                              <Badge
+                                variant="outline"
+                                className={cn(
+                                  SPELL_TAG,
+                                  'border-info/35 bg-info/10 text-info-foreground',
+                                )}
+                                title="Ritual"
+                              >
+                                <span className="sr-only">Ritual</span>
+                                <span aria-hidden>R</span>
+                              </Badge>
+                            )}
+                            {spell?.duration?.some((duration) => duration.concentration) && (
+                              <Badge
+                                variant="outline"
+                                className={cn(
+                                  SPELL_TAG,
+                                  'border-warning/40 bg-warning/10 text-warning-foreground',
+                                )}
+                                title="Concentration"
+                              >
+                                <span className="sr-only">Concentration</span>
+                                <span aria-hidden>C</span>
+                              </Badge>
                             )}
                           </div>
                           {item.castingNote && (
@@ -220,42 +298,13 @@ export function SpellProfileManager({
                             </p>
                           )}
                         </div>
-                        {spell?.school && (
-                          <span
-                            className="hidden shrink-0 text-xs text-muted-foreground @min-[30rem]:inline"
-                            title={getSchoolName(spell.school)}
-                          >
-                            {getSchoolName(spell.school).slice(0, 3)}
-                          </span>
-                        )}
-                        {preparable && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            data-spell-prepare-toggle="true"
-                            aria-pressed={prepared}
-                            aria-label={`Prepare ${name}`}
-                            title={title}
-                            disabled={!prepared && atLimit}
-                            onClick={() => onTogglePrepared(item.profileId, item.name)}
-                            className="size-8 shrink-0"
-                          >
-                            <span
-                              className={cn(
-                                'flex size-4 items-center justify-center rounded-full border border-muted-foreground',
-                                prepared && 'border-primary bg-primary text-primary-foreground',
-                              )}
-                            >
-                              {prepared && <Check weight="bold" className="size-3" aria-hidden />}
-                            </span>
-                          </Button>
-                        )}
                         {item.isFixed ? (
-                          <Lock
-                            className="size-3.5 shrink-0 text-muted-foreground"
-                            aria-label="Granted spell — cannot be removed"
-                          />
+                          preparationLocked ? null : (
+                            <Lock
+                              className="size-3.5 shrink-0 text-muted-foreground"
+                              aria-label="Granted spell — cannot be removed"
+                            />
+                          )
                         ) : (
                           item.removable && (
                             <Button

@@ -108,7 +108,7 @@ test('@focused active-character spell workflow: profile switch, independent remo
   const openWizardSpellbook = async () => {
     await routes.click()
     await page.getByRole('menuitem', { name: /Wizard · Lv 1 Spells/ }).click()
-    return page.getByRole('dialog', { name: /^Choose spell/ })
+    return page.getByRole('dialog', { name: /^Choose up to \d+ spells/ })
   }
   let picker = await openWizardSpellbook()
   await picker.getByRole('button', { name: 'Cancel' }).click()
@@ -119,6 +119,8 @@ test('@focused active-character spell workflow: profile switch, independent remo
   picker = await openWizardSpellbook()
   await picker.getByRole('textbox', { name: /Search/ }).fill('Shield')
   await picker.getByText('Shield', { exact: true }).click()
+  await picker.getByRole('textbox', { name: /Search/ }).fill('Mage Armor')
+  await picker.getByText('Mage Armor', { exact: true }).click()
   await picker.getByRole('button', { name: 'Confirm' }).click()
   await expect(picker).toHaveCount(0)
   await expect(spellSearch).toHaveValue('Magic')
@@ -128,6 +130,7 @@ test('@focused active-character spell workflow: profile switch, independent remo
   await page.getByRole('button', { name: 'All', exact: true }).click()
   await level.click()
   await expect(wizardSpells.getByRole('button', { name: 'Shield', exact: true })).toBeVisible()
+  await expect(wizardSpells.getByRole('button', { name: 'Mage Armor', exact: true })).toBeVisible()
   const bonusTab = spellViewTabs.getByRole('tab', { name: /Bonus/ })
   await bonusTab.click()
   const bonusSpells = page.getByRole('region', { name: /Bonus Spells/ })

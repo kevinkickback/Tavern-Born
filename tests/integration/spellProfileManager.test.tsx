@@ -82,8 +82,14 @@ test('merges sources by spell level, sorts names, and retains collapsed groups t
 
 test('only manually preparable rows in the unprepared filter use their source limit', () => {
   const prepared = item('Shield', 1, { prepared: true })
-  const unprepared = item('Magic Missile', 1)
+  const unprepared = item('Detect Magic', 1)
   const exempt = item('Mage Armor', 1, { alwaysPrepared: true, prepared: true, isFixed: true })
+  const detectMagic = {
+    ...spell(unprepared),
+    school: 'D',
+    meta: { ritual: true },
+    duration: [{ type: 'timed', duration: { type: 'minute', amount: 10 }, concentration: true }],
+  } satisfies Spell5e
   const models = buildSpellProfileDisplayModels({
     spellProfiles: [
       { ...wizard, preparedSpells: ['Shield', 'Mage Armor'], alwaysPreparedSpells: ['Mage Armor'] },
@@ -101,23 +107,42 @@ test('only manually preparable rows in the unprepared filter use their source li
     ]),
     groupedItems: new Map([[wizard.id, [item('Light', 0)]]]),
     preparedCasterItemsByProfile: new Map([
-      [wizard.id, [prepared, unprepared, exempt].map((row) => ({ item: row, spell: spell(row) }))],
+      [
+        wizard.id,
+        [
+          { item: prepared, spell: spell(prepared) },
+          { item: unprepared, spell: detectMagic },
+          { item: exempt, spell: spell(exempt) },
+        ],
+      ],
     ]),
   })
   const onTogglePrepared = vi.fn()
   const props = listProps({ models, onTogglePrepared })
   const { rerender } = render(<SpellProfileManager {...props} preparationFilter="unprepared" />)
-  expect(screen.getByRole('button', { name: 'Prepare Magic Missile' })).toHaveProperty(
+  expect(screen.getByRole('button', { name: 'Prepare Detect Magic' })).toHaveProperty(
     'disabled',
     true,
   )
+  expect(within(screen.getByTitle('Ritual')).getByText('R')).toBeTruthy()
+  expect(within(screen.getByTitle('Concentration')).getByText('C')).toBeTruthy()
+  expect(screen.getByTitle('Divination')).toBeTruthy()
   expect(screen.queryByText('Light')).toBeNull()
   expect(screen.queryByText('Mage Armor')).toBeNull()
   rerender(<SpellProfileManager {...props} preparationFilter="prepared" />)
-  expect(screen.getByText('Always prepared')).toBeTruthy()
-  expect(screen.getByText('Exempt')).toBeTruthy()
+  const lock = screen.getByRole('img', {
+    name: 'Always prepared, exempt from the preparation limit',
+  })
+  expect(
+    lock.compareDocumentPosition(screen.getByText('Mage Armor')) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
+  expect(screen.queryByText('Always prepared')).toBeNull()
+  expect(screen.queryByText('Exempt')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Prepare Mage Armor' })).toBeNull()
   const toggle = screen.getByRole('button', { name: 'Prepare Shield' })
+  expect(
+    toggle.compareDocumentPosition(screen.getByText('Shield')) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy()
   expect(toggle.getAttribute('aria-pressed')).toBe('true')
   fireEvent.click(toggle)
   expect(onTogglePrepared).toHaveBeenCalledWith(wizard.id, 'Shield')

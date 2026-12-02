@@ -175,7 +175,8 @@ export function SpellListHeader({
                 onClick={() => onPreparationFilterChange(value)}
                 className={cn(
                   'h-7 px-2 text-xs text-muted-foreground',
-                  preparationFilter === value && 'bg-surface-selected text-foreground',
+                  preparationFilter === value &&
+                    'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground',
                 )}
               >
                 {label}
