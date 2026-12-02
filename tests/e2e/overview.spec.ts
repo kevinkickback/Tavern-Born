@@ -212,9 +212,8 @@ test('Overview loads live character details and saves level changes', async ({ p
   const skills = tabs.getByRole('tab', { name: 'Skills', exact: true })
   await expect(skills).toHaveAttribute('aria-selected', 'true')
   const skillsPanel = details.getByRole('tabpanel', { name: 'Skills', exact: true })
-  await expect(
-    skillsPanel.getByRole('region', { name: 'Passive checks' }).getByRole('term'),
-  ).toHaveCount(3)
+  await expect(skillsPanel.getByRole('region', { name: 'Passive checks' })).toHaveCount(0)
+  await expect(skillsPanel.getByRole('region', { name: 'Tools' })).toBeVisible()
   await skills.focus()
   await page.keyboard.press('ArrowRight')
   const spells = details.getByRole('tabpanel', { name: 'Spells', exact: true })
@@ -441,14 +440,19 @@ test('Overview keeps setup choices and class actions reachable at different widt
   await expect(save).toBeVisible()
   await expect(levelUp).toBeVisible()
   await expect(attention.getByRole('heading', { name: 'All caught up' })).toBeVisible()
-  await expect(summary.getByText('Level 1 · Human', { exact: true })).toBeVisible()
-  await expect(summary.getByText('Fighter', { exact: true })).toBeVisible()
+  await expect(
+    summary.locator('p').filter({ hasText: /^Level 1 · Human · Fighter$/ }),
+  ).toBeVisible()
   await expect(summary.getByText('Soldier · 2014 rules', { exact: true })).toBeVisible()
   const strength = summary.getByTestId('overview-ability-strength')
   await expect(strength.getByText('11', { exact: true })).toBeVisible()
   await expect(strength.getByText('(+0)', { exact: true })).toBeVisible()
   const skills = details.getByRole('tabpanel', { name: 'Skills', exact: true })
-  const passives = skills.getByRole('region', { name: 'Passive checks' })
+  await expect(skills.getByRole('region', { name: 'Tools' }).getByText('None')).toBeVisible()
+  await details.getByRole('tab', { name: 'Resources' }).click()
+  const passives = details
+    .getByRole('tabpanel', { name: 'Resources' })
+    .getByRole('region', { name: 'Passive checks' })
   await expect(passives.getByRole('term')).toHaveText(['Perception', 'Investigation', 'Insight'])
   await expect(passives.getByRole('definition')).toHaveText(['10', '10', '10'])
   await expect(combatStats.getByText('Passive Perception', { exact: true })).toBeVisible()

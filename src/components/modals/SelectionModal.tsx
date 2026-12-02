@@ -715,7 +715,7 @@ export function SelectionModal<T>(props: SelectionModalProps<T>) {
           const trigger = returnFocusRef?.current
           if (!trigger?.isConnected) return
           event.preventDefault()
-          trigger.focus()
+          trigger.focus({ preventScroll: true })
         }}
       >
         <SelectionModalInner key={String(open)} {...rest} onClose={() => onOpenChange(false)} />

@@ -168,10 +168,20 @@ function actionMechanics(action: CharacterAction): string[] {
   return details
 }
 
-function ProficiencyList({ label, values }: { label: string; values: readonly string[] }) {
+function ProficiencyList({
+  label,
+  values,
+  headingId,
+}: {
+  label: string
+  values: readonly string[]
+  headingId?: string
+}) {
   return (
     <div className="min-w-0">
-      <h3 className="overview-detail-heading">{label}</h3>
+      <h3 id={headingId} className="overview-detail-heading">
+        {label}
+      </h3>
       <p className="mt-1 wrap-anywhere text-sm">
         {values.length ? values.map(formatProficiencyLabel).join(', ') : 'None'}
       </p>
@@ -305,6 +315,7 @@ export function CharacterOverviewDetails({
   const { savingThrows } = useSavingThrows()
   const { skills, passivePerception, passiveInvestigation, passiveInsight } = skillChecks
   const passiveHeadingId = useId()
+  const toolsHeadingId = useId()
   const { resources, unlimitedWildShape } = useClassResources()
   const spellcasting = useSpellSlots()
   const spellLookup = useSpellLookup()
@@ -450,7 +461,6 @@ export function CharacterOverviewDetails({
         <div className="overview-proficiencies">
           <ProficiencyList label="Armor" values={character.proficiencies.armor} />
           <ProficiencyList label="Weapons" values={character.proficiencies.weapons} />
-          <ProficiencyList label="Tools" values={character.proficiencies.tools} />
           <ProficiencyList label="Languages" values={character.proficiencies.languages} />
         </div>
         <div className="overview-saving-throws py-2">
@@ -496,24 +506,12 @@ export function CharacterOverviewDetails({
           <p className="mt-2 text-center text-xs text-muted-foreground">
             ◆ Expertise · ● Proficient
           </p>
-          <section aria-labelledby={passiveHeadingId} className="mt-4 border-t border-border pt-3">
-            <h3 id={passiveHeadingId} className="overview-detail-heading">
-              Passive checks
-            </h3>
-            <dl className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-sm">
-              <div className="flex items-baseline gap-2">
-                <dt>Perception</dt>
-                <dd className="font-semibold text-primary tabular-nums">{passivePerception}</dd>
-              </div>
-              <div className="flex items-baseline gap-2">
-                <dt>Investigation</dt>
-                <dd className="font-semibold text-primary tabular-nums">{passiveInvestigation}</dd>
-              </div>
-              <div className="flex items-baseline gap-2">
-                <dt>Insight</dt>
-                <dd className="font-semibold text-primary tabular-nums">{passiveInsight}</dd>
-              </div>
-            </dl>
+          <section aria-labelledby={toolsHeadingId} className="mt-4 border-t border-border pt-3">
+            <ProficiencyList
+              label="Tools"
+              values={character.proficiencies.tools}
+              headingId={toolsHeadingId}
+            />
           </section>
         </div>
       </div>
@@ -926,6 +924,25 @@ export function CharacterOverviewDetails({
             </ul>
           </section>
         )}
+        <section aria-labelledby={passiveHeadingId}>
+          <h3 id={passiveHeadingId} className="overview-detail-heading">
+            Passive checks
+          </h3>
+          <dl className="mt-1 flex flex-wrap gap-x-6 gap-y-1">
+            <div className="flex items-baseline gap-2">
+              <dt>Perception</dt>
+              <dd className="font-semibold text-primary tabular-nums">{passivePerception}</dd>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <dt>Investigation</dt>
+              <dd className="font-semibold text-primary tabular-nums">{passiveInvestigation}</dd>
+            </div>
+            <div className="flex items-baseline gap-2">
+              <dt>Insight</dt>
+              <dd className="font-semibold text-primary tabular-nums">{passiveInsight}</dd>
+            </div>
+          </dl>
+        </section>
         {defensiveLists.length > 0 && (
           <section className="grid gap-2 sm:grid-cols-2">
             {defensiveLists.map(({ label, values }) => (

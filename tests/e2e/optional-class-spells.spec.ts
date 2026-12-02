@@ -42,9 +42,9 @@ test('@focused Class spell-list adoption uses the existing Spells preparation an
   await choice.getByRole('button', { name: 'Add Additional Cleric Spells' }).click()
   await page.getByRole('link', { name: 'Spells', exact: true }).click()
   const row = page
-    .getByRole('region', { name: /Cleric/ })
+    .getByRole('region', { name: 'All spells' })
     .getByRole('button', { name: 'Aura of Vitality', exact: true })
-    .locator('xpath=../..')
+    .locator('xpath=ancestor::li')
   await row.getByTitle('Not prepared — click to prepare').click()
   await expect(row.getByTitle('Prepared — click to unprepare')).toBeVisible()
   // Check the excluded editor/reservation UI after Spells has rendered, not on its loading fallback.
@@ -108,7 +108,7 @@ test('@focused Primal Awareness grants survive save/reopen and disappear with th
   await choices.getByRole('combobox').click()
   await page.getByRole('option', { name: 'Primal Awareness', exact: true }).click()
   await page.getByRole('link', { name: 'Spells', exact: true }).click()
-  const ranger = page.getByRole('region', { name: /Ranger/ })
+  const ranger = page.getByRole('region', { name: 'All spells' })
   await expect(
     ranger.getByRole('button', { name: 'Speak with Animals', exact: true }),
   ).toBeVisible()

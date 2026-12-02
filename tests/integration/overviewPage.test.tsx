@@ -504,6 +504,7 @@ describe('BuildOverviewPage', () => {
         skills: ['perception', 'investigation'],
         expertise: ['investigation'],
         languages: ['Common'],
+        tools: ["thieves' tools", 'disguise kit'],
       },
       features: [
         {
@@ -588,15 +589,9 @@ describe('BuildOverviewPage', () => {
     expect(summary.queryByText('Passive checks')).toBeNull()
     expect(summary.getByText('Passive Perception').nextElementSibling?.textContent).toBe('12')
     const skills = within(await screen.findByRole('tabpanel', { name: 'Skills' }))
-    const passives = within(skills.getByRole('region', { name: 'Passive checks' }))
-    expect(passives.getAllByRole('term').map((term) => term.textContent)).toEqual([
-      'Perception',
-      'Investigation',
-      'Insight',
-    ])
-    expect(passives.getAllByRole('definition').map((definition) => definition.textContent)).toEqual(
-      ['12', '15', '10'],
-    )
+    expect(skills.queryByRole('region', { name: 'Passive checks' })).toBeNull()
+    const tools = within(skills.getByRole('region', { name: 'Tools' }))
+    expect(tools.getByText("Thieves' Tools, Disguise Kit")).toBeTruthy()
     const armorCard = screen.getByText('Armor Class', { exact: true }).parentElement!
     const hpCard = screen.getByText('Max HP', { exact: true }).parentElement!
     expect(armorCard.nextElementSibling).toBe(hpCard)
@@ -680,6 +675,16 @@ describe('BuildOverviewPage', () => {
     ).toBeNull()
     await user.keyboard('{Escape}')
     await user.click(screen.getByRole('tab', { name: 'Resources' }))
+    const resources = within(screen.getByRole('tabpanel', { name: 'Resources' }))
+    const passives = within(resources.getByRole('region', { name: 'Passive checks' }))
+    expect(passives.getAllByRole('term').map((term) => term.textContent)).toEqual([
+      'Perception',
+      'Investigation',
+      'Insight',
+    ])
+    expect(passives.getAllByRole('definition').map((definition) => definition.textContent)).toEqual(
+      ['12', '15', '10'],
+    )
     expect(screen.queryByRole('heading', { name: 'Spell slots' })).toBeNull()
     expect(screen.getByText('Poisoned')).toBeTruthy()
     expect(screen.queryByText('Organization')).toBeNull()
@@ -859,6 +864,10 @@ describe('BuildOverviewPage', () => {
       <MemoryRouter initialEntries={['/build/overview']}>
         <BuildOverviewPage />
       </MemoryRouter>,
+    )
+    const summary = within(screen.getByRole('region', { name: 'Character overview' }))
+    expect(summary.getByText('Wizard (Scholar)').parentElement?.textContent).toBe(
+      'Level 3 · Human · Wizard (Scholar)',
     )
     fireEvent.keyDown(await screen.findByRole('tab', { name: 'Traits' }), { key: 'Enter' })
     const inspect = (restricted: boolean) => {

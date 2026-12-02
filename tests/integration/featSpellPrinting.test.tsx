@@ -73,7 +73,7 @@ test('adding an unrelated bonus spell retains both established printings and the
       </MemoryRouter>
     </TooltipProvider>,
   )
-  fireEvent.click(screen.getByRole('button', { name: 'Add Spell' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Add spells/ }))
   const dialog = within(screen.getByRole('dialog'))
   fireEvent.change(dialog.getByRole('textbox', { name: 'Search add bonus spells' }), {
     target: { value: 'Light' },
@@ -172,7 +172,11 @@ test('the actual Spells page follows a refreshed kind and Clear unlocks its rema
     after.spells.spellProfiles.find((profile) => profile.type === 'special')?.spellsKnown,
   ).toEqual(['Toll the Dead|XPHB'])
   expect(screen.queryByRole('button', { name: 'Remove Toll the Dead|XPHB' })).toBeNull()
-  expect(screen.getAllByLabelText('Granted spell — cannot be removed')).toHaveLength(1)
+  expect(
+    screen.getAllByRole('img', {
+      name: 'Always prepared, exempt from the preparation limit. Granted spell — cannot be removed.',
+    }),
+  ).toHaveLength(1)
   expect(screen.queryByText('Cantrips')).toBeNull()
   expect(useCharacterStore.getState().hasUnsavedChanges()).toBe(false)
   const { result } = renderHook(useFeatProvenanceMutations)

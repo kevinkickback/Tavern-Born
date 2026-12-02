@@ -70,13 +70,14 @@ export function OverviewSummary({
         <p className="mt-1 break-words text-sm text-muted-foreground">
           Level {level} ·{' '}
           {getRaceDisplayName(character.race, character.subrace) || 'Species undecided'}
-        </p>
-        <p className="mt-1 break-words text-sm">
-          {classes
-            .slice(0, 3)
-            .map(({ name, subclass }) => (subclass ? `${name} (${subclass})` : name))
-            .join(' / ') || 'Class undecided'}
-          {classes.length > 3 && ` +${classes.length - 3} more`}
+          {' · '}
+          <span className="text-foreground">
+            {classes
+              .slice(0, 3)
+              .map(({ name, subclass }) => (subclass ? `${name} (${subclass})` : name))
+              .join(' / ') || 'Class undecided'}
+            {classes.length > 3 && ` +${classes.length - 3} more`}
+          </span>
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
           {character.background || 'Background undecided'} · {character.originSystem} rules

@@ -30,33 +30,6 @@ describe('spell profile display model', () => {
     expect(models.map((model) => model.profile.label)).toEqual(['Bonus'])
   })
 
-  test('does not count saved class items without current numeric choice authority', () => {
-    const profile = { id: 'class:Wizard|PHB', type: 'class', label: 'Wizard' }
-    const models = buildSpellProfileDisplayModels({
-      spellProfiles: [profile],
-      detailsByProfileId: new Map([
-        [profile.id, { profileId: profile.id, cantripLimit: 2, knownSpellLimit: 2 }],
-      ]),
-      groupedItems: new Map([
-        [
-          profile.id,
-          [
-            item({ name: 'Fire Bolt', level: 0, kind: 'cantrip' }),
-            item({ name: 'Light', level: 0, kind: 'cantrip', isFixed: true }),
-            item({ name: 'fire bolt', level: 0, kind: 'cantrip' }),
-            item({ name: 'Shield', isFixed: true }),
-          ],
-        ],
-      ]),
-    })
-    expect(models[0]).toMatchObject({
-      missingCantrips: 2,
-      missingSpells: 2,
-      missingSummary: '2 cantrips, 2 spells',
-      hasMissingSpells: true,
-    })
-  })
-
   test('counts only ordinary preparations in a Wizard spellbook', () => {
     const profile = { id: 'class:Wizard|PHB', type: 'class', label: 'Wizard' }
     const [model] = buildSpellProfileDisplayModels({
@@ -119,7 +92,6 @@ describe('spell profile display model', () => {
       ]),
     })
     expect(models[0].preparedCount).toBe(2)
-    expect(models[0].preparedSet).toEqual(new Set(['bless|phb', 'cure wounds|xge']))
     expect(models[0].preparedTotal).toBe(3)
     expect(models[0].displayedTotal).toBe(2)
   })

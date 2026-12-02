@@ -39,7 +39,10 @@ import type { ManagedClassSpellSlot } from '@/types/classCasting'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeBundledClassCastingLayer } from '../fixtures/classCastingFixtures'
 import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
-import { makeManagedClassSpellFixtures } from '../fixtures/managedClassSpellFixtures'
+import {
+  authorManagedClassSpellFixture,
+  makeManagedClassSpellFixtures,
+} from '../fixtures/managedClassSpellFixtures'
 
 const fixture = makeManagedClassSpellFixtures()
 const gameData = { ...fixture.data, spells: fixture.spells }
@@ -167,6 +170,186 @@ afterEach(() => {
 })
 
 describe('Class spell Finish and current-state adapter', () => {
+  test('the Spells header fills two Bard cantrip slots on one confirmation', async () => {
+    const character = initial()
+    install(character)
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <SpellsPage />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+
+    const open = () => {
+      fireEvent.click(screen.getByRole('button', { name: /^Add spells/ }))
+      return within(screen.getByRole('dialog', { name: 'Choose up to 2 cantrips' }))
+    }
+    const pick = async (picker: ReturnType<typeof within>, name: string) => {
+      fireEvent.change(picker.getByRole('textbox', { name: /Search/ }), { target: { value: name } })
+      fireEvent.click(await picker.findByText(name, { exact: true }))
+    }
+    let picker = open()
+    await pick(picker, 'Light')
+    fireEvent.click(picker.getByRole('button', { name: 'Cancel' }))
+    expect(useCharacterStore.getState().activeCharacter).toBe(character)
+
+    picker = open()
+    await pick(picker, 'Light')
+    await pick(picker, 'Vicious Mockery')
+    fireEvent.click(picker.getByRole('button', { name: 'Confirm' }))
+
+    const saved = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
+    expect(saved.managedClassSpellChoices?.map(({ slot }) => slot)).toEqual(
+      [0, 1].map((ordinal) => [
+        ['class', 'bard', 'phb'],
+        'class-cantrip',
+        'class-feature|spellcasting|bard|phb|1|phb',
+        1,
+        ordinal,
+      ]),
+    )
+    expect(
+      saved.spells.spellProfiles.find(({ className }) => className === 'Bard')?.cantrips,
+    ).toEqual(['Light|PHB', 'Vicious Mockery|PHB'])
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  test('classic Eldritch Knight batches the restricted spell slots separately from its unrestricted one', async () => {
+    install(
+      makeCharacterFixture({
+        allowedSources: ['PHB'],
+        classProgression: [
+          {
+            name: 'Fighter',
+            source: 'PHB',
+            levels: 3,
+            subclass: 'Eldritch Knight',
+            subclassSource: 'PHB',
+          },
+        ],
+      }),
+    )
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <SpellsPage />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+    const open = async (label: RegExp, title: string) => {
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Choose spell acquisition source' }), {
+        key: 'ArrowDown',
+      })
+      fireEvent.click(await screen.findByRole('menuitem', { name: label }))
+      return within(screen.getByRole('dialog', { name: title }))
+    }
+    const find = (picker: ReturnType<typeof within>, name: string) => {
+      fireEvent.change(picker.getByRole('textbox', { name: /Search/ }), { target: { value: name } })
+    }
+    const restricted = await open(
+      /Abjuration.*Evocation|Evocation.*Abjuration/,
+      'Choose up to 2 spells',
+    )
+    find(restricted, 'Charm Person')
+    expect(restricted.queryByText('Charm Person', { exact: true })).toBeNull()
+    for (const name of ['Magic Missile', 'Shield']) {
+      find(restricted, name)
+      fireEvent.click(await restricted.findByText(name, { exact: true }))
+    }
+    fireEvent.click(restricted.getByRole('button', { name: 'Confirm' }))
+
+    const unrestricted = await open(/Any school/, 'Choose spell 1')
+    find(unrestricted, 'Charm Person')
+    fireEvent.click(await unrestricted.findByText('Charm Person', { exact: true }))
+    fireEvent.click(unrestricted.getByRole('button', { name: 'Confirm' }))
+    const saved = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
+    expect(
+      saved.managedClassSpellChoices?.map(({ slot, target }) => [slot[4], target.name]).sort(),
+    ).toEqual([
+      [0, 'Charm Person'],
+      [1, 'Magic Missile'],
+      [2, 'Shield'],
+    ])
+  })
+
+  test('the Prepared filter includes revised level-up spells while keeping Arcanum separate', () => {
+    const warlock = { name: 'Warlock', source: 'XPHB', levels: 11 }
+    const character = authorManagedClassSpellFixture(
+      makeCharacterFixture({
+        originSystem: '2024',
+        allowedSources: ['XPHB'],
+        classProgression: [warlock, { name: 'Wizard', source: 'XPHB', levels: 1 }],
+      }),
+      fixture,
+      [
+        {
+          owner: warlock,
+          domain: 'class-known',
+          gain: 1,
+          targets: [{ name: 'Charm Person', source: 'XPHB' }],
+        },
+        {
+          owner: warlock,
+          domain: 'class-arcanum',
+          gain: 11,
+          targets: [{ name: 'Circle of Death', source: 'XPHB' }],
+        },
+      ],
+    )
+    install(character)
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <SpellsPage />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+    expect(screen.getByText('Prepared at level-up')).toBeTruthy()
+    expect(screen.getByText('Granted cast')).toBeTruthy()
+    expect(screen.getByText(/once per long rest, without expending a spell slot/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Prepared' }))
+    expect(screen.getByRole('button', { name: 'Charm Person' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Circle of Death' })).toBeNull()
+  })
+
+  test('Spells header commits the exact revised Wizard spellbook choice', async () => {
+    installWizard(evokerWizard())
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <SpellsPage />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+    // The menu is keyboard accessible and opens the same selection modal directly.
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Choose spell acquisition source' }), {
+      key: 'ArrowDown',
+    })
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Wizard · Lv 1 Spells/ }))
+    const picker = within(screen.getByRole('dialog', { name: /^Choose up to \d+ spells/ }))
+    fireEvent.change(picker.getByRole('textbox', { name: /Search/ }), {
+      target: { value: 'Shield' },
+    })
+    fireEvent.click(await picker.findByText('Shield', { exact: true }))
+    fireEvent.click(picker.getByRole('button', { name: 'Confirm' }))
+    const saved = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
+    expect(saved.managedClassSpellChoices?.map(({ slot, target }) => [slot, target])).toEqual([
+      [
+        [
+          ['class', 'wizard', 'xphb'],
+          'class-spellbook',
+          'class-feature|spellcasting|wizard|xphb|1|xphb',
+          1,
+          0,
+        ],
+        { name: 'Shield', source: 'XPHB' },
+      ],
+    ])
+    expect(wizardProfile(saved)?.preparedSpells).toEqual([])
+    expect(screen.getByRole('button', { name: 'Prepare Shield', pressed: false })).toBeTruthy()
+  })
+
   test.skipIf(!existsSync('data/class/class-sorcerer.json'))(
     'classic Sorcerer replaces a bonus spell from the level dialog',
     async () => {
@@ -352,7 +535,7 @@ describe('Class spell Finish and current-state adapter', () => {
       </TooltipProvider>,
     )
     fireEvent.click(await screen.findByRole('tab', { name: /Wizard/ }))
-    const prepareButtons = screen.getAllByTitle('Not prepared', { exact: true })
+    const prepareButtons = screen.getAllByRole('button', { name: /^Prepare /, pressed: false })
     expect(prepareButtons).toHaveLength(2)
     for (const button of prepareButtons) fireEvent.click(button)
     const prepared = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
