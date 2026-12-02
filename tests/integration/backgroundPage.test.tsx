@@ -5,11 +5,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseBackgrounds } from '@/lib/5etools/parsers/basic'
+import { prepareToolProficiencySources } from '@/lib/5etools/toolProficiencySource'
 import { ensureOriginLanguageBaseline } from '@/lib/calculations/languageOrigin'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { emptyProvenance } from '@/lib/character/createCharacter'
 import { addReadinessFocus, provenanceChoiceReadinessId } from '@/lib/navigation/readinessFocus'
+import { addGrant, makeSourceTag } from '@/lib/provenance'
 import { BuildBackgroundPage } from '@/pages/build/background/BackgroundPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -305,6 +307,28 @@ describe('BackgroundPage', () => {
   })
 
   test('selects a 2024 background without forcing fixed-feat configuration', async () => {
+    const blank = useCharacterStore.getState().activeCharacter!
+    const actor = {
+      ...blank,
+      proficiencies: { ...blank.proficiencies, tools: ['lute'] },
+      provenance: addGrant(
+        blank.provenance,
+        'tools',
+        'lute',
+        makeSourceTag('manual', 'User Choice', 'fixed'),
+      ),
+    }
+    useCharacterStore.setState({ activeCharacter: actor, characters: [actor] })
+    const instruments = [
+      { name: 'Flute', type: 'INS', source: 'TEST', rarity: 'none' },
+      { name: 'Lute', type: 'INS', source: 'TEST', rarity: 'none' },
+    ]
+    const data = makeGameDataFixture({
+      backgrounds: [{ ...background, toolProficiencies: [{ anyMusicalInstrument: true }] }],
+      feats: [feat],
+      items: prepareToolProficiencySources(instruments, instruments),
+    })
+    useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
     const user = userEvent.setup()
     render(
       <TooltipProvider>
@@ -348,6 +372,13 @@ describe('BackgroundPage', () => {
     )
     expect(options.getByRole('heading', { name: 'Origin Feat' })).toBeTruthy()
     expect(screen.getByText('A 2024 background description from the source data.')).toBeTruthy()
+    const tools = within(screen.getByRole('region', { name: 'Tool Proficiency' }))
+    expect(tools.getByText('Choose 1 musical instrument')).toBeTruthy()
+    expect(tools.getByText('Lute · Already proficient')).toBeTruthy()
+    await user.click(options.getByRole('combobox', { name: /Tools.*Fixture Background/ }))
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual(['Flute'])
+    await user.click(screen.getByRole('option', { name: 'Flute' }))
+    expect(tools.getByText('Flute · Selected')).toBeTruthy()
   })
 
   test('filters the sorted 2014 catalog without changing the selected background or its language choices', async () => {
@@ -368,9 +399,13 @@ describe('BackgroundPage', () => {
         {
           name: 'Ancient Scholar',
           source: 'TEST',
-          languageProficiencies: [{ choose: { from: ['elvish', 'dwarvish'], count: 1 } }],
+          languageProficiencies: [{ anyStandard: 2 }],
         },
       ]) as Background5e[],
+      languages: [
+        { name: 'Dwarvish', source: 'TEST', type: 'standard' },
+        { name: 'Elvish', source: 'TEST', type: 'standard' },
+      ],
       sources: [
         { abbreviation: 'BOOK', name: 'Items Only', group: 'official' },
         { abbreviation: 'TEST', name: 'First Book', group: 'official' },
@@ -398,16 +433,91 @@ describe('BackgroundPage', () => {
     await user.click(screen.getByRole('option', { name: 'All sources' }))
     await user.click(rows[0])
     const options = within(screen.getByRole('region', { name: 'Background Options' }))
+    const languages = within(screen.getByRole('region', { name: 'Languages' }))
+    expect(languages.getByText('2 Standard')).toBeTruthy()
+    expect(languages.queryByText('Dwarvish')).toBeNull()
+    expect(languages.queryByText('Elvish')).toBeNull()
     await user.click(options.getByRole('combobox', { name: /Languages.*Ancient Scholar/ }))
     await user.click(screen.getByRole('option', { name: 'Elvish' }))
+    expect(languages.getByText('1 Standard')).toBeTruthy()
+    expect(languages.getByText('Elvish')).toBeTruthy()
     const withLanguage = useCharacterStore.getState().activeCharacter
-    expect(withLanguage?.proficiencies.languages).toContain('elvish')
+    expect(withLanguage?.proficiencies.languages).toContain('Elvish')
     await user.click(source)
     await user.click(screen.getByRole('option', { name: 'Second Book (OTHER)' }))
     expect(screen.queryByRole('button', { name: 'Ancient Scholar' })).toBeNull()
     expect(options.getByRole('button', { name: /Remove Elvish/ })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Ancient Scholar' })).toBeTruthy()
     expect(useCharacterStore.getState().activeCharacter).toBe(withLanguage)
+  })
+
+  test('shows the full Investigator pool and updates the exact Background picks without offering an owned skill', async () => {
+    const blank = makeCharacterFixture({
+      originSystem: '2014',
+      background: '',
+      backgroundSource: undefined,
+      allowedSources: ['VRGR'],
+    })
+    const character = {
+      ...blank,
+      proficiencies: { ...blank.proficiencies, skills: ['insight'] },
+      provenance: addGrant(
+        blank.provenance,
+        'skills',
+        'insight',
+        makeSourceTag('manual', 'User Choice', 'fixed'),
+      ),
+    }
+    useCharacterStore.setState({
+      activeCharacter: character,
+      activeCharacterId: character.id,
+      characters: [character],
+    })
+    const data = makeGameDataFixture({
+      backgrounds: parseBackgrounds([
+        {
+          name: 'Investigator',
+          source: 'VRGR',
+          skillProficiencies: [
+            { choose: { from: ['insight', 'investigation', 'perception'], count: 2 } },
+          ],
+          toolProficiencies: [{ 'disguise kit': true, "thieves' tools": true }],
+        },
+      ]) as Background5e[],
+    })
+    useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <BuildBackgroundPage />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Investigator' }))
+    const details = within(screen.getByRole('region', { name: 'Skill Proficiencies' }))
+    const options = within(screen.getByRole('region', { name: 'Background Options' }))
+    expect(details.getByText('Choose 2')).toBeTruthy()
+    expect(details.getByText('Insight · Already proficient')).toBeTruthy()
+    expect(details.getByText('Investigation')).toBeTruthy()
+    expect(details.getByText('Perception')).toBeTruthy()
+
+    await user.click(options.getByRole('combobox', { name: /Skills.*Investigator/ }))
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Investigation',
+      'Perception',
+    ])
+    await user.click(screen.getByRole('option', { name: 'Investigation' }))
+    expect(details.getByText('Investigation · Selected')).toBeTruthy()
+
+    await user.click(options.getByRole('combobox', { name: /Skills.*Investigator/ }))
+    await user.click(screen.getByRole('option', { name: 'Perception' }))
+    expect(details.getByText('Perception · Selected')).toBeTruthy()
+    await user.click(options.getByRole('button', { name: /Remove Investigation/ }))
+    expect(details.getByText('Investigation')).toBeTruthy()
+    expect(details.queryByText('Investigation · Selected')).toBeNull()
+    expect(details.getByText('Perception · Selected')).toBeTruthy()
+    expect(details.getByText('Insight · Already proficient')).toBeTruthy()
   })
 
   test('reports a missing fixed feat instead of configuring a different source', async () => {

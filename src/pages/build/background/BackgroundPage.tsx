@@ -61,9 +61,7 @@ import {
 import { BuildBackgroundDetailsPanel } from '@/pages/build/background/components/DetailsPanel'
 import {
   getBackgroundAbilitySummary,
-  getBackgroundLanguageNames,
-  getBackgroundSkillNames,
-  getBackgroundToolNames,
+  getBackgroundProficiencyDetails,
 } from '@/pages/build/background/model/data'
 import { useBackgroundStartingEquipment } from '@/pages/build/background/model/useBackgroundStartingEquipment'
 import { useCharacterStore } from '@/store/characterStore'
@@ -585,9 +583,11 @@ export function BuildBackgroundPage() {
               )}
               <BuildBackgroundDetailsPanel
                 selectedBackground={selectedBg}
-                skillNames={getBackgroundSkillNames(selectedBg)}
-                languageNames={getBackgroundLanguageNames(selectedBg)}
-                toolNames={getBackgroundToolNames(selectedBg)}
+                proficiencies={getBackgroundProficiencyDetails(
+                  calculationContext?.character ?? character,
+                  selectedBg,
+                  choiceGroups?.toolPools,
+                )}
                 equipmentBlocks={committedBlocks}
                 bgEquipmentChoices={bgEquipmentChoices}
                 onApplyEquipment={applyCurrentEquipment}
