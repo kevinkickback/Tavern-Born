@@ -365,7 +365,7 @@ export function BuildRacePage() {
           onRightCollapsedChange={setDetailCollapsed}
           compactPane={compactPane}
           onCompactPaneChange={setCompactPane}
-          compactLeftLabel="Races & choices"
+          compactLeftLabel="Races & options"
           compactRightLabel="Race details"
           className={cn(
             'my-0 h-full overflow-visible',
@@ -396,10 +396,12 @@ export function BuildRacePage() {
                   <SelectTrigger
                     aria-label="Race source"
                     size="sm"
-                    className="max-w-32 shrink-0 text-xs"
+                    className="w-32 shrink-0 px-2 text-xs"
                   >
                     <SelectValue>
-                      {activeSource === 'all' ? 'All sources' : activeSource}
+                      <span className="truncate">
+                        {activeSource === 'all' ? 'All sources' : activeSource}
+                      </span>
                     </SelectValue>
                   </SelectTrigger>
                   <SelectContent align="end" className="max-w-xs">
@@ -497,9 +499,10 @@ export function BuildRacePage() {
               >
                 <h3
                   id={choicesHeadingId}
-                  className="shrink-0 border-b border-primary/25 bg-primary/5 px-4 py-2.5 text-sm font-semibold text-foreground"
+                  className="flex shrink-0 items-center gap-2 border-b border-primary/25 bg-primary/5 px-4 py-2.5 text-sm font-semibold text-foreground"
                 >
-                  Choices
+                  <SlidersHorizontal className="size-4 text-primary" aria-hidden="true" />
+                  Race Options
                 </h3>
                 <div className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain px-4">
                   {selectedRace && subraces.length > 0 && (
@@ -684,10 +687,10 @@ export function BuildRacePage() {
                       </span>
                       <p>
                         {displayRace
-                          ? 'This race has no choices to configure.'
+                          ? 'This race has no options to configure.'
                           : character.race
-                            ? 'Restore the race’s sources to see its choices.'
-                            : 'Select a race to see its choices.'}
+                            ? 'Restore the race’s sources to see its options.'
+                            : 'Select a race to see its options.'}
                       </p>
                     </div>
                   )}

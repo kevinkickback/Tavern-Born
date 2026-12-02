@@ -364,7 +364,7 @@ describe('Race page summary', () => {
     expect.soft(screen.queryByTestId('race-ability-choices')).not.toBeNull()
   })
 
-  test('edits racial bonuses in Choices under the custom score method and updates the rules summary', async () => {
+  test('edits racial bonuses in Race Options under the custom score method and updates the rules summary', async () => {
     render(
       <TooltipProvider>
         <MemoryRouter>
@@ -374,7 +374,9 @@ describe('Race page summary', () => {
     )
 
     expect(screen.getByText('Choose 1 ability from STR, DEX (+2)')).toBeTruthy()
-    const choices = within(screen.getByRole('region', { name: 'Choices' }))
+    const choices = within(screen.getByRole('region', { name: 'Race Options' }))
+    expect(choices.getByRole('heading', { name: 'Ability Score Improvement' })).toBeTruthy()
+    expect(choices.queryByText('Complete')).toBeNull()
     const user = userEvent.setup()
     await user.click(
       choices.getByRole('combobox', { name: 'Racial ability bonus +2, group 1, choice 1' }),
@@ -382,6 +384,7 @@ describe('Race page summary', () => {
     await user.click(screen.getByRole('option', { name: 'DEX' }))
     expect(useCharacterStore.getState().activeCharacter?.raceAsiChoices).toEqual([['dexterity']])
     expect(screen.getByText('DEX +2')).toBeTruthy()
+    expect(choices.getByText('Complete')).toBeTruthy()
 
     const speedValue = screen.getByText('30 ft.', { exact: true })
     const speedCell = speedValue.closest('div.flex.min-h-16')
@@ -418,13 +421,15 @@ describe('Race page summary', () => {
         </MemoryRouter>
       </TooltipProvider>,
     )
-    const choices = within(screen.getByRole('region', { name: 'Choices' }))
+    const choices = within(screen.getByRole('region', { name: 'Race Options' }))
     expect(choices.getByRole('combobox', { name: /Skills.*Shifter/ })).toBeTruthy()
+    expect(choices.getByRole('heading', { name: 'Skills' })).toBeTruthy()
+    expect(choices.queryByText('Shifter (MPMM) · 0 / 1 chosen')).toBeNull()
     act(() => {
       useGameDataStore.setState({ gameData: makeGameDataFixture({ races: [] }) })
     })
     expect(choices.queryByRole('combobox')).toBeNull()
-    expect(choices.getByText('Restore the race’s sources to see its choices.')).toBeTruthy()
+    expect(choices.getByText('Restore the race’s sources to see its options.')).toBeTruthy()
     expect(useCharacterStore.getState().activeCharacter).toBe(character)
     expect(useCharacterStore.getState().hasUnsavedChanges()).toBe(false)
   })
@@ -516,7 +521,7 @@ describe('Race page summary', () => {
     )
 
     expect(screen.getByText('STR +2')).toBeTruthy()
-    const choices = within(screen.getByRole('region', { name: 'Choices' }))
+    const choices = within(screen.getByRole('region', { name: 'Race Options' }))
     expect(choices.getByRole('combobox', { name: /Racial ability bonus/ }).textContent).toBe('STR')
   })
 
@@ -556,8 +561,8 @@ describe('Race page summary', () => {
     )
 
     expect(screen.getByText('STR +2')).toBeTruthy()
-    const choices = within(screen.getByRole('region', { name: 'Choices' }))
-    expect(choices.getByText('This race has no choices to configure.')).toBeTruthy()
+    const choices = within(screen.getByRole('region', { name: 'Race Options' }))
+    expect(choices.getByText('This race has no options to configure.')).toBeTruthy()
     expect(choices.queryByRole('combobox')).toBeNull()
   })
 
@@ -732,7 +737,7 @@ describe('Race page summary', () => {
     )
 
     expect(screen.getByText('Provided by background')).toBeTruthy()
-    const choices = within(screen.getByRole('region', { name: 'Choices' }))
+    const choices = within(screen.getByRole('region', { name: 'Race Options' }))
     expect(choices.queryByRole('combobox', { name: /Racial ability bonus/ })).toBeNull()
   })
 })

@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { CreatorChoicePill, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
 import { Button } from '@/components/ui/button'
 import {
@@ -37,12 +38,17 @@ export function NativeRacialSpellControls({
   onSetAbility,
 }: Props) {
   const rowLayout = layout !== undefined
+  const isWorkbench = layout === 'workbench'
+  const abilityLabel = isWorkbench ? 'spellcasting ability' : 'casting ability'
+  const abilityFocus = useRef<{ profileId: string; hasSelection: boolean } | null>(null)
   return (
     <div className={rowLayout ? undefined : 'mb-4 space-y-3'}>
       {profiles.map((profile) => {
         const state = profile.racial
         if (!state) return null
         const label = getSpellProfileDisplayLabel(profile)
+        const rowTitle = (title: string) =>
+          isWorkbench && profiles.length > 1 ? `${title} · ${label}` : title
         const live = owners?.find((owner) => owner.id === profile.id)
         const hasAbilityChoice = !!state.suite && !!profile.castingAbilityOptions?.length
         if (live && state.mode === 'mandatory' && !profile.choices?.length && !hasAbilityChoice)
@@ -64,6 +70,24 @@ export function NativeRacialSpellControls({
           'Selected spell suite'
         const abilityName = (ability: string) =>
           capitalizeLabel(normalizeAbilityName(ability) ?? ability)
+        const setAbility = (ability: string) => {
+          if (isWorkbench) abilityFocus.current = { profileId: profile.id, hasSelection: !!ability }
+          onSetAbility(profile.id, ability)
+        }
+        const focusAbilityControl = (control: HTMLButtonElement | null) => {
+          const target = abilityFocus.current
+          if (
+            control &&
+            target?.profileId === profile.id &&
+            target.hasSelection === !!profile.castingAbility
+          ) {
+            abilityFocus.current = null
+            // Let the key that replaced this control finish before focusing its replacement.
+            requestAnimationFrame(() => {
+              if (control.isConnected) control.focus()
+            })
+          }
+        }
         const suiteControls = state.mode === 'alternative' && (
           <>
             <Select
@@ -104,16 +128,13 @@ export function NativeRacialSpellControls({
           </>
         )
         const abilityControl = hasAbilityChoice && (
-          <Select
-            value={profile.castingAbility ?? ''}
-            disabled={!live}
-            onValueChange={(value) => onSetAbility(profile.id, value)}
-          >
+          <Select value={profile.castingAbility ?? ''} disabled={!live} onValueChange={setAbility}>
             <SelectTrigger
-              aria-label={`${label} casting ability`}
+              ref={isWorkbench ? focusAbilityControl : undefined}
+              aria-label={`${label} ${abilityLabel}`}
               className={rowLayout ? 'min-w-40 max-w-full' : undefined}
             >
-              <SelectValue placeholder="Choose casting ability" />
+              <SelectValue placeholder={`Choose ${abilityLabel}`} />
             </SelectTrigger>
             <SelectContent>
               {profile.castingAbilityOptions?.map((ability) => (
@@ -165,8 +186,15 @@ export function NativeRacialSpellControls({
             return (
               <RaceChoiceRow
                 key={choice.id}
-                title={choiceTitle}
-                detail={`${label} · ${choice.selected.length} / ${choice.count} chosen`}
+                title={rowTitle(choiceTitle)}
+                detail={
+                  !isWorkbench && `${label} · ${choice.selected.length} / ${choice.count} chosen`
+                }
+                status={
+                  isWorkbench && choice.count > 1 && choice.selected.length < choice.count
+                    ? `${choice.selected.length} / ${choice.count} chosen`
+                    : undefined
+                }
                 pending={progress?.picks.has(choice.id)}
                 complete={choice.selected.length >= choice.count}
               >
@@ -219,8 +247,8 @@ export function NativeRacialSpellControls({
             <section key={profile.id} aria-label={`${label} spell setup`}>
               {suiteControls && (
                 <RaceChoiceRow
-                  title="Spell suite"
-                  detail={`${label} · Choose a spell package`}
+                  title={rowTitle('Spell suite')}
+                  detail={!isWorkbench && `${label} · Choose a spell package`}
                   pending={progress?.suite}
                   complete={!!state.suite}
                 >
@@ -240,34 +268,23 @@ export function NativeRacialSpellControls({
               )}
               {abilityControl && (
                 <RaceChoiceRow
-                  title="Casting ability"
-                  detail={`${label} · Choose the ability used for these spells`}
+                  title={rowTitle(isWorkbench ? 'Spellcasting Ability' : 'Casting ability')}
+                  detail={!isWorkbench && `${label} · Choose the ability used for these spells`}
                   pending={progress?.ability}
                   complete={!!profile.castingAbility}
                 >
-                  {layout === 'inline' && profile.castingAbility ? (
+                  {profile.castingAbility ? (
                     <CreatorChoicePill
                       remove={{
-                        label: `Remove ${abilityName(profile.castingAbility)} as ${label} casting ability`,
-                        onClick: () => onSetAbility(profile.id, ''),
+                        label: `Remove ${abilityName(profile.castingAbility)} as ${label} ${abilityLabel}`,
+                        onClick: () => setAbility(''),
+                        ref: isWorkbench ? focusAbilityControl : undefined,
                       }}
                     >
                       {abilityName(profile.castingAbility)}
                     </CreatorChoicePill>
                   ) : (
-                    <>
-                      {abilityControl}
-                      {layout === 'workbench' && profile.castingAbility && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          aria-label={`Clear ${label} casting ability`}
-                          onClick={() => onSetAbility(profile.id, '')}
-                        >
-                          Clear
-                        </Button>
-                      )}
-                    </>
+                    abilityControl
                   )}
                 </RaceChoiceRow>
               )}

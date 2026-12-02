@@ -1,5 +1,5 @@
 import { Check } from '@phosphor-icons/react'
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { getSpellNameKey, parseSpellReference } from '@/lib/calculations/spellIdentity'
@@ -15,12 +15,13 @@ export function CreatorChoicePill({
   description,
 }: {
   children: ReactNode
-  remove?: { label: string; onClick: () => void }
+  remove?: { label: string; onClick: () => void; ref?: Ref<HTMLButtonElement> }
   pending?: boolean
   description?: string
 }) {
   return remove ? (
     <Button
+      ref={remove.ref}
       type="button"
       size="sm"
       variant="outline"
@@ -84,12 +85,14 @@ export function CreatorSpellPills({
 export function RaceChoiceRow({
   title,
   detail,
+  status,
   pending,
   complete,
   children,
 }: {
   title: string
   detail?: ReactNode
+  status?: string
   pending?: boolean
   complete?: boolean
   children: ReactNode
@@ -102,6 +105,7 @@ export function RaceChoiceRow({
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h4 className="text-sm font-semibold">{title}</h4>
+          {status && <span className="text-xs text-muted-foreground">{status}</span>}
           {complete && !pending && <CreatorChoiceComplete />}
         </div>
         {detail && <p className="mt-0.5 text-xs text-muted-foreground">{detail}</p>}

@@ -116,6 +116,7 @@ function BonusSelect({
   disabled,
   pending,
   showPill,
+  compact,
   onChange,
 }: {
   label: string
@@ -126,13 +127,17 @@ function BonusSelect({
   disabled?: boolean
   pending?: boolean
   showPill?: boolean
+  compact?: boolean
   onChange: (ability: string) => void
 }) {
   const selectedName = abilities.find((ability) => ability === selected)
   return (
     <div
       data-race-choice-pending={pending || undefined}
-      className="flex min-w-44 items-center gap-2 rounded-md border border-border bg-background/35 p-1 pl-3"
+      className={cn(
+        'flex items-center rounded-md border border-border bg-background/35 p-1',
+        compact ? 'w-24 gap-1 pl-2' : 'min-w-44 gap-2 pl-3',
+      )}
     >
       <span className="shrink-0 text-xs font-semibold text-muted-foreground">+{amount}</span>
       {showPill && selectedName && !disabled ? (
@@ -147,10 +152,13 @@ function BonusSelect({
       ) : (
         <Select value={selected} disabled={disabled} onValueChange={onChange}>
           <SelectTrigger
-            className="h-8 min-w-0 flex-1 border-0 bg-transparent px-2 text-xs shadow-none focus:ring-0"
+            className={cn(
+              'h-8 min-w-0 flex-1 border-0 bg-transparent text-xs shadow-none focus:ring-0',
+              compact ? 'gap-1 px-1' : 'px-2',
+            )}
             aria-label={label}
           >
-            <SelectValue placeholder="Ability…" />
+            <SelectValue placeholder={compact ? 'Ability' : 'Ability…'} />
           </SelectTrigger>
           <SelectContent>
             {abilities.map((ability) => (
@@ -221,6 +229,7 @@ export function RacialAbilityBonusPanel({
           selected={selections[blockIndex]?.[slotIndex] ?? ''}
           pending={markUnfilled && !selections[blockIndex]?.[slotIndex]}
           showPill={markUnfilled}
+          compact={layout === 'inline'}
           abilities={block.from}
           taken={taken}
           onChange={(ability) =>
@@ -233,9 +242,14 @@ export function RacialAbilityBonusPanel({
 
   if (layout === 'inline')
     return (
-      <RaceChoiceRow title="Racial bonuses">
+      <RaceChoiceRow
+        title="Ability Score Improvement"
+        complete={!hasUnresolvedRaceAbilityChoices({ fixed, choices }, selections)}
+      >
         {distributionPicker}
-        {choiceControls}
+        <div className="flex min-w-0 flex-wrap items-center gap-2 @lg:justify-end">
+          {choiceControls}
+        </div>
       </RaceChoiceRow>
     )
 

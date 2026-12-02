@@ -46,6 +46,7 @@ export function CreatorChoices({
   groups?: ReturnType<typeof getCreatorChoiceGroups>
   layout?: 'inline' | 'workbench'
 }) {
+  const isWorkbench = layout === 'workbench'
   const store = useCharacterEditingStore()
   const character = useStore(store, (state) => state.activeCharacter)
   const context = useCharacterCalculationContext(character)
@@ -145,7 +146,7 @@ export function CreatorChoices({
             <RaceChoiceRow
               key={choice.id}
               title={existing?.name ?? 'Feat'}
-              detail={owner}
+              detail={!isWorkbench && owner}
               pending={pendingChoices.has(choice.id)}
               complete={
                 !!selectedRules &&
@@ -204,6 +205,19 @@ export function CreatorChoices({
         const title = formatProficiencyLabel(domain)
         const label = `${title} · ${owner}`
         const progress = `${selected.length} / ${chooseCount} chosen`
+        const repeatedDomain =
+          isWorkbench &&
+          choices.some(
+            (other) =>
+              other.id !== choice.id &&
+              other.domain === domain &&
+              other.sourceTag.sourceName !== sourceTag.sourceName,
+          )
+        const status = conflicts
+          ? 'Replace a duplicate pick'
+          : chooseCount > 1 && selected.length < chooseCount
+            ? progress
+            : undefined
         const controls = (
           <>
             {selected.map((name) => (
@@ -237,12 +251,14 @@ export function CreatorChoices({
         return (
           <RaceChoiceRow
             key={choice.id}
-            title={title}
+            title={repeatedDomain ? `${title} · ${sourceTag.sourceName}` : title}
             detail={
-              conflicts
+              !isWorkbench &&
+              (conflicts
                 ? `${owner} · Replace a pick granted by another source`
-                : `${owner} · ${progress}`
+                : `${owner} · ${progress}`)
             }
+            status={isWorkbench ? status : undefined}
             pending={pendingChoices.has(choice.id)}
             complete={selected.length >= chooseCount}
           >
@@ -267,7 +283,7 @@ export function CreatorChoices({
           <RaceChoiceRow
             key={owner.focusKey}
             title={feat.name}
-            detail={owner.label}
+            detail={!isWorkbench && owner.label}
             pending={pendingFixedFeats.has(owner.focusKey)}
             complete={
               getCreatorFeatSetupStatus(

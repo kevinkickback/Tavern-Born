@@ -130,12 +130,23 @@ test('Build Race shares Aarakocra casting ability with Spells before Gust of Win
       </MemoryRouter>
     </TooltipProvider>,
   )
-  const choices = within(screen.getByRole('region', { name: 'Choices' }))
-  const castingAbility = choices.getByRole('combobox', { name: 'Aarakocra casting ability' })
+  const choices = within(screen.getByRole('region', { name: 'Race Options' }))
+  expect(choices.getByRole('heading', { name: 'Spellcasting Ability' })).toBeTruthy()
+  expect(choices.queryByText(/Choose the ability used for these spells/)).toBeNull()
+  const castingAbility = choices.getByRole('combobox', { name: 'Aarakocra spellcasting ability' })
   expect(choices.queryByRole('combobox', { name: 'Racial size' })).toBeNull()
   await user.click(castingAbility)
   await user.click(screen.getByRole('option', { name: 'Wisdom' }))
-  await user.click(castingAbility)
+  expect(choices.queryByRole('combobox', { name: 'Aarakocra spellcasting ability' })).toBeNull()
+  expect(choices.queryByRole('button', { name: 'Clear Aarakocra spellcasting ability' })).toBeNull()
+  const wisdomTag = choices.getByRole('button', {
+    name: 'Remove Wisdom as Aarakocra spellcasting ability',
+  })
+  await waitFor(() => expect(document.activeElement).toBe(wisdomTag))
+  await user.keyboard('{Enter}')
+  const restoredAbility = choices.getByRole('combobox', { name: 'Aarakocra spellcasting ability' })
+  await waitFor(() => expect(document.activeElement).toBe(restoredAbility))
+  await user.keyboard('{Enter}')
   await user.click(screen.getByRole('option', { name: 'Charisma' }))
   const saved = reopened()
   expect(saved.spells.spellProfiles.find(({ type }) => type === 'racial')).toMatchObject({
