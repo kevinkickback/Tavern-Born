@@ -1,58 +1,48 @@
 /* Keep the school palette in the lazy-loaded Spells route. */
-.spell-school-tag {
-  border-color: transparent;
-  background-color: var(--school-tint, var(--surface-raised));
+.spell-school-name {
   color: var(--school-light, var(--muted-foreground));
 }
 
-.dark .spell-school-tag {
+.dark .spell-school-name {
   color: var(--school-dark, var(--muted-foreground));
 }
 
-.spell-school-tag[data-school="A"] {
-  --school-tint: oklch(62.3% 0.214 259.815 / 10%);
+.spell-school-name[data-school="A"] {
   --school-light: oklch(42.4% 0.199 265.638);
   --school-dark: oklch(70.7% 0.165 254.624);
 }
 
-.spell-school-tag[data-school="C"] {
-  --school-tint: oklch(76.9% 0.188 70.08 / 10%);
+.spell-school-name[data-school="C"] {
   --school-light: oklch(47.3% 0.137 46.201);
   --school-dark: oklch(82.8% 0.189 84.429);
 }
 
-.spell-school-tag[data-school="D"] {
-  --school-tint: oklch(71.5% 0.143 215.221 / 10%);
+.spell-school-name[data-school="D"] {
   --school-light: oklch(45% 0.085 224.283);
   --school-dark: oklch(78.9% 0.154 211.53);
 }
 
-.spell-school-tag[data-school="E"] {
-  --school-tint: oklch(65.6% 0.241 354.308 / 10%);
+.spell-school-name[data-school="E"] {
   --school-light: oklch(45.9% 0.187 3.815);
   --school-dark: oklch(71.8% 0.202 349.761);
 }
 
-.spell-school-tag[data-school="I"] {
-  --school-tint: oklch(60.6% 0.25 292.717 / 10%);
+.spell-school-name[data-school="I"] {
   --school-light: oklch(43.2% 0.232 292.717);
   --school-dark: oklch(70.2% 0.183 293.541);
 }
 
-.spell-school-tag[data-school="N"] {
-  --school-tint: oklch(69.6% 0.17 162.48 / 10%);
+.spell-school-name[data-school="N"] {
   --school-light: oklch(43.2% 0.095 166.913);
   --school-dark: oklch(76.5% 0.177 163.223);
 }
 
-.spell-school-tag[data-school="T"] {
-  --school-tint: oklch(70.4% 0.14 182.503 / 10%);
+.spell-school-name[data-school="T"] {
   --school-light: oklch(43.7% 0.078 188.216);
   --school-dark: oklch(77.7% 0.152 181.912);
 }
 
-.spell-school-tag[data-school="V"] {
-  --school-tint: oklch(70.5% 0.213 47.604 / 10%);
+.spell-school-name[data-school="V"] {
   --school-light: oklch(47% 0.157 37.304);
   --school-dark: oklch(75% 0.183 55.934);
 }

@@ -255,15 +255,9 @@ export function SpellProfileManager({
                             )}
                             {state && <span>{state}</span>}
                             {school && (
-                              <Badge
-                                variant="outline"
-                                className={cn(SPELL_TAG, 'spell-school-tag')}
-                                data-school={schoolCode}
-                                title={school}
-                              >
-                                <span className="sr-only">{school}</span>
-                                <span aria-hidden>{school.slice(0, 3)}</span>
-                              </Badge>
+                              <span className="spell-school-name" data-school={schoolCode}>
+                                {school}
+                              </span>
                             )}
                             {isRitualSpell(spell) && (
                               <Badge
