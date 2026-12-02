@@ -4,9 +4,11 @@ import {
   buildItemLookup,
   formatEquipmentOptionEntries,
   getBackgroundEquipmentBlocks,
+  getBackgroundEquipmentOptionCount,
   getClassDefaultEquipmentBlocks,
   getClassStartingEquipmentChoiceOptions,
   hasClassStartingEquipmentChoice,
+  resolveBackgroundEquipmentBlocks,
   resolveBackgroundStartingEquipmentPackage,
   resolveClassStartingEquipmentOptions,
   resolveEquipmentWithBlockChoices,
@@ -107,6 +109,20 @@ describe('getBackgroundEquipmentBlocks', () => {
     expect(getBackgroundEquipmentBlocks(null)).toEqual([])
     expect(getBackgroundEquipmentBlocks(undefined)).toEqual([])
   })
+})
+
+test('counts only distinct package alternatives without resolving their equipment', () => {
+  const equipment = [
+    { _: [{ value: 100 }] },
+    { A: [{ value: 200 }], B: [{ value: 300 }] },
+    { a: [{ value: 400 }], b: [{ value: 500 }], B: [{ value: 600 }], c: [{ value: 700 }] },
+    null,
+    [],
+  ]
+  const resolved = resolveBackgroundEquipmentBlocks(equipment, EMPTY_LOOKUP)
+
+  expect(resolved.map(({ choiceKeys }) => choiceKeys)).toEqual([[], ['a', 'b'], ['a', 'b', 'c']])
+  expect(getBackgroundEquipmentOptionCount(equipment)).toBe(5)
 })
 
 // ---------------------------------------------------------------------------

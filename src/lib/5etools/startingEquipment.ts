@@ -677,6 +677,13 @@ function getBlockChoiceKeys(block: EquipmentChoiceBlock): string[] {
   return keys.sort()
 }
 
+export function getBackgroundEquipmentOptionCount(startingEquipment: unknown): number {
+  return getBackgroundEquipmentBlocks(startingEquipment).reduce<number>((total, rawBlock) => {
+    const block = normalizeChoiceBlock(rawBlock)
+    return total + (block ? getBlockChoiceKeys(block).length : 0)
+  }, 0)
+}
+
 export function getDefaultStartingEquipmentBlockChoice(rawBlock: unknown): string {
   const block = normalizeChoiceBlock(rawBlock)
   return (block && getBlockChoiceKeys(block)[0]) || ''

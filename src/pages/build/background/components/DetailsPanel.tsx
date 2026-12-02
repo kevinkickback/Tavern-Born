@@ -9,8 +9,8 @@ import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { cn } from '@/lib/utils'
 import {
   type BackgroundProficiencyDetails,
-  getBackgroundEntries,
   getBackgroundEquipmentLabels,
+  getBackgroundFeatureSections,
   getBackgroundNarrativeEntries,
 } from '@/pages/build/background/model/data'
 import type { Background5e } from '@/types/5etools'
@@ -123,7 +123,7 @@ function ProficiencyTile({
         {proficiencies.badges.length > 0 && (
           <div className="flex flex-wrap gap-1">
             {proficiencies.badges.map(({ id, label }) => (
-              <Badge key={id} variant="secondary" className="max-w-full whitespace-normal text-xs">
+              <Badge key={id} variant="secondary" className="max-w-full whitespace-normal">
                 {formatProficiencyLabel(label)}
               </Badge>
             ))}
@@ -135,11 +135,7 @@ function ProficiencyTile({
             {options.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {options.map((name) => (
-                  <Badge
-                    key={name}
-                    variant="outline"
-                    className="max-w-full whitespace-normal text-xs"
-                  >
+                  <Badge key={name} variant="outline" className="max-w-full whitespace-normal">
                     {formatProficiencyLabel(name)}
                   </Badge>
                 ))}
@@ -155,83 +151,55 @@ function ProficiencyTile({
   )
 }
 
-function BackgroundDetails2024({
-  background,
-  proficiencies,
-  equipment,
-}: {
-  background: Background5e
-  proficiencies: ReactNode
-  equipment: ReactNode
-}) {
+function RevisedBackgroundNarrative({ background }: { background: Background5e }) {
   const narrativeEntries = getBackgroundNarrativeEntries(background)
+  if (!narrativeEntries.length) return null
 
   return (
-    <div className="space-y-5">
-      {proficiencies}
-      {equipment}
-
-      {narrativeEntries.length > 0 && (
-        <div className="mx-auto w-full max-w-[72ch]">
-          <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Background
-          </h4>
-          <div className="border-t border-border">
-            {narrativeEntries.map((entry, index) => (
-              <div
-                key={typeof entry === 'string' ? `${index}:${entry}` : index}
-                className="border-b border-border py-3"
-              >
-                <GameContent
-                  entry={entry}
-                  className="text-sm leading-relaxed text-muted-foreground [&_ul]:list-disc [&_ul]:ml-4 [&_li]:my-1 [&_p]:my-1 [&_strong]:font-semibold [&_em]:italic"
-                />
-              </div>
-            ))}
+    <div className="mx-auto w-full max-w-[72ch]">
+      <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        Background
+      </h4>
+      <div className="border-t border-border">
+        {narrativeEntries.map((entry, index) => (
+          <div
+            key={typeof entry === 'string' ? `${index}:${entry}` : index}
+            className="border-b border-border py-3"
+          >
+            <GameContent
+              entry={entry}
+              className="text-sm leading-relaxed text-muted-foreground [&_ul]:list-disc [&_ul]:ml-4 [&_li]:my-1 [&_p]:my-1 [&_strong]:font-semibold [&_em]:italic"
+            />
           </div>
-        </div>
-      )}
+        ))}
+      </div>
     </div>
   )
 }
 
-function BackgroundDetails2014({
-  background,
-  proficiencies,
-  equipment,
-}: {
-  background: Background5e
-  proficiencies: ReactNode
-  equipment: ReactNode
-}) {
-  const namedSections = getBackgroundEntries(background).filter((s) => !!s.name)
+function ClassicBackgroundFeatures({ background }: { background: Background5e }) {
+  const namedSections = getBackgroundFeatureSections(background)
+  if (!namedSections.length) return null
 
   return (
-    <div className="space-y-5">
-      {proficiencies}
-      {equipment}
-
-      {namedSections.length > 0 && (
-        <div className="mx-auto w-full max-w-[72ch]">
-          <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Features
-          </h4>
-          <div className="border-t border-border">
-            {namedSections.map((section, i) => (
-              <div key={section.name ?? i} className="border-b border-border py-3">
-                {section.name && <div className="font-semibold text-sm mb-1.5">{section.name}</div>}
-                {section.entries.map((entry, idx) => (
-                  <GameContent
-                    key={typeof entry === 'string' ? `${idx}:${entry}` : idx}
-                    entry={entry}
-                    className="text-sm leading-relaxed text-muted-foreground [&_ul]:list-disc [&_ul]:ml-4 [&_li]:my-1 [&_p]:my-1 [&_strong]:font-semibold [&_em]:italic [&_table]:text-xs [&_table]:w-full [&_th]:font-semibold [&_th]:text-left [&_td]:py-0.5"
-                  />
-                ))}
-              </div>
+    <div className="mx-auto w-full max-w-[72ch]">
+      <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        Features
+      </h4>
+      <div className="border-t border-border">
+        {namedSections.map(({ name, entries }) => (
+          <div key={name} className="border-b border-border py-3">
+            <div className="font-semibold text-sm mb-1.5">{name}</div>
+            {entries.map((entry, index) => (
+              <GameContent
+                key={typeof entry === 'string' ? `${index}:${entry}` : index}
+                entry={entry}
+                className="text-sm leading-relaxed text-muted-foreground [&_ul]:list-disc [&_ul]:ml-4 [&_li]:my-1 [&_p]:my-1 [&_strong]:font-semibold [&_em]:italic [&_table]:text-xs [&_table]:w-full [&_th]:font-semibold [&_th]:text-left [&_td]:py-0.5"
+              />
             ))}
           </div>
-        </div>
-      )}
+        ))}
+      </div>
     </div>
   )
 }
@@ -281,19 +249,15 @@ export function BuildBackgroundDetailsPanel({
     <ScrollArea className="flex-1 overflow-hidden">
       <WorkspaceDetailContent>
         {selectedBackground ? (
-          revised ? (
-            <BackgroundDetails2024
-              background={selectedBackground}
-              proficiencies={proficiencyTiles}
-              equipment={equipment}
-            />
-          ) : (
-            <BackgroundDetails2014
-              background={selectedBackground}
-              proficiencies={proficiencyTiles}
-              equipment={equipment}
-            />
-          )
+          <div className="space-y-5">
+            {proficiencyTiles}
+            {equipment}
+            {revised ? (
+              <RevisedBackgroundNarrative background={selectedBackground} />
+            ) : (
+              <ClassicBackgroundFeatures background={selectedBackground} />
+            )}
+          </div>
         ) : (
           <div className="flex h-32 items-center justify-center text-sm text-muted-foreground">
             {missingBackground

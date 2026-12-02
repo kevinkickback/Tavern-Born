@@ -20,26 +20,14 @@ type BackgroundEntry = {
   entries?: unknown[]
 }
 
-export function getBackgroundEntries(
+export function getBackgroundFeatureSections(
   background: Background5e,
-): { name?: string; entries: unknown[] }[] {
-  return ((background.entries as unknown[]) ?? [])
-    .filter((entry) => {
-      const typedEntry = entry as BackgroundEntry
-      return (
-        typeof entry === 'object' && (typedEntry.type === 'entries' || typedEntry.type === 'list')
-      )
-    })
-    .map((entry) => {
-      const typedEntry = entry as BackgroundEntry
-      if (typedEntry.type === 'list') {
-        return { name: undefined, entries: [entry] }
-      }
-      return {
-        name: typedEntry.name,
-        entries: typedEntry.entries ?? [],
-      }
-    })
+): { name: string; entries: unknown[] }[] {
+  return (background.entries ?? []).flatMap((entry) => {
+    if (typeof entry !== 'object' || entry === null) return []
+    const { type, name, entries } = entry as BackgroundEntry
+    return type === 'entries' && name ? [{ name, entries: entries ?? [] }] : []
+  })
 }
 
 export function getBackgroundNarrativeEntries(background: Background5e): unknown[] {
@@ -145,42 +133,4 @@ export function getBackgroundEquipmentLabels(
     .filter((choice) => !isStartingEquipmentItemChoiceComplete(choice, itemChoices?.[choice.key]))
     .map(({ token, quantity }) => `Choose ${quantity} × ${formatEquipmentChoiceLabel(token)}`)
   return [...formatEquipmentOptionEntries({ ...pkg, genericChoices: [] }), ...requests]
-}
-
-export function getBackgroundEquipmentPackages(
-  background?: Background5e,
-): { key: 'a' | 'b'; label: string; entries: unknown[] }[] {
-  const packages: { key: 'a' | 'b'; label: string; entries: unknown[] }[] = []
-
-  for (const block of background?.startingEquipment ?? []) {
-    if (Array.isArray(block)) continue
-    const equipmentBlock = block as {
-      A?: unknown[]
-      B?: unknown[]
-      a?: unknown[]
-      b?: unknown[]
-    }
-    if (typeof block === 'object') {
-      const optionA = equipmentBlock.A ?? equipmentBlock.a
-      const optionB = equipmentBlock.B ?? equipmentBlock.b
-
-      if (!optionA) continue
-
-      packages.push({
-        key: 'a',
-        label: 'Option A',
-        entries: optionA,
-      })
-
-      if (optionB) {
-        packages.push({
-          key: 'b',
-          label: 'Option B',
-          entries: optionB,
-        })
-      }
-    }
-  }
-
-  return packages
 }

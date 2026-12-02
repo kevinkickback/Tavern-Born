@@ -89,7 +89,7 @@ import { useCharacterStore } from '@/store/characterStore'
 import type { Feat5e, Race5e, Spell5e } from '@/types/5etools'
 import type { FeatOptionSelections } from '@/types/character'
 
-type FeatOptionsTarget = Feat5e & { provenanceChoiceId?: string }
+type FeatOptionsTarget = Feat5e & { provenanceChoiceId: string }
 
 function getSubraceSelectionValue(name: string, source?: string) {
   return JSON.stringify([name, source ?? ''])
@@ -109,7 +109,6 @@ export function BuildRacePage() {
   const [leftCollapsed, setLeftCollapsed] = useState(false)
   const [detailCollapsed, setDetailCollapsed] = useState(false)
   const [compactPane, setCompactPane] = useState<CompactPane>('left')
-  const [featModalOpen, setFeatModalOpen] = useState(false)
   const [activeFeatChoiceId, setActiveFeatChoiceId] = useState<string | null>(null)
   const [optionsPendingFeat, setOptionsPendingFeat] = useState<{
     target: FeatOptionsTarget
@@ -276,23 +275,16 @@ export function BuildRacePage() {
     [character, calculationContext, feats],
   )
 
-  const handleOpenFeatModal = useCallback((choiceId: string) => {
-    setActiveFeatChoiceId(choiceId)
-    setFeatModalOpen(true)
-  }, [])
-
   const handleFeatModalConfirm = useCallback(
     (selectedFeats: Feat5e[]) => {
       if (!activeFeatChoiceId || selectedFeats.length === 0) return
       const feat = selectedFeats[0]
       const selected = activeFeatChoice && getFeatChoiceSelectedRefs(activeFeatChoice)[0]
       if (selected && getFeatSelectionKey(selected) === getFeatSelectionKey(feat)) {
-        setFeatModalOpen(false)
         setActiveFeatChoiceId(null)
         return
       }
       resolveFeatChoiceSelection(activeFeatChoiceId, { name: feat.name, source: feat.source })
-      setFeatModalOpen(false)
       setActiveFeatChoiceId(null)
       if (hasFeatOptions(feat)) {
         setOptionsPendingFeat({ target: { ...feat, provenanceChoiceId: activeFeatChoiceId } })
@@ -442,9 +434,7 @@ export function BuildRacePage() {
                               {namedSubraces.length} subraces
                             </Badge>
                           )}
-                          <Badge variant="outline" className="text-xs">
-                            {race.source}
-                          </Badge>
+                          <Badge variant="outline">{race.source}</Badge>
                         </div>
                       </div>
                     )
@@ -551,7 +541,7 @@ export function BuildRacePage() {
                             size="sm"
                             variant="ghost"
                             className="h-8 px-2 text-xs"
-                            onClick={() => handleOpenFeatModal(choice.id)}
+                            onClick={() => setActiveFeatChoiceId(choice.id)}
                           >
                             Change
                           </Button>
@@ -576,7 +566,7 @@ export function BuildRacePage() {
                           size="sm"
                           variant="outline"
                           className="h-8 gap-1.5 text-xs"
-                          onClick={() => handleOpenFeatModal(choice.id)}
+                          onClick={() => setActiveFeatChoiceId(choice.id)}
                         >
                           <Star className="size-3.5" weight="duotone" />
                           {poolLabel ? `Choose ${poolLabel} feat` : 'Choose feat'}
@@ -652,7 +642,7 @@ export function BuildRacePage() {
                         {selectedRace?.name ?? (character.race || displayRace?.name)}
                       </h3>
                       <div className="mt-1 flex flex-wrap items-center gap-2">
-                        <Badge variant="outline" className="text-xs">
+                        <Badge variant="outline">
                           {selectedRace?.source ?? character.raceSource ?? displayRace?.source}
                         </Badge>
                         {subraceName && (
@@ -661,9 +651,7 @@ export function BuildRacePage() {
                           </span>
                         )}
                         {savedSubraceUnavailable && subraceSource && (
-                          <Badge variant="outline" className="text-xs">
-                            Saved subrace source {subraceSource}
-                          </Badge>
+                          <Badge variant="outline">Saved subrace source {subraceSource}</Badge>
                         )}
                       </div>
                     </div>
@@ -804,9 +792,8 @@ export function BuildRacePage() {
       </WorkspaceBody>
 
       <FeatSelectionModal
-        open={featModalOpen}
+        open={activeFeatChoiceId !== null}
         onOpenChange={(open) => {
-          setFeatModalOpen(open)
           if (!open) setActiveFeatChoiceId(null)
         }}
         feats={featModalFeats}

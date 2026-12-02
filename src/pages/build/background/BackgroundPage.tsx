@@ -36,6 +36,7 @@ import { resolveBackgroundReference } from '@/lib/5etools/entityResolvers'
 import { buildBackgroundLookup } from '@/lib/5etools/lookups'
 import {
   getBackgroundEquipmentBlocks,
+  getBackgroundEquipmentOptionCount,
   getEquipmentBlockSelection,
   hasInvalidStartingEquipmentPackage,
   resolveBackgroundEquipmentBlocks,
@@ -178,14 +179,10 @@ export function BuildBackgroundPage() {
     const counts = new Map<string, number>()
     for (const bg of backgrounds) {
       const key = JSON.stringify([bg.name, bg.source])
-      const count = resolveBackgroundEquipmentBlocks(bg.startingEquipment, itemLookup).reduce(
-        (total, block) => total + block.choiceKeys.length,
-        0,
-      )
-      counts.set(key, count)
+      counts.set(key, getBackgroundEquipmentOptionCount(bg.startingEquipment))
     }
     return counts
-  }, [backgrounds, itemLookup])
+  }, [backgrounds])
 
   const choiceGroups = useMemo(() => {
     if (!selectedBg || !calculationContext) return undefined
@@ -281,15 +278,14 @@ export function BuildBackgroundPage() {
   const abilityChoices =
     blockIndex === savedBlockIndex ? (character.backgroundAsiChoices ?? []) : []
   const fixedAssignment = isFixedBackgroundAbilityBlock(block)
-  const hasAbilityOptions = !!block && (!fixedAssignment || bgAsiData.blocks.length > 1)
-  const canApplyFixedAbility =
+  const hasAbilityOptions =
     !!block &&
-    fixedAssignment &&
-    !isBackgroundAbilitySelectionComplete(bgAsiData, blockIndex, abilityChoices)
+    (!fixedAssignment ||
+      bgAsiData.blocks.length > 1 ||
+      !isBackgroundAbilitySelectionComplete(bgAsiData, blockIndex, abilityChoices))
   const abilityOffers = formatBackgroundAbilityPatterns(bgAsiData).join(' or ')
   const hasOptions =
     hasAbilityOptions ||
-    canApplyFixedAbility ||
     hasEquipmentActions ||
     unavailableFeatChoices.length > 0 ||
     !!choiceGroups?.choices.length
@@ -409,13 +405,11 @@ export function BuildBackgroundPage() {
                         </button>
                         <div className="flex max-w-[50%] min-w-0 flex-wrap items-center justify-end gap-1">
                           {optionCount > 0 && (
-                            <Badge variant="secondary" className="px-1.5 py-0 text-xs">
+                            <Badge variant="secondary" className="px-1.5 py-0">
                               {optionCount} item option{optionCount === 1 ? '' : 's'}
                             </Badge>
                           )}
-                          <Badge variant="outline" className="text-xs">
-                            {bg.source}
-                          </Badge>
+                          <Badge variant="outline">{bg.source}</Badge>
                         </div>
                       </div>
                     )
@@ -428,7 +422,7 @@ export function BuildBackgroundPage() {
                 title="Background Options"
                 emptyMessage={emptyMessage}
               >
-                {(hasAbilityOptions || canApplyFixedAbility) && normalizedBg && (
+                {hasAbilityOptions && normalizedBg && (
                   <BackgroundAbilityBonusPanel
                     layout="inline"
                     data={bgAsiData}
@@ -518,9 +512,7 @@ export function BuildBackgroundPage() {
                       {selectedBg.name}
                     </h3>
                     <div className="mt-1 flex items-center gap-2">
-                      <Badge variant="outline" className="text-xs">
-                        {selectedBg.source}
-                      </Badge>
+                      <Badge variant="outline">{selectedBg.source}</Badge>
                       <span className="text-xs text-muted-foreground">
                         {selectedBg.edition === 'one' ? '2024 rules' : '2014 rules'}
                       </span>
