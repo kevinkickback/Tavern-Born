@@ -66,6 +66,74 @@ const CHARACTER_CREATION_GAME_DATA: GameData = {
 
 test.use({ viewport: { width: 1280, height: 720 } })
 
+test('Creator starting equipment gives independent offers room beside included gear', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 1366, height: 1000 })
+  await page.goto('/')
+  const sourcePath = 'e2e-creator-equipment-columns'
+  await seedAppState(page, {
+    sourcePath,
+    gameData: {
+      ...CHARACTER_CREATION_GAME_DATA,
+      classes: CHARACTER_CREATION_GAME_DATA.classes.map((entry) => ({
+        ...entry,
+        startingEquipment: {
+          defaultData: [
+            { _: [{ value: 100 }] },
+            { a: [{ value: 200 }], b: [{ value: 300 }] },
+            { a: [{ value: 400 }], b: [{ value: 500 }] },
+            { a: [{ value: 600 }], b: [{ value: 700 }], c: [{ value: 800 }] },
+          ],
+        },
+      })),
+    },
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, sourcePath)
+  await page.getByRole('button', { name: 'New Character' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Create New Character' })
+  const next = dialog.getByRole('button', { name: 'Next', exact: true })
+  await dialog.getByLabel('Character Name').fill('Equipment layout')
+  for (const heading of ['Choose a ruleset', 'Choose sourcebooks', 'Choose a race']) {
+    await next.click()
+    await expect(dialog.getByRole('heading', { name: heading })).toBeVisible()
+  }
+  await dialog.getByRole('button', { name: /Human\s+PHB/ }).click()
+  await next.click()
+  await dialog.getByRole('button', { name: /Fighter\s+PHB/ }).click()
+
+  const equipment = dialog.getByRole('region', { name: 'Starting Equipment' })
+  const included = equipment.getByRole('heading', { name: 'Included', exact: true })
+  const choices = equipment.getByRole('heading', { name: 'Choose one', exact: true })
+  await expect(choices).toHaveCount(3)
+  await expect(included.locator('..').getByRole('listitem')).toHaveText(['1 gp'])
+  const alternatives = [
+    ['2 gp', '3 gp'],
+    ['4 gp', '5 gp'],
+    ['6 gp', '7 gp', '8 gp'],
+  ]
+  for (const [index, labels] of alternatives.entries()) {
+    await expect(choices.nth(index).locator('..').getByRole('listitem')).toHaveText(labels)
+  }
+
+  const headings = [included, choices.nth(0), choices.nth(1), choices.nth(2)]
+  const wide = await Promise.all(headings.map((heading) => heading.boundingBox()))
+  expect(wide.map((box) => box!.y)).toEqual(Array(4).fill(wide[0]!.y))
+  for (const [index, box] of wide.slice(1).entries()) {
+    expect(box!.x).toBeGreaterThan(wide[index]!.x)
+  }
+  await page.screenshot({ path: testInfo.outputPath('creator-equipment-offer-columns.png') })
+
+  await page.setViewportSize({ width: 650, height: 900 })
+  await expect
+    .poll(async () => (await choices.last().boundingBox())!.y - (await included.boundingBox())!.y)
+    .toBeGreaterThan(0)
+  await expect
+    .poll(() => equipment.evaluate((element) => element.scrollWidth - element.clientWidth))
+    .toBeLessThanOrEqual(1)
+})
+
 test('the Included SRD message and Next are reachable in a compact Creator', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 440 })
   await page.goto('/')

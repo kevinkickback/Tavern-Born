@@ -14,15 +14,14 @@ function equipmentColumns(count: number) {
     : '@min-[21rem]:grid-cols-2 @min-[35rem]:grid-cols-3'
 }
 
-function EquipmentOfferList({
-  entries,
-  className,
-}: {
-  entries: EquipmentOffer[]
-  className?: string
-}) {
+function EquipmentOfferList({ entries }: { entries: EquipmentOffer[] }) {
   return (
-    <ul className={cn('grid list-disc gap-x-5 gap-y-0.5 pl-4 text-xs', className)}>
+    <ul
+      className={cn(
+        'grid list-disc gap-x-5 gap-y-0.5 pl-4 text-xs',
+        equipmentColumns(entries.length),
+      )}
+    >
       {entries.map(({ key, label }) => (
         <li key={key} className="min-w-0 wrap-anywhere marker:text-muted-foreground">
           {label}
@@ -74,56 +73,24 @@ export function StartingEquipmentOffers({
         Starting Equipment
       </h4>
       {(included.length > 0 || choices.length > 0) && (
-        <div className="@container border-y border-border">
-          <div
-            className={cn(
-              'grid gap-x-4 gap-y-3 px-2 py-2',
-              mixed && '@min-[21rem]:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]',
-            )}
-          >
+        <div className="border-y border-border">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11.5rem),1fr))] gap-x-4 gap-y-3 px-2 py-2">
             {included.length > 0 && (
-              <div className="min-w-0">
+              <div className="@container min-w-0">
                 {mixed && (
                   <h5 className="mb-1 text-xs font-medium text-muted-foreground">Included</h5>
                 )}
-                <EquipmentOfferList
-                  entries={included}
-                  className={
-                    included.length < 2
-                      ? undefined
-                      : mixed
-                        ? '@min-[35rem]:grid-cols-2'
-                        : equipmentColumns(included.length)
-                  }
-                />
+                <EquipmentOfferList entries={included} />
               </div>
             )}
-            {choices.length > 0 && (
-              <div
-                className={cn(
-                  'grid min-w-0 gap-x-4 gap-y-3',
-                  mixed &&
-                    'border-t border-border/70 pt-2 @min-[21rem]:border-t-0 @min-[21rem]:border-l @min-[21rem]:pt-0 @min-[21rem]:pl-4',
-                  !mixed && equipmentColumns(choices.length),
+            {choices.map(({ index, hasAlternatives, entries }) => (
+              <div key={index} className="@container min-w-0">
+                {hasAlternatives && (
+                  <h5 className="mb-1 text-xs font-medium text-muted-foreground">Choose one</h5>
                 )}
-              >
-                {choices.map(({ index, hasAlternatives, entries }) => (
-                  <div key={index} className="min-w-0">
-                    {hasAlternatives && (
-                      <h5 className="mb-1 text-xs font-medium text-muted-foreground">Choose one</h5>
-                    )}
-                    <EquipmentOfferList
-                      entries={entries}
-                      className={
-                        !mixed && choices.length === 1
-                          ? equipmentColumns(entries.length)
-                          : undefined
-                      }
-                    />
-                  </div>
-                ))}
+                <EquipmentOfferList entries={entries} />
               </div>
-            )}
+            ))}
           </div>
         </div>
       )}
