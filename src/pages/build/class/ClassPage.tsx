@@ -353,6 +353,14 @@ export function BuildClassPage() {
   const viewingClassKey = viewingEntry
     ? `${viewingEntry.name}|${viewingEntry.source ?? ''}`
     : undefined
+  const handleSwitchClass = (key: string) => {
+    if (requestedClassKey || requestedChoiceId || requestedLevel !== undefined || readinessFocus) {
+      const next = new URLSearchParams(searchParams)
+      for (const parameter of ['class', 'choice', 'level', 'attention']) next.delete(parameter)
+      setSearchParams(next, { replace: true })
+    }
+    handleSelectClassTab(key)
+  }
 
   useEffect(() => {
     if (!requestedClassKey || requestedClassKey === viewingClassKey) return
@@ -562,9 +570,9 @@ export function BuildClassPage() {
           onRightCollapsedChange={setDetailCollapsed}
           compactPane={compactPane}
           onCompactPaneChange={setCompactPane}
-          compactLeftLabel="Class levels"
+          compactLeftLabel="Class and options"
           compactRightLabel="Class details"
-          leftWidth="var(--workspace-master-width)"
+          leftWidth="50%"
           left={
             <BuildClassLevelsPanel
               weaponInscriptionControl={
@@ -586,8 +594,7 @@ export function BuildClassPage() {
               managedSpellStatuses={calculation?.managedClassSpellStatuses}
               optionalClassActivity={activity ?? undefined}
               classProgression={classProgression}
-              selectedClassTab={selectedClassTab}
-              onSelectClassTab={handleSelectClassTab}
+              onSelectClassTab={handleSwitchClass}
               character={character}
               levelsToShow={levelsToShow}
               subclassLevel={subclassLevel}

@@ -7,10 +7,16 @@ import { setManagedClassSpellChoiceCommand } from '@/lib/character/commands/mana
 import { projectManagedClassSpellState } from '@/lib/character/managedClassSpells'
 import { BuildClassLevelsPanel } from '@/pages/build/class/components/LevelsPanel'
 import { useCharacterStore } from '@/store/characterStore'
+import { useGameDataStore } from '@/store/gameDataStore'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 import { makeManagedClassSpellFixtures } from '../fixtures/managedClassSpellFixtures'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  useGameDataStore.setState({ gameData: null })
+  useCharacterStore.setState({ activeCharacter: null })
+})
 
 function makeProps(
   overrides: Partial<ComponentProps<typeof BuildClassLevelsPanel>> = {},
@@ -21,7 +27,7 @@ function makeProps(
 
   return {
     classProgression: character.classProgression ?? [],
-    selectedClassTab: 'Artificer|PHB',
+
     onSelectClassTab: vi.fn(),
     character,
     levelsToShow: [4],
@@ -85,8 +91,8 @@ describe('BuildClassLevelsPanel', () => {
         })}
       />,
     )
-    expect(screen.queryByRole('button', { name: /Starting Equipment/ })).toBeNull()
-    if (hasLevels) expect(screen.getByRole('button', { name: /^Level 4,/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Starting equipment' })).toBeNull()
+    if (hasLevels) expect(screen.getByRole('region', { name: 'Level 4 options' })).toBeTruthy()
     else expect(screen.getByText('No feature data available')).toBeTruthy()
   })
 
@@ -111,9 +117,7 @@ describe('BuildClassLevelsPanel', () => {
           })}
         />,
       )
-      const accordion = screen.getByRole('button', { name: /Starting Equipment.*1 pending choice/ })
-      await userEvent.setup().click(accordion)
-      expect(screen.getAllByText('Restore the exact Druid source rules.').length).toBeGreaterThan(0)
+      expect(screen.getAllByText(/Restore the exact Druid source rules/).length).toBeGreaterThan(0)
       expect(screen.queryByRole('button', { name: 'Apply current package' })).toBeNull()
     } finally {
       cleanup()
@@ -129,7 +133,7 @@ describe('BuildClassLevelsPanel', () => {
     const props = makeProps({
       character,
       classProgression: character.classProgression,
-      selectedClassTab: 'Fighter|PHB',
+
       viewingClass: 'Fighter',
       viewingClassSource: 'PHB',
       viewingClassLevel: 1,
@@ -140,21 +144,22 @@ describe('BuildClassLevelsPanel', () => {
       },
       classEquipmentBlockChoices: ['b'],
     })
+    useGameDataStore.setState({
+      gameData: makeGameDataFixture({ classes: [props.viewingClassData!] }),
+    })
+    useCharacterStore.setState({ activeCharacter: character })
     const { rerender } = render(<BuildClassLevelsPanel {...props} />)
     const user = userEvent.setup()
-    const accordion = screen.getByRole('button', { name: /Starting Equipment.*1 pending choice/ })
-    await user.click(accordion)
-    const replacement = screen.getByRole('tab', { name: 'Package A' })
-    expect(replacement.getAttribute('aria-selected')).toBe('false')
-    expect(screen.getByText(/Your saved package is unavailable/)).toBeTruthy()
+    const chooser = screen.getByRole('combobox', { name: 'Class starting equipment choice 1' })
+    expect(screen.getByText('Saved package unavailable')).toBeTruthy()
+    fireEvent.keyDown(chooser, { key: 'Enter' })
+    const replacement = await screen.findByRole('option', { name: '1 gp' })
     expect(props.onBlockChoiceChange).not.toHaveBeenCalled()
 
     await user.click(replacement)
     expect(props.onBlockChoiceChange).toHaveBeenCalledExactlyOnceWith(0, 'a')
     rerender(<BuildClassLevelsPanel {...props} classEquipmentBlockChoices={['a']} />)
-    expect(
-      screen.getByRole('button', { name: /Starting Equipment.*All choices made/ }),
-    ).toBeTruthy()
+    expect(screen.queryByRole('combobox', { name: 'Class starting equipment choice 1' })).toBeNull()
   })
 
   test('dormant saved spell intent stays editable while only active choices count toward completion', () => {
@@ -187,7 +192,7 @@ describe('BuildClassLevelsPanel', () => {
       viewingClass: 'Bard',
       viewingClassSource: 'PHB',
       viewingClassLevel: 1,
-      selectedClassTab: 'Bard|PHB',
+
       levelsToShow: [1],
       asiLevels: [],
       spellChoicesByLevel: new Map([
@@ -199,10 +204,9 @@ describe('BuildClassLevelsPanel', () => {
       }).statuses,
     })
     const { rerender } = render(<BuildClassLevelsPanel {...props} />)
-    expect(screen.getByText(/6 pending choices/)).toBeTruthy()
-    fireEvent.click(
-      screen.getByText('Level 1', { selector: '[data-slot="accordion-trigger"] span' }),
-    )
+    expect(
+      within(screen.getByRole('group', { name: 'Spell Selection' })).queryByText('Complete'),
+    ).toBeNull()
     expect(screen.getByText(/1 saved choice unavailable/)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy()
     rerender(
@@ -211,20 +215,28 @@ describe('BuildClassLevelsPanel', () => {
         managedSpellStatuses={projectManagedClassSpellState(character, fixture.context).statuses}
       />,
     )
-    expect(screen.getByText(/5 pending choices/)).toBeTruthy()
+    expect(
+      within(screen.getByRole('group', { name: 'Spell Selection' })).queryByText('Complete'),
+    ).toBeNull()
     expect(screen.queryByText(/saved choice unavailable/)).toBeNull()
   })
-  test('shows the selected class icon, level and chosen subclass without a header details action', () => {
+  test('shows the selected class and source with the level between the quick controls', () => {
     const { rerender } = render(
       <BuildClassLevelsPanel
-        {...makeProps({ viewingClass: 'Ranger', viewingClassLevel: 6, viewingSubclass: 'Hunter' })}
+        {...makeProps({
+          classProgression: [{ name: 'Ranger', source: 'PHB', levels: 6 }],
+          viewingClass: 'Ranger',
+          viewingClassLevel: 6,
+          viewingSubclass: 'Hunter',
+        })}
       />,
     )
     const header = screen.getByRole('region', { name: 'Selected class' })
-    expect(within(header).getByRole('heading', { name: 'Ranger Level 6' })).toBeTruthy()
-    expect(within(header).getByText('PHB · Hunter')).toBeTruthy()
+    expect(within(header).getByRole('heading', { name: 'Ranger' })).toBeTruthy()
+    expect(within(header).getByText('PHB', { exact: true })).toBeTruthy()
     expect(header.querySelector('img')?.getAttribute('src')).toContain('/ranger.svg')
-    expect(within(header).queryByRole('button')).toBeNull()
+    expect(within(header).queryByText('Hunter')).toBeNull()
+
     expect(within(header).queryByRole('link')).toBeNull()
     expect(screen.queryByRole('combobox', { name: 'Switch class' })).toBeNull()
     rerender(
@@ -270,9 +282,6 @@ describe('BuildClassLevelsPanel', () => {
         })}
       />,
     )
-    fireEvent.click(
-      screen.getByText('Level 4', { selector: '[data-slot="accordion-trigger"] span' }),
-    )
     expect(screen.queryByRole('button', { name: 'Choose' })).toBeNull()
     rerender(
       <BuildClassLevelsPanel
@@ -284,9 +293,6 @@ describe('BuildClassLevelsPanel', () => {
           onOpenSubclassPicker,
         })}
       />,
-    )
-    fireEvent.click(
-      screen.getByText('Level 8', { selector: '[data-slot="accordion-trigger"] span' }),
     )
     fireEvent.click(screen.getByRole('button', { name: 'Choose' }))
     expect(onOpenSubclassPicker).toHaveBeenCalledOnce()
@@ -307,9 +313,6 @@ describe('BuildClassLevelsPanel', () => {
       ],
     })
     render(<BuildClassLevelsPanel {...makeProps({ ...info, asiLevels: [] })} />)
-    fireEvent.click(
-      screen.getByText('Level 4', { selector: '[data-slot="accordion-trigger"] span' }),
-    )
     expect(screen.queryByRole('button', { name: 'Choose' })).toBeNull()
     expect(screen.queryByText('Subclass')).toBeNull()
   })
@@ -326,15 +329,18 @@ describe('BuildClassLevelsPanel', () => {
 
     const label = await screen.findByText('Ability Score Improvement')
     await waitFor(() =>
-      expect(label.closest('.rounded-lg')?.className).toContain('animate-route-focus'),
+      expect(label.closest('[role=group]')?.className).toContain('animate-route-focus'),
     )
   })
 
-  test('marks the level choice badge complete only after its ASI choice is resolved', () => {
+  test('marks the ASI row complete only after its choice is resolved', () => {
     const { rerender } = render(<BuildClassLevelsPanel {...makeProps()} />)
 
-    const incompleteBadge = screen.getByText(/1 pending choice/).closest('[data-slot="badge"]')
-    expect(incompleteBadge?.className).toContain('text-warning-foreground')
+    expect(
+      within(screen.getByRole('group', { name: 'Ability Score Improvement' })).queryByText(
+        'Complete',
+      ),
+    ).toBeNull()
 
     rerender(
       <BuildClassLevelsPanel
@@ -352,9 +358,29 @@ describe('BuildClassLevelsPanel', () => {
       />,
     )
 
-    const completeBadge = screen.getByText('All choices made').closest('[data-slot="badge"]')
-    expect(completeBadge?.className).toContain('text-success')
-    expect(completeBadge?.querySelector('svg')).toBeTruthy()
+    expect(
+      within(screen.getByRole('group', { name: 'Ability Score Improvement' })).getByText(
+        'Complete',
+      ),
+    ).toBeTruthy()
+  })
+
+  test('highlights the requested spell gain in the options list for a managed spell readiness link', async () => {
+    render(
+      <BuildClassLevelsPanel
+        {...makeProps({
+          levelsToShow: [1, 4],
+          focusLevel: 4,
+          readinessFocus: 'spells:managed:fixture',
+          spellChoicesByLevel: new Map([
+            [4, { cantrips: 1, spells: 0, maxSpellLevel: 0, canSwap: false }],
+          ]),
+        })}
+      />,
+    )
+    const level = screen.getByRole('region', { name: 'Level 4 options' })
+    expect(within(level).getByRole('group', { name: 'Spell Selection' })).toBeTruthy()
+    await waitFor(() => expect(level.classList.contains('animate-route-focus')).toBe(true))
   })
 
   test('a level without a numeric gain does not invent a replacement event', () => {
@@ -367,9 +393,6 @@ describe('BuildClassLevelsPanel', () => {
           spellChoicesByLevel: new Map(),
         })}
       />,
-    )
-    fireEvent.click(
-      screen.getByText('Level 12', { selector: '[data-slot="accordion-trigger"] span' }),
     )
     expect(screen.queryByText('Spell Replacement')).toBeNull()
     expect(screen.queryByText('Replace a spell')).toBeNull()
@@ -401,7 +424,7 @@ describe('BuildClassLevelsPanel', () => {
         {...makeProps({
           character,
           classProgression: character.classProgression,
-          selectedClassTab: 'Sorcerer|PHB',
+
           viewingClass: 'Sorcerer',
           viewingClassSource: 'PHB',
           viewingClassLevel: 2,
@@ -414,9 +437,6 @@ describe('BuildClassLevelsPanel', () => {
       />,
     )
 
-    fireEvent.click(
-      screen.getByText('Level 2', { selector: '[data-slot="accordion-trigger"] span' }),
-    )
     expect(screen.queryByText('Replace a spell')).toBeNull()
   })
 
@@ -468,11 +488,7 @@ describe('BuildClassLevelsPanel', () => {
       />,
     )
 
-    const badge = screen.getByText(/1 pending choice/).closest('[data-slot="badge"]')
-    expect(badge?.className).toContain('text-warning-foreground')
-    fireEvent.click(
-      screen.getByText('Level 1', { selector: '[data-slot="accordion-trigger"] span' }),
-    )
+    expect(screen.getByText('0 / 1 chosen')).toBeTruthy()
     expect(screen.getByText(/Unavailable/)).toBeTruthy()
   })
 
@@ -512,7 +528,11 @@ describe('BuildClassLevelsPanel', () => {
 
     await screen.findByText('Second Training')
     await waitFor(() => expect(container.querySelectorAll('.animate-route-focus')).toHaveLength(1))
-    expect(screen.getByText(/No rule was guessed/).closest('.animate-route-focus')).toBeTruthy()
+    expect(
+      within(screen.getByRole('region', { name: 'Level 2 options' }))
+        .getByText(/No rule was guessed/)
+        .closest('.animate-route-focus'),
+    ).toBeTruthy()
   })
 
   test('surfaces required normalized choices and unsafe source-data diagnostics', () => {
@@ -565,9 +585,6 @@ describe('BuildClassLevelsPanel', () => {
     )
 
     expect(screen.queryByText('Required Choices')).toBeNull()
-    fireEvent.click(
-      screen.getByText('Level 1', { selector: '[data-slot="accordion-trigger"] span' }),
-    )
     expect(screen.getByText('Training Path')).toBeTruthy()
     expect(screen.getAllByText('Training Path')).toHaveLength(1)
     fireEvent.click(screen.getByText('Training Path'))
@@ -579,10 +596,11 @@ describe('BuildClassLevelsPanel', () => {
       expect.objectContaining({ label: 'Training Path' }),
     )
 
-    fireEvent.click(
-      screen.getByText('Level 2', { selector: '[data-slot="accordion-trigger"] span' }),
-    )
-    expect(screen.getByText('Unresolved Training')).toBeTruthy()
+    expect(
+      within(screen.getByRole('region', { name: 'Class features' })).getByText(
+        'Unresolved Training',
+      ),
+    ).toBeTruthy()
     expect(screen.getByText(/No rule was guessed/)).toBeTruthy()
   })
 })

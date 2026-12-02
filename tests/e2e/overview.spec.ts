@@ -188,7 +188,7 @@ test('Overview loads live character details and saves level changes', async ({ p
   await expect(attention.getByRole('listitem')).toHaveCount(3)
   await expect(skeleton).toHaveCount(0)
   await expect(page.locator('body')).not.toHaveAttribute('data-overview-route-fallback', 'true')
-  await expect(manual.getByRole('button', { name: /Add a level to/ })).toHaveCount(3)
+  await expect(manual.getByRole('button', { name: /Add a level to/ })).toHaveCount(0)
   await expect(summary.getByRole('region', { name: 'Passive checks' })).toHaveCount(0)
   const tabs = details.getByRole('tablist', { name: 'Character detail sections' })
   const skills = tabs.getByRole('tab', { name: 'Skills', exact: true })
@@ -214,10 +214,8 @@ test('Overview loads live character details and saves level changes', async ({ p
   await expect(supplement.getByText('XGE', { exact: true })).toBeVisible()
   await expect(sourceRows.filter({ hasText: 'CUSTOM' }).getByText('Unavailable')).toBeVisible()
   await skills.click()
-  const adjustmentTabs = manual.getByRole('tablist', { name: 'Manual Adjustments' })
-  const statsTab = adjustmentTabs.getByRole('tab', { name: 'Stats' })
-  await statsTab.click()
-  const stats = manual.getByRole('tabpanel', { name: 'Stats' })
+  await expect(manual.getByRole('tablist')).toHaveCount(0)
+  const stats = manual
   const names = ['Manage Hit Points', 'Manage Armor Class', 'Manage Movement']
   for (const name of names) {
     const tile = stats.getByRole('button', { name, exact: true })
@@ -226,7 +224,6 @@ test('Overview loads live character details and saves level changes', async ({ p
     await page.keyboard.press('Escape')
     await expect(tile).toBeFocused()
   }
-  await adjustmentTabs.getByRole('tab', { name: 'Levels' }).click()
   await expect(attention.getByRole('button', { name: 'View all 15 actions' })).toBeVisible()
   await expect(page.getByLabel('15 items to review')).toBeVisible()
   await tabs.getByRole('tab', { name: 'Equipment', exact: true }).click()
@@ -235,8 +232,11 @@ test('Overview loads live character details and saves level changes', async ({ p
   await equipment.getByRole('button', { name: 'Component Pouch ×1' }).focus()
   await expect(page.getByRole('dialog', { name: 'Component Pouch ×1 preview' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await manual.getByRole('button', { name: 'Add a level to Fighter' }).click()
-  await expect(manual.getByText('Level 4 · PHB')).toBeVisible()
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  const selectedClass = page.getByRole('region', { name: 'Selected class' })
+  await selectedClass.getByRole('button', { name: 'Add a level to Fighter' }).click()
+  await expect(selectedClass.getByRole('status', { name: 'Class level' })).toHaveText('4')
+  await page.getByRole('link', { name: /^Overview\b/ }).click()
   await expect(page.getByTestId('character-save-status')).toHaveText('Unsaved changes')
 
   const portrait = summary.getByRole('img', { name: `${actor.name} portrait`, exact: true })
@@ -244,7 +244,6 @@ test('Overview loads live character details and saves level changes', async ({ p
   await expect(page.getByTestId('character-save-status')).toHaveText('Character saved')
   await page.reload()
   await selectCharacterFromHome(page, actor.name)
-  await expect(manual.getByText('Level 4 · PHB')).toBeVisible()
   await expect(portrait).toHaveAttribute('src', /placeholder_char_card\.jpg$/)
 
   await page.setViewportSize({ width: 960, height: 720 })
@@ -385,11 +384,8 @@ test('Overview keeps setup choices and class actions reachable at different widt
     await expect(summary.getByRole('heading', { name, exact: true })).toBeVisible()
   }
   const expectTabbedActions = async () => {
-    for (const name of ['Stats', 'Multiclass', 'Levels']) {
-      await manual.getByRole('tab', { name }).click()
-      await expect(manual.getByRole('tabpanel')).toHaveCount(1)
-      await expect(manual.getByRole('tabpanel', { name })).toBeVisible()
-    }
+    await expect(manual.getByRole('tablist')).toHaveCount(0)
+    await expect(manual.getByRole('button', { name: 'Manage Hit Points' })).toBeVisible()
   }
 
   await selectCharacterFromHome(page, states[0].name)
@@ -429,7 +425,7 @@ test('Overview keeps setup choices and class actions reachable at different widt
   await expect(attention.getByText('1 required', { exact: true })).toBeVisible()
   await expect(attention.getByRole('button', { name: /View all/ })).toHaveCount(0)
   await expect(attention.getByRole('link', { name: /Finish Language 1/ })).toBeVisible()
-  await expect(manual.getByRole('button', { name: /Add a level to/ })).toHaveCount(2)
+  await expect(manual.getByRole('button', { name: /Add a level to/ })).toHaveCount(0)
   await details.getByRole('tab', { name: 'Equipment', exact: true }).click()
   await expect(details.getByRole('tabpanel', { name: 'Equipment' })).toBeVisible()
 
@@ -447,29 +443,23 @@ test('Overview keeps setup choices and class actions reachable at different widt
   await page.keyboard.press('Escape')
   await expect(actionTrigger).toBeFocused()
 
-  const levels = manual.getByRole('tabpanel', { name: 'Levels' })
-  await expect(levels.getByRole('button', { name: /Add a level to/ })).toHaveCount(3)
-  const classTrigger = levels.getByRole('button', { name: 'View all 5 classes' })
-  await classTrigger.click()
-  const allClasses = page.getByRole('dialog', { name: 'Class levels' })
-  await expect(allClasses.getByRole('button', { name: /Add a level to/ })).toHaveCount(5)
-  await allClasses.getByRole('button', { name: 'Remove a level from Rogue' }).click()
-  const remove = page.getByRole('alertdialog', { name: /Remove Level/i })
-  await expect(remove).toBeVisible()
-  await remove.getByRole('button', { name: /Remove/i }).click()
-  await expect(allClasses.getByRole('button', { name: 'Add a level to Rogue' })).toHaveCount(0)
-  await expect(remove).toBeHidden()
-  await expect(allClasses.getByRole('heading', { name: 'Class levels' })).toBeFocused()
-  await page.keyboard.press('Escape')
-  await expect(levels.getByRole('button', { name: 'View all 4 classes' })).toBeFocused()
-  await levels.getByRole('button', { name: 'View all 4 classes' }).click()
-  await allClasses.getByRole('button', { name: 'Remove a level from Monk' }).click()
-  await remove.getByRole('button', { name: /Remove/i }).click()
-  await expect(remove).toBeHidden()
-  await expect(allClasses.getByRole('heading', { name: 'Class levels' })).toBeFocused()
-  await page.keyboard.press('Escape')
-  await expect(manual.getByRole('heading', { name: 'Manual Adjustments' })).toBeFocused()
-  await expect(levels.getByRole('button', { name: /View all/ })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  const switcher = page.getByRole('combobox', { name: 'Switch class' })
+  const controls = page.getByRole('group', { name: 'Class level controls' })
+  for (const name of ['Rogue', 'Monk']) {
+    await switcher.click()
+    await page.getByRole('option', { name: new RegExp(`^${name} · Level`) }).click()
+    await controls.getByRole('button', { name: `Remove a level from ${name}` }).click()
+    const remove = page.getByRole('alertdialog', { name: 'Remove Level' })
+    await expect(remove).toBeVisible()
+    await remove.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(remove).toBeHidden()
+    await expect(controls).toBeFocused()
+    await switcher.click()
+    await expect(page.getByRole('option', { name: new RegExp(`^${name} · Level`) })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+  }
+  await page.getByRole('link', { name: /^Overview\b/ }).click()
 
   await details.getByRole('tab', { name: 'Resources' }).click()
   const resources = details.getByRole('tabpanel', { name: 'Resources' })
@@ -485,8 +475,7 @@ test('Overview keeps setup choices and class actions reachable at different widt
   expect(
     await workspace.evaluate((body) => body.scrollWidth - body.clientWidth),
   ).toBeLessThanOrEqual(1)
-  await manual.getByRole('tab', { name: 'Stats' }).click()
-  const stats = manual.getByRole('tabpanel', { name: 'Stats' })
+  const stats = manual
   for (const name of ['Manage Hit Points', 'Manage Armor Class', 'Manage Movement']) {
     const button = stats.getByRole('button', { name })
     await expect(button).toBeVisible()

@@ -1,159 +1,139 @@
-import type { Ref } from 'react'
-import { StartingEquipmentBlocks } from '@/components/character/StartingEquipmentBlocks'
-import { AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
-import { Badge } from '@/components/ui/badge'
+import { useRef } from 'react'
+import { toast } from 'sonner'
+import { RaceChoiceRow } from '@/components/character/RaceChoiceRow'
+import {
+  getWorkbenchEquipmentDecisions,
+  WorkbenchEquipmentChoices,
+} from '@/components/character/WorkbenchEquipmentChoices'
 import { Button } from '@/components/ui/button'
 import {
   getEquipmentBlockSelection,
   getSelectedEquipmentPackage,
+  getStartingEquipmentChoiceLabels,
   type ResolvedEquipmentBlock,
 } from '@/lib/5etools/startingEquipment'
 import { needsStartingEquipmentApplication } from '@/lib/character/startingEquipmentGrants'
-import { cn } from '@/lib/utils'
 import type { Class5e } from '@/types/5etools'
 import type {
   Character,
   StartingEquipmentItemChoices,
   StartingItemReference,
 } from '@/types/character'
-import { ClassChoiceStatusBadge } from './ClassChoiceStatusBadge'
-import type { SelectedFeatureState } from './DetailsPanel'
 
-interface BuildClassEquipmentAccordionProps {
-  character: Character
-  viewingClassData?: Class5e
-  equipmentBlocks: readonly ResolvedEquipmentBlock[]
-  ownerAvailable: boolean
-  blockChoices: string[]
-  itemChoices: Readonly<StartingEquipmentItemChoices>
-  detailCollapsed: boolean
-  onBlockChoiceChange: (blockIndex: number, choice: string) => void
-  onItemChoiceChange: (
-    blockIndex: number,
-    choice: string,
-    key: string,
-    items: StartingItemReference[],
-  ) => void
-  onSelectFeature: (feature: SelectedFeatureState) => void
-  onExpandDetails: () => void
-  choiceRef: Ref<HTMLDivElement>
-  highlighted: boolean
+export function getClassEquipmentOptions(
+  character: Character,
+  blocks: readonly ResolvedEquipmentBlock[],
+  choices: readonly string[],
+  ownerAvailable: boolean,
+) {
+  const committedPackage = getSelectedEquipmentPackage(blocks, choices)
+  const decisions = ownerAvailable ? getWorkbenchEquipmentDecisions(blocks, choices, choices) : []
+  const needsApplication =
+    ownerAvailable &&
+    blocks.length > 0 &&
+    blocks.every((block) => !getEquipmentBlockSelection(block, choices).needsReselection) &&
+    needsStartingEquipmentApplication(character, 'class', committedPackage)
+  const issues = [
+    ...new Set(
+      blocks.flatMap((block) => {
+        const { optionKey } = getEquipmentBlockSelection(block, choices)
+        return block.options[optionKey].fixedIssues ?? []
+      }),
+    ),
+  ]
+  if (!ownerAvailable && blocks.length)
+    issues.push('Restore the class source to change its starting equipment.')
+  return { decisions, needsApplication, issues }
 }
 
-export function BuildClassEquipmentAccordion({
-  character,
-  viewingClassData,
-  equipmentBlocks,
-  ownerAvailable,
-  blockChoices,
-  itemChoices,
-  detailCollapsed,
-  onBlockChoiceChange,
-  onItemChoiceChange,
-  onSelectFeature,
-  onExpandDetails,
-  choiceRef,
-  highlighted,
-}: BuildClassEquipmentAccordionProps) {
-  const selectedPackage = getSelectedEquipmentPackage(equipmentBlocks, blockChoices)
-  let choiceCount = 0
-  let pending = 0
-  let hasWithdrawnPackage = false
-  for (const block of equipmentBlocks) {
-    const { optionKey, needsReselection } = getEquipmentBlockSelection(block, blockChoices)
-    const option = block.options[optionKey]
-    hasWithdrawnPackage ||= needsReselection
-    // Count the numbered Choice groups shown inside the accordion.
-    if (!block.isFixed || option.genericChoices?.length) {
-      choiceCount += 1
-      if (needsReselection || option.issues?.length) pending += 1
-    }
+export function describeClassEquipment(
+  cls: Class5e | undefined,
+  blocks: readonly ResolvedEquipmentBlock[],
+) {
+  const source = cls?.startingEquipment as
+    | { default?: unknown[]; entries?: unknown[]; goldAlternative?: string }
+    | undefined
+  const descriptions = blocks.flatMap((block) => {
+    const options = Object.values(block.options).flatMap((option) => {
+      const labels = [
+        ...option.items.map((item) => {
+          const label = `${item.quantity > 1 ? `${item.quantity}× ` : ''}${item.name}`
+          return item.source && !/[|{}<>]/.test(item.name + item.source)
+            ? `{@item ${item.name}|${item.source}|${label}}`.replace(/&/g, '&amp;')
+            : label
+        }),
+        ...getStartingEquipmentChoiceLabels({ ...option, items: [] }),
+      ]
+      return labels.length ? [labels.join(', ')] : []
+    })
+    return options.length ? [{ type: 'list', items: options }] : []
+  })
+  return {
+    name: 'Starting equipment',
+    source: cls?.source ?? '',
+    entries: [
+      ...(source?.default ?? source?.entries ?? []),
+      ...descriptions,
+      ...(source?.goldAlternative
+        ? [
+            {
+              type: 'entries',
+              name: 'Rolled starting gold (manual setup)',
+              entries: [source.goldAlternative],
+            },
+          ]
+        : []),
+    ],
   }
-  const needsApplication =
-    !hasWithdrawnPackage &&
-    ownerAvailable &&
-    needsStartingEquipmentApplication(character, 'class', selectedPackage)
-  const action = selectedPackage.issues?.length
-    ? 'Needs attention'
-    : needsApplication
-      ? 'Apply package'
-      : undefined
+}
 
+export function BuildClassEquipmentOptions({
+  options,
+  blocks,
+  choices,
+  itemChoices,
+  onBlockChange,
+  onItemChange,
+}: {
+  options: ReturnType<typeof getClassEquipmentOptions>
+  blocks: readonly ResolvedEquipmentBlock[]
+  choices: readonly string[]
+  itemChoices: Readonly<StartingEquipmentItemChoices>
+  onBlockChange: (block: number, option: string) => void
+  onItemChange: (block: number, option: string, key: string, items: StartingItemReference[]) => void
+}) {
+  const focusRef = useRef<HTMLDivElement>(null)
   return (
-    <AccordionItem
-      value="starting-equipment"
-      className="overflow-hidden rounded-lg border border-border last:border-b data-[state=open]:border-primary/30 data-[state=open]:bg-surface-raised/40"
-    >
-      <AccordionTrigger className="px-3 text-sm hover:no-underline data-[state=open]:rounded-b-none data-[state=open]:bg-surface-raised">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-semibold">Starting Equipment</span>
-          {choiceCount > 0 && (
-            <Badge
+    <div ref={focusRef} tabIndex={-1}>
+      <WorkbenchEquipmentChoices
+        owner="Class"
+        decisions={options.decisions}
+        picker={{ blocks, choices, itemChoices, onBlockChange, onItemChange }}
+        focusFallback={() => focusRef.current?.focus()}
+      />
+      {(options.needsApplication || options.issues.length > 0) && (
+        <RaceChoiceRow title="Starting Equipment" status={options.issues.join(' ') || undefined}>
+          {options.needsApplication && (
+            <Button
               variant="outline"
-              className="pointer-events-none h-5 border-primary/30 bg-primary/10 px-1.5 font-mono text-xs text-primary"
+              size="sm"
+              onClick={() => {
+                const first = blocks[0]
+                if (!first) return
+                try {
+                  onBlockChange(first.index, getEquipmentBlockSelection(first, choices).optionKey)
+                } catch (error) {
+                  toast.error(
+                    error instanceof Error ? error.message : 'The package could not be applied.',
+                  )
+                }
+              }}
             >
-              {choiceCount} {choiceCount === 1 ? 'Choice' : 'Choices'}
-            </Badge>
+              Apply current package
+            </Button>
           )}
-          {(choiceCount > 0 || action) && (
-            <ClassChoiceStatusBadge pending={pending} action={action} />
-          )}
-        </div>
-      </AccordionTrigger>
-      <AccordionContent>
-        <div
-          ref={choiceRef}
-          className={cn('space-y-3 px-3 pb-2 pt-3', highlighted && 'animate-route-focus')}
-        >
-          <Button
-            type="button"
-            variant="link"
-            className="h-auto p-0 text-xs"
-            onClick={() => {
-              const source = viewingClassData?.startingEquipment as
-                | { default?: unknown[]; entries?: unknown[]; goldAlternative?: string }
-                | undefined
-              onSelectFeature({
-                name: 'Equipment rules',
-                source: viewingClassData?.source ?? '',
-                entries: [
-                  'Choose each independent package and its requested items. Your Background grants its own starting equipment.',
-                  ...(source?.default ?? source?.entries ?? []),
-                  ...(source?.goldAlternative
-                    ? [
-                        {
-                          type: 'entries',
-                          name: 'Rolled starting gold (manual setup)',
-                          entries: [source.goldAlternative],
-                        },
-                      ]
-                    : []),
-                ],
-              })
-              if (detailCollapsed) onExpandDetails()
-            }}
-          >
-            Equipment rules and details
-          </Button>
-          <StartingEquipmentBlocks
-            blocks={equipmentBlocks}
-            choices={blockChoices}
-            itemChoices={itemChoices}
-            label="Class starting equipment"
-            onBlockChange={onBlockChoiceChange}
-            onItemChange={onItemChoiceChange}
-            needsApplication={needsApplication}
-            onApply={() => {
-              const first = equipmentBlocks[0]
-              if (first)
-                onBlockChoiceChange(
-                  first.index,
-                  getEquipmentBlockSelection(first, blockChoices).optionKey,
-                )
-            }}
-          />
-        </div>
-      </AccordionContent>
-    </AccordionItem>
+        </RaceChoiceRow>
+      )}
+    </div>
   )
 }

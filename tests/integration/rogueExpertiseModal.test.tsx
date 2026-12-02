@@ -24,6 +24,7 @@ import { makeClassProficiencyFixture } from '../fixtures/classProficiencyFixture
 import { makeKnowledgeFixture } from '../fixtures/knowledgeProficiencyFixtures'
 import { makeOptionalDeclarationCatalog } from '../fixtures/optionalClassDeclarationFixtures'
 import { makeOptionalClassSourceData } from '../fixtures/optionalClassFeatureFixtures'
+import { chooseWorkbenchOption } from '../fixtures/workbenchChoiceFixtures'
 
 beforeEach(() => {
   resetCharacterStore()
@@ -57,10 +58,7 @@ function mount(
   )
 }
 async function openLevel(level: number) {
-  const trigger = (
-    await screen.findByText(`Level ${level}`, { selector: '[data-slot="accordion-trigger"] span' })
-  ).closest('button')!
-  if (trigger.getAttribute('data-state') === 'closed') fireEvent.click(trigger)
+  return screen.findByRole('region', { name: `Level ${level} options` })
 }
 
 test('Class proficiency hint appears only while actual proficiency choices remain, independent of unfinished Expertise', async () => {
@@ -185,7 +183,7 @@ test.each([
   mount(f)
   await openLevel(level)
   fireEvent.click(
-    within(screen.getByLabelText('Expertise', { selector: 'fieldset' })).getByRole('button', {
+    within(screen.getByRole('group', { name: 'Expertise' })).getByRole('button', {
       name: 'Choose',
     }),
   )
@@ -234,7 +232,7 @@ test.each([
   mount({ ...f, character: saved })
   await openLevel(level)
   fireEvent.click(
-    within(screen.getByLabelText('Expertise', { selector: 'fieldset' })).getByRole('button', {
+    within(screen.getByRole('group', { name: 'Expertise' })).getByRole('button', {
       name: 'Edit',
     }),
   )
@@ -243,7 +241,7 @@ test.each([
   fireEvent.click(footer('Cancel'))
   expect(JSON.stringify(active())).toBe(unchanged)
   fireEvent.click(
-    within(screen.getByLabelText('Expertise', { selector: 'fieldset' })).getByRole('button', {
+    within(screen.getByRole('group', { name: 'Expertise' })).getByRole('button', {
       name: 'Edit',
     }),
   )
@@ -356,21 +354,18 @@ test('optional OFF removes actual Deft Explorer/Favored Foe entries and selected
   expect(
     active().optionalClassFeatureAdoptions?.some((row) => row.target.includes('favored foe')),
   ).toBe(false)
-  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Favored Foe' }), {
-    button: 0,
-    ctrlKey: false,
-  })
+  await chooseWorkbenchOption('Favored Enemy replacement', 'Favored Foe')
   expect(
     active().optionalClassFeatureAdoptions?.some(
       (row) => row.target === 'class-feature|favored foe|ranger|phb|1|tce',
     ),
   ).toBe(true)
   fireEvent.click(
-    within(screen.getByRole('tabpanel', { name: 'Favored Foe' })).getByRole('button', {
+    within(screen.getByRole('region', { name: 'Favored Foe' })).getByRole('button', {
       name: /^Favored Foe/,
     }),
   )
-  expect(screen.getByRole('heading', { name: 'Favored Foe' })).toBeTruthy()
+  expect(screen.getByRole('heading', { level: 3, name: 'Favored Foe' })).toBeTruthy()
   await act(async () => {
     useCharacterStore.getState().updateCharacter(active().id, {
       variantRules: { ...active().variantRules, optionalClassFeatures: false },
@@ -379,7 +374,7 @@ test('optional OFF removes actual Deft Explorer/Favored Foe entries and selected
   expect(screen.queryByText('Deft Explorer', { selector: 'span' })).toBeNull()
   expect(screen.queryByRole('group', { name: 'Canny expertise' })).toBeNull()
   expect(screen.queryByRole('button', { name: /^Favored Foe/ })).toBeNull()
-  expect(screen.queryByRole('heading', { name: 'Favored Foe' })).toBeNull()
+  expect(screen.queryByRole('heading', { level: 3, name: 'Favored Foe' })).toBeNull()
   expect(screen.getByRole('button', { name: /^Favored Enemy/ })).toBeTruthy()
   await act(async () => {
     useCharacterStore.getState().updateCharacter(active().id, {
@@ -388,7 +383,7 @@ test('optional OFF removes actual Deft Explorer/Favored Foe entries and selected
   })
   expect(screen.getByRole('group', { name: 'Canny expertise' })).toBeTruthy()
   expect(
-    within(screen.getByRole('tabpanel', { name: 'Favored Foe' })).getByRole('button', {
+    within(screen.getByRole('region', { name: 'Favored Foe' })).getByRole('button', {
       name: /^Favored Foe/,
     }),
   ).toBeTruthy()
@@ -420,7 +415,7 @@ test('selected actual Battle Master wrapper refreshes nested optional details OF
   await openLevel(3)
   fireEvent.click(screen.getByRole('button', { name: 'Battle Master' }))
   expect(screen.queryByText(/If you have access to maneuvers/)).toBeNull()
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Maneuver Options' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add Maneuver Options' }))
   fireEvent.click(screen.getByRole('button', { name: 'Battle Master' }))
   expect(await screen.findByText(/If you have access to maneuvers/)).toBeTruthy()
   await act(async () => {

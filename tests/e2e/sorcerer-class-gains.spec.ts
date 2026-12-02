@@ -48,19 +48,22 @@ test('Classic level gains show Warlock invocations and the Rogue Sneak Attack un
 })
 
 async function openLevel(page: Page, level: number) {
-  const trigger = page.getByRole('button', { name: new RegExp(`^Level ${level},`) })
-  if ((await trigger.getAttribute('data-state')) === 'closed') await trigger.click()
-  return page.locator(`[id="${await trigger.getAttribute('aria-controls')}"]`)
+  return page.getByRole('region', { name: `Level ${level} options` })
 }
 
 async function levelUp(page: Page, level: number, className: 'Sorcerer' | 'Warlock') {
-  await page.getByRole('link', { name: /^Overview\b/ }).click()
-  const controls = page.getByRole('complementary', { name: 'Manual Adjustments' })
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  const selectedClass = page.getByRole('region', { name: 'Selected class' })
+  if (!(await selectedClass.getByRole('heading').textContent())?.startsWith(className)) {
+    await page.getByRole('combobox', { name: 'Switch class' }).click()
+    await page.getByRole('option', { name: new RegExp(`^${className} · Level`) }).click()
+  }
+  const controls = page.getByRole('group', { name: 'Class level controls' })
   await controls
     .getByRole('button', { name: `Add a level to ${className}`, exact: true })
     .first()
     .click()
-  await expect(controls.getByText(new RegExp(`^Level ${level} ·`))).toBeVisible()
+  await expect(selectedClass.getByRole('status', { name: 'Class level' })).toHaveText(String(level))
   await page.getByRole('link', { name: 'Class', exact: true }).click()
 }
 

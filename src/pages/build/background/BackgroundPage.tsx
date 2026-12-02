@@ -4,6 +4,10 @@ import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { BackgroundAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
 import { RaceChoiceRow } from '@/components/character/RaceChoiceRow'
+import {
+  getWorkbenchEquipmentDecisions,
+  WorkbenchEquipmentChoices,
+} from '@/components/character/WorkbenchEquipmentChoices'
 import { CreatorChoices } from '@/components/character/wizard/CreatorChoices'
 import { getCreatorChoiceGroups } from '@/components/character/wizard/creatorChoiceGroups'
 import { sortCreatorOptions } from '@/components/character/wizard/sortCreatorOptions'
@@ -57,10 +61,6 @@ import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { isHintDismissed, setHintDismissed, subscribeToHintReset } from '@/lib/storage/hints'
 import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
-import {
-  BackgroundEquipmentChoices,
-  getBackgroundEquipmentDecisions,
-} from '@/pages/build/background/components/BackgroundEquipmentChoices'
 import { BuildBackgroundDetailsPanel } from '@/pages/build/background/components/DetailsPanel'
 import { getBackgroundProficiencyDetails } from '@/pages/build/background/model/data'
 import { useBackgroundStartingEquipment } from '@/pages/build/background/model/useBackgroundStartingEquipment'
@@ -143,7 +143,7 @@ export function BuildBackgroundPage() {
   } = useBackgroundStartingEquipment(character, selectedBg, applyBackgroundSelection)
   const equipmentBlocks = equipmentPicker.blocks
   const equipmentDecisions = ownerAvailable
-    ? getBackgroundEquipmentDecisions(equipmentBlocks, equipmentPicker.choices, bgEquipmentChoices)
+    ? getWorkbenchEquipmentDecisions(equipmentBlocks, equipmentPicker.choices, bgEquipmentChoices)
     : []
   const startingEquipment = selectedBg?.startingEquipment
   const equipmentOffers = useMemo(
@@ -491,7 +491,8 @@ export function BuildBackgroundPage() {
                         </Button>
                       </RaceChoiceRow>
                     )}
-                    <BackgroundEquipmentChoices
+                    <WorkbenchEquipmentChoices
+                      owner="Background"
                       key={selectedBackgroundKey}
                       decisions={equipmentDecisions}
                       picker={equipmentPicker}

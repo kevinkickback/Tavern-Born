@@ -1,9 +1,3 @@
-import {
-  type BackgroundStartingPackage,
-  formatEquipmentChoiceLabel,
-  formatEquipmentOptionEntries,
-  isStartingEquipmentItemChoiceComplete,
-} from '@/lib/5etools/startingEquipment'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { getGenericToolKind, getToolChoiceBranches } from '@/lib/character/toolProficiencyChoices'
 import {
@@ -12,7 +6,6 @@ import {
 } from '@/lib/provenance/applyProficiencyBlocks'
 import type { ChoiceRecord, ProvenanceLedger } from '@/lib/provenance/types'
 import type { Background5e } from '@/types/5etools'
-import type { StartingEquipmentItemChoices } from '@/types/character'
 
 type BackgroundEntry = {
   type?: string
@@ -123,14 +116,4 @@ export function getBackgroundProficiencyDetails(
       choices: [],
     },
   }
-}
-
-export function getBackgroundEquipmentLabels(
-  pkg: BackgroundStartingPackage,
-  itemChoices?: Readonly<StartingEquipmentItemChoices>,
-): string[] {
-  const requests = (pkg.genericChoices ?? [])
-    .filter((choice) => !isStartingEquipmentItemChoiceComplete(choice, itemChoices?.[choice.key]))
-    .map(({ token, quantity }) => `Choose ${quantity} × ${formatEquipmentChoiceLabel(token)}`)
-  return [...formatEquipmentOptionEntries({ ...pkg, genericChoices: [] }), ...requests]
 }

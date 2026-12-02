@@ -11,8 +11,7 @@ import {
 
 async function openLevel(page: Page) {
   await page.getByRole('link', { name: 'Class', exact: true }).click()
-  const level = page.getByRole('button', { name: /^Level 3,/ })
-  if ((await level.getAttribute('data-state')) === 'closed') await level.click()
+  await expect(page.getByRole('region', { name: 'Level 3 options' })).toBeVisible()
 }
 async function toggle(page: Page, name: string) {
   const modal = page.getByRole('dialog')

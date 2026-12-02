@@ -53,11 +53,7 @@ function mount(
   )
 }
 async function openLevel(level: number) {
-  const button = (
-    await screen.findByText(`Level ${level}`, { selector: '[data-slot="accordion-trigger"] span' })
-  ).closest('button')!
-  if (button.getAttribute('data-state') === 'closed') fireEvent.click(button)
-  return screen.getByRole('region', { name: new RegExp(`^Level ${level},`) })
+  return screen.findByRole('region', { name: `Level ${level} options` })
 }
 
 test('Class and Proficiencies share both Primal gains through strict reopen and removal', async () => {

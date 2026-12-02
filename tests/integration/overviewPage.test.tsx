@@ -597,11 +597,8 @@ describe('BuildOverviewPage', () => {
     const manualAdjustments = within(
       await screen.findByRole('complementary', { name: 'Manual Adjustments' }),
     )
-    expect(
-      screen.queryByRole('button', { name: /^Manage (Armor Class|Hit Points|Movement)$/ }),
-    ).toBeNull()
-    await user.click(manualAdjustments.getByRole('tab', { name: 'Stats' }))
-    const stats = within(manualAdjustments.getByRole('tabpanel', { name: 'Stats' }))
+    expect(manualAdjustments.queryByRole('tablist')).toBeNull()
+    const stats = manualAdjustments
     const armorButton = stats.getByRole('button', { name: 'Manage Armor Class' })
     const hpButton = stats.getByRole('button', { name: 'Manage Hit Points' })
     const movementButton = stats.getByRole('button', { name: 'Manage Movement' })

@@ -1,5 +1,6 @@
-import { CaretRight, Check, Sparkle, Warning } from '@phosphor-icons/react'
+import { CaretRight, Warning } from '@phosphor-icons/react'
 import { Link } from 'react-router-dom'
+import { creatorChoicePillClass, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
 import { Button } from '@/components/ui/button'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
@@ -24,7 +25,7 @@ interface ChosenItem {
   unavailable?: boolean
 }
 
-interface ProgressionChoiceCardProps {
+interface ClassChoiceOptionRowProps {
   id: string
   label?: string
   feature?: ClassFeatureDisplay
@@ -41,7 +42,7 @@ interface ProgressionChoiceCardProps {
   highlighted?: boolean
 }
 
-export function BuildClassProgressionChoiceCard({
+export function ClassChoiceOptionRow({
   id,
   label,
   feature,
@@ -56,9 +57,9 @@ export function BuildClassProgressionChoiceCard({
   onSelectFeature,
   onExpandDetails,
   highlighted = false,
-}: ProgressionChoiceCardProps) {
+}: ClassChoiceOptionRowProps) {
   const { ref: routeFocusRef, highlighted: routeFocusHighlighted } =
-    useRouteFocusTarget<HTMLFieldSetElement>(highlighted)
+    useRouteFocusTarget<HTMLElement>(highlighted)
   const proficiencyChoice = decodeClassProficiencyChoiceId(id)
   const optionalSkill =
     proficiencyChoice?.domain === 'skills' &&
@@ -75,87 +76,53 @@ export function BuildClassProgressionChoiceCard({
   const specificProficiency =
     proficiencyChoice?.trigger || proficiencyChoice?.domain === 'skill-or-language'
   const displayLabel = specificProficiency ? label : (subclassFeatureName ?? label)
-  return (
-    <fieldset
-      aria-label={label ?? feature?.name}
-      ref={routeFocusRef}
-      className={cn(
-        'rounded-lg border overflow-hidden',
-        isFull ? 'border-success/30 bg-success/5' : 'border-warning/30 bg-warning/5',
-        routeFocusHighlighted && 'animate-route-focus',
-      )}
-    >
-      <div className="flex items-center justify-between px-3 py-2.5">
-        <button
-          type="button"
-          aria-label={specificProficiency ? displayLabel : subclassFeatureName}
-          disabled={!feature}
-          className="group flex min-w-0 items-center gap-2 text-left disabled:cursor-default"
-          onClick={() => {
-            if (!feature) return
-            onSelectFeature({
-              origin: feature.origin,
-              name: feature.name,
-              source: feature.source,
-              entries: feature.entries ?? [],
-            })
-            if (detailCollapsed) onExpandDetails()
-          }}
-        >
-          <Sparkle className="h-4 w-4 text-accent flex-shrink-0" weight="duotone" />
-          <div className="min-w-0">
-            {label && (
-              <div className="flex items-center gap-1.5 text-sm font-semibold">
-                {displayLabel}
-                {isFull && <Check className="h-3.5 w-3.5 text-success flex-shrink-0" />}
-              </div>
-            )}
-            <div className="flex items-center gap-1 text-xs text-muted-foreground">
-              {!label && isFull && <Check className="h-3.5 w-3.5 shrink-0 text-success" />}
-              {recovery
-                ? (recoveryHint ?? 'Saved choice — source rules unavailable')
-                : historical && !setup
-                  ? 'Confirm proficiency at acquisition'
-                  : historical && setup?.alreadyProficient === false
-                    ? 'Proficiency setup confirmed'
-                    : `${selectedCount} / ${totalAllowed} chosen`}
-            </div>
-          </div>
-          {feature && (feature.entries ?? []).length > 0 && (
-            <CaretRight className="h-3 w-3 shrink-0 text-muted-foreground group-hover:text-accent" />
-          )}
-        </button>
-        {optionalSkill ? (
-          <Button
-            asChild
-            variant={selectedCount > 0 ? 'outline' : 'default'}
-            size="sm"
-            className="flex-shrink-0 ml-2 h-7 text-xs"
-          >
-            <Link to={addReadinessFocus('/build/proficiencies', classChoiceReadinessId(id))}>
-              {recovery ? 'Review saved skill' : selectedCount > 0 ? 'Edit skill' : 'Choose skill'}
-            </Link>
-          </Button>
-        ) : (
-          <Button
-            variant={selectedCount > 0 ? 'outline' : 'default'}
-            size="sm"
-            className="flex-shrink-0 ml-2 h-7 text-xs"
-            onClick={onChoose}
-          >
-            {recovery
-              ? 'Review saved choice'
-              : historical && !setup
-                ? 'Confirm setup'
-                : historical && setup?.alreadyProficient === false
-                  ? 'Edit setup'
-                  : selectedCount > 0
-                    ? 'Edit'
-                    : 'Choose'}
-          </Button>
-        )}
-      </div>
+  const caption = displayLabel ?? feature?.name ?? 'Class choice'
+  const openDetails =
+    feature &&
+    (() => {
+      onSelectFeature({
+        origin: feature.origin,
+        name: feature.name,
+        source: feature.source,
+        entries: feature.entries ?? [],
+      })
+      if (detailCollapsed) onExpandDetails()
+    })
+  const status = recovery
+    ? (recoveryHint ?? 'Saved choice — source rules unavailable')
+    : historical && !setup
+      ? 'Confirm proficiency at acquisition'
+      : historical && setup?.alreadyProficient === false
+        ? 'Proficiency setup confirmed'
+        : !isFull && totalAllowed !== undefined
+          ? `${selectedCount} / ${totalAllowed} chosen`
+          : undefined
 
+  return (
+    <RaceChoiceRow
+      ref={routeFocusRef}
+      label={label ?? feature?.name}
+      title={
+        openDetails ? (
+          <button
+            type="button"
+            onClick={openDetails}
+            className="group inline-flex items-center gap-1 text-left hover:text-primary"
+          >
+            {caption}
+            <CaretRight
+              className="size-3 shrink-0 text-muted-foreground group-hover:text-primary"
+              aria-hidden
+            />
+          </button>
+        ) : (
+          caption
+        )
+      }
+      status={status}
+      complete={isFull}
+      highlighted={routeFocusHighlighted}
+    >
       {!isFull &&
         !recovery &&
         proficiencyChoice?.domain === 'expertise' &&
@@ -165,7 +132,7 @@ export function BuildClassProgressionChoiceCard({
         ) && <PendingProficiencyHint />}
 
       {chosenItems.length > 0 && (
-        <div className="flex flex-wrap gap-1.5 px-3 pb-2.5 border-t border-success/20 pt-2">
+        <div className="contents">
           {chosenItems.map((item) => (
             <BuildClassChosenItemBadge
               key={`${id}|${item.name}|${item.source ?? ''}`}
@@ -177,7 +144,31 @@ export function BuildClassProgressionChoiceCard({
           ))}
         </div>
       )}
-    </fieldset>
+      {optionalSkill ? (
+        <Button asChild variant="outline" size="sm" className="flex-shrink-0 ml-2 h-7 text-xs">
+          <Link to={addReadinessFocus('/build/proficiencies', classChoiceReadinessId(id))}>
+            {recovery ? 'Review saved skill' : selectedCount > 0 ? 'Edit skill' : 'Choose skill'}
+          </Link>
+        </Button>
+      ) : (
+        <Button
+          variant="outline"
+          size="sm"
+          className="flex-shrink-0 ml-2 h-7 text-xs"
+          onClick={onChoose}
+        >
+          {recovery
+            ? 'Review saved choice'
+            : historical && !setup
+              ? 'Confirm setup'
+              : historical && setup?.alreadyProficient === false
+                ? 'Edit setup'
+                : selectedCount > 0
+                  ? 'Edit'
+                  : 'Choose'}
+        </Button>
+      )}
+    </RaceChoiceRow>
   )
 }
 
@@ -192,7 +183,7 @@ function PendingProficiencyHint() {
   )
   if (!pending) return null
   return (
-    <p className="px-3 pb-3 text-xs text-muted-foreground">
+    <p className="basis-full text-xs text-muted-foreground @lg:text-right">
       <Link className="text-primary underline" to="/build/proficiencies">
         You still have proficiency choices to make.
       </Link>
@@ -208,7 +199,7 @@ export function BuildClassChosenItemBadge({
 }: {
   item: ChosenItem
   detailCollapsed: boolean
-  onSelectFeature: ProgressionChoiceCardProps['onSelectFeature']
+  onSelectFeature: ClassChoiceOptionRowProps['onSelectFeature']
   onExpandDetails: () => void
 }) {
   const showDetails = () => {
@@ -221,26 +212,27 @@ export function BuildClassChosenItemBadge({
     if (detailCollapsed) onExpandDetails()
   }
   return (
-    <button
+    <Button
       type="button"
-      onMouseEnter={showDetails}
+      variant="outline"
+      size="sm"
       onClick={showDetails}
       className={cn(
-        'inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs text-foreground transition-colors',
-        item.unavailable
-          ? 'border-warning/30 bg-warning/5 hover:border-warning/50 hover:bg-warning/15'
-          : 'border-success/30 bg-success/5 hover:border-success/50 hover:bg-success/15',
+        creatorChoicePillClass,
+        'hover:bg-primary/20 hover:text-primary',
+        item.unavailable &&
+          'border-warning/30 bg-warning/5 text-warning-foreground hover:bg-warning/15 hover:text-warning-foreground',
       )}
       data-availability={item.unavailable ? 'unavailable' : 'eligible'}
     >
       {item.unavailable && <Warning className="size-3 text-warning" weight="fill" />}
-      <span className="font-medium">{item.name}</span>
+      <span className="min-w-0 truncate">{item.name}</span>
       {(item.masteries?.length ?? 0) > 0 && (
         <span className="text-muted-foreground">
           · {item.masteries?.map((mastery) => mastery.name).join(', ')}
         </span>
       )}
       {item.unavailable && <span className="text-warning-foreground">· Unavailable</span>}
-    </button>
+    </Button>
   )
 }

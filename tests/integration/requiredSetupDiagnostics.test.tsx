@@ -29,6 +29,7 @@ import { resetCharacterStore, setActiveCharacter } from '../fixtures/characterSt
 import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 import { optionalClassSources } from '../fixtures/optionalClassFeatureFixtures'
 import { dragonSetupDocument } from '../fixtures/requiredSetupFixtures'
+import { chooseWorkbenchOption } from '../fixtures/workbenchChoiceFixtures'
 
 beforeEach(() => {
   resetCharacterStore()
@@ -250,7 +251,7 @@ test('class controller, Builder and readiness share filtered optional replacemen
     </MemoryRouter>,
   )
   if (!screen.queryByRole('group', { name: 'Canny expertise' }))
-    fireEvent.click(screen.getByRole('button', { name: /^Level 1\b/ }))
+    expect(screen.getByRole('region', { name: 'Level 1 options' })).toBeTruthy()
   expect(screen.getByRole('group', { name: 'Canny expertise' })).toBeTruthy()
   expect(screen.getByRole('group', { name: 'Canny languages' })).toBeTruthy()
   await act(async () => {
@@ -356,25 +357,17 @@ test('source-free recovery levels keep each adopted replacement independently cl
       <BuildClassPage />
     </MemoryRouter>,
   )
-  const trigger = (
-    await screen.findByText('Level 1', { selector: '[data-slot="accordion-trigger"] span' })
-  ).closest('button')!
-  if (trigger.getAttribute('data-state') === 'closed') fireEvent.click(trigger)
+  await screen.findByRole('region', { name: 'Level 1 options' })
+
   expect(screen.getAllByText(/Source unavailable/)).toHaveLength(2)
-  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Natural Explorer' }), {
-    button: 0,
-    ctrlKey: false,
-  })
+  await chooseWorkbenchOption('Natural Explorer replacement', 'Natural Explorer')
   let saved = useCharacterStore.getState().activeCharacter!
   expect(saved.optionalClassFeatureAdoptions?.map((row) => row.target)).toEqual([
     'class-feature|favored foe|ranger|phb|1|tce',
   ])
   expect(saved.features).toEqual(character.features)
   expect(screen.getAllByText(/Source unavailable/)).toHaveLength(1)
-  fireEvent.mouseDown(screen.getByRole('tab', { name: 'Favored Enemy' }), {
-    button: 0,
-    ctrlKey: false,
-  })
+  await chooseWorkbenchOption('Favored Enemy replacement', 'Favored Enemy')
   saved = characterPersistenceSchema.parse(
     JSON.parse(JSON.stringify(useCharacterStore.getState().activeCharacter)),
   )

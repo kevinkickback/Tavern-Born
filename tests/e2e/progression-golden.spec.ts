@@ -334,8 +334,7 @@ async function createCharacter(
 async function chooseWeaponMastery(page: Page, level = 1, count = 3, previous = 0) {
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   const levelName = new RegExp(`^Level ${level}\\b`)
-  const trigger = page.getByRole('button', { name: levelName })
-  if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click()
+
   const group = page
     .getByRole('region', { name: levelName })
     .getByRole('group', { name: 'Weapon Mastery', exact: true })
@@ -359,7 +358,6 @@ async function chooseWeaponMastery(page: Page, level = 1, count = 3, previous = 
 
 async function assertCurrentHpMatchesMaximum(page: Page, maximum: number) {
   const controls = page.getByRole('complementary', { name: 'Manual Adjustments' })
-  await controls.getByRole('tab', { name: 'Stats' }).click()
   await controls.getByRole('button', { name: 'Manage Hit Points' }).click()
   const hpDialog = page.getByRole('dialog', { name: 'Manage Hit Points' })
   await expect(hpDialog.getByLabel('Current HP')).toHaveValue(String(maximum))
@@ -380,18 +378,18 @@ async function levelClassTo(
       .or(page.getByRole('banner').getByText(pattern))
   const currentLevelText = await characterLevel(/\bLevel \d+/).textContent()
   const currentLevel = Number(currentLevelText?.match(/\bLevel (\d+)/)?.[1] ?? 1)
-  const controls = page.getByRole('complementary', { name: 'Manual Adjustments' })
+  const controls = page.getByRole('group', { name: 'Class level controls' })
 
   for (const level of LEVEL_SEQUENCE.filter(
     (candidate) => candidate > currentLevel && candidate <= targetLevel,
   )) {
-    await page.getByRole('link', { name: /^Overview\b/ }).click()
-    await controls.getByRole('tab', { name: 'Levels' }).click()
+    await page.getByRole('link', { name: 'Class', exact: true }).click()
     await controls
       .getByRole('button', { name: /^Add a level to / })
       .first()
       .click()
-    await expect(controls.getByText(new RegExp(`^Level ${level} ·`))).toBeVisible()
+    await expect(controls.getByRole('status', { name: 'Class level' })).toHaveText(String(level))
+    await page.getByRole('link', { name: /^Overview\b/ }).click()
     const maximum = Number(
       await page
         .getByText('Max HP', { exact: true })
@@ -410,8 +408,11 @@ async function levelClassTo(
 
 async function chooseSubclass(page: Page, level: number, name: string, dialogName: string) {
   await page.getByRole('link', { name: 'Class', exact: true }).click()
-  await page.getByRole('button', { name: new RegExp(`Level ${level}\\b`) }).click()
-  await page.getByRole('button', { name: 'Choose', exact: true }).click()
+  await page
+    .getByRole('region', { name: `Level ${level} options` })
+    .getByRole('group', { name: dialogName })
+    .getByRole('button', { name: 'Choose', exact: true })
+    .click()
   const dialog = page.getByRole('dialog', { name: dialogName })
   await dialog.getByRole('button').filter({ hasText: name }).click()
   await dialog.getByRole('button', { name: 'Confirm' }).click()
@@ -423,10 +424,9 @@ async function resolveAbilityScoreImprovements(page: Page, levels: number[]) {
   await page.getByRole('link', { name: 'Class', exact: true }).click()
 
   for (const [index, level] of levels.entries()) {
-    const trigger = page.getByRole('button', { name: new RegExp(`Level ${level}\\b`) })
-    if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click()
-    const levelRegion = page.getByRole('region', { name: new RegExp(`Level ${level}\\b`) })
-    await levelRegion.getByLabel('Ability Score Increase').click()
+    const levelRegion = page.getByRole('region', { name: `Level ${level} options` })
+    await levelRegion.getByRole('combobox', { name: 'Improvement type' }).click()
+    await page.getByRole('option', { name: 'Ability Score Increase', exact: true }).click()
     await levelRegion.getByRole('button', { name: 'Apply' }).click()
 
     const dialog = page.getByRole('dialog', { name: `Ability Score Increase — Level ${level}` })
@@ -445,12 +445,10 @@ async function chooseSpellGain(
 ) {
   if (!plan) return
   await page.getByRole('link', { name: 'Class', exact: true }).click()
-  const trigger = page.getByRole('button', { name: new RegExp('^Level ' + plan.level + ',') })
-  if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click()
+
   const section = page
-    .getByRole('region', { name: new RegExp('^Level ' + plan.level + '\\b') })
-    .getByText('Spell Selection', { exact: true })
-    .locator('xpath=../..')
+    .getByRole('region', { name: `Level ${plan.level} options` })
+    .getByRole('group', { name: 'Spell Selection', exact: true })
     .locator('..')
   await section.getByRole('button', { name: /^(Choose|Edit)$/ }).click()
   const draft = page.getByRole('dialog', { name: className + ' spells at level ' + plan.level })

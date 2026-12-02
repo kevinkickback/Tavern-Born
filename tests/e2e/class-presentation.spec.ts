@@ -12,9 +12,10 @@ import {
   selectCharacterFromHome,
 } from './helpers/startup'
 
-test('@focused Class header and replacement tabs preserve independent choices through reopening', async ({
+test('@focused Class header, level filter and replacement choices preserve independent choices through reopening', async ({
   page,
-}) => {
+}, info) => {
+  await page.setViewportSize({ width: 2560, height: 1440 })
   const fixture = makeCannyFixture(6)
   const { data } = makeOptionalClassSourceData()
   data.skills = fixture.data.skills
@@ -55,25 +56,59 @@ test('@focused Class header and replacement tabs preserve independent choices th
   await selectCharacterFromHome(page, character.name)
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   const header = page.getByRole('region', { name: 'Selected class' })
-  await expect(header.getByRole('heading', { name: 'Ranger Level 6', exact: true })).toBeVisible()
+  await expect(header.getByRole('heading', { name: 'Ranger', exact: true })).toBeVisible()
   await expect(header.locator('img')).toHaveAttribute('src', /ranger\.svg/)
   await expect(header.getByRole('link')).toHaveCount(0)
-  await expect(header.getByRole('button')).toHaveCount(0)
-  await expect(header.getByText(`PHB · ${subclass.name}`, { exact: true })).toBeVisible()
-  const level = page.getByRole('button', { name: /^Level 1,/ })
-  await level.click()
-  await expect(level.getByText(/\d+ Features?/)).toBeVisible()
-  const deft = page.getByRole('tab', { name: /^Deft Explorer/ })
-  const natural = page.getByRole('tab', { name: /^Natural Explorer/ })
-  const enemy = page.getByRole('tab', { name: /^Favored Enemy/ })
-  const foe = page.getByRole('tab', { name: /^Favored Foe/ })
-  await deft.click()
-  await expect(deft).toHaveAttribute('aria-selected', 'true')
-  await expect(enemy).toHaveAttribute('aria-selected', 'true')
-  const canny = page.getByRole('tabpanel', { name: /^Deft Explorer/ })
-  await expect(deft).toHaveAccessibleName('Deft Explorer')
-  await expect(natural).toHaveAccessibleName('Natural Explorer')
-  await expect(canny.getByRole('button', { name: 'View Deft Explorer' })).toHaveCount(0)
+  await expect(header.getByRole('button', { name: 'Add a level to Ranger' })).toBeVisible()
+  const paneHeading = page.getByRole('heading', { name: 'Current class', exact: true })
+  const paneHeader = paneHeading.locator('..')
+  const multiclass = paneHeader.getByRole('button', { name: 'Multiclass', exact: true })
+  const switcher = paneHeader.getByRole('combobox', { name: 'Switch class' })
+  await expect(multiclass).toBeVisible()
+  await expect(header.getByText('PHB', { exact: true })).toBeVisible()
+  await expect(header.getByText(subclass.name, { exact: true })).toHaveCount(0)
+  await expect(header.getByRole('status', { name: 'Class level' })).toHaveText('6')
+  const options = page.getByRole('region', { name: 'Class Options' })
+  expect((await options.boundingBox())?.height).toBeCloseTo(360, 0)
+  const filter = options.getByRole('combobox', { name: 'Filter class options by level' })
+  const level = options.getByRole('region', { name: 'Level 1 options' })
+  const levelTwo = options.getByRole('region', { name: 'Level 2 options' })
+  await expect(filter).toHaveText('All levels')
+  await expect(level).toBeVisible()
+  await expect(levelTwo).toBeVisible()
+  await filter.click()
+  await page.getByRole('option', { name: 'Level 2', exact: true }).click()
+  await expect(level).toHaveCount(0)
+  await expect(levelTwo).toBeVisible()
+  const features = page.getByRole('region', { name: 'Class features' })
+  const equipment = features.getByRole('button', { name: 'Starting equipment', exact: true })
+  await expect(equipment.getByText('Lvl 1', { exact: true })).toBeVisible()
+  expect(
+    await equipment.evaluate((button) =>
+      Number.parseFloat(getComputedStyle(button.parentElement!).rowGap),
+    ),
+  ).toBeGreaterThan(0)
+  const feature = features.getByRole('button', { name: 'Spellcasting', exact: true })
+  await expect(feature.getByText('Lvl 2', { exact: true })).toBeVisible()
+  await feature.click()
+  await expect(
+    page.getByRole('heading', { level: 3, name: 'Spellcasting', exact: true }),
+  ).toBeVisible()
+  await filter.click()
+  await page.getByRole('option', { name: 'All levels', exact: true }).click()
+  await expect(level).toBeVisible()
+  const choose = async (label: string, name: string) => {
+    const group = level.getByRole('group', { name: label })
+    const tag = group.getByRole('button', { name: /^Change .* for/ })
+    if (await tag.count()) await tag.click()
+    await group.getByRole('combobox').click()
+    await page.getByRole('option', { name, exact: true }).click()
+  }
+  const natural = 'Natural Explorer replacement'
+  const enemy = 'Favored Enemy replacement'
+  await choose(natural, 'Deft Explorer')
+  await expect(level.getByRole('combobox', { name: enemy })).toBeVisible()
+  const canny = level.getByRole('region', { name: 'Deft Explorer', exact: true })
   await expect(canny.getByRole('group', { name: 'Canny expertise' })).toBeVisible()
   await expect(canny.getByRole('group', { name: 'Canny languages' })).toBeVisible()
   await canny
@@ -89,20 +124,19 @@ test('@focused Class header and replacement tabs preserve independent choices th
   await expect(modal.getByText('proficiency:expertise:survival', { exact: true })).toHaveCount(0)
   await page.screenshot({ path: '.tmp/optional38/class-compact-expertise-modal-v1.png' })
   await modal.getByRole('button', { name: 'Cancel', exact: true }).click()
-  // Three Canny picks plus the coupled Favored Enemy setup duty.
-  await expect(level.getByText('4 pending choices', { exact: true })).toBeVisible()
-  await deft.focus()
-  await page.keyboard.press('ArrowLeft')
-  await expect(natural).toBeFocused()
-  await expect(deft).toHaveAttribute('aria-selected', 'true')
+  await expect(level.getByText(/pending choices?/i)).toHaveCount(0)
+  const deftTag = level.getByRole('button', { name: /Change Deft Explorer for/ })
+  await deftTag.focus()
   await page.keyboard.press('Enter')
-  await expect(natural).toHaveAttribute('aria-selected', 'true')
-  await expect(canny).toHaveCount(0)
-  await deft.click()
-  await foe.click()
-  await expect(level.getByText('3 pending choices', { exact: true })).toBeVisible()
-  await natural.click()
-  await expect(foe).toHaveAttribute('aria-selected', 'true')
+  const naturalPicker = level.getByRole('combobox', { name: natural })
+  await expect(naturalPicker).toBeFocused()
+  await expect(naturalPicker).toHaveAttribute('aria-expanded', 'false')
+  await page.keyboard.press('Escape')
+  await expect(deftTag).toBeFocused()
+  await expect(canny).toBeVisible()
+  await choose(enemy, 'Favored Foe')
+  await choose(natural, 'Natural Explorer')
+  await expect(level.getByRole('button', { name: /Change Favored Foe for/ })).toBeVisible()
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect
     .poll(async () => {
@@ -115,50 +149,34 @@ test('@focused Class header and replacement tabs preserve independent choices th
   await page.reload()
   await selectCharacterFromHome(page, character.name)
   await page.getByRole('link', { name: 'Class', exact: true }).click()
-  await page.getByRole('button', { name: /^Level 1,/ }).click()
-  await expect(natural).toHaveAttribute('aria-selected', 'true')
-  await expect(foe).toHaveAttribute('aria-selected', 'true')
-  {
-    const switcher = page.getByRole('combobox', { name: 'Switch class' })
-    await switcher.click()
-    await page.getByRole('option', { name: 'Fighter · Level 1' }).click()
-    await expect(
-      header.getByRole('heading', { name: 'Fighter Level 1', exact: true }),
-    ).toBeVisible()
-    await switcher.click()
-    await page.getByRole('option', { name: 'Ranger · Level 6' }).click()
-    await expect(header.getByRole('heading', { name: 'Ranger Level 6', exact: true })).toBeVisible()
-  }
-  await deft.click()
-  await page.getByRole('button', { name: /^Level 2,/ }).click()
-  const focus = page.getByRole('checkbox', { name: 'Spellcasting Focus', exact: true })
-  const focusCard = focus.locator('..').locator('..')
-  const focusDetails = page.getByRole('button', { name: 'Spellcasting Focus', exact: true })
-  await expect(focusDetails).toHaveCount(1)
-  await expect(focus).not.toBeChecked()
+  await expect(level.getByRole('combobox', { name: natural })).toBeVisible()
+  await expect(level.getByRole('button', { name: /Change Favored Foe for/ })).toBeVisible()
+  await switcher.click()
+  await page.getByRole('option', { name: 'Fighter · Level 1' }).click()
+  await expect(header.getByRole('heading', { name: 'Fighter', exact: true })).toBeVisible()
+  await switcher.click()
+  await page.getByRole('option', { name: 'Ranger · Level 6' }).click()
+  await expect(header.getByRole('heading', { name: 'Ranger', exact: true })).toBeVisible()
+  await choose(natural, 'Deft Explorer')
+  const addFocus = levelTwo.getByRole('button', { name: 'Add Spellcasting Focus', exact: true })
+  const removeFocus = levelTwo.getByRole('button', {
+    name: 'Remove Spellcasting Focus',
+    exact: true,
+  })
+  const focusDetails = levelTwo.getByRole('button', { name: 'Spellcasting Focus', exact: true })
   await focusDetails.click()
-  await expect(page.getByRole('heading', { name: 'Spellcasting Focus', exact: true })).toBeVisible()
-  await expect(focus).not.toBeChecked()
-  await focusDetails.press('Enter')
-  await expect(focus).not.toBeChecked()
-  await focus.check()
-  await expect(focus).toBeChecked()
-  await expect(focusCard).toHaveClass(/border-accent bg-accent\/10/)
   await expect(
-    focusCard.getByRole('button', { name: 'Spellcasting Focus', exact: true }),
-  ).toHaveCount(1)
-  await expect(focusDetails).toHaveCount(1)
-  await expect(page.getByRole('button', { name: 'View Spellcasting Focus' })).toHaveCount(0)
-  await focusDetails.click()
-  await focusDetails.press('Space')
-  await expect(focus).toBeChecked()
-  await expect(page.getByRole('heading', { name: 'Spellcasting Focus', exact: true })).toBeVisible()
-  await focus.uncheck()
-  await expect(focus).not.toBeChecked()
-  await expect(focusDetails).toHaveCount(1)
-  await focus.press('Space')
-  await expect(focus).toBeChecked()
-  const viewport = header.locator('..').locator('[data-slot="scroll-area-viewport"]').first()
+    page.getByRole('heading', { level: 3, name: 'Spellcasting Focus', exact: true }),
+  ).toBeVisible()
+  await expect(addFocus).toBeVisible()
+  await addFocus.click()
+  await expect(removeFocus).toBeVisible()
+  await focusDetails.focus()
+  await page.keyboard.press('Enter')
+  await expect(removeFocus).toBeVisible()
+  await removeFocus.click()
+  await expect(addFocus).toBeVisible()
+  const viewport = options.locator('div.overflow-y-auto').first()
   const originalTop = await header.evaluate((element) => element.getBoundingClientRect().top)
   await viewport.evaluate((element) => {
     element.scrollTop = element.scrollHeight
@@ -166,7 +184,7 @@ test('@focused Class header and replacement tabs preserve independent choices th
   await expect.poll(() => viewport.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
   await expect(header).toBeVisible()
   expect(await header.evaluate((element) => element.getBoundingClientRect().top)).toBe(originalTop)
-  await focusCard.scrollIntoViewIfNeeded()
+  await focusDetails.scrollIntoViewIfNeeded()
   await page.screenshot({
     path: '.tmp/optional38/optional-card-details-selected-v1.png',
     fullPage: true,
@@ -179,4 +197,40 @@ test('@focused Class header and replacement tabs preserve independent choices th
     fullPage: true,
   })
   await page.screenshot({ path: '.tmp/optional38/class-presentation-desktop.png', fullPage: true })
+  await page.screenshot({ path: info.outputPath('class-1440p.png') })
+
+  await page.setViewportSize({ width: 1280, height: 720 })
+  expect((await options.boundingBox())?.height).toBeCloseTo(252, 0)
+  await expect(multiclass).toBeVisible()
+  await expect(switcher).toBeVisible()
+  const [headingBox, multiclassBox, switcherBox, paneBox] = await Promise.all([
+    paneHeading.boundingBox(),
+    multiclass.boundingBox(),
+    switcher.boundingBox(),
+    paneHeader.boundingBox(),
+  ])
+  expect(headingBox!.x + headingBox!.width).toBeLessThanOrEqual(multiclassBox!.x)
+  expect(multiclassBox!.x + multiclassBox!.width).toBeLessThanOrEqual(switcherBox!.x)
+  expect(switcherBox!.x + switcherBox!.width).toBeLessThanOrEqual(paneBox!.x + paneBox!.width)
+  const headerHeight = (name: string) =>
+    page
+      .getByRole('heading', { name, exact: true })
+      .locator('..')
+      .evaluate((element) => element.getBoundingClientRect().height)
+  const optionsHeight = await headerHeight('Class Options')
+  await page.screenshot({ path: info.outputPath('class-minimum-window.png') })
+
+  await page.setViewportSize({ width: 900, height: 760 })
+  await page.getByRole('tab', { name: 'Class and options' }).click()
+  await expect(header.getByRole('status', { name: 'Class level' })).toHaveText('6')
+  await expect(
+    options.getByRole('combobox', { name: 'Filter class options by level' }),
+  ).toBeVisible()
+  await expect(options.getByRole('heading', { name: 'Class Options', exact: true })).toBeVisible()
+  await page.screenshot({ path: info.outputPath('class-compact.png') })
+
+  for (const origin of ['Race', 'Background']) {
+    await page.getByRole('link', { name: origin, exact: true }).click()
+    expect(await headerHeight(`${origin} Options`)).toBeCloseTo(optionsHeight, 0)
+  }
 })

@@ -35,13 +35,11 @@ test('@focused Class spell-list adoption uses the existing Spells preparation an
   await selectCharacterFromHome(page, character.name)
   const adoption = async () => {
     await page.getByRole('link', { name: 'Class', exact: true }).click()
-    const level = page.getByRole('button', { name: /^Level 1,/ })
-    if ((await level.getAttribute('data-state')) === 'closed') await level.click()
-    return page.getByRole('checkbox', { name: /Additional Cleric Spells/ })
+    await expect(page.getByRole('region', { name: 'Level 1 options' })).toBeVisible()
+    return page.getByRole('region', { name: 'Level 1 options' })
   }
   const choice = await adoption()
-  await expect(choice).not.toBeChecked()
-  await choice.check()
+  await choice.getByRole('button', { name: 'Add Additional Cleric Spells' }).click()
   await page.getByRole('link', { name: 'Spells', exact: true }).click()
   const row = page
     .getByRole('region', { name: /Cleric/ })
@@ -67,15 +65,14 @@ test('@focused Class spell-list adoption uses the existing Spells preparation an
   await page.reload()
   await selectCharacterFromHome(page, character.name)
   const reopened = await adoption()
-  await expect(reopened).toBeChecked()
-  await reopened.uncheck()
+  await reopened.getByRole('button', { name: 'Remove Additional Cleric Spells' }).click()
   await page.getByRole('link', { name: 'Spells', exact: true }).click()
   await expect(page.getByText('Aura of Vitality|PHB — saved preparation unavailable')).toBeVisible()
   await page.getByRole('button', { name: 'Unprepare saved choice', exact: true }).click()
   await expect(page.getByText('Aura of Vitality|PHB — saved preparation unavailable')).toHaveCount(
     0,
   )
-  await (await adoption()).check()
+  await (await adoption()).getByRole('button', { name: 'Add Additional Cleric Spells' }).click()
   await page.getByRole('link', { name: 'Spells', exact: true }).click()
   await expect(row.getByTitle('Not prepared — click to prepare')).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -104,12 +101,12 @@ test('@focused Primal Awareness grants survive save/reopen and disappear with th
   await selectCharacterFromHome(page, character.name)
   const openClass = async () => {
     await page.getByRole('link', { name: 'Class', exact: true }).click()
-    const level = page.getByRole('button', { name: /^Level 3,/ })
-    if ((await level.getAttribute('data-state')) === 'closed') await level.click()
-    return page.getByRole('tablist', { name: 'Primeval Awareness replacement' })
+    await expect(page.getByRole('region', { name: 'Level 3 options' })).toBeVisible()
+    return page.getByRole('group', { name: 'Primeval Awareness replacement' })
   }
   const choices = await openClass()
-  await choices.getByRole('tab', { name: 'Primal Awareness', exact: true }).click()
+  await choices.getByRole('combobox').click()
+  await page.getByRole('option', { name: 'Primal Awareness', exact: true }).click()
   await page.getByRole('link', { name: 'Spells', exact: true }).click()
   const ranger = page.getByRole('region', { name: /Ranger/ })
   await expect(
@@ -134,12 +131,13 @@ test('@focused Primal Awareness grants survive save/reopen and disappear with th
   await page.reload()
   await selectCharacterFromHome(page, character.name)
   const reopened = await openClass()
-  await expect(
-    reopened.getByRole('tab', { name: 'Primal Awareness', exact: true }),
-  ).toHaveAttribute('data-state', 'active')
+  await expect(reopened.getByRole('button', { name: /Change Primal Awareness for/ })).toBeVisible()
   await page.getByRole('link', { name: 'Spells', exact: true }).click()
   await expect(ranger.getByRole('button', { name: 'Beast Sense', exact: true })).toBeVisible()
-  await (await openClass()).getByRole('tab', { name: 'Primeval Awareness', exact: true }).click()
+  const saved = await openClass()
+  await saved.getByRole('button', { name: /Change Primal Awareness for/ }).click()
+  await saved.getByRole('combobox').click()
+  await page.getByRole('option', { name: 'Primeval Awareness', exact: true }).click()
   await page.getByRole('link', { name: 'Spells', exact: true }).click()
   await expect(ranger.getByRole('button', { name: 'Speak with Animals', exact: true })).toHaveCount(
     0,

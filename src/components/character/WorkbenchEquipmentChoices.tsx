@@ -1,28 +1,27 @@
-import { type ComponentProps, useLayoutEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import type { ComponentProps } from 'react'
 import { GenericEquipmentSelect } from '@/components/character/GenericEquipmentSelect'
-import { CreatorChoicePill, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
+import { RaceChoiceRow } from '@/components/character/RaceChoiceRow'
 import type { StartingEquipmentBlocks } from '@/components/character/StartingEquipmentBlocks'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+  type WorkbenchChoiceOption,
+  WorkbenchChoiceSelect,
+} from '@/components/character/WorkbenchChoiceSelect'
 import {
   formatEquipmentChoiceLabel,
   getEquipmentBlockSelection,
+  getStartingEquipmentChoiceLabels,
   isStartingEquipmentItemChoiceComplete,
   isStartingEquipmentPackageAvailable,
   type ResolvedEquipmentBlock,
 } from '@/lib/5etools/startingEquipment'
 import { startingItemKey } from '@/lib/5etools/startingEquipmentPolicy'
-import { getBackgroundEquipmentLabels } from '@/pages/build/background/model/data'
 
-type EquipmentPicker = ComponentProps<typeof StartingEquipmentBlocks>
+type EquipmentPicker = Pick<
+  ComponentProps<typeof StartingEquipmentBlocks>,
+  'blocks' | 'choices' | 'itemChoices' | 'onBlockChange' | 'onItemChange'
+>
 
-export function getBackgroundEquipmentDecisions(
+export function getWorkbenchEquipmentDecisions(
   blocks: EquipmentPicker['blocks'],
   choices: EquipmentPicker['choices'],
   committedChoices: EquipmentPicker['choices'],
@@ -44,145 +43,63 @@ export function getBackgroundEquipmentDecisions(
   })
 }
 
-type EquipmentOption = { value: string; label: string; disabled?: boolean }
-
-function EquipmentChoiceSelect({
-  title,
-  label,
-  placeholder,
-  options,
-  selected,
-  status,
-  onChange,
-  focusFallback,
-}: {
-  title: string
-  label: string
-  placeholder: string
-  options: EquipmentOption[]
-  selected?: EquipmentOption
-  status?: string
-  onChange: (value: string) => void
-  focusFallback: () => void
-}) {
-  const [editing, setEditing] = useState(false)
-  const chooser = useRef<HTMLButtonElement>(null)
-  const tag = useRef<HTMLButtonElement>(null)
-  const returnToTag = useRef(false)
-  useLayoutEffect(() => {
-    if (editing) chooser.current?.focus()
-    else if (returnToTag.current) {
-      returnToTag.current = false
-      tag.current?.focus()
-    }
-  }, [editing])
-  const isChosen = !!selected && !editing
-  return (
-    <RaceChoiceRow title={title} complete={isChosen} status={status}>
-      {isChosen ? (
-        <CreatorChoicePill
-          description={selected.label}
-          remove={{
-            label: `Change ${selected.label} for ${title.toLowerCase()}`,
-            onClick: () => setEditing(true),
-            ref: tag,
-          }}
-        >
-          {selected.label}
-        </CreatorChoicePill>
-      ) : (
-        <Select
-          onOpenChange={(open) => {
-            if (!open) setEditing(false)
-          }}
-          value=""
-          onValueChange={(key) => {
-            try {
-              onChange(key)
-            } catch (error) {
-              toast.error(
-                error instanceof Error ? error.message : 'The choice could not be applied.',
-              )
-            }
-          }}
-        >
-          <SelectTrigger
-            ref={chooser}
-            aria-label={label}
-            onKeyDown={(event) => {
-              if (!editing || event.key !== 'Escape') return
-              event.preventDefault()
-              returnToTag.current = true
-              setEditing(false)
-            }}
-          >
-            <SelectValue placeholder={placeholder} />
-          </SelectTrigger>
-          <SelectContent
-            className="max-w-sm"
-            onCloseAutoFocus={(event) => {
-              if (tag.current) {
-                event.preventDefault()
-                tag.current.focus()
-              } else if (!chooser.current) {
-                event.preventDefault()
-                focusFallback()
-              }
-            }}
-          >
-            {options.map((option) => (
-              <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
-                <span>{option.label}</span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
-    </RaceChoiceRow>
-  )
-}
-
 function packageOptions(
   block: ResolvedEquipmentBlock,
   itemChoices: EquipmentPicker['itemChoices'],
-): EquipmentOption[] {
+): WorkbenchChoiceOption[] {
   return block.choiceKeys.map((value) => {
     const pkg = block.options[value]
     return {
       value,
       label:
-        getBackgroundEquipmentLabels(pkg, itemChoices).join(', ') || 'No additional items or coin',
+        getStartingEquipmentChoiceLabels(pkg, itemChoices).join(', ') ||
+        'No additional items or coin',
       disabled: !isStartingEquipmentPackageAvailable(pkg),
     }
   })
 }
 
-export function BackgroundEquipmentChoices({
+export function WorkbenchEquipmentChoices({
   decisions,
   picker,
+  owner,
   focusFallback,
 }: {
-  decisions: ReturnType<typeof getBackgroundEquipmentDecisions>
+  decisions: ReturnType<typeof getWorkbenchEquipmentDecisions>
   picker: EquipmentPicker
+  owner: 'Background' | 'Class'
   focusFallback: () => void
 }) {
+  const Block = owner === 'Class' ? 'fieldset' : 'div'
   const multiplePackages = decisions.filter(({ choosePackage }) => choosePackage).length > 1
   return decisions.map(({ block, optionKey, choosePackage, selectedPackage, itemChoices }) => (
-    <div key={block.index}>
+    <Block
+      key={block.index}
+      aria-label={
+        owner === 'Class'
+          ? `Class starting equipment choice ${block.index + 1} configuration`
+          : undefined
+      }
+    >
       {choosePackage &&
         (() => {
           const options = packageOptions(block, picker.itemChoices)
           return (
-            <EquipmentChoiceSelect
+            <WorkbenchChoiceSelect
               title={
                 multiplePackages
                   ? `Starting Equipment · Choice ${block.index + 1}`
                   : 'Starting Equipment'
               }
-              label={`Background starting equipment choice ${block.index + 1}`}
+              label={`${owner} starting equipment choice ${block.index + 1}`}
               placeholder="Choose items"
               options={options}
               selected={options.find(({ value }) => value === selectedPackage)}
+              changeLabel={
+                selectedPackage
+                  ? `Change ${options.find(({ value }) => value === selectedPackage)?.label} for starting equipment`
+                  : undefined
+              }
               status={
                 picker.choices[block.index] && !selectedPackage
                   ? 'Saved package unavailable'
@@ -214,13 +131,16 @@ export function BackgroundEquipmentChoices({
             ? options.find((item) => item.value === startingItemKey(value[0]))
             : undefined
           return (
-            <EquipmentChoiceSelect
+            <WorkbenchChoiceSelect
               key={choice.key}
               title={title}
               label={label}
               placeholder="Choose item"
               options={options}
               selected={selected}
+              changeLabel={
+                selected ? `Change ${selected.label} for ${title.toLowerCase()}` : undefined
+              }
               status={
                 value.length > 0 && !selected
                   ? `Unavailable: ${value[0].name} (${value[0].source})`
@@ -246,6 +166,6 @@ export function BackgroundEquipmentChoices({
           </RaceChoiceRow>
         )
       })}
-    </div>
+    </Block>
   ))
 }

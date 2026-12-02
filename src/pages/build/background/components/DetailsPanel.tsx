@@ -4,12 +4,14 @@ import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { WorkspaceDetailContent } from '@/components/workspace'
-import type { ResolvedEquipmentBlock } from '@/lib/5etools/startingEquipment'
+import {
+  getStartingEquipmentChoiceLabels,
+  type ResolvedEquipmentBlock,
+} from '@/lib/5etools/startingEquipment'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { cn } from '@/lib/utils'
 import {
   type BackgroundProficiencyDetails,
-  getBackgroundEquipmentLabels,
   getBackgroundFeatureSections,
   getBackgroundNarrativeEntries,
 } from '@/pages/build/background/model/data'
@@ -43,7 +45,7 @@ function EquipmentSection({
       const pkg = block.options[key]
       if (!pkg) return []
       for (const issue of pkg.fixedIssues ?? []) issues.add(issue)
-      const labels = getBackgroundEquipmentLabels(pkg)
+      const labels = getStartingEquipmentChoiceLabels(pkg)
       return block.isFixed
         ? labels.map((label, index) => ({ key: `${key}:${index}`, label }))
         : [{ key, label: labels.join(', ') || 'No additional items or coin' }]

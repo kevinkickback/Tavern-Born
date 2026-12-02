@@ -1,7 +1,8 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
-import { ManualAdjustments } from '@/components/character/ManualAdjustments'
+import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -28,8 +29,12 @@ test('actual multiclass UI keeps newly derived Scout grants with matching owners
   useGameDataStore.setState({ gameData: f.data })
   setActiveCharacter(f.character)
   const user = userEvent.setup()
-  render(<ManualAdjustments />)
-  await user.click(screen.getByRole('tab', { name: 'Multiclass' }))
+  render(
+    <MemoryRouter>
+      <BuildClassPage />
+    </MemoryRouter>,
+  )
+  await user.click(screen.getByRole('button', { name: 'Multiclass' }))
   await user.click(screen.getByRole('combobox'))
   await user.click(await screen.findByRole('option', { name: /Fighter\s*\(PHB\)/ }))
   await user.click(screen.getByRole('button', { name: 'Add' }))
@@ -52,7 +57,6 @@ test('actual multiclass UI keeps newly derived Scout grants with matching owners
     method: 'average',
   })
   expect(characterPersistenceSchema.safeParse(current).success).toBe(true)
-  await user.click(screen.getByRole('tab', { name: 'Levels' }))
   await user.click(screen.getByRole('button', { name: 'Remove a level from Fighter' }))
   await user.click(screen.getByRole('button', { name: /^Remove$/ }))
   const restored = useCharacterStore.getState().activeCharacter!

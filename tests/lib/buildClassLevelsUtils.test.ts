@@ -45,6 +45,5 @@ describe('buildClassLevelsUtils', () => {
     })
     expect(levelData.passiveFeatures.map((f) => f.name)).toEqual(['Spellcasting', 'Fighting Style'])
     expect(levelData.choiceCount).toBe(2)
-    expect(levelData.totalCount).toBe(4)
   })
 })

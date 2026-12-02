@@ -73,11 +73,9 @@ test('actual Scout fixed circles are filled and locked, Sources records subclass
 test('actual Banneret Class confirms history, uses the shared fallback modal and retains setup after clearing', async () => {
   const f = makeFixedCharacterFixture('Fighter')
   mount(f, 'class')
-  const level = (
-    await screen.findByText('Level 7', { selector: '[data-slot="accordion-trigger"] span' })
-  ).closest('button')!
-  if (level.getAttribute('data-state') === 'closed') fireEvent.click(level)
-  const card = within(screen.getByLabelText('Royal Envoy skills', { selector: 'fieldset' }))
+  await screen.findByRole('region', { name: 'Level 7 options' })
+
+  const card = within(screen.getByRole('group', { name: 'Royal Envoy skills' }))
   fireEvent.click(card.getByRole('button', { name: 'Confirm setup' }))
   let dialog = within(screen.getByRole('dialog'))
   expect(dialog.getByText(/When you gained this feature/)).toBeTruthy()
@@ -102,7 +100,7 @@ test('actual Banneret Class confirms history, uses the shared fallback modal and
   expect(corrected.classChoiceSelections![0].selected).toEqual([])
   expect(corrected.proficiencies.skills).toEqual(['persuasion'])
   expect(
-    within(screen.getByLabelText('Royal Envoy skills', { selector: 'fieldset' })).getByText(
+    within(screen.getByRole('group', { name: 'Royal Envoy skills' })).getByText(
       'Proficiency setup confirmed',
     ),
   ).toBeTruthy()

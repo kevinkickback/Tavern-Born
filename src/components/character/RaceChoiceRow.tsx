@@ -84,6 +84,7 @@ export function CreatorSpellPills({
 
 export function RaceChoiceRow({
   ref,
+  label,
   title,
   detail,
   status,
@@ -93,7 +94,8 @@ export function RaceChoiceRow({
   children,
 }: {
   ref?: Ref<HTMLElement>
-  title: string
+  label?: string
+  title: ReactNode
   detail?: ReactNode
   status?: string
   pending?: boolean
@@ -104,6 +106,8 @@ export function RaceChoiceRow({
   return (
     <section
       ref={ref}
+      role={label ? 'group' : undefined}
+      aria-label={label}
       data-race-choice-pending={pending || undefined}
       className={cn(
         'grid min-w-0 gap-2 border-b border-border/70 py-3 @lg:grid-cols-[minmax(8rem,1fr)_minmax(0,1.7fr)] @lg:items-center @lg:gap-4',

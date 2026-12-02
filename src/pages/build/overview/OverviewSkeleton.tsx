@@ -67,14 +67,10 @@ export function OverviewSectionsPlaceholder({
             <div className="flex min-h-11 items-center pb-1 text-base font-semibold">
               Manual Adjustments
             </div>
-            <div className="grid h-8 grid-cols-3 place-items-center border-b border-border">
-              <div className="h-2.5 w-10 max-w-full rounded-full bg-muted" />
-              <div className="h-2.5 w-16 max-w-full rounded-full bg-muted" />
-              <div className="h-2.5 w-9 max-w-full rounded-full bg-muted" />
-            </div>
-            <div className="flex min-h-11 items-center gap-2.5 pt-2.5">
-              <div className="size-8 shrink-0 rounded-md bg-muted" />
-              <div className="h-2.5 w-24 max-w-full rounded-full bg-muted" />
+            <div className="flex justify-center gap-2 pt-2.5">
+              {['hp', 'ac', 'movement'].map((stat) => (
+                <div key={stat} className="h-16 w-24 min-w-0 rounded-md bg-muted" />
+              ))}
             </div>
           </div>
         </div>

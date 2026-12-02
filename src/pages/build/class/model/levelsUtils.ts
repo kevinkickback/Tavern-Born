@@ -41,7 +41,6 @@ export function computeLevelDisplayData({
   spellGain: SpellGain | undefined
   passiveFeatures: ClassFeatureDisplay[]
   choiceCount: number
-  totalCount: number
 } {
   const isSubclassLevel = level === subclassLevel
   const isASILevel = asiLevels.includes(level)
@@ -73,6 +72,5 @@ export function computeLevelDisplayData({
     spellGain,
     passiveFeatures,
     choiceCount,
-    totalCount: passiveFeatures.length + choiceCount,
   }
 }

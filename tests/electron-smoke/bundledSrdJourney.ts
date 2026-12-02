@@ -243,7 +243,6 @@ test('creates and reloads both rules generations using only the Included SRD', a
     await test.step('edit, save, and reload the revised character', async () => {
       await openCharacter(page, 'SRD Revised')
       const adjustments = page.getByRole('complementary', { name: 'Manual Adjustments' })
-      await adjustments.getByRole('tab', { name: 'Stats' }).click()
       const movement = adjustments.getByRole('button', { name: 'Manage Movement' })
       await movement.click()
       const dialog = page.getByRole('dialog', { name: 'Manage Movement', exact: true })

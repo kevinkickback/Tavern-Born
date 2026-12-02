@@ -1,4 +1,5 @@
-import { CaretRight, Check, Star } from '@phosphor-icons/react'
+import { CaretRight } from '@phosphor-icons/react'
+import { creatorChoicePillClass, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
 import { Button } from '@/components/ui/button'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { getRequiredChoiceSelectionCount } from '@/lib/5etools/classChoiceNormalization'
@@ -15,8 +16,8 @@ import {
 } from '@/pages/build/class/model/pageUtils'
 import type { Class5e, Subclass5e } from '@/types/5etools'
 import type { NormalizedCharacterChoice } from '@/types/classRules'
+import { BuildClassChosenItemBadge } from './ClassChoiceOptionRow'
 import type { ClassFeatureDisplay, SelectedFeatureState } from './DetailsPanel'
-import { BuildClassChosenItemBadge } from './ProgressionChoiceCard'
 
 interface BuildClassSubclassSectionProps {
   level: number
@@ -63,7 +64,7 @@ export function BuildClassSubclassSection({
     (choice) => !separateConfigurationIds.has(choice.id),
   )
   const { ref: routeFocusRef, highlighted: routeFocusHighlighted } =
-    useRouteFocusTarget<HTMLFieldSetElement>(highlighted)
+    useRouteFocusTarget<HTMLElement>(highlighted)
   const subclassFeature = subclassFeatureName
     ? (featuresByLevel.get(level) ?? []).find((feature) => feature.name === subclassFeatureName)
     : undefined
@@ -85,102 +86,91 @@ export function BuildClassSubclassSection({
         getRequiredChoiceSelectionCount(choice, classLevel),
     )
   return (
-    <fieldset
-      aria-label={title}
+    <RaceChoiceRow
       ref={routeFocusRef}
-      className={cn(
-        'rounded-lg border overflow-hidden',
-        complete ? 'border-success/30 bg-success/5' : 'border-warning/30 bg-warning/5',
-        routeFocusHighlighted && 'animate-route-focus',
-      )}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
-        <button
-          type="button"
-          className={cn(
-            'flex items-center gap-2 min-w-0 text-left transition-colors hover:text-accent group',
-            subclassFeature && selectedFeature?.name === subclassFeature.name && 'text-accent',
-          )}
-          onClick={() => {
-            if (!subclassFeature) return
-            onSelectFeature({
-              name: subclassFeature.name,
-              source: subclassFeature.source,
-              entries: resolveSubclassFeatureRefs(
-                subclassFeature.entries ?? [],
-                viewingSubclassData?.shortName,
-              ),
-            })
-            if (detailCollapsed) onExpandDetails()
-          }}
-        >
-          <Star className="h-4 w-4 text-accent flex-shrink-0" weight="duotone" />
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-sm font-semibold">
-              {title}
-              {complete && <Check className="h-3.5 w-3.5 text-success flex-shrink-0" />}
-            </div>
-            {!viewingSubclass && <div className="text-xs text-muted-foreground">None selected</div>}
-          </div>
-          {subclassFeature && (subclassFeature.entries ?? []).length > 0 && (
-            <CaretRight className="h-3 w-3 text-muted-foreground group-hover:text-accent flex-shrink-0" />
-          )}
-        </button>
-        <div className="ml-auto flex flex-wrap gap-2">
-          {inlineConfigurations.map((choice) => (
-            <Button
-              key={choice.id}
-              variant="outline"
-              size="sm"
-              className="h-7 text-xs"
-              onClick={() => onConfigure(choice)}
-            >
-              {(selectedViewsByChoiceId.get(choice.id)?.length ?? 0) > 0 ? 'Edit' : 'Choose'}{' '}
-              {choice.label}
-            </Button>
-          ))}
-          <Button
-            variant={viewingSubclass ? 'outline' : 'default'}
-            size="sm"
-            className="flex-shrink-0 ml-2 h-7 text-xs"
-            onClick={onOpenSubclassPicker}
-          >
-            {viewingSubclass ? 'Change' : 'Choose'}
-          </Button>
-        </div>
-      </div>
-      {viewingSubclass && (
-        <div className="flex flex-wrap gap-1.5 px-3 pb-2.5 border-t border-success/20 pt-2">
+      label={title}
+      title={
+        subclassFeature ? (
           <button
             type="button"
-            onMouseEnter={() => {
-              showSubclassDetails()
+            className={cn(
+              'group inline-flex items-center gap-1 text-left hover:text-primary',
+              selectedFeature?.name === subclassFeature.name && 'text-primary',
+            )}
+            onClick={() => {
+              onSelectFeature({
+                name: subclassFeature.name,
+                source: subclassFeature.source,
+                entries: resolveSubclassFeatureRefs(
+                  subclassFeature.entries ?? [],
+                  viewingSubclassData?.shortName,
+                ),
+              })
               if (detailCollapsed) onExpandDetails()
             }}
-            onClick={showSubclassDetails}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs border border-success/30 bg-success/5 hover:border-success/50 hover:bg-success/15 text-foreground transition-colors"
           >
-            <span className="font-medium">{viewingSubclass}</span>
+            {title}
+            <CaretRight
+              className="size-3 shrink-0 text-muted-foreground group-hover:text-primary"
+              aria-hidden
+            />
           </button>
-          {inlineConfigurations.flatMap((choice) =>
-            (selectedViewsByChoiceId.get(choice.id) ?? []).map((view) => (
-              <BuildClassChosenItemBadge
-                key={`${choice.id}|${getClassChoiceOptionKey(view.reference)}`}
-                item={{
-                  name: view.reference.name,
-                  source: view.reference.source,
-                  entries: view.entries,
-                  masteries: view.masteries,
-                  unavailable: !isClassChoiceOptionEligible(view),
-                }}
-                detailCollapsed={detailCollapsed}
-                onSelectFeature={onSelectFeature}
-                onExpandDetails={onExpandDetails}
-              />
-            )),
-          )}
-        </div>
+        ) : (
+          title
+        )
+      }
+      status={viewingSubclass && !viewingSubclassData ? 'Saved subclass unavailable' : undefined}
+      complete={complete}
+      highlighted={routeFocusHighlighted}
+    >
+      {viewingSubclass && (
+        <Button
+          variant="outline"
+          size="sm"
+          className={creatorChoicePillClass}
+          onClick={showSubclassDetails}
+        >
+          <span className="truncate">{viewingSubclass}</span>
+        </Button>
       )}
-    </fieldset>
+      {inlineConfigurations.flatMap((choice) =>
+        (selectedViewsByChoiceId.get(choice.id) ?? []).map((view) => (
+          <BuildClassChosenItemBadge
+            key={`${choice.id}|${getClassChoiceOptionKey(view.reference)}`}
+            item={{
+              name: view.reference.name,
+              source: view.reference.source,
+              entries: view.entries,
+              masteries: view.masteries,
+              unavailable: !isClassChoiceOptionEligible(view),
+            }}
+            detailCollapsed={detailCollapsed}
+            onSelectFeature={onSelectFeature}
+            onExpandDetails={onExpandDetails}
+          />
+        )),
+      )}
+
+      {inlineConfigurations.map((choice) => (
+        <Button
+          key={choice.id}
+          variant="outline"
+          size="sm"
+          className="h-7 text-xs"
+          onClick={() => onConfigure(choice)}
+        >
+          {(selectedViewsByChoiceId.get(choice.id)?.length ?? 0) > 0 ? 'Edit' : 'Choose'}{' '}
+          {choice.label}
+        </Button>
+      ))}
+      <Button
+        variant="outline"
+        size="sm"
+        className="shrink-0 h-7 text-xs"
+        onClick={onOpenSubclassPicker}
+      >
+        {viewingSubclass ? 'Change' : 'Choose'}
+      </Button>
+    </RaceChoiceRow>
   )
 }

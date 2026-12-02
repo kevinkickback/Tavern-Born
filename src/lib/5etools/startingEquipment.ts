@@ -922,6 +922,16 @@ export function assertStartingEquipmentSelections(
   }
 }
 
+export function getStartingEquipmentChoiceLabels(
+  pkg: BackgroundStartingPackage,
+  itemChoices?: Readonly<StartingEquipmentItemChoices>,
+): string[] {
+  const requests = (pkg.genericChoices ?? [])
+    .filter((choice) => !isStartingEquipmentItemChoiceComplete(choice, itemChoices?.[choice.key]))
+    .map(({ token, quantity }) => `Choose ${quantity} × ${formatEquipmentChoiceLabel(token)}`)
+  return [...formatEquipmentOptionEntries({ ...pkg, genericChoices: [] }), ...requests]
+}
+
 export function formatEquipmentOptionEntries(pkg: BackgroundStartingPackage): string[] {
   const entries: string[] = []
 

@@ -1,12 +1,5 @@
 import { Sword } from '@phosphor-icons/react'
-import { type ReactNode, useEffect, useMemo, useState } from 'react'
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from '@/components/ui/accordion'
-import { Badge } from '@/components/ui/badge'
+import { Fragment, type ReactNode, useMemo, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
@@ -17,6 +10,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { AnchoredHint, WorkspacePaneHeader } from '@/components/workspace'
+import { WorkspaceOriginOptions } from '@/components/workspace/WorkspaceOriginOptions'
 import { useItemLookup } from '@/hooks/data/useGameData'
 import { useStartingEquipmentPolicy } from '@/hooks/data/useStartingEquipment'
 import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
@@ -24,7 +18,6 @@ import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import {
   getProgressiveChoiceGainCount,
   getProgressiveChoiceReviewLevel,
-  getRequiredChoiceSelectionCount,
 } from '@/lib/5etools/classChoiceNormalization'
 import { resolveClassEquipmentBlocks } from '@/lib/5etools/startingEquipment'
 import { buildClassSpellSelectionsByLevel } from '@/lib/calculations/spellProfiles'
@@ -32,10 +25,7 @@ import {
   getClassChoiceFeatureTarget,
   getClassChoiceOptionKey,
 } from '@/lib/character/classChoiceIdentity'
-import {
-  type ClassChoiceOptionView,
-  getClassChoiceCompletionCount,
-} from '@/lib/character/classChoiceOptions'
+import type { ClassChoiceOptionView } from '@/lib/character/classChoiceOptions'
 import { EPIC_BOON_LEVEL, type EpicBoonSlot } from '@/lib/character/epicBoonSlots'
 import type { FeatureOptionSelectionState } from '@/lib/character/featureOptionSelections'
 import type { ManagedClassSpellStatus } from '@/lib/character/managedClassSpells'
@@ -70,10 +60,14 @@ import {
   type SpellGain,
 } from '../model/levelsUtils'
 import { BuildClassAsiSection } from './AsiSection'
-import { ClassChoiceStatusBadge, getClassChoiceStatus } from './ClassChoiceStatusBadge'
 import { BuildClassChoicesSection } from './ClassChoicesSection'
+import { ClassProgressionControls } from './ClassProgressionControls'
 import type { ClassFeatureDisplay, SelectedFeatureState } from './DetailsPanel'
-import { BuildClassEquipmentAccordion } from './EquipmentSection'
+import {
+  BuildClassEquipmentOptions,
+  describeClassEquipment,
+  getClassEquipmentOptions,
+} from './EquipmentSection'
 import {
   belongsToOptionalClassFeatures,
   getClassChoicePresentationTarget,
@@ -91,7 +85,6 @@ interface BuildClassLevelsPanelProps {
   managedSpellStatuses?: readonly ManagedClassSpellStatus[]
   optionalClassActivity?: OptionalClassFeatureActivity
   classProgression: CharacterClassEntry[]
-  selectedClassTab: string
   onSelectClassTab: (className: string) => void
   character: Character
   levelsToShow: number[]
@@ -204,7 +197,6 @@ export function BuildClassLevelsPanel({
   managedSpellStatuses = [],
   optionalClassActivity,
   classProgression,
-  selectedClassTab,
   onSelectClassTab,
   character,
   levelsToShow,
@@ -254,6 +246,19 @@ export function BuildClassLevelsPanel({
   focusLevel,
   readinessFocus,
 }: BuildClassLevelsPanelProps) {
+  const [requestedOptionLevel, setRequestedOptionLevel] = useState('all')
+  const filterContext = JSON.stringify([
+    character.id,
+    viewingClass,
+    viewingClassSource,
+    readinessFocus,
+    focusLevel,
+  ])
+  const [optionFilterContext, setOptionFilterContext] = useState(filterContext)
+  if (optionFilterContext !== filterContext) {
+    setOptionFilterContext(filterContext)
+    setRequestedOptionLevel('all')
+  }
   const initialClass = character.initialClass
   const viewingInitialClass =
     !!initialClass &&
@@ -283,8 +288,16 @@ export function BuildClassLevelsPanel({
       equipmentPolicy,
     ],
   )
-  const showEquipment = equipmentBlocks.length > 0
-  const [openSections, setOpenSections] = useState<string[]>([])
+  const equipmentOptions = getClassEquipmentOptions(
+    character,
+    equipmentBlocks,
+    classEquipmentBlockChoices,
+    !!equipmentPolicy?.ownerAvailable,
+  )
+  const showEquipment =
+    equipmentOptions.decisions.length > 0 ||
+    equipmentOptions.needsApplication ||
+    equipmentOptions.issues.length > 0
   const configurations = getSubclassConfigurations(
     classChoices,
     viewingClassData,
@@ -327,30 +340,18 @@ export function BuildClassLevelsPanel({
       !!focusedEquipmentChoice || readinessFocus === 'starting-equipment:class',
     )
   const { ref: classChoiceRef, highlighted: classChoiceHighlighted } =
-    useRouteFocusTarget<HTMLDivElement>(
+    useRouteFocusTarget<HTMLElement>(
       focusedViewingClassChoice?.domain === 'features' ||
         focusedViewingClassChoice?.domain === 'feats',
     )
 
-  useEffect(() => {
-    if (readinessFocus === 'starting-equipment:class')
-      setOpenSections((current) =>
-        current.includes('starting-equipment') ? current : [...current, 'starting-equipment'],
-      )
-  }, [readinessFocus])
-
-  useEffect(() => {
-    if (!focusLevel) return
-    const section = `level-${focusLevel}`
-    setOpenSections((current) => (current.includes(section) ? current : [...current, section]))
-  }, [focusLevel])
-
-  useEffect(() => {
-    if (!focusedEquipmentChoice) return
-    setOpenSections((current) =>
-      current.includes('starting-equipment') ? current : [...current, 'starting-equipment'],
-    )
-  }, [focusedEquipmentChoice])
+  const classEntryKey = (entry: CharacterClassEntry) => `${entry.name}|${entry.source ?? ''}`
+  const viewingEntry = classProgression.find(
+    (entry) => entry.name === viewingClass && entry.source === viewingClassSource,
+  )
+  const { ref: levelRef, highlighted: levelHighlighted } = useRouteFocusTarget<HTMLElement>(
+    focusLevel !== undefined && (!readinessFocus || readinessFocus.startsWith('spells:managed:')),
+  )
 
   const spellSelectionsByLevel = buildClassSpellSelectionsByLevel({
     character,
@@ -365,14 +366,445 @@ export function BuildClassLevelsPanel({
     classProgression.length > 1,
   )
 
+  const optionLevels = [
+    ...new Set([
+      ...levelsToShow,
+      ...classChoiceRecoveries.map(({ selection }) => selection.classLevel),
+      ...(showEquipment ? [1] : []),
+    ]),
+  ].sort((a, b) => a - b)
+  const optionGroups = optionLevels.flatMap((lv) => {
+    const earned = lv <= viewingClassLevel
+    const epicBoon = lv === EPIC_BOON_LEVEL ? epicBoonSlot : undefined
+    const { isSubclassLevel, isASILevel, spellGain, passiveFeatures, choiceCount } =
+      computeLevelDisplayData({
+        level: lv,
+        subclassLevel: earned ? subclassLevel : undefined,
+        subclassFeatureName,
+        asiLevels: earned ? asiLevels : [],
+        spellChoicesByLevel,
+        featuresByLevel,
+      })
+    const levelClassChoices = classChoices.filter(
+      (choice) =>
+        earned &&
+        choice.id !== epicBoonSlot?.choiceId &&
+        (getClassChoiceGainCount(choice, lv) ?? choice.level === lv),
+    )
+    const levelSelectedViewsById = new Map(selectedClassChoiceViewsById)
+    for (const choice of levelClassChoices) {
+      const independentGain = getProgressiveChoiceGainCount(choice, lv)
+      if (!independentGain && choice.level === lv) continue
+      const saved = character.classChoiceSelections?.find((row) => row.choiceId === choice.id)
+      const slots = new Map(
+        (saved?.selected ?? [])
+          .filter(
+            (option) =>
+              (independentGain
+                ? getProgressiveChoiceReviewLevel(choice, option.slotLevel, viewingClassLevel)
+                : option.slotLevel) === lv,
+          )
+          .map((option) => [getClassChoiceOptionKey(option), option.slotLevel]),
+      )
+      levelSelectedViewsById.set(
+        choice.id,
+        (selectedClassChoiceViewsById.get(choice.id) ?? []).flatMap((view) => {
+          if (choice.kind === 'psionic' && 'slotLevel' in view.reference)
+            return view.reference.slotLevel === lv ? [view] : []
+          const slot = slots.get(getClassChoiceOptionKey(view.reference))
+          if (slot === undefined) return []
+          return [slot === lv ? view : { ...view, availability: 'retained' as const }]
+        }),
+      )
+    }
+    const openLevelChoice = (choice: NormalizedCharacterChoice) =>
+      getProgressiveChoiceGainCount(choice, lv)
+        ? onOpenClassChoice(choice, lv)
+        : onOpenClassChoice(choice)
+    const focusedLevelChoiceId =
+      focusLevel !== undefined && focusLevel !== lv ? undefined : focusedNormalizedChoiceId
+    const levelDiagnostics = classChoiceDiagnostics.filter(
+      (diagnostic) => (diagnostic.level ?? 1) === lv,
+    )
+
+    const activeSpellsAtGain = managedSpellStatuses.filter(
+      (row) =>
+        row.active &&
+        row.choice.slot[0][1] === viewingClass.trim().toLowerCase() &&
+        row.choice.slot[0][2] === viewingClassSource?.trim().toLowerCase() &&
+        row.choice.slot[3] === lv,
+    )
+    const selectedSpellCount = activeSpellsAtGain.filter(
+      (row) => row.choice.slot[1] !== 'subclass-spell-replacement',
+    ).length
+    const pendingSpellChoices = spellGain
+      ? Math.max(0, countSpellGainChoices(spellGain) - selectedSpellCount)
+      : 0
+    const optionalRows =
+      earned && optionalClassActivity
+        ? getVisibleOptionalClassFeatures({
+            character,
+            className: viewingClass,
+            classSource: viewingClassSource,
+            level: lv,
+            activity: optionalClassActivity,
+          })
+        : []
+    const groupedChoiceIds = new Set(
+      levelClassChoices
+        .filter((choice) => optionalClassFeaturesOwnChoice(choice, optionalRows))
+        .map((choice) => choice.id),
+    )
+    const separateConfigurationIds = new Set(
+      configurations.filter((choice) => groupedChoiceIds.has(choice.id)).map((choice) => choice.id),
+    )
+    const ordinaryFeatures = passiveFeatures.filter(
+      (feature) => !belongsToOptionalClassFeatures(feature, optionalRows),
+    )
+    const featureOwnsLevelChoice = (
+      feature: ClassFeatureDisplay,
+      choice: NormalizedCharacterChoice,
+      features: ClassFeatureDisplay[],
+    ) => {
+      if (getProgressiveChoiceGainCount(choice, lv) === undefined)
+        return choice.level === lv && featureOwnsChoice(feature, choice)
+      const anchors = features.filter(
+        (candidate) =>
+          featureOwnsChoice(candidate, choice) &&
+          isDeclaredProgressiveChoiceAnchor(candidate, viewingClassData, viewingSubclassData),
+      )
+      return anchors.length === 1 && anchors[0] === feature
+    }
+    const matchedChoiceIds = new Set(
+      ordinaryFeatures.flatMap((feature) =>
+        levelClassChoices
+          .filter((choice) => featureOwnsLevelChoice(feature, choice, ordinaryFeatures))
+          .map((choice) => choice.id),
+      ),
+    )
+    const diagnosticKey = (row: ClassChoiceDiagnostic) =>
+      `${row.featureName}|${row.level ?? ''}|${row.code}|${row.message}`
+    const matchedDiagnosticKeys = new Set(
+      ordinaryFeatures.flatMap((feature) =>
+        levelDiagnostics
+          .filter((diagnostic) => featureOwnsDiagnostic(feature, diagnostic))
+          .map(diagnosticKey),
+      ),
+    )
+    const unmatchedChoices = levelClassChoices.filter(
+      (choice) =>
+        !matchedChoiceIds.has(choice.id) &&
+        !configurationIds.has(choice.id) &&
+        !groupedChoiceIds.has(choice.id),
+    )
+    const unmatchedDiagnostics = levelDiagnostics.filter(
+      (diagnostic) =>
+        !optionalClassFeaturesOwnDiagnostic(diagnostic, optionalRows) &&
+        !matchedDiagnosticKeys.has(diagnosticKey(diagnostic)),
+    )
+
+    const renderChoices = (
+      choices: NormalizedCharacterChoice[],
+      diagnostics: ClassChoiceDiagnostic[],
+      feature?: ClassFeatureDisplay,
+    ) => (
+      <BuildClassChoicesSection
+        choices={choices}
+        diagnostics={diagnostics}
+        classLevel={viewingClassLevel}
+        progressionGainLevel={lv}
+        selectedViewsByChoiceId={levelSelectedViewsById}
+        detailCollapsed={detailCollapsed}
+        onChoose={openLevelChoice}
+        onSelectFeature={onSelectFeature}
+        onExpandDetails={onExpandDetails}
+        feature={feature}
+        focusedChoiceId={focusedLevelChoiceId}
+        isDiagnosticFocused={diagnostics.some(isDiagnosticFocused)}
+      />
+    )
+
+    const renderFeatureChoices = (
+      features: ClassFeatureDisplay[],
+      choices = levelClassChoices.filter((choice) => !groupedChoiceIds.has(choice.id)),
+      diagnostics = levelDiagnostics.filter(
+        (diagnostic) => !optionalClassFeaturesOwnDiagnostic(diagnostic, optionalRows),
+      ),
+    ) => {
+      const choicesFor = (feature: ClassFeatureDisplay) =>
+        choices.filter(
+          (choice) =>
+            featureOwnsLevelChoice(feature, choice, features) &&
+            (!configurationIds.has(choice.id) || groupedChoiceIds.has(choice.id)),
+        )
+      const diagnosticsFor = (feature: ClassFeatureDisplay) =>
+        diagnostics.filter((diagnostic) => featureOwnsDiagnostic(feature, diagnostic))
+      return features.map((feature) => {
+        const featureChoices = choicesFor(feature)
+        const featureDiagnostics = diagnosticsFor(feature)
+        if (!featureChoices.length && !featureDiagnostics.length) return null
+        const key = feature.origin
+          ? JSON.stringify(feature.origin)
+          : JSON.stringify([feature.name, feature.source])
+        return (
+          <Fragment key={key}>
+            {renderChoices(featureChoices, featureDiagnostics, feature)}
+          </Fragment>
+        )
+      })
+    }
+    const recoveries = classChoiceRecoveries.filter((state) => state.selection.classLevel === lv)
+    const hasTrackedChoices =
+      choiceCount + levelClassChoices.length + levelDiagnostics.length + recoveries.length > 0
+    if (!hasTrackedChoices && optionalRows.length === 0 && !(lv === 1 && showEquipment)) return []
+    const representedFeatures = new Set(
+      passiveFeatures.filter((feature) => {
+        const origin = feature.origin
+        const hasOptionalRuleLink =
+          origin?.kind === 'declared' &&
+          optionalRows.some(
+            ({ root, state, current }) =>
+              state === 'active' &&
+              current &&
+              root.level === origin.earnedLevel &&
+              root.target === origin.target &&
+              JSON.stringify(root.owner) === JSON.stringify(origin.owner),
+          )
+        return (
+          hasOptionalRuleLink ||
+          (ordinaryFeatures.includes(feature) &&
+            levelClassChoices.some(
+              (choice) =>
+                !configurationIds.has(choice.id) &&
+                featureOwnsLevelChoice(feature, choice, ordinaryFeatures),
+            ))
+        )
+      }),
+    )
+    return [
+      {
+        level: lv,
+        representedFeatures,
+        content: (
+          <>
+            {lv === 1 && showEquipment && (
+              <div
+                ref={equipmentChoiceRef}
+                className={cn(equipmentChoiceHighlighted && 'animate-route-focus')}
+              >
+                <BuildClassEquipmentOptions
+                  options={equipmentOptions}
+                  blocks={equipmentBlocks}
+                  choices={classEquipmentBlockChoices}
+                  itemChoices={classEquipmentItemChoices}
+                  onBlockChange={onBlockChoiceChange}
+                  onItemChange={onItemChoiceChange}
+                />
+              </div>
+            )}
+            {recoveries.length > 0 && (
+              <BuildClassChoicesSection
+                choices={[]}
+                diagnostics={[]}
+                recoverySelections={recoveries}
+                onRecover={onRecoverClassChoice}
+                classLevel={viewingClassLevel}
+                selectedViewsByChoiceId={selectedClassChoiceViewsById}
+                detailCollapsed={detailCollapsed}
+                onChoose={onOpenClassChoice}
+                onSelectFeature={onSelectFeature}
+                onExpandDetails={onExpandDetails}
+                focusedChoiceId={focusedNormalizedChoiceId}
+              />
+            )}
+            {earned && optionalClassActivity && (
+              <OptionalClassFeatures
+                character={character}
+                className={viewingClass}
+                classSource={viewingClassSource}
+                level={lv}
+                activity={optionalClassActivity}
+                onSelectFeature={(feature) => {
+                  onSelectFeature(feature)
+                  if (detailCollapsed) onExpandDetails()
+                }}
+                renderContent={(rows) => {
+                  const choices = levelClassChoices.filter((choice) =>
+                    optionalClassFeaturesOwnChoice(choice, rows),
+                  )
+                  const features = passiveFeatures.filter(
+                    (feature) =>
+                      belongsToOptionalClassFeatures(feature, rows) &&
+                      (!rows.some(
+                        ({ root }) =>
+                          !root.original &&
+                          feature.origin?.kind === 'declared' &&
+                          feature.origin.target === root.target &&
+                          feature.origin.earnedLevel === root.level &&
+                          JSON.stringify(feature.origin.owner) === JSON.stringify(root.owner),
+                      ) ||
+                        choices.some((choice) => featureOwnsChoice(feature, choice))),
+                  )
+                  if (features.length === 0 && choices.length === 0) {
+                    for (const { root, state } of rows) {
+                      if (state !== 'active' || !root.original) continue
+                      const feature = optionalClassActivity.currentOptionalFeature(
+                        root.owner,
+                        root.target,
+                      )
+                      if (feature)
+                        features.push({
+                          name: feature.name,
+                          source: feature.source,
+                          entries: feature.entries ?? [],
+                          origin: {
+                            kind: 'declared',
+                            owner: root.owner,
+                            target: root.target,
+                            earnedLevel: root.level,
+                          },
+                        })
+                    }
+                  }
+                  const diagnostics = levelDiagnostics.filter((diagnostic) =>
+                    optionalClassFeaturesOwnDiagnostic(diagnostic, rows),
+                  )
+                  const unmatched = choices.filter(
+                    (choice) =>
+                      !features.some((feature) =>
+                        featureOwnsLevelChoice(feature, choice, features),
+                      ),
+                  )
+                  const unmatchedDiagnostics = diagnostics.filter(
+                    (diagnostic) =>
+                      !features.some((feature) => featureOwnsDiagnostic(feature, diagnostic)),
+                  )
+                  return (
+                    <>
+                      {renderFeatureChoices(features, choices, diagnostics)}
+                      {(unmatched.length > 0 || unmatchedDiagnostics.length > 0) &&
+                        renderChoices(unmatched, unmatchedDiagnostics)}
+                    </>
+                  )
+                }}
+              />
+            )}
+            {isSubclassLevel && (
+              <BuildClassSubclassSection
+                level={lv}
+                subclassFeatureName={subclassFeatureName}
+                featuresByLevel={featuresByLevel}
+                viewingClassData={viewingClassData}
+                viewingSubclass={viewingSubclass}
+                viewingSubclassData={viewingSubclassData}
+                selectedFeature={selectedFeature}
+                detailCollapsed={detailCollapsed}
+                onSelectFeature={onSelectFeature}
+                onExpandDetails={onExpandDetails}
+                onOpenSubclassPicker={onOpenSubclassPicker}
+                configurations={configurations}
+                separateConfigurationIds={separateConfigurationIds}
+                hasUnavailableConfiguration={hasUnavailableSubclassConfiguration(
+                  classChoiceRecoveries,
+                  viewingClassData,
+                  viewingSubclassData,
+                )}
+                classLevel={viewingClassLevel}
+                selectedViewsByChoiceId={selectedClassChoiceViewsById}
+                onConfigure={onOpenClassChoice}
+                highlighted={
+                  readinessFocus === classSubclassReadinessId(viewingClassKey) ||
+                  configurations.some(
+                    (choice) =>
+                      !separateConfigurationIds.has(choice.id) &&
+                      choice.id === focusedNormalizedChoiceId,
+                  )
+                }
+              />
+            )}
+
+            {isSubclassLevel && weaponInscriptionControl}
+
+            {isASILevel && (
+              <BuildClassAsiSection
+                level={lv}
+                viewingClass={viewingClass}
+                viewingClassSource={viewingClassSource}
+                viewingSubclassData={viewingSubclassData}
+                featuresByLevel={featuresByLevel}
+                appliedAsiChoicesForClass={appliedAsiChoicesForClass}
+                featForLevel={classAsiFeats.find((feat) => feat.classLevel === lv)}
+                epicBoon={epicBoon}
+                onEditEpicBoonOptions={onEditEpicBoonOptions}
+                asiModeByLevel={asiModeByLevel}
+                usedASI={usedASI}
+                totalASIAcrossClasses={totalASIAcrossClasses}
+                feats={feats}
+                detailCollapsed={detailCollapsed}
+                onExpandDetails={onExpandDetails}
+                onSelectFeature={onSelectFeature}
+                onAsiReset={onAsiReset}
+                onOpenAsiPicker={onOpenAsiPicker}
+                onOpenFeatPicker={onOpenFeatPicker}
+                onSetAsiModeByLevel={onSetAsiModeByLevel}
+                onClearFeatSelectionsForAsi={onClearFeatSelectionsForAsi}
+                highlighted={readinessFocus === classAsiReadinessId(viewingClassKey, lv)}
+              />
+            )}
+
+            {spellGain && (
+              <BuildClassSpellSection
+                complete={pendingSpellChoices === 0}
+                level={lv}
+                spellGain={spellGain}
+                chosenNames={spellSelectionsByLevel.get(lv) ?? []}
+                unavailableCount={
+                  (spellSelectionsByLevel.get(lv)?.length ?? 0) - activeSpellsAtGain.length
+                }
+                spellByReference={spellByReference}
+                detailCollapsed={detailCollapsed}
+                onOpenSpellPicker={onOpenSpellPicker}
+                onSelectFeature={onSelectFeature}
+                onExpandDetails={onExpandDetails}
+                getOrdinalForm={getOrdinalForm}
+              />
+            )}
+
+            {renderFeatureChoices(ordinaryFeatures)}
+
+            {(unmatchedChoices.length > 0 || unmatchedDiagnostics.length > 0) &&
+              renderChoices(unmatchedChoices, unmatchedDiagnostics)}
+          </>
+        ),
+      },
+    ]
+  })
+  const representedByLevel = new Map(
+    optionGroups.map(({ level, representedFeatures }) => [level, representedFeatures]),
+  )
+  const ruleFeatures = [...featuresByLevel]
+    .sort(([a], [b]) => a - b)
+    .flatMap(([level, features]) =>
+      features
+        .filter((feature) => !representedByLevel.get(level)?.has(feature))
+        .map((feature) => ({ ...feature, level })),
+    )
+  if (equipmentBlocks.length)
+    ruleFeatures.unshift({ ...describeClassEquipment(viewingClassData, equipmentBlocks), level: 1 })
+  const selectedOptionLevel = optionGroups.some(
+    ({ level }) => String(level) === requestedOptionLevel,
+  )
+    ? requestedOptionLevel
+    : 'all'
+  if (requestedOptionLevel !== selectedOptionLevel) setRequestedOptionLevel(selectedOptionLevel)
+  const visibleOptionGroups =
+    selectedOptionLevel === 'all'
+      ? optionGroups
+      : optionGroups.filter(({ level }) => String(level) === selectedOptionLevel)
+  const focusIsOnAnOptionLevel = optionGroups.some(({ level }) => level === focusLevel)
+
   return (
-    <div
-      ref={classChoiceRef}
-      className={cn(
-        'min-w-0 flex-1 flex flex-col overflow-hidden rounded-lg',
-        classChoiceHighlighted && 'animate-route-focus',
-      )}
-    >
+    <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg">
       <AnchoredHint
         position={classSwitcherHint.position}
         width={280}
@@ -381,578 +813,177 @@ export function BuildClassLevelsPanel({
       >
         Use this dropdown to switch between your classes.
       </AnchoredHint>
-      <WorkspacePaneHeader title="Current class" className={detailCollapsed ? 'pr-20' : undefined}>
-        <div className="ml-auto flex min-w-0 flex-1 items-center justify-end">
-          {classProgression.length > 1 ? (
-            <Select
-              value={
-                selectedClassTab ||
-                (classProgression[0]
-                  ? `${classProgression[0].name}|${classProgression[0].source}`
-                  : '')
-              }
-              onValueChange={(value) => onSelectClassTab(value)}
-              onOpenChange={(open) => {
-                if (open) classSwitcherHint.dismiss()
-              }}
+      <ClassProgressionControls
+        key={character.id}
+        entry={viewingEntry}
+        onSelectClass={onSelectClassTab}
+      >
+        {({ levelControls, multiclassControl }) => (
+          <>
+            <WorkspacePaneHeader
+              title="Current class"
+              className={detailCollapsed ? 'pr-20' : undefined}
             >
-              <SelectTrigger
-                aria-label="Switch class"
-                data-class-switcher
-                className="h-8 w-full min-w-0 max-w-56 overflow-hidden bg-background text-xs [&_[data-slot=select-value]]:min-w-0"
-                title={viewingClass ? `${viewingClass}, level ${viewingClassLevel}` : undefined}
-              >
-                <SelectValue>
-                  <span className="min-w-0 truncate">{viewingClass || 'Select class'}</span>
-                  {viewingClass && (
-                    <Badge
-                      variant="secondary"
-                      className="pointer-events-none h-4 shrink-0 px-1 font-mono text-[10px]"
-                    >
-                      L{viewingClassLevel}
-                    </Badge>
-                  )}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent align="end">
-                {classProgression.map((entry) => (
-                  <SelectItem
-                    key={`${entry.name}|${entry.source}`}
-                    value={`${entry.name}|${entry.source}`}
-                    className="text-xs"
+              <div className="ml-auto flex min-w-0 items-center gap-1.5">
+                {multiclassControl}
+                {classProgression.length > 1 ? (
+                  <Select
+                    value={viewingEntry ? classEntryKey(viewingEntry) : ''}
+                    onValueChange={(value) => onSelectClassTab(value)}
+                    onOpenChange={(open) => {
+                      if (open) classSwitcherHint.dismiss()
+                    }}
                   >
-                    {entry.name} · Level {entry.levels}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          ) : null}
-        </div>
-      </WorkspacePaneHeader>
+                    <SelectTrigger
+                      aria-label="Switch class"
+                      data-class-switcher
+                      className="h-8 w-28 min-w-0 overflow-hidden bg-background px-2 text-xs [&_[data-slot=select-value]]:min-w-0"
+                      title={viewingClass || undefined}
+                    >
+                      <SelectValue>
+                        <span className="min-w-0 truncate">{viewingClass || 'Select class'}</span>
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent align="end">
+                      {classProgression.map((entry) => (
+                        <SelectItem
+                          key={classEntryKey(entry)}
+                          value={classEntryKey(entry)}
+                          className="text-xs"
+                        >
+                          {entry.name}
+                          {classProgression.some(
+                            (other) =>
+                              other !== entry && normalized(other.name) === normalized(entry.name),
+                          )
+                            ? ` (${entry.source || 'Unknown source'})`
+                            : ''}
+                          {' · Level '}
+                          {entry.levels}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : null}
+              </div>
+            </WorkspacePaneHeader>
 
-      {viewingClass && classProgression.length > 0 && (
-        <section
-          aria-label="Selected class"
-          className="mx-4 flex min-w-0 shrink-0 items-center gap-3 border-b border-border py-4"
-        >
-          <span className="flex size-12 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
-            {classIcon ? (
-              <img src={classIcon} alt="" className="size-8" />
-            ) : (
-              <Sword className="size-8" weight="duotone" />
+            {viewingClass && classProgression.length > 0 && (
+              <section
+                aria-label="Selected class"
+                className="mx-4 flex min-w-0 shrink-0 flex-wrap items-center gap-3 border-b border-border py-3"
+              >
+                <span className="flex size-12 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
+                  {classIcon ? (
+                    <img src={classIcon} alt="" className="size-8" />
+                  ) : (
+                    <Sword className="size-8" weight="duotone" />
+                  )}
+                </span>
+                <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                  <h3 className="text-base font-semibold">{viewingClass}</h3>
+                  {viewingClassSource && (
+                    <span className="text-sm text-muted-foreground">{viewingClassSource}</span>
+                  )}
+                </div>
+                {levelControls}
+              </section>
             )}
-          </span>
-          <div className="min-w-0">
-            <h3 className="flex flex-wrap items-baseline gap-x-2 text-base font-semibold">
-              {viewingClass}{' '}
-              <span className="text-sm font-normal text-muted-foreground">
-                Level {viewingClassLevel}
-              </span>
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              {viewingClassSource}
-              {viewingSubclass ? ` · ${viewingSubclass}` : ''}
-            </p>
+          </>
+        )}
+      </ClassProgressionControls>
+
+      <ScrollArea className="@container min-h-0 flex-1 overflow-hidden">
+        {classProgression.length === 0 ? (
+          <div
+            ref={classPickerRef}
+            className={cn(
+              'flex h-40 flex-col items-center justify-center gap-3 rounded-lg text-muted-foreground',
+              classPickerHighlighted && 'animate-route-focus',
+            )}
+          >
+            <Sword className="h-8 w-8 opacity-30" weight="duotone" />
+            <p className="text-sm">No class selected</p>
+            <Button size="sm" onClick={onOpenClassPicker}>
+              Choose a Class
+            </Button>
           </div>
-        </section>
-      )}
-      <ScrollArea className="flex-1 overflow-hidden">
-        <div className="p-4">
-          {classChoiceRecoveries.length > 0 && (
-            <BuildClassChoicesSection
-              choices={[]}
-              diagnostics={[]}
-              recoverySelections={classChoiceRecoveries}
-              onRecover={onRecoverClassChoice}
-              classLevel={viewingClassLevel}
-              selectedViewsByChoiceId={selectedClassChoiceViewsById}
+        ) : ruleFeatures.length ? (
+          <section aria-label="Class features" className="px-4 py-2">
+            <h4 className="py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Class features
+            </h4>
+            <BuildClassPassiveFeatureList
+              passiveFeatures={ruleFeatures}
+              focusLevel={focusIsOnAnOptionLevel ? undefined : focusLevel}
+              selectedFeature={selectedFeature}
+              viewingSubclassData={viewingSubclassData}
               detailCollapsed={detailCollapsed}
-              onChoose={onOpenClassChoice}
               onSelectFeature={onSelectFeature}
               onExpandDetails={onExpandDetails}
-              focusedChoiceId={focusedNormalizedChoiceId}
-              className="mb-3"
             />
-          )}
-          {character.classProgression.length === 0 ? (
-            <div
-              ref={classPickerRef}
-              className={cn(
-                'flex h-40 flex-col items-center justify-center gap-3 rounded-lg text-muted-foreground',
-                classPickerHighlighted && 'animate-route-focus',
-              )}
-            >
-              <Sword className="h-8 w-8 opacity-30" weight="duotone" />
-              <p className="text-sm">No class selected</p>
-              <Button size="sm" onClick={onOpenClassPicker}>
-                Choose a Class
-              </Button>
-            </div>
-          ) : levelsToShow.length === 0 && !showEquipment ? (
-            <p className="text-sm text-muted-foreground text-center py-8">
-              No feature data available
-            </p>
-          ) : (
-            <Accordion
-              type="multiple"
-              value={openSections}
-              onValueChange={setOpenSections}
-              className="space-y-2"
-            >
-              {showEquipment && (
-                <BuildClassEquipmentAccordion
-                  character={character}
-                  viewingClassData={viewingClassData}
-                  equipmentBlocks={equipmentBlocks}
-                  ownerAvailable={!!equipmentPolicy?.ownerAvailable}
-                  blockChoices={classEquipmentBlockChoices}
-                  itemChoices={classEquipmentItemChoices}
-                  detailCollapsed={detailCollapsed}
-                  onBlockChoiceChange={onBlockChoiceChange}
-                  onItemChoiceChange={onItemChoiceChange}
-                  onSelectFeature={onSelectFeature}
-                  onExpandDetails={onExpandDetails}
-                  choiceRef={equipmentChoiceRef}
-                  highlighted={equipmentChoiceHighlighted}
-                />
-              )}
-
-              {levelsToShow.map((lv) => {
-                const epicBoon = lv === EPIC_BOON_LEVEL ? epicBoonSlot : undefined
-                const {
-                  isSubclassLevel,
-                  isASILevel,
-                  spellGain,
-                  passiveFeatures,
-                  choiceCount,
-                  totalCount,
-                } = computeLevelDisplayData({
-                  level: lv,
-                  subclassLevel,
-                  subclassFeatureName,
-                  asiLevels,
-                  spellChoicesByLevel,
-                  featuresByLevel,
-                })
-                const levelClassChoices = classChoices.filter(
-                  (choice) =>
-                    choice.id !== epicBoonSlot?.choiceId &&
-                    (getClassChoiceGainCount(choice, lv) ?? choice.level === lv),
-                )
-                const levelSelectedViewsById = new Map(selectedClassChoiceViewsById)
-                for (const choice of levelClassChoices) {
-                  const independentGain = getProgressiveChoiceGainCount(choice, lv)
-                  if (!independentGain && choice.level === lv) continue
-                  const saved = character.classChoiceSelections?.find(
-                    (row) => row.choiceId === choice.id,
-                  )
-                  const slots = new Map(
-                    (saved?.selected ?? [])
-                      .filter(
-                        (option) =>
-                          (independentGain
-                            ? getProgressiveChoiceReviewLevel(
-                                choice,
-                                option.slotLevel,
-                                viewingClassLevel,
-                              )
-                            : option.slotLevel) === lv,
-                      )
-                      .map((option) => [getClassChoiceOptionKey(option), option.slotLevel]),
-                  )
-                  levelSelectedViewsById.set(
-                    choice.id,
-                    (selectedClassChoiceViewsById.get(choice.id) ?? []).flatMap((view) => {
-                      if (choice.kind === 'psionic' && 'slotLevel' in view.reference)
-                        return view.reference.slotLevel === lv ? [view] : []
-                      const slot = slots.get(getClassChoiceOptionKey(view.reference))
-                      if (slot === undefined) return []
-                      return [slot === lv ? view : { ...view, availability: 'retained' as const }]
-                    }),
-                  )
-                }
-                const openLevelChoice = (choice: NormalizedCharacterChoice) =>
-                  getProgressiveChoiceGainCount(choice, lv)
-                    ? onOpenClassChoice(choice, lv)
-                    : onOpenClassChoice(choice)
-                const focusedLevelChoiceId =
-                  focusLevel !== undefined && focusLevel !== lv
-                    ? undefined
-                    : focusedNormalizedChoiceId
-                const levelDiagnostics = classChoiceDiagnostics.filter(
-                  (diagnostic) => (diagnostic.level ?? 1) === lv,
-                )
-                const normalizedChoiceCount = levelClassChoices.length + levelDiagnostics.length
-                const levelChoiceCount = choiceCount + normalizedChoiceCount
-
-                const asiChoiceComplete = epicBoon
-                  ? epicBoon.state === 'selected'
-                  : !isASILevel ||
-                    appliedAsiChoicesForClass.some((choice) => choice.level === lv) ||
-                    classAsiFeats.some((feat) => feat.classLevel === lv)
-                const subclassChoiceComplete = !isSubclassLevel || !!viewingSubclass
-                const activeSpellsAtGain = managedSpellStatuses.filter(
-                  (row) =>
-                    row.active &&
-                    row.choice.slot[0][1] === viewingClass.trim().toLowerCase() &&
-                    row.choice.slot[0][2] === viewingClassSource?.trim().toLowerCase() &&
-                    row.choice.slot[3] === lv,
-                )
-                const selectedSpellCount = activeSpellsAtGain.filter(
-                  (row) => row.choice.slot[1] !== 'subclass-spell-replacement',
-                ).length
-                const pendingSpellChoices = spellGain
-                  ? Math.max(0, countSpellGainChoices(spellGain) - selectedSpellCount)
-                  : 0
-                const normalizedPendingCount =
-                  levelDiagnostics.length +
-                  levelClassChoices.reduce((sum, choice) => {
-                    const required =
-                      getClassChoiceGainCount(choice, lv) ??
-                      getRequiredChoiceSelectionCount(choice, viewingClassLevel)
-                    const eligibleSelected = getClassChoiceCompletionCount(
-                      choice,
-                      levelSelectedViewsById.get(choice.id) ?? [],
-                    )
-                    const views = levelSelectedViewsById.get(choice.id) ?? []
-                    return (
-                      sum +
-                      (getProgressiveChoiceGainCount(choice, lv) !== undefined &&
-                      views.length > required
-                        ? views.length - required
-                        : Math.max(0, required - eligibleSelected))
-                    )
-                  }, 0)
-                const pendingChoiceCount =
-                  (asiChoiceComplete ? 0 : 1) +
-                  (subclassChoiceComplete ? 0 : 1) +
-                  pendingSpellChoices +
-                  normalizedPendingCount
-
-                const optionalRows = optionalClassActivity
-                  ? getVisibleOptionalClassFeatures({
-                      character,
-                      className: viewingClass,
-                      classSource: viewingClassSource,
-                      level: lv,
-                      activity: optionalClassActivity,
-                    })
-                  : []
-                const groupedChoiceIds = new Set(
-                  levelClassChoices
-                    .filter((choice) => optionalClassFeaturesOwnChoice(choice, optionalRows))
-                    .map((choice) => choice.id),
-                )
-                const separateConfigurationIds = new Set(
-                  configurations
-                    .filter((choice) => groupedChoiceIds.has(choice.id))
-                    .map((choice) => choice.id),
-                )
-                const ordinaryFeatures = passiveFeatures.filter(
-                  (feature) => !belongsToOptionalClassFeatures(feature, optionalRows),
-                )
-                const featureOwnsLevelChoice = (
-                  feature: ClassFeatureDisplay,
-                  choice: NormalizedCharacterChoice,
-                  features: ClassFeatureDisplay[],
-                ) => {
-                  if (getProgressiveChoiceGainCount(choice, lv) === undefined)
-                    return choice.level === lv && featureOwnsChoice(feature, choice)
-                  const anchors = features.filter(
-                    (candidate) =>
-                      featureOwnsChoice(candidate, choice) &&
-                      isDeclaredProgressiveChoiceAnchor(
-                        candidate,
-                        viewingClassData,
-                        viewingSubclassData,
-                      ),
-                  )
-                  return anchors.length === 1 && anchors[0] === feature
-                }
-                const matchedChoiceIds = new Set(
-                  ordinaryFeatures.flatMap((feature) =>
-                    levelClassChoices
-                      .filter((choice) => featureOwnsLevelChoice(feature, choice, ordinaryFeatures))
-                      .map((choice) => choice.id),
-                  ),
-                )
-                const diagnosticKey = (row: ClassChoiceDiagnostic) =>
-                  `${row.featureName}|${row.level ?? ''}|${row.code}|${row.message}`
-                const matchedDiagnosticKeys = new Set(
-                  ordinaryFeatures.flatMap((feature) =>
-                    levelDiagnostics
-                      .filter((diagnostic) => featureOwnsDiagnostic(feature, diagnostic))
-                      .map(diagnosticKey),
-                  ),
-                )
-                const unmatchedChoices = levelClassChoices.filter(
-                  (choice) =>
-                    !matchedChoiceIds.has(choice.id) &&
-                    !configurationIds.has(choice.id) &&
-                    !groupedChoiceIds.has(choice.id),
-                )
-                const unmatchedDiagnostics = levelDiagnostics.filter(
-                  (diagnostic) =>
-                    !optionalClassFeaturesOwnDiagnostic(diagnostic, optionalRows) &&
-                    !matchedDiagnosticKeys.has(diagnosticKey(diagnostic)),
-                )
-
-                const renderChoices = (
-                  choices: NormalizedCharacterChoice[],
-                  diagnostics: ClassChoiceDiagnostic[],
-                  feature?: ClassFeatureDisplay,
-                ) => (
-                  <BuildClassChoicesSection
-                    choices={choices}
-                    diagnostics={diagnostics}
-                    classLevel={viewingClassLevel}
-                    progressionGainLevel={lv}
-                    selectedViewsByChoiceId={levelSelectedViewsById}
-                    detailCollapsed={detailCollapsed}
-                    onChoose={openLevelChoice}
-                    onSelectFeature={onSelectFeature}
-                    onExpandDetails={onExpandDetails}
-                    feature={feature}
-                    focusedChoiceId={focusedLevelChoiceId}
-                    isDiagnosticFocused={diagnostics.some(isDiagnosticFocused)}
-                  />
-                )
-
-                const renderPassiveFeatures = (
-                  features: ClassFeatureDisplay[],
-                  choices = levelClassChoices.filter((choice) => !groupedChoiceIds.has(choice.id)),
-                  diagnostics = levelDiagnostics.filter(
-                    (diagnostic) => !optionalClassFeaturesOwnDiagnostic(diagnostic, optionalRows),
-                  ),
-                ) => {
-                  const choicesFor = (feature: ClassFeatureDisplay) =>
-                    choices.filter(
-                      (choice) =>
-                        featureOwnsLevelChoice(feature, choice, features) &&
-                        (!configurationIds.has(choice.id) || groupedChoiceIds.has(choice.id)),
-                    )
-                  const diagnosticsFor = (feature: ClassFeatureDisplay) =>
-                    diagnostics.filter((diagnostic) => featureOwnsDiagnostic(feature, diagnostic))
-                  return (
-                    <BuildClassPassiveFeatureList
-                      passiveFeatures={features}
-                      selectedFeature={selectedFeature}
-                      viewingSubclassData={viewingSubclassData}
-                      detailCollapsed={detailCollapsed}
-                      onSelectFeature={onSelectFeature}
-                      onExpandDetails={onExpandDetails}
-                      renderFeature={(feature) => {
-                        const featureChoices = choicesFor(feature)
-                        if (featureChoices.length === 0) return undefined
-                        return renderChoices(featureChoices, diagnosticsFor(feature), feature)
-                      }}
-                      renderAfterFeature={(feature) => {
-                        if (choicesFor(feature).length > 0) return null
-                        const featureDiagnostics = diagnosticsFor(feature)
-                        if (featureDiagnostics.length === 0) return null
-                        return renderChoices([], featureDiagnostics, feature)
-                      }}
-                    />
-                  )
-                }
-                return (
-                  <AccordionItem
-                    key={lv}
-                    value={`level-${lv}`}
-                    className="overflow-hidden rounded-lg border border-border last:border-b data-[state=open]:border-primary/30 data-[state=open]:bg-surface-raised/40"
-                  >
-                    <AccordionTrigger
-                      aria-label={`Level ${lv}, ${totalCount} ${totalCount === 1 ? 'Feature' : 'Features'}${levelChoiceCount ? `, ${getClassChoiceStatus(pendingChoiceCount)}` : ''}`}
-                      className="px-3 text-sm hover:no-underline data-[state=open]:rounded-b-none data-[state=open]:bg-surface-raised"
-                    >
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold">Level {lv}</span>
-                        {totalCount > 0 && (
-                          <Badge
-                            variant="outline"
-                            className="pointer-events-none h-5 border-primary/30 bg-primary/10 px-1.5 font-mono text-xs text-primary"
-                          >
-                            {totalCount} {totalCount === 1 ? 'Feature' : 'Features'}
-                          </Badge>
-                        )}
-                        {levelChoiceCount > 0 && (
-                          <ClassChoiceStatusBadge pending={pendingChoiceCount} />
-                        )}
-                      </div>
-                    </AccordionTrigger>
-                    <AccordionContent>
-                      <div className="space-y-2 px-3 pb-2 pt-3">
-                        {optionalClassActivity && (
-                          <OptionalClassFeatures
-                            character={character}
-                            className={viewingClass}
-                            classSource={viewingClassSource}
-                            level={lv}
-                            activity={optionalClassActivity}
-                            onSelectFeature={(feature) => {
-                              onSelectFeature(feature)
-                              if (detailCollapsed) onExpandDetails()
-                            }}
-                            renderContent={(rows) => {
-                              const choices = levelClassChoices.filter((choice) =>
-                                optionalClassFeaturesOwnChoice(choice, rows),
-                              )
-                              const features = passiveFeatures.filter(
-                                (feature) =>
-                                  belongsToOptionalClassFeatures(feature, rows) &&
-                                  (!rows.some(
-                                    ({ root }) =>
-                                      !root.original &&
-                                      feature.origin?.kind === 'declared' &&
-                                      feature.origin.target === root.target &&
-                                      feature.origin.earnedLevel === root.level &&
-                                      JSON.stringify(feature.origin.owner) ===
-                                        JSON.stringify(root.owner),
-                                  ) ||
-                                    choices.some((choice) => featureOwnsChoice(feature, choice))),
-                              )
-                              if (features.length === 0 && choices.length === 0) {
-                                for (const { root, state } of rows) {
-                                  if (state !== 'active' || !root.original) continue
-                                  const feature = optionalClassActivity.currentOptionalFeature(
-                                    root.owner,
-                                    root.target,
-                                  )
-                                  if (feature)
-                                    features.push({
-                                      name: feature.name,
-                                      source: feature.source,
-                                      entries: feature.entries ?? [],
-                                      origin: {
-                                        kind: 'declared',
-                                        owner: root.owner,
-                                        target: root.target,
-                                        earnedLevel: root.level,
-                                      },
-                                    })
-                                }
-                              }
-                              const diagnostics = levelDiagnostics.filter((diagnostic) =>
-                                optionalClassFeaturesOwnDiagnostic(diagnostic, rows),
-                              )
-                              const unmatched = choices.filter(
-                                (choice) =>
-                                  !features.some((feature) =>
-                                    featureOwnsLevelChoice(feature, choice, features),
-                                  ),
-                              )
-                              const unmatchedDiagnostics = diagnostics.filter(
-                                (diagnostic) =>
-                                  !features.some((feature) =>
-                                    featureOwnsDiagnostic(feature, diagnostic),
-                                  ),
-                              )
-                              return (
-                                <>
-                                  {renderPassiveFeatures(features, choices, diagnostics)}
-                                  {(unmatched.length > 0 || unmatchedDiagnostics.length > 0) &&
-                                    renderChoices(unmatched, unmatchedDiagnostics)}
-                                </>
-                              )
-                            }}
-                          />
-                        )}
-                        {isSubclassLevel && (
-                          <BuildClassSubclassSection
-                            level={lv}
-                            subclassFeatureName={subclassFeatureName}
-                            featuresByLevel={featuresByLevel}
-                            viewingClassData={viewingClassData}
-                            viewingSubclass={viewingSubclass}
-                            viewingSubclassData={viewingSubclassData}
-                            selectedFeature={selectedFeature}
-                            detailCollapsed={detailCollapsed}
-                            onSelectFeature={onSelectFeature}
-                            onExpandDetails={onExpandDetails}
-                            onOpenSubclassPicker={onOpenSubclassPicker}
-                            configurations={configurations}
-                            separateConfigurationIds={separateConfigurationIds}
-                            hasUnavailableConfiguration={hasUnavailableSubclassConfiguration(
-                              classChoiceRecoveries,
-                              viewingClassData,
-                              viewingSubclassData,
-                            )}
-                            classLevel={viewingClassLevel}
-                            selectedViewsByChoiceId={selectedClassChoiceViewsById}
-                            onConfigure={onOpenClassChoice}
-                            highlighted={
-                              readinessFocus === classSubclassReadinessId(viewingClassKey) ||
-                              configurations.some(
-                                (choice) =>
-                                  !separateConfigurationIds.has(choice.id) &&
-                                  choice.id === focusedNormalizedChoiceId,
-                              )
-                            }
-                          />
-                        )}
-
-                        {isSubclassLevel && weaponInscriptionControl}
-
-                        {isASILevel && (
-                          <BuildClassAsiSection
-                            level={lv}
-                            viewingClass={viewingClass}
-                            viewingClassSource={viewingClassSource}
-                            viewingSubclassData={viewingSubclassData}
-                            featuresByLevel={featuresByLevel}
-                            appliedAsiChoicesForClass={appliedAsiChoicesForClass}
-                            featForLevel={classAsiFeats.find((feat) => feat.classLevel === lv)}
-                            epicBoon={epicBoon}
-                            onEditEpicBoonOptions={onEditEpicBoonOptions}
-                            asiModeByLevel={asiModeByLevel}
-                            usedASI={usedASI}
-                            totalASIAcrossClasses={totalASIAcrossClasses}
-                            feats={feats}
-                            detailCollapsed={detailCollapsed}
-                            onExpandDetails={onExpandDetails}
-                            onSelectFeature={onSelectFeature}
-                            onAsiReset={onAsiReset}
-                            onOpenAsiPicker={onOpenAsiPicker}
-                            onOpenFeatPicker={onOpenFeatPicker}
-                            onSetAsiModeByLevel={onSetAsiModeByLevel}
-                            onClearFeatSelectionsForAsi={onClearFeatSelectionsForAsi}
-                            highlighted={
-                              readinessFocus === classAsiReadinessId(viewingClassKey, lv)
-                            }
-                          />
-                        )}
-
-                        {spellGain && (
-                          <BuildClassSpellSection
-                            level={lv}
-                            spellGain={spellGain}
-                            chosenNames={spellSelectionsByLevel.get(lv) ?? []}
-                            unavailableCount={
-                              (spellSelectionsByLevel.get(lv)?.length ?? 0) -
-                              activeSpellsAtGain.length
-                            }
-                            spellByReference={spellByReference}
-                            detailCollapsed={detailCollapsed}
-                            onOpenSpellPicker={onOpenSpellPicker}
-                            onSelectFeature={onSelectFeature}
-                            onExpandDetails={onExpandDetails}
-                            getOrdinalForm={getOrdinalForm}
-                          />
-                        )}
-
-                        {renderPassiveFeatures(ordinaryFeatures)}
-
-                        {(unmatchedChoices.length > 0 || unmatchedDiagnostics.length > 0) &&
-                          renderChoices(unmatchedChoices, unmatchedDiagnostics)}
-                      </div>
-                    </AccordionContent>
-                  </AccordionItem>
-                )
-              })}
-            </Accordion>
-          )}
-        </div>
+          </section>
+        ) : (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            No feature data available
+          </p>
+        )}
       </ScrollArea>
+      <WorkspaceOriginOptions
+        ref={classChoiceRef}
+        className={classChoiceHighlighted ? 'animate-route-focus' : undefined}
+        title="Class Options"
+        contentKey={selectedOptionLevel}
+        headerAction={
+          <Select
+            value={selectedOptionLevel}
+            onValueChange={setRequestedOptionLevel}
+            disabled={!optionGroups.length}
+          >
+            <SelectTrigger
+              aria-label="Filter class options by level"
+              size="sm"
+              className="w-28 shrink-0 bg-background text-xs"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="end">
+              <SelectItem value="all">All levels</SelectItem>
+              {optionGroups.map(({ level }) => (
+                <SelectItem key={level} value={String(level)}>
+                  Level {level}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        }
+        emptyMessage={
+          optionGroups.length
+            ? undefined
+            : viewingClass
+              ? 'This class has no options to configure at its current level.'
+              : 'Choose a class to see its options.'
+        }
+      >
+        {visibleOptionGroups.map(({ level, content }) => (
+          <section
+            key={level}
+            aria-label={`Level ${level} options`}
+            ref={level === focusLevel ? levelRef : undefined}
+            className={cn(
+              'pb-1',
+              level === focusLevel && levelHighlighted && 'animate-route-focus',
+            )}
+          >
+            <div className="flex flex-wrap items-center gap-2 border-b border-primary/25 py-2.5">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-primary">
+                Level {level}
+              </h4>
+            </div>
+            {content}
+          </section>
+        ))}
+      </WorkspaceOriginOptions>
     </div>
   )
 }

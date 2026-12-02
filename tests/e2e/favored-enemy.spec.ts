@@ -7,8 +7,7 @@ import { readPersistedCharacters, seedAppState, selectCharacterFromHome } from '
 
 async function open(page: Page) {
   await page.getByRole('link', { name: 'Class', exact: true }).click()
-  const level = page.getByRole('button', { name: /^Level 1,/ })
-  if ((await level.getAttribute('data-state')) === 'closed') await level.click()
+  await expect(page.getByRole('region', { name: 'Level 1 options' })).toBeVisible()
   await page
     .getByRole('group', { name: 'Favored Enemy', exact: true })
     .getByRole('button', { name: /^(Choose|Edit)$/ })

@@ -1,12 +1,18 @@
-import { Check, Star } from '@phosphor-icons/react'
+import { creatorChoicePillClass, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
 import { Button } from '@/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { resolveSubclassFeatureRefs } from '@/lib/5etools/classData'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { formatAbilityBonus } from '@/lib/calculations/abilityScoreDisplay'
 import type { EpicBoonSlot } from '@/lib/character/epicBoonSlots'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
-import { cn } from '@/lib/utils'
 import type { Feat5e, Subclass5e } from '@/types/5etools'
 import type { AsiChoice, Feat } from '@/types/character'
 import type { ClassFeatureDisplay, SelectedFeatureState } from './DetailsPanel'
@@ -61,7 +67,7 @@ export function BuildClassAsiSection({
   highlighted = false,
 }: BuildClassAsiSectionProps) {
   const { ref: routeFocusRef, highlighted: routeFocusHighlighted } =
-    useRouteFocusTarget<HTMLFieldSetElement>(highlighted)
+    useRouteFocusTarget<HTMLElement>(highlighted)
   const existingAsi = epicBoon
     ? epicBoon.asi
     : appliedAsiChoicesForClass.find((ac) => ac.level === level)
@@ -74,239 +80,149 @@ export function BuildClassAsiSection({
   const mode = existingAsi ? 'asi' : featForLevel ? 'feat' : (asiModeByLevel[levelKey] ?? 'feat')
   const isApplied = !!existingAsi || !!featForLevel
   const needsRecovery = epicBoon?.state === 'unavailable' || epicBoon?.state === 'conflict'
-  const increases =
-    existingAsi &&
-    Object.entries(existingAsi.abilityChanges)
-      .map(([ability, bonus]) => formatAbilityBonus(ability, bonus))
-      .join(', ')
-  const epicSummary =
+  const title = epicBoon ? 'Epic Boon' : 'Ability Score Improvement'
+  const recoveryStatus =
     epicBoon?.state === 'conflict'
       ? 'Multiple saved choices claim this Epic Boon. Choose one replacement or clear the slot.'
       : epicBoon?.state === 'unavailable'
         ? epicBoon.hasClaims
           ? 'This Epic Boon is unavailable. Restore its source or clear the saved choice.'
           : 'Restore the source to choose an Epic Boon for this level.'
-        : existingAsi
-          ? `Ability Score Improvement · ${increases}`
-          : (featForLevel?.name ?? 'Choose an Epic Boon or another feat you qualify for.')
-
+        : undefined
+  const asiFeature = (featuresByLevel.get(level) ?? []).find(
+    (feature) => feature.name === 'Ability Score Improvement',
+  )
+  const featData =
+    featForLevel &&
+    (epicFeat ??
+      feats.find((feat) => getFeatSelectionKey(feat) === getFeatSelectionKey(featForLevel)))
+  const showDetails = (feature: SelectedFeatureState) => {
+    onSelectFeature(feature)
+    if (detailCollapsed) onExpandDetails()
+  }
   return (
-    <fieldset
+    <RaceChoiceRow
       ref={routeFocusRef}
-      aria-label={epicBoon ? 'Epic Boon' : 'Ability Score Improvement'}
-      className={cn(
-        'min-w-0 rounded-lg border overflow-hidden',
-        isApplied
-          ? 'border-success/30 bg-success/5'
-          : mode === 'asi' || needsRecovery
-            ? 'border-warning/30 bg-warning/5'
-            : 'border-info/30 bg-info/5',
-        routeFocusHighlighted && 'animate-route-focus',
-      )}
+      label={title}
+      title={title}
+      status={
+        recoveryStatus ??
+        (!isApplied && usedASI > 0 && !epicBoon
+          ? `${usedASI} of ${totalASIAcrossClasses} feat slots used`
+          : undefined)
+      }
+      complete={isApplied && !needsRecovery}
+      highlighted={routeFocusHighlighted}
     >
-      <div
-        className={cn(
-          'flex items-center justify-between px-3 py-2.5',
-          epicBoon && 'flex-wrap gap-2',
-        )}
-      >
-        <div className="flex items-center gap-2 min-w-0">
-          <Star className="h-4 w-4 text-info flex-shrink-0" weight="duotone" />
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-sm font-semibold">
-              {epicBoon ? 'Epic Boon' : 'Ability Score Improvement'}
-              {isApplied && <Check className="h-3.5 w-3.5 text-success flex-shrink-0" />}
-            </div>
-            <div className="text-xs text-muted-foreground">
-              {epicBoon
-                ? epicSummary
-                : isApplied
-                  ? existingAsi
-                    ? increases
-                    : featForLevel?.name
-                  : mode === 'asi'
-                    ? 'Select ability scores to increase'
-                    : usedASI > 0
-                      ? `${usedASI} of ${totalASIAcrossClasses} feat slot${totalASIAcrossClasses !== 1 ? 's' : ''} used`
-                      : 'Choose an ability score increase or take a feat'}
-            </div>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {epicBoon ? (
-            <>
-              {epicFeat && hasFeatOptions(epicFeat) && (
-                <Button variant="outline" size="sm" onClick={onEditEpicBoonOptions}>
-                  Edit Feat Options
-                </Button>
-              )}
-              {epicBoon.current && (
-                <Button
-                  variant={isApplied ? 'outline' : 'default'}
-                  size="sm"
-                  onClick={() => onOpenFeatPicker(level)}
-                >
-                  {isApplied || needsRecovery ? 'Replace with Feat' : 'Choose Feat'}
-                </Button>
-              )}
-              {epicBoon.allowsAsi && (
-                <Button variant="outline" size="sm" onClick={() => onOpenAsiPicker(level)}>
-                  {existingAsi ? 'Edit Ability Score Improvement' : 'Ability Score Improvement'}
-                </Button>
-              )}
-              {epicBoon.hasClaims && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => onClearFeatSelectionsForAsi(level)}
-                >
-                  Clear Epic Boon
-                </Button>
-              )}
-            </>
-          ) : isApplied ? (
-            <Button
-              variant="outline"
-              size="sm"
-              className="flex-shrink-0 h-7 text-xs"
-              onClick={() => (existingAsi ? onAsiReset(level) : onOpenFeatPicker(level))}
-            >
-              Change
-            </Button>
-          ) : mode === 'asi' ? (
-            <Button
-              size="sm"
-              className="flex-shrink-0 h-7 text-xs"
-              onClick={() => onOpenAsiPicker(level)}
-            >
-              Apply
-            </Button>
-          ) : (
-            <Button
-              variant="default"
-              size="sm"
-              className="flex-shrink-0 h-7 text-xs"
-              onClick={() => onOpenFeatPicker(level)}
-            >
-              Choose Feat
+      {!epicBoon && !isApplied && (
+        <Select
+          value={mode}
+          onValueChange={(value) => {
+            if (value !== 'asi' && value !== 'feat') return
+            onSetAsiModeByLevel(levelKey, value)
+            if (value === 'asi') onClearFeatSelectionsForAsi(level)
+          }}
+        >
+          <SelectTrigger aria-label="Improvement type" size="sm" className="bg-background">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="feat">Take a Feat</SelectItem>
+            <SelectItem value="asi">Ability Score Increase</SelectItem>
+          </SelectContent>
+        </Select>
+      )}
+      {existingAsi &&
+        Object.entries(existingAsi.abilityChanges).map(([ability, bonus]) => (
+          <Button
+            key={ability}
+            variant="outline"
+            size="sm"
+            className={creatorChoicePillClass}
+            onClick={() => {
+              if (asiFeature)
+                showDetails({
+                  origin: asiFeature.origin,
+                  name: asiFeature.name,
+                  source: asiFeature.source,
+                  entries: resolveSubclassFeatureRefs(
+                    asiFeature.entries ?? [],
+                    viewingSubclassData?.shortName,
+                  ),
+                })
+            }}
+          >
+            {formatAbilityBonus(ability, bonus)}
+          </Button>
+        ))}
+      {!existingAsi && featForLevel && (
+        <Button
+          variant="outline"
+          size="sm"
+          className={creatorChoicePillClass}
+          onClick={() => {
+            if (featData)
+              showDetails({
+                name: featData.name,
+                source: featData.source,
+                entries: featData.entries ?? [],
+              })
+          }}
+        >
+          {featForLevel.name}
+        </Button>
+      )}
+      {epicBoon ? (
+        <>
+          {epicFeat && hasFeatOptions(epicFeat) && (
+            <Button variant="outline" size="sm" onClick={onEditEpicBoonOptions}>
+              Edit Feat Options
             </Button>
           )}
-        </div>
-      </div>
-
-      {!epicBoon && !isApplied && (
-        <div className="px-3 pb-2.5 pt-1 flex items-center gap-4 border-t border-info/20">
-          <label className="flex items-center gap-1.5 text-xs cursor-pointer">
-            <input
-              type="radio"
-              name={`asiChoice_${level}_${viewingClass}_${viewingClassSource ?? ''}`}
-              value="feat"
-              checked={mode === 'feat'}
-              onChange={() => onSetAsiModeByLevel(levelKey, 'feat')}
-              className="accent-primary"
-            />
-            Take a Feat
-          </label>
-          <label className="flex items-center gap-1.5 text-xs cursor-pointer">
-            <input
-              type="radio"
-              name={`asiChoice_${level}_${viewingClass}_${viewingClassSource ?? ''}`}
-              value="asi"
-              checked={mode === 'asi'}
-              onChange={() => {
-                onSetAsiModeByLevel(levelKey, 'asi')
-                onClearFeatSelectionsForAsi(level)
-              }}
-              className="accent-primary"
-            />
-            Ability Score Increase
-          </label>
-        </div>
+          {epicBoon.current && (
+            <Button variant="outline" size="sm" onClick={() => onOpenFeatPicker(level)}>
+              {isApplied || needsRecovery ? 'Replace with Feat' : 'Choose Feat'}
+            </Button>
+          )}
+          {epicBoon.allowsAsi && (
+            <Button variant="outline" size="sm" onClick={() => onOpenAsiPicker(level)}>
+              {existingAsi ? 'Edit Ability Score Improvement' : 'Ability Score Improvement'}
+            </Button>
+          )}
+          {epicBoon.hasClaims && (
+            <Button variant="ghost" size="sm" onClick={() => onClearFeatSelectionsForAsi(level)}>
+              Clear Epic Boon
+            </Button>
+          )}
+        </>
+      ) : isApplied ? (
+        <Button
+          variant="outline"
+          size="sm"
+          className="flex-shrink-0 h-7 text-xs"
+          onClick={() => (existingAsi ? onAsiReset(level) : onOpenFeatPicker(level))}
+        >
+          Change
+        </Button>
+      ) : mode === 'asi' ? (
+        <Button
+          size="sm"
+          variant="outline"
+          className="flex-shrink-0 h-7 text-xs"
+          onClick={() => onOpenAsiPicker(level)}
+        >
+          Apply
+        </Button>
+      ) : (
+        <Button
+          variant="outline"
+          size="sm"
+          className="flex-shrink-0 h-7 text-xs"
+          onClick={() => onOpenFeatPicker(level)}
+        >
+          Choose Feat
+        </Button>
       )}
-
-      {!epicBoon &&
-        existingAsi &&
-        (() => {
-          const asiFeature = (featuresByLevel.get(level) ?? []).find(
-            (f) => f.name === 'Ability Score Improvement',
-          )
-          return (
-            <div className="flex flex-wrap gap-1.5 px-3 pb-2.5 border-t border-success/20 pt-2">
-              {Object.entries(existingAsi?.abilityChanges ?? {}).map(([ability, bonus]) => (
-                <button
-                  key={ability}
-                  type="button"
-                  onMouseEnter={() => {
-                    if (!asiFeature) return
-                    onSelectFeature({
-                      name: asiFeature.name,
-                      source: asiFeature.source,
-                      entries: resolveSubclassFeatureRefs(
-                        asiFeature.entries ?? [],
-                        viewingSubclassData?.shortName,
-                      ),
-                    })
-                    if (detailCollapsed) onExpandDetails()
-                  }}
-                  onClick={() => {
-                    if (!asiFeature) return
-                    onSelectFeature({
-                      name: asiFeature.name,
-                      source: asiFeature.source,
-                      entries: resolveSubclassFeatureRefs(
-                        asiFeature.entries ?? [],
-                        viewingSubclassData?.shortName,
-                      ),
-                    })
-                    if (detailCollapsed) onExpandDetails()
-                  }}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs border border-success/30 bg-success/5 hover:border-success/50 hover:bg-success/15 text-foreground transition-colors"
-                >
-                  <span className="font-medium">{formatAbilityBonus(ability, bonus)}</span>
-                </button>
-              ))}
-            </div>
-          )
-        })()}
-
-      {!existingAsi && featForLevel && (
-        <div className="flex flex-wrap gap-1.5 px-3 pb-2.5 border-t border-success/20 pt-2">
-          {(() => {
-            const featData =
-              epicFeat ??
-              feats.find(
-                (feat) => feat.name === featForLevel.name && feat.source === featForLevel.source,
-              )
-            return (
-              <button
-                key={featForLevel.id}
-                type="button"
-                onMouseEnter={() => {
-                  if (!featData) return
-                  onSelectFeature({
-                    name: featData.name,
-                    source: featData.source,
-                    entries: featData.entries ?? [],
-                  })
-                  if (detailCollapsed) onExpandDetails()
-                }}
-                onClick={() => {
-                  if (!featData) return
-                  onSelectFeature({
-                    name: featData.name,
-                    source: featData.source,
-                    entries: featData.entries ?? [],
-                  })
-                  if (detailCollapsed) onExpandDetails()
-                }}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs border border-success/30 bg-success/5 hover:border-success/50 hover:bg-success/15 text-foreground transition-colors"
-              >
-                <span className="font-medium">{featForLevel.name}</span>
-              </button>
-            )
-          })()}
-        </div>
-      )}
-    </fieldset>
+    </RaceChoiceRow>
   )
 }

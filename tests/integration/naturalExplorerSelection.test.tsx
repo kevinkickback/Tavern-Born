@@ -67,20 +67,12 @@ function footer(name: 'Confirm' | 'Cancel') {
   return control
 }
 async function levelButton(level: number) {
-  const label = await screen.findByText(`Level ${level}`, {
-    selector: '[data-slot="accordion-trigger"] span',
-  })
-  const candidate = label.closest('button')!
-  const control = await within(candidate.parentElement!).findByRole('button', {
-    name: new RegExp(`Level ${level}\\b`),
-  })
-  expect(control).toBe(candidate)
-  return control
+  return screen.findByRole('region', { name: `Level ${level} options` })
 }
 
 async function open(gain = 1) {
-  const level = await levelButton(gain)
-  if (level.getAttribute('data-state') === 'closed') fireEvent.click(level)
+  await levelButton(gain)
+
   const cards = await screen.findAllByRole('group', { name: 'Natural Explorer' })
   const card = cards.find((row) => within(row).queryByRole('button', { name: 'Edit' }))!
   fireEvent.click(within(card).getByRole('button', { name: 'Edit' }))
@@ -218,8 +210,8 @@ test('an open picker cannot accept a stale source option', async () => {
 test('another earned gain occupies its terrain in the shared picker', async () => {
   const f = makeNaturalExplorerFixture(6)
   mount(f, selectNaturalExplorer(f))
-  const level = await levelButton(6)
-  if (level.getAttribute('data-state') === 'closed') fireEvent.click(level)
+  await levelButton(6)
+
   const cards = await screen.findAllByRole('group', { name: 'Natural Explorer' })
   const card =
     cards.find((candidate) => within(candidate).queryByText('No options selected.')) ??
@@ -282,8 +274,8 @@ test.skipIf(!existsSync('data/class/class-ranger.json'))(
 test('open later-gain picker rechecks terrain newly occupied by an earlier gain', async () => {
   const f = makeNaturalExplorerFixture(6)
   mount(f, selectNaturalExplorer(f))
-  const level = await levelButton(6)
-  if (level.getAttribute('data-state') === 'closed') fireEvent.click(level)
+  await levelButton(6)
+
   const card = (await screen.findAllByRole('group', { name: 'Natural Explorer' })).find(
     (candidate) => within(candidate).queryByRole('button', { name: 'Choose' }),
   )!
@@ -379,7 +371,7 @@ test('Overview retains all unavailable gain warnings and routes the middle grant
   expect(warnings).toHaveLength(3)
   fireEvent.click(warnings[1].closest('a')!)
   const level = await levelButton(6)
-  expect(level.getAttribute('data-state')).toBe('open')
+  expect(level).toBeTruthy()
 })
 
 test('saved gain recovery suppresses only its matching generic warning in Overview and Builder', async () => {
@@ -398,8 +390,7 @@ test('saved gain recovery suppresses only its matching generic warning in Overvi
   })
   fireEvent.click(footer('Cancel'))
   const level = await levelButton(6)
-  const panel = document.getElementById(level.getAttribute('aria-controls')!)!
   expect(
-    within(panel).queryByText(/Natural Explorer favored-terrain rules are unavailable/),
+    within(level).queryByText(/Natural Explorer favored-terrain rules are unavailable/),
   ).toBeNull()
 })
