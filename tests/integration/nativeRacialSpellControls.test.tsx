@@ -490,7 +490,8 @@ test.each([
   expect(characterPersistenceSchema.safeParse(initial).success).toBe(true)
   setActiveCharacter(initial)
   page()
-  fireEvent.click(screen.getByRole('button', { name: 'Add Spell' }))
+  fireEvent.click(screen.getByRole('tab', { name: /^Bonus/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^Add spells/ }))
   let dialog = within(screen.getByRole('dialog'))
   fireEvent.click(dialog.getByRole('switch', { name: 'Hide already-known spells' }))
   fireEvent.change(dialog.getByRole('textbox', { name: 'Search add bonus spells' }), {
@@ -516,7 +517,7 @@ test.each([
       character.spells.spellProfiles.find((profile) => profile.id === 'class:Wizard|PHB')!.cantrips,
     ).toEqual(['Light|PHB'])
   }
-  fireEvent.click(screen.getByRole('button', { name: 'Add Spell' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Add spells/ }))
   dialog = within(screen.getByRole('dialog'))
   fireEvent.change(dialog.getByRole('textbox', { name: 'Search add bonus spells' }), {
     target: { value: 'Mage Hand' },

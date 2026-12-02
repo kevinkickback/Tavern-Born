@@ -15,6 +15,7 @@ export interface SpellListItem {
   classSource?: string
   alwaysPrepared?: boolean
   isPreparedCaster?: boolean
+  levelUpPrepared?: boolean
   name: string
   level: number
   kind: 'cantrip' | 'spell'
@@ -30,7 +31,7 @@ export interface PreparedCasterSpellItem {
   item: SpellListItem
 }
 
-export interface SpellProfileLike {
+interface SpellProfileLike {
   id: string
   type?: string
   label: string
@@ -46,7 +47,7 @@ export interface SpellProfileLike {
   preparedSpells?: string[]
 }
 
-export interface SpellcastingDetailLike {
+interface SpellcastingDetailLike {
   profileId: string
   isPreparedCaster?: boolean
   isTruePreparedCaster?: boolean

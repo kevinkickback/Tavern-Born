@@ -73,7 +73,7 @@ test('adding an unrelated bonus spell retains both established printings and the
       </MemoryRouter>
     </TooltipProvider>,
   )
-  fireEvent.click(screen.getByRole('button', { name: 'Add Spell' }))
+  fireEvent.click(screen.getByRole('button', { name: /^Add spells/ }))
   const dialog = within(screen.getByRole('dialog'))
   fireEvent.change(dialog.getByRole('textbox', { name: 'Search add bonus spells' }), {
     target: { value: 'Light' },

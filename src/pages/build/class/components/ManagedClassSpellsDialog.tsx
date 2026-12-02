@@ -1,5 +1,5 @@
 import { Check } from '@phosphor-icons/react'
-import { useId, useMemo, useState } from 'react'
+import { type RefObject, useId, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { SpellSelectionModal } from '@/components/modals/SpellSelectionModal'
 import { Button } from '@/components/ui/button'
@@ -11,7 +11,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { getBardLoreSpellRule } from '@/lib/5etools/bardSpellSources'
 import { getClassicSorcererReplacementRule } from '@/lib/5etools/classicSorcererBonusSpells'
 import { getClericArcanaSpellRule } from '@/lib/5etools/clericArcanaSpells'
 import { getSavantSpellbookGain } from '@/lib/5etools/savantSpellbookRules'
@@ -31,6 +30,7 @@ import {
   setManagedClassSpellChoicesCommand,
 } from '@/lib/character/commands/managedClassSpellCommands'
 import {
+  allowsManagedSpellListBypass,
   getManagedClassSpellFeatureLabel,
   managedClassSpellId,
   managedClassSpellUniquenessGroup,
@@ -62,6 +62,9 @@ interface Props {
   statuses: readonly ManagedClassSpellStatus[]
   onOpenChange: (open: boolean) => void
   onFinish: (requests: readonly ManagedClassSpellRequest[]) => void
+  /** Open the existing picker directly for an earned acquisition slot. */
+  acquisitionSlot?: ManagedClassSpellSlot
+  returnFocusRef?: RefObject<HTMLElement | null>
 }
 
 const targetKey = (target?: ManagedClassSpellChoice['target']) =>
@@ -75,16 +78,21 @@ export function ManagedClassSpellsDialog({
   statuses,
   onOpenChange,
   onFinish,
+  acquisitionSlot,
+  returnFocusRef,
 }: Props) {
   // The opening snapshot owns expected lifetimes and the captured source adapter until Finish or Cancel.
   const [opening] = useState(() => character)
   const bonusSpellId = useId()
   const [finish] = useState(() => onFinish)
   const [draft, setDraft] = useState(() => {
-    const rows = getManagedClassSpellSlots(entry, character, context?.catalogs, {
-      effectiveAbilityScores: context?.abilityScores,
-      effectiveSpellProfiles: context?.independentSpellProfiles,
-    })
+    const slots = acquisitionSlot
+      ? [acquisitionSlot]
+      : getManagedClassSpellSlots(entry, character, context?.catalogs, {
+          effectiveAbilityScores: context?.abilityScores,
+          effectiveSpellProfiles: context?.independentSpellProfiles,
+        })
+    const rows = slots
       .filter((slot) => slot[3] === level)
       .map((slot) => {
         const old = character.managedClassSpellChoices?.find(
@@ -129,7 +137,7 @@ export function ManagedClassSpellsDialog({
       prior?.choice.target.name ?? original?.name ?? parseSpellReference(rule.original).name
     return [{ ordinal: row.slot[4], name: label, feature: rule.name }]
   })
-  const [pickerIndex, setPickerIndex] = useState<number | null>(null)
+  const [pickerIndex, setPickerIndex] = useState<number | null>(acquisitionSlot ? 0 : null)
   const getRequest = (row: (typeof rows)[number]): ManagedClassSpellRequest => ({
     slot: row.slot,
     expected: row.old ?? null,
@@ -195,14 +203,7 @@ export function ManagedClassSpellsDialog({
   const isBonusReplacement = selected?.slot[1] === 'subclass-spell-replacement'
   const savantGain = selected ? getSavantSpellbookGain(selected.slot) : undefined
   const selectedArcana = selected ? getClericArcanaSpellRule(selected.slot) : undefined
-  const allowClassListBypass =
-    !isBookSpecialty &&
-    !isBonusReplacement &&
-    !savantGain &&
-    selected?.slot[1] !== 'feature-cantrip' &&
-    selected?.slot[1] !== 'feature-prepared' &&
-    !selectedArcana &&
-    !(selected && getBardLoreSpellRule(selected.slot))
+  const allowClassListBypass = !!selected && allowsManagedSpellListBypass(selected.slot)
   const pickerKind =
     selected && isInvocationRitualTranscriptionSlot(selected.slot)
       ? 'ritual to transcribe'
@@ -328,7 +329,7 @@ export function ManagedClassSpellsDialog({
   )
   return (
     <>
-      <Dialog open={pickerIndex === null} onOpenChange={onOpenChange}>
+      <Dialog open={!acquisitionSlot && pickerIndex === null} onOpenChange={onOpenChange}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>
@@ -492,8 +493,12 @@ export function ManagedClassSpellsDialog({
       {pickerIndex !== null && selected && pool && (
         <SpellSelectionModal
           open
+          returnFocusRef={returnFocusRef}
+          closeOnConfirm={!acquisitionSlot}
           onOpenChange={(open) => {
-            if (!open) setPickerIndex(null)
+            if (open) return
+            if (acquisitionSlot) onOpenChange(false)
+            else setPickerIndex(null)
           }}
           title={
             isBonusReplacement
@@ -541,12 +546,25 @@ export function ManagedClassSpellsDialog({
           }
           onConfirm={(references, policy) => {
             const reference = references[0] ? parseSpellReference(references[0]) : undefined
-            update(pickerIndex, {
+            const patch = {
               target: reference?.source
                 ? { name: reference.name, source: reference.source }
                 : undefined,
-              policy: allowClassListBypass ? policy : 'default',
-            })
+              policy: allowClassListBypass ? policy : ('default' as const),
+            }
+            if (acquisitionSlot) {
+              if (!patch.target) return
+              try {
+                finish([getRequest({ ...selected, ...patch })])
+                onOpenChange(false)
+              } catch (error) {
+                toast.error(
+                  error instanceof Error ? error.message : 'The spell choice could not be saved.',
+                )
+              }
+              return
+            }
+            update(pickerIndex, patch)
             setPickerIndex(null)
           }}
         />

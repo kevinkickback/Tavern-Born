@@ -36,7 +36,7 @@ test('@focused 2014 Warlock known spells stay active without preparation', async
   await ensureStartupPromptResolved(page, 'e2e-warlock-known-spells', fixture.gameData)
   await selectCharacterFromHome(page, character.name)
   await page.getByRole('link', { name: 'Spells' }).click()
-  const warlockSpells = page.getByRole('region', { name: /Warlock/ })
+  const warlockSpells = page.getByRole('region', { name: 'All spells' })
   await expect(warlockSpells.getByText('Hex', { exact: true })).toBeVisible()
   await expect(warlockSpells.getByText('Inactive', { exact: true })).toHaveCount(0)
   await expect(warlockSpells.getByText('Not prepared', { exact: true })).toHaveCount(0)

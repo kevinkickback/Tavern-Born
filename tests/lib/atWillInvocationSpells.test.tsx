@@ -39,6 +39,7 @@ import {
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { validateClassChoices } from '@/lib/readiness/classReadiness'
 import { validateSpells } from '@/lib/readiness/spellReadiness'
+import { getClassSpellAcquisition } from '@/pages/spells/spellAcquisition'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { GameData, OptionalFeatureLike, Spell5e } from '@/types/5etools'
@@ -87,6 +88,25 @@ beforeAll(async () => {
 })
 
 afterAll(() => vi.unstubAllGlobals())
+
+test('the revised Tome offers distinguish its cantrips from ordinary Warlock cantrips', () => {
+  const fixture = warlock('2024', 'XPHB')
+  const actor = fixture.choose(fixture.initial, 'Eldritch Invocations', ['Pact of the Tome'])
+  const calculation = fixture.calc(actor)
+  const context = calculation.classChoices.spellContext
+  if (!context) throw new Error('Missing current Warlock spell context')
+  const offers = getClassSpellAcquisition(actor, context, calculation.managedClassSpellStatuses)
+  const cantrips = offers.filter((offer) => offer.kind === 'cantrip')
+  expect(cantrips.find(({ slot }) => slot[1] === 'class-cantrip')?.label).toBe(
+    'Warlock · Lv 1 Cantrips',
+  )
+  const tome = cantrips.filter(({ slot }) => slot[1] === 'feature-cantrip')
+  expect(tome.map(({ label }) => label)).toEqual([
+    'Warlock · Lv 1 Pact of the Tome cantrip · Choice 1',
+    'Warlock · Lv 1 Pact of the Tome cantrip · Choice 2',
+    'Warlock · Lv 1 Pact of the Tome cantrip · Choice 3',
+  ])
+})
 
 function patch(
   actor: Character,

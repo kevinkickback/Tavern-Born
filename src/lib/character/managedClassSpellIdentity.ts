@@ -4,7 +4,7 @@ import { getClassicSorcererReplacementRule } from '@/lib/5etools/classicSorcerer
 import { getClericArcanaSpellRule } from '@/lib/5etools/clericArcanaSpells'
 import { isArcaneDabblerSlot } from '@/lib/5etools/mysticArcaneDabbler'
 import { ARCANE_DABBLER } from '@/lib/5etools/mysticFeatureIdentity'
-import { getSavantSpellbookLabel } from '@/lib/5etools/savantSpellbookRules'
+import { getSavantSpellbookGain, getSavantSpellbookLabel } from '@/lib/5etools/savantSpellbookRules'
 import {
   decodeSelectedFeatureSpellAddress,
   getInvocationRitualBookProducer,
@@ -30,6 +30,18 @@ export const isPlainSpellReference = (reference: string) => {
 }
 export const managedClassSpellId = (slot: ManagedClassSpellSlot) =>
   MANAGED_CLASS_SPELL_PREFIX + encodeURIComponent(JSON.stringify(slot))
+
+export function allowsManagedSpellListBypass(slot: ManagedClassSpellSlot): boolean {
+  return (
+    slot[1] !== 'class-spellbook-specialty' &&
+    slot[1] !== 'subclass-spell-replacement' &&
+    slot[1] !== 'feature-cantrip' &&
+    slot[1] !== 'feature-prepared' &&
+    !getSavantSpellbookGain(slot) &&
+    !getClericArcanaSpellRule(slot) &&
+    !getBardLoreSpellRule(slot)
+  )
+}
 
 /** Thaumaturge and the classic Circle bonus share the parent class cantrip pool. */
 export function managedClassSpellUniquenessGroup(slot: ManagedClassSpellSlot) {
