@@ -249,6 +249,7 @@ export function projectClassLevelFeatures(
         !!feature.entries?.length
       )
     })
+    if (!exact.length) continue
     const laterGain = level > (subclassLevel ?? Infinity)
     const intro = subclass.introFeatureRef
       ? getSubclassFeatureIdentity(decodeSubclassFeatureReference(subclass.introFeatureRef))
@@ -265,27 +266,37 @@ export function projectClassLevelFeatures(
                 isProgressiveChoiceFeature(feature, choice),
             ),
         )
-    if (!displayed.length) continue
     const current = result.get(level) ?? []
     const gainMarkers = cls.classFeatureRefs?.filter(
       (ref) => ref.gainSubclassFeature === true && getClassFeatureReferenceLevel(ref) === level,
     )
     const gainMarker =
       gainMarkers?.length === 1 ? getClassFeatureIdentity(gainMarkers[0]) : undefined
-    const classFeatures =
-      laterGain && refs.length === exact.length
-        ? current.filter(
-            (feature) =>
-              feature.origin?.kind !== 'declared' ||
-              !isGenericSubclassGain(feature.entries) ||
-              !(catalogs
-                ? feature.origin.target === gainMarker &&
-                  getCurrentDirectClassFeature(cls, catalogs, gainMarker, undefined, {
-                    includeDisplayOnly: true,
-                  })
-                : matchesNativeSubclassGain(cls, feature.origin.target, level, 'at-level')),
-          )
-        : current
+    const hasGainMarker =
+      gainMarker &&
+      (catalogs
+        ? getCurrentDirectClassFeature(cls, catalogs, gainMarker, undefined, {
+            includeDisplayOnly: true,
+          })
+        : matchesNativeSubclassGain(cls, gainMarker, level, 'at-level'))
+    const classFeatures = current.map<ClassFeatureDisplay>((feature) => {
+      if (
+        !hasGainMarker ||
+        feature.origin?.kind !== 'declared' ||
+        feature.origin.target !== gainMarker
+      )
+        return feature
+      const generic = isGenericSubclassGain(feature.entries)
+      return {
+        ...feature,
+        redundantSubclassGain:
+          laterGain && generic && refs.length === exact.length ? true : undefined,
+        entries: [
+          ...(generic ? [] : (feature.entries ?? [])),
+          ...exact.map(({ name, entries }) => ({ type: 'entries', name, entries })),
+        ],
+      }
+    })
     result.set(level, [...classFeatures, ...displayed])
   }
   if (catalogs)

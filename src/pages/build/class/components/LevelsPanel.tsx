@@ -131,6 +131,7 @@ interface BuildClassLevelsPanelProps {
     items: import('@/types/character').StartingItemReference[],
   ) => void
   onSelectFeature: (feature: ClassDetailsSelection) => void
+  onShowClassDetails: () => void
   onExpandDetails: () => void
   onAsiReset: (level: number) => void
   onSetAsiModeByLevel: (levelKey: string, mode: 'asi' | 'feat') => void
@@ -238,6 +239,7 @@ export function BuildClassLevelsPanel({
   onBlockChoiceChange,
   onItemChoiceChange = () => undefined,
   onSelectFeature,
+  onShowClassDetails,
   onExpandDetails,
   onAsiReset,
   onSetAsiModeByLevel,
@@ -786,7 +788,10 @@ export function BuildClassLevelsPanel({
     .sort(([a], [b]) => a - b)
     .flatMap(([level, features]) =>
       features
-        .filter((feature) => !representedByLevel.get(level)?.has(feature))
+        .filter(
+          (feature) =>
+            !feature.redundantSubclassGain && !representedByLevel.get(level)?.has(feature),
+        )
         .map((feature) => ({ ...feature, level })),
     )
   if (equipmentBlocks.length)
@@ -837,7 +842,8 @@ export function BuildClassLevelsPanel({
                     <SelectTrigger
                       aria-label="Switch class"
                       data-class-switcher
-                      className="h-8 w-28 min-w-0 overflow-hidden bg-background px-2 text-xs [&_[data-slot=select-value]]:min-w-0"
+                      size="sm"
+                      className="w-28 min-w-0 shrink-0 overflow-hidden bg-background px-2 text-xs [&_[data-slot=select-value]]:min-w-0"
                       title={viewingClass || undefined}
                     >
                       <SelectValue>
@@ -873,15 +879,24 @@ export function BuildClassLevelsPanel({
                 aria-label="Selected class"
                 className="mx-4 flex min-w-0 shrink-0 flex-wrap items-center gap-3 border-b border-border py-3"
               >
-                <span className="flex size-12 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
-                  {classIcon ? (
-                    <img src={classIcon} alt="" className="size-8" />
-                  ) : (
-                    <Sword className="size-8" weight="duotone" />
-                  )}
-                </span>
-                <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                  <h3 className="text-base font-semibold">{viewingClass}</h3>
+                <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+                  <h3 className="min-w-0 text-base font-semibold">
+                    <button
+                      type="button"
+                      onClick={onShowClassDetails}
+                      aria-description="Show class overview"
+                      className="flex min-w-0 max-w-full cursor-pointer items-center gap-3 rounded-lg text-left transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                      <span className="flex size-12 shrink-0 items-center justify-center rounded-lg border border-primary/25 bg-primary/10 text-primary">
+                        {classIcon ? (
+                          <img src={classIcon} alt="" className="size-8" />
+                        ) : (
+                          <Sword className="size-8" weight="duotone" aria-hidden />
+                        )}
+                      </span>
+                      <span className="min-w-0 break-words">{viewingClass}</span>
+                    </button>
+                  </h3>
                   {viewingClassSource && (
                     <span className="text-sm text-muted-foreground">{viewingClassSource}</span>
                   )}

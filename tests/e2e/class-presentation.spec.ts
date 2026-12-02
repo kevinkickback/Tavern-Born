@@ -44,15 +44,31 @@ test('@focused Class header, level filter and replacement choices preserve indep
       { name: 'Fighter', source: 'PHB', levels: 1 },
     ],
   }
+  const capped = {
+    ...character,
+    id: 'class-presentation-level-cap',
+    name: 'Class at Level Cap',
+    classProgression: [{ ...character.classProgression[0], levels: 20 }],
+  }
   await page.goto('/')
   await ensureStartupPromptResolved(page, 'e2e-class-presentation', data)
   await seedAppState(page, {
     sourcePath: 'e2e-class-presentation',
     gameData: data,
-    characters: [character],
+    characters: [character, capped],
     activeCharacterId: character.id,
   })
   await page.reload()
+  await selectCharacterFromHome(page, capped.name)
+  await page.getByRole('button', { name: 'Level up character' }).click()
+  const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
+  await expect(
+    wizard.getByText(
+      'This character has reached level 20. To remove a level, use the level controls on the Class page.',
+    ),
+  ).toBeVisible()
+  await wizard.press('Escape')
+  await page.getByRole('button', { name: 'Characters', exact: true }).click()
   await selectCharacterFromHome(page, character.name)
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   const header = page.getByRole('region', { name: 'Selected class' })
@@ -67,7 +83,7 @@ test('@focused Class header, level filter and replacement choices preserve indep
   await expect(multiclass).toBeVisible()
   await expect(header.getByText('PHB', { exact: true })).toBeVisible()
   await expect(header.getByText(subclass.name, { exact: true })).toHaveCount(0)
-  await expect(header.getByRole('status', { name: 'Class level' })).toHaveText('6')
+  await expect(header.getByRole('status', { name: 'Class level' })).toHaveText('Level 6')
   const options = page.getByRole('region', { name: 'Class Options' })
   expect((await options.boundingBox())?.height).toBeCloseTo(360, 0)
   const filter = options.getByRole('combobox', { name: 'Filter class options by level' })
@@ -94,6 +110,8 @@ test('@focused Class header, level filter and replacement choices preserve indep
   await expect(
     page.getByRole('heading', { level: 3, name: 'Spellcasting', exact: true }),
   ).toBeVisible()
+  await header.getByRole('button', { name: 'Ranger', exact: true }).locator('img').click()
+  await expect(page.getByRole('heading', { name: 'Class details', exact: true })).toBeVisible()
   await filter.click()
   await page.getByRole('option', { name: 'All levels', exact: true }).click()
   await expect(level).toBeVisible()
@@ -210,8 +228,18 @@ test('@focused Class header, level filter and replacement choices preserve indep
     paneHeader.boundingBox(),
   ])
   expect(headingBox!.x + headingBox!.width).toBeLessThanOrEqual(multiclassBox!.x)
+  expect(multiclassBox!.width).toBe(switcherBox!.width)
+  expect(multiclassBox!.height).toBe(switcherBox!.height)
   expect(multiclassBox!.x + multiclassBox!.width).toBeLessThanOrEqual(switcherBox!.x)
   expect(switcherBox!.x + switcherBox!.width).toBeLessThanOrEqual(paneBox!.x + paneBox!.width)
+  const [selectedClassBox, levelControlsBox] = await Promise.all([
+    header.boundingBox(),
+    header.getByRole('group', { name: 'Class level controls' }).boundingBox(),
+  ])
+  expect(levelControlsBox!.x + levelControlsBox!.width).toBeCloseTo(
+    selectedClassBox!.x + selectedClassBox!.width,
+    0,
+  )
   const headerHeight = (name: string) =>
     page
       .getByRole('heading', { name, exact: true })
@@ -222,11 +250,14 @@ test('@focused Class header, level filter and replacement choices preserve indep
 
   await page.setViewportSize({ width: 900, height: 760 })
   await page.getByRole('tab', { name: 'Class and options' }).click()
-  await expect(header.getByRole('status', { name: 'Class level' })).toHaveText('6')
+  await expect(header.getByRole('status', { name: 'Class level' })).toHaveText('Level 6')
   await expect(
     options.getByRole('combobox', { name: 'Filter class options by level' }),
   ).toBeVisible()
   await expect(options.getByRole('heading', { name: 'Class Options', exact: true })).toBeVisible()
+  await header.getByRole('button', { name: 'Ranger', exact: true }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Class details', exact: true })).toBeVisible()
+  await page.getByRole('tab', { name: 'Class and options' }).click()
   await page.screenshot({ path: info.outputPath('class-compact.png') })
 
   for (const origin of ['Race', 'Background']) {

@@ -18,6 +18,7 @@ export interface ClassFeatureDisplay {
   name: string
   source?: string
   entries?: unknown[]
+  redundantSubclassGain?: true
 }
 
 export interface SelectedFeatureState {
@@ -31,9 +32,6 @@ export interface SelectedFeatureState {
 export interface BuildClassDetailsPanelProps {
   selectedFeature: SelectedFeatureState | null
   viewingClassData?: Class5e
-  viewingClassLevel: number
-  viewingClassEntries: unknown[]
-  viewingSubclass?: string
   onClearSelection: () => void
 }
 
@@ -55,11 +53,9 @@ function renderEntries(entries: readonly unknown[] | undefined, className: strin
 export function BuildClassDetailsPanel({
   selectedFeature,
   viewingClassData,
-  viewingClassLevel,
-  viewingClassEntries,
-  viewingSubclass,
   onClearSelection,
 }: BuildClassDetailsPanelProps) {
+  const classEntries = Array.isArray(viewingClassData?.entries) ? viewingClassData.entries : []
   return (
     <>
       <WorkspacePaneHeader
@@ -91,21 +87,13 @@ export function BuildClassDetailsPanel({
                   {selectedFeature?.source ?? viewingClassData?.source}
                 </Badge>
               )}
-              {!selectedFeature && (
-                <>
-                  <span className="text-xs text-muted-foreground">Level {viewingClassLevel}</span>
-                  {viewingSubclass && (
-                    <span className="text-xs text-muted-foreground">· {viewingSubclass}</span>
-                  )}
-                </>
-              )}
             </div>
           </div>
         </section>
       )}
 
       {selectedFeature ? (
-        <ScrollArea className="flex-1 overflow-hidden">
+        <ScrollArea key="feature" className="flex-1 overflow-hidden">
           <WorkspaceDetailContent className="space-y-4">
             {selectedFeature.levelFeatures ? (
               selectedFeature.levelFeatures
@@ -143,12 +131,15 @@ export function BuildClassDetailsPanel({
           </WorkspaceDetailContent>
         </ScrollArea>
       ) : viewingClassData ? (
-        <ScrollArea className="flex-1 overflow-hidden">
+        <ScrollArea key="class" className="flex-1 overflow-hidden">
           <WorkspaceDetailContent className="space-y-5">
             <div className="grid grid-cols-3 border-y border-border">
               {[
                 { label: 'Hit Die', value: `d${viewingClassData.hd?.faces ?? 8}` },
-                { label: 'Subclass', value: viewingSubclass ?? '—' },
+                {
+                  label: 'Subclasses',
+                  value: `${viewingClassData.subclasses?.length ?? 0} available`,
+                },
                 { label: 'Spellcasting', value: getSpellcastingStatDisplay(viewingClassData) },
               ].map(({ label, value }, index) => (
                 <div
@@ -212,14 +203,12 @@ export function BuildClassDetailsPanel({
                 ))}
             </div>
 
-            {viewingClassEntries.length > 0 && (
+            {classEntries.length > 0 && (
               <div>
                 <h4 className="text-xs font-bold text-accent uppercase tracking-wider mb-3">
                   Description
                 </h4>
-                <div className="space-y-2">
-                  {renderEntries(viewingClassEntries, classEntryStyle)}
-                </div>
+                <div className="space-y-2">{renderEntries(classEntries, classEntryStyle)}</div>
               </div>
             )}
 

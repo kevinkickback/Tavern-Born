@@ -457,7 +457,7 @@ export function ClassProgressionControls({
       ref={controlsRef}
       aria-label="Class level controls"
       tabIndex={-1}
-      className="flex shrink-0 flex-wrap items-center gap-1"
+      className="ml-auto flex min-w-0 max-w-full shrink-0 flex-wrap items-center justify-end gap-1"
     >
       <Button
         key={getClassOptionKey(entry)}
@@ -485,9 +485,9 @@ export function ClassProgressionControls({
       </Button>
       <output
         aria-label="Class level"
-        className="min-w-7 text-center text-sm font-semibold tabular-nums"
+        className="whitespace-nowrap px-1 text-center text-sm font-semibold tabular-nums"
       >
-        {entry.levels}
+        Level {entry.levels}
       </output>
       <Button
         size="icon"
@@ -518,7 +518,7 @@ export function ClassProgressionControls({
         <Button
           variant="outline"
           size="sm"
-          className="h-8 shrink-0 gap-1.5 px-2 text-xs"
+          className="h-8 w-28 shrink-0 gap-1.5 px-2 text-xs"
           disabled={isAtCap}
         >
           <Users aria-hidden /> Multiclass

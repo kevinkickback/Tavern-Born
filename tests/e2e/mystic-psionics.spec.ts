@@ -99,7 +99,7 @@ test('Mystic replaces a bonus discipline in Level Up and restores it on level re
   await activate(otherMystic.id)
   await expect(confirm).toBeHidden()
   await expect(controls.getByRole('status', { name: 'Class level' })).toHaveText(
-    String(otherMystic.classProgression[0].levels),
+    `Level ${otherMystic.classProgression[0].levels}`,
   )
   await activate(prepared.id)
   await controls.getByRole('button', { name: 'Add a level to Mystic', exact: true }).click()

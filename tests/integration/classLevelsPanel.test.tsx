@@ -60,6 +60,7 @@ function makeProps(
     onOpenClassChoice: vi.fn(),
     onBlockChoiceChange: vi.fn(),
     onSelectFeature: vi.fn(),
+    onShowClassDetails: vi.fn(),
     onExpandDetails: vi.fn(),
     onAsiReset: vi.fn(),
     onSetAsiModeByLevel: vi.fn(),

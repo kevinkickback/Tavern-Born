@@ -38,7 +38,7 @@ export function WorkspaceOriginOptions({
       </div>
       <div
         key={contentKey}
-        className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain px-4"
+        className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 [&_[data-slot=choice-row]]:border-border"
       >
         {emptyMessage ? (
           <div className="flex min-h-full items-center justify-center gap-3 py-3 text-xs text-muted-foreground">

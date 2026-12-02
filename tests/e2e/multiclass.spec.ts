@@ -201,13 +201,13 @@ test('multiclass Overview and class switching retain both classes after reload',
   const selectedClass = page.getByRole('region', { name: 'Selected class' })
   const classLevel = selectedClass.getByRole('status', { name: 'Class level' })
   await expect(selectedClass.getByRole('heading', { name: 'Fighter', exact: true })).toBeVisible()
-  await expect(classLevel).toHaveText('5')
+  await expect(classLevel).toHaveText('Level 5')
   await classSwitcher.click()
   await expect(page.getByRole('option', { name: 'Fighter · Level 5' })).toBeVisible()
   await page.getByRole('option', { name: 'Wizard · Level 3' }).click()
   await expect(classSwitcherHint).toHaveCount(0)
   await expect(selectedClass.getByRole('heading', { name: 'Wizard', exact: true })).toBeVisible()
-  await expect(classLevel).toHaveText('3')
+  await expect(classLevel).toHaveText('Level 3')
 
   // Carry forward a dismissal saved by the previous Class-page hint.
   await page.evaluate(() => localStorage.setItem('tb:hint-dismissed:class-level-up-banner', 'true'))

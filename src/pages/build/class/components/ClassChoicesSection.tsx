@@ -134,7 +134,7 @@ export function BuildClassChoicesSection({
       {diagnostics.map((diagnostic) => (
         <div
           key={`${diagnostic.featureName}|${diagnostic.level ?? ''}|${diagnostic.code}|${diagnostic.requiredChoice?.target.ref ?? ''}|${diagnostic.message}`}
-          className="border-b border-border/70 py-3"
+          className="border-b border-border py-3"
         >
           <div className="flex items-start gap-2">
             <WarningCircle className="mt-0.5 size-4 shrink-0 text-warning" weight="fill" />

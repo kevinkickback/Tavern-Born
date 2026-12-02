@@ -166,92 +166,6 @@ export function BuildClassPage() {
       optionalfeatures,
     ],
   )
-  const selectedFeature = useMemo(() => {
-    const resolved = resolveSubclassDetailsSelection(featureSelection, viewingClassDisplayData)
-    const origin = resolved?.origin
-    if (!resolved || !activity || !origin || origin.kind === 'independent') return resolved
-    if (origin.kind === 'declared') {
-      const addition = activity.states.find(
-        ({ root, state, offered, current }) =>
-          !root.original &&
-          state === 'unselected' &&
-          root.target === origin.target &&
-          root.level === origin.earnedLevel &&
-          JSON.stringify(root.owner) === JSON.stringify(origin.owner) &&
-          offered &&
-          !!current,
-      )
-      if (addition?.current)
-        return {
-          ...resolved,
-          name: addition.current.name,
-          source: addition.current.source,
-          entries: addition.current.entries ?? [],
-        }
-      if (!activity.declared(origin.owner, origin.target, origin.earnedLevel)) return null
-      const currentClass = findClassReference(
-        { name: origin.owner[1], source: origin.owner[2] },
-        featureCatalogs.classes ?? [],
-      )
-      const rows =
-        origin.owner[0] === 'class'
-          ? currentClass
-            ? getDisplayedClassFeatures(currentClass, featureCatalogs)
-            : []
-          : scopeClassChoiceFeatureCatalogs(
-              featureCatalogs,
-              getFeatureOwnerKey(
-                origin.owner[1],
-                origin.owner[2],
-                origin.owner[3],
-                origin.owner[4],
-              ),
-            ).subclassFeatures
-      const current =
-        activity.currentOptionalFeature(origin.owner, origin.target) ??
-        rows.find(
-          (row) =>
-            (origin.owner[0] === 'class'
-              ? getClassFeatureIdentity(row)
-              : getSubclassFeatureIdentity(row)) === origin.target,
-        )
-      return current
-        ? {
-            ...resolved,
-            entries: effectiveDeclaredEntries(
-              origin.owner[0] === 'class'
-                ? getRogueStrikeEntries(current, featureCatalogs)
-                : (current.entries ?? []),
-              activity,
-              origin.owner,
-              origin.target,
-            ),
-          }
-        : null
-    }
-    const current =
-      character &&
-      resolveActiveClassChoiceDetail(
-        character,
-        classChoiceCatalogs,
-        origin,
-        calculation?.classChoices.prerequisites,
-      )
-    return current
-      ? { ...resolved, ...current }
-      : {
-          ...resolved,
-          entries: ['This saved choice is inactive or its current source is unavailable.'],
-        }
-  }, [
-    featureSelection,
-    viewingClassDisplayData,
-    activity,
-    featureCatalogs,
-    classChoiceCatalogs,
-    calculation,
-    character,
-  ])
   const viewingSubclassSpellcastingData = useMemo(
     () => (viewingEntry ? getSelectedSubclassData(viewingClassData, viewingEntry) : undefined),
     [viewingClassData, viewingEntry],
@@ -292,6 +206,12 @@ export function BuildClassPage() {
 
   const handleSelectFeature = (feature: ClassDetailsSelection) => {
     setSelectedFeature(feature)
+    setCompactPane('right')
+  }
+
+  const handleShowClassDetails = () => {
+    setSelectedFeature(null)
+    setDetailCollapsed(false)
     setCompactPane('right')
   }
 
@@ -462,13 +382,6 @@ export function BuildClassPage() {
     viewingSubclassData,
     select: handleSubclassSelect,
   } = subclassController
-  const viewingClassEntries = useMemo(
-    () =>
-      Array.isArray(viewingClassDisplayData?.entries)
-        ? (viewingClassDisplayData.entries as unknown[])
-        : [],
-    [viewingClassDisplayData?.entries],
-  )
   const matchingSubclasses = viewingClassDisplayData?.subclasses?.filter(
     (subclass) =>
       subclass.name === viewingSubclassData?.name && subclass.source === viewingSubclassData.source,
@@ -501,6 +414,102 @@ export function BuildClassPage() {
       classChoiceCatalogs,
     ],
   )
+  const selectedFeature = useMemo(() => {
+    const resolved = resolveSubclassDetailsSelection(featureSelection, viewingClassDisplayData)
+    const origin = resolved?.origin
+    if (!resolved || !activity || !origin || origin.kind === 'independent') return resolved
+    if (origin.kind === 'declared') {
+      const addition = activity.states.find(
+        ({ root, state, offered, current }) =>
+          !root.original &&
+          state === 'unselected' &&
+          root.target === origin.target &&
+          root.level === origin.earnedLevel &&
+          JSON.stringify(root.owner) === JSON.stringify(origin.owner) &&
+          offered &&
+          !!current,
+      )
+      if (addition?.current)
+        return {
+          ...resolved,
+          name: addition.current.name,
+          source: addition.current.source,
+          entries: addition.current.entries ?? [],
+        }
+      if (!activity.declared(origin.owner, origin.target, origin.earnedLevel)) return null
+      if (origin.owner[0] === 'class') {
+        const projected = featuresByLevel
+          .get(origin.earnedLevel)
+          ?.find(
+            (feature) =>
+              feature.origin?.kind === 'declared' && feature.origin.target === origin.target,
+          )
+        if (projected) return { ...resolved, entries: projected.entries ?? [] }
+      }
+      const currentClass = findClassReference(
+        { name: origin.owner[1], source: origin.owner[2] },
+        featureCatalogs.classes ?? [],
+      )
+      const rows =
+        origin.owner[0] === 'class'
+          ? currentClass
+            ? getDisplayedClassFeatures(currentClass, featureCatalogs)
+            : []
+          : scopeClassChoiceFeatureCatalogs(
+              featureCatalogs,
+              getFeatureOwnerKey(
+                origin.owner[1],
+                origin.owner[2],
+                origin.owner[3],
+                origin.owner[4],
+              ),
+            ).subclassFeatures
+      const current =
+        activity.currentOptionalFeature(origin.owner, origin.target) ??
+        rows.find(
+          (row) =>
+            (origin.owner[0] === 'class'
+              ? getClassFeatureIdentity(row)
+              : getSubclassFeatureIdentity(row)) === origin.target,
+        )
+      return current
+        ? {
+            ...resolved,
+            entries: effectiveDeclaredEntries(
+              origin.owner[0] === 'class'
+                ? getRogueStrikeEntries(current, featureCatalogs)
+                : (current.entries ?? []),
+              activity,
+              origin.owner,
+              origin.target,
+            ),
+          }
+        : null
+    }
+    const current =
+      character &&
+      resolveActiveClassChoiceDetail(
+        character,
+        classChoiceCatalogs,
+        origin,
+        calculation?.classChoices.prerequisites,
+      )
+    return current
+      ? { ...resolved, ...current }
+      : {
+          ...resolved,
+          entries: ['This saved choice is inactive or its current source is unavailable.'],
+        }
+  }, [
+    featureSelection,
+    viewingClassDisplayData,
+    featuresByLevel,
+    activity,
+    featureCatalogs,
+    classChoiceCatalogs,
+    calculation,
+    character,
+  ])
   const levelsToShow = useMemo(
     () =>
       buildLevelsToShow({
@@ -651,6 +660,7 @@ export function BuildClassPage() {
                 })
               }}
               onSelectFeature={handleSelectFeature}
+              onShowClassDetails={handleShowClassDetails}
               onExpandDetails={() => {
                 setDetailCollapsed(false)
                 setCompactPane('right')
@@ -664,11 +674,8 @@ export function BuildClassPage() {
           right={
             <BuildClassDetailsPanel
               selectedFeature={selectedFeature}
-              viewingClassData={viewingClassDisplayData}
-              viewingClassLevel={viewingClassLevel}
-              viewingClassEntries={viewingClassEntries}
-              viewingSubclass={viewingSubclass}
-              onClearSelection={() => setSelectedFeature(null)}
+              viewingClassData={viewingClassData}
+              onClearSelection={handleShowClassDetails}
             />
           }
         />

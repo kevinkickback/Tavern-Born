@@ -55,6 +55,7 @@ export function computeLevelDisplayData({
       : undefined
 
   const passiveFeatures = (featuresByLevel.get(level) ?? []).filter((feature) => {
+    if (feature.redundantSubclassGain) return false
     if (isSubclassLevel && subclassFeatureName && feature.name === subclassFeatureName) {
       return false
     }

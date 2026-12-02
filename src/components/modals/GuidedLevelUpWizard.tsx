@@ -533,8 +533,8 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
           )}
           {!invalidated && atLevelCap && (
             <p className="text-sm text-muted-foreground">
-              This character has reached level {MAX_CHARACTER_LEVEL}. Direct level controls are on
-              Overview.
+              This character has reached level {MAX_CHARACTER_LEVEL}. To remove a level, use the
+              level controls on the Class page.
             </p>
           )}
           {!invalidated && !atLevelCap && !hasClass && (

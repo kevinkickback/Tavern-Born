@@ -235,7 +235,7 @@ test('Overview loads live character details and saves level changes', async ({ p
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   const selectedClass = page.getByRole('region', { name: 'Selected class' })
   await selectedClass.getByRole('button', { name: 'Add a level to Fighter' }).click()
-  await expect(selectedClass.getByRole('status', { name: 'Class level' })).toHaveText('4')
+  await expect(selectedClass.getByRole('status', { name: 'Class level' })).toHaveText('Level 4')
   await page.getByRole('link', { name: /^Overview\b/ }).click()
   await expect(page.getByTestId('character-save-status')).toHaveText('Unsaved changes')
 

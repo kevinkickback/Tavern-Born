@@ -388,7 +388,7 @@ async function levelClassTo(
       .getByRole('button', { name: /^Add a level to / })
       .first()
       .click()
-    await expect(controls.getByRole('status', { name: 'Class level' })).toHaveText(String(level))
+    await expect(controls.getByRole('status', { name: 'Class level' })).toHaveText(`Level ${level}`)
     await page.getByRole('link', { name: /^Overview\b/ }).click()
     const maximum = Number(
       await page

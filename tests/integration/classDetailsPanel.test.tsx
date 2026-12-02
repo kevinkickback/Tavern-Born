@@ -1,14 +1,15 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { readFileSync } from 'node:fs'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test } from 'vitest'
 import { getSubclassFeatureGroups, resolveSubclassFeatureRefs } from '@/lib/5etools/classData'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
-import { parseClasses } from '@/lib/5etools/parsers/classes'
+import { parseClassDocument, parseClasses } from '@/lib/5etools/parsers/classes'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { BuildClassDetailsPanel } from '@/pages/build/class/components/DetailsPanel'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { Class5e } from '@/types/5etools'
+import type { Class5e, ClassFeature } from '@/types/5etools'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { resetCharacterStore, setActiveCharacter } from '../fixtures/characterStoreFixtures'
 import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
@@ -17,6 +18,110 @@ afterEach(() => {
   cleanup()
   resetCharacterStore()
   useGameDataStore.setState({ gameData: null })
+})
+
+function setClassDetailCatalog(document: unknown) {
+  const parsed = parseClassDocument(document)
+  const catalog = makeGameDataFixture({
+    classes: parsed.classes as Class5e[],
+    classFeatures: parsed.classFeatures as ClassFeature[],
+  })
+  catalog.lookups = buildGameDataLookups(catalog)
+  useGameDataStore.setState({ gameData: catalog })
+}
+
+test('Class summary stays catalog-based and Arcane Tradition shows available rules at its own level', () => {
+  const document = JSON.parse(readFileSync('resources/srd/data/class/class-wizard.json', 'utf8'))
+  const school = document.subclass.find(
+    (subclass: { name: string; source: string }) =>
+      subclass.name === 'School of Evocation' && subclass.source === 'PHB',
+  )
+  school.subclassFeatures.push('Additional Lesson|Wizard||Evocation||6|XGE')
+  document.subclassFeature.push({
+    name: 'Additional Lesson',
+    className: 'Wizard',
+    classSource: 'PHB',
+    subclassShortName: 'Evocation',
+    subclassSource: 'PHB',
+    source: 'XGE',
+    level: 6,
+    entries: ['Practise the additional evocation lesson.'],
+  })
+  setClassDetailCatalog(document)
+  const character = makeCharacterFixture({
+    allowedSources: ['PHB'],
+    classProgression: [
+      {
+        name: 'Wizard',
+        source: 'PHB',
+        levels: 6,
+        subclass: 'School of Evocation',
+        subclassSource: 'PHB',
+      },
+    ],
+  })
+  setActiveCharacter(character)
+  render(
+    <MemoryRouter>
+      <BuildClassPage />
+    </MemoryRouter>,
+  )
+
+  const summaryHeading = screen.getByRole('heading', { name: 'Class details' })
+  const detailsPane = summaryHeading.closest<HTMLElement>('[data-slot="split-pane-right"]')
+  if (!detailsPane) throw new Error('Expected the Class details pane')
+  const details = within(detailsPane)
+  expect(details.getByText('1 available')).toBeTruthy()
+  expect(details.queryByText(/School of Evocation|Level 6/)).toBeNull()
+  const levelTwo = within(screen.getByRole('region', { name: 'Level 2 options' }))
+  fireEvent.click(levelTwo.getByRole('button', { name: 'Arcane Tradition' }))
+  expect(details.getByText(/create pockets of relative safety/)).toBeTruthy()
+  expect(details.queryByText(/your damaging cantrips affect/)).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Arcane Tradition feature' }))
+  expect(details.getByText(/your damaging cantrips affect/)).toBeTruthy()
+  expect(details.queryByText(/you gain a feature granted by your Arcane Tradition/)).toBeNull()
+  expect(details.queryByText(/additional evocation lesson/)).toBeNull()
+
+  act(() => {
+    setActiveCharacter({ ...character, allowedSources: ['PHB', 'XGE'] })
+  })
+  expect(details.getByText(/additional evocation lesson/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Wizard' }))
+  expect(details.getByRole('heading', { name: 'Class details' })).toBeTruthy()
+  expect(details.queryByText(/your damaging cantrips affect/)).toBeNull()
+  expect(details.getByText('1 available')).toBeTruthy()
+})
+
+test('a complete revised subclass grant opens the named feature in Class details', () => {
+  setClassDetailCatalog(
+    JSON.parse(readFileSync('resources/srd/data/class/class-fighter.json', 'utf8')),
+  )
+  setActiveCharacter(
+    makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: ['XPHB'],
+      classProgression: [
+        {
+          name: 'Fighter',
+          source: 'XPHB',
+          levels: 10,
+          subclass: 'Champion',
+          subclassSource: 'XPHB',
+        },
+      ],
+    }),
+  )
+  render(
+    <MemoryRouter>
+      <BuildClassPage />
+    </MemoryRouter>,
+  )
+  const features = within(screen.getByRole('region', { name: 'Class features' }))
+  expect(features.queryByRole('button', { name: 'Subclass Feature' })).toBeNull()
+  fireEvent.click(features.getByRole('button', { name: 'Heroic Warrior' }))
+  expect(screen.getByRole('heading', { name: 'Heroic Warrior' })).toBeTruthy()
+  expect(screen.getByText(/The thrill of battle drives you toward victory/)).toBeTruthy()
 })
 
 test.each([true, false])('renders complete intro content once with level groups %s', (grouped) => {
@@ -95,8 +200,6 @@ test.each([true, false])('renders complete intro content once with level groups 
         entries: resolveSubclassFeatureRefs(subclass.entries ?? [], subclass.shortName),
         levelFeatures: grouped ? getSubclassFeatureGroups(subclass) : undefined,
       }}
-      viewingClassLevel={3}
-      viewingClassEntries={[]}
       onClearSelection={() => {}}
     />,
   )

@@ -99,6 +99,7 @@ export function BuildClassSubclassSection({
             )}
             onClick={() => {
               onSelectFeature({
+                origin: subclassFeature.origin,
                 name: subclassFeature.name,
                 source: subclassFeature.source,
                 entries: resolveSubclassFeatureRefs(
