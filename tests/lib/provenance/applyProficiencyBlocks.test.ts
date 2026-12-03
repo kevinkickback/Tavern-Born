@@ -19,7 +19,7 @@ describe('iterateProficiencyBlocks', () => {
         { kind: 'fixed', key: "thieves' tools" },
         { kind: 'generic-tool', genericKey: 'musical instrument', count: 2 },
         { kind: 'choose', from: ["artisan's tools"], count: 1, fromFilter: undefined },
-        { kind: 'any-standard', count: 1 },
+        { kind: 'any-standard', count: 1, standardOnly: true },
       ]),
     )
   })
@@ -27,7 +27,7 @@ describe('iterateProficiencyBlocks', () => {
   test('yields any-standard for { any: N } in skill blocks', () => {
     const blocks = toProficiencyBlocks([{ any: 2 }])
     const entries = [...iterateProficiencyBlocks(blocks, 'skills')]
-    expect(entries).toEqual([{ kind: 'any-standard', count: 2 }])
+    expect(entries).toEqual([{ kind: 'any-standard', count: 2, standardOnly: false }])
   })
 
   test('yields choose entries with fromFilter for armor blocks', () => {

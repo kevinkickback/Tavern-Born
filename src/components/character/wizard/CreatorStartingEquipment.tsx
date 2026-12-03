@@ -1,19 +1,19 @@
-import { useLayoutEffect } from 'react'
-import { StartingEquipmentBlocks } from '@/components/character/StartingEquipmentBlocks'
+import { useLayoutEffect, useRef } from 'react'
+import {
+  getWorkbenchEquipmentDecisions,
+  WorkbenchEquipmentApplication,
+  WorkbenchEquipmentChoices,
+} from '@/components/character/WorkbenchEquipmentChoices'
 import { useClassProvenanceMutations } from '@/hooks/character/useClassProvenanceMutations'
 import { useItemLookup } from '@/hooks/data/useGameData'
 import { useStartingEquipmentPolicy } from '@/hooks/data/useStartingEquipment'
-import {
-  getEquipmentBlockSelection,
-  getSelectedEquipmentPackage,
-  isStartingEquipmentItemChoiceComplete,
-  needsStartingEquipmentPackageChoice,
-  type ResolvedEquipmentBlock,
-  resolveClassEquipmentBlocks,
-} from '@/lib/5etools/startingEquipment'
+import { resolveClassEquipmentBlocks } from '@/lib/5etools/startingEquipment'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
-import { needsStartingEquipmentApplication } from '@/lib/character/startingEquipmentGrants'
 import { useBackgroundStartingEquipment } from '@/pages/build/background/model/useBackgroundStartingEquipment'
+import {
+  BuildClassEquipmentOptions,
+  getClassEquipmentOptions,
+} from '@/pages/build/class/components/EquipmentSection'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import type { Background5e, Class5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
@@ -22,24 +22,23 @@ export function CreatorStartingEquipment({
   character,
   rules,
   background,
-  onStatusChange,
+  onAvailabilityChange,
 }: {
   character: Character
   rules?: Class5e
   background?: Background5e
-  onStatusChange?: (available: boolean, pending: boolean) => void
+  onAvailabilityChange?: (available: boolean) => void
 }) {
   const editing = useCharacterEditingStore()
   const lookup = useItemLookup()
+  const focusRef = useRef<HTMLDivElement>(null)
   const { applyClassEquipmentChoice } = useClassProvenanceMutations()
   const classPolicy = useStartingEquipmentPolicy('class', rules)
-  const backgroundPolicy = useStartingEquipmentPolicy('background', background)
-  const { picker, ownerAvailable } = useBackgroundStartingEquipment(
+  const { picker, policy, ownerAvailable } = useBackgroundStartingEquipment(
     character,
     background,
     (_owner, selected, items) => {
-      if (!background || !backgroundPolicy || editing.getState().activeCharacter !== character)
-        return
+      if (!background || !policy || editing.getState().activeCharacter !== character) return
       const result = applyBackgroundSelectionCommand(
         character,
         character.provenance,
@@ -47,7 +46,7 @@ export function CreatorStartingEquipment({
         selected ?? [],
         lookup,
         items ?? {},
-        backgroundPolicy,
+        policy,
         true,
       )
       editing.getState().updateCharacter(character.id, {
@@ -63,71 +62,47 @@ export function CreatorStartingEquipment({
   const blocks = rules
     ? resolveClassEquipmentBlocks(rules.startingEquipment, lookup, itemChoices, classPolicy)
     : []
-  const needsApplication =
-    !!classPolicy?.ownerAvailable &&
-    needsStartingEquipmentApplication(
-      character,
-      'class',
-      getSelectedEquipmentPackage(blocks, choices),
-    )
-  const actionable = (row: ResolvedEquipmentBlock) =>
-    !row.isFixed || row.options._.genericChoices?.some((choice) => choice.candidates.length > 0)
-  const activeBlocks = rules ? blocks : picker.blocks
-  const activeSelections = rules ? choices : picker.choices
-  const pkg = getSelectedEquipmentPackage(activeBlocks, activeSelections)
+  const classOptions = getClassEquipmentOptions(
+    character,
+    blocks,
+    choices,
+    !!classPolicy?.ownerAvailable,
+  )
+  const backgroundDecisions = ownerAvailable
+    ? getWorkbenchEquipmentDecisions(
+        picker.blocks,
+        picker.choices,
+        character.backgroundEquipmentChoices ?? [],
+      )
+    : []
+  const needsApplication = rules ? classOptions.needsApplication : picker.needsApplication
   const available =
-    (rules ? !!classPolicy?.ownerAvailable : ownerAvailable) && activeBlocks.some(actionable)
-  const pending =
-    available &&
-    (activeBlocks.some((block) => needsStartingEquipmentPackageChoice(block, activeSelections)) ||
-      !!pkg.genericChoices?.some(
-        (choice) =>
-          choice.candidates.length > 0 &&
-          !isStartingEquipmentItemChoiceComplete(
-            choice,
-            (rules ? itemChoices : picker.itemChoices)[choice.key],
-          ),
-      ) ||
-      ((rules ? needsApplication : picker.needsApplication) && !pkg.issues?.length))
-  useLayoutEffect(() => onStatusChange?.(available, pending), [available, pending, onStatusChange])
+    (rules ? classOptions.decisions : backgroundDecisions).length > 0 || needsApplication
+  useLayoutEffect(() => onAvailabilityChange?.(available), [available, onAvailabilityChange])
+
+  if (!available) return null
+  if (rules)
+    return (
+      <BuildClassEquipmentOptions
+        options={classOptions}
+        blocks={blocks}
+        choices={choices}
+        itemChoices={itemChoices}
+        onBlockChange={(index, choice) => applyClassEquipmentChoice(rules, index, choice)}
+        onItemChange={(index, choice, id, items) =>
+          applyClassEquipmentChoice(rules, index, choice, { ...itemChoices, [id]: items })
+        }
+      />
+    )
   return (
-    <>
-      {rules && available && (
-        <section className="border-b border-border/70 py-3">
-          <h4 className="mb-2 text-sm font-semibold">{rules.name} starting equipment</h4>
-          <div className="mt-3">
-            <StartingEquipmentBlocks
-              label="Class starting equipment"
-              blocks={blocks}
-              choices={choices}
-              itemChoices={itemChoices}
-              needsApplication={needsApplication}
-              markUnfilled
-              onApply={() => {
-                const first = blocks[0]
-                if (first)
-                  applyClassEquipmentChoice(
-                    rules,
-                    first.index,
-                    getEquipmentBlockSelection(first, choices).optionKey,
-                  )
-              }}
-              onBlockChange={(index, choice) => applyClassEquipmentChoice(rules, index, choice)}
-              onItemChange={(index, choice, id, items) =>
-                applyClassEquipmentChoice(rules, index, choice, { ...itemChoices, [id]: items })
-              }
-            />
-          </div>
-        </section>
-      )}
-      {background && available && (
-        <section className="border-b border-border/70 py-3">
-          <h4 className="mb-2 text-sm font-semibold">{background.name} starting equipment</h4>
-          <div className="mt-3">
-            <StartingEquipmentBlocks {...picker} markUnfilled />
-          </div>
-        </section>
-      )}
-    </>
+    <div ref={focusRef} tabIndex={-1}>
+      {picker.onApply && <WorkbenchEquipmentApplication onApply={picker.onApply} />}
+      <WorkbenchEquipmentChoices
+        owner="Background"
+        decisions={backgroundDecisions}
+        picker={picker}
+        focusFallback={() => focusRef.current?.focus()}
+      />
+    </div>
   )
 }

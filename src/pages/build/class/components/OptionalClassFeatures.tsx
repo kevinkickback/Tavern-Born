@@ -1,8 +1,9 @@
-import { CaretRight, Check } from '@phosphor-icons/react'
+import { CaretRight } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import { toast } from 'sonner'
-import { Badge } from '@/components/ui/badge'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { CreatorChoicePill, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
+import { WorkbenchChoiceSelect } from '@/components/character/WorkbenchChoiceSelect'
+import { Button } from '@/components/ui/button'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { decodeClassProficiencyChoiceId } from '@/lib/5etools/classProficiencyIdentity'
 import { decodeNaturalExplorerChoiceId } from '@/lib/5etools/naturalExplorerIdentity'
@@ -21,8 +22,7 @@ import {
   getOptionalClassAdoptionKey,
   optionalClassOwner,
 } from '@/lib/character/optionalClassFeatureIdentity'
-import { cn } from '@/lib/utils'
-import { useCharacterStore } from '@/store/characterStore'
+import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type {
   Character,
@@ -40,7 +40,8 @@ interface OptionalClassFeaturesProps {
   level: number
   activity: OptionalClassFeatureActivity
   renderContent?: (rows: readonly OptionalRow[]) => ReactNode
-  onSelectFeature: (feature: {
+  exactAdoption?: string
+  onSelectFeature?: (feature: {
     name: string
     source?: string
     entries: unknown[]
@@ -147,7 +148,8 @@ export function optionalClassFeaturesOwnDiagnostic(
 }
 
 export function OptionalClassFeatures(props: OptionalClassFeaturesProps) {
-  const { character, activity, renderContent, onSelectFeature } = props
+  const editingStore = useCharacterEditingStore()
+  const { character, activity, renderContent, onSelectFeature, exactAdoption } = props
   const calculation = useCharacterCalculationContext(character)
   const sourceData = useGameDataStore((state) => state.gameData)
   const catalogs = activity.catalogs
@@ -161,7 +163,7 @@ export function OptionalClassFeatures(props: OptionalClassFeaturesProps) {
     groups.set(key, group)
   }
   const change = (request: OptionalClassFeatureAdoption, adopt: boolean) => {
-    const latest = useCharacterStore.getState().activeCharacter
+    const latest = editingStore.getState().activeCharacter
     if (!latest || latest.id !== character.id) return
     try {
       if (
@@ -184,7 +186,7 @@ export function OptionalClassFeatures(props: OptionalClassFeaturesProps) {
         calculation?.classChoices.spellContext,
       )
       if (Object.keys(result.characterPatch).length)
-        useCharacterStore.getState().updateCharacter(latest.id, {
+        editingStore.getState().updateCharacter(latest.id, {
           ...result.characterPatch,
           provenance: result.provenanceUpdate,
         })
@@ -209,128 +211,119 @@ export function OptionalClassFeatures(props: OptionalClassFeaturesProps) {
       {renderContent?.(group)}
     </>
   )
+  const rules = (row: OptionalRow, title: string) =>
+    row.current && onSelectFeature ? (
+      <button
+        type="button"
+        className="group inline-flex items-center gap-1 text-left hover:text-primary"
+        onClick={() => {
+          const feature = row.current
+          if (!feature) return
+          onSelectFeature({
+            name: feature.name,
+            source: feature.source,
+            entries: feature.entries ?? [],
+            origin: {
+              kind: 'declared',
+              owner: row.root.owner,
+              target: row.root.target,
+              earnedLevel: row.root.level,
+            },
+          })
+        }}
+      >
+        {title}
+        <CaretRight
+          className="size-3 shrink-0 text-muted-foreground group-hover:text-primary"
+          aria-hidden
+        />
+      </button>
+    ) : (
+      title
+    )
+
   return (
-    <section aria-label="Optional class features" className="space-y-4">
-      {[...groups].map(([key, group]) => {
-        const original = group[0].root.original
-        if (!original) {
-          const row = group[0],
-            selected = row.state !== 'unselected'
-          return (
-            <div
-              key={key}
-              className="space-y-2 border-b border-border/60 pb-4 last:border-b-0 last:pb-0"
-            >
-              <div
-                className={cn(
-                  'flex items-stretch rounded-lg border text-sm font-medium transition-colors',
-                  selected
-                    ? 'border-accent bg-accent/10'
-                    : 'border-border hover:border-accent/50 hover:bg-accent/5',
-                )}
-              >
-                <div className="flex shrink-0 items-center pl-3">
-                  <input
-                    type="checkbox"
-                    aria-label={row.root.name}
-                    checked={selected}
-                    disabled={!selected && !row.offered}
-                    onChange={(event) => change(row.adoption, event.target.checked)}
-                    className="size-4 accent-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:opacity-50"
-                  />
-                </div>
-                <button
-                  type="button"
-                  disabled={!row.current}
-                  onClick={() => {
-                    if (row.current)
-                      onSelectFeature({
-                        name: row.current.name,
-                        source: row.current.source,
-                        entries: row.current.entries ?? [],
-                        origin: {
-                          kind: 'declared',
-                          owner: row.root.owner,
-                          target: row.root.target,
-                          earnedLevel: row.root.level,
-                        },
-                      })
-                  }}
-                  className="group flex min-w-0 flex-1 items-center justify-between gap-2 rounded-r-lg p-3 text-left transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent disabled:opacity-50"
-                >
-                  <span>{row.root.name}</span>
-                  <CaretRight className="size-3 shrink-0 text-muted-foreground group-hover:text-accent" />
-                </button>
-                <Badge
-                  variant="outline"
-                  className="mr-3 self-center text-[10px] text-muted-foreground"
-                >
-                  Optional feature
-                </Badge>
-              </div>
-              {selected && selectedContent(group)}
-            </div>
-          )
-        }
-        const selected = group.find((row) => row.state !== 'unselected')
-        const value = selected ? getOptionalClassAdoptionKey(selected.adoption) : 'standard'
-        return (
-          <Tabs
-            key={key}
-            value={value}
-            activationMode="manual"
-            onValueChange={(next) => {
-              if (next === 'standard') {
-                if (selected) change(selected.adoption, false)
-              } else {
-                const row = group.find((row) => getOptionalClassAdoptionKey(row.adoption) === next)
-                if (row) change(row.adoption, true)
-              }
-            }}
-            className="gap-3 border-b border-border/60 pb-4 last:border-b-0 last:pb-0"
-          >
-            <TabsList
-              aria-label={`${original.name} replacement`}
-              className="h-auto w-full flex-wrap items-stretch"
-            >
-              <TabsTrigger
-                value="standard"
-                className="h-auto min-w-0 basis-0 whitespace-normal px-2 py-2 text-xs"
-              >
-                <span className="inline-flex items-center gap-1">
-                  {!selected && <Check className="size-3" weight="bold" />}
-                  {original.name}
-                </span>
-              </TabsTrigger>
-              {group.map((row) => (
-                <TabsTrigger
-                  key={getOptionalClassAdoptionKey(row.adoption)}
-                  value={getOptionalClassAdoptionKey(row.adoption)}
-                  disabled={row.state === 'unselected' && !row.offered}
-                  className="h-auto min-w-0 basis-0 whitespace-normal px-2 py-2 text-xs"
-                >
-                  <span className="inline-flex items-center gap-1">
-                    {row === selected && <Check className="size-3" weight="bold" />}
-                    {row.root.name}
-                  </span>
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            <TabsContent value="standard" className="space-y-2">
-              {renderContent?.(group)}
-            </TabsContent>
-            {group.map((row) => (
-              <TabsContent
-                key={getOptionalClassAdoptionKey(row.adoption)}
-                value={getOptionalClassAdoptionKey(row.adoption)}
-                className="space-y-2"
-              >
-                {selectedContent(group)}
-              </TabsContent>
-            ))}
-          </Tabs>
+    <section aria-label="Optional class features">
+      {[...groups]
+        .filter(
+          ([, group]) =>
+            !exactAdoption ||
+            group.some(({ adoption }) => getOptionalClassAdoptionKey(adoption) === exactAdoption),
         )
-      })}
+        .map(([key, group]) => {
+          const first = group[0]
+          const original = first.root.original
+          const selected = group.find((row) => row.state !== 'unselected')
+          if (!original) {
+            return (
+              <div key={key}>
+                <RaceChoiceRow
+                  title={rules(first, first.root.name)}
+                  complete={!!selected && selected.state !== 'unavailable'}
+                >
+                  {selected ? (
+                    <CreatorChoicePill
+                      remove={{
+                        label: `Remove ${first.root.name}`,
+                        onClick: () => change(first.adoption, false),
+                      }}
+                    >
+                      {first.root.name}
+                    </CreatorChoicePill>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Add ${first.root.name}`}
+                      disabled={!first.offered}
+                      onClick={() => change(first.adoption, true)}
+                    >
+                      Add feature
+                    </Button>
+                  )}
+                </RaceChoiceRow>
+                {selected && selectedContent(group)}
+              </div>
+            )
+          }
+          return (
+            <section key={key} aria-label={selected?.root.name ?? original.name}>
+              <WorkbenchChoiceSelect
+                title={selected ? rules(selected, selected.root.name) : original.name}
+                label={`${original.name} replacement`}
+                placeholder="Choose replacement"
+                selected={
+                  selected && {
+                    value: getOptionalClassAdoptionKey(selected.adoption),
+                    label: selected.root.name,
+                  }
+                }
+                status={
+                  selected?.state === 'unavailable' ? 'Saved replacement unavailable' : undefined
+                }
+                options={[
+                  { value: 'standard', label: original.name },
+                  ...group.map((row) => ({
+                    value: getOptionalClassAdoptionKey(row.adoption),
+                    label: row.root.name,
+                    disabled: row !== selected && !row.offered,
+                  })),
+                ]}
+                onChange={(next) => {
+                  if (next === 'standard') {
+                    if (selected) change(selected.adoption, false)
+                    return
+                  }
+                  const row = group.find(
+                    (row) => getOptionalClassAdoptionKey(row.adoption) === next,
+                  )
+                  if (row && row !== selected) change(row.adoption, true)
+                }}
+              />
+              {selected ? selectedContent(group) : renderContent?.(group)}
+            </section>
+          )
+        })}
     </section>
   )
 }

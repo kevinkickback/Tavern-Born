@@ -24,9 +24,9 @@ export function getEffectiveRaceSize(
   selected: RaceSize | undefined,
   selectionResolved = !!race,
 ): string | undefined {
-  if (selected && (!selectionResolved || getRaceSizeOptions(race).includes(selected)))
-    return selected
-  return race?.size?.[0]
+  const options = getRaceSizeOptions(race)
+  if (selected && (!selectionResolved || options.includes(selected))) return selected
+  return options.includes('M') ? 'M' : race?.size?.[0]
 }
 
 type RaceTraitEntry = {

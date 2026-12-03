@@ -192,6 +192,18 @@
     max-height: 61.25rem !important;
   }
 
+  @container (min-width: 21rem) {
+    .creator-options [data-slot="choice-row"] {
+      grid-template-columns: minmax(7.5rem, 1fr) minmax(0, 1.2fr);
+      align-items: center;
+      column-gap: 0.75rem;
+    }
+
+    .creator-options [data-slot="choice-controls"] {
+      justify-content: end;
+    }
+  }
+
   .page-header-band {
     position: relative;
   }

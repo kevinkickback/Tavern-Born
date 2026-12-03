@@ -117,6 +117,25 @@ describe('FeatOptionsModal', () => {
     expect(selector.textContent).toContain('Select a class')
   })
 
+  test('shows the saved spell first when editing a multi-spell feat step', () => {
+    render(
+      <FeatOptionsModal
+        open
+        onOpenChange={vi.fn()}
+        feat={magicInitiate}
+        initialSelections={{ spellcastingClass: 'Cleric Spells', spells: ['Light|PHB'] }}
+        fixedSpellcastingClass="Cleric Spells"
+        onFinish={vi.fn()}
+      />,
+    )
+    const names = () =>
+      screen.getAllByRole('checkbox').map((checkbox) => checkbox.closest('label')?.textContent)
+    expect(names()[0]).toMatch(/^Light/)
+    fireEvent.click(screen.getByRole('checkbox', { name: /Light/ }))
+    fireEvent.click(screen.getByRole('checkbox', { name: /Guidance/ }))
+    expect(names()[0]).toMatch(/^Light/)
+  })
+
   test('falls back to the class selector when a fixed class is invalid', () => {
     render(
       <FeatOptionsModal

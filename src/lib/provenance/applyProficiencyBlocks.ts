@@ -14,7 +14,7 @@ export type ProficiencyBlockEntry =
   | { kind: 'numeric'; key: string; count: number }
   | { kind: 'generic-tool'; genericKey: string; count: number }
   | { kind: 'choose'; from: string[]; fromFilter?: string; count: number }
-  | { kind: 'any-standard'; count: number }
+  | { kind: 'any-standard'; count: number; standardOnly: boolean }
 
 export function toProficiencyBlocks(blocks: unknown[] | undefined): ProficiencyBlock[] {
   return (blocks ?? []).filter(
@@ -44,7 +44,7 @@ export function* iterateProficiencyBlocks(
       }
 
       if (key === 'any' && typeof val === 'number' && val > 0) {
-        yield { kind: 'any-standard', count: val }
+        yield { kind: 'any-standard', count: val, standardOnly: false }
         continue
       }
 
@@ -60,7 +60,7 @@ export function* iterateProficiencyBlocks(
 
     const anyStandard = (block as { anyStandard?: number }).anyStandard
     if (typeof anyStandard === 'number' && anyStandard > 0) {
-      yield { kind: 'any-standard', count: anyStandard }
+      yield { kind: 'any-standard', count: anyStandard, standardOnly: true }
     }
 
     const choose = (block as { choose?: { from?: string[]; fromFilter?: string; count?: number } })

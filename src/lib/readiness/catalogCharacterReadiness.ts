@@ -37,10 +37,16 @@ export function getCatalogCharacterReadiness(
   filtered: FilteredGameData,
   raw: GameData | null,
   itemPropertyByAbbr: Readonly<Record<string, string>>,
+  includeBuildChoices = false,
 ) {
   const calculation = getCachedCharacterCalculationContext(character, filtered, raw?.lookups)
   const cached = readinessByCalculation.get(calculation)
-  if (cached && cached.raw === raw && cached.itemPropertyByAbbr === itemPropertyByAbbr)
+  if (
+    cached &&
+    cached.raw === raw &&
+    cached.itemPropertyByAbbr === itemPropertyByAbbr &&
+    (!includeBuildChoices || cached.result.buildChoices)
+  )
     return cached.result
   const classChoiceCatalogs: ClassChoiceCatalogs = {
     ...createClassChoiceCatalogs(calculation.lookups.primary.classChoiceFeatureCatalogs),
@@ -57,6 +63,7 @@ export function getCatalogCharacterReadiness(
   const result = getCharacterReadiness(character, {
     calculation,
     classChoiceCatalogs,
+    includeBuildChoices,
     featsByKey: getFeatLookup(raw?.feats),
     spellsByKey: raw?.lookups?.spellsByKey,
   })

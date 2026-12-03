@@ -1,7 +1,12 @@
 const KEY_PREFIX = 'tb:hint-dismissed:'
 const HINTS_RESET_EVENT = 'tb:hints-reset'
 // Confirmations historically used the same storage prefix as tips.
-const CONFIRMATION_IDS = ['quick-actions-remove-level', 'delete-character'] as const
+const CONFIRMATION_IDS = [
+  'quick-actions-remove-level',
+  'delete-character',
+  'remove-feat',
+  'change-class-improvement',
+] as const
 type ConfirmationId = (typeof CONFIRMATION_IDS)[number]
 
 function storageKey(hintId: string): string {

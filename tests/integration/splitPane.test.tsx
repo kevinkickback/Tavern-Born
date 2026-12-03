@@ -42,15 +42,17 @@ describe('SplitPane responsive navigation', () => {
     expect(inventoryTab.getAttribute('aria-selected')).toBe('false')
     expect(onLeftCollapsedChange).not.toHaveBeenCalled()
     expect(onRightCollapsedChange).not.toHaveBeenCalled()
-    expect(screen.getByText('Inventory content').parentElement?.className).toContain('hidden')
-    expect(screen.getByText('Item detail content').parentElement?.className).toContain('flex')
-    expect(screen.getByText('Item detail content').parentElement?.className).toContain(
-      '@min-[840px]:w-[var(--split-pane-right-width)]',
-    )
+    const inventory = screen.getByText('Inventory content').closest('[data-slot="split-pane-left"]')
+    const details = screen
+      .getByText('Item detail content')
+      .closest('[data-slot="split-pane-right"]')
+    expect(inventory?.classList.contains('hidden')).toBe(true)
+    expect(details?.classList.contains('flex')).toBe(true)
+    expect(details?.classList.contains('hidden')).toBe(false)
   })
 
-  test('removes a collapsed details pane from desktop flex sizing', () => {
-    const { container } = render(
+  test('keeps the other desktop pane open when details are collapsed', () => {
+    render(
       <SplitPane
         left={<div>Workbench content</div>}
         right={<div>Detail content</div>}
@@ -62,10 +64,11 @@ describe('SplitPane responsive navigation', () => {
       />,
     )
 
-    const leftPane = container.querySelector('[data-slot="split-pane-left"]')
-    const rightPane = container.querySelector('[data-slot="split-pane-right"]')
-    expect(leftPane?.className).toContain('@min-[840px]:flex-1')
-    expect(rightPane?.className).toContain('@min-[840px]:flex-none')
-    expect(rightPane?.className).toContain('@min-[840px]:w-0')
+    expect(
+      screen.getByRole('button', { name: 'Expand details panel' }).hasAttribute('disabled'),
+    ).toBe(false)
+    expect(
+      screen.getByRole('button', { name: 'Collapse list panel' }).hasAttribute('disabled'),
+    ).toBe(true)
   })
 })

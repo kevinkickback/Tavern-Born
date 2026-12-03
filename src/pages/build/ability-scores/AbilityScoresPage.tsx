@@ -35,6 +35,7 @@ import {
 import { getPendingBackgroundAbilityRows } from '@/lib/provenance/abilityBonusRows'
 import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
+import { ClassAbilityImprovements } from '@/pages/build/ability-scores/components/ClassAbilityImprovements'
 import { BuildAbilityScoresDetailsPanel } from '@/pages/build/ability-scores/components/DetailsPanel'
 import { buildSkillDetailsMap, selectSkillDetails } from '@/pages/build/ability-scores/model/data'
 import { useCharacterStore } from '@/store/characterStore'
@@ -71,7 +72,7 @@ export function BuildAbilityScoresPage() {
   const { ref: backgroundBonusesRef, highlighted: backgroundBonusesHighlighted } =
     useRouteFocusTarget<HTMLElement>(focusBackgroundBonuses)
   const updateCharacter = useCharacterStore((s) => s.updateCharacter)
-  const { skills } = useFilteredGameData()
+  const { skills, classes } = useFilteredGameData()
   const skillList = useSkillList()
   const skillToAbilityMap = useSkillToAbilityMap()
   const { scores, setScore, setAllScores } = useAbilityScores()
@@ -213,18 +214,7 @@ export function BuildAbilityScoresPage() {
     <WorkspacePage className="p-3">
       <WorkspaceBody className="flex overflow-hidden">
         <SplitPane
-          className={cn(
-            'my-0 h-full overflow-visible',
-            !leftCollapsed && !detailCollapsed && 'gap-3',
-          )}
-          leftClassName={cn(
-            'rounded-lg bg-workspace-pane',
-            leftCollapsed ? 'border-0' : 'border border-border',
-          )}
-          rightClassName={cn(
-            'rounded-lg bg-workspace-detail',
-            detailCollapsed ? 'border-0' : 'border border-border',
-          )}
+          className="h-full overflow-visible"
           leftCollapsed={leftCollapsed}
           rightCollapsed={detailCollapsed}
           onLeftCollapsedChange={setLeftCollapsed}
@@ -304,20 +294,15 @@ export function BuildAbilityScoresPage() {
                               : choices,
                           )
                         }}
-                        onClear={
-                          bgAsiData.blocks[backgroundBlockIndex]
-                            ? () =>
-                                applyBackgroundAbilityChoices(
-                                  backgroundAbilityEntity,
-                                  backgroundBlockIndex,
-                                  [],
-                                )
-                            : undefined
-                        }
                         sectionRef={backgroundBonusesRef}
                         highlighted={backgroundBonusesHighlighted}
                       />
                     )}
+                    <ClassAbilityImprovements
+                      key={character.id}
+                      character={character}
+                      classes={classes}
+                    />
                   </div>
                 </div>
               </ScrollArea>

@@ -273,6 +273,7 @@ test.each([
   expect(within(card).getByText('Feat data unavailable')).toBeTruthy()
   expect(within(card).queryByRole('button', { name: /Complete Setup|Edit Setup/ })).toBeNull()
   fireEvent.click(within(card).getByRole('button', { name: /Remove/ }))
+  click(/^Remove Feat$/)
   const active = useCharacterStore.getState().activeCharacter!
   expect(active.provenance.choices[0].selected).toEqual([])
   expect(active.provenance.feats.training).toBeUndefined()
@@ -659,6 +660,7 @@ test('confirming the bonus picker without its catalog preserves the configured s
   expect(retained.spells).toEqual(character.spells)
   expect(characterPersistenceSchema.safeParse(retained).success).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: 'Remove Training' }))
+  click(/^Remove Feat$/)
   const removed = useCharacterStore.getState().activeCharacter!
   expect(removed.specialFeats).toEqual([])
   expect(removed.provenance.spells.spark).toBeUndefined()

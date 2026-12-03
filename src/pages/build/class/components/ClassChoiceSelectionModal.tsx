@@ -31,6 +31,7 @@ import {
   checkAllPrerequisites,
   type PrereqCharacterSnapshot,
 } from '@/lib/calculations/prerequisites'
+import { BUILD_CHOICES_PATH } from '@/lib/character/buildChoices'
 import {
   type ClassChoiceOptionView,
   getClassChoiceOptionKey,
@@ -357,6 +358,7 @@ interface ClassChoiceSelectionModalProps {
   options: ClassChoiceOptionView[]
   maximumSelections: number
   initialSelectedIds: string[]
+  startLanguageReplacement?: boolean
   characterSnapshot: PrereqCharacterSnapshot
   className?: string
   classSource?: string
@@ -371,6 +373,7 @@ export function ClassChoiceSelectionModal({
   options,
   maximumSelections,
   initialSelectedIds,
+  startLanguageReplacement,
   characterSnapshot,
   className,
   classSource,
@@ -381,6 +384,8 @@ export function ClassChoiceSelectionModal({
   enemySetup,
 }: ClassChoiceSelectionModalProps) {
   const [editingHistory, setEditingHistory] = useState(false)
+  const replaceLanguages =
+    startLanguageReplacement && choice.proficiencyDomain === 'languages' && !removalOnly
   const invocationCantrips = isRevisedInvocationPoolId(choice.id)
   const infusions = !removalOnly && isArtificerInfusionChoice(choice)
   const artificerItems =
@@ -735,6 +740,8 @@ export function ClassChoiceSelectionModal({
           </span>
         ) : removalOnly ? (
           'Keep or remove saved choices. Restore the source to choose a replacement.'
+        ) : replaceLanguages && initialSelectedIds.length > 0 ? (
+          'Confirming with no languages selected clears this choice.'
         ) : invocationCantrips ? (
           'Choose an eligible known Warlock cantrip for each targeted Invocation. Remove an existing choice to free its slot.'
         ) : choice.proficiencyDomain === 'expertise' &&
@@ -751,7 +758,7 @@ export function ClassChoiceSelectionModal({
             {options.filter(isClassChoiceOptionEligible).length < maximumSelections && (
               <>
                 {' '}
-                <Link to="/build/proficiencies" className="underline" onClick={onClose}>
+                <Link to={BUILD_CHOICES_PATH} className="underline" onClick={onClose}>
                   Choose proficiencies
                 </Link>
               </>
@@ -778,7 +785,8 @@ export function ClassChoiceSelectionModal({
           : getDraftError?.(options.filter((option) => ids.has(getOptionSelectionKey(option))))
       }}
       canSelect={canSelect}
-      initialSelectedIds={initialSelectedIds}
+      initialSelectedIds={replaceLanguages ? [] : initialSelectedIds}
+      initialPriorityIds={initialSelectedIds}
       onConfirm={(_ids, selected) => onConfirm(selected)}
     />
   )

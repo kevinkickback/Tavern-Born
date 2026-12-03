@@ -18,6 +18,7 @@ import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceOptions'
 import { applySkillExpertiseActionCommand } from '@/lib/character/commands/skillExpertiseCommands'
 import { getSkillExpertiseChoices } from '@/lib/character/skillExpertiseChoices'
+import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { BuildOverviewPage } from '@/pages/build/overview/OverviewPage'
 import { BuildProficienciesPage } from '@/pages/build/proficiencies/ProficienciesPage'
@@ -29,6 +30,7 @@ import { makeCannyFixture, selectCanny } from '../fixtures/cannyFixtures'
 import { resetCharacterStore, setActiveCharacter } from '../fixtures/characterStoreFixtures'
 import { manualExpertiseFixtureGrant } from '../fixtures/manualProficiency'
 import { makeOptionalClassSourceData } from '../fixtures/optionalClassFeatureFixtures'
+import { chooseWorkbenchOption } from '../fixtures/workbenchChoiceFixtures'
 
 beforeEach(() => {
   resetCharacterStore()
@@ -68,6 +70,7 @@ function mount(f: Fixture, saved = f.character, route = '/build/class') {
   return render(
     <MemoryRouter initialEntries={[route]}>
       <Routes>
+        <Route path="/build/choices" element={<BuildChoicesPage />} />
         <Route path="/build/class" element={<BuildClassPage />} />
         <Route
           path="/build/overview"
@@ -90,11 +93,8 @@ function footer(name: 'Confirm' | 'Cancel') {
   return button
 }
 async function open(label: 'Canny expertise' | 'Canny languages') {
-  const levelText = await screen.findByText('Level 1', {
-    selector: '[data-slot="accordion-trigger"] span',
-  })
-  const level = levelText.closest('button')!
-  if (level.getAttribute('data-state') === 'closed') fireEvent.click(level)
+  await screen.findByRole('region', { name: 'Level 1 options' })
+
   const card = await screen.findByRole('group', { name: label })
   fireEvent.click(within(card).getByRole('button', { name: /Choose|Edit/ }))
   await screen.findByRole('dialog')
@@ -115,32 +115,18 @@ async function confirm() {
 test('Class offers independent source-backed Ranger replacements; permission alone selects neither and Canny setup waits for adoption', async () => {
   const f = optionalPilotFixture()
   mount(f)
-  const level = (
-    await screen.findByText('Level 1', { selector: '[data-slot="accordion-trigger"] span' })
-  ).closest('button')!
-  if (level.getAttribute('data-state') === 'closed') fireEvent.click(level)
+  await screen.findByRole('region', { name: 'Level 1 options' })
+
   expect(screen.queryByRole('group', { name: 'Canny expertise' })).toBeNull()
-  const section = within(screen.getByRole('region', { name: 'Optional class features' }))
-  const natural = section.getByRole('tab', { name: /^Natural Explorer/ }) as HTMLInputElement
-  const enemy = section.getByRole('tab', { name: /^Favored Enemy/ }) as HTMLInputElement
-  expect(natural.getAttribute('aria-selected')).toBe('true')
-  expect(enemy.getAttribute('aria-selected')).toBe('true')
-  fireEvent.mouseDown(section.getByRole('tab', { name: /^Deft Explorer/ }), {
-    button: 0,
-    ctrlKey: false,
-  })
+  expect(screen.getByRole('combobox', { name: 'Natural Explorer replacement' })).toBeTruthy()
+  expect(screen.getByRole('combobox', { name: 'Favored Enemy replacement' })).toBeTruthy()
+  await chooseWorkbenchOption('Natural Explorer replacement', 'Deft Explorer')
   expect(await screen.findByRole('group', { name: 'Canny expertise' })).toBeTruthy()
   expect(active().optionalClassFeatureAdoptions).toHaveLength(1)
-  expect(enemy.getAttribute('aria-selected')).toBe('true')
-  fireEvent.mouseDown(section.getByRole('tab', { name: /^Favored Foe/ }), {
-    button: 0,
-    ctrlKey: false,
-  })
+  expect(screen.getByRole('combobox', { name: 'Favored Enemy replacement' })).toBeTruthy()
+  await chooseWorkbenchOption('Favored Enemy replacement', 'Favored Foe')
   expect(active().optionalClassFeatureAdoptions).toHaveLength(2)
-  fireEvent.mouseDown(section.getByRole('tab', { name: /^Natural Explorer/ }), {
-    button: 0,
-    ctrlKey: false,
-  })
+  await chooseWorkbenchOption('Natural Explorer replacement', 'Natural Explorer')
   expect(active().optionalClassFeatureAdoptions!.map((row) => row.target)).toEqual([
     'class-feature|favored foe|ranger|phb|1|tce',
   ])
@@ -154,14 +140,9 @@ test('Class offers independent source-backed Ranger replacements; permission alo
 test('adopted source loss reserves the original, preserves intent and restores without read writes; Clear works with the source absent', async () => {
   const f = optionalPilotFixture()
   mount(f)
-  const level = (
-    await screen.findByText('Level 1', { selector: '[data-slot="accordion-trigger"] span' })
-  ).closest('button')!
-  if (level.getAttribute('data-state') === 'closed') fireEvent.click(level)
-  fireEvent.mouseDown(screen.getByRole('tab', { name: /^Deft Explorer/ }), {
-    button: 0,
-    ctrlKey: false,
-  })
+  await screen.findByRole('region', { name: 'Level 1 options' })
+
+  await chooseWorkbenchOption('Natural Explorer replacement', 'Deft Explorer')
   const before = JSON.stringify(active())
   useCharacterStore.setState({ isActiveCharacterDirty: false })
   const missing = {
@@ -175,11 +156,7 @@ test('adopted source loss reserves the original, preserves intent and restores w
     useGameDataStore.setState({ gameData: missing })
   })
   expect(await screen.findByText(/^Source unavailable\. Restore/)).toBeTruthy()
-  expect(
-    (screen.getByRole('tab', { name: /^Deft Explorer/ }) as HTMLElement).getAttribute(
-      'aria-selected',
-    ),
-  ).toBe('true')
+  expect(screen.getByRole('button', { name: /Change Deft Explorer for/ })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Natural Explorer' })).toBeNull()
   expect(JSON.stringify(active())).toBe(before)
   expect(useCharacterStore.getState().isActiveCharacterDirty).toBe(false)
@@ -191,45 +168,35 @@ test('adopted source loss reserves the original, preserves intent and restores w
   await act(async () => {
     useGameDataStore.setState({ gameData: missing })
   })
-  fireEvent.mouseDown(screen.getByRole('tab', { name: /^Natural Explorer/ }), {
-    button: 0,
-    ctrlKey: false,
-  })
+  await chooseWorkbenchOption('Natural Explorer replacement', 'Natural Explorer')
   expect(active().optionalClassFeatureAdoptions).toEqual([])
 })
 
-test('replacement tabs keep keyboard focus separate from adoption and contain only the selected setup', async () => {
+test('replacement dropdown can be dismissed without adoption and shows setup for the selected option', async () => {
   const f = optionalPilotFixture()
   mount(f)
-  fireEvent.click(
-    (
-      await screen.findByText('Level 1', { selector: '[data-slot="accordion-trigger"] span' })
-    ).closest('button')!,
-  )
+  await screen.findByRole('region', { name: 'Level 1 options' })
   const before = JSON.stringify(active())
-  const tab = screen.getByRole('tab', { name: /^Deft Explorer/ })
-  fireEvent.focus(tab)
+  const chooser = screen.getByRole('combobox', { name: 'Natural Explorer replacement' })
+  fireEvent.keyDown(chooser, { key: 'Enter' })
+  expect(await screen.findByRole('option', { name: 'Deft Explorer' })).toBeTruthy()
+  fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull())
   expect(JSON.stringify(active())).toBe(before)
-  expect(tab.getAttribute('aria-selected')).toBe('false')
-  fireEvent.keyDown(tab, { key: 'Enter' })
-  const panel = await screen.findByRole('tabpanel', { name: /^Deft Explorer/ })
+  await chooseWorkbenchOption('Natural Explorer replacement', 'Deft Explorer')
+  const panel = await screen.findByRole('region', { name: 'Deft Explorer' })
   expect(within(panel).getByRole('group', { name: 'Canny expertise' })).toBeTruthy()
   expect(within(panel).getByRole('group', { name: 'Canny languages' })).toBeTruthy()
-  expect(screen.queryByRole('tabpanel', { name: /^Natural Explorer/ })).toBeNull()
-  expect(screen.getByRole('tab', { name: /^Favored Enemy/ }).getAttribute('aria-selected')).toBe(
-    'true',
-  )
+  expect(screen.getByRole('combobox', { name: 'Favored Enemy replacement' })).toBeTruthy()
 })
 
 test('the additional focus feature is a separate opt-in and creates no item, proficiency or spell', async () => {
   const f = optionalPilotFixture(2)
   mount(f)
-  const level = (
-    await screen.findByText('Level 2', { selector: '[data-slot="accordion-trigger"] span' })
-  ).closest('button')!
-  if (level.getAttribute('data-state') === 'closed') fireEvent.click(level)
+  await screen.findByRole('region', { name: 'Level 2 options' })
+
   const before = structuredClone(active())
-  fireEvent.click(screen.getByRole('checkbox', { name: /^Spellcasting Focus/ }))
+  fireEvent.click(screen.getByRole('button', { name: 'Add Spellcasting Focus' }))
   expect(active().optionalClassFeatureAdoptions!.map((row) => row.target)).toEqual([
     'class-feature|spellcasting focus|ranger|phb|2|tce',
   ])
@@ -239,11 +206,16 @@ test('the additional focus feature is a separate opt-in and creates no item, pro
 })
 
 test('Overview routes the real Canny requirement to shared picker and strictly saves the selected proficient skill', async () => {
+  await import('@/pages/build/overview/OverviewSections')
   const f = makeCannyFixture()
   mount(f, f.character, '/build/overview')
   fireEvent.click(await screen.findByRole('button', { name: /^View all \d+ actions$/ }))
   const allActions = await screen.findByRole('dialog', { name: 'Character setup' })
   fireEvent.click(within(allActions).getByRole('link', { name: /^Finish Canny expertise/ }))
+  const select = await screen.findByRole('button', { name: 'Select Canny expertise' })
+  await waitFor(() => expect(document.activeElement).toBe(select))
+  fireEvent.click(select)
+  await screen.findByRole('heading', { name: 'Choose Canny expertise' })
   fireEvent.click(await option('Survival'))
   await confirm()
   const saved = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(active())))
@@ -290,6 +262,33 @@ test('language replacement and Clear preserve sibling expertise and use the same
   expect(active().proficiencies.expertise).toEqual(['survival'])
 })
 
+test('Build opens the Canny language picker without preselecting its saved languages', async () => {
+  await import('@/pages/build/choices/BuildChoiceEditor')
+  const f = makeCannyFixture()
+  mount(f, configured(f), '/build/choices')
+  const before = active()
+  fireEvent.click(await screen.findByRole('button', { name: /^Languages.*required$/ }))
+  const change = await screen.findByRole('button', { name: /^Change Canny languages$/i })
+  const openBuildLanguages = async () => {
+    fireEvent.click(change)
+    await screen.findByRole('dialog')
+  }
+  await openBuildLanguages()
+  fireEvent.click(await option('Elvish'))
+  fireEvent.click(await option('Giant'))
+  expect(active()).toBe(before)
+  fireEvent.click(footer('Cancel'))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(active()).toBe(before)
+  expect(useCharacterStore.getState().isActiveCharacterDirty).toBe(false)
+  await openBuildLanguages()
+  fireEvent.click(await option('Elvish'))
+  fireEvent.click(await option('Giant'))
+  await confirm()
+  expect(active().proficiencies.languages.slice().sort()).toEqual(['elvish', 'giant'])
+  expect(active().proficiencies.expertise).toEqual(['survival'])
+})
+
 test('source refresh closes stale new picker without a write and exact restoration leaves setup reachable', async () => {
   const f = makeCannyFixture()
   mount(f)
@@ -332,11 +331,7 @@ test('saved source-unavailable choices retain removal-only recovery and Clear re
   }
   missing.data.lookups = buildGameDataLookups(missing.data)
   mount(missing, saved)
-  fireEvent.click(
-    (
-      await screen.findByText('Level 1', { selector: '[data-slot="accordion-trigger"] span' })
-    ).closest('button')!,
-  )
+  await screen.findByRole('region', { name: 'Level 1 options' })
   const card = await screen.findByRole('group', { name: 'Canny expertise' })
   fireEvent.click(within(card).getByRole('button', { name: 'Review saved choice' }))
   await screen.findByRole('dialog')

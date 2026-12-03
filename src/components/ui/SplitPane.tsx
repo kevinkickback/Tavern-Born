@@ -11,20 +11,14 @@ interface SplitPaneProps {
   right: ReactNode
   /** Optional fixed width of the left/master pane when both panes are visible. */
   leftWidth?: string
-  /** Tailwind width classes for the right pane when no left width is supplied. */
-  rightWidth?: string
   /** Optional fixed CSS width for a right-side inspector, mirroring leftWidth. */
   rightFixedWidth?: string
   leftCollapsed: boolean
   rightCollapsed: boolean
   onLeftCollapsedChange: (collapsed: boolean) => void
   onRightCollapsedChange: (collapsed: boolean) => void
-  /** Whether pane collapse controls are shown. Defaults to true. */
-  showCollapseControls?: boolean
   /** Active pane below the shared compact breakpoint. Uncontrolled when omitted. */
   compactPane?: CompactPane
-  /** Initial compact pane for uncontrolled usage. */
-  defaultCompactPane?: CompactPane
   /** Called when the compact pane switcher changes panes. */
   onCompactPaneChange?: (pane: CompactPane) => void
   compactLeftLabel?: string
@@ -36,28 +30,41 @@ interface SplitPaneProps {
   rightClassName?: string
 }
 
+function paneClass(active: boolean, collapsed: boolean, fixed: boolean) {
+  return cn(
+    'min-h-0 min-w-0 flex-1 flex-col overflow-hidden @min-[840px]:flex @min-[840px]:motion-safe:duration-300 @min-[840px]:motion-safe:ease-in-out',
+    active ? 'flex' : 'hidden',
+    // On open, make the pane visible in time for callers to focus its content.
+    collapsed
+      ? '@min-[840px]:motion-safe:transition-[flex-grow,flex-basis,opacity,visibility]'
+      : '@min-[840px]:motion-safe:transition-[flex-grow,flex-basis,opacity]',
+    collapsed
+      ? '@min-[840px]:invisible @min-[840px]:pointer-events-none @min-[840px]:grow-0 @min-[840px]:basis-[0px] @min-[840px]:opacity-0 @min-[840px]:[interactivity:inert]'
+      : fixed
+        ? '@min-[840px]:grow-0 @min-[840px]:basis-[var(--split-pane-basis)]'
+        : '@min-[840px]:grow @min-[840px]:basis-[0px]',
+  )
+}
+
 /**
- * Split-pane layout used by build pages and the compendium.
+ * Split-pane layout for editor workspaces.
  *
- * Manages two panes — a standard-width left/master pane and a flexible right/detail pane —
- * with animated collapse transitions and two toggle buttons in the top-right corner.
+ * Desktop panes keep a flex item throughout the transition. A fixed pane uses a basis,
+ * and a flexible pane grows into the remaining space.
  *
  * Collapse state is controlled by the caller. Compact-pane state can be
- * controlled with `compactPane` or initialized with `defaultCompactPane`.
+ * controlled with `compactPane` or starts on the left.
  */
 export function SplitPane({
   left,
   right,
   leftWidth,
-  rightWidth = 'w-1/2 min-w-[320px]',
   rightFixedWidth,
   leftCollapsed,
   rightCollapsed,
   onLeftCollapsedChange,
   onRightCollapsedChange,
-  showCollapseControls = true,
   compactPane,
-  defaultCompactPane = 'left',
   onCompactPaneChange,
   compactLeftLabel = 'List',
   compactRightLabel = 'Details',
@@ -67,26 +74,20 @@ export function SplitPane({
   leftClassName,
   rightClassName,
 }: SplitPaneProps) {
-  const [internalCompactPane, setInternalCompactPane] = useState<CompactPane>(defaultCompactPane)
+  const [internalCompactPane, setInternalCompactPane] = useState<CompactPane>('left')
   const activeCompactPane = compactPane ?? internalCompactPane
   const setActiveCompactPane = (pane: CompactPane) => {
     if (compactPane === undefined) setInternalCompactPane(pane)
     onCompactPaneChange?.(pane)
   }
 
-  const paneWidths = {
-    ...(leftWidth ? { '--split-pane-left-width': leftWidth } : {}),
-    ...(rightFixedWidth ? { '--split-pane-right-width': rightFixedWidth } : {}),
-  } as CSSProperties
+  const fixedLeftWidth = rightCollapsed ? undefined : leftWidth
+  const fixedRightWidth = leftWidth || leftCollapsed ? undefined : rightFixedWidth
 
   return (
     <div
       data-slot="split-pane"
-      className={cn(
-        '@container relative flex min-h-0 flex-1 flex-col overflow-hidden -my-6',
-        className,
-        'gap-0',
-      )}
+      className={cn('@container relative flex min-h-0 flex-1 flex-col overflow-hidden', className)}
     >
       <div
         data-slot="split-pane-compact-controls"
@@ -126,78 +127,67 @@ export function SplitPane({
 
       <div
         className={cn(
-          'relative flex min-h-0 flex-1 flex-col overflow-hidden @min-[840px]:flex-row',
-          !leftCollapsed && !rightCollapsed && '@min-[840px]:gap-3',
+          'relative flex min-h-0 flex-1 flex-col overflow-hidden @min-[840px]:flex-row @min-[840px]:motion-safe:transition-[column-gap] @min-[840px]:motion-safe:duration-300 @min-[840px]:motion-safe:ease-in-out',
+          leftCollapsed || rightCollapsed ? 'gap-0' : '@min-[840px]:gap-3',
         )}
-        style={paneWidths}
       >
-        {/* Toggle buttons — absolute top-right */}
-        {showCollapseControls && (
-          <div
-            data-slot="split-pane-collapse-controls"
-            className="absolute top-2 right-2 z-10 hidden gap-1 @min-[840px]:flex"
-          >
-            {/* Left-pane toggle */}
-            <button
-              type="button"
-              onClick={() => onLeftCollapsedChange(!leftCollapsed)}
-              disabled={rightCollapsed}
-              title={`${leftCollapsed ? 'Expand' : 'Collapse'} ${leftCollapseLabel} panel`}
-              className="flex size-7 cursor-pointer items-center justify-center rounded-md border border-border-strong bg-surface-raised text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Sidebar className="h-3.5 w-3.5" weight={leftCollapsed ? 'regular' : 'fill'} />
-            </button>
-            {/* Right-pane toggle */}
-            <button
-              type="button"
-              onClick={() => onRightCollapsedChange(!rightCollapsed)}
-              disabled={leftCollapsed}
-              title={`${rightCollapsed ? 'Expand' : 'Collapse'} ${rightCollapseLabel} panel`}
-              className="flex size-7 cursor-pointer items-center justify-center rounded-md border border-border-strong bg-surface-raised text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <Sidebar
-                className="h-3.5 w-3.5"
-                weight={rightCollapsed ? 'regular' : 'fill'}
-                style={{ transform: 'scaleX(-1)' }}
-              />
-            </button>
-          </div>
-        )}
-
-        {/* Left pane wrapper — collapses to 0 via CSS transition */}
         <div
-          data-slot="split-pane-left"
-          className={cn(
-            'min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-workspace-pane transition-all duration-300 ease-in-out @min-[840px]:flex',
-            activeCompactPane === 'left' ? 'flex' : 'hidden',
-            leftCollapsed
-              ? '@min-[840px]:w-0 @min-[840px]:min-w-0 @min-[840px]:flex-none @min-[840px]:pointer-events-none @min-[840px]:opacity-0'
-              : rightCollapsed || !leftWidth
-                ? '@min-[840px]:min-w-0 @min-[840px]:flex-1'
-                : '@min-[840px]:w-[var(--split-pane-left-width)] @min-[840px]:min-w-0 @min-[840px]:flex-none',
-            leftClassName,
-          )}
+          data-slot="split-pane-collapse-controls"
+          className="absolute top-2 right-2 z-10 hidden gap-1 @min-[840px]:flex"
         >
-          {left}
+          {/* Left-pane toggle */}
+          <button
+            type="button"
+            onClick={() => onLeftCollapsedChange(!leftCollapsed)}
+            disabled={rightCollapsed}
+            title={`${leftCollapsed ? 'Expand' : 'Collapse'} ${leftCollapseLabel} panel`}
+            className="flex size-7 cursor-pointer items-center justify-center rounded-md border border-border-strong bg-surface-raised text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Sidebar className="h-3.5 w-3.5" weight={leftCollapsed ? 'regular' : 'fill'} />
+          </button>
+          {/* Right-pane toggle */}
+          <button
+            type="button"
+            onClick={() => onRightCollapsedChange(!rightCollapsed)}
+            disabled={leftCollapsed}
+            title={`${rightCollapsed ? 'Expand' : 'Collapse'} ${rightCollapseLabel} panel`}
+            className="flex size-7 cursor-pointer items-center justify-center rounded-md border border-border-strong bg-surface-raised text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Sidebar
+              className="h-3.5 w-3.5"
+              weight={rightCollapsed ? 'regular' : 'fill'}
+              style={{ transform: 'scaleX(-1)' }}
+            />
+          </button>
         </div>
 
-        {/* Right pane wrapper — collapses to 0 via CSS transition */}
+        <div
+          data-slot="split-pane-left"
+          className={paneClass(activeCompactPane === 'left', leftCollapsed, !!fixedLeftWidth)}
+          style={{ '--split-pane-basis': fixedLeftWidth } as CSSProperties}
+        >
+          <div
+            className={cn(
+              'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-workspace-pane',
+              leftClassName,
+            )}
+          >
+            {left}
+          </div>
+        </div>
         <div
           data-slot="split-pane-right"
-          className={cn(
-            'min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-workspace-detail transition-all duration-300 ease-in-out @min-[840px]:flex @min-[840px]:border-l @min-[840px]:border-border',
-            activeCompactPane === 'right' ? 'flex' : 'hidden',
-            rightCollapsed
-              ? '@min-[840px]:w-0 @min-[840px]:min-w-0 @min-[840px]:flex-none @min-[840px]:pointer-events-none @min-[840px]:opacity-0'
-              : leftCollapsed || leftWidth
-                ? '@min-[840px]:min-w-0 @min-[840px]:flex-1'
-                : rightFixedWidth
-                  ? '@min-[840px]:w-[var(--split-pane-right-width)] @min-[840px]:min-w-0 @min-[840px]:flex-none'
-                  : rightWidth,
-            rightClassName,
-          )}
+          className={paneClass(activeCompactPane === 'right', rightCollapsed, !!fixedRightWidth)}
+          style={{ '--split-pane-basis': fixedRightWidth } as CSSProperties}
         >
-          {right}
+          <div
+            className={cn(
+              'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-workspace-detail',
+              rightClassName,
+            )}
+          >
+            {right}
+          </div>
         </div>
       </div>
     </div>

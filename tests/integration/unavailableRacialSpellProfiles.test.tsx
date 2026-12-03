@@ -1,9 +1,11 @@
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { useCharacterActions } from '@/hooks/character/useCharacterActions'
+import { useCharacterReadiness } from '@/hooks/character/useCharacterReadiness'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseRaces } from '@/lib/5etools/parsers/races'
 import { buildPrerequisiteSnapshot } from '@/lib/calculations/prerequisites'
+import { findBuildChoice } from '@/lib/character/buildChoices'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
 import {
   setRacialCastingAbility,
@@ -147,6 +149,28 @@ afterEach(() => {
   cleanup()
   resetCharacterStore()
   useGameDataStore.setState({ gameData: null })
+})
+
+test('Build and Overview address the same retained racial spell when only its exact printing is withdrawn', () => {
+  const data = install([parent])
+  const saved = savedCharacter()
+  const unavailable = {
+    ...data,
+    spells: data.spells.filter(
+      ({ name, source }) => name !== shockingGrasp.name || source !== shockingGrasp.source,
+    ),
+  }
+  unavailable.lookups = buildGameDataLookups(unavailable)
+  useGameDataStore.setState({ gameData: unavailable })
+  const { result } = renderHook(() => useCharacterReadiness(saved, true))
+  const id = 'source:spell:Shocking Grasp|PHB'
+  expect(result.current?.blockingIssues.some((issue) => issue.id === id)).toBe(true)
+  expect(findBuildChoice(result.current?.buildChoices ?? [], id)).toMatchObject({
+    status: 'invalid',
+    selected: ['Shocking Grasp (PHB)'],
+    required: true,
+    editor: { kind: 'racial-spell' },
+  })
 })
 
 test.each([

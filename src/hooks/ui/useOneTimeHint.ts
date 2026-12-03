@@ -1,13 +1,23 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
+import {
+  type HintHorizontalAlignment,
+  useAnchoredHintPosition,
+} from '@/hooks/ui/useAnchoredHintPosition'
 import { isHintDismissed, setHintDismissed, subscribeToHintReset } from '@/lib/storage/hints'
 
-export function useOneTimeHint(id: string, selector: string, enabled: boolean) {
+export function useOneTimeHint(
+  id: string,
+  selector: string,
+  enabled: boolean,
+  horizontalAlign: HintHorizontalAlignment = 'end',
+  side?: 'top' | 'bottom',
+) {
   const [dismissed, setDismissed] = useState(() => isHintDismissed(id))
   const position = useAnchoredHintPosition({
     enabled: enabled && !dismissed,
     selector,
-    horizontalAlign: 'end',
+    horizontalAlign,
+    side,
   })
 
   useEffect(() => subscribeToHintReset(() => setDismissed(false)), [])

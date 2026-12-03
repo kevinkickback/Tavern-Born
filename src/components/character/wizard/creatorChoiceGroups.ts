@@ -14,11 +14,7 @@ import { getNormalizedItemTraits } from '@/lib/calculations/itemClassification'
 import { hasArmorProficiency } from '@/lib/calculations/itemEquippable'
 import { is2024OriginLanguageChoice, isCommonLanguage } from '@/lib/calculations/languageOrigin'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
-import {
-  formatSpellReference,
-  getSpellNameKey,
-  getSpellReferenceKey,
-} from '@/lib/calculations/spellIdentity'
+import { formatSpellReference, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { isSpellOnClassList } from '@/lib/calculations/spellProfiles'
 import {
   getCurrentWeaponProficiencies,
@@ -53,7 +49,7 @@ import {
   buildToolSubtypeOptionsByKind,
 } from '@/pages/build/proficiencies/model/data'
 import type { Feat5e, GameData, Item5e, OptionalFeatureLike, Spell5e } from '@/types/5etools'
-import type { Character, RaceSpellChoice, SpellProfile } from '@/types/character'
+import type { Character, RaceSpellChoice } from '@/types/character'
 
 export type CreatorChoiceCatalog = Pick<
   GameData,
@@ -458,37 +454,20 @@ export function getCreatorRacialSpellOptions(choice: RaceSpellChoice, spells: Sp
     .map((spell) => formatSpellReference(spell.name, spell.source))
 }
 
-export function getCreatorRacialSpellPending(profile: SpellProfile, spells: Spell5e[]) {
-  const suite = profile.racial?.mode === 'alternative' && !profile.racial.suite
-  const ability =
-    !!profile.racial?.suite &&
-    !!profile.castingAbilityOptions?.length &&
-    !profile.castingAbilityOptions.includes(profile.castingAbility ?? '')
-  const picks = new Set(
-    (profile.choices ?? [])
-      .filter((choice) => {
-        if (choice.selected.length >= choice.count) return false
-        const selected = new Set(choice.selected.map(getSpellNameKey))
-        return getCreatorRacialSpellOptions(choice, spells).some(
-          (reference) => !selected.has(getSpellNameKey(reference)),
-        )
-      })
-      .map((choice) => choice.id),
-  )
-  return { suite, ability, picks }
-}
-
 export function getCreatorChoiceGroups(
   character: Character,
   rules: CreatorChoiceCatalog,
   scope: CreatorChoiceScope,
   effective = character,
+  exactChoiceId?: string,
 ) {
   const isRace = scope === 'race'
   const scopedChoices = character.provenance.choices.filter(
     (choice) =>
-      (isCreatorChoiceOwner(choice.sourceTag, character, scope) ||
-        (scope === 'background' && is2024OriginLanguageChoice(choice))) &&
+      (exactChoiceId === undefined
+        ? isCreatorChoiceOwner(choice.sourceTag, character, scope) ||
+          (scope === 'background' && is2024OriginLanguageChoice(choice))
+        : choice.id === exactChoiceId) &&
       choice.chooseCount > 0 &&
       ['feats', 'skills', 'languages', 'tools', 'armor', 'weapons'].includes(choice.domain),
   )
@@ -620,20 +599,21 @@ export function getCreatorChoiceGroups(
     }
     return choice.selected.length > 0 || options.length > 0
   })
-  const racialProfiles = isRace
-    ? character.spells.spellProfiles.filter(
-        (profile) =>
-          profile.type === 'racial' &&
-          (profile.racial?.mode === 'alternative' ||
-            profile.choices?.some(
-              (choice) =>
-                choice.selected.length > 0 ||
-                getCreatorRacialSpellOptions(choice, rules.spells).length > 0,
-            ) ||
-            (!!profile.racial?.suite && !!profile.castingAbilityOptions?.length)),
-      )
-    : []
-  const featOwners = getFeatSetupOwners(character, rules.feats)
+  const racialProfiles =
+    isRace && exactChoiceId === undefined
+      ? character.spells.spellProfiles.filter(
+          (profile) =>
+            profile.type === 'racial' &&
+            (profile.racial?.mode === 'alternative' ||
+              profile.choices?.some(
+                (choice) =>
+                  choice.selected.length > 0 ||
+                  getCreatorRacialSpellOptions(choice, rules.spells).length > 0,
+              ) ||
+              (!!profile.racial?.suite && !!profile.castingAbilityOptions?.length)),
+        )
+      : []
+  const featOwners = exactChoiceId === undefined ? getFeatSetupOwners(character, rules.feats) : []
   const featOverlaps = getCreatorFeatOverlaps(
     featOwners,
     character,
@@ -696,18 +676,6 @@ export function getCreatorChoiceGroups(
     )
       pendingFixedFeats.add(owner.focusKey)
   }
-  const pendingSpells = new Map(
-    racialProfiles.map((profile) => [
-      profile.id,
-      getCreatorRacialSpellPending(profile, rules.spells),
-    ]),
-  )
-  const hasPending =
-    pendingChoices.size > 0 ||
-    pendingFixedFeats.size > 0 ||
-    [...pendingSpells.values()].some(
-      ({ suite, ability, picks }) => suite || ability || picks.size > 0,
-    )
   return {
     choices,
     racialProfiles,
@@ -718,7 +686,5 @@ export function getCreatorChoiceGroups(
     toolPools,
     pendingChoices,
     pendingFixedFeats,
-    pendingSpells,
-    hasPending,
   }
 }

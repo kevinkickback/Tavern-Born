@@ -26,7 +26,10 @@ export function useProvenanceRows({ ledger, selection }: UseProvenanceRowsParams
     () => getAbilityBonusRows(ledger, selection),
     [ledger, selection],
   )
-  const featRows = useMemo(() => getFeatRows(ledger), [ledger])
+  const featRows = useMemo(
+    () => getFeatRows(ledger, selection?.feats, selection?.classProgression),
+    [ledger, selection?.feats, selection?.classProgression],
+  )
   const featureRows = useMemo(() => getFeatureRows(ledger), [ledger])
   const spellRows = useMemo(() => getSpellRows(ledger), [ledger])
   const equipmentRows = useMemo(() => getEquipmentRows(ledger), [ledger])

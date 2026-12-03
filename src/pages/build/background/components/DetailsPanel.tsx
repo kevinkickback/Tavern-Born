@@ -1,71 +1,102 @@
 import { Brain, Translate, Wrench } from '@phosphor-icons/react'
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
+import { StartingEquipmentOffers } from '@/components/character/StartingEquipmentOffers'
 import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { WorkspaceDetailContent } from '@/components/workspace'
-import {
-  formatEquipmentOptionEntries,
-  type ResolvedEquipmentBlock,
-} from '@/lib/5etools/startingEquipment'
+import type { ResolvedEquipmentBlock } from '@/lib/5etools/startingEquipment'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { cn } from '@/lib/utils'
 import {
-  getBackgroundEntries,
+  type BackgroundProficiencyDetails,
+  getBackgroundFeatureSections,
   getBackgroundNarrativeEntries,
 } from '@/pages/build/background/model/data'
 import type { Background5e } from '@/types/5etools'
 
 interface BuildBackgroundDetailsPanelProps {
   selectedBackground?: Background5e
-  skillNames: string[]
-  languageNames: string[]
-  toolNames: string[]
+  proficiencies: Record<'skills' | 'languages' | 'tools', BackgroundProficiencyDetails>
   equipmentBlocks: ResolvedEquipmentBlock[]
-  bgEquipmentChoices: string[]
+  equipmentUnavailable?: boolean
+  equipmentFocusRef?: Ref<HTMLElement>
+  equipmentHighlighted?: boolean
+  missingBackground?: boolean
 }
 
-function EquipmentSection({
-  equipmentBlocks,
-  bgEquipmentChoices,
+function ProficiencyTile({
+  icon,
+  label,
+  proficiencies,
+  className,
 }: {
-  equipmentBlocks: ResolvedEquipmentBlock[]
-  bgEquipmentChoices: string[]
+  icon: ReactNode
+  label: string
+  proficiencies: BackgroundProficiencyDetails
+  className?: string
 }) {
-  const allItems: string[] = []
-  for (const block of equipmentBlocks) {
-    if (block.isFixed) {
-      const pkg = block.options._
-      if (pkg) allItems.push(...formatEquipmentOptionEntries(pkg))
-    } else {
-      const choiceKey = (
-        bgEquipmentChoices[block.index] ??
-        block.choiceKeys[0] ??
-        'a'
-      ).toLowerCase()
-      const pkg = block.options[choiceKey]
-      if (pkg) allItems.push(...formatEquipmentOptionEntries(pkg))
-    }
-  }
-  if (allItems.length === 0) return null
+  return (
+    <section aria-label={label} className={cn('min-h-16 min-w-0 px-3 py-2.5', className)}>
+      <div className="mb-2 flex items-center gap-2">
+        <span className="shrink-0 text-primary" aria-hidden="true">
+          {icon}
+        </span>
+        <h4 className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          {label}
+        </h4>
+      </div>
+      <div className="space-y-2">
+        {proficiencies.badges.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {proficiencies.badges.map(({ id, label }) => (
+              <Badge key={id} variant="secondary" className="max-w-full whitespace-normal">
+                {formatProficiencyLabel(label)}
+              </Badge>
+            ))}
+          </div>
+        )}
+        {proficiencies.choices.map(({ id, instruction, options }) => (
+          <div key={id} className="space-y-1">
+            <p className="text-xs font-medium text-muted-foreground">{instruction}</p>
+            {options.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {options.map((name) => (
+                  <Badge key={name} variant="outline" className="max-w-full whitespace-normal">
+                    {formatProficiencyLabel(name)}
+                  </Badge>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+        {proficiencies.badges.length === 0 && proficiencies.choices.length === 0 && (
+          <span className="text-xs text-muted-foreground">—</span>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function RevisedBackgroundNarrative({ background }: { background: Background5e }) {
+  const narrativeEntries = getBackgroundNarrativeEntries(background)
+  if (!narrativeEntries.length) return null
 
   return (
-    <div>
+    <div className="mx-auto w-full max-w-[72ch]">
       <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-        Starting Equipment
+        Background
       </h4>
-      <div className="border-y border-border">
-        {allItems.map((item, i) => (
+      <div className="border-t border-border">
+        {narrativeEntries.map((entry, index) => (
           <div
-            // biome-ignore lint/suspicious/noArrayIndexKey: stable positional list
-            key={i}
-            className={cn(
-              'flex items-center gap-3 px-4 py-2',
-              i < allItems.length - 1 && 'border-b border-border/50',
-            )}
+            key={typeof entry === 'string' ? `${index}:${entry}` : index}
+            className="border-b border-border py-3"
           >
-            <span className="text-xs text-muted-foreground shrink-0">•</span>
-            <span className="text-xs">{item}</span>
+            <GameContent
+              entry={entry}
+              className="text-sm leading-relaxed text-muted-foreground [&_ul]:list-disc [&_ul]:ml-4 [&_li]:my-1 [&_p]:my-1 [&_strong]:font-semibold [&_em]:italic"
+            />
           </div>
         ))}
       </div>
@@ -73,232 +104,96 @@ function EquipmentSection({
   )
 }
 
-function StatTile({
-  icon,
-  label,
-  value,
-  className,
-}: {
-  icon: ReactNode
-  label: string
-  value: string
-  className?: string
-}) {
-  return (
-    <div className={cn('flex min-h-16 items-center gap-3 px-3 py-2.5', className)}>
-      <div className="shrink-0 text-primary">{icon}</div>
-      <div className="min-w-0">
-        <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-          {label}
-        </p>
-        <p className="mt-0.5 truncate text-sm font-semibold" title={value}>
-          {value}
-        </p>
-      </div>
-    </div>
-  )
-}
-
-function BackgroundDetails2024({
-  background,
-  skillNames,
-  toolNames,
-  equipmentBlocks,
-  bgEquipmentChoices,
-}: {
-  background: Background5e
-  skillNames: string[]
-  toolNames: string[]
-  equipmentBlocks: ResolvedEquipmentBlock[]
-  bgEquipmentChoices: string[]
-}) {
-  const narrativeEntries = getBackgroundNarrativeEntries(background)
+function ClassicBackgroundFeatures({ background }: { background: Background5e }) {
+  const namedSections = getBackgroundFeatureSections(background)
+  if (!namedSections.length) return null
 
   return (
-    <div className="space-y-5">
-      <div className="grid grid-cols-2 border-y border-border">
-        <StatTile
-          icon={<Brain className="size-4" weight="fill" />}
-          label="Skills"
-          value={skillNames.length > 0 ? skillNames.join(' · ') : '—'}
-          className="border-r border-border"
-        />
-        <StatTile
-          icon={<Wrench className="size-4" weight="fill" />}
-          label="Tool Proficiency"
-          value={toolNames.length > 0 ? toolNames.join(', ') : '—'}
-        />
-      </div>
-
-      <EquipmentSection equipmentBlocks={equipmentBlocks} bgEquipmentChoices={bgEquipmentChoices} />
-
-      {narrativeEntries.length > 0 && (
-        <div className="mx-auto w-full max-w-[72ch]">
-          <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Background
-          </h4>
-          <div className="border-t border-border">
-            {narrativeEntries.map((entry, index) => (
-              <div
+    <div className="mx-auto w-full max-w-[72ch]">
+      <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+        Features
+      </h4>
+      <div className="border-t border-border">
+        {namedSections.map(({ name, entries }) => (
+          <div key={name} className="border-b border-border py-3">
+            <div className="font-semibold text-sm mb-1.5">{name}</div>
+            {entries.map((entry, index) => (
+              <GameContent
                 key={typeof entry === 'string' ? `${index}:${entry}` : index}
-                className="border-b border-border py-3"
-              >
-                <GameContent
-                  entry={entry}
-                  className="text-sm leading-relaxed text-muted-foreground [&_ul]:list-disc [&_ul]:ml-4 [&_li]:my-1 [&_p]:my-1 [&_strong]:font-semibold [&_em]:italic"
-                />
-              </div>
+                entry={entry}
+                className="text-sm leading-relaxed text-muted-foreground [&_ul]:list-disc [&_ul]:ml-4 [&_li]:my-1 [&_p]:my-1 [&_strong]:font-semibold [&_em]:italic [&_table]:text-xs [&_table]:w-full [&_th]:font-semibold [&_th]:text-left [&_td]:py-0.5"
+              />
             ))}
           </div>
-        </div>
-      )}
-    </div>
-  )
-}
-
-function BackgroundDetails2014({
-  background,
-  skillNames,
-  languageNames,
-  toolNames,
-  equipmentBlocks,
-  bgEquipmentChoices,
-}: {
-  background: Background5e
-  skillNames: string[]
-  languageNames: string[]
-  toolNames: string[]
-  equipmentBlocks: ResolvedEquipmentBlock[]
-  bgEquipmentChoices: string[]
-}) {
-  const namedSections = getBackgroundEntries(background).filter((s) => !!s.name)
-
-  return (
-    <div className="space-y-5">
-      <div className="border-y border-border">
-        <div className="flex min-h-16 items-center gap-3 px-3 py-2.5">
-          <Brain className="size-4 shrink-0 text-primary" weight="fill" />
-          <div className="min-w-0">
-            <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide mb-1.5">
-              Skill Proficiencies
-            </p>
-            {skillNames.length > 0 ? (
-              <div className="flex flex-wrap gap-1">
-                {skillNames.map((name) => (
-                  <Badge key={name} variant="secondary" className="text-xs">
-                    {formatProficiencyLabel(name)}
-                  </Badge>
-                ))}
-              </div>
-            ) : (
-              <span className="text-xs text-muted-foreground">—</span>
-            )}
-          </div>
-        </div>
+        ))}
       </div>
-
-      <div className="grid grid-cols-2 border-y border-border">
-        <div className="min-h-16 border-r border-border p-3">
-          <div className="mb-2 flex items-center gap-2">
-            <Translate className="size-4 shrink-0 text-primary" weight="fill" />
-            <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
-              Languages
-            </p>
-          </div>
-          {languageNames.length > 0 ? (
-            <div className="flex flex-wrap gap-1">
-              {languageNames.map((name) => (
-                <Badge key={name} variant="secondary" className="text-xs">
-                  {formatProficiencyLabel(name)}
-                </Badge>
-              ))}
-            </div>
-          ) : (
-            <span className="text-xs text-muted-foreground">—</span>
-          )}
-        </div>
-
-        <div className="min-h-16 p-3">
-          <div className="mb-2 flex items-center gap-2">
-            <Wrench className="size-4 shrink-0 text-primary" weight="fill" />
-            <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wide">
-              Tools
-            </p>
-          </div>
-          {toolNames.length > 0 ? (
-            <div className="flex flex-wrap gap-1">
-              {toolNames.map((name) => (
-                <Badge key={name} variant="secondary" className="text-xs">
-                  {formatProficiencyLabel(name)}
-                </Badge>
-              ))}
-            </div>
-          ) : (
-            <span className="text-xs text-muted-foreground">—</span>
-          )}
-        </div>
-      </div>
-
-      <EquipmentSection equipmentBlocks={equipmentBlocks} bgEquipmentChoices={bgEquipmentChoices} />
-
-      {namedSections.length > 0 && (
-        <div className="mx-auto w-full max-w-[72ch]">
-          <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Features
-          </h4>
-          <div className="border-t border-border">
-            {namedSections.map((section, i) => (
-              <div key={section.name ?? i} className="border-b border-border py-3">
-                {section.name && <div className="font-semibold text-sm mb-1.5">{section.name}</div>}
-                {section.entries.map((entry, idx) => (
-                  <GameContent
-                    key={typeof entry === 'string' ? `${idx}:${entry}` : idx}
-                    entry={entry}
-                    className="text-sm leading-relaxed text-muted-foreground [&_ul]:list-disc [&_ul]:ml-4 [&_li]:my-1 [&_p]:my-1 [&_strong]:font-semibold [&_em]:italic [&_table]:text-xs [&_table]:w-full [&_th]:font-semibold [&_th]:text-left [&_td]:py-0.5"
-                  />
-                ))}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   )
 }
 
 export function BuildBackgroundDetailsPanel({
   selectedBackground,
-  skillNames,
-  languageNames,
-  toolNames,
+  proficiencies,
   equipmentBlocks,
-  bgEquipmentChoices,
+  equipmentFocusRef,
+  equipmentHighlighted,
+  equipmentUnavailable,
+  missingBackground,
 }: BuildBackgroundDetailsPanelProps) {
+  const revised = selectedBackground?.edition === 'one'
+  const proficiencyTiles = (
+    <div className="grid grid-cols-2 border-y border-border">
+      <ProficiencyTile
+        icon={<Brain className="size-4" weight="fill" />}
+        label={revised ? 'Skills' : 'Skill Proficiencies'}
+        proficiencies={proficiencies.skills}
+        className={revised ? 'border-r border-border' : 'col-span-2 border-b border-border'}
+      />
+      {!revised && (
+        <ProficiencyTile
+          icon={<Translate className="size-4" weight="fill" />}
+          label="Languages"
+          proficiencies={proficiencies.languages}
+          className="border-r border-border"
+        />
+      )}
+      <ProficiencyTile
+        icon={<Wrench className="size-4" weight="fill" />}
+        label="Tool Proficiency"
+        proficiencies={proficiencies.tools}
+      />
+    </div>
+  )
+  const equipment = (
+    <StartingEquipmentOffers
+      ref={equipmentFocusRef}
+      highlighted={equipmentHighlighted}
+      equipmentBlocks={equipmentBlocks}
+      unavailable={
+        equipmentUnavailable
+          ? 'Restore the background’s sources to change its starting equipment.'
+          : undefined
+      }
+    />
+  )
   return (
     <ScrollArea className="flex-1 overflow-hidden">
       <WorkspaceDetailContent>
         {selectedBackground ? (
-          selectedBackground.edition === 'one' ? (
-            <BackgroundDetails2024
-              background={selectedBackground}
-              skillNames={skillNames}
-              toolNames={toolNames}
-              equipmentBlocks={equipmentBlocks}
-              bgEquipmentChoices={bgEquipmentChoices}
-            />
-          ) : (
-            <BackgroundDetails2014
-              background={selectedBackground}
-              skillNames={skillNames}
-              languageNames={languageNames}
-              toolNames={toolNames}
-              equipmentBlocks={equipmentBlocks}
-              bgEquipmentChoices={bgEquipmentChoices}
-            />
-          )
+          <div className="space-y-5">
+            {proficiencyTiles}
+            {equipment}
+            {revised ? (
+              <RevisedBackgroundNarrative background={selectedBackground} />
+            ) : (
+              <ClassicBackgroundFeatures background={selectedBackground} />
+            )}
+          </div>
         ) : (
           <div className="flex h-32 items-center justify-center text-sm text-muted-foreground">
-            Select a background to view details
+            {missingBackground
+              ? 'Background rules unavailable. Restore the selected sources to view details.'
+              : 'Select a background to view details'}
           </div>
         )}
       </WorkspaceDetailContent>

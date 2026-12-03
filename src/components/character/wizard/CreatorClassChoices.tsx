@@ -1,14 +1,9 @@
-import { useLayoutEffect, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { creatorChoicePillClass, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
+import { CreatorChoicePill, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
 import { GuidedLevelChoices } from '@/components/modals/GuidedLevelChoices'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { SubclassSelectionModal } from '@/components/modals/SubclassSelectionModal'
+import { Button } from '@/components/ui/button'
 import { getSelectedSubclassData, getSubclassSelectionInfo } from '@/lib/5etools/classData'
 import { findClassReference } from '@/lib/5etools/classReference'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
@@ -17,26 +12,27 @@ import {
   getClassProgressionRestriction,
   selectSubclass,
 } from '@/lib/character/commands/classCommands'
-import { cn } from '@/lib/utils'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
-import type { Class5e } from '@/types/5etools'
+import type { Class5e, Subclass5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 
 export function CreatorClassChoices({
   character,
   context,
   classes,
-  onStatusChange,
+  onAvailabilityChange,
 }: {
   character: Character
   context: CharacterCalculationContext
   classes: Class5e[]
-  onStatusChange: (available: boolean, pending: boolean) => void
+  onAvailabilityChange: (available: boolean) => void
 }) {
   const store = useCharacterEditingStore()
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
   const entry = character.classProgression[0]
   const profiles = context.character.spells.spellProfiles
-  const [guided, setGuided] = useState({ available: false, pending: false })
+  const [guidedAvailable, setGuidedAvailable] = useState(false)
   const cls = entry && findClassReference(entry, classes)
   const { subclassLevel, subclassFeatureName } = getSubclassSelectionInfo(cls)
   const subclasses =
@@ -60,9 +56,14 @@ export function CreatorClassChoices({
           )
         })
       : []
-  const select = (id: string) => {
-    const subclass = subclasses.find((row) => JSON.stringify([row.name, row.source]) === id)
-    if (!entry || !subclass || store.getState().activeCharacter !== character) return
+  const title =
+    typeof cls?.subclassTitle === 'string' ? cls.subclassTitle : (subclassFeatureName ?? 'Subclass')
+  const selected = subclasses.find(
+    (row) => row.name === entry?.subclass && row.source === entry?.subclassSource,
+  )
+  const select = (subclass: Subclass5e) => {
+    if (!entry || !subclasses.includes(subclass) || store.getState().activeCharacter !== character)
+      return
     try {
       const result = selectSubclass(
         character,
@@ -83,62 +84,50 @@ export function CreatorClassChoices({
         ...result.characterPatch,
         provenance: result.provenanceUpdate,
       })
+      setPickerOpen(false)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'The subclass could not be selected.')
     }
   }
 
-  const needsSubclass =
-    subclasses.length > 0 &&
-    !subclasses.some((row) => row.name === entry?.subclass && row.source === entry?.subclassSource)
-  const available = subclasses.length > 0 || guided.available
-  const pending = needsSubclass || guided.pending
-  useLayoutEffect(() => onStatusChange(available, pending), [available, pending, onStatusChange])
+  const needsSubclass = subclasses.length > 0 && !selected
+  const available = subclasses.length > 0 || guidedAvailable
+  useLayoutEffect(() => onAvailabilityChange(available), [available, onAvailabilityChange])
   return (
     <>
       {subclasses.length > 0 && (
-        <RaceChoiceRow
-          title={subclassFeatureName ?? 'Subclass'}
-          detail="Choose your subclass"
-          pending={needsSubclass}
-          complete={!needsSubclass}
-        >
-          <Select
-            value={entry?.subclass ? JSON.stringify([entry.subclass, entry.subclassSource]) : ''}
-            onValueChange={select}
+        <RaceChoiceRow title={title} pending={needsSubclass} complete={!needsSubclass}>
+          {selected && (
+            <CreatorChoicePill description={selected.source}>{selected.name}</CreatorChoicePill>
+          )}
+          <Button
+            ref={trigger}
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-label={`${selected ? 'Change' : 'Choose'} ${title}`}
+            onClick={() => setPickerOpen(true)}
           >
-            <SelectTrigger
-              className={cn(
-                'min-w-40',
-                !needsSubclass &&
-                  `${creatorChoicePillClass} min-w-0 data-[size=default]:h-7 dark:bg-primary/10 [&>svg]:text-primary`,
-              )}
-              aria-label={subclassFeatureName ?? 'Choose a subclass'}
-            >
-              <SelectValue placeholder="Choose a subclass" />
-            </SelectTrigger>
-            <SelectContent>
-              {subclasses.map((subclass) => {
-                const id = JSON.stringify([subclass.name, subclass.source])
-                return (
-                  <SelectItem key={id} value={id}>
-                    {subclass.name} ({subclass.source})
-                  </SelectItem>
-                )
-              })}
-            </SelectContent>
-          </Select>
+            {selected ? 'Change' : 'Choose'}
+          </Button>
         </RaceChoiceRow>
+      )}
+      {pickerOpen && subclasses.length > 0 && (
+        <SubclassSelectionModal
+          open
+          onOpenChange={setPickerOpen}
+          title={`Choose ${title}`}
+          subclasses={subclasses}
+          selectedSubclass={selected}
+          returnFocusRef={trigger}
+          onConfirm={select}
+        />
       )}
       {entry && (
         <GuidedLevelChoices
           character={character}
           entry={entry}
-          onStatusChange={(available, pending) =>
-            setGuided((old) =>
-              old.available === available && old.pending === pending ? old : { available, pending },
-            )
-          }
+          onAvailabilityChange={setGuidedAvailable}
         />
       )}
     </>

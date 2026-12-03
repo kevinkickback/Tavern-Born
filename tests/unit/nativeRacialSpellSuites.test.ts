@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'vitest'
-import { getCreatorRacialSpellPending } from '@/components/character/wizard/creatorChoiceGroups'
 import { parseRaceSpellBlocks } from '@/lib/5etools/raceSpells'
 import { applyClassProgressionUpdate } from '@/lib/character/commands/classCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
@@ -11,7 +10,6 @@ import {
 import { setRacialCastingAbility } from '@/lib/character/commands/spellCommands'
 import type { Class5e, Race5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
-import { makeSpellFixture } from '../fixtures/gameDataFixtures'
 
 function applyRaceAtLevel(race: Race5e, child?: Race5e, level = 1) {
   const initial = buildInitialCharacter(
@@ -53,39 +51,6 @@ function applyRaceAtLevel(race: Race5e, child?: Race5e, level = 1) {
 }
 
 describe('native racial spell suites and actual owners', () => {
-  test('another printing of an already selected cantrip cannot keep a Creator pick pending', () => {
-    const character = applyRaceAtLevel({
-      name: 'Cantrip lineage',
-      source: 'PHB',
-      additionalSpells: [
-        {
-          known: { 1: { _: [{ choose: 'level=0|class=Wizard', count: 2 }] } },
-          ability: 'int',
-        },
-      ],
-    })
-    const profile = character.spells.spellProfiles.find(({ type }) => type === 'racial')!
-    const [choice] = profile.choices!
-    const selected = { ...profile, choices: [{ ...choice, selected: ['Light|PHB'] }] }
-    const cantrip = (name: string, source: string) =>
-      makeSpellFixture({
-        name,
-        source,
-        level: 0,
-        classes: { fromClassList: [{ name: 'Wizard', source: 'PHB' }] },
-      })
-    expect(
-      getCreatorRacialSpellPending(selected, [cantrip('Light', 'PHB'), cantrip('Light', 'XPHB')])
-        .picks.size,
-    ).toBe(0)
-    expect(
-      getCreatorRacialSpellPending(selected, [
-        cantrip('Light', 'PHB'),
-        cantrip('Mage Hand', 'PHB'),
-      ]).picks.has(choice.id),
-    ).toBe(true)
-  })
-
   test('retains an unchanged parent casting choice and size across ordinary child replacement', () => {
     const west = { name: 'West', source: 'PHB' }
     const east = { name: 'East', source: 'PHB' }

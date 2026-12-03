@@ -41,6 +41,7 @@ import PanelLeftOpen from 'lucide-react/dist/esm/icons/panel-left-open'
 import { lazy, type Ref, Suspense } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { BUILD_CHOICES_PATH, PROFICIENCY_MANAGEMENT_PATH } from '@/lib/character/buildChoices'
 import {
   getSettingsSection,
   isSettingsPath,
@@ -100,7 +101,7 @@ const workspaces: Workspace[] = [
   },
   {
     id: 'build',
-    label: 'Builder',
+    label: 'Editor',
     path: '/build/overview',
     icon: Wrench,
     requiresCharacter: true,
@@ -117,7 +118,12 @@ const workspaces: Workspace[] = [
           { label: 'Class', path: '/build/class', icon: Sword },
           { label: 'Background', path: '/build/background', icon: IdentificationCard },
           { label: 'Ability Scores', path: '/build/ability-scores', icon: Barbell },
-          { label: 'Proficiencies', path: '/build/proficiencies', icon: Certificate },
+        ],
+      },
+      {
+        label: 'Management',
+        items: [
+          { label: 'Build', path: BUILD_CHOICES_PATH, icon: Certificate },
           { label: 'Feats', path: '/feats', icon: Medal },
           { label: 'Spells', path: '/spells', icon: MagicWand },
           { label: 'Equipment', path: '/equipment', icon: Backpack },
@@ -416,7 +422,10 @@ export function AppSidebar({ libraryControlsRef }: { libraryControlsRef?: Ref<HT
                 <ul className="space-y-0.5">
                   {group.items.map((item) => {
                     const ItemIcon = item.icon
-                    const active = isContextItemActive(location.pathname, location.search, item)
+                    const active =
+                      isContextItemActive(location.pathname, location.search, item) ||
+                      (item.path === '/build/overview' &&
+                        location.pathname === PROFICIENCY_MANAGEMENT_PATH)
 
                     return (
                       <li key={`${item.path}${item.search ?? ''}`}>

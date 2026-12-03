@@ -1,5 +1,5 @@
 import { Check } from '@phosphor-icons/react'
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { getSpellNameKey, parseSpellReference } from '@/lib/calculations/spellIdentity'
@@ -11,16 +11,15 @@ export const creatorChoicePillClass =
 export function CreatorChoicePill({
   children,
   remove,
-  pending,
   description,
 }: {
   children: ReactNode
-  remove?: { label: string; onClick: () => void }
-  pending?: boolean
+  remove?: { label: string; onClick: () => void; ref?: Ref<HTMLButtonElement> }
   description?: string
 }) {
   return remove ? (
     <Button
+      ref={remove.ref}
       type="button"
       size="sm"
       variant="outline"
@@ -28,7 +27,6 @@ export function CreatorChoicePill({
       aria-label={remove.label}
       aria-description={description}
       title={description}
-      data-creator-choice-control={pending || undefined}
       onClick={remove.onClick}
     >
       <span className="min-w-0 truncate">{children}</span>
@@ -82,31 +80,51 @@ export function CreatorSpellPills({
 }
 
 export function RaceChoiceRow({
+  ref,
+  label,
   title,
   detail,
+  status,
   pending,
   complete,
+  highlighted,
   children,
 }: {
-  title: string
+  ref?: Ref<HTMLElement>
+  label?: string
+  title: ReactNode
   detail?: ReactNode
+  status?: string
   pending?: boolean
   complete?: boolean
+  highlighted?: boolean
   children: ReactNode
 }) {
   return (
     <section
-      data-race-choice-pending={pending || undefined}
-      className="grid min-w-0 gap-2 border-b border-border/70 py-3 @lg:grid-cols-[minmax(8rem,1fr)_minmax(0,1.7fr)] @lg:items-center @lg:gap-4"
+      ref={ref}
+      role={label ? 'group' : undefined}
+      aria-label={label}
+      data-slot="choice-row"
+      className={cn(
+        'grid min-w-0 gap-2 border-b border-border/70 py-3 @lg:grid-cols-[minmax(8rem,1fr)_minmax(0,1.7fr)] @lg:items-center @lg:gap-4',
+        highlighted && 'animate-route-focus',
+      )}
     >
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <h4 className="text-sm font-semibold">{title}</h4>
+          {status && <span className="text-xs text-muted-foreground">{status}</span>}
           {complete && !pending && <CreatorChoiceComplete />}
         </div>
         {detail && <p className="mt-0.5 text-xs text-muted-foreground">{detail}</p>}
       </div>
-      <div className="flex min-w-0 flex-wrap items-center gap-2 @lg:justify-end">{children}</div>
+      <div
+        data-slot="choice-controls"
+        className="flex min-w-0 flex-wrap items-center gap-2 @lg:justify-end"
+      >
+        {children}
+      </div>
     </section>
   )
 }

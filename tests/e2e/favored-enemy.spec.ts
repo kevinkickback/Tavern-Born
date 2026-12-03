@@ -7,8 +7,7 @@ import { readPersistedCharacters, seedAppState, selectCharacterFromHome } from '
 
 async function open(page: Page) {
   await page.getByRole('link', { name: 'Class', exact: true }).click()
-  const level = page.getByRole('button', { name: /^Level 1,/ })
-  if ((await level.getAttribute('data-state')) === 'closed') await level.click()
+  await expect(page.getByRole('region', { name: 'Level 1 options' })).toBeVisible()
   await page
     .getByRole('group', { name: 'Favored Enemy', exact: true })
     .getByRole('button', { name: /^(Choose|Edit)$/ })
@@ -157,7 +156,7 @@ for (const [label, file] of [
     await draft.getByRole('button', { name: 'Confirm', exact: true }).click()
     await expect(draft).toHaveCount(0)
     await expect(page.getByRole('group', { name: 'Favored Enemy', exact: true })).toContainText(
-      '1 / 1 chosen',
+      'Complete',
     )
     await page.getByRole('button', { name: 'Save character', exact: true }).click()
     const saved = async () =>

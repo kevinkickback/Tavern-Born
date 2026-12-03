@@ -12,21 +12,21 @@ import { makeManagedClassSpellFixtures } from '../fixtures/managedClassSpellFixt
 import { createCurrentCharacterSheetViewModel } from '../fixtures/pdfTemplates'
 
 describe('createCharacterSheetViewModel', () => {
-  test('renders the saved racial size in either layout and uses the legacy default when unset', () => {
+  test('renders the saved racial size in either layout and defaults to Medium when unset and offered', () => {
     const race = { name: 'Human', source: 'XPHB', size: ['S', 'M'] }
     const saved = characterPersistenceSchema.parse(
       makeCharacterFixture({
         race: race.name,
         raceSource: race.source,
-        raceSize: 'M',
+        raceSize: 'S',
       }),
     )
     const viewModel = createCurrentCharacterSheetViewModel(saved, {
       racesByKey: buildRaceLookup([race]),
     })
-    expect(mapCharacterSheet2014(viewModel).textFields['Size Category']).toBe('Medium')
-    expect(mapCharacterSheet2024(viewModel).textFields.Text_18).toBe('Medium')
-    expect(createCurrentCharacterSheetViewModel(saved, {}).sizeSummary).toBe('M')
+    expect(mapCharacterSheet2014(viewModel).textFields['Size Category']).toBe('Small')
+    expect(mapCharacterSheet2024(viewModel).textFields.Text_18).toBe('Small')
+    expect(createCurrentCharacterSheetViewModel(saved, {}).sizeSummary).toBe('S')
     expect(
       createCurrentCharacterSheetViewModel(
         { ...saved, raceSize: undefined },
@@ -34,7 +34,7 @@ describe('createCharacterSheetViewModel', () => {
           racesByKey: buildRaceLookup([race]),
         },
       ).sizeSummary,
-    ).toBe('S')
+    ).toBe('M')
   })
 
   test('excludes ancestry Age prose from PDF traits while keeping the character Age field', () => {

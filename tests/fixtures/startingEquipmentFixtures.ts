@@ -9,7 +9,7 @@ import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from './characterFixtures'
 
 /** Synthetic declarations exercise the shared UI without redistributing configured rule sources. */
-export function makeStartingEquipmentScenario() {
+export function makeStartingEquipmentScenario({ classWeaponQuantity = 2 } = {}) {
   const filter = '{@filter martial weapons|items|source=phb|category=basic|type=martial weapon}'
   const cls = {
     name: 'Fighter',
@@ -21,7 +21,7 @@ export function makeStartingEquipmentScenario() {
       default: [filter, 'Choose a travel supply.'],
       defaultData: [
         {
-          a: [{ equipmentType: 'weaponMartial', quantity: 2 }],
+          a: [{ equipmentType: 'weaponMartial', quantity: classWeaponQuantity }],
           b: [{ value: 5000 }],
           _: [{ item: 'Dagger|PHB', quantity: 2 }],
         },

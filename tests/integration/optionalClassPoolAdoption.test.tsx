@@ -42,23 +42,21 @@ test('Class adopts source-backed Fighting Style Options, uses the existing picke
       </Routes>
     </MemoryRouter>,
   )
-  const trigger = (
-    await screen.findByText('Level 1', { selector: '[data-slot="accordion-trigger"] span' })
-  ).closest('button')!
-  if (trigger.getAttribute('data-state') === 'closed') fireEvent.click(trigger)
+  await screen.findByRole('region', { name: 'Level 1 options' })
+
   const section = within(screen.getByRole('region', { name: 'Optional class features' }))
-  const checkbox = section.getByRole('checkbox', {
-    name: /Fighting Style Options/,
-  }) as HTMLInputElement
-  expect(checkbox.checked).toBe(false)
+  const add = section.getByRole('button', { name: 'Add Fighting Style Options' })
+  expect(section.queryByRole('button', { name: 'Remove Fighting Style Options' })).toBeNull()
   const details = section.getByRole('button', { name: 'Fighting Style Options' })
   expect(section.getAllByRole('button', { name: 'Fighting Style Options' })).toHaveLength(1)
   const beforePreview = JSON.stringify(useCharacterStore.getState().activeCharacter)
   fireEvent.click(details)
-  expect(await screen.findByRole('heading', { name: 'Fighting Style Options' })).toBeDefined()
+  expect(
+    await screen.findByRole('heading', { level: 3, name: 'Fighting Style Options' }),
+  ).toBeDefined()
   expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(beforePreview)
-  expect(checkbox.checked).toBe(false)
-  fireEvent.click(checkbox)
+  expect(section.queryByRole('button', { name: 'Remove Fighting Style Options' })).toBeNull()
+  fireEvent.click(add)
   await waitFor(() =>
     expect(useCharacterStore.getState().activeCharacter?.optionalClassFeatureAdoptions).toEqual([
       { owner: ['class', 'fighter', 'phb'], target: 'book-section|tce|0dc', earnedLevel: 1 },
@@ -68,22 +66,17 @@ test('Class adopts source-backed Fighting Style Options, uses the existing picke
   const selectedBeforeDetails = JSON.stringify(useCharacterStore.getState().activeCharacter)
   fireEvent.click(section.getByRole('button', { name: 'Fighting Style Options' }))
   expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(selectedBeforeDetails)
-  expect(checkbox.checked).toBe(true)
-  expect(await screen.findByRole('heading', { name: 'Fighting Style Options' })).toBeDefined()
+  expect(section.getByRole('button', { name: 'Remove Fighting Style Options' })).toBeTruthy()
+  expect(
+    await screen.findByRole('heading', { level: 3, name: 'Fighting Style Options' }),
+  ).toBeDefined()
   expect(screen.getAllByText(/Interception/).length).toBeGreaterThan(0)
   const saved = characterPersistenceSchema.parse(
     JSON.parse(JSON.stringify(useCharacterStore.getState().activeCharacter)),
   )
   expect(saved.features.some((row) => row.name === 'Fighting Style Options')).toBe(false)
-  const choose = screen
-    .getAllByRole('button')
-    .find(
-      (button) =>
-        /Choose Fighting Style|Choose/.test(button.textContent ?? '') &&
-        button.closest('[data-state="open"]'),
-    )
-  expect(choose).toBeDefined()
-  fireEvent.click(choose!)
+  const style = screen.getByRole('group', { name: 'Fighting Style' })
+  fireEvent.click(within(style).getByRole('button', { name: 'Choose' }))
   const dialog = within(await screen.findByRole('dialog'))
   fireEvent.change(dialog.getByPlaceholderText('Search available options'), {
     target: { value: 'Interception' },
@@ -98,7 +91,7 @@ test('Class adopts source-backed Fighting Style Options, uses the existing picke
     characterPersistenceSchema.parse(JSON.parse(JSON.stringify(selected)))
       .classChoiceSelections?.[0].selected,
   ).toMatchObject([{ name: 'Interception', source: 'TCE' }])
-  fireEvent.click(section.getByRole('checkbox', { name: /Fighting Style Options/ }))
+  fireEvent.click(section.getByRole('button', { name: 'Remove Fighting Style Options' }))
   await waitFor(() =>
     expect(
       useCharacterStore
@@ -134,13 +127,10 @@ test('2014 Sorcerer previews and unlocks the two Tasha Metamagic options', async
       </RulesPreviewManager>
     </MemoryRouter>,
   )
-  const level = (
-    await screen.findByText('Level 3', { selector: '[data-slot="accordion-trigger"] span' })
-  ).closest('button')!
-  if (level.getAttribute('data-state') === 'closed') fireEvent.click(level)
+  await screen.findByRole('region', { name: 'Level 3 options' })
 
   const section = within(screen.getByRole('region', { name: 'Optional class features' }))
-  const adoption = section.getByRole('checkbox', { name: 'Metamagic Options' })
+  const adoption = section.getByRole('button', { name: 'Add Metamagic Options' })
   const openPicker = async () => {
     const group = within(screen.getByRole('group', { name: 'Metamagic' }))
     expect(group.getByText('0 / 2 chosen')).toBeDefined()

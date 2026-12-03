@@ -20,11 +20,9 @@ interface SpellcastingDetailLike {
 
 interface RacialProfileLike {
   id: string
-  raceName?: string
   label: string
   racial?: SpellProfile['racial']
   castingAbility?: string
-  castingAbilityOptions?: string[]
 }
 
 interface SharedSlotLike {

@@ -14,8 +14,7 @@ import { readPersistedCharacters, seedAppState, selectCharacterFromHome } from '
 
 async function open(page: Page, label: string) {
   await page.getByRole('link', { name: 'Class', exact: true }).click()
-  const level = page.getByRole('button', { name: /^Level 1,/ })
-  if ((await level.getAttribute('data-state')) === 'closed') await level.click()
+  await expect(page.getByRole('region', { name: 'Level 1 options' })).toBeVisible()
   await page
     .getByRole('button', { name: `Edit ${label}`, exact: true })
     .or(
@@ -76,19 +75,34 @@ test('Mystic replaces a bonus discipline in Level Up and restores it on level re
       { classes: data.classes, catalogs },
     ),
   )
+  const otherMystic = { ...prepared, id: 'other-mystic-e2e', name: 'Other Mystic' }
   await page.goto('/')
   await seedAppState(page, {
     sourcePath: 'e2e-mystic-replacement',
     gameData: data,
-    characters: [prepared],
+    characters: [prepared, otherMystic],
     activeCharacterId: prepared.id,
   })
   await page.reload()
   await selectCharacterFromHome(page, prepared.name)
-  await page.getByRole('link', { name: /^Overview\b/ }).click()
-  const controls = page.getByRole('complementary', { name: 'Manual Adjustments' })
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  const controls = page.getByRole('group', { name: 'Class level controls' })
   await controls.getByRole('button', { name: 'Add a level to Mystic', exact: true }).first().click()
   const confirm = page.getByRole('dialog', { name: 'Confirm Level Up' })
+  await expect(confirm).toBeVisible()
+  const activate = (id: string) =>
+    page.evaluate(async (characterId) => {
+      const storePath = '/src/store/characterStore.ts'
+      const { useCharacterStore } = await import(storePath)
+      useCharacterStore.getState().setActiveCharacter(characterId)
+    }, id)
+  await activate(otherMystic.id)
+  await expect(confirm).toBeHidden()
+  await expect(controls.getByRole('status', { name: 'Class level' })).toHaveText(
+    `Level ${otherMystic.classProgression[0].levels}`,
+  )
+  await activate(prepared.id)
+  await controls.getByRole('button', { name: 'Add a level to Mystic', exact: true }).click()
   await confirm.getByRole('combobox', { name: 'Discipline to replace' }).click()
   await page.getByRole('option', { name: new RegExp(initial[0].name) }).click()
   await confirm.getByRole('combobox', { name: 'New discipline' }).click()
@@ -161,7 +175,7 @@ test('Mystic replaces a bonus discipline in Level Up and restores it on level re
   )
   expect((await saved()).features.map((row) => row.name)).toContain(incoming.name)
 
-  await page.getByRole('link', { name: /^Overview\b/ }).click()
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
   await controls.getByRole('button', { name: 'Remove a level from Mystic' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove', exact: true }).click()
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
@@ -308,8 +322,7 @@ test('@focused configured Mystic bonus disciplines remain distinct and can be cl
   await page.reload()
   await selectCharacterFromHome(page, fixture.character.name)
   await page.getByRole('link', { name: 'Class', exact: true }).click()
-  const level = page.getByRole('button', { name: /^Level 1,/ })
-  if ((await level.getAttribute('data-state')) === 'closed') await level.click()
+  await expect(page.getByRole('region', { name: 'Level 1 options' })).toBeVisible()
   const inline = page.getByRole('button', { name: 'Choose Bonus Disciplines', exact: true })
   if (await inline.count()) await inline.click()
   else

@@ -1,4 +1,10 @@
-import { ArrowRight, Lightning, PencilSimple, Sparkle, Star, Trash } from '@phosphor-icons/react'
+import {
+  ArrowsClockwise,
+  PencilSimple,
+  SlidersHorizontal,
+  Trash,
+  WarningCircle,
+} from '@phosphor-icons/react'
 import { memo, useMemo } from 'react'
 import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
@@ -12,7 +18,6 @@ import {
   checkAllPrerequisites,
   type PrereqCharacterSnapshot,
 } from '@/lib/calculations/prerequisites'
-import { renderEntryCached } from '@/lib/entryRenderCache'
 import { cn } from '@/lib/utils'
 import type { Feat5e, Raw5ePrereq } from '@/types/5etools'
 
@@ -21,6 +26,7 @@ interface FeatDetailCardProps {
   featData: Feat5e | undefined
   characterSnapshot: PrereqCharacterSnapshot
   onRemove?: (name: string, source: string) => void
+  onReplace?: () => void
   onCompleteSetup?: (
     name: string,
     source: string,
@@ -57,6 +63,7 @@ export const FeatDetailCard = memo(function FeatDetailCard({
   featData,
   characterSnapshot,
   onRemove,
+  onReplace,
   onCompleteSetup,
   onEditSetup,
   isBonus,
@@ -75,10 +82,6 @@ export const FeatDetailCard = memo(function FeatDetailCard({
 }: FeatDetailCardProps) {
   const { ref: routeFocusRef, highlighted: routeFocusHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(!!highlighted)
-  const categoryLabel =
-    typeof featData?.category === 'string' && featData.category.length > 0
-      ? featCategoryToFull(featData.category)
-      : null
   const prerequisiteResult = useMemo(
     () =>
       featData
@@ -88,39 +91,27 @@ export const FeatDetailCard = memo(function FeatDetailCard({
   )
   const originLabel = isOrigin
     ? grantedBy
-      ? `Origin: ${grantedBy.split(': ').slice(1).join(': ') || grantedBy}`
-      : 'Origin Feat'
-    : null
-  const grantLabel = !isOrigin && grantedBy ? grantedBy : null
-  const visibleEntries = (featData?.entries ?? []).slice(0, 1)
-  const descHtml = useMemo(
-    () =>
-      visibleEntries
-        .map((entry) => renderEntryCached(entry))
-        .filter(Boolean)
-        .join('<br/>'),
-    [visibleEntries],
-  )
-  const iconBg = isBonus
-    ? 'bg-primary/10'
-    : isOrigin
-      ? 'bg-amber-500/10'
-      : grantedBy
-        ? 'bg-violet-500/10'
-        : 'bg-accent/10'
-  const iconColor = isBonus
-    ? 'text-primary'
-    : isOrigin
-      ? 'text-amber-600 dark:text-amber-400'
-      : grantedBy
-        ? 'text-violet-600 dark:text-violet-400'
-        : 'text-primary'
+      ? `Origin · ${grantedBy.split(': ').slice(1).join(': ') || grantedBy}`
+      : 'Origin feat'
+    : (grantedBy ?? (isBonus ? 'Bonus' : 'Manual'))
+  const provenance = [originLabel, grantVariantLabel].filter(Boolean).join(' · ')
+  const issue = !featData
+    ? 'Feat data unavailable'
+    : prerequisiteResult && !prerequisiteResult.met
+      ? prerequisiteResult.status === 'unsupported'
+        ? 'Prereqs need review'
+        : 'Prereqs unmet'
+      : undefined
+  const needsSetup = optionsPending && !!featData
+  const setup = needsSetup ? onCompleteSetup : optionsConfigured ? onEditSetup : undefined
+  const setupLabel = needsSetup ? 'Complete Setup' : 'Edit Setup'
 
   return (
     <div
       ref={routeFocusRef}
+      data-slot="feat-tile"
       className={cn(
-        'relative min-w-0 cursor-default rounded-xl border border-border bg-workspace-pane transition-colors hover:bg-surface-hover',
+        'relative w-full min-w-0 max-w-[22rem] rounded-lg border border-border bg-workspace-pane px-3 py-2.5 transition-colors hover:bg-surface-hover',
         selected && 'bg-surface-selected ring-1 ring-inset ring-primary/45',
         routeFocusHighlighted && 'animate-route-focus',
       )}
@@ -129,93 +120,29 @@ export const FeatDetailCard = memo(function FeatDetailCard({
         type="button"
         aria-label={`Select ${feat.name}`}
         aria-pressed={selected}
-        className="absolute inset-0 z-0 cursor-default rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+        title={[feat.name, provenance, issue].filter(Boolean).join(' · ')}
+        className="absolute inset-0 z-0 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
         onClick={() => onSelect?.(feat.name, feat.source)}
       />
-      <div className="pointer-events-none relative z-10 p-4">
-        <div className="flex items-start gap-4">
-          <div className={cn('mt-0.5 shrink-0 rounded p-1.5', iconBg)}>
-            {isBonus ? (
-              <Lightning className={cn('size-4', iconColor)} weight="duotone" />
-            ) : isOrigin || grantedBy ? (
-              <Sparkle className={cn('size-4', iconColor)} weight="duotone" />
-            ) : (
-              <Star className={cn('size-4', iconColor)} weight="duotone" />
-            )}
-          </div>
-
-          <div className="min-w-0 flex-1">
-            <div className="mb-1.5 flex flex-wrap items-start gap-2">
-              <h3 className="text-left text-base font-semibold leading-tight">{feat.name}</h3>
-              <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                {isBonus && (
-                  <Badge className="h-5 border border-primary/30 bg-primary/10 px-1.5 py-0 text-xs text-primary">
-                    Bonus
-                  </Badge>
-                )}
-                {originLabel && (
-                  <Badge className="h-5 border border-amber-500/30 bg-amber-500/10 px-1.5 py-0 text-xs text-amber-600 dark:text-amber-400">
-                    <Sparkle className="mr-0.5 size-2.5" weight="duotone" />
-                    {originLabel}
-                  </Badge>
-                )}
-                {grantLabel && (
-                  <Badge className="h-5 border border-violet-500/30 bg-violet-500/10 px-1.5 py-0 text-xs text-violet-600 dark:text-violet-400">
-                    <Sparkle className="mr-0.5 size-2.5" weight="duotone" />
-                    {grantLabel}
-                  </Badge>
-                )}
-                {grantVariantLabel && <Badge variant="outline">{grantVariantLabel}</Badge>}
-                {!featData && <Badge variant="outline">Feat data unavailable</Badge>}
-                {prerequisiteResult && !prerequisiteResult.met && (
-                  <Badge
-                    variant="outline"
-                    className="h-5 border-destructive/50 px-1.5 py-0 text-xs text-destructive"
-                  >
-                    {prerequisiteResult.status === 'unsupported'
-                      ? 'Prereqs need review'
-                      : 'Prereqs unmet'}
-                  </Badge>
-                )}
-                {optionsPending && (
-                  <Badge className="h-5 border border-warning/30 bg-warning/10 px-1.5 py-0 text-xs text-warning-foreground">
-                    Setup pending
-                  </Badge>
-                )}
-              </div>
-            </div>
-
-            {(categoryLabel || feat.source) && (
-              <p className="mb-2 text-xs text-muted-foreground">
-                {[categoryLabel, feat.source].filter(Boolean).join(' · ')}
-              </p>
-            )}
-            {prerequisiteResult &&
-              !prerequisiteResult.met &&
-              prerequisiteResult.failures.length > 0 && (
-                <p className="mb-2 text-sm text-warning-foreground">
-                  {prerequisiteResult.failures.join(' · ')}
-                </p>
-              )}
-            {descHtml ? (
-              <div
-                className="line-clamp-2 text-sm leading-relaxed text-muted-foreground"
-                // renderEntryCached returns sanitized HTML from structured source entries.
-                // eslint-disable-next-line react/no-danger
-                dangerouslySetInnerHTML={{ __html: descHtml }}
-              />
-            ) : (
-              <p className="text-sm italic text-muted-foreground">No description available.</p>
-            )}
-
-            {optionsPending && featData && onCompleteSetup && (
+      <div className="pointer-events-none relative z-10">
+        <div className="flex h-7 items-center gap-2">
+          <h3 className="min-w-0 flex-1 truncate text-sm font-semibold leading-5">{feat.name}</h3>
+          <div className="flex shrink-0 items-center gap-1">
+            {setup && (
               <Button
                 size="sm"
-                variant="outline"
-                className="pointer-events-auto mt-3 h-8 gap-1.5 border-warning/40 text-sm text-warning-foreground hover:border-warning/60 hover:bg-warning/10"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onCompleteSetup(
+                variant={needsSetup ? 'outline' : 'accentOutline'}
+                aria-label={setupLabel}
+                title={setupLabel}
+                data-feat-edit-setup-btn={needsSetup ? undefined : 'true'}
+                className={cn(
+                  'pointer-events-auto h-7 gap-1 px-1.5 text-xs',
+                  needsSetup
+                    ? 'border-warning/40 text-warning-foreground hover:border-warning/60 hover:bg-warning/10'
+                    : 'size-7 p-0',
+                )}
+                onClick={() =>
+                  setup(
                     feat.name,
                     feat.source,
                     grantVariant,
@@ -223,50 +150,63 @@ export const FeatDetailCard = memo(function FeatDetailCard({
                     classFeatChoiceId,
                     fixedGrant,
                   )
-                }}
+                }
               >
-                Complete Setup
-                <ArrowRight className="size-3" />
+                {needsSetup ? (
+                  <>
+                    <SlidersHorizontal aria-hidden />
+                    Setup
+                  </>
+                ) : (
+                  <PencilSimple aria-hidden />
+                )}
               </Button>
             )}
-            {optionsConfigured && onEditSetup && (
+            {onReplace && (
               <Button
-                size="sm"
-                variant="accentOutline"
-                data-feat-edit-setup-btn="true"
-                className="pointer-events-auto mt-3 h-8 gap-1.5 text-sm"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onEditSetup(
-                    feat.name,
-                    feat.source,
-                    grantVariant,
-                    provenanceChoiceId,
-                    classFeatChoiceId,
-                    fixedGrant,
-                  )
-                }}
+                variant="ghost"
+                size="icon"
+                className="pointer-events-auto size-7 text-muted-foreground hover:text-primary"
+                onClick={onReplace}
+                title="Replace feat"
+                aria-label={`Replace ${feat.name}`}
               >
-                <PencilSimple className="size-3" />
-                Edit Setup
+                <ArrowsClockwise aria-hidden />
+              </Button>
+            )}
+            {onRemove && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="pointer-events-auto size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                onClick={() => onRemove(feat.name, feat.source)}
+                title="Remove feat"
+                aria-label={`Remove ${feat.name}`}
+              >
+                <Trash aria-hidden />
               </Button>
             )}
           </div>
-
-          {onRemove && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="pointer-events-auto size-9 shrink-0 cursor-pointer p-0 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-              onClick={(event) => {
-                event.stopPropagation()
-                onRemove(feat.name, feat.source)
-              }}
-              title="Remove feat"
-              aria-label={`Remove ${feat.name}`}
-            >
-              <Trash className="size-4" />
-            </Button>
+        </div>
+        <div className="mt-1 flex h-5 min-w-0 items-center gap-2 text-xs">
+          <span
+            className={cn(
+              'min-w-0 flex-1 truncate text-muted-foreground',
+              isOrigin ? 'text-amber-600 dark:text-amber-400' : grantedBy && 'text-primary',
+            )}
+          >
+            {provenance}
+          </span>
+          {issue && (
+            <span className="shrink-0 text-warning-foreground">
+              <WarningCircle className="size-3.5" aria-hidden />
+              <span className="sr-only">{issue}</span>
+            </span>
+          )}
+          {feat.source && (
+            <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[11px]">
+              {feat.source}
+            </Badge>
           )}
         </div>
       </div>

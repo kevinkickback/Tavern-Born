@@ -48,19 +48,24 @@ test('Classic level gains show Warlock invocations and the Rogue Sneak Attack un
 })
 
 async function openLevel(page: Page, level: number) {
-  const trigger = page.getByRole('button', { name: new RegExp(`^Level ${level},`) })
-  if ((await trigger.getAttribute('data-state')) === 'closed') await trigger.click()
-  return page.locator(`[id="${await trigger.getAttribute('aria-controls')}"]`)
+  return page.getByRole('region', { name: `Level ${level} options` })
 }
 
 async function levelUp(page: Page, level: number, className: 'Sorcerer' | 'Warlock') {
-  await page.getByRole('link', { name: /^Overview\b/ }).click()
-  const controls = page.getByRole('complementary', { name: 'Manual Adjustments' })
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  const selectedClass = page.getByRole('region', { name: 'Selected class' })
+  if (!(await selectedClass.getByRole('heading').textContent())?.startsWith(className)) {
+    await page.getByRole('combobox', { name: 'Switch class' }).click()
+    await page.getByRole('option', { name: new RegExp(`^${className} · Level`) }).click()
+  }
+  const controls = page.getByRole('group', { name: 'Class level controls' })
   await controls
     .getByRole('button', { name: `Add a level to ${className}`, exact: true })
     .first()
     .click()
-  await expect(controls.getByText(new RegExp(`^Level ${level} ·`))).toBeVisible()
+  await expect(selectedClass.getByRole('status', { name: 'Class level' })).toHaveText(
+    `Level ${level}`,
+  )
   await page.getByRole('link', { name: 'Class', exact: true }).click()
 }
 
@@ -85,14 +90,15 @@ async function chooseMetamagic(page: Page, level: number, names: string[]) {
   }
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect(dialog).toBeHidden()
-  await expect(
-    group.getByText(`${names.length} / ${names.length} chosen`, { exact: true }),
-  ).toBeVisible()
+  await expect(group.getByText('Complete', { exact: true })).toBeVisible()
 }
 
 async function openFeature(page: Page, level: number, feature: string, rules: RegExp) {
-  const content = await openLevel(page, level)
-  await content.getByRole('button', { name: feature, exact: true }).click()
+  const item = page
+    .getByRole('region', { name: 'Class features' })
+    .getByRole('button', { name: feature, exact: true })
+  await expect(item.getByText(`Lvl ${level}`, { exact: true })).toBeVisible()
+  await item.click()
   await expect(page.getByRole('heading', { name: feature, exact: true })).toBeVisible()
   await expect(page.getByText(rules).first()).toBeVisible()
 }
@@ -190,9 +196,7 @@ for (const edition of ['2014', '2024'] as const) {
         name: 'Metamagic',
         exact: true,
       })
-      await expect(
-        group.getByText(`${names.length} / ${names.length} chosen`, { exact: true }),
-      ).toBeVisible()
+      await expect(group.getByText('Complete', { exact: true })).toBeVisible()
       for (const name of names) await expect(group.getByText(name, { exact: true })).toBeVisible()
     }
     await openFeature(page, 14, 'Dragon Wings', wingsRules)
@@ -273,6 +277,13 @@ test('@focused classic Battle Master chooses Maneuvers at the earned Fighter lev
   const actions = page.getByRole('dialog', { name: 'Character setup' })
   await actions.getByRole('link', { name: /^Finish Maneuvers/ }).click()
   await expect(actions).toBeHidden()
+  const selection = page
+    .getByRole('listitem')
+    .filter({ hasText: 'Maneuvers' })
+    .filter({ hasText: 'Level 7' })
+    .getByRole('button', { name: 'Select Maneuvers', exact: true })
+  await expect(selection).toBeFocused()
+  await selection.click()
   const dialog = page.getByRole('dialog')
   const search = dialog.getByRole('textbox', { name: /search/i })
   await search.fill('Precision Attack')
@@ -288,11 +299,12 @@ test('@focused classic Battle Master chooses Maneuvers at the earned Fighter lev
   }
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect(dialog).toBeHidden()
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
   const group = (await openLevel(page, 7)).getByRole('group', { name: 'Maneuvers', exact: true })
-  await expect(group.getByText('2 / 2 chosen', { exact: true })).toBeVisible()
+  await expect(group.getByText('Complete', { exact: true })).toBeVisible()
   await group.getByRole('button', { name: 'Additional Maneuvers', exact: true }).click()
   await expect(
-    page.getByRole('heading', { name: 'Additional Maneuvers', exact: true }),
+    page.getByRole('heading', { level: 3, name: 'Additional Maneuvers', exact: true }),
   ).toBeVisible()
   for (const level of [10, 15]) {
     await expect(
@@ -319,14 +331,11 @@ test('@focused classic Battle Master chooses Maneuvers at the earned Fighter lev
   await page.reload()
   await selectCharacterFromHome(page, actor.name)
   await page.getByRole('link', { name: 'Class', exact: true }).click()
-  for (const [level, count] of [
-    [3, 3],
-    [7, 2],
-  ] as const) {
+  for (const level of [3, 7]) {
     await expect(
       (await openLevel(page, level))
         .getByRole('group', { name: 'Maneuvers', exact: true })
-        .getByText(`${count} / ${count} chosen`, { exact: true }),
+        .getByText('Complete', { exact: true }),
     ).toBeVisible()
   }
 })
@@ -429,9 +438,7 @@ for (const edition of ['2014', '2024'] as const) {
       name: 'Eldritch Invocations',
       exact: true,
     })
-    await expect(
-      reopened.getByText(`${gained.length} / ${gained.length} chosen`, { exact: true }),
-    ).toBeVisible()
+    await expect(reopened.getByText('Complete', { exact: true })).toBeVisible()
     for (const name of gained) await expect(reopened.getByText(name, { exact: true })).toBeVisible()
   })
 }

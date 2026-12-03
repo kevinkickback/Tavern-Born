@@ -113,10 +113,9 @@ test.each([
       <BuildClassPage />
     </MemoryRouter>,
   )
-  const level = await screen.findByRole('button', { name: /^Level 19,/ })
-  expect(level.getAttribute('aria-label')).toMatch(/1 pending choice$/)
-  fireEvent.click(level)
-  const row = () => within(screen.getByRole('group', { name: 'Epic Boon' }))
+  const level = within(await screen.findByRole('region', { name: 'Level 19 options' }))
+  const row = () => within(level.getByRole('group', { name: 'Epic Boon' }))
+  expect(row().queryByText('Complete')).toBeNull()
   const dialog = () => within(screen.getByRole('dialog'))
   const search = (name: string) =>
     fireEvent.change(dialog().getByPlaceholderText('Search available options'), {
@@ -140,7 +139,7 @@ test.each([
     }),
   ])
   expect(reopen().classChoiceSelections ?? []).toEqual([])
-  expect(level.getAttribute('aria-label')).toMatch(/All choices made$/)
+  expect(row().getByText('Complete')).toBeTruthy()
 
   fireEvent.click(row().getByRole('button', { name: 'Ability Score Improvement' }))
   expect((await dialog().findByRole('button', { name: /^STR / })).hasAttribute('disabled')).toBe(

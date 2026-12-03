@@ -16,11 +16,10 @@ import {
 } from '@/lib/character/classChoiceOptions'
 import type { FeatureOptionSelectionState } from '@/lib/character/featureOptionSelections'
 import { optionalClassOwner } from '@/lib/character/optionalClassFeatureIdentity'
-import { cn } from '@/lib/utils'
 import type { ClassChoiceDiagnostic, NormalizedCharacterChoice } from '@/types/classRules'
 import { getClassChoiceGainCount } from '../model/pageUtils'
+import { ClassChoiceOptionRow } from './ClassChoiceOptionRow'
 import type { ClassFeatureDisplay, SelectedFeatureState } from './DetailsPanel'
-import { BuildClassProgressionChoiceCard } from './ProgressionChoiceCard'
 
 interface ClassChoicesSectionProps {
   choices: NormalizedCharacterChoice[]
@@ -35,7 +34,6 @@ interface ClassChoicesSectionProps {
   onSelectFeature: (feature: SelectedFeatureState) => void
   onExpandDetails: () => void
   feature?: ClassFeatureDisplay
-  className?: string
   focusedChoiceId?: string
   isDiagnosticFocused?: boolean
 }
@@ -53,23 +51,15 @@ export function BuildClassChoicesSection({
   onSelectFeature,
   onExpandDetails,
   feature,
-  className,
   focusedChoiceId,
   isDiagnosticFocused = false,
 }: ClassChoicesSectionProps) {
   const { ref: diagnosticRef, highlighted: diagnosticHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(isDiagnosticFocused)
   return (
-    <div
-      ref={diagnosticRef}
-      className={cn(
-        'space-y-2 rounded-lg px-1 pb-2 pt-1',
-        diagnosticHighlighted && 'animate-route-focus',
-        className,
-      )}
-    >
+    <div ref={diagnosticRef} className={diagnosticHighlighted ? 'animate-route-focus' : undefined}>
       {recoverySelections.map((state) => (
-        <BuildClassProgressionChoiceCard
+        <ClassChoiceOptionRow
           key={state.selection.choiceId}
           id={state.selection.choiceId}
           label={state.selection.label}
@@ -105,7 +95,7 @@ export function BuildClassChoicesSection({
         const views = selectedViewsByChoiceId.get(choice.id) ?? []
         const selectedCount = getClassChoiceCompletionCount(choice, views)
         return (
-          <BuildClassProgressionChoiceCard
+          <ClassChoiceOptionRow
             key={choice.id}
             id={choice.id}
             label={choice.label}
@@ -144,7 +134,7 @@ export function BuildClassChoicesSection({
       {diagnostics.map((diagnostic) => (
         <div
           key={`${diagnostic.featureName}|${diagnostic.level ?? ''}|${diagnostic.code}|${diagnostic.requiredChoice?.target.ref ?? ''}|${diagnostic.message}`}
-          className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2.5"
+          className="border-b border-border py-3"
         >
           <div className="flex items-start gap-2">
             <WarningCircle className="mt-0.5 size-4 shrink-0 text-warning" weight="fill" />

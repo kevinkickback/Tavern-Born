@@ -1,5 +1,5 @@
 import { MagicWand } from '@phosphor-icons/react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { SpellSelectionModal } from '@/components/modals/SpellSelectionModal'
 import { SourcesAccordion } from '@/components/provenance/SourcesAccordion'
@@ -16,10 +16,11 @@ import {
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useProvenanceRows } from '@/hooks/character/useProvenanceRows'
 import { useSpellProfileMutations } from '@/hooks/character/useSpellProfileMutations'
+import { useSpellProvenanceMutations } from '@/hooks/character/useSpellProvenanceMutations'
 import { useSpellSlots } from '@/hooks/character/useSpellSlots'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useItemTextContext } from '@/hooks/data/useGameData'
-import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
+import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { getClassSpellProfilePolicy } from '@/lib/5etools/classCastingRules'
 import {
   getFixedClassSpellCastingNotes,
@@ -29,12 +30,18 @@ import {
 import { getNativeRacialSpellOwners } from '@/lib/calculations/nativeRacialSpells'
 import { getSpellProfileDisplayLabel } from '@/lib/calculations/raceDisplay'
 import {
+  buildSpellNameKeySet,
   formatSpellReference,
   getSpellNameKey,
   getSpellReferenceKey,
   resolveSpellReferenceFromMap,
 } from '@/lib/calculations/spellIdentity'
 import { isFixedProfileSpell } from '@/lib/calculations/spellOwnership'
+import {
+  buildSpellProfileDisplayModels,
+  type PreparedCasterSpellItem,
+  type SpellListItem,
+} from '@/lib/calculations/spellProfileDisplayModel'
 import { isSpellOnClassList } from '@/lib/calculations/spellProfiles'
 import { buildSpellSelectionSourceMap } from '@/lib/calculations/spellProfiles.attribution'
 import {
@@ -45,30 +52,56 @@ import { formatSpellDisplayName } from '@/lib/calculations/spellUtils'
 import { hasCurrentClassSpellListRoute } from '@/lib/character/classSpellAuthority'
 import { getDailyClassSpellAccess } from '@/lib/character/dailyClassSpells'
 import {
+  isManagedClassSpellProfile,
+  managedClassSpellId,
+} from '@/lib/character/managedClassSpellIdentity'
+import {
   findFocusedProvenanceChoice,
   getReadinessFocus,
   isSpellProfileReadinessFocus,
 } from '@/lib/navigation/readinessFocus'
 import { buildRecursiveLookup, type RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
-import { isHintDismissed, setHintDismissed } from '@/lib/storage/hints'
 import { cn } from '@/lib/utils'
+import { ManagedClassSpellsDialog } from '@/pages/build/class/components/ManagedClassSpellsDialog'
 import { SpellcastingDetailsCard } from '@/pages/spells/components/SpellcastingDetailsCard'
+import { SpellListHeader, type SpellOffer } from '@/pages/spells/components/SpellListHeader'
 import { SpellNameTooltip } from '@/pages/spells/components/SpellNameTooltip'
-import {
-  type PreparedCasterSpellItem,
-  type SpellListItem,
-  SpellProfileManager,
-} from '@/pages/spells/components/SpellProfileManager'
+import { SpellProfileManager } from '@/pages/spells/components/SpellProfileManager'
 import { useCharacterStore } from '@/store/characterStore'
 import type { Spell5e } from '@/types/5etools'
+import type { RaceSpellChoice } from '@/types/character'
 import { NoCharCard } from '../_shared'
 import { NativeRacialSpellControls } from './components/NativeRacialSpellControls'
+import { type ClassSpellOffer, getClassSpellAcquisition } from './spellAcquisition'
+import { ALL_SPELL_FILTERS } from './spellFilters'
 
-const SPELLS_PREPARE_SELECTOR = '[data-spell-prepare-toggle="true"]'
+const SPELLS_PREPARE_SELECTOR = '[data-spell-prepare-toggle="true"]:not(:disabled)'
 const SPELLS_HINT_WIDTH = 300
 
 type ClassSpellView = `class:${string}`
 type SpellView = 'all' | 'racial' | 'bonus' | ClassSpellView
+
+function getRacialChoiceReferences(
+  { filter, pool, isCantrip }: Pick<RaceSpellChoice, 'filter' | 'pool' | 'isCantrip'>,
+  spells: Spell5e[],
+) {
+  const poolKeys = pool && new Set(pool.map((reference) => getSpellReferenceKey(reference)))
+  return new Set(
+    spells.flatMap((spell) => {
+      const reference = formatSpellReference(spell.name, spell.source)
+      if (poolKeys && !poolKeys.has(getSpellReferenceKey(reference))) return []
+      if (filter) {
+        if (spell.level !== filter.level) return []
+        if (
+          filter.classes.length &&
+          !filter.classes.some((name) => isSpellOnClassList(spell, name))
+        )
+          return []
+      } else if (isCantrip && spell.level !== 0) return []
+      return [reference]
+    }),
+  )
+}
 
 export function SpellsPage() {
   const [searchParams] = useSearchParams()
@@ -115,8 +148,13 @@ export function SpellsPage() {
     setRacialCastingAbility,
   } = useSpellProfileMutations(spellProfiles)
 
-  const [racialChoiceModalOpen, setRacialChoiceModalOpen] = useState(false)
   const [bonusSpellModalOpen, setBonusSpellModalOpen] = useState(false)
+  const [classSpellOffer, setClassSpellOffer] = useState<ClassSpellOffer>()
+  const [spellSearch, setSpellSearch] = useState('')
+  const [spellFilters, setSpellFilters] = useState(ALL_SPELL_FILTERS)
+  const addButtonRef = useRef<HTMLButtonElement>(null)
+  const racialPickerReturnRef = useRef<HTMLElement | null>(null)
+  const { finishClassSpellChoices } = useSpellProvenanceMutations()
   const [listCollapsed, setListCollapsed] = useState(false)
   const [detailCollapsed, setDetailCollapsed] = useState(false)
   const [selectedSpellView, setSelectedSpellView] = useState<SpellView>('all')
@@ -140,12 +178,14 @@ export function SpellsPage() {
       ) || profile.choices?.some((choice) => choice.id === focusedChoice?.id),
   )
 
+  const focusedProfileId = focusedProfile?.id
+  const focusedProfileType = focusedProfile?.type
   useEffect(() => {
-    if (!focusedProfile) return
-    if (focusedProfile.type === 'class') setSelectedSpellView(focusedProfile.id as ClassSpellView)
-    else if (focusedProfile.type === 'racial') setSelectedSpellView('racial')
+    if (!focusedProfileId) return
+    if (focusedProfileType === 'class') setSelectedSpellView(focusedProfileId as ClassSpellView)
+    else if (focusedProfileType === 'racial') setSelectedSpellView('racial')
     else setSelectedSpellView('bonus')
-  }, [focusedProfile])
+  }, [focusedProfileId, focusedProfileType])
 
   const allSpells = spells as Spell5e[]
   const itemTextContext = useItemTextContext()
@@ -199,6 +239,10 @@ export function SpellsPage() {
     ],
   )
   const spellByName = recursiveLookup.spells
+  const getSpellByName = useCallback(
+    (name: string) => resolveSpellReferenceFromMap(name, spellByName),
+    [spellByName],
+  )
 
   const detailsByProfileId = useMemo(
     () => new Map(spellcastingDetails.map((detail) => [detail.profileId, detail] as const)),
@@ -244,7 +288,6 @@ export function SpellsPage() {
                   context ?? {},
                 ))),
       )
-      available.sort((a, b) => a.level - b.level || a.name.localeCompare(b.name))
       map.set(
         detail.profileId,
         available.map((spell) => {
@@ -255,15 +298,13 @@ export function SpellsPage() {
             item: {
               profileId: profile.id,
               profileLabel: getSpellProfileDisplayLabel(profile),
-              className: profile.className,
-              classSource: profile.classSource,
               name: formatSpellReference(spell.name, spell.source),
               level: spell.level,
               kind: 'spell',
               prepared: alwaysPrepared || preparedSet.has(spellKey),
               alwaysPrepared,
               isFixed: fixedSet.has(spellKey),
-              isPreparedCaster: true,
+              removable: false,
               castingNote: getFixedClassSpellCastingNotes(
                 calculationContext.fixedClassSpellStatuses,
                 formatSpellReference(spell.name, spell.source),
@@ -287,13 +328,22 @@ export function SpellsPage() {
           ? (reference: string) => getSpellReferenceKey(reference)
           : getSpellNameKey
       const alwaysPreparedSet = new Set(profile.alwaysPreparedSpells?.map(spellIdentity))
+      const managed = (calculationContext?.managedClassSpellStatuses ?? []).filter(
+        ({ active, choice }) => active && isManagedClassSpellProfile(choice.slot, profile),
+      )
+      const managedNames = (domain: 'class-known' | 'class-arcanum') =>
+        new Set(
+          managed.flatMap(({ choice }) =>
+            choice.slot[1] === domain
+              ? [getSpellReferenceKey(choice.target.name, choice.target.source)]
+              : [],
+          ),
+        )
+      const ordinaryChoices = managedNames('class-known')
+      const arcanumChoices = managedNames('class-arcanum')
       const spellCastingNote = (reference: string) =>
         [
-          ...getManagedSpellCastingNotes(
-            calculationContext?.managedClassSpellStatuses ?? [],
-            reference,
-            profile,
-          ),
+          ...getManagedSpellCastingNotes(managed, reference),
           ...getFixedClassSpellCastingNotes(
             calculationContext?.fixedClassSpellStatuses ?? [],
             reference,
@@ -309,10 +359,7 @@ export function SpellsPage() {
           profileId: profile.id,
           profileLabel: getSpellProfileDisplayLabel(profile),
           removable: profile.type !== 'racial',
-          className: profile.className,
-          classSource: profile.classSource,
           alwaysPrepared,
-          isPreparedCaster: detail?.isPreparedCaster,
           name,
           level: spell?.level ?? 0,
           kind: 'cantrip',
@@ -328,19 +375,20 @@ export function SpellsPage() {
         const alwaysPrepared = !!profile.alwaysPrepared || alwaysPreparedSet.has(spellKey)
         const prepared =
           alwaysPrepared || profile.preparedSpells.some((item) => spellIdentity(item) === spellKey)
+        const ordinarilyKnown = ordinaryChoices.has(spellKey)
+        const castOnly = !ordinarilyKnown && !alwaysPrepared && arcanumChoices.has(spellKey)
         items.push({
           profileId: profile.id,
           profileLabel: getSpellProfileDisplayLabel(profile),
           removable: profile.type !== 'racial',
-          className: profile.className,
-          classSource: profile.classSource,
           alwaysPrepared,
-          isPreparedCaster: detail?.isPreparedCaster,
           name,
           level: spell?.level ?? 1,
           kind: 'spell',
           castingNote: spellCastingNote(name),
           prepared,
+          levelUpPrepared: ordinarilyKnown && detail?.isLevelOnlyPreparedCaster,
+          castOnly: castOnly || undefined,
           isFixed: isFixedProfileSpell(profile, ledger, name),
         })
       }
@@ -371,16 +419,7 @@ export function SpellsPage() {
       }
     }
 
-    return items.sort((a, b) => {
-      const aSpecial = a.profileId.startsWith('special:')
-      const bSpecial = b.profileId.startsWith('special:')
-      if (aSpecial !== bSpecial) return aSpecial ? 1 : -1
-      if (a.profileLabel !== b.profileLabel) {
-        return a.profileLabel.localeCompare(b.profileLabel)
-      }
-      if (a.level !== b.level) return a.level - b.level
-      return a.name.localeCompare(b.name)
-    })
+    return items
   }, [calculationContext, detailsByProfileId, ledger, spellByName, spellProfiles])
 
   const groupedItems = useMemo(() => {
@@ -392,6 +431,55 @@ export function SpellsPage() {
     return map
   }, [spellListItems])
 
+  const displayModels = useMemo(
+    () =>
+      buildSpellProfileDisplayModels({
+        spellProfiles,
+        detailsByProfileId,
+        groupedItems,
+        preparedCasterItemsByProfile,
+        managedClassSpellStatuses: calculationContext?.managedClassSpellStatuses,
+      }),
+    [
+      calculationContext,
+      detailsByProfileId,
+      groupedItems,
+      preparedCasterItemsByProfile,
+      spellProfiles,
+    ],
+  )
+
+  const invocationItems = useMemo(
+    () =>
+      (calculationContext?.atWillInvocationSpellStatuses ?? []).flatMap(
+        ({
+          id,
+          spell,
+          reference,
+          featureName,
+          profileId,
+          rules,
+        }): (SpellListItem & { id: string })[] =>
+          spell
+            ? [
+                {
+                  id,
+                  profileId,
+                  profileLabel: featureName,
+                  name: reference,
+                  level: spell.level,
+                  kind: spell.level === 0 ? 'cantrip' : 'spell',
+                  prepared: false,
+                  isFixed: true,
+                  castOnly: true,
+                  castingNote: rules,
+                },
+              ]
+            : [],
+      ),
+    [calculationContext],
+  )
+
   const classSpellProfiles = useMemo(
     () => spellProfiles.filter((profile) => profile.type === 'class'),
     [spellProfiles],
@@ -401,12 +489,8 @@ export function SpellsPage() {
     const counts: Record<string, number> = { all: 0, racial: 0, bonus: 0 }
 
     for (const profile of spellProfiles) {
-      const profileItems = groupedItems.get(profile.id) ?? []
-      const detail = detailsByProfileId.get(profile.id)
-      const count = detail?.isTruePreparedCaster
-        ? profileItems.filter((item) => item.kind === 'cantrip' || item.castOnly).length +
-          (preparedCasterItemsByProfile.get(profile.id)?.length ?? 0)
-        : profileItems.length
+      const count =
+        displayModels.find((model) => model.profile.id === profile.id)?.displayedTotal ?? 0
       const view =
         profile.id === SPECIAL_SPELL_PROFILE_ID
           ? 'bonus'
@@ -418,8 +502,12 @@ export function SpellsPage() {
       counts.all += count
     }
 
+    for (const item of invocationItems) {
+      counts[item.profileId] = (counts[item.profileId] ?? 0) + 1
+      counts.all++
+    }
     return counts
-  }, [detailsByProfileId, groupedItems, preparedCasterItemsByProfile, spellProfiles])
+  }, [displayModels, invocationItems, spellProfiles])
 
   const spellView =
     selectedSpellView.startsWith('class:') &&
@@ -440,20 +528,35 @@ export function SpellsPage() {
     [classSpellProfiles],
   )
 
-  const visibleSpellProfiles = useMemo(
+  const visibleModels = useMemo(
     () =>
-      spellProfiles.filter((profile) => {
+      displayModels.filter(({ profile }) => {
         if (spellView === 'all') return true
         if (spellView === 'bonus') return profile.id === SPECIAL_SPELL_PROFILE_ID
         if (spellView === 'racial') return profile.type === 'racial'
         return profile.id === spellView
       }),
-    [spellProfiles, spellView],
+    [displayModels, spellView],
   )
-  const invocationSpells =
-    calculationContext?.atWillInvocationSpellStatuses.filter(
-      (row) => row.spell && (spellView === 'all' || spellView === row.profileId),
-    ) ?? []
+  const visibleInvocationItems = useMemo(
+    () => invocationItems.filter((item) => spellView === 'all' || spellView === item.profileId),
+    [invocationItems, spellView],
+  )
+  const preparation = visibleModels.flatMap(({ profile, isLevelOnly, detail, preparedCount }) =>
+    profile.type === 'class' &&
+    detail?.isPreparedCaster &&
+    !isLevelOnly &&
+    detail.preparedSpellLimit != null
+      ? [
+          {
+            id: profile.id,
+            label: profile.className ?? getSpellProfileDisplayLabel(profile),
+            count: preparedCount,
+            limit: detail.preparedSpellLimit,
+          },
+        ]
+      : [],
+  )
 
   const selectionSourceByProfileAndSpell = useMemo(() => {
     return buildSpellSelectionSourceMap({
@@ -481,19 +584,12 @@ export function SpellsPage() {
 
   const hasMultipleSpellcastingClasses = spellcastingDetails.length > 1
 
-  const hasTruePreparedCaster = spellcastingDetails.some((d) => d.isTruePreparedCaster)
-  const [showPreparedHint, setShowPreparedHint] = useState(
-    () => !isHintDismissed('spells-prepared-caster'),
+  const prepareHint = useOneTimeHint(
+    'spells-prepared-caster',
+    SPELLS_PREPARE_SELECTOR,
+    preparation.length > 0,
+    'start',
   )
-  const hintPosition = useAnchoredHintPosition({
-    enabled: showPreparedHint && hasTruePreparedCaster,
-    selector: SPELLS_PREPARE_SELECTOR,
-  })
-
-  const handleDismissPreparedHint = () => {
-    setShowPreparedHint(false)
-    setHintDismissed('spells-prepared-caster', true)
-  }
 
   const racialProfiles = useMemo(
     () => spellProfiles.filter((p) => p.type === 'racial'),
@@ -514,23 +610,27 @@ export function SpellsPage() {
     }
     return names
   }, [spellProfiles])
+  const bonusSpellAvailable = useMemo(() => {
+    const known = buildSpellNameKeySet(characterSpellNames)
+    return allSpells.some((spell) => !known.has(getSpellNameKey(spell.name)))
+  }, [allSpells, characterSpellNames])
+  const classSpellContext = calculationContext?.classChoices.spellContext
+  const classOffers = useMemo(
+    () =>
+      character && classSpellContext && calculationContext
+        ? getClassSpellAcquisition(
+            character,
+            classSpellContext,
+            calculationContext.managedClassSpellStatuses,
+          )
+        : [],
+    [calculationContext, character, classSpellContext],
+  )
 
   const racialChoiceModalConfig = useMemo(() => {
     if (!activeRacialChoice) return null
     const filter = activeRacialChoice.filter
-    const allowedSpellReferences = activeRacialChoice.pool
-      ? new Set(activeRacialChoice.pool)
-      : new Set(
-          allSpells
-            .filter(
-              (spell) =>
-                !filter ||
-                (spell.level === filter.level &&
-                  (!filter.classes.length ||
-                    filter.classes.some((name) => isSpellOnClassList(spell, name)))),
-            )
-            .map((spell) => formatSpellReference(spell.name, spell.source)),
-        )
+    const allowedSpellReferences = getRacialChoiceReferences(activeRacialChoice, allSpells)
     const allowedLevels = filter
       ? new Set([String(filter.level)])
       : activeRacialChoice.isCantrip
@@ -544,10 +644,6 @@ export function SpellsPage() {
       allowedSpellReferences,
       initialSelectedNames: activeRacialChoice.selected,
       allowedLevels,
-      lockedNames: undefined,
-      className: undefined,
-      classSource: undefined,
-      classListOverrides: allowedSpellReferences,
       categories: [
         {
           key: 'selection',
@@ -565,7 +661,6 @@ export function SpellsPage() {
 
       setRacialSpellChoice(activeRacialChoice.profileId, activeRacialChoice.choiceId, names)
 
-      setRacialChoiceModalOpen(false)
       setActiveRacialChoice(null)
     },
     [activeRacialChoice, setRacialSpellChoice],
@@ -581,12 +676,17 @@ export function SpellsPage() {
     removeSpellFromProfile(item.profileId, item.name, item.kind)
   }
 
-  const handleOpenRacialChoiceModal = (profileId: string, choiceId: string) => {
+  const handleOpenRacialChoiceModal = (
+    profileId: string,
+    choiceId: string,
+    trigger = document.activeElement,
+  ) => {
     const profile = spellProfiles.find((p) => p.id === profileId)
     if (!profile?.choices || !racialOwners?.some((owner) => owner.id === profileId)) return
     const choice = profile.choices.find((c) => c.id === choiceId)
     if (!choice) return
 
+    racialPickerReturnRef.current = trigger instanceof HTMLElement ? trigger : null
     setActiveRacialChoice({
       profileId: profile.id,
       choiceId: choice.id,
@@ -596,7 +696,6 @@ export function SpellsPage() {
       pool: choice.pool,
       selected: choice.selected,
     })
-    setRacialChoiceModalOpen(true)
   }
 
   const handleConfirmBonusSpells = (names: string[]) => {
@@ -626,32 +725,84 @@ export function SpellsPage() {
     setBonusSpellModalOpen(false)
   }
 
+  const scopedOffers: { view: SpellView; offer: SpellOffer }[] = [
+    ...classOffers.map((offer) => ({
+      view: toClassProfileId(offer.entry.name, offer.entry.source) as ClassSpellView,
+      offer: {
+        id: managedClassSpellId(offer.slots[0]),
+        label: offer.kind === 'ritual' ? `${offer.label} · Transcribe a ritual` : offer.label,
+        kind: offer.kind,
+        remaining: offer.remaining,
+        open: () => setClassSpellOffer(offer),
+      },
+    })),
+    ...racialProfiles.flatMap((profile) => {
+      if (!racialOwners?.some(({ id }) => id === profile.id)) return []
+      const choices = profile.choices ?? []
+      return choices.flatMap((choice, index) => {
+        const remaining = choice.count - choice.selected.length
+        if (remaining <= 0) return []
+        const selected = buildSpellNameKeySet(choice.selected)
+        if (
+          ![...getRacialChoiceReferences(choice, allSpells)].some(
+            (reference) => !selected.has(getSpellNameKey(reference)),
+          )
+        )
+          return []
+        const type = choice.isCantrip ? 'Cantrips' : 'Spells'
+        return [
+          {
+            view: 'racial' as const,
+            offer: {
+              id: `${profile.id}|${choice.id}`,
+              label: `${getSpellProfileDisplayLabel(profile)} · ${type}${choices.length > 1 ? ` · Choice ${index + 1}` : ''}`,
+              kind: choice.isCantrip ? ('cantrip' as const) : ('spell' as const),
+              remaining,
+              open: () => handleOpenRacialChoiceModal(profile.id, choice.id, addButtonRef.current),
+            },
+          },
+        ]
+      })
+    }),
+    ...(bonusSpellAvailable
+      ? [
+          {
+            view: 'bonus' as const,
+            offer: {
+              id: SPECIAL_SPELL_PROFILE_ID,
+              label: 'Bonus Spells',
+              remaining: 0,
+              open: () => setBonusSpellModalOpen(true),
+            },
+          },
+        ]
+      : []),
+  ]
+  // Prefer the active source, then an outstanding choice, then another available method.
+  const offers = scopedOffers
+    .sort(
+      (left, right) =>
+        Number(right.view === spellView) - Number(left.view === spellView) ||
+        Number(right.offer.remaining > 0) - Number(left.offer.remaining > 0),
+    )
+    .map(({ offer }) => offer)
+
   return (
     <WorkspacePage className="p-3">
       <AnchoredHint
-        position={showPreparedHint ? hintPosition : null}
+        position={prepareHint.position}
         width={SPELLS_HINT_WIDTH}
-        onDismiss={handleDismissPreparedHint}
+        onDismiss={prepareHint.dismiss}
+        dismissLabel="Dismiss spell preparation hint"
         dismissOnReferenceAction
       >
-        Toggle this circle to mark a spell prepared — as a prepared caster you can freely swap
-        prepared spells between rests.
+        Click here to prepare or unprepare spells.
       </AnchoredHint>
 
       <WorkspaceBody className="flex overflow-hidden">
         <SplitPane
-          className={cn(
-            'my-0 h-full overflow-visible',
-            !listCollapsed && !detailCollapsed && 'gap-3',
-          )}
-          leftClassName={cn(
-            'rounded-lg bg-workspace-pane',
-            listCollapsed ? 'border-0' : 'border border-border',
-          )}
-          rightClassName={cn(
-            'rounded-lg bg-workspace-detail',
-            detailCollapsed ? 'border-0' : 'border border-border',
-          )}
+          className="h-full overflow-visible"
+          leftClassName="@container/spell-list"
           leftCollapsed={listCollapsed}
           rightCollapsed={detailCollapsed}
           onLeftCollapsedChange={setListCollapsed}
@@ -678,7 +829,7 @@ export function SpellsPage() {
                           aria-selected={active}
                           onClick={() => setSelectedSpellView(value)}
                           className={cn(
-                            'relative flex h-full cursor-pointer items-center gap-2 border-b-2 px-1 text-xs font-semibold transition-colors',
+                            'flex h-full cursor-pointer items-center gap-2 border-b-2 px-1 text-xs font-semibold transition-colors',
                             active
                               ? 'border-primary text-foreground'
                               : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',
@@ -694,8 +845,18 @@ export function SpellsPage() {
                   </div>
                 </div>
               </WorkspacePaneHeader>
+              <SpellListHeader
+                total={spellCountsByView[spellView] ?? 0}
+                preparation={preparation}
+                offers={offers}
+                addButtonRef={addButtonRef}
+                search={spellSearch}
+                onSearchChange={setSpellSearch}
+                filters={spellFilters}
+                onFiltersChange={setSpellFilters}
+              />
               <ScrollArea className="flex-1 overflow-hidden">
-                <div className="mx-auto w-full max-w-6xl p-4">
+                <div className="@container mx-auto w-full max-w-7xl px-3 pt-2 pb-4">
                   {calculationContext?.managedClassSpellStatuses
                     .filter((row) => !row.active)
                     .map((row) => {
@@ -716,7 +877,7 @@ export function SpellsPage() {
                       return (
                         <div
                           key={JSON.stringify(row.choice.slot)}
-                          className="mb-3 rounded-md border border-border p-3 text-sm"
+                          className="mb-2 border-b border-border px-2 py-2 text-sm"
                         >
                           <p className="font-medium">{reference} — saved choice unavailable</p>
                           <p className="text-xs text-muted-foreground">{row.reason}</p>
@@ -738,7 +899,7 @@ export function SpellsPage() {
                       return (
                         <div
                           key={`${row.profileId}|${row.reference}`}
-                          className="mb-3 rounded-md border border-border p-3 text-sm"
+                          className="mb-2 border-b border-border px-2 py-2 text-sm"
                         >
                           <p className="font-medium">
                             {row.reference} — saved preparation unavailable
@@ -765,42 +926,26 @@ export function SpellsPage() {
                       onSetAbility={setRacialCastingAbility}
                     />
                   ) : null}
-                  {invocationSpells.length > 0 && (
-                    <section aria-label="Invocation spells" className="rounded-lg border p-4">
-                      <h2 className="text-sm font-semibold">Invocation spells</h2>
-                      <ul className="mt-2 space-y-2">
-                        {invocationSpells.map(({ id, reference, featureName, rules, spell }) => (
-                          <li key={id}>
-                            <SpellNameTooltip
-                              name={reference}
-                              spell={spell}
-                              recursiveLookup={recursiveLookup}
-                            />
-                            <p className="text-xs text-muted-foreground">
-                              {featureName} · {rules}
-                            </p>
-                          </li>
-                        ))}
-                      </ul>
-                    </section>
-                  )}
                   <SpellProfileManager
-                    spellProfiles={visibleSpellProfiles}
-                    focusProfileId={focusedProfile?.id}
-                    detailsByProfileId={detailsByProfileId}
-                    groupedItems={groupedItems}
-                    selectionSourceByProfileAndSpell={selectionSourceByProfileAndSpell}
-                    preparedCasterItemsByProfile={preparedCasterItemsByProfile}
-                    managedClassSpellStatuses={calculationContext?.managedClassSpellStatuses}
-                    getSpellByName={(spellName) =>
-                      resolveSpellReferenceFromMap(spellName, spellByName)
+                    label={
+                      spellView === 'all'
+                        ? 'All spells'
+                        : spellView === 'bonus'
+                          ? 'Bonus Spells'
+                          : spellView === 'racial'
+                            ? 'Racial spells'
+                            : `${visibleModels[0]?.profile.className ?? 'Class'} spells`
                     }
+                    showProfileLabels={spellView === 'all' || spellView === 'racial'}
+                    models={visibleModels}
+                    additionalItems={visibleInvocationItems}
+                    focusProfileId={focusedProfileId}
+                    search={spellSearch}
+                    filters={spellFilters}
+                    selectionSourceByProfileAndSpell={selectionSourceByProfileAndSpell}
+                    getSpellByName={getSpellByName}
                     onTogglePrepared={togglePrepared}
                     onRemoveSpell={handleRemoveSpell}
-                    onAddSpell={(profileId) => {
-                      if (profileId !== SPECIAL_SPELL_PROFILE_ID) return
-                      setBonusSpellModalOpen(true)
-                    }}
                     renderSpellName={({ item, spell, sourceContext }) => (
                       <SpellNameTooltip
                         name={item.name}
@@ -812,7 +957,7 @@ export function SpellsPage() {
                   />
                 </div>
               </ScrollArea>
-              <div className="border-t border-border px-4 pb-4">
+              <div className="border-t border-border px-3 [&_[data-slot=accordion]]:mt-0">
                 <SourcesAccordion sectionId="spells" title="Sources" rows={spellSourceRows} />
               </div>
             </>
@@ -839,21 +984,17 @@ export function SpellsPage() {
       </WorkspaceBody>
 
       <SpellSelectionModal
-        open={racialChoiceModalOpen && !!racialChoiceModalConfig}
+        open={!!racialChoiceModalConfig}
         selectionMode="racial-choice"
+        returnFocusRef={racialPickerReturnRef}
         onOpenChange={(open) => {
-          setRacialChoiceModalOpen(open)
           if (!open) setActiveRacialChoice(null)
         }}
         title={racialChoiceModalConfig?.title}
         spells={allSpells}
-        lockedNames={racialChoiceModalConfig?.lockedNames}
         categories={racialChoiceModalConfig?.categories}
         initialSelectedNames={racialChoiceModalConfig?.initialSelectedNames}
         allowedLevels={racialChoiceModalConfig?.allowedLevels}
-        className={racialChoiceModalConfig?.className}
-        classSource={racialChoiceModalConfig?.classSource}
-        classListOverrides={racialChoiceModalConfig?.classListOverrides}
         allowedSpellReferences={racialChoiceModalConfig?.allowedSpellReferences}
         onConfirm={handleConfirmRacialChoice}
       />
@@ -861,11 +1002,28 @@ export function SpellsPage() {
       <SpellSelectionModal
         open={bonusSpellModalOpen}
         onOpenChange={setBonusSpellModalOpen}
+        returnFocusRef={addButtonRef}
         title="Add Bonus Spells"
         spells={allSpells}
         characterSpellNames={characterSpellNames}
         onConfirm={handleConfirmBonusSpells}
       />
+      {classSpellOffer && calculationContext && (
+        <ManagedClassSpellsDialog
+          key={managedClassSpellId(classSpellOffer.slots[0])}
+          acquisitionSlots={classSpellOffer.slots}
+          returnFocusRef={addButtonRef}
+          character={character}
+          entry={classSpellOffer.entry}
+          level={classSpellOffer.slots[0][3]}
+          context={classSpellContext}
+          statuses={calculationContext.managedClassSpellStatuses}
+          onOpenChange={(open) => {
+            if (!open) setClassSpellOffer(undefined)
+          }}
+          onFinish={finishClassSpellChoices}
+        />
+      )}
     </WorkspacePage>
   )
 }

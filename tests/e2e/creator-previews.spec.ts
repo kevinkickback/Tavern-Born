@@ -299,7 +299,7 @@ test('keyboard pins remain accessible immutable snapshots through step, discard 
     .toBe(true)
   await expect(pin).toHaveAttribute('data-snapshot-sentinel', 'retained')
   expect(await scroll.evaluate((node) => node.scrollTop)).toBe(scrollTop)
-  await page.getByRole('button', { name: 'New Character' }).first().click()
+  await page.getByRole('button', { name: 'New Character' }).first().press('Enter')
   await expect(wizard.getByLabel('Character Name')).toHaveValue('')
   await expect(pin).toBeInViewport()
   await expect(pin).toHaveAttribute('data-snapshot-sentinel', 'retained')
@@ -373,13 +373,12 @@ test('draft books supply race, class and background details while linked items r
   await page.mouse.move(5, 5)
   await expect(lens).toBeHidden()
   await wizard.getByRole('button', { name: 'Next', exact: true }).click()
-  const training = wizard.getByRole('heading', { name: 'Training', exact: true }).locator('..')
-  const armorRow = training.getByRole('heading', { name: 'Armor Proficiencies' }).locator('..')
+  const armorRow = wizard.getByRole('heading', { name: 'Armor Proficiencies' }).locator('..')
   await expect(armorRow).toContainText('Light, Medium, Shield')
   await expect(
-    training.getByRole('heading', { name: 'Tool Proficiencies' }).locator('..'),
+    wizard.getByRole('heading', { name: 'Tool Proficiencies' }).locator('..'),
   ).toContainText("Thieves' tools, Tinker's tools")
-  await training.getByRole('button', { name: 'Musical instruments', exact: true }).hover()
+  await wizard.getByRole('button', { name: 'Musical instruments', exact: true }).hover()
   const instruments = page.getByRole('dialog', { name: 'Musical Instrument preview', exact: true })
   await instruments.getByRole('button', { name: 'Drum (PHB)', exact: true }).hover()
   const drumDetails = page.getByRole('dialog', { name: 'Drum preview', exact: true })
@@ -434,19 +433,17 @@ test('draft books supply race, class and background details while linked items r
   await page.mouse.move(5, 5)
   await expect(qualified).toBeHidden()
   await wizard.getByRole('button', { name: 'Next', exact: true }).click()
-  const backgroundReferences = wizard.getByRole('button', { name: 'Reading Lens', exact: true })
-  await expect(backgroundReferences).toHaveCount(2)
-  for (const reference of await backgroundReferences.all()) {
-    await reference.hover()
-    await expect(lens).toContainText('This detail belongs to the draft books.')
-    await page.mouse.move(5, 5)
-    await expect(lens).toBeHidden()
-  }
+  await wizard.getByRole('button', { name: 'Background Reading', exact: true }).hover()
+  const backgroundPreview = page.getByRole('dialog', { name: 'Background Reading preview' })
+  await backgroundPreview.getByRole('button', { name: 'Reading Lens', exact: true }).hover()
+  await expect(lens).toContainText('This detail belongs to the draft books.')
+  await page.mouse.move(5, 5)
+  await expect(lens).toBeHidden()
 })
 
 test('Builder class training uses the active character books', async ({ page }) => {
   await openExistingCharacter(page)
-  await page.getByRole('button', { name: 'Builder', exact: true }).click()
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   const trigger = page.getByRole('button', { name: 'Simple weapons', exact: true })
   await trigger.focus()

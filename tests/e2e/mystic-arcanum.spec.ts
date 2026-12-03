@@ -9,12 +9,9 @@ import { readPersistedCharacters, seedAppState, selectCharacterFromHome } from '
 
 async function openSetup(page: Page) {
   await page.getByRole('link', { name: 'Class', exact: true }).click()
-  const level = page.getByRole('button', { name: /^Level 13,/ })
-  if ((await level.getAttribute('data-state')) === 'closed') await level.click()
   const section = page
-    .getByText('Spell Selection', { exact: true })
-    .locator('xpath=../..')
-    .locator('..')
+    .getByRole('region', { name: 'Level 13 options' })
+    .getByRole('group', { name: 'Spell Selection', exact: true })
   await section.getByRole('button', { name: /^(Choose|Edit)$/ }).click()
   return page.getByRole('dialog', { name: 'Warlock spells at level 13', exact: true })
 }

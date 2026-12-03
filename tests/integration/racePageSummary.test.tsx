@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -32,7 +32,9 @@ describe('Race page summary', () => {
       size: ['M'],
       speed: 30,
     })
-    useGameDataStore.setState({ gameData: makeGameDataFixture({ races: [race] }) })
+    const data = makeGameDataFixture({ races: [race] })
+    data.lookups = buildGameDataLookups(data)
+    useGameDataStore.setState({ gameData: data })
     const character = buildInitialCharacter(
       {
         initial: makeCharacterFixture({
@@ -56,6 +58,94 @@ describe('Race page summary', () => {
   afterEach(() => {
     cleanup()
     vi.clearAllMocks()
+  })
+
+  test('orders the 2024 race list by name and filters exact printings by race or subrace book', async () => {
+    const race = makeRaceFixture({ name: 'Zebra', source: 'XPHB' })
+    const character = buildInitialCharacter(
+      {
+        initial: {
+          name: '2024 Race catalog',
+          originSystem: '2024',
+          allowedSources: ['MPMM', 'PEAK', 'XDMG'],
+        },
+        race,
+      },
+      new Map(),
+      () => [],
+    )
+    const data = makeGameDataFixture({
+      races: [
+        race,
+        makeRaceFixture({
+          name: 'Alder',
+          source: 'XPHB',
+          subraces: [makeRaceFixture({ name: 'Glacier', source: 'PEAK' })],
+        }),
+        makeRaceFixture({ name: 'Birch', source: 'MPMM' }),
+        makeRaceFixture({ name: 'Alder', source: 'MPMM' }),
+      ],
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook', group: 'official' },
+        { abbreviation: 'MPMM', name: 'Monsters of the Multiverse', group: 'official' },
+        { abbreviation: 'PEAK', name: 'High Peaks', group: 'official' },
+        { abbreviation: 'XDMG', name: 'Dungeon Master’s Guide', group: 'official' },
+      ],
+    })
+    data.lookups = buildGameDataLookups(data)
+    useGameDataStore.setState({ gameData: data })
+    useCharacterStore.setState({
+      characters: [character],
+      activeCharacterId: character.id,
+      activeCharacter: character,
+      isActiveCharacterDirty: false,
+    })
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <BuildRacePage />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+
+    const rows = () => screen.getAllByRole('button', { name: /^(Alder|Birch|Zebra)$/ })
+    expect(rows().map((row) => within(row).getByText(/^(Alder|Birch|Zebra)$/).textContent)).toEqual(
+      ['Alder', 'Alder', 'Birch', 'Zebra'],
+    )
+    expect(within(rows()[0].parentElement!).getByText('MPMM')).toBeTruthy()
+
+    const user = userEvent.setup()
+    const source = screen.getByRole('combobox', { name: 'Race source' })
+    await user.click(source)
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'All sources',
+      'High Peaks (PEAK)',
+      'Monsters of the Multiverse (MPMM)',
+      'Player’s Handbook (XPHB)',
+    ])
+    await user.click(screen.getByRole('option', { name: 'High Peaks (PEAK)' }))
+    expect(rows()).toHaveLength(1)
+    expect(within(rows()[0].parentElement!).getByText('XPHB')).toBeTruthy()
+    const search = screen.getByRole('searchbox', { name: 'Search races' })
+    await user.type(search, 'Birch')
+    expect(screen.getByText('No races match your filters.')).toBeTruthy()
+    await user.click(source)
+    await user.click(screen.getByRole('option', { name: 'Monsters of the Multiverse (MPMM)' }))
+    expect(rows()).toHaveLength(1)
+    expect(screen.getByRole('button', { name: /^Birch$/ })).toBeTruthy()
+    act(() => {
+      useGameDataStore.setState({
+        gameData: { ...data, races: data.races.filter((race) => race.source !== 'MPMM') },
+      })
+    })
+    expect(source.textContent).toBe('All sources')
+    act(() => {
+      useGameDataStore.setState({ gameData: data })
+    })
+    expect(source.textContent).toBe('All sources')
+    expect(screen.getByRole('heading', { name: 'Zebra' })).toBeTruthy()
+    expect(useCharacterStore.getState().activeCharacter).toBe(character)
+    expect(useCharacterStore.getState().hasUnsavedChanges()).toBe(false)
   })
 
   test.each([
@@ -274,7 +364,10 @@ describe('Race page summary', () => {
     expect.soft(screen.queryByTestId('race-ability-choices')).not.toBeNull()
   })
 
-  test('shows unresolved parsed bonus options under the custom score method', () => {
+  test('edits ability and size picks while Race Details keeps the source offers', async () => {
+    const race = { ...useGameDataStore.getState().gameData!.races[0], size: ['S', 'M'] }
+    const data = makeGameDataFixture({ races: [race] })
+    useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
     render(
       <TooltipProvider>
         <MemoryRouter>
@@ -283,20 +376,72 @@ describe('Race page summary', () => {
       </TooltipProvider>,
     )
 
-    const abilityValue = screen.getByText('Choose 1 ability from STR, DEX (+2)')
-    const abilityCell = abilityValue.closest('div.flex.min-h-16')
-    expect(abilityCell?.textContent).toContain('Choose bonuses')
-    expect(screen.getByRole('link', { name: 'Choose bonuses' }).className).toContain(
-      'border-accent',
+    expect(screen.getByText('Choose 1 ability from STR, DEX (+2)')).toBeTruthy()
+    const choices = within(screen.getByRole('region', { name: 'Race Options' }))
+    expect(choices.getByRole('heading', { name: 'Ability Score Improvement' })).toBeTruthy()
+    expect(choices.queryByText('Complete')).toBeNull()
+    const user = userEvent.setup()
+    await user.click(
+      choices.getByRole('combobox', { name: 'Racial ability bonus +2, group 1, choice 1' }),
     )
-    expect(screen.getByRole('link', { name: 'Choose bonuses' }).getAttribute('href')).toBe(
-      '/build/ability-scores?focus=race-bonuses',
-    )
+    await user.click(screen.getByRole('option', { name: 'DEX' }))
+    expect(useCharacterStore.getState().activeCharacter?.raceAsiChoices).toEqual([['dexterity']])
+    expect(screen.getByText('Choose 1 ability from STR, DEX (+2)')).toBeTruthy()
+    expect(screen.queryByText('DEX +2')).toBeNull()
+    expect(choices.getByText('Complete')).toBeTruthy()
+    expect(screen.getByText('Small or Medium')).toBeTruthy()
+    const size = choices.getByRole('combobox', { name: 'Racial size' })
+    expect(size.textContent).toBe('Medium')
+    await user.click(size)
+    await user.click(screen.getByRole('option', { name: 'Small' }))
+    expect(useCharacterStore.getState().activeCharacter?.raceSize).toBe('S')
+    expect(screen.getByText('Small or Medium')).toBeTruthy()
 
     const speedValue = screen.getByText('30 ft.', { exact: true })
     const speedCell = speedValue.closest('div.flex.min-h-16')
     expect(speedCell?.textContent).toContain('Speed')
     expect(screen.queryByRole('button', { name: /(?:edit|manage) movement/i })).toBeNull()
+  })
+
+  test('a saved racial skill pool cannot offer new picks without its exact race rules', () => {
+    const race = parseRaces({
+      race: [
+        {
+          name: 'Shifter',
+          source: 'MPMM',
+          skillProficiencies: [{ choose: { from: ['acrobatics', 'athletics'], count: 1 } }],
+        },
+      ],
+    })[0] as Race5e
+    const character = buildInitialCharacter(
+      { initial: { name: 'Saved Shifter', originSystem: '2014', allowedSources: ['MPMM'] }, race },
+      new Map(),
+      () => [],
+    )
+    useCharacterStore.setState({
+      characters: [character],
+      activeCharacterId: character.id,
+      activeCharacter: character,
+      isActiveCharacterDirty: false,
+    })
+    useGameDataStore.setState({ gameData: makeGameDataFixture({ races: [race] }) })
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <BuildRacePage />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+    const choices = within(screen.getByRole('region', { name: 'Race Options' }))
+    expect(choices.getByRole('combobox', { name: /Skill Proficiency.*Shifter/ })).toBeTruthy()
+    expect(choices.getByRole('heading', { name: 'Skill Proficiency' })).toBeTruthy()
+    expect(choices.queryByText('Shifter (MPMM) · 0 / 1 chosen')).toBeNull()
+    act(() => {
+      useGameDataStore.setState({ gameData: makeGameDataFixture({ races: [] }) })
+    })
+    expect(screen.queryByRole('region', { name: 'Race Options' })).toBeNull()
+    expect(useCharacterStore.getState().activeCharacter).toBe(character)
+    expect(useCharacterStore.getState().hasUnsavedChanges()).toBe(false)
   })
 
   test('shows racial speeds without the character’s movement adjustments', async () => {
@@ -357,7 +502,7 @@ describe('Race page summary', () => {
     expect(screen.getByTestId('overview-movement-fly').textContent).toBe('Fly 70 ft.')
   })
 
-  test('hides bonus editing after a parsed race choice is complete', () => {
+  test('keeps a completed racial bonus visible and editable', () => {
     const character = buildInitialCharacter(
       {
         initial: makeCharacterFixture({
@@ -385,16 +530,24 @@ describe('Race page summary', () => {
       </TooltipProvider>,
     )
 
-    expect(screen.getByText('STR +2')).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Choose bonuses' })).toBeNull()
+    expect(screen.getByText('Choose 1 ability from STR, DEX (+2)')).toBeTruthy()
+    const choices = within(screen.getByRole('region', { name: 'Race Options' }))
+    expect(choices.getByRole('combobox', { name: /Racial ability bonus/ }).textContent).toBe('STR')
   })
 
-  test('does not offer editing for fixed race bonuses', () => {
+  test.each([
+    { race: 'Fixed Lineage', source: 'TEST', unavailableAncestry: false },
+    { race: 'Dragonborn', source: 'PHB', unavailableAncestry: true },
+  ])('collapses Race Options for $race with no applicable choices', ({
+    race,
+    source,
+    unavailableAncestry,
+  }) => {
     const character = makeCharacterFixture({
       originSystem: '2014',
-      race: 'Fixed Lineage',
-      raceSource: 'TEST',
-      allowedSources: ['TEST'],
+      race,
+      raceSource: source,
+      allowedSources: [source],
       raceAsiChoices: [],
     })
     useCharacterStore.setState({
@@ -406,8 +559,8 @@ describe('Race page summary', () => {
       gameData: makeGameDataFixture({
         races: [
           makeRaceFixture({
-            name: 'Fixed Lineage',
-            source: 'TEST',
+            name: race,
+            source,
             ability: [{ str: 2 }],
             size: ['M'],
             speed: 30,
@@ -425,12 +578,15 @@ describe('Race page summary', () => {
     )
 
     expect(screen.getByText('STR +2')).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Choose bonuses' })).toBeNull()
+    if (unavailableAncestry) {
+      expect(
+        screen.getByText(/No draconic ancestries are available/).closest('[hidden]'),
+      ).toBeNull()
+    }
+    expect(screen.queryByRole('region', { name: 'Race Options' })).toBeNull()
   })
 
-  test.each([
-    0, 1,
-  ] as const)('shows accepted parent choices alongside ordinary child bonuses in mode %s', (mode) => {
+  test('keeps both offered distributions and the fixed child bonus when switching modes', async () => {
     const child = makeRaceFixture({ name: 'Child', source: 'TEST', ability: [{ con: 1 }] })
     const parent = makeRaceFixture({
       name: 'Flexible Parent',
@@ -444,9 +600,8 @@ describe('Race page summary', () => {
         initial: { name: 'Summary', originSystem: '2014', allowedSources: ['TEST'] },
         race: parent,
         subrace: child,
-        raceAsiBlockIndex: mode,
-        raceAsiChoices:
-          mode === 0 ? [['strength'], ['dexterity']] : [['strength', 'dexterity', 'wisdom']],
+        raceAsiBlockIndex: 0,
+        raceAsiChoices: [['strength'], ['dexterity']],
       },
       new Map(),
       () => [],
@@ -464,19 +619,20 @@ describe('Race page summary', () => {
         </MemoryRouter>
       </TooltipProvider>,
     )
-    expect(
-      screen.getByText(
-        mode === 0 ? 'CON +1 · STR +2 · DEX +1' : 'CON +1 · STR +1 · DEX +1 · WIS +1',
-      ),
-    ).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Choose bonuses' })).toBeNull()
+    const offers =
+      'CON +1 · Choose 1 ability (+2) · Choose 1 ability (+1) or CON +1 · Choose 3 abilities (+1 each)'
+    const distribution = within(screen.getByRole('group', { name: 'Racial bonus distribution' }))
+    expect(screen.getByText(offers)).toBeTruthy()
+    await userEvent.setup().click(distribution.getByRole('button', { name: '+1 / +1 / +1' }))
+    expect(useCharacterStore.getState().activeCharacter?.raceAsiBlockIndex).toBe(1)
+    expect(screen.getByText(offers)).toBeTruthy()
   })
 
   test.each([
     'absent',
     'other-printing',
     'sibling',
-  ] as const)('opening the race summary with %s child metadata preserves the selection and shows saved bonuses', async (missing) => {
+  ] as const)('opening the race summary with %s child metadata preserves the selection and shows loaded offers', async (missing) => {
     const child = {
       ...makeRaceFixture({ name: 'Child', source: 'TEST', ability: [{ con: 1 }] }),
       _isVersion: true,
@@ -531,8 +687,8 @@ describe('Race page summary', () => {
     )
     expect.soft(useCharacterStore.getState().activeCharacter).toEqual(character)
     expect.soft(useCharacterStore.getState().hasUnsavedChanges()).toBe(false)
-    expect.soft(screen.queryByRole('link', { name: 'Choose bonuses' })).toBeNull()
-    expect(screen.getByText('CON +1')).toBeTruthy()
+    expect.soft(screen.queryByRole('combobox', { name: /Racial ability bonus/ })).toBeNull()
+    expect(screen.queryByText('CON +1')).toBeNull()
     expect(screen.getByText('Saved subrace source TEST')).toBeTruthy()
     if (missing === 'absent') {
       expect(screen.queryByRole('combobox', { name: 'Subrace' })).toBeNull()
@@ -599,6 +755,6 @@ describe('Race page summary', () => {
     )
 
     expect(screen.getByText('Provided by background')).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Choose bonuses' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Race Options' })).toBeNull()
   })
 })

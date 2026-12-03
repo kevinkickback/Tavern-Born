@@ -8,7 +8,7 @@ import {
 } from './helpers/startup'
 
 async function navigateToClassPage(page: import('@playwright/test').Page) {
-  await page.getByRole('button', { name: 'Build' }).click()
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
   await page.getByRole('link', { name: 'Class' }).click()
 }
 
@@ -196,14 +196,18 @@ test('multiclass Overview and class switching retain both classes after reload',
 
   await expect(levelUpHint).toHaveCount(0)
   const classSwitcher = page.getByRole('combobox', { name: 'Switch class' })
-  const classSwitcherHint = page.getByRole('button', { name: 'Dismiss class switcher hint' })
-  await expect(classSwitcherHint).toBeVisible()
-  await expect(classSwitcher).toHaveAttribute('title', 'Fighter, level 5')
+  const switcherHint = page.getByRole('button', { name: 'Dismiss class switcher hint' })
+  await expect(switcherHint).toBeVisible()
+  const selectedClass = page.getByRole('region', { name: 'Selected class' })
+  const classLevel = selectedClass.getByRole('status', { name: 'Class level' })
+  await expect(selectedClass.getByRole('heading', { name: 'Fighter', exact: true })).toBeVisible()
+  await expect(classLevel).toHaveText('Level 5')
   await classSwitcher.click()
   await expect(page.getByRole('option', { name: 'Fighter · Level 5' })).toBeVisible()
   await page.getByRole('option', { name: 'Wizard · Level 3' }).click()
-  await expect(classSwitcherHint).toHaveCount(0)
-  await expect(classSwitcher).toHaveAttribute('title', 'Wizard, level 3')
+  await expect(switcherHint).toHaveCount(0)
+  await expect(selectedClass.getByRole('heading', { name: 'Wizard', exact: true })).toBeVisible()
+  await expect(classLevel).toHaveText('Level 3')
 
   // Carry forward a dismissal saved by the previous Class-page hint.
   await page.evaluate(() => localStorage.setItem('tb:hint-dismissed:class-level-up-banner', 'true'))
@@ -217,7 +221,7 @@ test('multiclass Overview and class switching retain both classes after reload',
   await expect(page).toHaveURL(/\/build\/class$/)
 
   const reloadedSwitcher = page.getByRole('combobox', { name: 'Switch class' })
-  await expect(classSwitcherHint).toHaveCount(0)
+  await expect(switcherHint).toHaveCount(0)
   await reloadedSwitcher.click()
   await expect(page.getByRole('option', { name: 'Fighter · Level 5' })).toBeVisible()
   await expect(page.getByRole('option', { name: 'Wizard · Level 3' })).toBeVisible()

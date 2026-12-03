@@ -40,19 +40,6 @@ async function expectDialogFitsWindow(dialog: Locator) {
     .toEqual({ clearsTitleBar: true, fitsWindow: true })
 }
 
-async function pickStartingItem(page: Page, trigger: ReturnType<Page['getByRole']>, name: string) {
-  await trigger.click()
-  const items = page.getByRole('dialog', { name: 'Starting items', exact: true })
-  await expectDialogFitsWindow(items)
-  await expect(items.getByRole('button', { name: 'Confirm', exact: true })).toBeInViewport()
-  await items.getByRole('textbox', { name: /Search/ }).fill(name)
-  await items
-    .locator('button[aria-pressed]')
-    .filter({ has: page.getByText(name, { exact: true }) })
-    .click({ position: { x: 8, y: 8 } })
-  await items.getByRole('button', { name: 'Confirm', exact: true }).click()
-}
-
 async function createCharacter(page: Page, options: CharacterOptions) {
   await page.getByRole('button', { name: 'New Character' }).first().click()
   const dialog = page.getByRole('dialog', { name: 'Create New Character' })
@@ -64,16 +51,14 @@ async function createCharacter(page: Page, options: CharacterOptions) {
   await dialog.getByRole('button', { name: 'Next' }).click()
   await dialog.getByRole('button', { name: options.race }).click()
   if (options.reviewRaceChoices) {
-    await dialog.getByRole('tab', { name: 'Choices', exact: true }).click()
-    await dialog.getByRole('combobox', { name: 'Racial size' }).click()
-    await page.getByRole('option', { name: 'Medium', exact: true }).click()
-    await dialog.getByRole('combobox', { name: /^Skills · Human/ }).click()
+    await expect(dialog.getByRole('combobox', { name: 'Racial size' })).toHaveText('Medium')
+    await dialog.getByRole('combobox', { name: /^Skill Proficiency · Human/ }).click()
     await page.getByRole('option', { name: 'History', exact: true }).click()
   }
   await dialog.getByRole('button', { name: 'Next' }).click()
   await dialog.getByRole('button', { name: options.className }).click()
-  await dialog.getByRole('tab', { name: 'Choices', exact: true }).click()
-  const classSkills = dialog.getByRole('combobox', { name: /^Skills · Fighter/ })
+
+  const classSkills = dialog.getByRole('combobox', { name: /^Skill Proficiency · Fighter/ })
   for (const skill of ['Perception', 'Survival']) {
     await classSkills.click()
     await page.getByRole('option', { name: skill, exact: true }).click()
@@ -105,23 +90,20 @@ async function createCharacter(page: Page, options: CharacterOptions) {
   }
   await expect(dialog.getByRole('button', { name: /^Use package / })).toHaveCount(0)
   if (!options.reviewRaceChoices) {
-    const weaponChoice = dialog.getByRole('button', {
-      name: 'Class starting equipment choice 2 specific items',
+    const weaponChoice = dialog.getByRole('combobox', {
+      name: /Choose martial weapons, starting equipment choice 2/,
     })
-    if (await weaponChoice.isVisible()) {
-      const packageGroup = dialog.getByRole('group', {
-        name: 'Class starting equipment choice 2 configuration',
-      })
-      await expect(packageGroup.getByText('Complete', { exact: true })).toHaveCount(0)
-      await pickStartingItem(page, weaponChoice, 'Longsword')
-      await expect(packageGroup.getByText('Complete', { exact: true }).first()).toBeVisible()
-    }
+    await weaponChoice.click()
+    await page.getByRole('option', { name: 'Longsword', exact: true }).click()
+    await expect(
+      dialog.getByRole('button', { name: 'Change Longsword for martial weapons' }),
+    ).toBeVisible()
   }
   await dialog.getByRole('button', { name: 'Next' }).click()
   await dialog.getByRole('button', { name: options.background }).click()
-  await dialog.getByRole('tab', { name: 'Choices', exact: true }).click()
+
   for (const language of ['Dwarvish', 'Elvish']) {
-    await dialog.getByRole('combobox', { name: /^Languages ·/ }).click()
+    await dialog.getByRole('combobox', { name: /^Language Proficiency ·/ }).click()
     await page.getByRole('option', { name: language, exact: true }).click()
   }
   if (options.reviewRaceChoices) {
@@ -129,16 +111,20 @@ async function createCharacter(page: Page, options: CharacterOptions) {
     await page.getByRole('option', { name: 'STR', exact: true }).click()
     await dialog.getByRole('combobox', { name: 'Background ability bonus +1' }).click()
     await page.getByRole('option', { name: 'CON', exact: true }).click()
-    const tool = dialog.getByRole('combobox', { name: /^Tools · Soldier/ })
+    const tool = dialog.getByRole('combobox', { name: /^Tool Proficiency · Soldier/ })
     await tool.click()
     await page.getByRole('option', { name: 'Dice Set', exact: true }).click()
-    await dialog.getByRole('tab', { name: 'Package B', exact: true }).click()
+    await dialog.getByRole('combobox', { name: 'Background starting equipment choice 1' }).click()
+    await page.getByRole('option', { name: '50 gp', exact: true }).click()
   } else {
-    const symbol = dialog.getByRole('button', {
-      name: 'Background starting equipment choice 1 specific items',
-    })
-    if (await symbol.isVisible()) await pickStartingItem(page, symbol, 'Amulet')
-    await dialog.getByRole('tab', { name: 'Package B', exact: true }).click()
+    const symbol = dialog.getByRole('combobox', { name: /Choose holy symbol/ })
+    await symbol.click()
+    await page.getByRole('option', { name: 'Amulet', exact: true }).click()
+    await expect(
+      dialog.getByRole('button', { name: 'Change Amulet for holy symbol' }),
+    ).toBeVisible()
+    await dialog.getByRole('combobox', { name: 'Background starting equipment choice 2' }).click()
+    await page.getByRole('option', { name: /^prayer wheel$/i }).click()
   }
   await dialog.getByRole('button', { name: 'Next' }).click()
   await dialog.getByRole('tab', { name: 'Standard Array' }).click()
@@ -153,7 +139,7 @@ async function openCharacter(page: Page, name: string) {
   await expect(cardTitle).toBeVisible()
   await cardTitle.click()
   await expect(page.getByRole('banner').getByText(name, { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Builder' }).click()
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
 }
 
 test.skip(!HAS_DEVELOPMENT_SRD, 'requires an approved or generated SRD snapshot')
@@ -243,7 +229,6 @@ test('creates and reloads both rules generations using only the Included SRD', a
     await test.step('edit, save, and reload the revised character', async () => {
       await openCharacter(page, 'SRD Revised')
       const adjustments = page.getByRole('complementary', { name: 'Manual Adjustments' })
-      await adjustments.getByRole('tab', { name: 'Stats' }).click()
       const movement = adjustments.getByRole('button', { name: 'Manage Movement' })
       await movement.click()
       const dialog = page.getByRole('dialog', { name: 'Manage Movement', exact: true })
@@ -281,6 +266,13 @@ test('creates and reloads both rules generations using only the Included SRD', a
       await expect(
         page.getByRole('region', { name: 'Character overview' }).getByText(/\bLevel 2\b/),
       ).toBeVisible()
+      await page.getByRole('link', { name: 'Build', exact: true }).click()
+      await page.getByRole('searchbox', { name: 'Search choices' }).fill('weapon mastery')
+      await page
+        .getByRole('main')
+        .getByRole('button', { name: / required$/ })
+        .click()
+      await expect(page.getByRole('button', { name: 'Change Weapon Mastery' })).toBeVisible()
 
       const saveStatus = page.getByTestId('character-save-status')
       await expect(saveStatus).toHaveText('Unsaved changes')
@@ -313,6 +305,10 @@ test('creates and reloads both rules generations using only the Included SRD', a
     await test.step('check the legacy character remained in the library and open an SRD entry', async () => {
       await page.getByRole('button', { name: 'Characters' }).click()
       await expect(page.getByRole('heading', { level: 3, name: 'SRD Legacy' })).toBeVisible()
+      await openCharacter(page, 'SRD Legacy')
+      await page.getByRole('link', { name: 'Build', exact: true }).click()
+      await page.getByRole('button', { name: /^Languages .* required$/ }).click()
+      await expect(page.getByText(/Dwarvish.*Elvish/)).toBeVisible()
       await page.getByRole('button', { name: 'Compendium' }).click()
       await page.getByLabel('Search compendium').fill('Fireball')
       await page.getByRole('button').filter({ hasText: 'Fireball' }).first().click()

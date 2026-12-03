@@ -42,13 +42,19 @@ async function saveAndRead(page: Page, expectedTargets: string[]) {
 }
 async function openGain(page: Page, level: number) {
   await page.getByRole('link', { name: 'Class', exact: true }).click()
-  await page.getByRole('button', { name: new RegExp('^Level ' + level + ',') }).click()
   const spellSection = page
-    .getByText('Spell Selection', { exact: true })
-    .locator('xpath=../..')
-    .locator('..')
+    .getByRole('region', { name: `Level ${level} options`, exact: true })
+    .getByRole('group', { name: 'Spell Selection', exact: true })
   await spellSection.getByRole('button', { name: /^(Edit|Choose)$/ }).click()
-  return page.getByRole('dialog', { name: 'Sorcerer spells at level ' + level })
+  return page.getByRole('dialog', { name: `Sorcerer spells at level ${level}` })
+}
+async function openSorcererSpells(page: Page) {
+  await page.getByRole('link', { name: 'Spells', exact: true }).click()
+  await page
+    .getByRole('tablist', { name: 'Spell view' })
+    .getByRole('tab', { name: /^Sorcerer/ })
+    .click()
+  return page.getByRole('region', { name: 'Sorcerer spells' })
 }
 async function pick(page: Page, name: string, previous?: string) {
   const picker = page.getByRole('dialog', { name: 'Choose spell 1', exact: true })
@@ -98,8 +104,7 @@ test('@focused Sorcerer edits retain acquisition limits and a later gain learns 
   await expect(picker.getByText('Hold Monster', { exact: true })).toHaveCount(0)
   await pick(page, 'Magic Missile', 'Chromatic Orb')
   await draft.getByRole('button', { name: 'Cancel', exact: true }).click()
-  await page.getByRole('link', { name: 'Spells', exact: true }).click()
-  const sorcererSpells = page.getByRole('region', { name: /Sorcerer/ })
+  const sorcererSpells = await openSorcererSpells(page)
   await expect(sorcererSpells.getByText('Chromatic Orb', { exact: true })).toBeVisible()
   await expect(sorcererSpells.getByText('Magic Missile', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Save character', exact: true })).toBeDisabled()
@@ -125,7 +130,7 @@ test('@focused Sorcerer edits retain acquisition limits and a later gain learns 
   )
   await page.reload()
   await selectCharacterFromHome(page, character.name)
-  await page.getByRole('link', { name: 'Spells', exact: true }).click()
+  await openSorcererSpells(page)
   await expect(sorcererSpells.getByText('Magic Missile', { exact: true })).toBeVisible()
   await expect(sorcererSpells.getByText('Chromatic Orb', { exact: true })).toHaveCount(0)
 
@@ -144,7 +149,7 @@ test('@focused Sorcerer edits retain acquisition limits and a later gain learns 
   })
   await page.reload()
   await selectCharacterFromHome(page, character.name)
-  await page.getByRole('link', { name: 'Spells', exact: true }).click()
+  await openSorcererSpells(page)
   await expect(sorcererSpells.getByText('Hold Monster', { exact: true })).toBeVisible()
   await expect(sorcererSpells.getByText('Magic Missile', { exact: true })).toBeVisible()
 })

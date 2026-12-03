@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
 import { setOptionalClassAdoptionCommand } from '@/lib/character/commands/optionalClassFeatureCommands'
+import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { BuildOverviewPage } from '@/pages/build/overview/OverviewPage'
 import { RulesPage } from '@/pages/rules/RulesPage'
@@ -15,8 +16,10 @@ import {
   makeNaturalExplorerFixture,
   selectNaturalExplorer,
 } from '../fixtures/naturalExplorerFixtures'
+import { openBuildChoice } from '../fixtures/overviewSetup'
 
-beforeEach(() => {
+beforeEach(async () => {
+  await import('@/pages/build/overview/OverviewSections')
   resetCharacterStore()
   useCharacterStore.setState({ isActiveCharacterDirty: false })
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
@@ -42,6 +45,7 @@ function mount(
   return render(
     <MemoryRouter initialEntries={[route]}>
       <Routes>
+        <Route path="/build/choices" element={<BuildChoicesPage />} />
         <Route path="/build/class" element={<BuildClassPage />} />
         <Route
           path="/build/overview"
@@ -67,20 +71,12 @@ function footer(name: 'Confirm' | 'Cancel') {
   return control
 }
 async function levelButton(level: number) {
-  const label = await screen.findByText(`Level ${level}`, {
-    selector: '[data-slot="accordion-trigger"] span',
-  })
-  const candidate = label.closest('button')!
-  const control = await within(candidate.parentElement!).findByRole('button', {
-    name: new RegExp(`Level ${level}\\b`),
-  })
-  expect(control).toBe(candidate)
-  return control
+  return screen.findByRole('region', { name: `Level ${level} options` })
 }
 
 async function open(gain = 1) {
-  const level = await levelButton(gain)
-  if (level.getAttribute('data-state') === 'closed') fireEvent.click(level)
+  await levelButton(gain)
+
   const cards = await screen.findAllByRole('group', { name: 'Natural Explorer' })
   const card = cards.find((row) => within(row).queryByRole('button', { name: 'Edit' }))!
   fireEvent.click(within(card).getByRole('button', { name: 'Edit' }))
@@ -110,7 +106,7 @@ test('Overview finishes an actual terrain with the shared modal and strict reope
   const f = makeNaturalExplorerFixture(1)
   mount(f, f.character, '/build/overview')
   fireEvent.click((await overviewActions()).getByRole('link', { name: /^Finish Natural Explorer/ }))
-  await screen.findByRole('dialog')
+  await openBuildChoice('Natural Explorer')
   fireEvent.click(await row('Forest'))
   await confirm()
   const saved = active().classChoiceSelections!.find(
@@ -179,7 +175,7 @@ test.each([
   fireEvent.click(
     (await overviewActions()).getByRole('link', { name: /^Restore or remove Natural Explorer/ }),
   )
-  await screen.findByRole('dialog')
+  await openBuildChoice('Natural Explorer')
   expect(dialog().getByRole('heading', { name: 'Review saved Natural Explorer' })).toBeTruthy()
   await confirm()
   expect(JSON.stringify(active())).toBe(before)
@@ -191,9 +187,7 @@ test.each([
   await act(async () => {
     await useGameDataStore.setState({ gameData: missing.data })
   })
-  const card = await screen.findByRole('group', { name: 'Natural Explorer' })
-  fireEvent.click(within(card).getByRole('button', { name: 'Review saved choice' }))
-  await screen.findByRole('dialog')
+  await openBuildChoice('Natural Explorer')
   fireEvent.click(await row('Forest'))
   await confirm()
   expect(active().classChoiceSelections).toEqual([])
@@ -218,8 +212,8 @@ test('an open picker cannot accept a stale source option', async () => {
 test('another earned gain occupies its terrain in the shared picker', async () => {
   const f = makeNaturalExplorerFixture(6)
   mount(f, selectNaturalExplorer(f))
-  const level = await levelButton(6)
-  if (level.getAttribute('data-state') === 'closed') fireEvent.click(level)
+  await levelButton(6)
+
   const cards = await screen.findAllByRole('group', { name: 'Natural Explorer' })
   const card =
     cards.find((candidate) => within(candidate).queryByText('No options selected.')) ??
@@ -282,8 +276,8 @@ test.skipIf(!existsSync('data/class/class-ranger.json'))(
 test('open later-gain picker rechecks terrain newly occupied by an earlier gain', async () => {
   const f = makeNaturalExplorerFixture(6)
   mount(f, selectNaturalExplorer(f))
-  const level = await levelButton(6)
-  if (level.getAttribute('data-state') === 'closed') fireEvent.click(level)
+  await levelButton(6)
+
   const card = (await screen.findAllByRole('group', { name: 'Natural Explorer' })).find(
     (candidate) => within(candidate).queryByRole('button', { name: 'Choose' }),
   )!
@@ -379,7 +373,7 @@ test('Overview retains all unavailable gain warnings and routes the middle grant
   expect(warnings).toHaveLength(3)
   fireEvent.click(warnings[1].closest('a')!)
   const level = await levelButton(6)
-  expect(level.getAttribute('data-state')).toBe('open')
+  expect(level).toBeTruthy()
 })
 
 test('saved gain recovery suppresses only its matching generic warning in Overview and Builder', async () => {
@@ -393,13 +387,16 @@ test('saved gain recovery suppresses only its matching generic warning in Overvi
   expect(actions.getAllByText('Restore or remove Natural Explorer')).toHaveLength(1)
   expect(actions.getAllByText('Review unresolved Natural Explorer choice')).toHaveLength(2)
   fireEvent.click(actions.getByRole('link', { name: /^Restore or remove Natural Explorer/ }))
-  await within(await screen.findByRole('dialog')).findByRole('heading', {
+  const action = await screen.findByRole('button', { name: 'Change Natural Explorer' })
+  expect(action.closest('li')?.textContent).toContain('Level 6')
+  await within(await openBuildChoice('Natural Explorer')).findByRole('heading', {
     name: 'Review saved Natural Explorer',
   })
   fireEvent.click(footer('Cancel'))
+  cleanup()
+  mount(missing, saved, '/build/class?level=6')
   const level = await levelButton(6)
-  const panel = document.getElementById(level.getAttribute('aria-controls')!)!
   expect(
-    within(panel).queryByText(/Natural Explorer favored-terrain rules are unavailable/),
+    within(level).queryByText(/Natural Explorer favored-terrain rules are unavailable/),
   ).toBeNull()
 })

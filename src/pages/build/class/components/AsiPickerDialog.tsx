@@ -13,12 +13,14 @@ import {
   formatModifier,
 } from '@/lib/calculations/abilityScores'
 import { getAbilityModifier } from '@/lib/calculations/gameRules'
+import { savedSelectionsFirst } from '@/lib/selectionOrder'
 import { cn } from '@/lib/utils'
 import type { AbilityName, AbilityScores } from '@/types/character'
 
 export interface AsiPickerDialogProps {
   open: boolean
   level: number
+  classSlotLabel?: string
   baseScores: AbilityScores
   scoreCap: number
   requireFullIncrease?: boolean
@@ -32,6 +34,7 @@ type Mode = 'single' | 'split'
 export function AsiPickerDialog({
   open,
   level,
+  classSlotLabel,
   baseScores,
   scoreCap,
   requireFullIncrease = false,
@@ -41,6 +44,7 @@ export function AsiPickerDialog({
 }: AsiPickerDialogProps) {
   const [mode, setMode] = useState<Mode>('single')
   const [selected, setSelected] = useState<AbilityName[]>([])
+  const [openingOrder, setOpeningOrder] = useState<readonly AbilityName[]>(ABILITY_NAMES)
 
   // Sync state from existingChanges whenever the dialog opens.
   useEffect(() => {
@@ -49,6 +53,11 @@ export function AsiPickerDialog({
     const values = Object.values(existingChanges ?? {})
     setMode(values.length > 1 ? 'split' : 'single')
     setSelected(keys)
+    setOpeningOrder(
+      keys.length > 1
+        ? savedSelectionsFirst(ABILITY_NAMES, (ability) => keys.includes(ability))
+        : ABILITY_NAMES,
+    )
   }, [open, existingChanges])
 
   const handleModeChange = (next: Mode) => {
@@ -99,8 +108,11 @@ export function AsiPickerDialog({
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {requireFullIncrease ? 'Ability Score Improvement' : 'Ability Score Increase'} — Level{' '}
-            {level}
+            {requireFullIncrease || classSlotLabel
+              ? 'Ability Score Improvement'
+              : 'Ability Score Increase'}
+            {' — '}
+            {classSlotLabel ?? `Level ${level}`}
           </DialogTitle>
           <DialogDescription>Choose how to spend your ability score increase.</DialogDescription>
         </DialogHeader>
@@ -132,7 +144,7 @@ export function AsiPickerDialog({
 
         {/* Ability score grid */}
         <div className="grid grid-cols-3 gap-2">
-          {ABILITY_NAMES.map((ability) => {
+          {openingOrder.map((ability) => {
             const abbr = ABILITY_ABBREVIATIONS[ability]
             const base = baseScores[ability]
             const bonus = getBonus(ability)

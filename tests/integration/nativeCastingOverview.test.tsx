@@ -180,5 +180,5 @@ test('class preparation limits and slot pools remain class-specific beside racia
   ).toBeTruthy()
   expect(section.getByText(/Wisdom.*Save DC 14.*Spell attack \+6/)).toBeTruthy()
   expect(section.getAllByText(/Prepared limit/)).toHaveLength(1)
-  expect(section.getByText('Level 1: 2/2')).toBeTruthy()
+  expect(section.getByText('Level 1: 2')).toBeTruthy()
 })

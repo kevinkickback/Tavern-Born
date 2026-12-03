@@ -51,10 +51,8 @@ function mount(
 test('native Runes modal preserves partial setup, strict reopening and qualified note without a new Expertise chooser', async () => {
   const f = makeConditionalCharacterFixture('Fighter', 'XPHB')
   mount(f, 'class')
-  const level = (
-    await screen.findByText('Level 3', { selector: '[data-slot="accordion-trigger"] span' })
-  ).closest('button')!
-  if (level.getAttribute('data-state') === 'closed') fireEvent.click(level)
+  await screen.findByRole('region', { name: 'Level 3 options' })
+
   const group = within(await screen.findByRole('group', { name: 'Runes' }))
   fireEvent.click(group.getByRole('button', { name: 'Choose' }))
   let dialog = within(await screen.findByRole('dialog'))
@@ -94,6 +92,7 @@ test('Proficiencies Sources shows the complete conditional rule without filled E
 })
 
 test('Overview conditional notes follow source suppression and exact restoration', async () => {
+  await import('@/pages/build/overview/OverviewSections')
   const f = makeConditionalCharacterFixture('Fighter', 'XPHB')
   f.character = f.select(['Fire Rune'])
   const note = deriveConditionalProficiencyNotes(f.character, f.catalogs)[0]

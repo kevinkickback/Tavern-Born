@@ -6,11 +6,10 @@ import {
   getSavingThrowsDisplay,
   getSpellcastingStatDisplay,
 } from '@/lib/calculations/classUtils'
-import { getClassSummary } from '@/lib/calculations/entrySummary'
 import type { RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
 import { cn } from '@/lib/utils'
 import type { Class5e } from '@/types/5etools'
-import { DetailHtmlSection, DetailSection } from '../../DetailCards'
+import { DetailFeatures, DetailHtmlSection, DetailSection } from '../../DetailCards'
 import { TraitTooltip } from '../../TraitTooltip'
 import {
   CreatorOriginChoiceDetails,
@@ -75,7 +74,6 @@ export function ClassStep({
   const toolsHtml = selectedClass
     ? formatProficiencyList(selectedClass.startingProficiencies?.tools)
     : null
-  const classSummary = selectedClass ? getClassSummary(selectedClass) : null
   const classFeatures = selectedClass ? getClassFeatures(selectedClass) : []
 
   return (
@@ -152,22 +150,17 @@ export function ClassStep({
         description={
           selectedClass && (
             <>
-              {classSummary && (
-                <div className="max-w-[72ch] space-y-1.5">
-                  <p className="text-sm leading-relaxed text-muted-foreground">{classSummary}</p>
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 border-y border-border @sm:grid-cols-3 @sm:divide-x @sm:divide-border">
+              <div className="grid auto-cols-fr grid-flow-col divide-x divide-border border-y border-border bg-workspace-pane">
                 <DetailSection label="Hit Dice">d{selectedClass.hd?.faces ?? 6}</DetailSection>
 
                 <DetailSection label="Saving Throws">{savingThrows}</DetailSection>
 
-                <DetailSection label="Spellcasting Stat">{spellcastingStat}</DetailSection>
+                {spellcastingStat !== 'None' && (
+                  <DetailSection label="Spellcasting Ability">{spellcastingStat}</DetailSection>
+                )}
               </div>
 
-              <div>
-                <h4 className="border-b border-border pb-2 text-sm font-semibold">Training</h4>
+              <div className="grid grid-cols-1 divide-y divide-border border-y border-border @min-[21rem]:grid-cols-3 @min-[21rem]:divide-x @min-[21rem]:divide-y-0">
                 <DetailHtmlSection
                   label="Armor Proficiencies"
                   html={armorHtml}
@@ -186,32 +179,25 @@ export function ClassStep({
               </div>
 
               {classFeatures.length > 0 && (
-                <div className="border-t border-border pt-4">
-                  <div className="flex items-center gap-1.5 mb-3">
-                    <span className="text-xs font-semibold uppercase text-muted-foreground">
-                      Signature Features
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {classFeatures.map((feature) => (
-                      <TraitTooltip
-                        key={`${feature.name}|${feature.source ?? ''}`}
-                        previewKey={JSON.stringify([
-                          'class-feature',
-                          selectedClass.name,
-                          selectedClass.source,
-                          feature.name,
-                          feature.source,
-                          feature.entries,
-                        ])}
-                        name={feature.name}
-                        source={feature.source}
-                        entries={feature.entries}
-                        recursiveLookup={recursiveLookup}
-                      />
-                    ))}
-                  </div>
-                </div>
+                <DetailFeatures label="Class Features">
+                  {classFeatures.map((feature) => (
+                    <TraitTooltip
+                      key={`${feature.name}|${feature.source ?? ''}`}
+                      previewKey={JSON.stringify([
+                        'class-feature',
+                        selectedClass.name,
+                        selectedClass.source,
+                        feature.name,
+                        feature.source,
+                        feature.entries,
+                      ])}
+                      name={feature.name}
+                      source={feature.source}
+                      entries={feature.entries}
+                      recursiveLookup={recursiveLookup}
+                    />
+                  ))}
+                </DetailFeatures>
               )}
             </>
           )

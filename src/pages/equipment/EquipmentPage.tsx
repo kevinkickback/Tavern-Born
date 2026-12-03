@@ -223,24 +223,13 @@ export function EquipmentPage() {
         onDismiss={handleDismissEquipHint}
         dismissOnReferenceAction
       >
-        Toggle <strong>Equip</strong> on armor, weapons, and worn magic items to mark them active
-        and applying their effect.
+        Toggle <strong>Equipped</strong> on armor, weapons, and worn magic items to apply their
+        effect.
       </AnchoredHint>
 
       <WorkspaceBody className="flex overflow-hidden">
         <SplitPane
-          className={cn(
-            'my-0 h-full overflow-visible',
-            !inventoryCollapsed && !detailCollapsed && 'gap-3',
-          )}
-          leftClassName={cn(
-            'rounded-lg bg-workspace-pane',
-            inventoryCollapsed ? 'border-0' : 'border border-border',
-          )}
-          rightClassName={cn(
-            'rounded-lg bg-workspace-detail',
-            detailCollapsed ? 'border-0' : 'border border-border',
-          )}
+          className="h-full overflow-visible"
           leftCollapsed={inventoryCollapsed}
           rightCollapsed={detailCollapsed}
           onLeftCollapsedChange={setInventoryCollapsed}

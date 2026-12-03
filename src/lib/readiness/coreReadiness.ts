@@ -6,8 +6,19 @@ import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
 import { isPointBuyComplete } from '@/lib/calculations/abilityScoreMethods'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getRacialSourceDisplayName } from '@/lib/calculations/raceDisplay'
+import {
+  buildChoiceKey,
+  buildChoiceOwner,
+  buildChoiceSource,
+  buildProficiencyChoiceTypes,
+  type CollectBuildChoice,
+  PROFICIENCY_MANAGEMENT_PATH,
+} from '@/lib/character/buildChoices'
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
-import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdentity'
+import {
+  type FeatOptionTarget,
+  getFeatOptionOwnerKey,
+} from '@/lib/character/commands/featCommandIdentity'
 import { getFeatSetupStatus, isFeatSetupComplete } from '@/lib/character/featSetupProgress'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
 import { getFixedFeatOptionKey, resolveFixedFeatGrant } from '@/lib/featGrants'
@@ -127,7 +138,19 @@ export function validateBaseScores(character: Character): CharacterReadinessIssu
   return []
 }
 
-export function validateProvenanceChoices(character: Character): CharacterReadinessIssue[] {
+const buildProvenanceLabels = {
+  ...buildProficiencyChoiceTypes,
+  feats: 'Feat Selection',
+  spells: 'Spell Selection',
+  features: 'Feature Selection',
+  featOptions: 'Feat Options',
+} as const
+
+export function validateProvenanceChoices(
+  character: Character,
+  collect?: CollectBuildChoice,
+  featsByKey?: Readonly<Record<string, Feat5e>>,
+): CharacterReadinessIssue[] {
   const sectionByDomain = {
     skills: 'proficiencies',
     languages: 'proficiencies',
@@ -168,36 +191,102 @@ export function validateProvenanceChoices(character: Character): CharacterReadin
     }
     return undefined
   }
-  return (character.provenance?.choices ?? [])
-    .filter(
-      (choice) =>
-        choice.status !== 'resolved' ||
-        choice.selected.length < choice.chooseCount ||
-        choice.selected.length > choice.chooseCount ||
-        (choice.domain === 'tools' && choice.selected.some(normalizeGenericToolChoice)),
-    )
-    .map((choice) =>
-      readinessIssue(
-        provenanceChoiceReadinessId(choice.id),
-        'blocking',
-        sectionByDomain[choice.domain],
-        `Finish ${
-          choice.sourceTag.label === choice.sourceTag.sourceName
-            ? getRacialSourceDisplayName(character, choice.sourceTag)
-            : choice.sourceTag.label
-        }`,
-        choice.domain === 'tools' && choice.selected.some(normalizeGenericToolChoice)
-          ? 'Clear the saved tool category and choose a specific tool.'
-          : `${getRacialSourceDisplayName(character, choice.sourceTag)} offers ${choice.chooseCount} ${choice.domain} ${choice.chooseCount === 1 ? 'selection' : 'selections'}; ${choice.selected.length} chosen.`,
-        targetForChoice(choice),
-      ),
-    )
+  return (character.provenance?.choices ?? []).flatMap((choice) => {
+    const { domain, sourceTag: tag } = choice
+    const genericTool = domain === 'tools' && choice.selected.some(normalizeGenericToolChoice)
+    const incomplete =
+      choice.status !== 'resolved' || choice.selected.length !== choice.chooseCount || genericTool
+    const canShowInBuild =
+      domain !== 'equipment' && domain !== 'abilityBonuses' && tag.sourceType !== 'manual'
+    if (!incomplete && !(collect && canShowInBuild)) return []
+
+    const id = provenanceChoiceReadinessId(choice.id)
+    const destination = targetForChoice(choice)
+    const ownerName = getRacialSourceDisplayName(character, tag)
+    const section = sectionByDomain[domain]
+    if (collect && canShowInBuild) {
+      const title = buildProvenanceLabels[domain]
+      const scope =
+        tag.sourceType === 'race' || tag.sourceType === 'subrace'
+          ? 'race'
+          : tag.sourceType === 'background'
+            ? 'background'
+            : tag.sourceType === 'class'
+              ? 'class'
+              : undefined
+      const missingFeat =
+        choice.domain === 'feats' &&
+        featsByKey &&
+        choice.selected.length > 0 &&
+        (choice.selectedRefs?.length !== choice.selected.length ||
+          choice.selectedRefs.some(
+            ({ name, source }) => !source?.trim() || !featsByKey[getEntityLookupKey(name, source)],
+          ))
+      collect({
+        id: JSON.stringify([
+          'provenance',
+          buildChoiceKey(tag.sourceType, tag.sourceName, tag.sourceRef),
+          choice.id,
+        ]),
+        issueIds: [id],
+        ...buildChoiceOwner(tag.sourceType, tag.sourceName, tag.sourceRef, ownerName),
+        label: tag.label && tag.label !== tag.sourceName ? `${title} · ${tag.label}` : title,
+        type: title,
+        selected:
+          choice.selectedRefs?.map((value) => buildChoiceSource(value.name, value.source)) ??
+          choice.selected,
+        required: choice.chooseCount > 0,
+        status: missingFeat
+          ? 'unavailable'
+          : !incomplete
+            ? 'complete'
+            : genericTool || choice.selected.length >= choice.chooseCount
+              ? 'invalid'
+              : 'incomplete',
+        progress: { selected: choice.selected.length, required: choice.chooseCount },
+        editor:
+          section === 'proficiencies'
+            ? { kind: 'proficiency', id: choice.id, scope }
+            : choice.domain === 'feats' && scope
+              ? { kind: 'granted-feat', id: choice.id, scope }
+              : undefined,
+        destination:
+          destination ??
+          (section === 'proficiencies'
+            ? PROFICIENCY_MANAGEMENT_PATH
+            : section === 'feats'
+              ? '/feats'
+              : section === 'spells'
+                ? '/spells'
+                : '/build/class'),
+      })
+    }
+    return incomplete
+      ? [
+          readinessIssue(
+            id,
+            'blocking',
+            section,
+            `Finish ${
+              choice.sourceTag.label === choice.sourceTag.sourceName
+                ? ownerName
+                : choice.sourceTag.label
+            }`,
+            genericTool
+              ? 'Clear the saved tool category and choose a specific tool.'
+              : `${ownerName} offers ${choice.chooseCount} ${choice.domain} ${choice.chooseCount === 1 ? 'selection' : 'selections'}; ${choice.selected.length} chosen.`,
+            destination,
+          ),
+        ]
+      : []
+  })
 }
 
 export function validateFeatSetup(
   character: Character,
   featsByKey: Readonly<Record<string, Feat5e>> | undefined,
   featExpertiseFeats?: readonly Feat5e[],
+  collect?: CollectBuildChoice,
 ): CharacterReadinessIssue[] {
   if (!featsByKey) return []
   const featCatalog = featExpertiseFeats ?? Object.values(featsByKey)
@@ -320,11 +409,43 @@ export function validateFeatSetup(
       const complete = isKnownFeatExpertiseTarget(feat.target)
         ? getFeatSetupStatus(character, character, feat.target, featCatalog).complete
         : isFeatSetupComplete(data, feat.options)
-      if (!data || !hasFeatOptions(data) || complete) return []
+      if (!data || !hasFeatOptions(data)) return []
       const featKey = getEntityLookupKey(data.name, data.source)
+      const issueId = featSetupReadinessId(featKey, feat.className, feat.classLevel, feat.ownerKey)
+      const owner = getFeatOptionOwnerKey(feat.target)
+      if (collect && owner && feat.target.source?.trim()) {
+        const options = feat.options
+        collect({
+          id: JSON.stringify(['feat-setup', featKey, owner]),
+          issueIds: [issueId],
+          ...buildChoiceOwner('feat', data.name, data.source),
+          detail: feat.className ? `${feat.className} · Level ${feat.classLevel}` : undefined,
+          label: `${data.name} Options`,
+          type: 'Feat Options',
+          required: true,
+          status: complete ? 'complete' : options ? 'invalid' : 'incomplete',
+          selected: options
+            ? [
+                ...(options.skills ?? []),
+                ...(options.languages ?? []),
+                ...(options.tools ?? []),
+                ...(options.spells ?? []),
+                ...[
+                  options.abilityScore,
+                  options.expertiseSkill,
+                  options.optionalFeature,
+                  options.spellcastingClass,
+                ].filter((value): value is string => !!value),
+              ]
+            : [],
+          editor: { kind: 'feat-setup', target: feat.target },
+          destination: '/feats?view=character',
+        })
+      }
+      if (complete) return []
       return [
         readinessIssue(
-          featSetupReadinessId(featKey, feat.className, feat.classLevel, feat.ownerKey),
+          issueId,
           'blocking',
           'feats',
           `Finish setting up ${data.name}`,

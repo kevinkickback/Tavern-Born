@@ -43,9 +43,9 @@ afterEach(() => {
   useGameDataStore.setState({ gameData: null })
 })
 
-test('existing Class checkbox adopts a spell section without preparing spells or losing a latest unrelated edit', () => {
+test('Class adds a spell section without preparing spells or losing a latest unrelated edit', () => {
   render(<Flow />)
-  const button = screen.getByRole('checkbox', { name: /Additional Cleric Spells/ })
+  const button = screen.getByRole('button', { name: 'Add Additional Cleric Spells' })
   const before = useCharacterStore.getState().activeCharacter!
   act(() => {
     useCharacterStore.setState({ activeCharacter: { ...before, name: 'Latest name' } })
@@ -65,7 +65,7 @@ test.each([
   'source settings',
 ] as const)('a captured new adoption rejects changed %s', (change) => {
   render(<Flow />)
-  const button = screen.getByRole('checkbox', { name: /Additional Cleric Spells/ })
+  const button = screen.getByRole('button', { name: 'Add Additional Cleric Spells' })
   act(() => {
     if (change === 'catalog')
       useGameDataStore.setState({ gameData: { ...fixture.gameData, optionalClassSections: [] } })
@@ -86,8 +86,8 @@ test.each([
 
 test('captured Clear stays source-free after the catalog disappears', () => {
   render(<Flow />)
-  fireEvent.click(screen.getByRole('checkbox', { name: /Additional Cleric Spells/ }))
-  const button = screen.getByRole('checkbox', { name: /Additional Cleric Spells/ })
+  fireEvent.click(screen.getByRole('button', { name: 'Add Additional Cleric Spells' }))
+  const button = screen.getByRole('button', { name: 'Remove Additional Cleric Spells' })
   act(() => {
     useGameDataStore.setState({ gameData: null })
     fireEvent.click(button)

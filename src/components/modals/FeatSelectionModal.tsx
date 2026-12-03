@@ -97,6 +97,8 @@ export interface FeatSelectionModalProps {
   onOpenChange: (open: boolean) => void
   feats: Feat5e[]
   maxSelections: number
+  minSelections?: number
+  title?: string
   initialSelectedIds?: string[]
   characterSnapshot: PrereqCharacterSnapshot
   requirePrerequisites?: boolean
@@ -110,6 +112,8 @@ export function FeatSelectionModal({
   onOpenChange,
   feats,
   maxSelections,
+  minSelections = 0,
+  title = 'Select Feats',
   initialSelectedIds = [],
   characterSnapshot,
   requirePrerequisites = false,
@@ -228,7 +232,7 @@ export function FeatSelectionModal({
     <SelectionModal
       open={open}
       onOpenChange={onOpenChange}
-      title="Select Feats"
+      title={title}
       items={feats}
       getItemId={getFeatSelectionKey}
       renderCard={renderCard}
@@ -241,15 +245,20 @@ export function FeatSelectionModal({
           : undefined
       }
       getConfirmationError={
-        requirePrerequisites
-          ? (ids) =>
-              [...ids].some(
-                (id) =>
-                  !prereqMap.has(id) ||
-                  (!initialSelectedIds.includes(id) && !prereqMap.get(id)?.met),
+        minSelections > 0 || requirePrerequisites
+          ? (ids) => {
+              if (ids.size < minSelections)
+                return `Choose ${minSelections} feat${minSelections === 1 ? '' : 's'}.`
+              if (
+                requirePrerequisites &&
+                [...ids].some(
+                  (id) =>
+                    !prereqMap.has(id) ||
+                    (!initialSelectedIds.includes(id) && !prereqMap.get(id)?.met),
+                )
               )
-                ? 'A selected feat is unavailable or no longer meets its prerequisites.'
-                : undefined
+                return 'A selected feat is unavailable or no longer meets its prerequisites.'
+            }
           : undefined
       }
       swapOnLimit={swapOnLimit}

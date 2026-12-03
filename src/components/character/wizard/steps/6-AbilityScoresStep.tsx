@@ -1,3 +1,4 @@
+import { RacialAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
 import {
   AbilityScoreEditor,
   AbilityScoreMethodTabs,
@@ -5,7 +6,11 @@ import {
 import { Tabs } from '@/components/ui/tabs'
 import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
 import type { AbilityScoreMethod } from '@/lib/calculations/abilityScoreMethods'
-import type { AbilityName, BackgroundAbilityData } from '@/lib/calculations/abilityScores'
+import {
+  type AbilityName,
+  type BackgroundAbilityData,
+  hasFlexibleRaceOriginAsi,
+} from '@/lib/calculations/abilityScores'
 import { getAbilityScoreCap } from '@/lib/calculations/gameRules'
 import { projectDraftAbilityBonuses } from '../projectDraftAbilityBonuses'
 import type { CharacterWizardData, StepProps } from '../types'
@@ -22,7 +27,8 @@ export function AbilityScoresStep({
   backgroundAbilityData,
 }: AbilityScoresStepProps) {
   const method = data.abilityScoreMethod
-  const { abilityBonuses } = projectDraftAbilityBonuses(data, raceResolution, backgroundAbilityData)
+  const { abilityBonuses, raceAsiData, raceSelection, showRaceOriginBonuses } =
+    projectDraftAbilityBonuses(data, raceResolution, backgroundAbilityData)
 
   const setAllScores = (next: CharacterWizardData['abilityScores']) => {
     onChange({ abilityScores: next })
@@ -52,6 +58,19 @@ export function AbilityScoresStep({
               setScore={setScore}
               setAllScores={setAllScores}
             />
+            {showRaceOriginBonuses && (
+              <RacialAbilityBonusPanel
+                data={raceAsiData}
+                selections={data.raceAsiChoices}
+                distribution={data.raceAsiBlockIndex}
+                onDistributionChange={
+                  hasFlexibleRaceOriginAsi(raceSelection.race, raceSelection.subrace)
+                    ? (value) => onChange({ raceAsiBlockIndex: value, raceAsiChoices: [] })
+                    : undefined
+                }
+                onChoicesChange={(raceAsiChoices) => onChange({ raceAsiChoices })}
+              />
+            )}
           </div>
         </div>
       </Tabs>

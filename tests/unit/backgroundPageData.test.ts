@@ -1,9 +1,15 @@
 import { describe, expect, test } from 'vitest'
+import { parseBackgrounds } from '@/lib/5etools/parsers/basic'
 import type { BackgroundAbilityData } from '@/lib/calculations/abilityScores'
-import { getPendingBackgroundAbilityRows } from '@/lib/provenance'
-import { getBackgroundAbilitySummary } from '@/pages/build/background/model/data'
+import {
+  applyBackgroundGrants,
+  emptyProvenance,
+  getPendingBackgroundAbilityRows,
+} from '@/lib/provenance'
+import { getBackgroundProficiencyDetails } from '@/pages/build/background/model/data'
+import type { Background5e } from '@/types/5etools'
 
-describe('getBackgroundAbilitySummary', () => {
+describe('getPendingBackgroundAbilityRows', () => {
   const options =
     'Choose 2 abilities from STR, DEX, CON (+2 and +1, one bonus per ability) or Choose 3 abilities from STR, DEX, CON (+1 each)'
   const abilityData: BackgroundAbilityData = {
@@ -18,21 +24,6 @@ describe('getBackgroundAbilitySummary', () => {
       },
     ],
   }
-
-  test('describes every parsed assignment pattern and the current selection', () => {
-    expect(getBackgroundAbilitySummary(abilityData, 0, ['strength', 'dexterity'])).toEqual({
-      current: 'STR +2 · DEX +1',
-      options,
-    })
-  })
-
-  test('does not present an incomplete or duplicate assignment as configured', () => {
-    expect(getBackgroundAbilitySummary(abilityData, 1, ['strength', 'strength', ''])).toMatchObject(
-      {
-        current: 'Not configured',
-      },
-    )
-  })
 
   test('builds a pending source row from parsed patterns until the assignment is complete', () => {
     expect(getPendingBackgroundAbilityRows(abilityData, 0, [])).toEqual([
@@ -49,4 +40,35 @@ describe('getBackgroundAbilitySummary', () => {
     ])
     expect(getPendingBackgroundAbilityRows(abilityData, 0, ['strength', 'dexterity'])).toEqual([])
   })
+})
+
+test('summarizes a single tool pick across two authored categories with no item list', () => {
+  const [background] = parseBackgrounds([
+    {
+      name: 'Far Traveler',
+      source: 'SCAG',
+      toolProficiencies: [{ choose: { from: ['musical instrument', 'gaming set'], count: 1 } }],
+    },
+  ]) as Background5e[]
+  const rules = applyBackgroundGrants(background, emptyProvenance())
+  const details = getBackgroundProficiencyDetails(background, rules).tools
+  expect(details.badges.map(({ label }) => label)).toEqual([
+    'Choose 1 musical instrument or gaming set',
+  ])
+  expect(details.choices).toEqual([])
+})
+
+test('keeps separate tool offers that have identical wording', () => {
+  const background = {
+    name: 'House Agent',
+    source: 'ERLW',
+    toolProficiencies: [{ anyMusicalInstrument: true }, { anyMusicalInstrument: true }],
+  }
+  const rules = applyBackgroundGrants(background, emptyProvenance())
+  const { badges } = getBackgroundProficiencyDetails(background, rules).tools
+  expect(badges.map(({ label }) => label)).toEqual([
+    'Choose 1 musical instrument',
+    'Choose 1 musical instrument',
+  ])
+  expect(new Set(badges.map(({ id }) => id)).size).toBe(2)
 })

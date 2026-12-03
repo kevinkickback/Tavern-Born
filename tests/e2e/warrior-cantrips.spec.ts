@@ -13,12 +13,9 @@ import {
 
 async function openSetup(page: Page, name: string) {
   await page.getByRole('link', { name: 'Class', exact: true }).click()
-  const level = page.getByRole('button', { name: /^Level 2,/ })
-  if ((await level.getAttribute('data-state')) === 'closed') await level.click()
   const section = page
-    .getByText('Spell Selection', { exact: true })
-    .locator('xpath=../..')
-    .locator('..')
+    .getByRole('region', { name: 'Level 2 options' })
+    .getByRole('group', { name: 'Spell Selection', exact: true })
   await section.getByRole('button', { name: /^(Choose|Edit)$/ }).click()
   return page.getByRole('dialog', { name: `${name} spells at level 2`, exact: true })
 }
@@ -51,10 +48,9 @@ for (const [name, source] of [
     await page.reload()
     await selectCharacterFromHome(page, character.name)
     await page.getByRole('link', { name: 'Class', exact: true }).click()
-    const level = page.getByRole('button', { name: /^Level 2,/ })
-    if ((await level.getAttribute('data-state')) === 'closed') await level.click()
+    await expect(page.getByRole('region', { name: 'Level 2 options' })).toBeVisible()
     if (source === 'PHB')
-      await page.getByRole('checkbox', { name: /Fighting Style Options/ }).check()
+      await page.getByRole('button', { name: /Add Fighting Style Options/ }).click()
     await page
       .getByRole('group', { name: 'Fighting Style', exact: true })
       .getByRole('button', { name: 'Choose', exact: true })
@@ -85,7 +81,9 @@ for (const [name, source] of [
     await draft.getByRole('button', { name: 'Finish', exact: true }).click()
     await expect(draft).toHaveCount(0)
     await page.getByRole('link', { name: 'Spells', exact: true }).click()
-    const profile = page.getByRole('region', { name: new RegExp(name) })
+    const classSpells = page.getByRole('tab', { name: new RegExp('^' + name + ' ') })
+    await classSpells.click()
+    const profile = page.getByRole('region', { name: new RegExp('^' + name + ' spells$', 'i') })
     await expect(profile.getByRole('button', { name: 'Guidance', exact: true })).toBeVisible()
     await expect(profile.getByRole('button', { name: 'Resistance', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Save character', exact: true }).click()

@@ -139,6 +139,12 @@ test('exact saved printing is highlighted; opening, Cancel and unchanged Confirm
     character.provenance!.choices.find((entry) => entry.domain === 'feats')!.selectedRefs![0]
       .options,
   ).toEqual({ skills: ['Arcana'] })
+  await user.click(screen.getByRole('button', { name: 'Edit feat options' }))
+  const options = within(screen.getByRole('dialog'))
+  expect(options.getByRole('button', { name: 'Finish' }).hasAttribute('disabled')).toBe(false)
+  await user.keyboard('{Escape}')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(useCharacterStore.getState().activeCharacter).toBe(character)
 })
 
 test.each([
@@ -151,6 +157,7 @@ test.each([
   showPage(character)
   const user = userEvent.setup()
   expect(screen.getByText('Training · BOOK-B')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Edit feat options' })).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Change' }))
   let dialog = within(screen.getByRole('dialog'))
   expect(dialog.queryByText('BOOK-B')).toBeNull()

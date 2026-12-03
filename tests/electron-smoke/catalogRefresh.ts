@@ -331,8 +331,8 @@ test('opens the wizard and a saved Builder character during catalog refresh', as
 
     const builderStarted = performance.now()
     await page.getByRole('heading', { level: 3, name: characterName }).click()
-    await page.getByRole('button', { name: 'Builder' }).click()
-    await expect(page.getByRole('complementary', { name: 'Builder navigation' })).toBeVisible()
+    await page.getByRole('button', { name: 'Editor', exact: true }).click()
+    await expect(page.getByRole('complementary', { name: 'Editor navigation' })).toBeVisible()
     const builderMs = performance.now() - builderStarted
     await expect(
       page
@@ -366,7 +366,7 @@ test('opens the wizard and a saved Builder character during catalog refresh', as
       Reflect.get(window, 'catalogRefreshFrameGap')(),
     )
     expect(await catalogStamp(page)).toEqual(accepted)
-    await expect(page.getByRole('complementary', { name: 'Builder navigation' })).toBeVisible()
+    await expect(page.getByRole('complementary', { name: 'Editor navigation' })).toBeVisible()
     await update.click()
     await page.getByRole('button', { name: 'Apply game data update' }).click()
     await expect(status).toHaveText('Additional Content Loaded')

@@ -145,7 +145,7 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
   await page.getByRole('button', { name: 'Increase Ring of Testing quantity' }).click()
   await expect(page.getByText('10.0 / 150 lb')).toBeVisible()
 
-  const equipHint = page.getByRole('status').filter({ hasText: 'Toggle Equip' })
+  const equipHint = page.getByRole('button', { name: 'Dismiss hint', exact: true })
   await expect(equipHint).toBeVisible()
   await page.getByRole('switch', { name: 'Equip Ring of Testing' }).click()
   await expect(equipHint).toHaveCount(0)
@@ -155,7 +155,7 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
   await expect(page.getByText('1 / 3')).toBeVisible()
 
   await page.setViewportSize({ width: 900, height: 720 })
-  await expect(page.getByRole('complementary', { name: 'Builder navigation' })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Editor navigation' })).toBeVisible()
 
   const paneSwitcher = page.getByRole('tablist', { name: 'Workspace pane' })
   await expect(paneSwitcher).toBeVisible()

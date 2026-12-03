@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getClassChoiceDeclaration } from '@/lib/character/classChoiceIdentity'
 import { getCharacterClassChoices } from '@/lib/character/classChoiceOptions'
 import { applyClassChoiceSelectionCommand } from '@/lib/character/commands/classChoiceCommands'
@@ -9,6 +10,7 @@ import {
   setOptionalClassAdoptionCommand,
 } from '@/lib/character/commands/optionalClassFeatureCommands'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
+import { getCharacterReadiness } from '@/lib/readiness/characterReadiness'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -16,6 +18,7 @@ import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { resetCharacterStore, setActiveCharacter } from '../fixtures/characterStoreFixtures'
 import { makeOptionalDeclarationCatalog } from '../fixtures/optionalClassDeclarationFixtures'
+import { chooseWorkbenchOption } from '../fixtures/workbenchChoiceFixtures'
 
 beforeEach(() => {
   resetCharacterStore()
@@ -76,13 +79,13 @@ test('independent same-name subclass setup and unsupported diagnostic remain out
       </Routes>
     </MemoryRouter>,
   )
-  const trigger = await screen.findByRole('button', { name: /^Level 10,/ })
-  if (trigger.getAttribute('data-state') === 'closed') fireEvent.click(trigger)
-  const panel = screen.getByRole('tabpanel', { name: /^Nature's Veil/ })
+  await screen.findByRole('region', { name: 'Level 10 options' })
+
+  const panel = screen.getByRole('region', { name: /^Nature's Veil/ })
   const independent = screen.getByRole('group', { name: "Nature's Veil 1" })
   expect(within(independent).getByRole('button', { name: 'Choose' })).toBeTruthy()
   expect(panel.contains(independent)).toBe(false)
-  const diagnostic = within(screen.getByRole('region', { name: /^Level 10,/ })).getByText(
+  const diagnostic = within(screen.getByRole('region', { name: 'Level 10 options' })).getByText(
     /No rule was guessed/,
   )
   expect(panel.contains(diagnostic)).toBe(false)
@@ -125,18 +128,9 @@ test('actual Class page offers only the selected subclass replacement and restor
       </Routes>
     </MemoryRouter>,
   )
-  const trigger = (
-    await screen.findByText('Level 8', { selector: '[data-slot="accordion-trigger"] span' })
-  ).closest('button')!
-  if (trigger.getAttribute('data-state') === 'closed') fireEvent.click(trigger)
-  const optional = (await screen.findByRole('tab', {
-    name: /Blessed Strikes/,
-  })) as HTMLInputElement
-  const standard = screen.getByRole('tab', { name: /^Divine Strike/ }) as HTMLInputElement
-  expect(optional.getAttribute('aria-selected')).toBe('false')
-  expect(standard.getAttribute('aria-selected')).toBe('true')
-  expect(screen.getAllByRole('tab', { name: /Blessed Strikes/ })).toHaveLength(1)
-  fireEvent.mouseDown(optional, { button: 0, ctrlKey: false })
+  await screen.findByRole('region', { name: 'Level 8 options' })
+
+  await chooseWorkbenchOption('Divine Strike replacement', 'Blessed Strikes')
   const target = 'subclass-feature|blessed strikes|cleric|phb|life|phb|8|tce'
   await waitFor(() =>
     expect(useCharacterStore.getState().activeCharacter?.optionalClassFeatureAdoptions).toEqual([
@@ -145,23 +139,19 @@ test('actual Class page offers only the selected subclass replacement and restor
   )
   expect(screen.queryByRole('button', { name: 'View Blessed Strikes' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: 'Blessed Strikes' }))
-  expect(await screen.findByRole('heading', { name: 'Blessed Strikes' })).toBeDefined()
+  expect(await screen.findByRole('heading', { level: 3, name: 'Blessed Strikes' })).toBeDefined()
   const reopened = characterPersistenceSchema.parse(
     JSON.parse(JSON.stringify(useCharacterStore.getState().activeCharacter)),
   )
   expect(reopened.features.some((row) => row.name === 'Blessed Strikes')).toBe(false)
-  fireEvent.mouseDown(screen.getByRole('tab', { name: /^Divine Strike/ }), {
-    button: 0,
-    ctrlKey: false,
-  })
+  await chooseWorkbenchOption('Divine Strike replacement', 'Divine Strike')
   await waitFor(() =>
     expect(useCharacterStore.getState().activeCharacter?.optionalClassFeatureAdoptions).toEqual([]),
   )
-  expect(
-    (screen.getByRole('tab', { name: /^Divine Strike/ }) as HTMLElement).getAttribute(
-      'aria-selected',
-    ),
-  ).toBe('true')
+  expect(screen.getByRole('combobox', { name: 'Divine Strike replacement' })).toBeTruthy()
+  const standardRules = await screen.findByRole('region', { name: 'Class features' })
+  fireEvent.click(within(standardRules).getByRole('button', { name: 'Divine Strike' }))
+  expect(await screen.findByRole('heading', { level: 3, name: 'Divine Strike' })).toBeTruthy()
 })
 
 test.each([
@@ -222,12 +212,12 @@ test.each([
       </Routes>
     </MemoryRouter>,
   )
-  const level = await screen.findByRole('button', { name: /^Level 3,/ })
-  if (level.getAttribute('data-state') === 'closed') fireEvent.click(level)
+  const level = await screen.findByRole('region', { name: 'Level 3 options' })
+
   if (source === 'XPHB') {
     // Current 2024 page policy filters replaced legacy subclasses. A complete-catalog
     // copied-UID activity positive does not authorize showing that filtered page route.
-    expect(screen.queryByRole('tab', { name: /^Primal Companion/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Change Primal Companion for/ })).toBeNull()
     const request = {
       owner,
       target: 'subclass-feature|primal companion|ranger|phb|beast master|phb|3|tce',
@@ -269,19 +259,32 @@ test.each([
     ).not.toThrow()
     return
   }
-  const standard = () => screen.getByRole('tab', { name: /^Ranger's Companion/ })
-  const optional = () => screen.getByRole('tab', { name: /^Primal Companion/ })
-  const standardPanel = screen.getByRole('tabpanel', { name: /^Ranger's Companion/ })
+  const standardPanel = screen.getByRole('region', { name: /^Ranger's Companion/ })
   expect(within(standardPanel).getByRole('group', { name: "Ranger's Companion" })).toBeTruthy()
   expect(screen.queryByRole('button', { name: /^Choose Ranger's Companion/ })).toBeNull()
-  fireEvent.keyDown(optional(), { key: 'Enter' })
-  const panel = await screen.findByRole('tabpanel', { name: /^Primal Companion/ })
+  await chooseWorkbenchOption("Ranger's Companion replacement", 'Primal Companion')
+  const panel = await screen.findByRole('region', { name: /^Primal Companion/ })
   expect(within(panel).getByRole('group', { name: 'Primal Companion' })).toBeTruthy()
   expect(screen.queryByRole('group', { name: "Ranger's Companion" })).toBeNull()
   expect(currentChoices().map((row) => row.label)).toContain('Primal Companion')
   expect(currentChoices().map((row) => row.label)).not.toContain("Ranger's Companion")
+  const buildChoices = getCharacterReadiness(active(), {
+    calculation: createCharacterCalculationContext(active(), fixture.data.lookups!),
+    includeBuildChoices: true,
+  }).buildChoices!
+  expect(
+    buildChoices.find(
+      ({ label, editor }) => label === 'Primal Companion' && editor?.kind === 'optional-class',
+    ),
+  ).toMatchObject({
+    sourceHeading: 'Subclass: Beast Master',
+    source: 'Ranger (PHB) · Beast Master (PHB)',
+  })
   // One companion allocation plus the independent spell gain at this PHB level.
-  expect(within(level).getByText('2 pending choices', { exact: true })).toBeTruthy()
+  expect(within(level).getByRole('group', { name: 'Spell Selection' })).toBeTruthy()
+  expect(
+    within(within(panel).getByRole('group', { name: 'Primal Companion' })).queryByText('Complete'),
+  ).toBeNull()
   expect(() =>
     applyClassChoiceSelectionCommand(active(), standardChoice, [], {
       classes: fixture.data.classes,
@@ -291,9 +294,7 @@ test.each([
   await act(() => {
     setActiveCharacter(characterPersistenceSchema.parse(JSON.parse(JSON.stringify(active()))))
   })
-  expect(screen.getByRole('tab', { name: /^Primal Companion/ }).getAttribute('aria-selected')).toBe(
-    'true',
-  )
+  expect(screen.getByRole('button', { name: /Change Primal Companion for/ })).toBeTruthy()
   await act(() => {
     useCharacterStore
       .getState()
@@ -307,7 +308,7 @@ test.each([
       .updateCharacter(active().id, { variantRules: { optionalClassFeatures: true } })
   })
   expect(
-    within(screen.getByRole('tabpanel', { name: /^Primal Companion/ })).getByRole('group', {
+    within(screen.getByRole('region', { name: /^Primal Companion/ })).getByRole('group', {
       name: 'Primal Companion',
     }),
   ).toBeTruthy()
@@ -328,17 +329,16 @@ test.each([
     useGameDataStore.setState({ gameData: fixture.data })
   })
   expect(
-    within(await screen.findByRole('tabpanel', { name: /^Primal Companion/ })).getByRole('group', {
+    within(await screen.findByRole('region', { name: /^Primal Companion/ })).getByRole('group', {
       name: 'Primal Companion',
     }),
   ).toBeTruthy()
   expect(JSON.stringify(active())).toBe(before)
-  fireEvent.keyDown(standard(), { key: 'Enter' })
+  await chooseWorkbenchOption("Ranger's Companion replacement", "Ranger's Companion")
   expect(
-    within(await screen.findByRole('tabpanel', { name: /^Ranger's Companion/ })).getByRole(
-      'group',
-      { name: "Ranger's Companion" },
-    ),
+    within(await screen.findByRole('region', { name: /^Ranger's Companion/ })).getByRole('group', {
+      name: "Ranger's Companion",
+    }),
   ).toBeTruthy()
   expect(currentChoices().map((row) => row.label)).not.toContain('Primal Companion')
   expect(() =>

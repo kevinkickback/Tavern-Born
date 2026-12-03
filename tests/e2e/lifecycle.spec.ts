@@ -140,7 +140,7 @@ test('import -> edit portrait -> save -> reload persists character changes', asy
     'page',
   )
   await page.goBack()
-  const builder = page.getByRole('complementary', { name: 'Builder navigation' })
+  const builder = page.getByRole('complementary', { name: 'Editor navigation' })
   await selectCharacterFromHome(page, fixture.name)
   await builder.getByRole('link', { name: 'Portrait' }).click()
   await expect(page).toHaveURL(/\/details\/portrait$/)

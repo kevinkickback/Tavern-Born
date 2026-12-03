@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { INITIAL_CHARACTER_DATA } from '@/components/character/wizard/constants'
 import { RaceStep } from '@/components/character/wizard/steps/3-RaceStep'
@@ -9,6 +10,11 @@ import { buildInitialCharacter } from '@/lib/character/commands/originSelectionC
 import { buildRecursiveLookup } from '@/lib/renderer/recursiveTooltip'
 import { createCharacterEditingDraft } from '@/store/characterEditingContext'
 import type { Race5e } from '@/types/5etools'
+
+Element.prototype.hasPointerCapture = () => false
+Element.prototype.setPointerCapture = () => undefined
+Element.prototype.releasePointerCapture = () => undefined
+Element.prototype.scrollIntoView = () => undefined
 
 describe('RaceStep', () => {
   afterEach(() => {
@@ -55,10 +61,10 @@ describe('RaceStep', () => {
         }}
       />,
     )
-    expect(Boolean(queryByRole('tab', { name: 'Choices' }))).toBe(available)
+    expect(Boolean(queryByRole('combobox', { name: /^Weapons ·/ }))).toBe(available)
   })
 
-  test('shortens complete lineage labels while selection values and opening stay unchanged', () => {
+  test('shortens complete lineage labels while selection values and opening stay unchanged', async () => {
     const child = { name: 'Dragonborn (Draconblood; Brass)', source: 'EGW' } as Race5e
     const parent = {
       name: 'Dragonborn',
@@ -86,15 +92,17 @@ describe('RaceStep', () => {
       />,
     )
     expect(getByRole('heading', { name: /Dragonborn\s*\(Draconblood: Brass\)/ })).toBeTruthy()
-    fireEvent.mouseDown(getByRole('tab', { name: 'Choices' }), { button: 0 })
-    expect(getByRole('button', { name: 'Draconblood: Brass · EGW' })).toBeTruthy()
+    const user = userEvent.setup()
+    const lineage = getByRole('combobox', { name: 'Subrace' })
+    expect(lineage.textContent).toBe('Draconblood: Brass · EGW')
+    await user.click(lineage)
     expect(
-      getAllByRole('button', { name: /^(Forest|Draconblood: Brass|Zinc)/ }).map(
+      getAllByRole('option', { name: /^(Forest|Draconblood: Brass|Zinc)/ }).map(
         (button) => button.textContent,
       ),
     ).toEqual(['Draconblood: Brass · DMG', 'Draconblood: Brass · EGW', 'Forest', 'Zinc'])
     expect(onChange).not.toHaveBeenCalled()
-    fireEvent.click(getByRole('button', { name: 'Draconblood: Brass · DMG' }))
+    await user.click(getByRole('option', { name: 'Draconblood: Brass · DMG' }))
     expect(onChange).toHaveBeenCalledWith({
       subrace: child.name,
       subraceSource: 'DMG',
@@ -103,7 +111,7 @@ describe('RaceStep', () => {
     })
   })
 
-  test('requires an explicit source-backed 2014 Dragonborn ancestry and keeps later choices', () => {
+  test('allows leaving 2014 Dragonborn ancestry open and validates an explicit source-backed choice', async () => {
     const races = parseRaces(
       JSON.parse(readFileSync('resources/srd/data/races.json', 'utf-8')),
     ) as Race5e[]
@@ -124,17 +132,18 @@ describe('RaceStep', () => {
       />
     )
     const { getByRole, queryByRole, rerender } = render(step(data))
-    fireEvent.mouseDown(getByRole('tab', { name: 'Choices' }), { button: 0 })
     expect(getByRole('heading', { name: 'Draconic Ancestry' })).toBeTruthy()
     expect(queryByRole('button', { name: 'Default' })).toBeNull()
     const firstAncestry = { subrace: 'Dragonborn (Black)', subraceSource: 'PHB' }
     expect(onChange).not.toHaveBeenCalled()
     const pools = { races: [dragonborn], classes: [], backgrounds: [] }
-    expect(validateStep('race', data, pools)).toMatchObject({ valid: false })
-    expect(validateStep('review', data, pools)).toMatchObject({ valid: false })
+    expect(validateStep('race', data, pools)).toMatchObject({ valid: true })
+    expect(validateStep('review', data, pools)).toMatchObject({ valid: true })
     expect(validateStep('race', { ...data, ...firstAncestry }, pools).valid).toBe(true)
 
-    fireEvent.click(getByRole('button', { name: 'Green' }))
+    const user = userEvent.setup()
+    await user.click(getByRole('combobox', { name: 'Draconic Ancestry' }))
+    await user.click(getByRole('option', { name: 'Green' }))
     const chosen = { subrace: 'Dragonborn (Green)', subraceSource: 'PHB' }
     expect(onChange).toHaveBeenLastCalledWith({
       ...chosen,
@@ -183,13 +192,14 @@ describe('RaceStep', () => {
     expect(consoleError).not.toHaveBeenCalled()
   })
 
-  test('leaves multiple subraces unselected and keeps the parent description visible', () => {
+  test('leaves multiple subraces unselected while showing parent rules without lore', () => {
     const onChange = vi.fn()
     const races: Race5e[] = [
       {
         name: 'Human',
         source: 'PHB',
         entries: ['Short generic race text.'],
+        speed: 30,
         fluffEntries: [
           'Humans are diverse and ambitious, thriving in nearly every land and culture.',
         ],
@@ -215,7 +225,8 @@ describe('RaceStep', () => {
 
     expect(onChange).not.toHaveBeenCalled()
 
-    expect(document.body.textContent?.includes('diverse and ambitious')).toBe(true)
+    expect(document.body.textContent).toContain('30 ft.')
+    expect(document.body.textContent).not.toContain('diverse and ambitious')
   })
 
   test('sorts the displayed races across sources and defaults to the first displayed race', async () => {
@@ -294,7 +305,7 @@ describe('RaceStep', () => {
     expect(getByText('Versatile')).toBeTruthy()
   })
 
-  test('describes the chosen flexible mode alongside ordinary child fixed bonuses', () => {
+  test('lists both flexible bonuses and ordinary child grants alongside the current choice', () => {
     const child = { name: 'Child', source: 'TEST', ability: [{ con: 1 }] } as Race5e
     const parent = { name: 'Parent', source: 'TEST', lineage: true, subraces: [child] } as Race5e
     const { getByText, getByRole } = render(
@@ -313,10 +324,9 @@ describe('RaceStep', () => {
         races={[parent]}
       />,
     )
-    expect(getByText('CON +1 · Choose 3 abilities (+1 each)')).toBeTruthy()
-    fireEvent.mouseDown(getByRole('tab', { name: 'Choices' }), { button: 0 })
+    expect(getByText(/CON \+1 · Choose .* or CON \+1 · Choose 3 abilities/)).toBeTruthy()
     expect(
-      getByRole('region', { name: 'Race choices' }).contains(
+      getByRole('region', { name: 'Race Options' }).contains(
         getByRole('combobox', { name: 'Racial ability bonus +1, group 1, choice 1' }),
       ),
     ).toBe(true)

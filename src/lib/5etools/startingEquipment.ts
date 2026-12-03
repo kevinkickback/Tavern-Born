@@ -609,6 +609,16 @@ export function getEquipmentBlockSelection(
   return { optionKey: block.choiceKeys[0], needsReselection: Boolean(selected) }
 }
 
+export function needsStartingEquipmentPackageSelection(
+  block: ResolvedEquipmentBlock,
+  choices: readonly string[],
+): boolean {
+  return (
+    getEquipmentBlockSelection(block, choices).needsReselection ||
+    (block.choiceKeys.length > 1 && !choices[block.index])
+  )
+}
+
 export function isStartingEquipmentPackageAvailable(option: BackgroundStartingPackage): boolean {
   return (
     !option.unavailablePackage &&
@@ -628,18 +638,6 @@ export function isStartingEquipmentItemChoiceComplete(
         ({ name, source }) => source && startingItemKey({ name, source }) === startingItemKey(ref),
       ),
     )
-  )
-}
-
-export function needsStartingEquipmentPackageChoice(
-  block: ResolvedEquipmentBlock,
-  choices: readonly string[],
-): boolean {
-  if (block.isFixed) return false
-  const { optionKey, needsReselection } = getEquipmentBlockSelection(block, choices)
-  return (
-    (needsReselection || !isStartingEquipmentPackageAvailable(block.options[optionKey])) &&
-    block.choiceKeys.some((key) => isStartingEquipmentPackageAvailable(block.options[key]))
   )
 }
 
@@ -675,6 +673,13 @@ function getBlockChoiceKeys(block: EquipmentChoiceBlock): string[] {
     }
   }
   return keys.sort()
+}
+
+export function getBackgroundEquipmentOptionCount(startingEquipment: unknown): number {
+  return getBackgroundEquipmentBlocks(startingEquipment).reduce<number>((total, rawBlock) => {
+    const block = normalizeChoiceBlock(rawBlock)
+    return total + (block ? getBlockChoiceKeys(block).length : 0)
+  }, 0)
 }
 
 export function getDefaultStartingEquipmentBlockChoice(rawBlock: unknown): string {
@@ -913,6 +918,16 @@ export function assertStartingEquipmentSelections(
       )
     }
   }
+}
+
+export function getStartingEquipmentChoiceLabels(
+  pkg: BackgroundStartingPackage,
+  itemChoices?: Readonly<StartingEquipmentItemChoices>,
+): string[] {
+  const requests = (pkg.genericChoices ?? [])
+    .filter((choice) => !isStartingEquipmentItemChoiceComplete(choice, itemChoices?.[choice.key]))
+    .map(({ token, quantity }) => `Choose ${quantity} × ${formatEquipmentChoiceLabel(token)}`)
+  return [...formatEquipmentOptionEntries({ ...pkg, genericChoices: [] }), ...requests]
 }
 
 export function formatEquipmentOptionEntries(pkg: BackgroundStartingPackage): string[] {

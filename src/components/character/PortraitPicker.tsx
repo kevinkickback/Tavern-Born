@@ -373,18 +373,9 @@ export function PortraitPicker({
         </div>
       ) : (
         <SplitPane
-          className={cn(
-            'my-0 h-full overflow-visible',
-            !previewCollapsed && !libraryCollapsed && 'gap-3',
-          )}
-          leftClassName={cn(
-            'rounded-lg bg-workspace-detail',
-            previewCollapsed ? 'border-0' : 'border border-border',
-          )}
-          rightClassName={cn(
-            'rounded-lg bg-workspace-pane',
-            libraryCollapsed ? 'border-0' : 'border border-border',
-          )}
+          className="h-full overflow-visible"
+          leftClassName="bg-workspace-detail"
+          rightClassName="bg-workspace-pane"
           leftWidth="var(--workspace-master-width)"
           leftCollapsed={previewCollapsed}
           rightCollapsed={libraryCollapsed}

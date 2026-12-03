@@ -1,15 +1,30 @@
+import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { AsiChoice, Feat } from '@/types/character'
 
 export function isClassAsiFeatForSlot(
-  feat: Feat,
+  feat: Pick<Feat, 'className' | 'classSource' | 'classLevel'>,
   className: string,
   classSource: string | undefined,
   level?: number,
 ): boolean {
   return (
-    feat.className === className &&
-    (feat.classSource ?? '') === (classSource ?? '') &&
+    normalizeOwnerIdentity(feat.className) === normalizeOwnerIdentity(className) &&
+    normalizeOwnerIdentity(feat.classSource) === normalizeOwnerIdentity(classSource) &&
     (level == null || feat.classLevel === level)
+  )
+}
+
+export function isAsiChoiceForSlot(
+  choice: AsiChoice,
+  className: string,
+  classSource: string,
+  level?: number,
+): boolean {
+  return isClassAsiFeatForSlot(
+    { className: choice.className, classSource: choice.classSource, classLevel: choice.level },
+    className,
+    classSource,
+    level,
   )
 }
 
@@ -30,12 +45,7 @@ export function applyClassAsiChoice({
 }: ApplyAsiParams): AsiChoice[] {
   return [
     ...currentAsiChoices.filter(
-      (choice) =>
-        !(
-          choice.level === level &&
-          choice.className === className &&
-          choice.classSource === classSource
-        ),
+      (choice) => !isAsiChoiceForSlot(choice, className, classSource, level),
     ),
     {
       id: `asi-${className}-${classSource}-${level}`,
@@ -60,20 +70,8 @@ export function resetClassAsiChoice({
   classSource,
   level,
 }: ResetAsiParams): AsiChoice[] | null {
-  const exists = currentAsiChoices.some(
-    (choice) =>
-      choice.level === level &&
-      choice.className === className &&
-      choice.classSource === classSource,
+  const remaining = currentAsiChoices.filter(
+    (choice) => !isAsiChoiceForSlot(choice, className, classSource, level),
   )
-  if (!exists) return null
-
-  return currentAsiChoices.filter(
-    (choice) =>
-      !(
-        choice.level === level &&
-        choice.className === className &&
-        choice.classSource === classSource
-      ),
-  )
+  return remaining.length === currentAsiChoices.length ? null : remaining
 }

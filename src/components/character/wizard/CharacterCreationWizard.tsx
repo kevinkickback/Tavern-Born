@@ -46,7 +46,10 @@ import {
   type CreatorProficiencyReplacement,
   replaceCreatorProficiencyChoices,
 } from '@/lib/character/commands/creatorProficiencyChoices'
-import { synchronizeCreatorRaceChoices } from '@/lib/character/commands/creatorRaceChoices'
+import {
+  applyCreatorRaceAsi,
+  synchronizeCreatorRaceChoices,
+} from '@/lib/character/commands/creatorRaceChoices'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
   buildInitialCharacter,
@@ -62,7 +65,6 @@ import { createCharacterEditingDraft } from '@/store/characterEditingContext'
 import { parseCharacterUpdate, useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { AbilityScores, Character } from '@/types/character'
-import type { CreatorChoiceReview } from './CreatorChoiceDetails'
 import {
   CreatorProficiencyOverlapDialog,
   type CreatorProficiencyOverlapDraft,
@@ -173,8 +175,6 @@ export function CharacterCreationWizard({
   const stepId = activeStep?.id
   const StepIcon = activeStep?.icon
   const [characterData, setCharacterData] = useState<CharacterWizardData>(INITIAL_CHARACTER_DATA)
-  const [choicesPending, setChoicesPending] = useState(false)
-  const choicesReviewRef = useRef<CreatorChoiceReview>(null)
   const [choicesDraft, setChoicesDraft] = useState<{
     rulesKey: string
     raceSnapshot: Character
@@ -284,7 +284,6 @@ export function CharacterCreationWizard({
     setCurrentStep(1)
     setCompletedThrough(0)
     setCharacterData(INITIAL_CHARACTER_DATA)
-    setChoicesPending(false)
     raceDraft.reset()
     setChoicesDraft(undefined)
     setOriginDraftError(undefined)
@@ -527,7 +526,12 @@ export function CharacterCreationWizard({
             'Review the current character choices before creating the character.',
           )
         const character: Character = {
-          ...draft,
+          ...applyCreatorRaceAsi(
+            draft,
+            raceResolution,
+            characterData.raceAsiBlockIndex,
+            characterData.raceAsiChoices,
+          ),
           name: characterData.name,
           portrait: characterData.portrait,
           portraitTransform: characterData.portraitTransform,
@@ -673,11 +677,6 @@ export function CharacterCreationWizard({
     if (!stepId) return
     const current = getCurrentOverlaps()
     const overlaps = current?.overlaps
-    const currentStepOverlap = overlaps?.some(({ scope }) => scope === stepId)
-    if (!currentStepOverlap && choicesReviewRef.current?.check() === false) {
-      setValidationError(null)
-      return
-    }
     if (current && overlaps?.length) {
       overlapOrigin.current =
         document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -804,26 +803,7 @@ export function CharacterCreationWizard({
         </div>
       </div>
     )
-  const pointBuyBlocked =
-    stepId === 'abilities' &&
-    characterData.abilityScoreMethod === 'point-buy' &&
-    !validateStep(stepId, characterData, wizardData).valid
-  const pointBuyWarning = pointBuyBlocked ? validationError : null
-  const intro =
-    stepId === 'content'
-      ? null
-      : renderIntro(
-          undefined,
-          pointBuyWarning && (
-            <p
-              role="alert"
-              className="ml-auto flex items-center gap-2 text-right text-sm font-normal text-destructive/90"
-            >
-              <Warning className="size-4 shrink-0" aria-hidden="true" />
-              {pointBuyWarning}
-            </p>
-          ),
-        )
+  const intro = stepId === 'content' ? null : renderIntro()
   const usesSplitLayout = stepId === 'basics' || stepId === 'rules'
 
   return (
@@ -832,6 +812,11 @@ export function CharacterCreationWizard({
         aria-describedby={undefined}
         viewportPortalHostRef={setPortalHost}
         onPointerDownOutside={(event) => event.preventDefault()}
+        onEscapeKeyDown={(event) => {
+          // The dialog sees Escape before an inline selector can cancel its edit.
+          if (event.target instanceof HTMLElement && event.target.closest('[data-choice-editing]'))
+            event.preventDefault()
+        }}
         closeDisabled={isCreating}
         aria-busy={isCreating}
         className="character-wizard-modal flex flex-col gap-0 overflow-hidden border-border bg-workspace-detail p-0 [&_[data-slot=dialog-close]]:right-3 [&_[data-slot=dialog-close]]:top-3 [&_[data-slot=dialog-close]]:z-20 [&_[data-slot=dialog-close]]:flex [&_[data-slot=dialog-close]]:size-8 [&_[data-slot=dialog-close]]:items-center [&_[data-slot=dialog-close]]:justify-center [&_[data-slot=dialog-close]]:border [&_[data-slot=dialog-close]]:border-border [&_[data-slot=dialog-close]]:bg-workspace-pane"
@@ -847,7 +832,7 @@ export function CharacterCreationWizard({
             stepId === 'content' ? 'overflow-hidden max-lg:py-3' : 'overflow-y-auto',
           )}
         >
-          {validationError && stepId !== 'basics' && !pointBuyWarning && (
+          {validationError && stepId !== 'basics' && (
             <Alert
               variant="destructive"
               className={cn('mb-4 shrink-0', stepId === 'rules' && 'mx-4 mt-4 sm:mx-6')}
@@ -870,8 +855,6 @@ export function CharacterCreationWizard({
               laterOriginDraft={canRetainOriginDraft ? (originCharacter ?? undefined) : undefined}
               choiceCatalog={wizardData}
               originDraftStore={originDraftStore}
-              onChoicesPendingChange={setChoicesPending}
-              choicesReviewRef={choicesReviewRef}
               recursiveLookup={wizardData.recursiveLookup}
               classes={wizardData.classes}
               backgrounds={wizardData.backgrounds}
@@ -888,12 +871,6 @@ export function CharacterCreationWizard({
           onRevisit={revisitStep}
           onNext={() => handleNext()}
           isPending={isCreating}
-          nextBlocked={
-            ((stepId === 'race' || stepId === 'class' || stepId === 'background') &&
-              choicesPending &&
-              !getCurrentOverlaps()?.overlaps.some(({ scope }) => scope === stepId)) ||
-            pointBuyBlocked
-          }
         />
         <CreatorProficiencyOverlapDialog
           draft={overlapDraft}

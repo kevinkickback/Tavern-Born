@@ -43,6 +43,7 @@ import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/f
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { SELECTED_FEAT_ABILITY_BONUS } from '@/lib/featGrants'
 import { normalizeKey } from '@/lib/provenance/normalization'
+import { savedSelectionsFirst } from '@/lib/selectionOrder'
 import { cn } from '@/lib/utils'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import type { Feat5e, Language5e, OptionalFeatureLike, Spell5e } from '@/types/5etools'
@@ -111,6 +112,7 @@ const SpellcastingClassStep = memo(function SpellcastingClassStep({
 const SpellPickStep = memo(function SpellPickStep({
   step,
   selected,
+  savedPicks,
   onToggle,
   spells,
   savedSpells,
@@ -119,6 +121,7 @@ const SpellPickStep = memo(function SpellPickStep({
 }: {
   step: Extract<FeatOptionStep, { kind: 'spells' }>
   selected: string[]
+  savedPicks: readonly string[]
   onToggle: (id: string) => void
   spells: Spell5e[]
   savedSpells: Readonly<Record<string, Spell5e | undefined>>
@@ -152,8 +155,10 @@ const SpellPickStep = memo(function SpellPickStep({
         available.push({ spell, id, saved: priorReferences.has(id) })
       }
     }
-    return available
-  }, [spells, matches, savedSpells, selected, spellLookup])
+    if (step.count <= 1 || !savedPicks.length) return available
+    const openingKeys = new Set(savedPicks.map((pick) => getSpellReferenceKey(pick)))
+    return savedSelectionsFirst(available, ({ id }) => openingKeys.has(getSpellReferenceKey(id)))
+  }, [spells, matches, savedSpells, selected, spellLookup, savedPicks, step.count])
 
   return (
     <div className="space-y-3">
@@ -225,6 +230,7 @@ const SpellPickStep = memo(function SpellPickStep({
 const ProficiencyPickStep = memo(function ProficiencyPickStep({
   step,
   selected,
+  savedPicks,
   onToggle,
   languages,
   skillNames,
@@ -232,6 +238,7 @@ const ProficiencyPickStep = memo(function ProficiencyPickStep({
 }: {
   step: Extract<FeatOptionStep, { kind: 'proficiency' }>
   selected: string[]
+  savedPicks: readonly string[]
   onToggle: (name: string) => void
   languages: Language5e[]
   skillNames: readonly string[]
@@ -251,6 +258,11 @@ const ProficiencyPickStep = memo(function ProficiencyPickStep({
     if (step.domain === 'skills') return [...skillNames]
     return []
   }, [step.domain, step.optionPool, languages, selected, skillNames])
+  const orderedPool = useMemo(() => {
+    if (step.count <= 1 || !savedPicks.length) return pool
+    const openingKeys = new Set(savedPicks.map(normalizeKey))
+    return savedSelectionsFirst(pool, (name) => openingKeys.has(normalizeKey(name)))
+  }, [pool, savedPicks, step.count])
 
   return (
     <div className="space-y-3">
@@ -263,7 +275,7 @@ const ProficiencyPickStep = memo(function ProficiencyPickStep({
         )}
       </p>
       <div className="border rounded-md max-h-64 overflow-y-auto divide-y divide-border/50">
-        {pool
+        {orderedPool
           .filter(
             (name) =>
               step.domain !== 'skills' ||
@@ -618,9 +630,10 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   )
 
   const [stepIndex, setStepIndex] = useState(0)
-  const [wizard, setWizard] = useState(() =>
+  const [openingWizard] = useState(() =>
     initWizardState(feat, initialSelections, validatedFixedSpellcastingClass, rawSpellLookup),
   )
+  const [wizard, setWizard] = useState(openingWizard)
   const { steps: allSteps, stepSels, unassignedSpells } = wizard
   const newSkills = allSteps.flatMap((step, index) =>
     step.kind === 'proficiency' && step.domain === 'skills' && Array.isArray(stepSels[index])
@@ -674,6 +687,11 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       ))
 
   const currentStep = allSteps[stepIndex]
+  const openingValue = getStepValue(
+    openingWizard.stepSels,
+    openingWizard.steps.indexOf(currentStep),
+  )
+  const savedPicks = Array.isArray(openingValue) ? openingValue : []
   const selectedElsewhere = useMemo(() => {
     const keys = new Set<string>()
     allSteps.forEach((step, index) => {
@@ -1018,6 +1036,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
             <SpellPickStep
               step={currentStep}
               selected={Array.isArray(currentValue) ? currentValue : []}
+              savedPicks={savedPicks}
               onToggle={(id) => toggleMulti(stepIndex, id, currentStep.count)}
               spells={spells as Spell5e[]}
               savedSpells={savedSpells}
@@ -1033,6 +1052,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
                   : currentStep
               }
               selected={Array.isArray(currentValue) ? currentValue : []}
+              savedPicks={savedPicks}
               onToggle={(name) => toggleMulti(stepIndex, name, currentStep.count)}
               languages={languages}
               skillNames={skillNames}

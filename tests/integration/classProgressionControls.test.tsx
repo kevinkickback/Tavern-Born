@@ -2,9 +2,9 @@ import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { ManualAdjustments } from '@/components/character/ManualAdjustments'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { restoreDismissedConfirmations } from '@/lib/storage/hints'
+import { ClassProgressionControls } from '@/pages/build/class/components/ClassProgressionControls'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Class5e } from '@/types/5etools'
@@ -54,7 +54,21 @@ function resetCharacterStoreWith(character = makeCharacterFixture()) {
   })
 }
 
-describe('Manual Adjustments multiclass requirements', () => {
+function ProgressionControls() {
+  const entry = useCharacterStore((state) => state.activeCharacter?.classProgression[0])
+  return (
+    <ClassProgressionControls entry={entry} onSelectClass={() => {}}>
+      {({ levelControls, multiclassControl }) => (
+        <>
+          {levelControls}
+          {multiclassControl}
+        </>
+      )}
+    </ClassProgressionControls>
+  )
+}
+
+describe('Class progression multiclass requirements', () => {
   beforeEach(() => {
     const character = makeCharacterFixture({
       classProgression: [{ name: 'Fighter', source: 'PHB', levels: 1 }],
@@ -95,8 +109,8 @@ describe('Manual Adjustments multiclass requirements', () => {
   })
 
   test('shows canonical ability names instead of legacy abbreviations', async () => {
-    render(<ManualAdjustments />)
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'Multiclass' }))
+    render(<ProgressionControls />)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Multiclass' }))
 
     expect(screen.getByText(/\(Strength 13\)/)).toBeTruthy()
     expect(screen.queryByText(/\(STR 13\+\)/)).toBeNull()
@@ -104,15 +118,15 @@ describe('Manual Adjustments multiclass requirements', () => {
 
   test('directs a classless character to Class before offering multiclassing', () => {
     resetCharacterStoreWith(makeCharacterFixture({ classProgression: [] }))
-    render(<ManualAdjustments />)
+    render(<ProgressionControls />)
 
-    expect(screen.getByText('Choose your first class on the Class page.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Multiclass' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Add' })).toBeNull()
   })
 
   test('shows combined OR and base requirements with canonical text', async () => {
-    render(<ManualAdjustments />)
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'Multiclass' }))
+    render(<ProgressionControls />)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Multiclass' }))
 
     expect(screen.getByText(/\(Dexterity 13; Wisdom 13; Strength 13\)/)).toBeTruthy()
   })
@@ -124,8 +138,8 @@ describe('Manual Adjustments multiclass requirements', () => {
       makeClassFixture({ name: 'Wizard', source: 'XPHB' }),
     ]
 
-    render(<ManualAdjustments />)
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'Multiclass' }))
+    render(<ProgressionControls />)
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Multiclass' }))
 
     expect(screen.getAllByText('Wizard')).toHaveLength(2)
     expect(screen.getByText('(XPHB)')).toBeTruthy()
@@ -144,14 +158,14 @@ describe('Manual Adjustments multiclass requirements', () => {
       makeClassFixture({ name: 'Wizard', source: 'XPHB' }),
     ]
 
-    render(<ManualAdjustments />)
+    render(<ProgressionControls />)
 
-    await userEvent.setup().click(screen.getByRole('tab', { name: 'Multiclass' }))
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Multiclass' }))
     expect(screen.getAllByText('(already taken)')).toHaveLength(1)
   })
 })
 
-describe('Manual Adjustments level changes', () => {
+describe('Class progression level changes', () => {
   beforeEach(() => {
     mockClasses = [
       makeClassFixture({ name: 'Fighter', source: 'PHB', hd: { faces: 10, number: 1 } }),
@@ -173,7 +187,7 @@ describe('Manual Adjustments level changes', () => {
         hitPointGains: [],
       }),
     )
-    render(<ManualAdjustments />)
+    render(<ProgressionControls />)
 
     expect(screen.queryByRole('spinbutton')).toBeNull()
     const add = screen.getByRole('button', { name: 'Add a level to Fighter' })
@@ -237,7 +251,7 @@ describe('Manual Adjustments level changes', () => {
         ],
       }),
     )
-    render(<ManualAdjustments />)
+    render(<ProgressionControls />)
 
     const minus = screen.getByRole('button', { name: 'Remove a level from Fighter' })
     await user.click(minus)
@@ -277,7 +291,7 @@ describe('Manual Adjustments level changes', () => {
       }),
     )
 
-    render(<ManualAdjustments />)
+    render(<ProgressionControls />)
     await user.click(screen.getByRole('button', { name: 'Add a level to Fighter' }))
 
     expect(useCharacterStore.getState().activeCharacter?.hitPointGains?.[0]).toMatchObject({
@@ -306,7 +320,7 @@ describe('Manual Adjustments level changes', () => {
       }),
     )
 
-    render(<ManualAdjustments />)
+    render(<ProgressionControls />)
     await user.click(screen.getByRole('button', { name: 'Add a level to Fighter' }))
 
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -337,7 +351,7 @@ describe('Manual Adjustments level changes', () => {
       }),
     )
 
-    render(<ManualAdjustments />)
+    render(<ProgressionControls />)
     await user.click(screen.getByRole('button', { name: 'Add a level to Fighter' }))
 
     expect(screen.queryByRole('heading', { name: 'Hit Point Increase' })).toBeNull()
@@ -354,7 +368,7 @@ describe('Manual Adjustments level changes', () => {
         classProgression: [{ name: 'Fighter', source: 'PHB', levels: 4 }],
       }),
     )
-    render(<ManualAdjustments />)
+    render(<ProgressionControls />)
     const minus = screen.getByRole('button', { name: 'Remove a level from Fighter' })
     try {
       await user.click(minus)
@@ -409,7 +423,7 @@ describe('Manual Adjustments level changes', () => {
       }),
     )
 
-    render(<ManualAdjustments />)
+    render(<ProgressionControls />)
     await user.click(screen.getByRole('button', { name: 'Remove a level from Fighter' }))
     await user.click(screen.getByRole('button', { name: 'Remove' }))
 
@@ -439,12 +453,12 @@ describe('Manual Adjustments level changes', () => {
       makeClassFixture({ name: 'Wizard', source: 'PHB' }),
     ]
     resetCharacterStoreWith(fighter)
-    function CharacterScopedManualAdjustments() {
+    function CharacterScopedProgressionControls() {
       const activeCharacterId = useCharacterStore((state) => state.activeCharacter?.id)
-      return <ManualAdjustments key={activeCharacterId ?? 'no-character'} />
+      return <ProgressionControls key={activeCharacterId ?? 'no-character'} />
     }
 
-    render(<CharacterScopedManualAdjustments />)
+    render(<CharacterScopedProgressionControls />)
 
     await user.click(screen.getByRole('button', { name: 'Add a level to Fighter' }))
     const updatedFighter = useCharacterStore.getState().activeCharacter

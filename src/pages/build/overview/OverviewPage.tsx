@@ -73,8 +73,7 @@ export function BuildOverviewPage() {
         dismissLabel="Dismiss Level Up hint"
         dismissOnReferenceAction
       >
-        Use Level Up for guided advancement. To change levels directly, use Manual Adjustments
-        below.
+        Level Up is available on any of the editor pages. Use it for guided character advancement.
       </AnchoredHint>
       <WorkspaceBody className="overview-stable-scroll bg-workspace-pane p-4">
         <div className="@container mx-auto w-full max-w-7xl">

@@ -6,27 +6,30 @@ import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCa
  */
 
 import { useCallback } from 'react'
+import { useStore } from 'zustand'
 import { useItemLookup } from '@/hooks/data/useGameData'
 import { useStartingEquipmentAuthority } from '@/hooks/data/useStartingEquipment'
 import { findClassReference } from '@/lib/5etools/classReference'
 import { startingEquipmentSetupHandle } from '@/lib/5etools/startingEquipmentPolicy'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
 import { applyClassSelectionCommand } from '@/lib/character/commands/classCommands'
-import { emptyProvenance, useCharacterStore } from '@/store/characterStore'
+import { useCharacterEditingStore } from '@/store/characterEditingContext'
+import { emptyProvenance } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Class5e } from '@/types/5etools'
 import type { CharacterClassEntry } from '@/types/character'
 
 export function useUnifiedClassSelection() {
-  const character = useCharacterStore((s) => s.activeCharacter)
-  const updateCharacter = useCharacterStore((s) => s.updateCharacter)
+  const store = useCharacterEditingStore()
+  const character = useStore(store, (s) => s.activeCharacter)
+  const updateCharacter = useStore(store, (s) => s.updateCharacter)
   const itemLookup = useItemLookup()
   const calculationContext = useCharacterCalculationContext(character)
   const { getPolicy: getEquipmentPolicy, sourceData } = useStartingEquipmentAuthority()
 
   const selectClass = useCallback(
     (className: string, classSource: string, classLookup: Record<string, Class5e | undefined>) => {
-      const latest = useCharacterStore.getState().activeCharacter
+      const latest = store.getState().activeCharacter
       if (
         !hasCurrentCharacterSourceContext(
           latest,
@@ -71,7 +74,15 @@ export function useUnifiedClassSelection() {
         provenance: result.provenanceUpdate,
       })
     },
-    [character, updateCharacter, itemLookup, calculationContext, getEquipmentPolicy, sourceData],
+    [
+      character,
+      store,
+      updateCharacter,
+      itemLookup,
+      calculationContext,
+      getEquipmentPolicy,
+      sourceData,
+    ],
   )
 
   const selectSubclass = useCallback(

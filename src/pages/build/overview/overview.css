@@ -58,6 +58,15 @@
     }
   }
 
+  .overview-inventory-layout,
+  .overview-action-groups {
+    @apply grid gap-y-3;
+
+    > section + section {
+      @apply border-t border-border pt-3;
+    }
+  }
+
   .overview-proficiency-marker {
     @apply text-base leading-none;
   }
@@ -142,26 +151,6 @@
     @apply hidden @min-[30rem]/attention:inline;
   }
 
-  .overview-adjustment-tabs {
-    @apply grid grid-cols-3 gap-1;
-
-    > button {
-      @apply h-full min-w-0 rounded-none border-x-0 border-t-0 border-b-2 px-1.5 text-xs;
-    }
-
-    > [data-state="active"] {
-      @apply border-b-primary bg-primary/8 shadow-none;
-    }
-
-    svg {
-      @apply hidden @min-[34rem]:block;
-    }
-  }
-
-  .overview-adjustment-tab {
-    @apply col-start-1 row-start-1 min-h-0 overflow-y-auto overscroll-contain pt-2.5 data-[state=inactive]:invisible data-[state=inactive]:opacity-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary;
-  }
-
   .overview-list-dialog {
     @apply grid-rows-[auto_minmax(0,1fr)];
   }
@@ -195,12 +184,12 @@
       @apply px-4 py-3;
     }
 
-    .overview-stats-tab {
+    .overview-adjustments {
       container: overview-stats / inline-size;
     }
 
     .overview-stat-controls {
-      @apply mx-auto w-full max-w-72;
+      @apply mx-auto w-full max-w-72 pt-2.5;
 
       > button {
         @apply h-auto min-h-9 min-w-0 whitespace-normal rounded-md text-xs hover:border-primary/65 hover:bg-primary/8;
@@ -281,6 +270,36 @@
 
         > :last-child {
           @apply border-l border-border pt-0 pl-5;
+        }
+      }
+
+      .overview-inventory-layout:has(> :nth-child(2)) {
+        @apply gap-x-5;
+        grid-template-columns: minmax(0, 3fr) minmax(10rem, 1fr);
+
+        > :nth-child(2) {
+          @apply border-s border-t-0 ps-5 pt-0;
+        }
+      }
+
+      .overview-action-groups {
+        @apply grid-cols-2 gap-x-5;
+
+        > section + section {
+          @apply border-t-0 pt-0;
+        }
+
+        > [data-attack-group],
+        > :only-child {
+          @apply col-span-full;
+        }
+
+        > [data-attack-group]:not(:only-child) {
+          @apply border-b border-border pb-3;
+        }
+
+        > :nth-child(even of :not([data-attack-group])) {
+          @apply border-s border-border ps-5;
         }
       }
 

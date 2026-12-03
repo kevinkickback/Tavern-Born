@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react'
+import { useStore } from 'zustand'
 import { useItemLookup } from '@/hooks/data/useGameData'
 import { useStartingEquipmentAuthority } from '@/hooks/data/useStartingEquipment'
 import { startingEquipmentSetupHandle } from '@/lib/5etools/startingEquipmentPolicy'
@@ -8,6 +9,7 @@ import {
   applyBackgroundSelectionCommand,
 } from '@/lib/character/commands/backgroundCommands'
 import type { ProvenanceLedger } from '@/lib/provenance/types'
+import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { emptyProvenance, useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Background5e } from '@/types/5etools'
@@ -34,8 +36,9 @@ function buildBackgroundAbilityChoicesPatch(
 }
 
 export function useBackgroundProvenanceMutations() {
-  const character = useCharacterStore((s) => s.activeCharacter)
-  const updateCharacter = useCharacterStore((s) => s.updateCharacter)
+  const store = useCharacterEditingStore()
+  const character = useStore(store, (s) => s.activeCharacter)
+  const updateCharacter = useStore(store, (s) => s.updateCharacter)
   const reconcileCharacter = useCharacterStore((s) => s.reconcileCharacter)
   const itemLookup = useItemLookup()
   const { getPolicy: getEquipmentPolicy, sourceData } = useStartingEquipmentAuthority()
@@ -59,7 +62,7 @@ export function useBackgroundProvenanceMutations() {
       blockChoices: string[] = [],
       genericSelections?: Readonly<StartingEquipmentItemChoices>,
     ) => {
-      const latest = useCharacterStore.getState().activeCharacter
+      const latest = store.getState().activeCharacter
       if (
         !hasCurrentCharacterSourceContext(
           latest,
@@ -91,7 +94,7 @@ export function useBackgroundProvenanceMutations() {
         provenance: result.provenanceUpdate,
       })
     },
-    [character, updateCharacter, itemLookup, getEquipmentPolicy, sourceData],
+    [character, store, updateCharacter, itemLookup, getEquipmentPolicy, sourceData],
   )
 
   const applyBackgroundAbilityChoices = useCallback(

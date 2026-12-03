@@ -187,7 +187,8 @@ describe('wizard 2024 origin-system ability display', () => {
       />,
     )
 
-    expect(screen.queryByRole('combobox', { name: /Racial ability bonus/ })).toBeNull()
+    expect(screen.getByRole('region', { name: 'Racial bonuses' })).toBeTruthy()
+    expect(screen.getAllByRole('combobox', { name: /Racial ability bonus/ })).toHaveLength(2)
     expect(screen.queryByText(/Choose 1 ability from/)).toBeNull()
     expect(screen.getByText('Bonus +2')).toBeTruthy()
     expect(screen.queryByText('Bonus +3')).toBeNull()

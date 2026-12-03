@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { FeatOptionsModal } from '@/components/modals/FeatOptionsModal'
 import { FeatSelectionModal } from '@/components/modals/FeatSelectionModal'
@@ -15,6 +16,7 @@ import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCa
 import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceMutations'
 import { useSpellProfileMutations } from '@/hooks/character/useSpellProfileMutations'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
+import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { resolveFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getNativeRacialSpellOwners } from '@/lib/calculations/nativeRacialSpells'
@@ -25,8 +27,11 @@ import { resolveConcreteToolChoiceCommand } from '@/lib/character/commands/featC
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { getFixedSpellcastingClass } from '@/lib/featGrants'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import { normalizeKey } from '@/lib/provenance/normalization'
+import { savedSelectionsFirst } from '@/lib/selectionOrder'
 import { NativeRacialSpellControls } from '@/pages/spells/components/NativeRacialSpellControls'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
+import { useGameDataStore } from '@/store/gameDataStore'
 import type { Feat5e } from '@/types/5etools'
 import type { FeatOptionSelections } from '@/types/character'
 import { CreatorChoicePill, CreatorSpellPills, RaceChoiceRow } from '../RaceChoiceRow'
@@ -37,40 +42,88 @@ import {
   getCreatorRacialSpellOptions,
 } from './creatorChoiceGroups'
 
+const workbenchProficiencyCopy = {
+  skills: { title: 'Skill Proficiency', placeholder: 'Choose skills' },
+  languages: { title: 'Language Proficiency', placeholder: 'Choose language' },
+  tools: { title: 'Tool Proficiency', placeholder: 'Choose tool' },
+}
+
 export function CreatorChoices({
   scope,
   groups,
+  editFeatsHere = true,
+  focusedChoiceId,
+  exactChoiceId,
+  initialLanguagePicks,
+  initialFeatChoiceId,
+  exactRacialSpell,
+  onDirectPickerClose,
 }: {
   scope: CreatorChoiceScope
   groups?: ReturnType<typeof getCreatorChoiceGroups>
+  editFeatsHere?: boolean
+  focusedChoiceId?: string
+  exactChoiceId?: string
+  initialLanguagePicks?: readonly string[]
+  initialFeatChoiceId?: string
+  exactRacialSpell?: { profileId: string; choiceId?: string; control?: 'suite' | 'ability' }
+  onDirectPickerClose?: () => void
 }) {
   const store = useCharacterEditingStore()
   const character = useStore(store, (state) => state.activeCharacter)
   const context = useCharacterCalculationContext(character)
+  const gameData = useGameDataStore((state) => state.gameData)
+  const pickerOpening = useRef({ character, gameData })
   const rules = useFilteredGameData()
   const featActions = useFeatProvenanceMutations()
   const profiles = context?.character.spells.spellProfiles ?? []
   const spellActions = useSpellProfileMutations(profiles)
-  const [featChoiceId, setFeatChoiceId] = useState<string>()
+  const [featChoiceId, setFeatChoiceId] = useState(initialFeatChoiceId)
+  const [openingLanguages] = useState(() => new Set(initialLanguagePicks?.map(normalizeKey)))
+  const clearedOriginFeat = useRef<string | null>(null)
   const [featOptions, setFeatOptions] = useState<{
     feat: Feat5e
     target: FeatOptionTarget
     options?: FeatOptionSelections
   }>()
-  const [spellChoice, setSpellChoice] = useState<{ profileId: string; choiceId: string }>()
+  const [spellChoice, setSpellChoice] = useState<
+    { profileId: string; choiceId: string } | undefined
+  >(() =>
+    exactRacialSpell?.choiceId
+      ? { profileId: exactRacialSpell.profileId, choiceId: exactRacialSpell.choiceId }
+      : undefined,
+  )
+  const focus = useRouteFocusTarget<HTMLElement>(!!focusedChoiceId)
   if (!character || !context) return null
+  const canConfirmBuildPicker = () => {
+    if (!exactChoiceId && !exactRacialSpell) return true
+    const opening = pickerOpening.current
+    if (
+      store.getState().activeCharacter === opening.character &&
+      useGameDataStore.getState().gameData === opening.gameData
+    )
+      return true
+    toast.info(
+      'The selection or its sources changed. Reopen the picker to see the current choices.',
+    )
+    return false
+  }
 
   const {
-    choices,
-    racialProfiles,
-    fixedFeatOwners,
+    choices: scopedChoices,
+    racialProfiles: scopedProfiles,
+    fixedFeatOwners: scopedFixedFeats,
     proficiencyOptions,
     conflictingProficiencies,
     toolPools,
     pendingChoices,
     pendingFixedFeats,
-    pendingSpells,
-  } = groups ?? getCreatorChoiceGroups(character, rules, scope, context.character)
+  } = groups ?? getCreatorChoiceGroups(character, rules, scope, context.character, exactChoiceId)
+  const choices = exactRacialSpell ? [] : scopedChoices
+  const fixedFeatOwners = exactRacialSpell ? [] : scopedFixedFeats
+  const racialProfiles = exactRacialSpell
+    ? profiles.filter(({ id }) => id === exactRacialSpell.profileId)
+    : scopedProfiles
   const racialOwners = racialProfiles.length
     ? getNativeRacialSpellOwners(character, context.raceResolution)
     : null
@@ -109,6 +162,7 @@ export function CreatorChoices({
     <div className="min-w-0">
       {choices.map((choice) => {
         const { domain, selected, chooseCount, sourceTag } = choice
+        const isFocused = choice.id === focusedChoiceId
         const owner = `${sourceTag.sourceName}${sourceTag.sourceRef ? ` (${sourceTag.sourceRef})` : ''}`
         if (domain === 'feats') {
           const existing = getFeatChoiceSelectedRefs(choice)[0]
@@ -117,12 +171,46 @@ export function CreatorChoices({
             rules.feats.find((feat) => getFeatSelectionKey(feat) === getFeatSelectionKey(existing))
           const target = existing && { ...existing, provenanceChoiceId: choice.id }
           const options = existing?.options
+          const pending = pendingChoices.has(choice.id) && (editFeatsHere || !existing)
           const controls = (
             <>
-              <Button size="sm" variant="outline" onClick={() => setFeatChoiceId(choice.id)}>
-                {existing ? 'Change feat' : 'Choose feat'}
-              </Button>
-              {selectedRules && hasFeatOptions(selectedRules) && (
+              {scope === 'background' && existing && (
+                <CreatorChoicePill
+                  description={existing.source}
+                  remove={{
+                    label: `Remove ${existing.name} from Origin Feat`,
+                    onClick: () => {
+                      clearedOriginFeat.current = choice.id
+                      featActions.removeFeatChoiceSelection(
+                        choice.id,
+                        existing.name,
+                        existing.source,
+                      )
+                    },
+                  }}
+                >
+                  {existing.name}
+                </CreatorChoicePill>
+              )}
+              {(scope !== 'background' || !existing || exactChoiceId) && (
+                <Button
+                  ref={(button) => {
+                    if (button && clearedOriginFeat.current === choice.id) {
+                      clearedOriginFeat.current = null
+                      button.focus()
+                    }
+                  }}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    pickerOpening.current = { character, gameData }
+                    setFeatChoiceId(choice.id)
+                  }}
+                >
+                  {existing ? 'Change feat' : 'Choose feat'}
+                </Button>
+              )}
+              {editFeatsHere && selectedRules && hasFeatOptions(selectedRules) && (
                 <Button
                   size="sm"
                   variant="outline"
@@ -142,12 +230,14 @@ export function CreatorChoices({
           return (
             <RaceChoiceRow
               key={choice.id}
-              title={existing?.name ?? 'Feat'}
-              detail={owner}
-              pending={pendingChoices.has(choice.id)}
+              ref={isFocused ? focus.ref : undefined}
+              highlighted={isFocused && focus.highlighted}
+              title={scope === 'background' ? 'Origin Feat' : (existing?.name ?? 'Feat')}
+              pending={pending}
               complete={
                 !!selectedRules &&
-                (!hasFeatOptions(selectedRules) ||
+                (!editFeatsHere ||
+                  !hasFeatOptions(selectedRules) ||
                   (!!target &&
                     getCreatorFeatSetupStatus(
                       character,
@@ -158,14 +248,16 @@ export function CreatorChoices({
                     ).complete))
               }
             >
-              <CreatorSpellPills
-                spells={options?.spells}
-                onChange={
-                  target && options
-                    ? (spells) => replaceFeatSpells(target, options, spells)
-                    : undefined
-                }
-              />
+              {editFeatsHere && (
+                <CreatorSpellPills
+                  spells={options?.spells}
+                  onChange={
+                    target && options
+                      ? (spells) => replaceFeatSpells(target, options, spells)
+                      : undefined
+                  }
+                />
+              )}
               {controls}
             </RaceChoiceRow>
           )
@@ -178,7 +270,16 @@ export function CreatorChoices({
           domain !== 'weapons'
         )
           return null
-        const options = proficiencyOptions.get(choice.id) ?? []
+        const proficiencyPool = proficiencyOptions.get(choice.id) ?? []
+        const options =
+          domain === 'languages' &&
+          choice.id === exactChoiceId &&
+          chooseCount > 1 &&
+          openingLanguages.size
+            ? savedSelectionsFirst(proficiencyPool, (name) =>
+                openingLanguages.has(normalizeKey(name)),
+              )
+            : proficiencyPool
         const conflicts = conflictingProficiencies.get(choice.id)?.grants
         const update = (name: string, adding: boolean) => {
           if (store.getState().activeCharacter !== character) return
@@ -199,15 +300,29 @@ export function CreatorChoices({
             })
           }
         }
-        const title = formatProficiencyLabel(domain)
+        const copy =
+          domain === 'skills' || domain === 'languages' || domain === 'tools'
+            ? workbenchProficiencyCopy[domain]
+            : undefined
+        const title = copy?.title ?? formatProficiencyLabel(domain)
         const label = `${title} · ${owner}`
         const progress = `${selected.length} / ${chooseCount} chosen`
+        const repeatedDomain = choices.some(
+          (other) =>
+            other.id !== choice.id &&
+            other.domain === domain &&
+            other.sourceTag.sourceName !== sourceTag.sourceName,
+        )
+        const status = conflicts
+          ? 'Replace a duplicate pick'
+          : chooseCount > 1 && selected.length < chooseCount
+            ? progress
+            : undefined
         const controls = (
           <>
             {selected.map((name) => (
               <CreatorChoicePill
                 key={name}
-                pending={conflicts?.has(name)}
                 remove={{
                   label: `Remove ${formatProficiencyLabel(name)} from ${label}`,
                   onClick: () => update(name, false),
@@ -219,7 +334,7 @@ export function CreatorChoices({
             {selected.length < chooseCount && options.length > 0 && (
               <Select value="" onValueChange={(name) => update(name, true)}>
                 <SelectTrigger aria-label={label} className="min-w-40">
-                  <SelectValue placeholder={`Choose ${title.toLowerCase()}`} />
+                  <SelectValue placeholder={copy?.placeholder ?? `Choose ${title.toLowerCase()}`} />
                 </SelectTrigger>
                 <SelectContent>
                   {options.map((name) => (
@@ -235,12 +350,10 @@ export function CreatorChoices({
         return (
           <RaceChoiceRow
             key={choice.id}
-            title={title}
-            detail={
-              conflicts
-                ? `${owner} · Replace a pick granted by another source`
-                : `${owner} · ${progress}`
-            }
+            ref={isFocused ? focus.ref : undefined}
+            highlighted={isFocused && focus.highlighted}
+            title={repeatedDomain ? `${title} · ${sourceTag.sourceName}` : title}
+            status={status}
             pending={pendingChoices.has(choice.id)}
             complete={selected.length >= chooseCount}
           >
@@ -252,6 +365,7 @@ export function CreatorChoices({
         const feat = owner.data
         if (!feat) return null
         const { options } = owner
+        const pending = pendingFixedFeats.has(owner.focusKey)
         const button = (
           <Button
             size="sm"
@@ -265,8 +379,7 @@ export function CreatorChoices({
           <RaceChoiceRow
             key={owner.focusKey}
             title={feat.name}
-            detail={owner.label}
-            pending={pendingFixedFeats.has(owner.focusKey)}
+            pending={pending}
             complete={
               getCreatorFeatSetupStatus(
                 character,
@@ -291,19 +404,30 @@ export function CreatorChoices({
         <NativeRacialSpellControls
           profiles={racialProfiles}
           owners={racialOwners}
-          layout="inline"
-          pending={pendingSpells}
+          layout="workbench"
+          exact={exactRacialSpell}
           onSetSuite={spellActions.setRacialSpellSuite}
           onSetAbility={spellActions.setRacialCastingAbility}
-          onEditChoice={(profileId, choiceId) => setSpellChoice({ profileId, choiceId })}
+          onEditChoice={(profileId, choiceId) => {
+            pickerOpening.current = { character, gameData }
+            setSpellChoice({ profileId, choiceId })
+          }}
           onClearChoice={spellActions.setRacialSpellChoice}
         />
+      )}
+      {!choices.length && !racialProfiles.length && !fixedFeatOwners.length && exactChoiceId && (
+        <p className="text-sm text-muted-foreground">
+          No choices are available from the current sources.
+        </p>
       )}
       {activeFeat && featPool && (
         <FeatSelectionModal
           open
           onOpenChange={(open) => {
-            if (!open) setFeatChoiceId(undefined)
+            if (!open) {
+              setFeatChoiceId(undefined)
+              onDirectPickerClose?.()
+            }
           }}
           feats={featPool.eligibleFeats}
           maxSelections={1}
@@ -311,17 +435,22 @@ export function CreatorChoices({
           initialSelectedIds={getFeatChoiceSelectedRefs(activeFeat).map(getFeatSelectionKey)}
           characterSnapshot={snapshot}
           onConfirm={([feat]) => {
-            if (!feat) return
+            if (!feat && !exactChoiceId) return
             setFeatChoiceId(undefined)
             if (
+              !feat ||
+              !canConfirmBuildPicker() ||
               getFeatChoiceSelectedRefs(activeFeat).some(
                 (existing) => getFeatSelectionKey(existing) === getFeatSelectionKey(feat),
               )
-            )
+            ) {
+              onDirectPickerClose?.()
               return
+            }
             featActions.resolveFeatChoiceSelection(activeFeat.id, feat)
-            if (hasFeatOptions(feat))
+            if (editFeatsHere && hasFeatOptions(feat))
               setFeatOptions({ feat, target: { ...feat, provenanceChoiceId: activeFeat.id } })
+            onDirectPickerClose?.()
           }}
         />
       )}
@@ -350,7 +479,10 @@ export function CreatorChoices({
         <SpellSelectionModal
           open
           onOpenChange={(open) => {
-            if (!open) setSpellChoice(undefined)
+            if (!open) {
+              setSpellChoice(undefined)
+              onDirectPickerClose?.()
+            }
           }}
           title={activeSpell.isCantrip ? 'Choose racial cantrips' : 'Choose racial spells'}
           spells={rules.spells}
@@ -367,8 +499,14 @@ export function CreatorChoices({
             },
           ]}
           onConfirm={(selected) => {
-            spellActions.setRacialSpellChoice(spellChoice.profileId, spellChoice.choiceId, selected)
+            if (canConfirmBuildPicker())
+              spellActions.setRacialSpellChoice(
+                spellChoice.profileId,
+                spellChoice.choiceId,
+                selected,
+              )
             setSpellChoice(undefined)
+            onDirectPickerClose?.()
           }}
         />
       )}

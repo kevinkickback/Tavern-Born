@@ -1,4 +1,5 @@
 import { useCallback, useMemo } from 'react'
+import { useStore } from 'zustand'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useRaceLookup } from '@/hooks/data/useGameData'
 import { resolveRaceReference } from '@/lib/5etools/entityResolvers'
@@ -10,7 +11,8 @@ import {
 } from '@/lib/character/commands/raceCommands'
 import { resolveRaceGrantFilterOptions } from '@/lib/provenance/raceGrantFilterOptions'
 import type { ProvenanceLedger } from '@/lib/provenance/types'
-import { emptyProvenance, useCharacterStore } from '@/store/characterStore'
+import { useCharacterEditingStore } from '@/store/characterEditingContext'
+import { emptyProvenance } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Race5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
@@ -49,8 +51,9 @@ function getSpellSelectionContext(
 }
 
 export function useRaceProvenanceMutations() {
-  const character = useCharacterStore((s) => s.activeCharacter)
-  const updateCharacter = useCharacterStore((s) => s.updateCharacter)
+  const store = useCharacterEditingStore()
+  const character = useStore(store, (s) => s.activeCharacter)
+  const updateCharacter = useStore(store, (s) => s.updateCharacter)
   const gameData = useGameDataStore((s) => s.gameData)
   const items = gameData?.items ?? EMPTY_ITEMS
   const itemsBase = gameData?.itemsBase ?? EMPTY_ITEMS

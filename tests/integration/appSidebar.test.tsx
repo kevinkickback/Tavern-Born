@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
@@ -30,13 +30,11 @@ describe('desktop workspace navigation', () => {
 
   afterEach(cleanup)
 
-  test('maps build routes to the Builder workspace and active context page', () => {
+  test('maps build routes to the Editor workspace and active context page', () => {
     renderSidebar()
 
-    expect(screen.getByRole('button', { name: 'Builder' }).getAttribute('aria-current')).toBe(
-      'page',
-    )
-    expect(screen.getByRole('complementary', { name: 'Builder navigation' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Editor' }).getAttribute('aria-current')).toBe('page')
+    expect(screen.getByRole('complementary', { name: 'Editor navigation' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Class' }).getAttribute('aria-current')).toBe('page')
     expect(screen.getByRole('button', { name: 'Compendium' }).className).toContain(
       'text-[color:var(--navigation-foreground)]',
@@ -64,13 +62,25 @@ describe('desktop workspace navigation', () => {
     expect(screen.queryByRole('button', { name: 'Additional Content' })).toBeNull()
   })
 
-  test('places Overview before Core and Details without a second Review entry', () => {
+  test('groups Editor pages under Core, Management and Details after Overview', () => {
     renderSidebar('/build/overview')
 
     const navigation = screen.getByRole('navigation', { name: 'Workspace pages' })
-    const text = navigation.textContent ?? ''
-    expect(text.indexOf('Overview')).toBeLessThan(text.indexOf('Core'))
-    expect(text.indexOf('Core')).toBeLessThan(text.indexOf('Details'))
+    expect(
+      within(navigation)
+        .getAllByRole('list')
+        .map((list) => [
+          list.previousElementSibling?.textContent,
+          within(list)
+            .getAllByRole('link')
+            .map((link) => link.textContent),
+        ]),
+    ).toEqual([
+      [undefined, ['Overview']],
+      ['Core', ['Race', 'Class', 'Background', 'Ability Scores']],
+      ['Management', ['Build', 'Feats', 'Spells', 'Equipment']],
+      ['Details', ['Portrait', 'Characteristics', 'Conditions', 'Actions & Effects']],
+    ])
     expect(screen.queryByRole('link', { name: /^Review/ })).toBeNull()
     expect(screen.getByRole('link', { name: /^Overview/ }).getAttribute('aria-current')).toBe(
       'page',
@@ -92,7 +102,7 @@ describe('desktop workspace navigation', () => {
     const user = userEvent.setup()
     renderSidebar()
 
-    const sidebar = screen.getByRole('complementary', { name: 'Builder navigation' })
+    const sidebar = screen.getByRole('complementary', { name: 'Editor navigation' })
     const toggle = screen.getByRole('button', { name: 'Collapse secondary sidebar' })
     expect(toggle.getAttribute('aria-controls')).toBe(sidebar.id)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
@@ -107,13 +117,13 @@ describe('desktop workspace navigation', () => {
     await user.keyboard(' ')
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     expect(sidebar.hasAttribute('inert')).toBe(false)
-    expect(screen.getByRole('complementary', { name: 'Builder navigation' })).toBe(sidebar)
+    expect(screen.getByRole('complementary', { name: 'Editor navigation' })).toBe(sidebar)
   })
 
   test('disables character-scoped workspaces until a character is active', () => {
     renderSidebar('/')
 
-    expect(screen.getByRole('button', { name: 'Builder' }).getAttribute('aria-disabled')).toBe(
+    expect(screen.getByRole('button', { name: 'Editor' }).getAttribute('aria-disabled')).toBe(
       'true',
     )
     expect(
@@ -135,14 +145,14 @@ describe('desktop workspace navigation', () => {
 
     renderSidebar('/')
 
-    expect(screen.getByRole('button', { name: 'Builder' }).getAttribute('aria-disabled')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Editor' }).getAttribute('aria-disabled')).toBeNull()
     expect(
       screen.getByRole('button', { name: 'Character Sheet' }).getAttribute('aria-disabled'),
     ).toBeNull()
     expect(screen.getByRole('button', { name: 'Rules' }).getAttribute('aria-disabled')).toBeNull()
   })
 
-  test('orders the Rules workspace between Builder and Character Sheet', () => {
+  test('orders the Rules workspace between Editor and Character Sheet', () => {
     renderSidebar('/')
 
     const labels = screen
@@ -150,7 +160,7 @@ describe('desktop workspace navigation', () => {
       .querySelectorAll('button[aria-label]')
     expect(Array.from(labels, (button) => button.getAttribute('aria-label'))).toEqual([
       'Characters',
-      'Builder',
+      'Editor',
       'Rules',
       'Character Sheet',
       'Compendium',

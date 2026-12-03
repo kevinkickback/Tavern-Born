@@ -7,6 +7,7 @@ import {
   getBackgroundEquipmentBlocks,
   getSelectedEquipmentPackage,
   hasInvalidStartingEquipmentPackage,
+  needsStartingEquipmentPackageSelection,
   resolveBackgroundEquipmentBlocks,
 } from '@/lib/5etools/startingEquipment'
 import { needsStartingEquipmentApplication } from '@/lib/character/startingEquipmentGrants'
@@ -44,6 +45,7 @@ export function useBackgroundStartingEquipment(
   const needsApplication =
     !!character &&
     !!policy?.ownerAvailable &&
+    blocks.every((block) => !needsStartingEquipmentPackageSelection(block, choices)) &&
     needsStartingEquipmentApplication(
       character,
       'background',
@@ -55,7 +57,7 @@ export function useBackgroundStartingEquipment(
     const rawBlocks = getBackgroundEquipmentBlocks(startingEquipment)
     const active = rawBlocks.map((_, index) => {
       const block = blocks.find((row) => row.index === index)
-      return block?.isFixed ? '' : nextChoices[index] || block?.choiceKeys[0] || ''
+      return block?.isFixed ? '' : (nextChoices[index] ?? '')
     })
     if (hasInvalidStartingEquipmentPackage(rawBlocks, active)) {
       setEquipmentDraft({ character, background, choices: active, itemChoices: nextItems })
@@ -71,7 +73,7 @@ export function useBackgroundStartingEquipment(
     itemChoices,
     label: 'Background starting equipment',
     needsApplication,
-    onApply: () => applyPackage(choices, itemChoices),
+    onApply: needsApplication ? () => applyPackage(choices, itemChoices) : undefined,
     onBlockChange: (block, value) => {
       const next = [...choices]
       while (next.length <= block) next.push('')
@@ -82,6 +84,7 @@ export function useBackgroundStartingEquipment(
   } satisfies ComponentProps<typeof StartingEquipmentBlocks>
   return {
     picker,
+    policy,
     ownerAvailable: !!policy?.ownerAvailable,
     resetDraft: () => setEquipmentDraft(undefined),
   }

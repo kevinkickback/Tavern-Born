@@ -8,13 +8,34 @@ import { readPersistedCharacters, seedAppState, selectCharacterFromHome } from '
 
 async function openClass(page: Page) {
   await page.getByRole('link', { name: 'Class', exact: true }).click()
-  const accordion = page.getByRole('button', { name: /^Starting Equipment/ })
-  if ((await accordion.getAttribute('data-state')) === 'closed') await accordion.click()
+  await expect(page.getByRole('region', { name: 'Class Options' })).toBeVisible()
+}
+
+function classEquipmentBlock(page: Page, block: number) {
+  return page.getByRole('group', {
+    name: `Class starting equipment choice ${block} configuration`,
+    exact: true,
+  })
+}
+async function chooseClassPackage(page: Page, block: number, contents: RegExp) {
+  const group = classEquipmentBlock(page, block)
+  const committed = group.getByRole('button', { name: /for starting equipment/i })
+  if (await committed.count()) await committed.click()
+  await group
+    .getByRole('combobox', { name: `Class starting equipment choice ${block}`, exact: true })
+    .press('Enter')
+  await page.getByRole('option', { name: contents }).click()
 }
 async function openPicker(page: Page, role: 'Class' | 'Background', block = 1) {
-  await page
-    .getByRole('button', { name: `${role} starting equipment choice ${block} specific items` })
-    .click()
+  const group =
+    role === 'Class'
+      ? classEquipmentBlock(page, block)
+      : page.getByRole('region', { name: 'Background Options' })
+  const edit = group.getByRole('button', { name: /^Change .*:/ })
+  const choose = group.getByRole('button', {
+    name: new RegExp(`Choose .*starting equipment choice ${block}`, 'i'),
+  })
+  await edit.or(choose).click()
   return page.getByRole('dialog', { name: 'Starting items', exact: true })
 }
 async function pick(page: Page, name: string) {
@@ -26,7 +47,7 @@ async function pick(page: Page, name: string) {
     .click({ position: { x: 8, y: 8 } })
 }
 
-test('@focused the background package hint is dismissible and specific to 2024 characters', async ({
+test('@focused background packages stay editable without a starting-package hint', async ({
   page,
 }) => {
   const { character: classic, data } = makeStartingEquipmentScenario()
@@ -69,28 +90,24 @@ test('@focused the background package hint is dismissible and specific to 2024 c
     await page.getByRole('link', { name: 'Background', exact: true }).click()
     await expect(details).toBeVisible()
   }
-  const equipmentChoices = async () => {
-    const tabs = page.getByRole('tablist', { name: 'Background starting equipment choice 1' })
-    await expect(tabs).toBeVisible()
-    await tabs.scrollIntoViewIfNeeded()
-    return tabs
-  }
+  const options = page.getByRole('region', { name: 'Background Options' })
+  const chooser = options.getByRole('combobox', { name: 'Background starting equipment choice 1' })
+  const tag = options.getByRole('button', { name: /Change 50 gp/ })
 
   await openBackground(classic.name)
-  await details.click()
-  await equipmentChoices()
+  await expect(chooser).toBeVisible()
   await expect(hint).toHaveCount(0)
 
   await page.goto('/')
   await openBackground(revised.name)
   await expect(hint).toHaveCount(0)
   await page.getByRole('button', { name: /Revised Courier/ }).click()
-  const tabs = await equipmentChoices()
-  await expect(hint).toBeVisible()
-  const alternate = tabs.getByRole('tab', { name: 'Package B', exact: true })
-  await alternate.click()
-  await expect(alternate).toHaveAttribute('aria-selected', 'true')
-  await hint.click()
+  await chooser.scrollIntoViewIfNeeded()
+  await expect(hint).toHaveCount(0)
+  await chooser.click()
+  await page.getByRole('option', { name: '50 gp', exact: true }).click()
+  await expect(tag).toBeFocused()
+  await expect(chooser).toHaveCount(0)
   await expect(hint).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
@@ -100,34 +117,32 @@ test('@focused the background package hint is dismissible and specific to 2024 c
         (row) => !!row && typeof row === 'object' && 'id' in row && row.id === revised.id,
       ),
     )
-    .toMatchObject({ background: 'Revised Courier' })
+    .toMatchObject({ background: 'Revised Courier', backgroundEquipmentChoices: ['b'] })
   await page.goto('/')
   await openBackground(revised.name)
-  await details.click()
-  await equipmentChoices()
+  await expect(tag).toBeVisible()
   await expect(hint).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('button', { name: 'Show tips again', exact: true }).click()
   await page.goto('/')
   await openBackground(revised.name)
-  await details.click()
-  await equipmentChoices()
-  await expect(hint).toBeVisible()
+  await tag.scrollIntoViewIfNeeded()
+  await expect(hint).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Rules', exact: true }).click()
   await page.getByRole('link', { name: 'Additional Content', exact: true }).click()
   const source = page.getByRole('button', { name: /Equipment Test Source/ })
   await source.click()
   await expect(source).toHaveAttribute('aria-pressed', 'false')
-  await page.getByRole('button', { name: 'Builder', exact: true }).click()
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
   await page.getByRole('link', { name: 'Background', exact: true }).click()
-  await details.click()
-  await equipmentChoices()
+  await expect(chooser).toHaveCount(0)
+  await expect(tag).toHaveCount(0)
   await expect(hint).toHaveCount(0)
 })
 
-test('@focused starting packages support keyboard tabs, independent quantities, details and strict reopen', async ({
+test('@focused starting packages support keyboard dropdowns, independent quantities, details and strict reopen', async ({
   page,
 }, info) => {
   const { character, data } = makeStartingEquipmentScenario()
@@ -142,27 +157,25 @@ test('@focused starting packages support keyboard tabs, independent quantities, 
   await page.reload()
   await selectCharacterFromHome(page, character.name)
   await openClass(page)
-  const firstTabs = page.getByRole('tablist', {
+  await chooseClassPackage(page, 1, /50 gp/)
+  const first = classEquipmentBlock(page, 1)
+  const packageTag = first.getByRole('button', { name: /Change .*50 gp.* for starting equipment/i })
+  await expect(packageTag).toBeFocused()
+  await packageTag.press('Enter')
+  const reopenedChooser = first.getByRole('combobox', {
     name: 'Class starting equipment choice 1',
     exact: true,
   })
-  const a = firstTabs.getByRole('tab', { name: 'Package A', exact: true })
-  const b = firstTabs.getByRole('tab', { name: 'Package B', exact: true })
-  await a.focus()
-  await a.press('ArrowRight')
-  await expect(b).toBeFocused()
-  await expect(a).toHaveAttribute('aria-selected', 'true')
-  await b.press('Enter')
-  await expect(b).toHaveAttribute('aria-selected', 'true')
+  await expect(reopenedChooser).toHaveAttribute('aria-expanded', 'false')
+  await expect(reopenedChooser).toBeFocused()
+  await reopenedChooser.press('Escape')
+  await expect(packageTag).toBeFocused()
+  await expect(first.getByRole('button', { name: /Choose martial weapons/ })).toHaveCount(0)
+  const second = classEquipmentBlock(page, 2)
   await expect(
-    page.getByRole('button', { name: 'Class starting equipment choice 1 specific items' }),
-  ).toHaveCount(0)
-  await expect(
-    page
-      .getByRole('tablist', { name: 'Class starting equipment choice 2', exact: true })
-      .getByRole('tab', { name: 'Package A', exact: true }),
-  ).toHaveAttribute('aria-selected', 'true')
-  await a.click()
+    second.getByRole('combobox').or(second.getByRole('button', { name: /Change Rope/ })),
+  ).toBeVisible()
+  await chooseClassPackage(page, 1, /Choose .*martial weapon/i)
   let dialog = await openPicker(page, 'Class')
   await expect(dialog.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled()
   await dialog.getByRole('textbox', { name: /Search/ }).fill('Enchanted')
@@ -201,7 +214,6 @@ test('@focused starting packages support keyboard tabs, independent quantities, 
   await pick(page, 'Warhammer')
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
   await page.getByRole('link', { name: 'Background', exact: true }).click()
-  await page.getByRole('tab', { name: 'Background details', exact: true }).click()
   dialog = await openPicker(page, 'Background')
   await pick(page, 'Warhammer')
   await dialog
@@ -210,6 +222,8 @@ test('@focused starting packages support keyboard tabs, independent quantities, 
   await page.screenshot({ path: info.outputPath('starting-items-quantities.png') })
   expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+  const backgroundTag = page.getByRole('button', { name: /Change martial weapons: 2× Warhammer/i })
+  await expect(backgroundTag).toBeFocused()
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   const saved = async () =>
     characterPersistenceSchema.parse(
@@ -239,6 +253,8 @@ test('@focused starting packages support keyboard tabs, independent quantities, 
   ).toEqual([1, 1])
   await page.reload()
   await selectCharacterFromHome(page, character.name)
+  await page.getByRole('link', { name: 'Background', exact: true }).click()
+  await expect(backgroundTag).toBeVisible()
   await openClass(page)
   dialog = await openPicker(page, 'Class')
   await expect(
@@ -278,29 +294,24 @@ for (const edition of ['2014', '2024'] as const) {
     await page.reload()
     await selectCharacterFromHome(page, character.name)
     await openClass(page)
-    if (edition === '2014')
-      await page
-        .getByRole('tablist', { name: 'Class starting equipment choice 2', exact: true })
-        .getByRole('tab', { name: 'Package B', exact: true })
-        .click()
     const block = edition === '2014' ? 2 : 1
     const name = edition === '2014' ? 'Longsword' : 'Emblem'
     const source = edition === '2014' ? 'PHB' : 'XPHB'
-    let dialog = await openPicker(page, 'Class', block)
-    await pick(page, name)
-    if (edition === '2024') {
-      await expect(
-        dialog.getByRole('region', { name: 'Selected item quantities', exact: true }),
-      ).toHaveCount(0)
-      await expect(dialog.locator('p').filter({ hasText: `${name} (${source})` })).toHaveCount(0)
-      await expect(dialog.locator('details')).toHaveCount(0)
-    }
-    if (edition === '2014')
+    if (edition === '2014') {
+      await chooseClassPackage(page, block, /^Choose 2 × Martial weapons$/i)
+      const dialog = await openPicker(page, 'Class', block)
+      await pick(page, name)
       await dialog
         .getByRole('button', { name: `Increase ${name} (${source}) quantity`, exact: true })
         .click()
+      await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+    } else {
+      await classEquipmentBlock(page, block)
+        .getByRole('combobox', { name: /Choose holy symbols?/i })
+        .click()
+      await page.getByRole('option', { name, exact: true }).click()
+    }
     await page.screenshot({ path: info.outputPath(`configured-starting-${edition}.png`) })
-    await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
     await page.getByRole('button', { name: 'Save character', exact: true }).click()
     const saved = async () =>
       characterPersistenceSchema.parse(
@@ -321,25 +332,32 @@ for (const edition of ['2014', '2024'] as const) {
     await page.reload()
     await selectCharacterFromHome(page, character.name)
     await openClass(page)
-    dialog = await openPicker(page, 'Class', block)
-    if (edition === '2014')
+    if (edition === '2014') {
+      const dialog = await openPicker(page, 'Class', block)
       await expect(
         dialog.getByRole('status', { name: `${name} (${source}) quantity`, exact: true }),
       ).toHaveText('2')
-    else
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    } else {
       await expect(
-        dialog.locator('button[aria-pressed=true]').filter({ hasText: name }),
+        classEquipmentBlock(page, block).getByRole('button', {
+          name: /Change Emblem for holy symbol/i,
+        }),
       ).toBeVisible()
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    }
     expect((await saved()).startingEquipmentGrants).toEqual(before.startingEquipmentGrants)
   })
 }
 
-for (const change of ['catalog', 'tools'] as const) {
-  test(`@focused an open starting picker rejects confirmation after ${change} changes`, async ({
+for (const { change, quantity } of [
+  { change: 'catalog', quantity: 1 },
+  { change: 'catalog', quantity: 2 },
+  { change: 'tools', quantity: 2 },
+] as const) {
+  test(`@focused an open starting picker for ${quantity} item(s) rejects confirmation after ${change} changes`, async ({
     page,
   }) => {
-    const { character, data } = makeStartingEquipmentScenario()
+    const { character, data } = makeStartingEquipmentScenario({ classWeaponQuantity: quantity })
     await page.goto('/')
     await seedAppState(page, {
       sourcePath: `e2e-starting-stale-${change}`,
@@ -350,11 +368,19 @@ for (const change of ['catalog', 'tools'] as const) {
     await page.reload()
     await selectCharacterFromHome(page, character.name)
     await openClass(page)
-    const dialog = await openPicker(page, 'Class')
-    await pick(page, 'Longsword')
-    await dialog
-      .getByRole('button', { name: 'Increase Longsword (PHB) quantity', exact: true })
-      .click()
+    const dropdown = classEquipmentBlock(page, 1).getByRole('combobox', {
+      name: /Choose martial weapons/i,
+    })
+    const dialog = quantity === 1 ? null : await openPicker(page, 'Class')
+    if (dialog) {
+      await pick(page, 'Longsword')
+      await dialog
+        .getByRole('button', { name: 'Increase Longsword (PHB) quantity', exact: true })
+        .click()
+    } else {
+      await dropdown.click()
+      await expect(page.getByRole('option', { name: 'Longsword', exact: true })).toBeVisible()
+    }
     const before = await page.evaluate(async () => {
       const path = '/src/store/characterStore.ts'
       const { useCharacterStore } = await import(path)
@@ -375,13 +401,15 @@ for (const change of ['catalog', 'tools'] as const) {
         })
       }
     }, change)
-    await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+    if (dialog) await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+    else await page.getByRole('option', { name: 'Longsword', exact: true }).click()
     await expect(
       page.getByText('Starting equipment changed. Review the current choice before confirming.', {
         exact: true,
       }),
     ).toBeVisible()
-    await expect(dialog).toBeVisible()
+    if (dialog) await expect(dialog).toBeVisible()
+    else await expect(dropdown).toHaveText('Choose item')
     const after = await page.evaluate(async () => {
       const path = '/src/store/characterStore.ts'
       const { useCharacterStore } = await import(path)
@@ -390,7 +418,7 @@ for (const change of ['catalog', 'tools'] as const) {
     expect(after.equipment).toEqual(before.equipment)
     expect(after.startingEquipmentGrants).toEqual(before.startingEquipmentGrants)
     expect(after.classEquipmentItemChoices).toEqual(before.classEquipmentItemChoices)
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    if (dialog) await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
   })
 }
 
@@ -415,42 +443,19 @@ test('@focused configured Sorcerer keeps each package, picker and result in its 
   await page.reload()
   await selectCharacterFromHome(page, character.name)
   await openClass(page)
-  const accordion = page.getByRole('button', { name: /^Starting Equipment/ })
-  const card = accordion.locator('xpath=ancestor::*[@data-slot="accordion-item"][1]')
-  await expect(accordion).toContainText('3 Choices')
-  await expect(card.getByRole('group')).toHaveCount(3)
-  const first = card.getByRole('group', {
-    name: 'Class starting equipment choice 1 configuration',
-    exact: true,
-  })
-  await first.getByRole('tab', { name: 'Package B', exact: true }).click()
-  await expect(first.getByText('Simple weapons', { exact: true })).toBeVisible()
-  await expect(first.getByText('0 / 1 selected', { exact: true })).toBeVisible()
-  await expect(accordion).toContainText('1 pending choice')
-  const dialog = await openPicker(page, 'Class')
-  await pick(page, 'Club')
-  await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
-  await expect(first.getByText('Club', { exact: true })).toBeVisible()
-  await expect(first.getByText('1 / 1 selected', { exact: true })).toBeVisible()
-  await expect(accordion).toContainText('All choices made')
-  const second = card.getByRole('group', {
-    name: 'Class starting equipment choice 2 configuration',
-    exact: true,
-  })
-  const third = card.getByRole('group', {
-    name: 'Class starting equipment choice 3 configuration',
-    exact: true,
-  })
-  await expect(second.getByRole('tab', { name: 'Package A', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true',
-  )
-  await expect(second.getByText('Component Pouch', { exact: true })).toBeVisible()
-  await expect(third.getByText("Dungeoneer's Pack", { exact: true })).toBeVisible()
-  const dagger = card
-    .getByRole('region', { name: 'Class starting equipment included equipment', exact: true })
-    .getByRole('button', { name: '2× Dagger', exact: true })
-  await expect(dagger).toBeVisible()
+  const options = page.getByRole('region', { name: 'Class Options' })
+  const first = classEquipmentBlock(page, 1)
+  await chooseClassPackage(page, 1, /Choose .*simple weapon/i)
+  const item = first.getByRole('combobox', { name: /Choose simple weapons?/i })
+  await item.click()
+  await page.getByRole('option', { name: 'Club', exact: true }).click()
+  await expect(first.getByRole('button', { name: /Change Club for simple weapon/i })).toBeVisible()
+  await expect(first.getByText('Complete', { exact: true })).toHaveCount(2)
+  await expect(classEquipmentBlock(page, 2).getByRole('combobox')).toBeVisible()
+  await expect(options.getByText("Dungeoneer's Pack", { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Starting equipment', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Starting equipment', level: 3 })).toBeVisible()
+  const dagger = page.getByRole('button', { name: '2× Dagger', exact: true }).first()
   await dagger.focus()
   await dagger.press('Enter')
   const preview = page.getByRole('dialog', { name: 'Dagger preview', exact: true })
@@ -458,51 +463,8 @@ test('@focused configured Sorcerer keeps each package, picker and result in its 
   await expect(preview).toContainText('Finesse')
   await page.keyboard.press('Escape')
   await expect(preview).toBeHidden()
-  expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
-  await card.screenshot({ path: info.outputPath('sorcerer-starting-equipment.png') })
-  const equipmentColors = () =>
-    first.evaluate((element) => {
-      const style = getComputedStyle(element)
-      return {
-        border: style.borderColor,
-        background: style.backgroundColor,
-        icon: getComputedStyle(element.querySelector('svg')!).color,
-        tabs: Array.from(element.querySelectorAll('[role="tablist"], [role="tab"]')).map((tab) => {
-          const tabStyle = getComputedStyle(tab)
-          return {
-            color: tabStyle.color,
-            background: tabStyle.backgroundColor,
-            border: tabStyle.borderColor,
-          }
-        }),
-      }
-    })
-  const fixedColors = await equipmentColors()
-  for (const accent of ['rose', 'green', 'violet'] as const) {
-    await page.evaluate(async (value) => {
-      const path = '/src/store/appPreferencesStore.ts'
-      const { useAppPreferencesStore } = await import(path)
-      useAppPreferencesStore.getState().setThemeAccent(value)
-    }, accent)
-    await expect(page.locator('#root')).toHaveAttribute('data-accent', accent)
-    expect(await equipmentColors()).toEqual(fixedColors)
-  }
-  await page.evaluate(async () => {
-    const path = '/src/store/appPreferencesStore.ts'
-    const { useAppPreferencesStore } = await import(path)
-    useAppPreferencesStore.getState().setThemeAccent('blue')
-    useAppPreferencesStore.getState().setThemeAppearance('light')
-  })
-  await expect(page.locator('#root')).toHaveAttribute('data-appearance', 'light')
-  await card.screenshot({
-    path: info.outputPath('sorcerer-starting-equipment-light.png'),
-    animations: 'disabled',
-  })
-  await page.screenshot({ path: info.outputPath('sorcerer-starting-equipment-light-page.png') })
-  await info.attach('equipment-theme-colors', {
-    body: JSON.stringify({ dark: fixedColors, light: await equipmentColors() }, null, 2),
-    contentType: 'application/json',
-  })
+  expect(await options.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+  await options.screenshot({ path: info.outputPath('sorcerer-starting-equipment.png') })
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect
     .poll(async () => {

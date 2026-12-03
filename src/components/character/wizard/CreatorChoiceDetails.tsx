@@ -1,47 +1,8 @@
-import { Check } from '@phosphor-icons/react'
-import {
-  type ReactNode,
-  type Ref,
-  useId,
-  useImperativeHandle,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { cn } from '@/lib/utils'
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
+import { WorkspaceOriginOptions } from '@/components/workspace/WorkspaceOriginOptions'
 import { CreatorEntityDetails } from '../DetailCards'
 
-export interface CreatorChoiceReview {
-  check: () => boolean
-}
-
-export interface CreatorChoiceReviewProps {
-  onChoicesPendingChange?: (pending: boolean) => void
-  choicesReviewRef?: Ref<CreatorChoiceReview>
-}
-
-function flashChoice(target: HTMLElement) {
-  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  target
-    .getAnimations?.()
-    .find((animation) => animation.id === 'race-choice-flash')
-    ?.cancel()
-  const flash = 'inset 0 0 0 2px var(--primary)'
-  const animation = target.animate?.(
-    reduced
-      ? [{ boxShadow: flash }, { boxShadow: 'none' }]
-      : [
-          { transform: 'translateX(0)', boxShadow: flash },
-          { transform: 'translateX(-4px)', boxShadow: flash },
-          { transform: 'translateX(4px)' },
-          { transform: 'translateX(-2px)' },
-          { transform: 'translateX(0)', boxShadow: 'none' },
-        ],
-    { duration: 400, easing: 'ease-out' },
-  )
-  if (animation) animation.id = 'race-choice-flash'
-}
+const OPTIONS_ROW_SPACE = 112
 
 export function CreatorChoiceDetails({
   entity,
@@ -50,107 +11,59 @@ export function CreatorChoiceDetails({
   description,
   choices,
   hasChoices = !!choices,
-  keepChoicesMounted = false,
-  pending = false,
-  onChoicesPendingChange,
-  choicesReviewRef,
-}: CreatorChoiceReviewProps & {
+  layoutKey,
+}: {
   entity?: { name: string; source: string; page?: number }
   kind: 'Race' | 'Class' | 'Background'
   subtitle?: string
   description: ReactNode
   choices?: ReactNode
   hasChoices?: boolean
-  keepChoicesMounted?: boolean
-  pending?: boolean
+  layoutKey?: string
 }) {
-  const [view, setView] = useState('description')
-  const statusId = useId()
-  const tabRef = useRef<HTMLButtonElement>(null)
-  const panelRef = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => onChoicesPendingChange?.(pending), [onChoicesPendingChange, pending])
-  useImperativeHandle(choicesReviewRef, () => ({
-    check: () => {
-      if (!pending) return true
-      if (view === 'description') {
-        tabRef.current?.focus()
-        if (tabRef.current) flashChoice(tabRef.current)
-      } else {
-        const rows = panelRef.current?.querySelectorAll<HTMLElement>('[data-race-choice-pending]')
-        rows?.forEach(flashChoice)
-        const first = rows?.[0]
-        const control =
-          first?.querySelector<HTMLElement>(
-            '[data-creator-choice-control], [role="combobox"]:not(:disabled)',
-          ) ?? first?.querySelector<HTMLElement>('button:not(:disabled)')
-        const target = control ?? first
-        target?.focus()
-      }
-      return false
-    },
-  }))
+  const detailsContent = useRef<HTMLDivElement>(null)
+  const [detailsHeight, setDetailsHeight] = useState(0)
+
+  useLayoutEffect(() => {
+    const content = detailsContent.current
+    if (!entity || !content) return
+    const measure = () => setDetailsHeight(Math.ceil(content.getBoundingClientRect().height))
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(measure)
+    observer?.observe(content)
+    measure()
+    return () => observer?.disconnect()
+  }, [entity])
   return (
-    <Tabs
-      value={hasChoices ? view : 'description'}
-      onValueChange={setView}
-      activationMode="manual"
-      className="min-h-0 min-w-0"
+    <CreatorEntityDetails
+      entity={entity}
+      subtitle={subtitle}
+      placeholder={`Select a ${kind.toLowerCase()} to view details`}
     >
-      <CreatorEntityDetails
-        entity={entity}
-        subtitle={subtitle}
-        placeholder={`Select a ${kind.toLowerCase()} to view details`}
-        titleActions={
-          hasChoices && (
-            <TabsList aria-label={`${kind} details`}>
-              <TabsTrigger value="description">Description</TabsTrigger>
-              <TabsTrigger
-                value="choices"
-                ref={tabRef}
-                aria-describedby={statusId}
-                className={cn(
-                  pending &&
-                    'border-primary/45 bg-primary/15 text-primary hover:bg-primary/25 hover:text-primary',
-                )}
-              >
-                {pending ? (
-                  <span aria-hidden="true" className="size-1.5 rounded-full bg-primary" />
-                ) : (
-                  <Check
-                    weight="bold"
-                    className="size-3.5 text-emerald-700 dark:text-emerald-400"
-                    aria-hidden="true"
-                  />
-                )}
-                Choices
-              </TabsTrigger>
-            </TabsList>
-          )
-        }
+      <div
+        className="flex h-[clamp(18rem,65dvh,34rem)] min-w-0 flex-none flex-col overflow-hidden md:h-auto md:flex-1"
+        style={{ minHeight: detailsHeight + (hasChoices ? OPTIONS_ROW_SPACE : 0) }}
       >
-        {hasChoices && (
-          <p id={statusId} className="sr-only" aria-live="polite">
-            {pending
-              ? `Complete the ${kind.toLowerCase()} choices to continue.`
-              : `${kind} choices are ready.`}
-          </p>
-        )}
-        {hasChoices ? (
-          <TabsContent value="description" className="min-h-0 space-y-4 md:overflow-y-auto md:pr-2">
+        <section
+          aria-label={`${kind} Details`}
+          className="@container min-h-0 min-w-0 flex-1 overflow-y-auto pr-2 md:overscroll-contain"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: Scrollable rules also need keyboard access.
+          tabIndex={0}
+        >
+          <div ref={detailsContent} className="flow-root space-y-2 pb-2">
             {description}
-          </TabsContent>
-        ) : (
-          description
-        )}
-        <TabsContent
-          ref={panelRef}
-          value="choices"
-          forceMount={keepChoicesMounted || undefined}
-          className="min-h-0 data-[state=inactive]:hidden md:overflow-y-auto md:pr-2"
+          </div>
+        </section>
+        <WorkspaceOriginOptions
+          title={`${kind} Options`}
+          origin={kind === 'Race' ? 'race' : kind === 'Class' ? 'class' : 'background'}
+          hasChoices={hasChoices}
+          layoutKey={layoutKey}
+          wizardDetailsHeight={detailsHeight}
+          className="creator-options [&_[data-slot=choice-row]]:py-2"
         >
           {choices}
-        </TabsContent>
-      </CreatorEntityDetails>
-    </Tabs>
+        </WorkspaceOriginOptions>
+      </div>
+    </CreatorEntityDetails>
   )
 }

@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react'
+import { memo, type RefObject, useMemo } from 'react'
 import { GameContent } from '@/components/editor/GameContent'
 import {
   type ActiveFilters,
@@ -55,6 +55,8 @@ export interface SpellSelectionModalProps {
   allowedSpellReferences?: ReadonlySet<string>
   /** Racial choices have exact targets and one homogeneous selection quota. */
   selectionMode?: 'catalog' | 'racial-choice'
+  returnFocusRef?: RefObject<HTMLElement | null>
+  closeOnConfirm?: boolean
   onConfirm: (names: string[], policy: ClassSpellSelectionPolicy) => void
 }
 
@@ -317,6 +319,8 @@ export function SpellSelectionModal({
   allowedSpellReferences,
   selectionMode = 'catalog',
   allowClassListBypass = true,
+  returnFocusRef,
+  closeOnConfirm,
   onConfirm,
 }: SpellSelectionModalProps) {
   const spellCandidates = useMemo(() => {
@@ -428,6 +432,8 @@ export function SpellSelectionModal({
     <SelectionModal<Spell5e>
       open={open}
       onOpenChange={onOpenChange}
+      returnFocusRef={returnFocusRef}
+      closeOnConfirm={closeOnConfirm}
       title={title}
       items={spells}
       getItemId={getSpellSelectionId}

@@ -14,6 +14,11 @@ import {
 } from '@/components/ui/dialog'
 import { useBackgroundProvenanceMutations } from '@/hooks/character/useBackgroundProvenanceMutations'
 import { getEquipmentBlockSelection } from '@/lib/5etools/startingEquipment'
+import {
+  buildChoiceDestination,
+  findBuildChoice,
+  needsBuildAttention,
+} from '@/lib/character/buildChoices'
 import { addReadinessFocus } from '@/lib/navigation/readinessFocus'
 import type { CharacterReadinessResult } from '@/lib/readiness/types'
 import { cn } from '@/lib/utils'
@@ -126,7 +131,11 @@ export function OverviewAttention({
       {items.map((issue, index) => {
         const inlineEquipment = issue.id === equipmentIssue && canEditEquipment
         const required = issue.severity === 'blocking'
-        const destination = addReadinessFocus(issue.navigationTarget, issue.id)
+        const choice = findBuildChoice(readiness.buildChoices ?? [], issue.id)
+        const destination =
+          choice?.editor && needsBuildAttention(choice)
+            ? buildChoiceDestination(choice)
+            : addReadinessFocus(issue.navigationTarget, issue.id)
         const outsidePreview = preview && index >= previewCount
         const description = (
           <span
@@ -249,15 +258,13 @@ export function OverviewAttention({
         </h2>
         <p
           className={cn(
-            'text-sm font-semibold tabular-nums',
-            needsAttention ? 'text-warning-foreground' : 'text-info-foreground',
-            isCaughtUp && 'sr-only',
+            'text-sm font-semibold tabular-nums text-info-foreground',
+            !hasSuggestions && 'sr-only',
           )}
           aria-live="polite"
         >
-          {needsAttention && `${readiness.blockingIssues.length} required`}
           {hasSuggestions &&
-            `${needsAttention ? ' · ' : ''}${readiness.recommendations.length} ${readiness.recommendations.length === 1 ? 'suggestion' : 'suggestions'}`}
+            `${readiness.recommendations.length} ${readiness.recommendations.length === 1 ? 'suggestion' : 'suggestions'}`}
         </p>
       </div>
       {isCaughtUp && (

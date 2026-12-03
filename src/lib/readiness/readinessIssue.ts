@@ -1,4 +1,5 @@
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
+import { PROFICIENCY_MANAGEMENT_PATH } from '@/lib/character/buildChoices'
 import type { CharacterClassEntry } from '@/types/character'
 import type {
   CharacterReadinessIssue,
@@ -13,7 +14,7 @@ const SECTION_TARGETS: Record<CharacterReadinessSection, string> = {
   class: '/build/class',
   background: '/build/background',
   'ability-scores': '/build/ability-scores',
-  proficiencies: '/build/proficiencies',
+  proficiencies: PROFICIENCY_MANAGEMENT_PATH,
   feats: '/feats',
   spells: '/spells',
   equipment: '/equipment',

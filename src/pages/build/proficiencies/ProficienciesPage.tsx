@@ -1,7 +1,8 @@
 import { Certificate } from '@phosphor-icons/react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { SourcesAccordion } from '@/components/provenance/SourcesAccordion'
+import { Button } from '@/components/ui/button'
 import { type CompactPane, SplitPane } from '@/components/ui/SplitPane'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { WorkspaceBody, WorkspacePage, WorkspacePaneHeader } from '@/components/workspace'
@@ -18,6 +19,7 @@ import {
   getCurrentWeaponProficiencies,
   isProficientWithWeapon,
 } from '@/lib/calculations/weaponProficiency'
+import { PROFICIENCY_REFERENCE_PATH } from '@/lib/character/buildChoices'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceOptions'
 import { resolveConcreteToolChoiceCommand } from '@/lib/character/commands/featCommands'
@@ -407,20 +409,15 @@ export function BuildProficienciesPage() {
 
   return (
     <WorkspacePage className="p-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-lg font-semibold">Manage Proficiencies</h1>
+        <Button asChild size="sm" variant="ghost">
+          <Link to={PROFICIENCY_REFERENCE_PATH}>Back to Proficiencies &amp; Languages</Link>
+        </Button>
+      </div>
       <WorkspaceBody className="flex overflow-hidden">
         <SplitPane
-          className={cn(
-            'my-0 h-full overflow-visible',
-            !leftCollapsed && !detailCollapsed && 'gap-3',
-          )}
-          leftClassName={cn(
-            'rounded-lg bg-workspace-pane',
-            leftCollapsed ? 'border-0' : 'border border-border',
-          )}
-          rightClassName={cn(
-            'rounded-lg bg-workspace-detail',
-            detailCollapsed ? 'border-0' : 'border border-border',
-          )}
+          className="h-full overflow-visible"
           leftCollapsed={leftCollapsed}
           rightCollapsed={detailCollapsed}
           onLeftCollapsedChange={setLeftCollapsed}

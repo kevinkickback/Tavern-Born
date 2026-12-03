@@ -22,6 +22,7 @@ import { resetCharacterStore, setActiveCharacter } from '../fixtures/characterSt
 import { makeBundledClassCastingLayer } from '../fixtures/classCastingFixtures'
 import { makeFeatureOptionFixture, selectFeatureOption } from '../fixtures/featureOptionFixtures'
 import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
+import { chooseWorkbenchOption } from '../fixtures/workbenchChoiceFixtures'
 
 beforeEach(() => {
   resetCharacterStore()
@@ -49,18 +50,6 @@ function footer(name: 'Confirm' | 'Cancel') {
   if (name === 'Cancel') expect(control.hasAttribute('disabled')).toBe(false)
   return control
 }
-async function levelButton(level: number) {
-  const label = await screen.findByText(`Level ${level}`, {
-    selector: '[data-slot="accordion-trigger"] span',
-  })
-  const candidate = label.closest('button')!
-  const control = await within(candidate.parentElement!).findByRole('button', {
-    name: new RegExp(`Level ${level}\\b`),
-  })
-  expect(control).toBe(candidate)
-  return control
-}
-
 function mount(data: ReturnType<typeof makeGameDataFixture>, character: Character) {
   useGameDataStore.setState({ gameData: data })
   setActiveCharacter(character)
@@ -71,8 +60,7 @@ function mount(data: ReturnType<typeof makeGameDataFixture>, character: Characte
   )
 }
 async function expand(level: number) {
-  const button = await levelButton(level)
-  if (button.getAttribute('data-state') === 'closed') fireEvent.click(button)
+  await screen.findByRole('region', { name: 'Level ' + level + ' options' })
 }
 function row(name: string) {
   fireEvent.change(modal().getByPlaceholderText('Search available options'), {
@@ -142,8 +130,7 @@ test('later subclass Details use the exact earned rule and recover when its sour
       ],
     }),
   )
-  await expand(7)
-  const seventh = within(screen.getByRole('region', { name: /^Level 7\b/ }))
+  const seventh = within(await screen.findByRole('region', { name: 'Class features' }))
   const ability = /^Aura of Devotion$/
   const openAura = () => fireEvent.click(seventh.getByRole('button', { name: ability }))
   openAura()
@@ -202,8 +189,7 @@ test('a partially available subclass gain keeps its generic fallback while showi
     ],
   })
   mount(data, character)
-  await expand(7)
-  const seventh = within(screen.getByRole('region', { name: /^Level 7\b/ }))
+  const seventh = within(await screen.findByRole('region', { name: 'Class features' }))
   const note = 'Sacred Oath feature'
   expect(seventh.getByRole('button', { name: extra })).toBeTruthy()
   expect(seventh.queryByRole('button', { name: note })).toBeNull()
@@ -259,12 +245,12 @@ test('revised Hunter Builder shows one recovery row and keeps the unsaved group 
   act(() => {
     useGameDataStore.setState({ gameData: withdrawn })
   })
-  const third = within(screen.getByRole('region', { name: /^Level 3\b/ }))
+  const third = within(screen.getByRole('region', { name: 'Level 3 options' }))
   const recovery = screen.getByRole('group', { name: prey })
   expect(within(recovery).getByText('Saved choice — source rules unavailable')).toBeTruthy()
   expect(third.queryByText('Needs review')).toBeNull()
   await expand(7)
-  const seventh = within(screen.getByRole('region', { name: /^Level 7\b/ }))
+  const seventh = within(screen.getByRole('region', { name: 'Level 7 options' }))
   expect(seventh.getByText(defense)).toBeTruthy()
   expect(seventh.getByText('Needs review')).toBeTruthy()
 
@@ -283,24 +269,24 @@ test('configured ancestry parent becomes incomplete when its subclass disappears
   mount(fixture.data, reopened)
   await expand(1)
   const bytes = JSON.stringify(active())
-  expect(screen.getByRole('group', { name: 'Sorcerous Origin' }).className).toContain(
-    'border-success',
-  )
+  expect(
+    within(screen.getByRole('group', { name: 'Sorcerous Origin' })).getByText('Complete'),
+  ).toBeTruthy()
   await act(async () => {
     useGameDataStore.setState({ gameData: withoutDraconicSubclass(fixture.data) })
   })
-  expect(screen.getByRole('group', { name: 'Sorcerous Origin' }).className).toContain(
-    'border-warning',
-  )
+  expect(
+    within(screen.getByRole('group', { name: 'Sorcerous Origin' })).queryByText('Complete'),
+  ).toBeNull()
   expect(screen.queryByRole('button', { name: 'Edit Dragon Ancestor' })).toBeNull()
   expect(JSON.stringify(active())).toBe(bytes)
   expect(useCharacterStore.getState().isActiveCharacterDirty).toBe(false)
   await act(async () => {
     useGameDataStore.setState({ gameData: fixture.data })
   })
-  expect(screen.getByRole('group', { name: 'Sorcerous Origin' }).className).toContain(
-    'border-success',
-  )
+  expect(
+    within(screen.getByRole('group', { name: 'Sorcerous Origin' })).getByText('Complete'),
+  ).toBeTruthy()
   expect(screen.getByRole('button', { name: 'Edit Dragon Ancestor' })).toBeTruthy()
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(JSON.stringify(active())).toBe(bytes)
@@ -313,9 +299,9 @@ test('unconfigured ancestry parent stays incomplete when the persisted subclass 
   const reopened = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(fixture.character)))
   mount(withoutDraconicSubclass(fixture.data), reopened)
   await expand(1)
-  expect(screen.getByRole('group', { name: 'Sorcerous Origin' }).className).toContain(
-    'border-warning',
-  )
+  expect(
+    within(screen.getByRole('group', { name: 'Sorcerous Origin' })).queryByText('Complete'),
+  ).toBeNull()
   expect(active().classProgression).toEqual(reopened.classProgression)
   expect(active().classChoiceSelections).toEqual(reopened.classChoiceSelections)
   expect(active().features).toEqual(reopened.features)
@@ -338,9 +324,9 @@ test('resolved Champion parent completes without a separate initial configuratio
   })
   mount(data, character)
   await expand(3)
-  expect(screen.getByRole('group', { name: 'Martial Archetype' }).className).toContain(
-    'border-success',
-  )
+  expect(
+    within(screen.getByRole('group', { name: 'Martial Archetype' })).getByText('Complete'),
+  ).toBeTruthy()
   expect(active().classProgression).toEqual(character.classProgression)
   expect(active().classChoiceSelections ?? []).toEqual([])
 })
@@ -383,7 +369,7 @@ test('Cancel leaves the selected subclass and missing setup editable; Clear ends
   fireEvent.click(footer('Cancel'))
   expect(JSON.stringify(active())).toBe(bytes)
   const parent = screen.getByRole('group', { name: 'Sorcerous Origin' })
-  expect(parent.className).toContain('border-warning')
+  expect(within(parent).queryByText('Complete')).toBeNull()
   fireEvent.click(within(parent).getByRole('button', { name: 'Choose Dragon Ancestor' }))
   await confirm()
   expect(active().classProgression[0].subclass).toBe('Draconic Bloodline')
@@ -599,9 +585,9 @@ test.runIf(rangerAvailable)(
     act(() => {
       setActiveCharacter(malformed)
     })
-    expect(screen.getByRole('group', { name: 'Ranger Archetype' }).className).toContain(
-      'border-warning',
-    )
+    expect(
+      within(screen.getByRole('group', { name: 'Ranger Archetype' })).queryByText('Complete'),
+    ).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: "Edit Ranger's Companion" }))
     await confirm()
     expect(active().classChoiceSelections?.[0].selected[0].slotLevel).toBe(3)
@@ -678,10 +664,7 @@ test
       expect(active().optionalClassFeatureAdoptions ?? []).toEqual([])
       expect(await screen.findByRole('heading', { name: "Choose Ranger's Companion" })).toBeTruthy()
       fireEvent.click(footer('Cancel'))
-      fireEvent.mouseDown(screen.getByRole('tab', { name: 'Primal Companion' }), {
-        button: 0,
-        ctrlKey: false,
-      })
+      await chooseWorkbenchOption("Ranger's Companion replacement", 'Primal Companion')
       expect(active().optionalClassFeatureAdoptions).toHaveLength(1)
     }
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())

@@ -21,6 +21,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { savedSelectionsFirst } from '@/lib/selectionOrder'
 import { cn } from '@/lib/utils'
 
 export type ActiveFilters = Record<string, Set<string>>
@@ -74,6 +75,8 @@ export interface SelectionModalProps<T> {
   isItemEligible?: (item: T) => boolean
   swapOnLimit?: boolean
   initialSelectedIds?: string[]
+  /** Existing picks to show first when a replacement draft intentionally opens empty. */
+  initialPriorityIds?: readonly string[]
   /** Labels for saved selections whose catalog items are currently unavailable. */
   unavailableSelectionLabels?: ReadonlyMap<string, string>
   countUnavailableSelections?: boolean
@@ -128,6 +131,7 @@ function SelectionModalInner<T>({
   isItemEligible,
   swapOnLimit = false,
   initialSelectedIds = [],
+  initialPriorityIds = initialSelectedIds,
   unavailableSelectionLabels,
   countUnavailableSelections = false,
   getConfirmationError,
@@ -158,6 +162,7 @@ function SelectionModalInner<T>({
   const [quantities, setQuantities] = useState<Record<string, number>>(() => ({
     ...quantitySelection?.initialQuantities,
   }))
+  const [savedPriorityIds] = useState(() => new Set([...selectedIds, ...initialPriorityIds]))
   const selectedQuantity = [...selectedIds].reduce(
     (sum, id) => sum + (quantitySelection ? (quantities[id] ?? 1) : 1),
     0,
@@ -169,10 +174,24 @@ function SelectionModalInner<T>({
     if (scrollParentRef.current) scrollParentRef.current.scrollTop = 0
   }, [])
 
-  const matchingItems = useMemo(
-    () => items.filter((item) => matchItem(item, search, activeFilters)),
-    [items, search, activeFilters, matchItem],
-  )
+  const matchingItems = useMemo(() => {
+    const matching = items.filter((item) => matchItem(item, search, activeFilters))
+    const multiSelect = quantitySelection
+      ? quantitySelection.max > 1
+      : categories.length !== 1 || categories[0].max > 1
+    return savedPriorityIds.size && multiSelect
+      ? savedSelectionsFirst(matching, (item) => savedPriorityIds.has(getItemId(item)))
+      : matching
+  }, [
+    items,
+    search,
+    activeFilters,
+    matchItem,
+    getItemId,
+    savedPriorityIds,
+    quantitySelection,
+    categories,
+  ])
   const filteredItems = useMemo(
     () =>
       matchDraftItem
@@ -715,7 +734,7 @@ export function SelectionModal<T>(props: SelectionModalProps<T>) {
           const trigger = returnFocusRef?.current
           if (!trigger?.isConnected) return
           event.preventDefault()
-          trigger.focus()
+          trigger.focus({ preventScroll: true })
         }}
       >
         <SelectionModalInner key={String(open)} {...rest} onClose={() => onOpenChange(false)} />

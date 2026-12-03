@@ -1,13 +1,14 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { BuildOverviewPage } from '@/pages/build/overview/OverviewPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { resetCharacterStore, setActiveCharacter } from '../fixtures/characterStoreFixtures'
-import { openOverviewSetupLink } from '../fixtures/overviewSetup'
+import { openBuildChoice, openOverviewSetupLink } from '../fixtures/overviewSetup'
 import { makeStormAuraFixture, selectStormAura } from '../fixtures/stormAuraFixtures'
 import { installStormSourceDouble } from '../fixtures/stormAuraSourceDouble'
 
@@ -38,6 +39,7 @@ function mount(
   return render(
     <MemoryRouter initialEntries={[route]}>
       <Routes>
+        <Route path="/build/choices" element={<BuildChoicesPage />} />
         <Route path="/build/class" element={<BuildClassPage />} />
         <Route path="/build/overview" element={<BuildOverviewPage />} />
       </Routes>
@@ -70,7 +72,7 @@ test('Overview chooses a real Storm child through the shared modal and strict re
   const f = makeStormAuraFixture()
   mount(f, f.character, '/build/overview')
   await openOverviewSetupLink(/^Finish Storm Aura/)
-  await screen.findByRole('dialog')
+  await openBuildChoice('Storm Aura')
   fireEvent.click(await row('Sea'))
   await confirm()
   expect(active().classChoiceSelections![0].selected).toEqual([
@@ -124,7 +126,7 @@ test('fully pruned source uses shared saved recovery and restores without changi
   mount(missing, saved, '/build/overview')
   const before = JSON.stringify(active())
   await openOverviewSetupLink(/^Restore or remove Storm Aura/)
-  await screen.findByRole('dialog')
+  await openBuildChoice('Storm Aura')
   expect(dialog().getByRole('heading', { name: 'Review saved Storm Aura' })).toBeTruthy()
   await confirm()
   expect(JSON.stringify(active())).toBe(before)
@@ -169,14 +171,12 @@ test.each([
         }))
   mount(missing, saved, '/build/overview')
   await openOverviewSetupLink(/^Restore or remove Storm Aura/)
-  await screen.findByRole('dialog')
+  await openBuildChoice('Storm Aura')
   expect(dialog().getByRole('heading', { name: 'Review saved Storm Aura' })).toBeTruthy()
   const bytes = JSON.stringify(active())
   await confirm()
   expect(JSON.stringify(active())).toBe(bytes)
-  const card = await screen.findByRole('group', { name: 'Storm Aura' })
-  fireEvent.click(within(card).getByRole('button', { name: 'Review saved choice' }))
-  await screen.findByRole('dialog')
+  await openBuildChoice('Storm Aura')
   fireEvent.click(await row('Sea'))
   await confirm()
   expect(active().classChoiceSelections).toEqual([])

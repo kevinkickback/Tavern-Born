@@ -9,7 +9,6 @@ import { deriveCharacterActions } from '@/lib/calculations/actions'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { buildPrerequisiteSnapshot } from '@/lib/calculations/prerequisites'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
-import { buildSpellProfileDisplayModels } from '@/lib/calculations/spellProfileDisplayModel'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { hasCurrentClassSpellListRoute } from '@/lib/character/classSpellAuthority'
 import {
@@ -154,7 +153,7 @@ describe('shared current numeric spell consumers', () => {
     expect(JSON.stringify(saved)).toBe(before)
   })
 
-  test('Spells completion counts earlier numeric choices even when a later subclass grants the same target', () => {
+  test('readiness tracks earlier cantrip choices independently of later subclass grants', () => {
     const celestial = JSON.parse(
       readFileSync('tests/fixtures/managedClassFixedSubclass.json', 'utf8'),
     )
@@ -211,29 +210,15 @@ describe('shared current numeric spell consumers', () => {
       const profile = calculation.character.spells.spellProfiles.find(
         (row) => row.className === 'Warlock',
       )!
-      const fixed = new Set(
-        profile.fixedSpells?.map((reference) => getSpellReferenceKey(reference)),
+      const cantripIssue = validateSpells(saved, calculation, spellsByKey).find(({ title }) =>
+        title.endsWith('Warlock cantrip choices at level 1'),
       )
-      const models = buildSpellProfileDisplayModels({
-        spellProfiles: [profile],
-        managedClassSpellStatuses: calculation.managedClassSpellStatuses,
-        detailsByProfileId: new Map([[profile.id, { profileId: profile.id, cantripLimit: 2 }]]),
-        groupedItems: new Map([
-          [
-            profile.id,
-            profile.cantrips.map((name) => ({
-              profileId: profile.id,
-              profileLabel: profile.label,
-              name,
-              level: 0,
-              kind: 'cantrip' as const,
-              prepared: false,
-              isFixed: fixed.has(getSpellReferenceKey(name)),
-            })),
-          ],
-        ]),
-      })
-      expect(models[0].missingCantrips).toBe(visible ? 0 : 1)
+      if (visible) expect(cantripIssue).toBeUndefined()
+      else
+        expect(cantripIssue).toMatchObject({
+          title: 'Review Warlock cantrip choices at level 1',
+          explanation: expect.stringContaining('Light (XPHB)'),
+        })
       expect(
         profile.cantrips.some((name) => getSpellReferenceKey(name) === 'sacred flame|xphb'),
       ).toBe(true)

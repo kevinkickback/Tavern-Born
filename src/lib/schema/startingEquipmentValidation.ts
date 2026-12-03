@@ -96,8 +96,10 @@ export function getInvalidStartingEquipmentPaths(
           role === 'class' && grant.owner
             ? character.classEquipmentChoices?.[`${grant.owner.name}|${grant.owner.source}`]
             : character.backgroundEquipmentChoices
-        if (key[1] !== '_' && choices?.[Number(key[0])] !== undefined)
-          valid &&= key[1] === choices[Number(key[0])].toLowerCase()
+        const savedChoice = choices?.[Number(key[0])]
+        const implicitBackgroundChoice = role === 'background' && savedChoice === ''
+        if (key[1] !== '_' && savedChoice !== undefined && !implicitBackgroundChoice)
+          valid &&= key[1] === savedChoice.toLowerCase()
       } catch {
         valid = false
       }

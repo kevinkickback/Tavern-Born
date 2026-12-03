@@ -1,6 +1,8 @@
 import type { Placement } from '@floating-ui/react-dom'
 import { useEffect, useState } from 'react'
 
+export type HintHorizontalAlignment = 'start' | 'center' | 'end'
+
 export interface AnchoredHintPosition {
   reference: HTMLElement
   gap: number
@@ -11,7 +13,8 @@ interface UseAnchoredHintPositionOptions {
   enabled: boolean
   selector: string
   gap?: number
-  horizontalAlign?: 'center' | 'end'
+  horizontalAlign?: HintHorizontalAlignment
+  side?: 'top' | 'bottom'
 }
 
 function clipsAxis(value: string) {
@@ -62,6 +65,7 @@ export function useAnchoredHintPosition({
   selector,
   gap = 12,
   horizontalAlign = 'center',
+  side = 'bottom',
 }: UseAnchoredHintPositionOptions): AnchoredHintPosition | null {
   const [reference, setReference] = useState<HTMLElement | null>(null)
 
@@ -131,7 +135,7 @@ export function useAnchoredHintPosition({
     ? {
         reference,
         gap,
-        placement: horizontalAlign === 'end' ? 'bottom-end' : 'bottom',
+        placement: horizontalAlign === 'center' ? side : `${side}-${horizontalAlign}`,
       }
     : null
 }

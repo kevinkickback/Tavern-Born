@@ -17,7 +17,16 @@ import { findClassReference } from '@/lib/5etools/classReference'
 import { resolveClassReference } from '@/lib/5etools/entityResolvers'
 import { decodeFavoredEnemyChoiceId } from '@/lib/5etools/favoredEnemyIdentity'
 import { isRevisedAffinityChoiceId } from '@/lib/5etools/revisedElementalAffinity'
+import { formatAbilityBonus } from '@/lib/calculations/abilityScoreDisplay'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import {
+  type BuildChoice,
+  buildChoiceKey,
+  buildChoiceSource,
+  buildClassChoiceOwner,
+  buildProficiencyChoiceTypes,
+  type CollectBuildChoice,
+} from '@/lib/character/buildChoices'
 import { getEffectiveClassChoiceSelections } from '@/lib/character/classChoiceActivity'
 import { getClassChoiceFeatureId } from '@/lib/character/classChoiceIdentity'
 import {
@@ -36,6 +45,7 @@ import { getCompanionSelectionStates } from '@/lib/character/companionSelections
 import { getEffectiveClassChoiceFeatureRoutes } from '@/lib/character/effectiveClassChoiceFeatures'
 import { EPIC_BOON_LEVEL } from '@/lib/character/epicBoonSlots'
 import {
+  describeFavoredEnemyLanguage,
   hasFavoredEnemyRecovery,
   isFavoredEnemySetupComplete,
 } from '@/lib/character/favoredEnemySelections'
@@ -54,13 +64,19 @@ import { hasNaturalExplorerRecovery } from '@/lib/character/naturalExplorerSelec
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { getOptionalClassAdoptionKey } from '@/lib/character/optionalClassFeatureIdentity'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
+import { formatProficiencyLabel } from '@/lib/displayLabels'
 import {
   classAsiReadinessId,
   classChoiceDiagnosticReadinessId,
   classChoiceReadinessId,
   classSubclassReadinessId,
 } from '@/lib/navigation/readinessFocus'
-import type { Character, CharacterClassEntry } from '@/types/character'
+import type {
+  Character,
+  CharacterClassChoiceSelection,
+  CharacterClassEntry,
+} from '@/types/character'
+import type { NormalizedCharacterChoice } from '@/types/classRules'
 import { readinessClassKey, readinessIssue } from './readinessIssue'
 import type { CharacterReadinessIssue } from './types'
 
@@ -89,14 +105,105 @@ function isOwnedByClass(
   )
 }
 
+type BuildClassOwner = Pick<
+  NormalizedCharacterChoice['owner'],
+  'subclassName' | 'subclassSource' | 'featureName'
+>
+
+function classDecisionKey(
+  entry: CharacterClassEntry,
+  id: string,
+  owner?: BuildClassOwner,
+  gain?: number,
+) {
+  return JSON.stringify([
+    buildChoiceKey(
+      'class-choice',
+      entry.name,
+      entry.source,
+      owner?.subclassName,
+      owner?.subclassSource,
+    ),
+    id,
+    gain ?? null,
+  ])
+}
+
+function classBuildChoice(
+  entry: CharacterClassEntry,
+  choice: Omit<BuildChoice, 'source' | 'sourceKey' | 'sourceHeading' | 'destination' | 'detail'>,
+  level?: number,
+  owner?: BuildClassOwner,
+): BuildChoice {
+  return {
+    ...choice,
+    ...buildClassChoiceOwner(entry, owner?.subclassName, owner?.subclassSource),
+    detail: [
+      owner?.featureName !== choice.label ? owner?.featureName : undefined,
+      level === undefined ? undefined : `Level ${level}`,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    destination: classChoiceTarget(
+      entry,
+      level,
+      choice.editor?.kind === 'class-choice' ? choice.editor.id : undefined,
+    ),
+  }
+}
+
 export function validateClassChoices(
   character: Character,
   calculation: CharacterCalculationContext,
   catalogs?: ClassChoiceCatalogs,
+  collect?: CollectBuildChoice,
 ): CharacterReadinessIssue[] {
   const issues: CharacterReadinessIssue[] = []
   const entries = getCharacterClassEntries(character)
   const activity = createOptionalClassFeatureActivity(character, catalogs)
+  if (collect)
+    for (const state of activity.states) {
+      if (!state.offered && state.state !== 'unavailable') continue
+      const { root, adoption } = state
+      const entry = entries.find((entry) =>
+        findClassReference({ name: root.owner[1], source: root.owner[2] }, [entry]),
+      )
+      if (!entry) continue
+      const owner =
+        root.owner[0] === 'subclass'
+          ? {
+              subclassName:
+                entry.subclass?.trim().toLowerCase() === root.owner[3]
+                  ? entry.subclass
+                  : formatProficiencyLabel(root.owner[3]),
+              subclassSource: root.owner[4].toUpperCase(),
+            }
+          : undefined
+      const id = getOptionalClassAdoptionKey(adoption)
+      collect(
+        classBuildChoice(
+          entry,
+          {
+            id: JSON.stringify(['optional-class', id]),
+            issueIds: [id],
+            label: root.name,
+            type: 'Optional Features',
+            required: state.state === 'unavailable',
+            status:
+              state.state === 'active'
+                ? 'complete'
+                : state.state === 'unavailable'
+                  ? 'unavailable'
+                  : 'empty',
+            selected:
+              state.state === 'unselected' ? [] : [buildChoiceSource(root.name, root.source)],
+            editor: { kind: 'optional-class', entry, id },
+          },
+          root.level,
+          owner,
+        ),
+      )
+    }
   const unavailable = activity.states.filter((row) => row.state === 'unavailable')
   for (const row of unavailable) {
     const owner = entries.find(
@@ -137,6 +244,46 @@ export function validateClassChoices(
     ),
     ...companionStates,
   ]
+  const collectRecovery = (
+    entry: CharacterClassEntry,
+    selection: CharacterClassChoiceSelection,
+  ) => {
+    const { choiceId: id, label, classLevel: level, selected } = selection
+    collect?.(
+      classBuildChoice(
+        entry,
+        {
+          id: classDecisionKey(entry, id, selection),
+          issueIds: [
+            classChoiceReadinessId(id),
+            ...new Set(
+              [
+                level,
+                ...selected.flatMap(({ slotLevel }) =>
+                  slotLevel === undefined ? [] : [slotLevel],
+                ),
+              ].map((gain) => classDecisionKey(entry, id, selection, gain)),
+            ),
+          ],
+          label,
+          type: 'Features',
+          required: true,
+          status: 'unavailable',
+          selected: selected.map(({ name, source }) => buildChoiceSource(name, source)),
+          editor: { kind: 'class-choice', entry, id, level },
+        },
+        level,
+        selection,
+      ),
+    )
+  }
+  const orderRecoveries = featureOptionStates.filter(
+    (state) => state.classOrder && state.recovery && state.owner,
+  )
+  if (collect)
+    for (const state of orderRecoveries) {
+      if (state.owner) collectRecovery(state.owner, state.selection)
+    }
   for (const state of featureOptionStates.filter(
     (row) =>
       (row.storm ||
@@ -152,6 +299,8 @@ export function validateClassChoices(
       row.owner &&
       row.recovery,
   )) {
+    const owner = state.owner
+    if (!owner) continue
     if (
       state.proficiency &&
       unavailable.some(
@@ -162,6 +311,7 @@ export function validateClassChoices(
       )
     )
       continue
+    collectRecovery(owner, state.selection)
     issues.push(
       readinessIssue(
         classChoiceReadinessId(state.selection.choiceId),
@@ -185,7 +335,7 @@ export function validateClassChoices(
               : state.enemy?.complete && !state.enemy.languageAvailable
                 ? 'The confirmed language is unavailable. Restore its source, change the language confirmation, or clear this allocation. The enemy selection remains current.'
                 : 'The saved choice cannot be matched to current source rules. Restore its source or remove the saved choice.',
-        classChoiceTarget(state.owner!, state.selection.classLevel, state.selection.choiceId),
+        classChoiceTarget(owner, state.selection.classLevel, state.selection.choiceId),
       ),
     )
   }
@@ -199,6 +349,49 @@ export function validateClassChoices(
     const epicBoon = calculation.classChoices.epicBoonSlots.find((slot) =>
       findClassReference(slot.owner, [entry]),
     )
+    const collectAdvancement = (
+      level: number,
+      selected: string[],
+      status: BuildChoice['status'],
+      label: string,
+    ) => {
+      const issueId = classAsiReadinessId(readinessClassKey(entry), level)
+      collect?.(
+        classBuildChoice(
+          entry,
+          {
+            id: buildChoiceKey('advancement', entry.name, entry.source, level),
+            issueIds: [issueId],
+            label,
+            type: 'Advancement',
+            selected,
+            status,
+            required: true,
+            editor: { kind: 'advancement', entry, level },
+          },
+          level,
+        ),
+      )
+    }
+    if (epicBoon)
+      collectAdvancement(
+        EPIC_BOON_LEVEL,
+        epicBoon.asi
+          ? Object.entries(epicBoon.asi.abilityChanges).map(([ability, bonus]) =>
+              formatAbilityBonus(ability, bonus),
+            )
+          : epicBoon.feat
+            ? [buildChoiceSource(epicBoon.feat.name, epicBoon.feat.source)]
+            : [],
+        epicBoon.state === 'selected'
+          ? 'complete'
+          : epicBoon.state === 'unavailable'
+            ? 'unavailable'
+            : epicBoon.state === 'conflict'
+              ? 'invalid'
+              : 'incomplete',
+        'Epic Boon',
+      )
     if (epicBoon && epicBoon.state !== 'selected') {
       const conflict = epicBoon.state === 'conflict'
       const unavailable = epicBoon.state === 'unavailable'
@@ -242,6 +435,32 @@ export function validateClassChoices(
       )
     }
     const subclassData = getSelectedSubclassData(classData, entry)
+    if (
+      collect &&
+      (entry.subclass ||
+        ((classData.subclasses?.length ?? 0) > 0 &&
+          subclassInfo.subclassLevel !== undefined &&
+          entry.levels >= subclassInfo.subclassLevel))
+    ) {
+      collect(
+        classBuildChoice(
+          entry,
+          {
+            id: buildChoiceKey('subclass', entry.name, entry.source),
+            issueIds: [classSubclassReadinessId(readinessClassKey(entry))],
+            label: 'Subclass',
+            type: 'Features',
+            required: true,
+            status: subclassData ? 'complete' : entry.subclass ? 'unavailable' : 'incomplete',
+            selected: entry.subclass
+              ? [buildChoiceSource(entry.subclass, entry.subclassSource)]
+              : [],
+            editor: { kind: 'subclass', entry },
+          },
+          subclassInfo.subclassLevel,
+        ),
+      )
+    }
     const subclassCatalogs = catalogs
       ? {
           ...catalogs,
@@ -275,6 +494,7 @@ export function validateClassChoices(
         entry.source.trim().toLowerCase() === 'xphb',
     )
     const choices = getCharacterClassChoices(classData, subclassData, activity, catalogs)
+    const hasOrderRecovery = orderRecoveries.some((state) => state.selection.choiceId === order?.id)
     const orderNeedsRecovery =
       order &&
       character.classChoiceSelections?.some(
@@ -287,6 +507,31 @@ export function validateClassChoices(
       (!choices.some((choice) => choice.id === order.id) ||
         (!getCurrentClassOrderOption(calculation.classChoices.catalogs, order, 'training') &&
           !getCurrentClassOrderOption(calculation.classChoices.catalogs, order, 'caster')))
+    if (
+      collect &&
+      order &&
+      orderRulesUnavailable &&
+      !choices.some(({ id }) => id === order.id) &&
+      !featureOptionStates.some(
+        (state) => state.classOrder && state.selection.choiceId === order.id,
+      )
+    ) {
+      collect(
+        classBuildChoice(
+          entry,
+          {
+            id: classDecisionKey(entry, order.id),
+            issueIds: [classChoiceReadinessId(order.id)],
+            label: order.name,
+            type: 'Features',
+            required: true,
+            status: 'unavailable',
+            selected: [],
+          },
+          1,
+        ),
+      )
+    }
     if (order && (orderNeedsRecovery || orderRulesUnavailable))
       issues.push(
         readinessIssue(
@@ -303,13 +548,77 @@ export function validateClassChoices(
 
     for (const original of choices) {
       if (original.id === epicBoon?.choiceId) continue
-      if ((orderNeedsRecovery || orderRulesUnavailable) && original.id === order?.id) continue
       const choice = resolveHistoricalProficiencyChoice(character, original)
+      const savedChoice = selections.get(choice.id)
+      const storedSelection = savedChoice?.selected ?? []
+      const collectChoice = (
+        status: BuildChoice['status'],
+        level: number,
+        selected: typeof storedSelection,
+        filled: number,
+        quota: number,
+        earnedGain = false,
+        historical = false,
+      ) => {
+        if (!collect) return
+        const type = choice.proficiencyDomain
+          ? buildProficiencyChoiceTypes[choice.proficiencyDomain]
+          : choice.kind === 'feat'
+            ? 'Feats'
+            : 'Features'
+        collect(
+          classBuildChoice(
+            entry,
+            {
+              id: classDecisionKey(entry, choice.id, choice.owner, earnedGain ? level : undefined),
+              issueIds: [classChoiceReadinessId(choice.id)],
+              label: choice.label,
+              type,
+              required: historical || quota > 0,
+              status,
+              selected: [
+                ...selected.map(({ name, source }) => buildChoiceSource(name, source)),
+                ...(savedChoice?.favoredEnemy?.language
+                  ? [describeFavoredEnemyLanguage(savedChoice)]
+                  : []),
+              ],
+              progress: quota > 0 ? { selected: filled, required: quota } : undefined,
+              editor: {
+                kind: 'class-choice',
+                entry,
+                id: choice.id,
+                level: earnedGain ? level : undefined,
+              },
+            },
+            level,
+            choice.owner,
+          ),
+        )
+      }
+      if (
+        choice.id === order?.id &&
+        (hasOrderRecovery || orderNeedsRecovery || orderRulesUnavailable)
+      ) {
+        if (hasOrderRecovery) continue
+        const retained =
+          character.classChoiceSelections?.find(({ choiceId }) => choiceId === choice.id)
+            ?.selected ?? []
+        if (choice.level <= entry.levels)
+          collectChoice(
+            retained.length ? 'invalid' : 'unavailable',
+            choice.level,
+            retained,
+            0,
+            choice.minimumSelections,
+          )
+        continue
+      }
       if (
         choice.id === ARMOR_REPLICATION_CHOICE_ID &&
         choice.level <= entry.levels &&
         !getArmorReplication(classData, subclassData, catalogs)?.available
       ) {
+        collectChoice('unavailable', choice.level, storedSelection, 0, choice.minimumSelections)
         issues.push(
           readinessIssue(
             classChoiceReadinessId(choice.id),
@@ -328,6 +637,15 @@ export function validateClassChoices(
         !getAutomaticToolFallback(choice.id) &&
         !selections.get(choice.id)?.proficiencyAtGain
       ) {
+        collectChoice(
+          'incomplete',
+          choice.level,
+          storedSelection,
+          0,
+          choice.minimumSelections,
+          false,
+          true,
+        )
         issues.push(
           readinessIssue(
             classChoiceReadinessId(choice.id),
@@ -347,8 +665,21 @@ export function validateClassChoices(
       )
         continue
       const required = getRequiredChoiceSelectionCount(choice, entry.levels)
-      if (required <= 0) continue
-      const storedSelection = selections.get(choice.id)?.selected ?? []
+      if (required <= 0) {
+        if (
+          choice.level <= entry.levels &&
+          choice.minimumSelections === 0 &&
+          choice.maximumSelections > 0
+        )
+          collectChoice(
+            storedSelection.length ? 'complete' : 'empty',
+            choice.level,
+            storedSelection,
+            storedSelection.length,
+            0,
+          )
+        continue
+      }
       const choiceCatalogs =
         choice.owner.type === 'subclass' && !catalogs?.subclassTargets ? subclassCatalogs : catalogs
       if (choiceCatalogs && choice.fixedOptions?.length) {
@@ -401,7 +732,6 @@ export function validateClassChoices(
         routeCatalogs,
         calculation.classChoices.prerequisites,
       )
-      const savedChoice = selections.get(choice.id)
       const countedSelections =
         choice.kind === 'psionic' && character.mysticDisciplineReplacements?.length
           ? effectiveRoutes.selectedOptions
@@ -420,6 +750,7 @@ export function validateClassChoices(
                       ))),
               )
             : storedSelection
+      const favoredEnemy = decodeFavoredEnemyChoiceId(choice.id)
       const count =
         choice.kind === 'creature'
           ? Number(
@@ -427,7 +758,7 @@ export function validateClassChoices(
                 (state) => state.selection.choiceId === choice.id && state.creature,
               ),
             )
-          : decodeFavoredEnemyChoiceId(choice.id)
+          : favoredEnemy
             ? isFavoredEnemySetupComplete(
                 featureOptionStates.find((s) => s.selection.choiceId === choice.id),
               )
@@ -462,6 +793,42 @@ export function validateClassChoices(
             countedSelections.filter((option) => option.slotLevel === level).length <
             (getProgressiveChoiceGainCount(choice, level) ?? 0),
         )
+      if (collect) {
+        if (gainLevels.length && count === countedSelections.length) {
+          for (const level of gainLevels) {
+            const selected = storedSelection.filter(
+              (option) =>
+                getProgressiveChoiceReviewLevel(choice, option.slotLevel, entry.levels) === level,
+            )
+            const filled = countedSelections.filter((option) => option.slotLevel === level).length
+            const quota = getProgressiveChoiceGainCount(choice, level) ?? 0
+            if (quota)
+              collectChoice(
+                selected.length !== filled || filled > quota
+                  ? 'invalid'
+                  : filled < quota
+                    ? 'incomplete'
+                    : 'complete',
+                level,
+                selected,
+                filled,
+                quota,
+                true,
+              )
+          }
+        } else
+          collectChoice(
+            count === required && pendingGain === undefined
+              ? 'complete'
+              : misplacedGain !== undefined || (!favoredEnemy && storedSelection.length >= required)
+                ? 'invalid'
+                : 'incomplete',
+            pendingGain ?? choice.level,
+            storedSelection,
+            count,
+            required,
+          )
+      }
       if (count !== required || pendingGain !== undefined) {
         issues.push(
           readinessIssue(
@@ -553,6 +920,7 @@ export function validateClassChoices(
       )
         continue
       if (state.recovery) {
+        collectRecovery(entry, state.selection)
         issues.push(
           readinessIssue(
             classChoiceReadinessId(state.selection.choiceId),
@@ -593,13 +961,26 @@ export function validateClassChoices(
 
     for (const level of classData.normalizedRules?.asiLevels ?? []) {
       if (level > entry.levels || (level === EPIC_BOON_LEVEL && epicBoon)) continue
-      const hasAbilityIncrease = (character.asiChoices ?? []).some((choice) =>
+      const abilityIncrease = (character.asiChoices ?? []).find((choice) =>
         isOwnedByClass(choice, entry, level),
       )
-      const hasFeat = [...(character.feats ?? []), ...(character.specialFeats ?? [])].some((feat) =>
+      const feat = [...(character.feats ?? []), ...(character.specialFeats ?? [])].find((feat) =>
         isOwnedByClass(feat, entry, level),
       )
-      if (!hasAbilityIncrease && !hasFeat) {
+      if (collect)
+        collectAdvancement(
+          level,
+          abilityIncrease
+            ? Object.entries(abilityIncrease.abilityChanges).map(([ability, bonus]) =>
+                formatAbilityBonus(ability, bonus),
+              )
+            : feat
+              ? [buildChoiceSource(feat.name, feat.source)]
+              : [],
+          abilityIncrease || feat ? 'complete' : 'incomplete',
+          'Ability Score Improvement or Feat',
+        )
+      if (!abilityIncrease && !feat) {
         issues.push(
           readinessIssue(
             classAsiReadinessId(readinessClassKey(entry), level),
