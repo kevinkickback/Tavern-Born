@@ -1,5 +1,5 @@
 import { DiceFive, Heart, Plus, Trash } from '@phosphor-icons/react'
-import { type ReactElement, useEffect, useId, useState } from 'react'
+import { type ReactElement, useEffect, useId, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { NumericEffectBreakdown } from '@/components/effects/NumericEffectBreakdown'
 import { Button } from '@/components/ui/button'
@@ -84,9 +84,15 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
   const newLabelId = useId()
   const newAmountId = useId()
   const newModeId = useId()
+  const openingSave = useRef<typeof saveHitPointSettings>(undefined)
 
   useEffect(() => {
-    if (!open || !character) return
+    if (!open) {
+      openingSave.current = undefined
+      return
+    }
+    if (!character || openingSave.current) return
+    openingSave.current = saveHitPointSettings
     const initialCurrent =
       character.hitPointsInitialized === true || hitPoints.current !== 0
         ? hitPoints.current
@@ -121,6 +127,7 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
     hitPoints.current,
     hitPoints.temporary,
     effectiveMaxHP,
+    saveHitPointSettings,
   ])
 
   if (!character) return null
@@ -279,15 +286,20 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
       return
     }
     const currentValue = Math.max(0, parseInteger(displayedCurrent))
-    const saved = saveHitPointSettings({
-      current: currentValue,
-      temporary: Math.max(0, parseInteger(temporary)),
-      adjustments: resolvedAdjustments,
-      maxOverride: overrideEnabled ? parsedOverride : undefined,
-      levelOverrides: validLevelOverrides,
-    })
+    const saved = openingSave.current?.(
+      {
+        current: currentValue,
+        temporary: Math.max(0, parseInteger(temporary)),
+        adjustments: resolvedAdjustments,
+        maxOverride: overrideEnabled ? parsedOverride : undefined,
+        levelOverrides: validLevelOverrides,
+      },
+      { currentEdited },
+    )
     if (!saved) {
-      toast.error('Hit point changes could not be saved. Review the character and try again.')
+      toast.error(
+        'Hit point changes could not be saved. Reopen the settings to review the character.',
+      )
       return
     }
     onOpenChange(false)

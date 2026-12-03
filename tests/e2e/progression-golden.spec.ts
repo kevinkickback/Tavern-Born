@@ -616,6 +616,18 @@ test('Guided Level Up requires a manual-rule hit die result and saves only appli
       dieResult: roll,
       method: 'rolled',
     })
+  const history = (await savedCharacter()).history?.entries ?? []
+  expect(history.map(({ kind }) => kind)).toEqual([
+    'class-progression',
+    'hit-point-die',
+    'class-progression',
+    'hit-point-die',
+  ])
+  expect(history[1].operationId).toBe(history[0].operationId)
+  expect(history[3].operationId).toBe(history[2].operationId)
+  expect(history[2].operationId).not.toBe(history[0].operationId)
+  expect(history[1]).toMatchObject({ entry: 'gain', level: 2, after: { dieResult: 7 } })
+  expect(history[3]).toMatchObject({ entry: 'gain', level: 3, after: { dieResult: roll } })
 })
 
 test('Guided Level Up previews and requires a subclass before continuing', async ({

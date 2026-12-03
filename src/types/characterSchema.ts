@@ -10,6 +10,7 @@ import {
   ABILITY_SCORE_MIN,
   MAX_CHARACTER_LEVEL,
 } from '@/lib/calculations/gameRules'
+import { getHitDiePoolId } from '@/lib/calculations/hitDice'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { getFighterStylePair } from '@/lib/character/fighterStyleChoices'
 import {
@@ -273,11 +274,11 @@ const historyEquipmentOwner = historyEquipmentReference
   .extend({ role: z.enum(['class', 'background']) })
   .strict()
 
-const equipmentHistoryBase = characterHistoryBase.extend({ actor: z.literal('player') })
+const playerHistoryBase = characterHistoryBase.extend({ actor: z.literal('player') })
 const packageValue = nonBlankHistoryText
   .refine((value) => value === normalizeOwnerIdentity(value) && value !== '_')
   .nullable()
-const startingPackageHistoryEntry = equipmentHistoryBase
+const startingPackageHistoryEntry = playerHistoryBase
   .extend({
     kind: z.literal('starting-package'),
     owner: historyEquipmentOwner,
@@ -289,7 +290,7 @@ const startingPackageHistoryEntry = equipmentHistoryBase
   .refine(({ before, after }) => before !== after, { message: 'The package must change.' })
 
 const startingItemHistoryValue = z.array(historyEquipmentReference)
-const startingItemHistoryEntry = equipmentHistoryBase
+const startingItemHistoryEntry = playerHistoryBase
   .extend({
     kind: z.literal('starting-items'),
     owner: historyEquipmentOwner,
@@ -313,7 +314,7 @@ const equipmentItemHistoryValue = z
   })
   .strict()
   .nullable()
-const equipmentItemHistoryEntry = equipmentHistoryBase
+const equipmentItemHistoryEntry = playerHistoryBase
   .extend({
     kind: z.literal('equipment-item'),
     owner: historyEquipmentOwner.optional(),
@@ -328,7 +329,7 @@ const equipmentItemHistoryEntry = equipmentHistoryBase
   })
 
 const equipmentCurrencyHistoryValue = z.number().int().safe().nonnegative()
-const equipmentCurrencyHistoryEntry = equipmentHistoryBase
+const equipmentCurrencyHistoryEntry = playerHistoryBase
   .extend({
     kind: z.literal('equipment-currency'),
     owner: historyEquipmentOwner.optional(),
@@ -338,6 +339,102 @@ const equipmentCurrencyHistoryEntry = equipmentHistoryBase
   })
   .strict()
   .refine(({ before, after }) => before !== after, { message: 'The coin balance must change.' })
+
+const historyClassOwner = z
+  .object({ name: nonBlankHistoryText, source: nonBlankHistoryText })
+  .strict()
+const hitPointHistoryValue = z
+  .object({
+    current: finiteInteger().nonnegative(),
+    temporary: finiteInteger().nonnegative(),
+    initialized: z.boolean(),
+  })
+  .strict()
+const hitPointHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('hit-points'),
+    before: hitPointHistoryValue,
+    after: hitPointHistoryValue,
+  })
+  .strict()
+  .refine(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after), {
+    message: 'Hit points must change.',
+  })
+
+const hitPointLimitHistoryValue = finiteInteger().positive().nullable()
+const hitPointLimitHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('hit-point-limit'),
+    before: hitPointLimitHistoryValue,
+    after: hitPointLimitHistoryValue,
+  })
+  .strict()
+  .refine(({ before, after }) => before !== after, { message: 'The fixed maximum must change.' })
+
+const adjustmentHistoryValue = z
+  .object({
+    label: z.string().min(1),
+    amount: finiteInteger(),
+    mode: z.enum(['flat', 'per-level']),
+    sourceType: z.enum(['manual', 'item', 'feat', 'other']),
+    sourceRef: z.string().optional(),
+  })
+  .strict()
+  .nullable()
+const hitPointAdjustmentHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('hit-point-adjustment'),
+    adjustmentId: z.string().min(1),
+    before: adjustmentHistoryValue,
+    after: adjustmentHistoryValue,
+  })
+  .strict()
+  .refine(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after), {
+    message: 'The hit point adjustment must change.',
+  })
+
+const hitPointDieHistoryValue = z
+  .object({
+    hitDie: finiteInteger().positive(),
+    dieResult: finiteInteger().positive(),
+    method: z.enum(['average', 'rolled', 'manual']),
+  })
+  .strict()
+  .refine((value) => value.dieResult <= value.hitDie)
+  .nullable()
+const hitPointDieHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('hit-point-die'),
+    owner: historyClassOwner,
+    level: z.number().int().min(1).max(MAX_CHARACTER_LEVEL),
+    entry: z.enum(['override', 'gain']),
+    before: hitPointDieHistoryValue,
+    after: hitPointDieHistoryValue,
+  })
+  .strict()
+  .refine(
+    ({ entry, before, after }) =>
+      JSON.stringify(before) !== JSON.stringify(after) &&
+      (entry !== 'override' || (before?.method !== 'average' && after?.method !== 'average')),
+    { message: 'The saved hit die result must change and match its entry type.' },
+  )
+
+const runtimePoolHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.enum(['hit-dice-used', 'class-resource']),
+    owner: historyClassOwner,
+    poolId: nonBlankHistoryText,
+    declarationTarget: nonBlankHistoryText.optional(),
+    before: finiteInteger().nonnegative(),
+    after: finiteInteger().nonnegative(),
+  })
+  .strict()
+  .refine(
+    ({ kind, owner, poolId, declarationTarget, before, after }) =>
+      before !== after &&
+      (kind === 'class-resource' || (!declarationTarget && poolId === getHitDiePoolId(owner))),
+    { message: 'Resource history requires a change to the addressed pool.' },
+  )
 
 const characterHistorySchema = z
   .object({
@@ -354,6 +451,11 @@ const characterHistorySchema = z
             startingItemHistoryEntry,
             equipmentItemHistoryEntry,
             equipmentCurrencyHistoryEntry,
+            hitPointHistoryEntry,
+            hitPointLimitHistoryEntry,
+            hitPointAdjustmentHistoryEntry,
+            hitPointDieHistoryEntry,
+            runtimePoolHistoryEntry,
           ])
           .refine(
             (entry) =>

@@ -1,4 +1,11 @@
-import type { CharacterClassEntry, Currency, StartingItemReference } from './character'
+import type {
+  CharacterClassEntry,
+  Currency,
+  HitPointAdjustment,
+  HitPointGainMethod,
+  HitPoints,
+  StartingItemReference,
+} from './character'
 import type { ClassSpellSelectionPolicy, ManagedClassSpellSlot } from './classCasting'
 
 interface ManagedSpellHistoryValue {
@@ -105,11 +112,46 @@ export type EquipmentHistoryChange = { ownerLabel: string } & (
 type PendingEquipmentHistoryEntry = CharacterHistoryEvent &
   EquipmentHistoryChange & { actor: 'player' }
 
+type HistoryClassOwner = Pick<CharacterClassEntry, 'name' | 'source'>
+type HitPointHistoryValue = HitPoints & { initialized: boolean }
+type AdjustmentHistoryValue = Omit<HitPointAdjustment, 'id' | 'createdAt'>
+type DieHistoryValue = { hitDie: number; dieResult: number; method: HitPointGainMethod }
+
+export type RuntimeHistoryChange = { ownerLabel: string } & (
+  | { kind: 'hit-points'; before: HitPointHistoryValue; after: HitPointHistoryValue }
+  | { kind: 'hit-point-limit'; before: number | null; after: number | null }
+  | {
+      kind: 'hit-point-adjustment'
+      adjustmentId: string
+      before: AdjustmentHistoryValue | null
+      after: AdjustmentHistoryValue | null
+    }
+  | {
+      kind: 'hit-point-die'
+      owner: HistoryClassOwner
+      level: number
+      entry: 'override' | 'gain'
+      before: DieHistoryValue | null
+      after: DieHistoryValue | null
+    }
+  | {
+      kind: 'hit-dice-used' | 'class-resource'
+      owner: HistoryClassOwner
+      poolId: string
+      declarationTarget?: string
+      before: number
+      after: number
+    }
+)
+
+type PendingRuntimeHistoryEntry = CharacterHistoryEvent & RuntimeHistoryChange & { actor: 'player' }
+
 export type PendingPlayerHistoryEntry =
   | PendingSpellHistoryEntry
   | PendingClassProgressionHistoryEntry
   | PendingSkilledSkillHistoryEntry
   | PendingEquipmentHistoryEntry
+  | PendingRuntimeHistoryEntry
 export type PendingCharacterHistoryEntry =
   | PendingPlayerHistoryEntry
   | PendingCatalogSpellHistoryEntry

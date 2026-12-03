@@ -204,6 +204,7 @@ export function retainCreatorEquipmentHistory(
     (event) =>
       !('owner' in event) ||
       typeof event.owner !== 'object' ||
+      !('role' in event.owner) ||
       event.owner.role !== 'background' ||
       sameStartingReference(event.owner, background),
   )

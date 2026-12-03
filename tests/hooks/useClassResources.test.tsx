@@ -2,9 +2,11 @@ import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, test } from 'vitest'
 
 import { useClassResources } from '@/hooks/character/useClassResources'
+import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeBundledClassCastingLayer } from '../fixtures/classCastingFixtures'
 
 function resetStores() {
   useCharacterStore.setState({ characters: [], activeCharacterId: null, activeCharacter: null })
@@ -132,7 +134,7 @@ describe('useClassResources', () => {
   })
 
   test('updateCurrent clamps value to [0, max]', () => {
-    seedFighterCharacter(1)
+    seedFighterCharacter(1, { 'fighter-second-wind': 0 })
     const { result } = renderHook(() => useClassResources())
 
     act(() => {
@@ -141,6 +143,46 @@ describe('useClassResources', () => {
 
     const updated = useCharacterStore.getState().activeCharacter
     expect(updated?.classResources?.['fighter-second-wind']).toBe(1) // clamped to max
+  })
+
+  test('restoring an implicit full resource leaves the draft untouched', () => {
+    const character = seedFighterCharacter(1)
+    const { result } = renderHook(() => useClassResources())
+    act(() => result.current.resetResource('fighter-second-wind'))
+    expect(useCharacterStore.getState().activeCharacter).toBe(character)
+  })
+
+  test('restoring a displayed-full resource preserves the value above its current cap', () => {
+    const character = seedFighterCharacter(1, { 'fighter-second-wind': 2 })
+    const { result } = renderHook(() => useClassResources())
+    expect(result.current.resources[0]).toMatchObject({ current: 1, max: 1 })
+    act(() => result.current.resetResource('fighter-second-wind'))
+    act(() => result.current.resetAll())
+    expect(useCharacterStore.getState().activeCharacter).toBe(character)
+  })
+
+  test('a storage ID shared by two exact class printings cannot attribute a resource edit', () => {
+    const original = seedFighterCharacter(2)
+    const character = {
+      ...original,
+      originSystem: '2024' as const,
+      allowedSources: ['PHB', 'XPHB'],
+      classProgression: [
+        ...original.classProgression,
+        { name: 'Fighter', source: 'XPHB', levels: 2 },
+      ],
+    }
+    useCharacterStore.setState({ activeCharacter: character, characters: [character] })
+    const data = makeBundledClassCastingLayer('class/class-fighter.json')
+    useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
+    const { result } = renderHook(() => useClassResources())
+    const shared = result.current.resources.filter(({ id }) => id === 'fighter-action-surge')
+    expect(shared.map(({ classSource, canEdit }) => [classSource, canEdit])).toEqual([
+      ['PHB', false],
+      ['XPHB', false],
+    ])
+    act(() => result.current.updateCurrent('fighter-action-surge', 0))
+    expect(useCharacterStore.getState().activeCharacter).toBe(character)
   })
 
   test('updateCurrent clamps negative values to 0', () => {
@@ -153,6 +195,27 @@ describe('useClassResources', () => {
 
     const updated = useCharacterStore.getState().activeCharacter
     expect(updated?.classResources?.['fighter-second-wind']).toBe(0)
+  })
+
+  test('a conflicted class cannot authorize an edit to its base resource', () => {
+    const character = seedFighterCharacter(1, { 'fighter-second-wind': 0 })
+    const { gameData } = useGameDataStore.getState()
+    if (!gameData) throw new Error('Missing game data fixture')
+    useGameDataStore.setState({
+      gameData: {
+        ...gameData,
+        classes: gameData.classes.map((cls) => ({ ...cls, sourceIdentityConflict: true })),
+      },
+    })
+    const { result } = renderHook(() => useClassResources())
+    expect(result.current.resources[0]).toMatchObject({
+      id: 'fighter-second-wind',
+      current: 0,
+      canEdit: false,
+    })
+    act(() => result.current.resetResource('fighter-second-wind'))
+    act(() => result.current.resetAll())
+    expect(useCharacterStore.getState().activeCharacter).toBe(character)
   })
 
   test('updateCurrent is a no-op for unknown resource id', () => {

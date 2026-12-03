@@ -4,6 +4,7 @@ import type {
   PendingClassProgressionHistoryEntry,
   PendingPlayerHistoryEntry,
 } from '@/types/characterHistory'
+import { captureProgressionDieHistory } from './characterRuntimeHistory'
 import { captureSpellHistory, groupPlayerHistory } from './characterSpellHistory'
 import { managedClassSpellId } from './managedClassSpellIdentity'
 
@@ -74,6 +75,7 @@ export function captureProgressionHistory(
       return !retainedSlots.has(key) && !handledSlots.has(key) ? [slot] : []
     }) ?? []
   return groupPlayerHistory(progression, [
+    ...captureProgressionDieHistory(previous, next),
     ...captureSpellHistory(previous, next, retired),
     ...choices,
   ])

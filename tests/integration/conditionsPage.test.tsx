@@ -9,7 +9,9 @@ import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 vi.mock('@/hooks/character/useHitPoints', () => ({
   useHitPoints: () => ({
-    hitDicePools: [{ id: 'fighter|phb', label: 'Fighter', die: 8, max: 1, used: 0 }],
+    hitDicePools: [
+      { id: 'fighter|phb', key: 'fighter|phb', label: 'Fighter', die: 8, max: 1, used: 0 },
+    ],
   }),
 }))
 
