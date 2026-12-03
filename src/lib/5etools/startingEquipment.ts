@@ -609,6 +609,16 @@ export function getEquipmentBlockSelection(
   return { optionKey: block.choiceKeys[0], needsReselection: Boolean(selected) }
 }
 
+export function needsStartingEquipmentPackageSelection(
+  block: ResolvedEquipmentBlock,
+  choices: readonly string[],
+): boolean {
+  return (
+    getEquipmentBlockSelection(block, choices).needsReselection ||
+    (block.choiceKeys.length > 1 && !choices[block.index])
+  )
+}
+
 export function isStartingEquipmentPackageAvailable(option: BackgroundStartingPackage): boolean {
   return (
     !option.unavailablePackage &&

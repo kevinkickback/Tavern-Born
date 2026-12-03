@@ -41,7 +41,6 @@ import { buildBackgroundLookup } from '@/lib/5etools/lookups'
 import {
   getBackgroundEquipmentBlocks,
   getBackgroundEquipmentOptionCount,
-  getEquipmentBlockSelection,
   hasInvalidStartingEquipmentPackage,
   resolveBackgroundEquipmentBlocks,
 } from '@/lib/5etools/startingEquipment'
@@ -143,13 +142,7 @@ export function BuildBackgroundPage() {
     [startingEquipment, itemLookup, policy],
   )
   const equipmentUnavailable = !ownerAvailable && equipmentOffers.length > 0
-  const applyCurrentEquipment =
-    equipmentPicker.needsApplication &&
-    equipmentBlocks.every(
-      (block) => !getEquipmentBlockSelection(block, equipmentPicker.choices).needsReselection,
-    )
-      ? equipmentPicker.onApply
-      : undefined
+  const applyCurrentEquipment = equipmentPicker.onApply
   const hasEquipmentActions = equipmentDecisions.length > 0 || !!applyCurrentEquipment
   const offeredFeats = useMemo(
     () =>

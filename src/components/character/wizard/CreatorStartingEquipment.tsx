@@ -7,10 +7,7 @@ import {
 import { useClassProvenanceMutations } from '@/hooks/character/useClassProvenanceMutations'
 import { useItemLookup } from '@/hooks/data/useGameData'
 import { useStartingEquipmentPolicy } from '@/hooks/data/useStartingEquipment'
-import {
-  getEquipmentBlockSelection,
-  resolveClassEquipmentBlocks,
-} from '@/lib/5etools/startingEquipment'
+import { resolveClassEquipmentBlocks } from '@/lib/5etools/startingEquipment'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { useBackgroundStartingEquipment } from '@/pages/build/background/model/useBackgroundStartingEquipment'
 import {
@@ -78,12 +75,7 @@ export function CreatorStartingEquipment({
         character.backgroundEquipmentChoices ?? [],
       )
     : []
-  const canApplyBackground =
-    picker.needsApplication &&
-    picker.blocks.every(
-      (block) => !getEquipmentBlockSelection(block, picker.choices).needsReselection,
-    )
-  const needsApplication = rules ? classOptions.needsApplication : canApplyBackground
+  const needsApplication = rules ? classOptions.needsApplication : picker.needsApplication
   const available =
     (rules ? classOptions.decisions : backgroundDecisions).length > 0 || needsApplication
   useLayoutEffect(() => onAvailabilityChange?.(available), [available, onAvailabilityChange])
@@ -104,7 +96,7 @@ export function CreatorStartingEquipment({
     )
   return (
     <div ref={focusRef} tabIndex={-1}>
-      {canApplyBackground && <WorkbenchEquipmentApplication onApply={picker.onApply} />}
+      {picker.onApply && <WorkbenchEquipmentApplication onApply={picker.onApply} />}
       <WorkbenchEquipmentChoices
         owner="Background"
         decisions={backgroundDecisions}

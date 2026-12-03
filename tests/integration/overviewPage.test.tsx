@@ -196,11 +196,16 @@ describe('BuildOverviewPage', () => {
     expect(document.activeElement).toBe(trigger)
     expect(useCharacterStore.getState().activeCharacter).toBe(before)
     await user.click(trigger)
-    await user.click(dialog().getByRole('tab', { name: 'Package B' }))
+    expect(dialog().queryByRole('button', { name: 'Apply current package' })).toBeNull()
+    const firstPackage = dialog().getByRole('tab', { name: 'Package A' })
+    expect(firstPackage.getAttribute('aria-selected')).toBe('false')
+    expect(dialog().getByText('1 gp', { exact: true })).toBeTruthy()
+    expect(useCharacterStore.getState().activeCharacter).toBe(before)
+    await user.click(firstPackage)
     expect(dialog().getByText('Equipment choice resolved.')).toBeTruthy()
     await user.click(dialog().getByRole('button', { name: 'Done' }))
     expect(screen.queryByRole('button', { name: 'Choose equipment here' })).toBeNull()
-    expect(useCharacterStore.getState().activeCharacter?.backgroundEquipmentChoices).toEqual(['b'])
+    expect(useCharacterStore.getState().activeCharacter?.backgroundEquipmentChoices).toEqual(['a'])
     expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Needs attention' }))
   })
 
@@ -452,8 +457,7 @@ describe('BuildOverviewPage', () => {
     expect(complete.getByRole('link', { name: /Prepare spells/ })).toBeTruthy()
   })
 
-  test('shows the complete character snapshot in gameplay tabs', async () => {
-    const user = userEvent.setup()
+  function renderCharacterSnapshot() {
     const gameData = useGameDataStore.getState().gameData!
     const wizardData = makeBundledClassCastingLayer('class/class-wizard.json')
     const enrichedData = {
@@ -582,6 +586,12 @@ describe('BuildOverviewPage', () => {
       </MemoryRouter>,
     )
 
+    return character
+  }
+
+  test('shows the character snapshot and exposes stats and traits for review', async () => {
+    const user = userEvent.setup()
+    renderCharacterSnapshot()
     const portrait = screen.getByRole('img', {
       name: 'Test Character portrait',
     }) as HTMLImageElement
@@ -640,8 +650,12 @@ describe('BuildOverviewPage', () => {
     await user.click(screen.getByRole('button', { name: 'Relic choice' }))
     expect(screen.getByText('A chosen relic.')).toBeTruthy()
     await user.keyboard('{Escape}')
+  })
 
-    await user.click(screen.getByRole('tab', { name: 'Feats' }))
+  test('shows source rules and contextual facts for feats, spells, attacks and inventory', async () => {
+    const user = userEvent.setup()
+    renderCharacterSnapshot()
+    await user.click(await screen.findByRole('tab', { name: 'Feats' }))
     expect(screen.getByRole('heading', { name: 'Optional Features' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Alert' }))
     expect(screen.getByText('Always ready for danger.')).toBeTruthy()
@@ -679,7 +693,12 @@ describe('BuildOverviewPage', () => {
       within(screen.getByRole('dialog', { name: 'Magic Wand ×1 preview' })).queryByText('None'),
     ).toBeNull()
     await user.keyboard('{Escape}')
-    await user.click(screen.getByRole('tab', { name: 'Resources' }))
+  })
+
+  test('shows resources and preserves overview previews when their source is unavailable', async () => {
+    const user = userEvent.setup()
+    const character = renderCharacterSnapshot()
+    await user.click(await screen.findByRole('tab', { name: 'Resources' }))
     const resources = within(screen.getByRole('tabpanel', { name: 'Resources' }))
     const passives = within(resources.getByRole('region', { name: 'Passive checks' }))
     expect(passives.getAllByRole('term').map((term) => term.textContent)).toEqual([
