@@ -43,7 +43,7 @@ export function useSpellProfileMutations(spellProfiles: SpellProfile[]) {
   const character = useStore(editingStore, (state) => state.activeCharacter)
   const sourceData = useGameDataStore((state) => state.gameData)
   const calculation = useCharacterCalculationContext(character)
-  const { finishClassSpellChoices } = useSpellProvenanceMutations()
+  const { finishClassSpellChoices, spellConfirmation } = useSpellProvenanceMutations()
   const run = useCallback(
     (
       command: (base: Character, current?: CharacterCalculationContext) => SpellCommandResult,
@@ -204,6 +204,7 @@ export function useSpellProfileMutations(spellProfiles: SpellProfile[]) {
     })
   }
   return {
+    spellConfirmation,
     clearClassSpellChoice,
     setProfileSpells: (profileId: string, cantrips: string[], known: string[]) =>
       run((base, current) =>

@@ -30,7 +30,6 @@ import {
 } from '@/components/workspace'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useCharacterReadiness } from '@/hooks/character/useCharacterReadiness'
-import { useClassChoiceFeatureCatalogs } from '@/hooks/character/useClassChoiceFeatureCatalogs'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import {
   useBackgroundLookup,
@@ -55,9 +54,9 @@ import { getOptionalCharacterSheetPages } from '@/lib/pdf/characterSheetPages'
 import {
   type CharacterSheetTemplateId,
   type CharacterSheetViewModel,
-  createCharacterSheetViewModel,
   generateFilledCharacterSheetPdf,
   getCharacterSheetTemplate,
+  projectCharacterSheetViewModel,
 } from '@/lib/pdf/characterSheetPdf'
 import { getPdfDownloadPreflight, getPdfExportPreflight } from '@/lib/pdf/exportPreflight'
 import { isCombinedSpellOverflow, planSheetContent } from '@/lib/pdf/sheetContent'
@@ -117,11 +116,6 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
   const backgroundsByKey = useBackgroundLookup()
   const spellsByKey = useSpellLookup()
   const filteredData = useFilteredGameData()
-  const featsByKey = useMemo(
-    () =>
-      Object.fromEntries(filteredData.feats.map((feat) => [`${feat.name}|${feat.source}`, feat])),
-    [filteredData.feats],
-  )
   const itemLookup = useItemLookup()
   const itemPropertyByAbbr = useItemPropertyLookup()
   const organizations = useOrganizations()
@@ -143,41 +137,30 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
   const cancelRef = useRef<{ canceled: boolean } | null>(null)
   const selectedTemplate = useMemo(() => getCharacterSheetTemplate(templateId), [templateId])
   const readiness = useCharacterReadiness(character)
-  const classChoiceFeatureCatalogs = useClassChoiceFeatureCatalogs()
   const calculation = useCharacterCalculationContext(character)
   const viewModel = useMemo(
     () =>
-      character && calculation
-        ? createCharacterSheetViewModel(
-            character,
-            {
-              sourceCatalog: filteredData.sources,
-              classChoiceClasses: filteredData.classes,
-              classChoiceFeatureCatalogs,
-              classesByKey,
-              classFeaturesByKey,
-              optionalFeaturesByKey,
-              racesByKey,
-              backgroundsByKey,
-              spellsByKey,
-              featsByKey,
-              featExpertiseFeats: filteredData.feats,
-              itemLookup,
-              itemPropertyByAbbr,
-              organizations,
-            },
-            calculation.lookups.primary,
-          )
+      calculation
+        ? projectCharacterSheetViewModel(calculation, {
+            sourceCatalog: filteredData.sources,
+            classChoiceFeatureCatalogs: calculation.lookups.primary.classChoiceFeatureCatalogs,
+            classesByKey,
+            classFeaturesByKey,
+            optionalFeaturesByKey,
+            racesByKey,
+            backgroundsByKey,
+            spellsByKey,
+            featsByKey: calculation.lookups.primary.featsByKey,
+            itemLookup,
+            itemPropertyByAbbr,
+            organizations,
+          })
         : null,
     [
       backgroundsByKey,
-      character,
       calculation,
       classFeaturesByKey,
-      classChoiceFeatureCatalogs,
-      filteredData.classes,
       classesByKey,
-      featsByKey,
       itemPropertyByAbbr,
       itemLookup,
       filteredData.sources,

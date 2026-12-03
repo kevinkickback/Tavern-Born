@@ -181,7 +181,7 @@ export function useClassSpellChoiceController(
   const [pickerLevel, setPickerLevel] = useState<number | null>(null)
   const character = useStore(editingStore, (state) => state.activeCharacter)
   const calculation = useCharacterCalculationContext(character)
-  const { finishClassSpellChoices } = useSpellProvenanceMutations()
+  const { finishClassSpellChoices, spellConfirmation } = useSpellProvenanceMutations()
   const choicesByLevel = useMemo(
     () => getClassSpellGainsByLevel(character, calculation, viewingClassData, viewingSubclassData),
     [calculation, character, viewingClassData, viewingSubclassData],
@@ -192,5 +192,6 @@ export function useClassSpellChoiceController(
     pickerLevel,
     setPickerLevel,
     finishClassSpellChoices,
+    spellConfirmation,
   }
 }

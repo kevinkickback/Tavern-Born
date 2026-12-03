@@ -478,15 +478,17 @@ export function SpellSelectionModal({
       unavailableSelectionLabels={unavailableSelectionLabels}
       countUnavailableSelections={retainUnavailable}
       getConfirmationError={(ids, filters) => {
-        if (
-          classListReferences !== undefined &&
-          !filters.visibility?.has('ignore-class-list') &&
-          [...ids].some((id) => !classListReferences.has(id))
-        )
-          return 'Choose spells from the current class list or enable Ignore class restrictions.'
         if (!retainUnavailable && [...ids].some((id) => !availableIds.has(id))) {
           return 'Restore the unavailable spells in Game Data or remove their selections before confirming.'
         }
+        if (
+          classListReferences !== undefined &&
+          !filters.visibility?.has('ignore-class-list') &&
+          [...ids].some((id) => availableIds.has(id) && !classListReferences.has(id))
+        )
+          return allowClassListBypass
+            ? 'Choose spells from the current class list or enable Ignore class restrictions.'
+            : 'Choose spells from the current class list.'
         if (categories?.some((category) => getCategoryCount(category, ids) > category.max)) {
           return 'Remove extra selections to fit the limits before confirming.'
         }

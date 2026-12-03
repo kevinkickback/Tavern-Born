@@ -8,7 +8,7 @@ import {
   XPHB_LEGACY_RACE_KEYS,
   XPHB_LEGACY_SUBCLASS_KEYS,
 } from '@/lib/5etools/rulesetMetadata'
-import { normalizeAllowedSources } from '@/lib/sourceCompatibility'
+import { getEffectiveSources, normalizeAllowedSources } from '@/lib/sourceCompatibility'
 import type { Creature5e, GameData, ItemMastery5e } from '@/types/5etools'
 
 export interface FilterParams {
@@ -20,6 +20,18 @@ export interface FilterParams {
 export interface FilteredGameData extends GameData {
   itemMasteries: ItemMastery5e[]
   creatures: Creature5e[]
+}
+
+/** Apply the character's source policy, including the implicit core source. */
+export function filterCharacterGameData(
+  gameData: GameData | null,
+  { allowedSources, originSystem = '2014', preferNewerPrintings }: FilterParams,
+): FilteredGameData {
+  return filterGameData(gameData, {
+    allowedSources: allowedSources && getEffectiveSources(allowedSources, originSystem),
+    originSystem,
+    preferNewerPrintings,
+  })
 }
 
 // Game data is replaced on reload; object identity keeps derived source views in sync.

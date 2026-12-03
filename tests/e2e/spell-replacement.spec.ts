@@ -1,4 +1,9 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { PDFDocument, PDFTextField } from '@cantoo/pdf-lib'
 import { expect, type Page, test } from '@playwright/test'
+import { buildSpellLookup } from '@/lib/5etools/lookups'
+import { parseSpells } from '@/lib/5etools/parsers/spells'
+import type { Spell5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -15,25 +20,46 @@ const fixture = makeManagedClassSpellBrowserFixtures()
 const initial = makeCharacterFixture({
   id: 'sorcerer-spell-replacement-e2e',
   name: 'Sorcerer Spell Choices',
-  classProgression: [{ name: 'Sorcerer', source: 'PHB', levels: 9 }],
+  classProgression: [
+    { name: 'Sorcerer', source: 'PHB', levels: 9 },
+    { name: 'Wizard', source: 'PHB', levels: 2 },
+  ],
+  abilityScores: { ...makeCharacterFixture().abilityScores, intelligence: 16, charisma: 18 },
 })
-const character = authorManagedClassSpellFixture(initial, fixture, [
-  {
-    owner: initial.classProgression[0],
-    domain: 'class-known',
-    gain: 2,
-    targets: [{ name: 'Chromatic Orb', source: 'PHB' }],
-  },
-])
+const createPilot = (sorcererSpell: string) =>
+  authorManagedClassSpellFixture(initial, fixture, [
+    {
+      owner: initial.classProgression[0],
+      domain: 'class-known',
+      gain: 2,
+      targets: [{ name: sorcererSpell, source: 'PHB' }],
+    },
+    ...initial.classProgression.map((owner) => ({
+      owner,
+      domain: 'class-cantrip' as const,
+      gain: 1,
+      targets: [{ name: 'Fire Bolt', source: 'PHB' }],
+    })),
+    {
+      owner: initial.classProgression[1],
+      domain: 'class-spellbook',
+      gain: 1,
+      targets: [{ name: 'Magic Missile', source: 'PHB', prepare: true }],
+    },
+  ])
+const character = createPilot('Chromatic Orb')
+const knownSorcererSpells = (character: Character) =>
+  character.managedClassSpellChoices?.filter(
+    ({ slot }) => slot[0][1] === 'sorcerer' && slot[1] === 'class-known',
+  ) ?? []
+
 async function saveAndRead(page: Page, expectedTargets: string[]) {
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect
     .poll(async () =>
-      (
-        (await readPersistedCharacters(page)).find(
-          (row) => (row as Character).id === character.id,
-        ) as Character
-      )?.managedClassSpellChoices?.map((row) => row.target.name),
+      (await readPersistedCharacters(page))
+        .filter((row) => (row as Character).id === character.id)
+        .flatMap((row) => knownSorcererSpells(row as Character).map(({ target }) => target.name)),
     )
     .toEqual(expectedTargets)
   return characterPersistenceSchema.parse(
@@ -122,12 +148,14 @@ test('@focused Sorcerer edits retain acquisition limits and a later gain learns 
   await pick(page, 'Magic Missile', 'Chromatic Orb')
   await draft.getByRole('button', { name: 'Finish', exact: true }).click()
   const replaced = await saveAndRead(page, ['Magic Missile'])
-  expect(replaced.managedClassSpellChoices?.[0]?.slot).toEqual(
-    character.managedClassSpellChoices?.[0]?.slot,
-  )
-  expect(replaced.managedClassSpellChoices?.[0]?.revision).toBeGreaterThan(
-    character.managedClassSpellChoices![0].revision,
-  )
+  const [replacedChoice] = knownSorcererSpells(replaced)
+  const [openingChoice] = knownSorcererSpells(character)
+  expect(replacedChoice.slot).toEqual(openingChoice.slot)
+  expect(replacedChoice.revision).toBeGreaterThan(openingChoice.revision)
+  for (const choice of character.managedClassSpellChoices!.filter(
+    ({ slot }) => slot[1] !== 'class-known',
+  ))
+    expect(replaced.managedClassSpellChoices).toContainEqual(choice)
   await page.reload()
   await selectCharacterFromHome(page, character.name)
   await openSorcererSpells(page)
@@ -142,7 +170,7 @@ test('@focused Sorcerer edits retain acquisition limits and a later gain learns 
   await pick(page, 'Hold Monster')
   await draft.getByRole('button', { name: 'Finish', exact: true }).click()
   const saved = await saveAndRead(page, ['Magic Missile', 'Hold Monster'])
-  expect(saved.managedClassSpellChoices).toContainEqual(replaced.managedClassSpellChoices![0])
+  expect(saved.managedClassSpellChoices).toContainEqual(replacedChoice)
   expect(saved.managedClassSpellChoices?.find((row) => row.slot[3] === 9)?.target).toEqual({
     name: 'Hold Monster',
     source: 'PHB',
@@ -152,4 +180,245 @@ test('@focused Sorcerer edits retain acquisition limits and a later gain learns 
   await openSorcererSpells(page)
   await expect(sorcererSpells.getByText('Hold Monster', { exact: true })).toBeVisible()
   await expect(sorcererSpells.getByText('Magic Missile', { exact: true })).toBeVisible()
+  await page.getByRole('tab', { name: /^Wizard/ }).click()
+  const wizardSpells = page.getByRole('region', { name: 'Wizard spells' })
+  await expect(wizardSpells.getByText('Magic Missile', { exact: true })).toBeVisible()
+  await expect(wizardSpells.getByText('Fire Bolt', { exact: true })).toBeVisible()
+})
+
+test('a failed Save retains both spell owners, then a retry removes only the Sorcerer contribution in the reopened app and PDF', async ({
+  page,
+}) => {
+  const both = createPilot('Magic Missile')
+  const neighbor = makeCharacterFixture({ id: 'pilot-neighbor', name: 'Other character' })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-spell-ownership-pilot',
+    gameData: fixture.gameData,
+    characters: [both, neighbor],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, both.name)
+  const clearSorcererSpell = async () => {
+    const draft = await openGain(page, 2)
+    await draft
+      .getByRole('group', { name: 'Spell 1', exact: true })
+      .getByRole('button', { name: 'Clear', exact: true })
+      .click()
+    await draft.getByRole('button', { name: 'Finish', exact: true }).click()
+  }
+  await clearSorcererSpell()
+  await page.getByRole('button', { name: 'Characters', exact: true }).click()
+  await page.getByRole('heading', { level: 3, name: neighbor.name, exact: true }).click()
+  await page
+    .getByRole('alertdialog', { name: 'Discard unsaved changes?' })
+    .getByRole('button', { name: 'Discard & Switch' })
+    .click()
+  const limitedAccess = page.getByRole('dialog', { name: 'Additional content unavailable' })
+  const neighborName = page.getByRole('banner').getByText(neighbor.name, { exact: true })
+  await expect(neighborName.or(limitedAccess).first()).toBeVisible()
+  if (await limitedAccess.isVisible())
+    await limitedAccess.getByRole('button', { name: 'Open with limited access' }).click()
+  await expect(neighborName).toBeVisible()
+  await page.getByRole('button', { name: 'Characters', exact: true }).click()
+  await selectCharacterFromHome(page, both.name)
+  const [beforeRetry] = characterPersistenceSchema
+    .array()
+    .parse(await readPersistedCharacters(page))
+  expect(beforeRetry.managedClassSpellChoices).toEqual(both.managedClassSpellChoices)
+  await clearSorcererSpell()
+
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'character-storage') {
+        IDBObjectStore.prototype.put = put
+        throw new DOMException('Injected write failure', 'QuotaExceededError')
+      }
+      return put.call(this, value, key)
+    }
+  })
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
+  await expect(save).toBeEnabled()
+  const [unchanged] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(unchanged.managedClassSpellChoices).toEqual(both.managedClassSpellChoices)
+  const committed = await saveAndRead(page, [])
+  expect(committed.managedClassSpellChoices).toEqual(
+    both.managedClassSpellChoices?.filter(({ slot }) => slot[1] !== 'class-known'),
+  )
+  await page.reload()
+  await selectCharacterFromHome(page, both.name)
+  await expect(page.getByRole('heading', { name: 'Needs attention', exact: true })).toBeVisible()
+  await page.getByRole('tab', { name: 'Spells', exact: true }).click()
+  const spells = page.getByRole('tabpanel', { name: 'Spells', exact: true })
+  await expect(spells.getByText('Magic Missile', { exact: true }).first()).toBeVisible()
+  await expect(spells.getByText('Level 2: 3', { exact: true })).toBeVisible()
+  await page.goto('/#/build/adjustments')
+  await expect(page.getByText('Fire Bolt', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('Magic Missile', { exact: true }).first()).toBeVisible()
+  await page.goto('/#/character-sheet/2014/official')
+  const downloadSheet = async () => {
+    await page.getByRole('button', { name: 'Generate Preview' }).click()
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
+    const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
+    if (await preflight.isVisible())
+      await preflight.getByRole('button', { name: 'Download PDF' }).click()
+    return PDFDocument.load(readFileSync(await (await download).path()))
+  }
+  const fieldValues = (pdf: PDFDocument) =>
+    pdf
+      .getForm()
+      .getFields()
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+  const individual = await downloadSheet()
+  expect(fieldValues(individual)).toEqual(expect.arrayContaining(['Wizard', 'Sorcerer']))
+  const individualFields = individual.getForm().getFields()
+  const contentsByCaster = (name: string) => {
+    const label = individualFields.find(
+      (field) =>
+        field instanceof PDFTextField &&
+        field.getName().endsWith('Spellcasting Class 2') &&
+        field.getText() === name,
+    ) as PDFTextField
+    expect(label).toBeDefined()
+    const labelWidget = label.acroField.getWidgets()[0].dict
+    const annotations = individual
+      .getPages()
+      .map(
+        (pdfPage) =>
+          new Set(
+            pdfPage.node
+              .Annots()
+              ?.asArray()
+              .map((ref) => individual.context.lookup(ref)),
+          ),
+      )
+      .find((widgets) => widgets.has(labelWidget))
+    expect(annotations).toBeDefined()
+    return individualFields.flatMap((field) =>
+      field instanceof PDFTextField &&
+      field.acroField.getWidgets().some(({ dict }) => annotations?.has(dict))
+        ? [field.getText()]
+        : [],
+    )
+  }
+  expect(contentsByCaster('Wizard')).toEqual(expect.arrayContaining(['Fire Bolt', 'Magic Missile']))
+  expect(contentsByCaster('Sorcerer')).toContain('Fire Bolt')
+  expect(contentsByCaster('Sorcerer')).not.toContain('Magic Missile')
+  await page.getByRole('button', { name: 'Customize PDF' }).click()
+  const settings = page.getByRole('dialog', { name: 'Customize PDF' })
+  await settings.getByRole('combobox', { name: 'Spell layout' }).click()
+  await page.getByRole('option', { name: 'Combined spell page' }).click()
+  await settings.getByRole('combobox', { name: 'Spellcasting ability' }).click()
+  await page.getByRole('option', { name: 'Intelligence', exact: true }).click()
+  await settings.getByRole('button', { name: 'Done' }).click()
+  const combined = await downloadSheet()
+  expect(combined.getPageCount()).toBe(individual.getPageCount() - 1)
+  const output = combined.getForm()
+  const spellNames = fieldValues(combined)
+  expect(spellNames.filter((name) => name === 'Magic Missile')).toHaveLength(1)
+  expect(spellNames.filter((name) => name === 'Fire Bolt')).toHaveLength(1)
+  expect(output.getTextField('SpellcastingAbility 2').getText()).toBe('Intelligence')
+  expect(output.getTextField('SlotsTotal 19').getText()).toBe('4')
+  expect(output.getTextField('SlotsTotal 20').getText()).toBe('3')
+})
+
+test('the Editor preserves a configured exact spell through filtering, physical withdrawal and restore', async ({
+  page,
+}) => {
+  const sourceFile = 'data/generated/gendata-spell-source-lookup.json'
+  const files = ['data/spells/spells-xge.json', 'data/spells/spells-wow.json']
+  test.skip(![sourceFile, ...files].every(existsSync), 'Configured spell printings unavailable')
+  const printings = files.flatMap((file) =>
+    (JSON.parse(readFileSync(file, 'utf8')).spell as Array<{ name: string }>).filter(
+      ({ name }) => name === 'Mass Polymorph',
+    ),
+  )
+  const spells = [
+    ...fixture.spells,
+    ...(parseSpells(printings, {
+      sourceLookup: JSON.parse(readFileSync(sourceFile, 'utf8')),
+    }) as Spell5e[]),
+  ]
+  const gameData = {
+    ...fixture.gameData,
+    spells,
+    sources: [
+      { abbreviation: 'XPHB', name: "Player's Handbook (2024)", group: 'core', year: 2024 },
+      {
+        abbreviation: 'XGE',
+        name: "Xanathar's Guide to Everything",
+        group: 'supplement',
+        year: 2017,
+      },
+      { abbreviation: 'WoW', name: 'World of Warcraft', group: 'supplement', year: 2024 },
+    ],
+    lookups: undefined,
+  }
+  const owner = { name: 'Wizard', source: 'XPHB', levels: 17 }
+  const actor = authorManagedClassSpellFixture(
+    makeCharacterFixture({
+      name: 'Exact printing replay',
+      originSystem: '2024',
+      allowedSources: ['XPHB', 'XGE', 'WoW'],
+      classProgression: [owner],
+    }),
+    { ...fixture, context: { ...fixture.context, spellsByKey: buildSpellLookup(spells) } },
+    [
+      {
+        owner,
+        domain: 'class-spellbook',
+        gain: 17,
+        targets: [{ name: 'Mass Polymorph', source: 'XGE' }],
+      },
+    ],
+  )
+  const sourcePath = 'e2e-exact-configured-spell'
+  const openSpells = async () => {
+    await page.getByRole('button', { name: 'Editor', exact: true }).click()
+    await page.getByRole('link', { name: 'Spells', exact: true }).click()
+  }
+  const toggleSource = async (enabled: boolean) => {
+    await page.getByRole('button', { name: 'Rules', exact: true }).click()
+    await page.getByRole('link', { name: 'Additional Content', exact: true }).click()
+    const source = page.getByRole('button', { name: /Xanathar/ })
+    await source.click()
+    await expect(source).toHaveAttribute('aria-pressed', String(enabled))
+    await openSpells()
+  }
+  const active = page.getByRole('button', { name: 'Mass Polymorph', exact: true })
+  const unavailable = page.getByText(/Mass Polymorph.*XGE.*saved choice unavailable/)
+  const reopen = async () => {
+    await page.reload()
+    await selectCharacterFromHome(page, actor.name)
+    await openSpells()
+  }
+  await page.goto('/')
+  await seedAppState(page, { sourcePath, gameData, characters: [actor] })
+  await reopen()
+  await expect(active).toBeVisible()
+  await toggleSource(false)
+  await expect(unavailable).toBeVisible()
+  await expect(active).toHaveCount(0)
+  await toggleSource(true)
+  await expect(active).toBeVisible()
+  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Save character', exact: true })).toBeDisabled()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.managedClassSpellChoices).toEqual(actor.managedClassSpellChoices)
+  const withdrawn = {
+    ...gameData,
+    spells: spells.filter(({ name, source }) => name !== 'Mass Polymorph' || source !== 'XGE'),
+  }
+  await seedAppState(page, { sourcePath, gameData: withdrawn })
+  await reopen()
+  await expect(unavailable).toBeVisible()
+  await expect(active).toHaveCount(0)
+  await seedAppState(page, { sourcePath, gameData })
+  await reopen()
+  await expect(unavailable).toHaveCount(0)
+  await expect(active).toBeVisible()
 })

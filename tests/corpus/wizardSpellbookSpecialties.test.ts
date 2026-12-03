@@ -6,6 +6,7 @@ import { PDFDocument, PDFTextField } from '@cantoo/pdf-lib'
 import { expect, test } from 'vitest'
 import { composeGameDataLayers } from '@/lib/5etools/contentLayers'
 import { FiveEToolsDataLoader } from '@/lib/5etools/dataLoader'
+import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { auditSpellRouteMultiplicity } from '@/lib/5etools/spellRouteSources'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
@@ -17,7 +18,10 @@ import {
 } from '@/lib/character/commands/managedClassSpellCommands'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import { getManagedClassSpellPool } from '@/lib/character/managedClassSpells'
-import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
+import {
+  createCharacterSheetViewModel,
+  projectCharacterSheetViewModel,
+} from '@/lib/pdf/characterSheetViewModel'
 import { validateSpells } from '@/lib/readiness/spellReadiness'
 import type { GameData } from '@/types/5etools'
 import type { Character } from '@/types/character'
@@ -56,6 +60,88 @@ const specialty = (actor: Character) =>
   (actor.managedClassSpellChoices ?? []).filter(
     (choice) => choice.slot[1] === 'class-spellbook-specialty',
   )
+
+test.skipIf(
+  !['class/class-wizard.json', 'spells/spells-xge.json', 'spells/spells-wow.json'].every((file) =>
+    existsSync(`data/${file}`),
+  ),
+)(
+  'an exact configured spell remains distinct from a visible same-name printing',
+  async () => {
+    const catalog = await load('local', 'data')
+    const wizard = { name: 'Wizard', source: 'XPHB', levels: 17 }
+    const initial = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: ['XPHB', 'XGE', 'WoW'],
+      classProgression: [wizard],
+    })
+    const calculate = (character: Character, data: GameData) => {
+      const primary = lookups(filterCharacterGameData(data, character))
+      const raw = lookups(data)
+      return {
+        primary,
+        raw,
+        calculation: createCharacterCalculationContext(character, primary, raw),
+      }
+    }
+    const original = 'Mass Polymorph|XGE'
+    const alternate = 'Mass Polymorph|WoW'
+    const book = getManagedClassSpellSlots(wizard).find(
+      (slot) => slot[1] === 'class-spellbook' && slot[3] === 17 && slot[4] === 0,
+    )!
+    const selection = setManagedClassSpellChoicesCommand(
+      initial,
+      initial.provenance,
+      [
+        {
+          slot: book,
+          expected: null,
+          expectedEmptyRevision: 0,
+          target: { name: 'Mass Polymorph', source: 'XGE' },
+          policy: 'default',
+          prepare: true,
+        },
+      ],
+      calculate(initial, catalog).calculation.classChoices.spellContext,
+    )
+    const saved = characterPersistenceSchema.parse({
+      ...initial,
+      ...selection.characterPatch,
+      provenance: selection.provenanceUpdate,
+    })
+    const withdrawn = {
+      ...catalog,
+      spells: catalog.spells.filter(
+        (spell) => spell.name !== 'Mass Polymorph' || spell.source !== 'XGE',
+      ),
+    }
+    for (const [candidate, data, available] of [
+      [saved, catalog, true],
+      [{ ...saved, allowedSources: ['XPHB', 'WoW'] }, catalog, false],
+      [saved, withdrawn, false],
+      [saved, catalog, true],
+    ] as const) {
+      const reopened = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(candidate)))
+      const { primary, raw, calculation } = calculate(reopened, data)
+      expect(primary.spellsByKey[alternate]).toBeDefined()
+      expect(calculation.managedClassSpellStatuses[0].active).toBe(available)
+      expect(reopened.managedClassSpellChoices).toEqual(saved.managedClassSpellChoices)
+      const profile = calculation.character.spells.spellProfiles.find(
+        ({ className }) => className === 'Wizard',
+      )
+      expect(profile?.spellsKnown).toEqual(available ? [original] : [])
+      const sheet = projectCharacterSheetViewModel(calculation, raw)
+      expect(sheet.spellRows.some(({ name }) => name === 'Mass Polymorph')).toBe(available)
+      expect(sheet.actions.some(({ name }) => name === 'Mass Polymorph')).toBe(available)
+      expect(
+        validateSpells(reopened, calculation, primary.spellsByKey).some(({ explanation }) =>
+          explanation.includes('Mass Polymorph (XGE)'),
+        ),
+      ).toBe(!available)
+    }
+  },
+  20_000,
+)
 
 test.each(variants)(
   'Wizard specialties borrow current spellbook choices in %s data',

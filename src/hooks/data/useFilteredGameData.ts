@@ -1,7 +1,10 @@
 import { useMemo } from 'react'
 import { useStore } from 'zustand'
-import { type FilterParams, filterGameData } from '@/lib/5etools/filterGameData'
-import { getEffectiveSources } from '@/lib/sourceCompatibility'
+import {
+  type FilterParams,
+  filterCharacterGameData,
+  filterGameData,
+} from '@/lib/5etools/filterGameData'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
 
@@ -21,19 +24,14 @@ export function useFilteredGameDataParams({
 /** Explicit character filters include the implicit core source. */
 export function useCharacterGameDataParams({
   allowedSources,
-  originSystem = '2014',
+  originSystem,
   preferNewerPrintings,
 }: FilterParams) {
-  const effectiveSources = useMemo(() => {
-    if (!allowedSources) return undefined
-    return getEffectiveSources(allowedSources, originSystem)
-  }, [allowedSources, originSystem])
-
-  return useFilteredGameDataParams({
-    allowedSources: effectiveSources,
-    preferNewerPrintings,
-    originSystem,
-  })
+  const gameData = useGameDataStore((state) => state.gameData)
+  return useMemo(
+    () => filterCharacterGameData(gameData, { allowedSources, originSystem, preferNewerPrintings }),
+    [gameData, allowedSources, originSystem, preferNewerPrintings],
+  )
 }
 
 /** Game data filtered by the active character's source settings. */

@@ -15,7 +15,10 @@ import { type AbilityName, formatModifier } from '@/lib/calculations/abilityScor
 import { deriveCharacterActions } from '@/lib/calculations/actions'
 import { computeEffectiveCharacterArmorClass } from '@/lib/calculations/armorClass'
 import { getEffectiveCarryCapacity } from '@/lib/calculations/carryingCapacity'
-import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import {
+  type CharacterCalculationContext,
+  createCharacterCalculationContext,
+} from '@/lib/calculations/characterCalculationContext'
 import { getCharacterClassResources } from '@/lib/calculations/classResources'
 import { getEffectiveDefensiveTraits } from '@/lib/calculations/defensiveTraits'
 import type { EffectResolutionContext } from '@/lib/calculations/effects'
@@ -809,11 +812,17 @@ export function createCharacterSheetViewModel(
   rawLookups: CharacterSheetLookupSet,
   primaryLookups: EntityLookupSet,
 ): CharacterSheetViewModel {
-  const calculationContext = createCharacterCalculationContext(
-    savedCharacter,
-    primaryLookups,
+  return projectCharacterSheetViewModel(
+    createCharacterCalculationContext(savedCharacter, primaryLookups, rawLookups),
     rawLookups,
   )
+}
+
+export function projectCharacterSheetViewModel(
+  calculationContext: CharacterCalculationContext,
+  rawLookups: CharacterSheetLookupSet,
+): CharacterSheetViewModel {
+  const primaryLookups = calculationContext.lookups.primary
   const character = calculationContext.character
   const unlimitedWildShape = getClassicArchdruidWildShapeRule(
     getCharacterClassEntries(character),

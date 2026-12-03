@@ -13,8 +13,8 @@ import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/comm
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import {
   type CharacterSheetTemplateId,
-  createCharacterSheetViewModel,
   generateFilledCharacterSheetPdf,
+  projectCharacterSheetViewModel,
 } from '@/lib/pdf/characterSheetPdf'
 import { getPdfExportPreflight } from '@/lib/pdf/exportPreflight'
 import { isHintDismissed, resetAllHints } from '@/lib/storage/hints'
@@ -41,7 +41,7 @@ vi.mock('@/lib/pdf/characterSheetPdf', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/lib/pdf/characterSheetPdf')>()
   return {
     ...original,
-    createCharacterSheetViewModel: vi.fn(original.createCharacterSheetViewModel),
+    projectCharacterSheetViewModel: vi.fn(original.projectCharacterSheetViewModel),
     generateFilledCharacterSheetPdf: vi.fn(async () => new Uint8Array([1, 2, 3])),
   }
 })
@@ -170,7 +170,7 @@ describe('CharacterSheetPage', () => {
     useGameDataStore.setState({ gameData })
 
     renderPage()
-    const lookups = vi.mocked(createCharacterSheetViewModel).mock.lastCall?.[1]
+    const lookups = vi.mocked(projectCharacterSheetViewModel).mock.lastCall?.[1]
     expect(Object.keys(lookups?.featsByKey ?? {})).toEqual(['Alert|PHB'])
     expect(lookups?.classChoiceFeatureCatalogs?.creatures).toEqual([creatures[0]])
   })
@@ -229,7 +229,7 @@ describe('CharacterSheetPage', () => {
 
   function exportedSavedActions(id = 'feature:saved-shared') {
     return vi
-      .mocked(createCharacterSheetViewModel)
+      .mocked(projectCharacterSheetViewModel)
       .mock.results.slice(-1)[0]
       ?.value.actions.filter((action: { id: string }) => action.id === id)
   }
@@ -360,7 +360,7 @@ describe('CharacterSheetPage', () => {
     expect(createCurrentCharacterSheetViewModel(character, filtered).actions).toEqual(initial)
     renderPage()
     expect(
-      vi.mocked(createCharacterSheetViewModel).mock.results.slice(-1)[0]?.value.actions,
+      vi.mocked(projectCharacterSheetViewModel).mock.results.slice(-1)[0]?.value.actions,
     ).toEqual(initial)
     const explicitEmpty = {
       ...complete,
@@ -457,7 +457,7 @@ describe('CharacterSheetPage', () => {
       })
       hook.rerender()
       expect(
-        vi.mocked(createCharacterSheetViewModel).mock.results.slice(-1)[0]?.value.actions,
+        vi.mocked(projectCharacterSheetViewModel).mock.results.slice(-1)[0]?.value.actions,
       ).toEqual(hook.result.current.actions)
       expect(character.classChoiceSelections).toEqual(originalSelection)
       return hook.result.current.actions
@@ -571,7 +571,7 @@ describe('CharacterSheetPage', () => {
     ).toBe(false)
     const observe = () => {
       hook.rerender()
-      const exported = vi.mocked(createCharacterSheetViewModel).mock.results.slice(-1)[0]
+      const exported = vi.mocked(projectCharacterSheetViewModel).mock.results.slice(-1)[0]
         ?.value.actions
       expect(exported).toEqual(hook.result.current)
       expect(character.classChoiceSelections).toEqual(originalSelection)

@@ -26,12 +26,14 @@ import {
 } from '@/lib/calculations/spellIdentity'
 import { formatSpellLevel, getOrdinalForm, getSchoolName } from '@/lib/calculations/spellUtils'
 import {
+  getManagedSpellEditConsequences,
   type ManagedClassSpellRequest,
   setManagedClassSpellChoicesCommand,
 } from '@/lib/character/commands/managedClassSpellCommands'
 import {
   allowsManagedSpellListBypass,
   getManagedClassSpellFeatureLabel,
+  getManagedClassSpellOwnerEntry,
   managedClassSpellId,
   managedClassSpellUniquenessGroup,
 } from '@/lib/character/managedClassSpellIdentity'
@@ -61,7 +63,10 @@ interface Props {
   context?: ManagedClassSpellContext
   statuses: readonly ManagedClassSpellStatus[]
   onOpenChange: (open: boolean) => void
-  onFinish: (requests: readonly ManagedClassSpellRequest[]) => void
+  onFinish: (
+    requests: readonly ManagedClassSpellRequest[],
+    reviewedConsequences?: readonly string[],
+  ) => void
   /** Slots that share an owner, pool and earned level, ready to be filled together. */
   acquisitionSlots?: readonly [ManagedClassSpellSlot, ...ManagedClassSpellSlot[]]
   editSlots?: readonly ManagedClassSpellSlot[]
@@ -83,18 +88,25 @@ export function ManagedClassSpellsDialog({
   editSlots,
   returnFocusRef,
 }: Props) {
-  // The opening snapshot owns expected lifetimes and the captured source adapter until Finish or Cancel.
+  // The opening snapshot owns expected lifetimes until Finish or Cancel.
   const [opening] = useState(() => character)
   const bonusSpellId = useId()
   const [finish] = useState(() => onFinish)
   const [draft, setDraft] = useState(() => {
-    const slots =
-      acquisitionSlots ??
-      editSlots ??
-      getManagedClassSpellSlots(entry, character, context?.catalogs, {
-        effectiveAbilityScores: context?.abilityScores,
-        effectiveSpellProfiles: context?.independentSpellProfiles,
-      })
+    const offered = acquisitionSlots ?? editSlots
+    const slots = offered ?? [
+      ...new Map(
+        [
+          ...getManagedClassSpellSlots(entry, character, context?.catalogs, {
+            effectiveAbilityScores: context?.abilityScores,
+            effectiveSpellProfiles: context?.independentSpellProfiles,
+          }),
+          ...statuses
+            .filter(({ choice }) => getManagedClassSpellOwnerEntry(choice.slot, [entry]))
+            .map(({ choice }) => choice.slot),
+        ].map((slot) => [managedClassSpellId(slot), slot]),
+      ).values(),
+    ]
     const rows = slots
       .filter((slot) => slot[3] === level)
       .map((slot) => {
@@ -152,6 +164,14 @@ export function ManagedClassSpellsDialog({
       ? { prepare: false }
       : {}),
   })
+  const pendingRequests = rows.map(getRequest)
+  const consequences = (() => {
+    try {
+      return getManagedSpellEditConsequences(character, pendingRequests, statuses, context)
+    } catch {
+      return []
+    }
+  })()
   const bookPreview = useMemo(() => {
     if (!bookEdits.length) return
     try {
@@ -321,7 +341,7 @@ export function ManagedClassSpellsDialog({
   }
   const confirm = () => {
     try {
-      finish(rows.map(getRequest))
+      finish(pendingRequests, consequences)
       onOpenChange(false)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'The spell choices could not be saved.')
@@ -348,7 +368,7 @@ export function ManagedClassSpellsDialog({
         if (!source) throw new RangeError('Choose a spell from the current catalog.')
         return getRequest({ ...rows[index], target: { name, source }, policy })
       })
-      finish(requests)
+      finish(requests, [])
       onOpenChange(false)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'The spell choices could not be saved.')
@@ -504,6 +524,11 @@ export function ManagedClassSpellsDialog({
               )
             })}
           </div>
+          {consequences.length > 0 && (
+            <p role="status" className="text-sm text-muted-foreground">
+              {consequences.join(' ')}
+            </p>
+          )}
           <DialogFooter>
             {transcriptionOffers.map(({ name, slot }) => (
               <Button key={slot[2]} variant="outline" onClick={() => transcribe(slot)} title={name}>

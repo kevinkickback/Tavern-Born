@@ -7,6 +7,7 @@ import { parseCharacterUpdate, useCharacterStore } from './characterStore'
 
 interface CharacterEditingState {
   activeCharacter: Character | null
+  editSession?: symbol
   updateCharacter: (id: string, updates: Partial<Character>) => void | Promise<void>
 }
 
@@ -28,6 +29,7 @@ export function useEditingCharacter() {
 export function createCharacterEditingDraft(character: Character | null) {
   return createStore<CharacterEditingState>((set, get) => ({
     activeCharacter: character,
+    editSession: Symbol(),
     updateCharacter: (id, updates) => {
       const current = get().activeCharacter
       if (current?.id !== id) return
