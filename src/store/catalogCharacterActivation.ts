@@ -1,0 +1,28 @@
+import type { CatalogCharacterLibraryWrite } from '@/lib/storage/characterLibrarySnapshot'
+import type { GameDataCacheEntry } from '@/lib/storage/dataCache'
+import type { GameData } from '@/types/5etools'
+
+interface CatalogCharacterActivation {
+  signal: AbortSignal
+  readPrior: () => Promise<(GameDataCacheEntry & { contentFingerprint: string }) | null>
+  next: { data: GameData; contentFingerprint: string }
+  commit: (history?: CatalogCharacterLibraryWrite) => Promise<GameDataCacheEntry>
+  publish: (entry: GameDataCacheEntry) => void
+}
+
+type ApplyCatalog = (activation: CatalogCharacterActivation) => Promise<GameDataCacheEntry>
+
+// The renderer initializes the character library before its first catalog request.
+let apply: ApplyCatalog = async ({ commit, publish }) => {
+  const entry = await commit()
+  publish(entry)
+  return entry
+}
+
+export function registerCatalogCharacterActivation(handler: ApplyCatalog) {
+  apply = handler
+}
+
+export function activateWithCharacterHistory(activation: CatalogCharacterActivation) {
+  return apply(activation)
+}

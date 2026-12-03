@@ -1,5 +1,9 @@
 import type { Character } from '@/types/character'
-import type { CharacterHistory, PendingSpellHistoryEntry } from '@/types/characterHistory'
+import type {
+  CharacterHistory,
+  PendingCatalogSpellHistoryEntry,
+  PendingSpellHistoryEntry,
+} from '@/types/characterHistory'
 import type { ManagedClassSpellChoice, ManagedClassSpellSlot } from '@/types/classCasting'
 import { getManagedClassSpellOwnerEntry, managedClassSpellId } from './managedClassSpellIdentity'
 
@@ -7,6 +11,11 @@ function describeChoice(choice: ManagedClassSpellChoice | undefined) {
   return choice
     ? { ...choice.target, policy: choice.policy, prepared: choice.prepare === true }
     : null
+}
+
+export function characterizeSpellHistoryOwner(character: Character, slot: ManagedClassSpellSlot) {
+  const owner = getManagedClassSpellOwnerEntry(slot, character.classProgression)
+  return slot[0][0] === 'subclass' ? (owner?.subclass ?? slot[0][3]) : (owner?.name ?? slot[0][1])
 }
 
 /** Only the slots addressed by an accepted managed spell operation belong to its history. */
@@ -31,10 +40,6 @@ export function captureSpellHistory(
     const before = describeChoice(oldChoice)
     const after = describeChoice(newChoice)
     if (JSON.stringify(before) === JSON.stringify(after)) return []
-    const owner = getManagedClassSpellOwnerEntry(
-      slot,
-      newChoice ? next.classProgression : previous.classProgression,
-    )
     operationId ??= crypto.randomUUID()
     return [
       {
@@ -44,8 +49,7 @@ export function captureSpellHistory(
         actor: 'player',
         kind: 'managed-spell',
         slot,
-        ownerLabel:
-          slot[0][0] === 'subclass' ? (owner?.subclass ?? slot[0][3]) : (owner?.name ?? slot[0][1]),
+        ownerLabel: characterizeSpellHistoryOwner(newChoice ? next : previous, slot),
         before,
         after,
       },
@@ -55,7 +59,7 @@ export function captureSpellHistory(
 
 export function appendSpellHistory(
   saved: CharacterHistory | undefined,
-  pending: readonly PendingSpellHistoryEntry[],
+  pending: readonly (PendingSpellHistoryEntry | PendingCatalogSpellHistoryEntry)[],
 ): CharacterHistory | undefined {
   if (!pending.length) return saved
   const entries = [...(saved?.entries ?? [])]

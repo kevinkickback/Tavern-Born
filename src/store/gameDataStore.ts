@@ -33,11 +33,13 @@ import {
   GAME_DATA_CACHE_SCHEMA_VERSION,
   GAME_DATA_SETTINGS_KEY,
   GAME_DATA_STORE_VERSION,
+  type GameDataCacheEntry,
   type GameDataCacheMetadata,
   isCacheForSource,
   markCatalogChecked,
   persistCatalogRepair,
   readAcceptedCatalogForComparison,
+  readCatalogActivationBasis,
   readCatalogExpectation,
   readGameDataCachePair,
   writeCatalogRefreshCheck,
@@ -45,6 +47,7 @@ import {
 } from '@/lib/storage/dataCache'
 import { createIdbStorage } from '@/lib/storage/idb-storage'
 import type { BundledDataSourceConfig, DataSourceConfig, GameData } from '@/types/5etools'
+import { activateWithCharacterHistory } from './catalogCharacterActivation'
 
 let activeLoadController: AbortController | null = null
 let activeLoadRequestId = 0
@@ -1024,57 +1027,78 @@ export const useGameDataStore = create<GameDataState>()(
                   Promise.resolve(window.electronAPI?.approveLocalDataRoot?.(config.path)),
                   signal,
                 )
-              writeStarted = true
-              const cacheEntry = await writeGameDataCache(acceptedData, cacheIdentity, {
-                fingerprint: prevFingerprint,
-                lastDataChangedAt: prevChangedAt,
-                layerMetadata: candidate?.layerMetadata,
+              const fingerprint =
+                (restoring ? prevFingerprint : contentFingerprint) ??
+                computeGameDataFingerprint(acceptedData)
+              const publish = (cacheEntry: GameDataCacheEntry) => {
+                const contentChanged = cacheEntry.contentFingerprint !== prevFingerprint
+                const shouldHydrateMemory =
+                  contentChanged || !hadGameData || get().sessionBundledSource !== null
+                set({
+                  gameData: shouldHydrateMemory ? acceptedData : get().gameData,
+                  dataSourceConfig: acceptedConfig,
+                  externalKeys: prepared?.keys,
+                  catalogWarnings: catalogWarningsForDisplay(candidate),
+                  ...(requestId === activeLoadRequestId
+                    ? {
+                        isLoading: false,
+                        isBackgroundRefreshing: false,
+                        isStartupRecovering: false,
+                        loadProgress: null,
+                      }
+                    : {}),
+                  lastDataChangedAt: cacheEntry.lastDataChangedAt ?? now,
+                  lastContentFingerprint: cacheEntry.contentFingerprint ?? null,
+                  lastUpdateCheckAt: now,
+                  catalogRefreshCheck: undefined,
+                  cacheStatus: 'fetched',
+                  remoteStartup: null,
+                  bundledUnavailable: config.type !== 'bundled' && get().bundledUnavailable,
+                  sessionBundledSource: null,
+                  savedContentFingerprint: cacheEntry.contentFingerprint ?? null,
+                  cacheExpectation:
+                    expectedCache === undefined ? undefined : cacheMetadata(cacheEntry),
+                })
+              }
+              const activation = activateWithCharacterHistory({
                 signal,
-                config: acceptedConfig,
-                externalKeys: prepared?.keys,
-                expectedCache,
-                characterLibrary: verifiedLibrary,
-                ...(expectedCache !== undefined
-                  ? {
-                      contentFingerprint: restoring
-                        ? (prevFingerprint ?? undefined)
-                        : contentFingerprint,
-                    }
-                  : {}),
+                readPrior: () =>
+                  expectedCache?.contentFingerprint === fingerprint
+                    ? Promise.resolve(null)
+                    : readCatalogActivationBasis(expectedCache ?? null),
+                next: { data: acceptedData, contentFingerprint: fingerprint },
+                commit: (characterHistory) => {
+                  signal.throwIfAborted()
+                  if (requestId !== activeLoadRequestId)
+                    throw new Error('The catalog check was superseded.')
+                  if (catalogIsProtected()) throw new Error(WORKFLOW_MESSAGE)
+                  writeStarted = true
+                  return writeGameDataCache(acceptedData, cacheIdentity, {
+                    fingerprint: prevFingerprint,
+                    lastDataChangedAt: prevChangedAt,
+                    layerMetadata: candidate?.layerMetadata,
+                    signal,
+                    config: acceptedConfig,
+                    externalKeys: prepared?.keys,
+                    expectedCache,
+                    characterLibrary: verifiedLibrary,
+                    ...(characterHistory && { characterHistory }),
+                    ...(expectedCache !== undefined && { contentFingerprint: fingerprint }),
+                  })
+                },
+                publish,
               })
-
-              // Publish a committed pair before the next queued operation can use it.
-              const contentChanged = cacheEntry.contentFingerprint !== prevFingerprint
-              const shouldHydrateMemory =
-                contentChanged || !hadGameData || get().sessionBundledSource !== null
-              set({
-                gameData: shouldHydrateMemory ? acceptedData : get().gameData,
-                dataSourceConfig: acceptedConfig,
-                externalKeys: prepared?.keys,
-                catalogWarnings: catalogWarningsForDisplay(candidate),
-                ...(requestId === activeLoadRequestId
-                  ? {
-                      isLoading: false,
-                      isBackgroundRefreshing: false,
-                      isStartupRecovering: false,
-                      loadProgress: null,
-                    }
-                  : {}),
-                lastDataChangedAt: cacheEntry.lastDataChangedAt ?? now,
-                lastContentFingerprint: cacheEntry.contentFingerprint ?? null,
-                lastUpdateCheckAt: now,
-                catalogRefreshCheck: undefined,
-                cacheStatus: 'fetched',
-                remoteStartup: null,
-                bundledUnavailable: config.type !== 'bundled' && get().bundledUnavailable,
-                sessionBundledSource: null,
-                savedContentFingerprint: cacheEntry.contentFingerprint ?? null,
-                cacheExpectation:
-                  expectedCache === undefined ? undefined : cacheMetadata(cacheEntry),
-              })
-              return { kind: 'applied', changed: contentChanged } as const
+              const cacheEntry = await settleOnAbort(activation, signal, () => !writeStarted)
+              return {
+                kind: 'applied',
+                changed: cacheEntry.contentFingerprint !== prevFingerprint,
+              } as const
             } catch (error) {
-              if (error instanceof CatalogRestoreLibraryChanged && candidate)
+              if (
+                error instanceof CatalogRestoreLibraryChanged &&
+                candidate &&
+                verifiedLibrary !== undefined
+              )
                 return stageRebuild(candidate)
               throw error
             } finally {

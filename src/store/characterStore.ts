@@ -1,8 +1,10 @@
 import { create } from 'zustand'
 import { type PersistStorage, persist } from 'zustand/middleware'
 import { resolveRaceReference } from '@/lib/5etools/entityResolvers'
+import { settleOnAbort } from '@/lib/abortable'
 import { MAX_CHARACTER_SIZE, MAX_PORTRAIT_SIZE } from '@/lib/calculations/gameRules'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
+import { captureCatalogSpellHistory } from '@/lib/character/catalogSpellHistory'
 import { appendSpellHistory } from '@/lib/character/characterSpellHistory'
 import {
   duplicateCharacter,
@@ -18,10 +20,15 @@ import {
   CURRENT_CHARACTER_SCHEMA_VERSION,
   UNSUPPORTED_CHARACTER_SCHEMA_VERSION_MESSAGE,
 } from '@/lib/schema/characterSchemaVersion'
+import {
+  CHARACTER_LIBRARY_KEY,
+  type CharacterLibrary,
+} from '@/lib/storage/characterLibrarySnapshot'
 import { createIdbStorage } from '@/lib/storage/idb-storage'
 import type { Character } from '@/types/character'
 import type { PendingSpellHistoryEntry } from '@/types/characterHistory'
 import { characterPersistenceSchema } from '@/types/characterSchema'
+import { registerCatalogCharacterActivation } from './catalogCharacterActivation'
 import { useGameDataStore } from './gameDataStore'
 
 export { emptyProvenance } from '@/lib/character/createCharacter'
@@ -116,17 +123,12 @@ interface CharacterState {
   saveActiveCharacter: () => Promise<void>
 }
 
-interface CharacterLibrary {
-  characters: Character[]
-  unsupportedCharacters: unknown[]
-}
-
 interface DraftRevision {
   lineage: { acknowledged: Character | undefined }
   spellHistory: readonly PendingSpellHistoryEntry[]
 }
 
-const CHARACTER_STORAGE_NAME = 'character-storage'
+const CHARACTER_STORAGE_NAME = CHARACTER_LIBRARY_KEY
 const characterStorage = createIdbStorage<CharacterLibrary>()
 let pendingLibraryOperation: Promise<void> | null = null
 let runningLibraryOperation = Promise.resolve()
@@ -135,6 +137,7 @@ let readLibrary: () => CharacterLibrary
 let characterHydration = Promise.resolve()
 let characterHydrationError: unknown = null
 let finishCharacterRead: () => void = () => undefined
+let publishingCatalog = false
 
 function enqueueLibraryOperation<T>(operation: () => Promise<T>): Promise<T> {
   const result = (pendingLibraryOperation ?? Promise.resolve()).then(async () => {
@@ -390,6 +393,82 @@ export const useCharacterStore = create<CharacterState>()(
         void saving.then(finish, finish)
         return saving
       }
+
+      registerCatalogCharacterActivation(({ signal, readPrior, next, commit, publish }) =>
+        enqueueLibraryOperation(async () => {
+          signal.throwIfAborted()
+          const priorLibrary = readLibrary()
+          const hasChoices = priorLibrary.characters.some(
+            (character) => character.managedClassSpellChoices?.length,
+          )
+          const prior = hasChoices ? await settleOnAbort(readPrior(), signal) : null
+          const affected = prior
+            ? captureCatalogSpellHistory(prior, next, priorLibrary.characters)
+            : null
+          if (!affected?.size) {
+            const entry = await commit()
+            publish(entry)
+            return entry
+          }
+
+          const changes = new Map<Character, Character>()
+          for (const [character, events] of affected) {
+            const saved = parseCharacterData({
+              ...character,
+              history: appendSpellHistory(character.history, events),
+            })
+            if (!saved.data)
+              throw new Error(
+                `Could not record catalog history for ${character.name}. ${saved.error}`,
+              )
+            changes.set(character, saved.data)
+          }
+          const stored = await settleOnAbort(
+            Promise.resolve(characterStorage.getItem(CHARACTER_STORAGE_NAME)),
+            signal,
+          )
+          const expected = JSON.stringify(stored)
+          if (!stored || expected !== JSON.stringify({ ...stored, state: priorLibrary }))
+            throw new Error(
+              'The saved character library changed. Restart and check the catalog again.',
+            )
+          const nextLibrary = {
+            ...priorLibrary,
+            characters: priorLibrary.characters.map(
+              (character) => changes.get(character) ?? character,
+            ),
+          }
+          const entry = await commit({
+            expected,
+            next: { ...stored, state: nextLibrary },
+          })
+
+          durableLibrary = nextLibrary
+          publishingCatalog = true
+          try {
+            set((state) => {
+              const active = state.activeCharacter
+              for (const draft of [...pendingDraftSaves.keys(), ...(active ? [active] : [])]) {
+                const revision = draftRevisions.get(draft)
+                const acknowledged = revision?.lineage.acknowledged
+                const updated = acknowledged && changes.get(acknowledged)
+                if (revision && updated) revision.lineage.acknowledged = updated
+              }
+              const saved = priorLibrary.characters.find(({ id }) => id === active?.id)
+              const updated = saved && changes.get(saved)
+              return {
+                characters: nextLibrary.characters,
+                ...(active === saved && updated ? { activeCharacter: updated } : {}),
+              }
+            })
+            publish(entry)
+          } finally {
+            publishingCatalog = false
+          }
+          reconcileActiveRuleState()
+          return entry
+        }),
+      )
 
       return {
         characters: [],
@@ -736,6 +815,7 @@ export const useCharacterStore = create<CharacterState>()(
 // Publish synchronously so an immediate Save captures the coherent relation; the
 // existing reconciliation queue preserves later edits and acknowledges durable writes.
 function reconcileActiveRuleState() {
+  if (publishingCatalog) return
   // A session fallback can contain a reduced SRD version of an exact printing.
   if (useGameDataStore.getState().sessionBundledSource) return
   const { activeCharacter, reconcileCharacter } = useCharacterStore.getState()

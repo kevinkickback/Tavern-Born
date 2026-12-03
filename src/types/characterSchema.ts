@@ -110,9 +110,66 @@ const managedClassSpellChoiceSchema = z
   })
   .strict()
 
-const managedHistoryValue = managedClassSpellChoiceSchema.shape.target
-  .extend({ policy: managedClassSpellChoiceSchema.shape.policy, prepared: z.boolean() })
-  .nullable()
+const managedHistoryValue = managedClassSpellChoiceSchema.shape.target.extend({
+  policy: managedClassSpellChoiceSchema.shape.policy,
+  prepared: z.boolean(),
+})
+
+const spellHistoryBase = z.object({
+  id: z.uuid(),
+  operationId: z.uuid(),
+  order: z.number().int().positive(),
+  at: z.iso.datetime(),
+  slot: managedClassSpellChoiceSchema.shape.slot,
+  ownerLabel: z.string().min(1),
+})
+
+const managedSpellHistoryEntry = spellHistoryBase
+  .extend({
+    actor: z.literal('player'),
+    kind: z.literal('managed-spell'),
+    before: managedHistoryValue.nullable(),
+    after: managedHistoryValue.nullable(),
+  })
+  .strict()
+  .refine(
+    ({ slot, before, after }) =>
+      [before, after].every(
+        (value) =>
+          !value ||
+          ((!value.prepared || slot[1] === 'class-spellbook') &&
+            (value.policy === 'default' || allowsManagedSpellListBypass(slot))),
+      ),
+    { message: 'Spell history preparation and list policy must match the slot.' },
+  )
+  .refine(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after), {
+    message: 'Spell history entries must record a change.',
+  })
+
+const catalogSpellStatus = managedHistoryValue.extend({ available: z.boolean() })
+const catalogFingerprint = z.string().regex(/^[a-f\d]{64}$/i)
+const catalogSpellHistoryEntry = spellHistoryBase
+  .extend({
+    actor: z.literal('catalog'),
+    kind: z.literal('catalog-spell-status'),
+    catalogBefore: catalogFingerprint,
+    catalogAfter: catalogFingerprint,
+    before: catalogSpellStatus,
+    after: catalogSpellStatus,
+  })
+  .strict()
+  .refine(
+    ({ slot, before, after, catalogBefore, catalogAfter }) =>
+      catalogBefore !== catalogAfter &&
+      before.name === after.name &&
+      before.source === after.source &&
+      before.policy === after.policy &&
+      (before.policy === 'default' || allowsManagedSpellListBypass(slot)) &&
+      (before.available || !before.prepared) &&
+      (after.available || !after.prepared) &&
+      (before.available !== after.available || before.prepared !== after.prepared),
+    { message: 'Catalog history must change the status of the same saved spell printing.' },
+  )
 
 const characterHistorySchema = z
   .object({
@@ -120,35 +177,10 @@ const characterHistorySchema = z
     entries: z
       .array(
         z
-          .object({
-            id: z.uuid(),
-            operationId: z.uuid(),
-            order: z.number().int().positive(),
-            at: z.iso.datetime(),
-            actor: z.literal('player'),
-            kind: z.literal('managed-spell'),
-            slot: managedClassSpellChoiceSchema.shape.slot,
-            ownerLabel: z.string().min(1),
-            before: managedHistoryValue,
-            after: managedHistoryValue,
-          })
-          .strict()
+          .discriminatedUnion('kind', [managedSpellHistoryEntry, catalogSpellHistoryEntry])
           .refine(({ slot }) => isManagedClassSpellSlot(slot), {
             path: ['slot'],
             message: 'Spell history requires a valid managed spell slot.',
-          })
-          .refine(
-            ({ slot, before, after }) =>
-              [before, after].every(
-                (value) =>
-                  !value ||
-                  ((!value.prepared || slot[1] === 'class-spellbook') &&
-                    (value.policy === 'default' || allowsManagedSpellListBypass(slot))),
-              ),
-            { message: 'Spell history preparation and list policy must match the slot.' },
-          )
-          .refine(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after), {
-            message: 'Spell history entries must record a change.',
           }),
       )
       .min(1),

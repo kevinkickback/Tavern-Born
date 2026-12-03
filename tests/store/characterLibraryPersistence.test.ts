@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { MAX_CHARACTER_SIZE } from '@/lib/calculations/gameRules'
+import { captureCatalogSpellHistory } from '@/lib/character/catalogSpellHistory'
 import { captureSpellHistory } from '@/lib/character/characterSpellHistory'
 import {
   prepareCharacterDownload,
@@ -19,11 +21,20 @@ import { buildInitialCharacter } from '@/lib/character/commands/originSelectionC
 import { setRacialSpellChoice } from '@/lib/character/commands/spellCommands'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
 import { pruneSpellsForDisabledSources } from '@/lib/sourceConflicts'
+import {
+  cacheMetadata,
+  clearGameDataCache,
+  computeGameDataFingerprint,
+  readCatalogActivationBasis,
+  readGameDataCachePair,
+  writeGameDataCache,
+} from '@/lib/storage/dataCache'
 import { createIdbStorage } from '@/lib/storage/idb-storage'
+import { activateWithCharacterHistory } from '@/store/catalogCharacterActivation'
 import { createCharacterEditingDraft } from '@/store/characterEditingContext'
 import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { Race5e, Spell5e } from '@/types/5etools'
+import type { DataSourceConfig, Race5e, Spell5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import type { CharacterHistory } from '@/types/characterHistory'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -222,6 +233,207 @@ describe('acknowledged character library in IndexedDB', () => {
   test('a new character is available to a fresh storage read when creation completes', async () => {
     const created = await useCharacterStore.getState().createNewCharacter({ name: 'Durable Hero' })
     expect(await readCharacters()).toEqual([created])
+  })
+
+  test('acknowledges exact catalog withdrawal and restoration with the character library', async () => {
+    const fixture = makeManagedClassSpellFixtures()
+    const wizard = { name: 'Wizard', source: 'PHB', levels: 1 }
+    const selected = { name: 'Mind Sliver', source: 'TCE' }
+    const saved = authorManagedClassSpellFixture(
+      makeCharacterFixture({ classProgression: [wizard], allowedSources: ['PHB', 'TCE', 'XGE'] }),
+      fixture,
+      [
+        {
+          owner: wizard,
+          domain: 'class-cantrip',
+          gain: 1,
+          policy: 'ignore-class-list',
+          targets: [selected],
+        },
+      ],
+    )
+    const library = useCharacterStore.getState()
+    const [created] = await library.importCharacters([saved])
+    library.setActiveCharacter(created.id)
+    const config: DataSourceConfig = {
+      type: 'remote',
+      path: 'https://catalog.example/',
+      isValid: true,
+    }
+    const alternate = makeSpellFixture({ name: selected.name, source: 'XGE', level: 0 })
+    const data = { ...fixture.data, spells: [...fixture.spells, alternate], lookups: undefined }
+    const withdrawn = {
+      ...data,
+      spells: data.spells.filter(
+        ({ name, source }) => name !== selected.name || source !== selected.source,
+      ),
+    }
+    expect(
+      filterCharacterGameData(withdrawn, created).spells.some(
+        ({ name, source }) => name === selected.name && source === 'XGE',
+      ),
+    ).toBe(true)
+    await clearGameDataCache(true)
+    const start = await writeGameDataCache(data, config, {
+      config,
+      contentFingerprint: 'z'.repeat(64),
+    })
+    const publish = vi.fn()
+    function activate(
+      previous: typeof start,
+      next: typeof data,
+      beforeCommit?: () => Promise<void>,
+    ) {
+      const expected = cacheMetadata(previous)
+      return activateWithCharacterHistory({
+        signal: new AbortController().signal,
+        readPrior: () => readCatalogActivationBasis(expected),
+        next: { data: next, contentFingerprint: computeGameDataFingerprint(next) },
+        commit: async (characterHistory) => {
+          await beforeCommit?.()
+          return writeGameDataCache(next, config, {
+            config,
+            expectedCache: expected,
+            characterHistory,
+          })
+        },
+        publish,
+      })
+    }
+    try {
+      const put = vi.spyOn(IDBObjectStore.prototype, 'put')
+      const originalPut = put.getMockImplementation()!
+      put.mockImplementation(function (this: IDBObjectStore, value, key) {
+        if (key === 'character-storage') this.transaction.abort()
+        return originalPut.apply(this, [value, key])
+      })
+      try {
+        await expect(activate(start, withdrawn)).rejects.toThrow()
+        expect((await readGameDataCachePair()).cache?.generation).toBe(start.generation)
+        expect(await readCharacters()).toEqual([created])
+        expect(useCharacterStore.getState().characters).toEqual([created])
+        expect(publish).not.toHaveBeenCalled()
+      } finally {
+        put.mockRestore()
+      }
+
+      let markCommitStarted!: () => void
+      const atCommit = new Promise<void>((resolve) => {
+        markCommitStarted = resolve
+      })
+      let releaseCommit!: () => void
+      const paused = new Promise<void>((resolve) => {
+        releaseCommit = resolve
+      })
+      const pendingRemoval = activate(start, withdrawn, async () => {
+        markCommitStarted()
+        await paused
+      })
+      await atCommit
+      const exact = useCharacterStore.getState().activeCharacter!
+      const newSlot = structuredClone(exact.managedClassSpellChoices![0].slot)
+      newSlot[4] = 1
+      const fireBolt = { name: 'Fire Bolt', source: 'PHB' }
+      const result = setManagedClassSpellChoiceCommand(
+        exact,
+        exact.provenance,
+        {
+          slot: newSlot,
+          target: fireBolt,
+          expected: null,
+          policy: 'default',
+          expectedEmptyRevision: exact.managedClassSpellRevision,
+        },
+        fixture.context,
+      )
+      const patch = { ...result.characterPatch, provenance: result.provenanceUpdate }
+      library.updateCharacter(
+        exact.id,
+        patch,
+        captureSpellHistory(exact, { ...exact, ...patch }, [newSlot]),
+      )
+      const trailingSave = library.saveActiveCharacter()
+      releaseCommit()
+      const removal = await pendingRemoval
+      await trailingSave
+      expect(library.hasUnsavedChanges()).toBe(false)
+      expect((await readGameDataCachePair()).cache?.generation).toBe(removal.generation)
+      expect(publish).toHaveBeenCalledExactlyOnceWith(removal)
+      const [dormant] = (await readCharacters())!
+      expect(dormant.managedClassSpellChoices?.map(({ target }) => target)).toEqual([
+        selected,
+        fireBolt,
+      ])
+      expect(dormant.history?.entries).toEqual([
+        expect.objectContaining({
+          actor: 'catalog',
+          order: 1,
+          catalogBefore: computeGameDataFingerprint(data),
+          catalogAfter: removal.contentFingerprint,
+          before: expect.objectContaining({ ...selected, available: true }),
+          after: expect.objectContaining({ ...selected, available: false }),
+        }),
+        expect.objectContaining({
+          actor: 'player',
+          order: 2,
+          after: expect.objectContaining(fireBolt),
+        }),
+      ])
+      await expect(activate(start, data)).rejects.toThrow('saved game data changed')
+      expect(await readCharacters()).toEqual([dormant])
+      const unchanged = await activate(removal, withdrawn)
+      expect(await readCharacters()).toEqual([dormant])
+
+      library.updateCharacter(dormant.id, { name: 'Edited before restoration' })
+      const leadingSave = library.saveActiveCharacter()
+      await activate(unchanged, data)
+      await leadingSave
+      await useCharacterStore.persist.rehydrate()
+      const [reopened] = useCharacterStore.getState().characters
+      expect(reopened.name).toBe('Edited before restoration')
+      expect(reopened.managedClassSpellChoices).toEqual(dormant.managedClassSpellChoices)
+      expect(reopened.history?.entries).toEqual([
+        ...dormant.history!.entries,
+        expect.objectContaining({
+          actor: 'catalog',
+          order: 3,
+          before: expect.objectContaining({ ...selected, available: false }),
+          after: expect.objectContaining({ ...selected, available: true }),
+        }),
+      ])
+    } finally {
+      await clearGameDataCache(true)
+    }
+  })
+
+  test('catalog history recognizes a revised Sorcerer spell prepared at level-up', () => {
+    const fixture = makeManagedClassSpellFixtures()
+    const sorcerer = { name: 'Sorcerer', source: 'XPHB', levels: 1 }
+    const target = { name: 'Shield', source: 'XPHB' }
+    const character = authorManagedClassSpellFixture(
+      makeCharacterFixture({
+        originSystem: '2024',
+        classProgression: [sorcerer],
+        allowedSources: ['XPHB'],
+      }),
+      fixture,
+      [{ owner: sorcerer, domain: 'class-known', gain: 1, targets: [target] }],
+    )
+    const data = { ...fixture.data, spells: fixture.spells, lookups: undefined }
+    const without = {
+      ...data,
+      spells: data.spells.filter(
+        ({ name, source }) => name !== target.name || source !== target.source,
+      ),
+    }
+    const prior = { data, contentFingerprint: computeGameDataFingerprint(data) }
+    const next = { data: without, contentFingerprint: computeGameDataFingerprint(without) }
+    expect(captureCatalogSpellHistory(prior, next, [character]).get(character)).toEqual([
+      expect.objectContaining({
+        before: { ...target, policy: 'default', available: true, prepared: true },
+        after: { ...target, policy: 'default', available: false, prepared: false },
+      }),
+    ])
   })
 
   test('transfers history at the exact character limit and rejects oversized collision renames', async () => {
