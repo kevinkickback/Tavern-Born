@@ -91,9 +91,11 @@ describe('BackgroundPage', () => {
         { a: [{ value: 300 }], b: [{ value: 400 }] },
       ],
     }
-    const actor = applyCharacterCommandResult(
-      blank,
-      applyBackgroundSelectionCommand(blank, blank.provenance, before, ['b', 'b'], new Map()),
+    const actor = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        blank,
+        applyBackgroundSelectionCommand(blank, blank.provenance, before, ['b', 'b'], new Map()),
+      ),
     )
     useCharacterStore.setState({ activeCharacter: actor, characters: [actor] })
     const next = {
@@ -110,23 +112,36 @@ describe('BackgroundPage', () => {
       </TooltipProvider>,
     )
     const user = userEvent.setup()
-    const choose = async (index: number, grants: string) => {
+    const choose = async (index: number, grants: string, whileOpen?: () => void) => {
       await user.click(
         screen.getByRole('combobox', { name: `Background starting equipment choice ${index}` }),
       )
+      whileOpen?.()
       await user.click(screen.getByRole('option', { name: grants }))
     }
-    await choose(1, '1 gp')
+    await choose(1, '1 gp', () =>
+      act(() => useCharacterStore.getState().updateCharacter(actor.id, { name: 'Renamed Draft' })),
+    )
     expect(screen.getByRole('button', { name: /Change 1 gp/ })).toBeTruthy()
     expect(useCharacterStore.getState().activeCharacter?.backgroundEquipmentChoices).toEqual([
       'b',
       'b',
     ])
+    act(() => useCharacterStore.getState().updateCharacter(actor.id, { name: 'Renamed Stage' }))
+    expect(screen.getByRole('button', { name: /Change 1 gp/ })).toBeTruthy()
+
+    act(() => {
+      const { gameData } = useGameDataStore.getState()
+      useGameDataStore.setState({ gameData: { ...gameData! } })
+    })
+    expect(screen.queryByRole('button', { name: /Change 1 gp/ })).toBeNull()
+    await choose(1, '1 gp')
     await choose(2, '3 gp')
     expect(useCharacterStore.getState().activeCharacter?.backgroundEquipmentChoices).toEqual([
       'a',
       'a',
     ])
+    expect(useCharacterStore.getState().activeCharacter?.name).toBe('Renamed Stage')
     expect(useCharacterStore.getState().activeCharacter?.currency?.gp).toBe(actor.currency!.gp - 2)
     await waitFor(() =>
       expect(document.activeElement).toBe(

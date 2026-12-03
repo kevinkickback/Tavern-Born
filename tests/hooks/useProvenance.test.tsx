@@ -1,12 +1,17 @@
-import { renderHook } from '@testing-library/react'
+import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, test } from 'vitest'
 
 import { useBackgroundProvenanceMutations } from '@/hooks/character/useBackgroundProvenanceMutations'
 import { useClassProvenanceMutations } from '@/hooks/character/useClassProvenanceMutations'
 import { useRaceProvenanceMutations } from '@/hooks/character/useRaceProvenanceMutations'
+import {
+  CharacterEditingContext,
+  createCharacterEditingDraft,
+} from '@/store/characterEditingContext'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Background5e, Class5e } from '@/types/5etools'
+import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 function resetStore() {
@@ -235,5 +240,48 @@ describe('useProvenance mutations', () => {
     expect(state.characters[0]?.name).toBe('Persisted Name')
     expect(state.characters[0]?.backgroundAsiChoices).toBeUndefined()
     expect(state.hasUnsavedChanges()).toBe(true)
+  })
+
+  test('scoped Background equipment uses the live draft and rejects a replaced catalog', () => {
+    const character = characterPersistenceSchema.parse(
+      makeCharacterFixture({
+        id: 'scoped-equipment',
+        originSystem: '2014',
+        background: 'Acolyte',
+        backgroundSource: 'PHB',
+      }),
+    )
+    const background = {
+      name: 'Acolyte',
+      source: 'PHB',
+      skillProficiencies: [{ perception: true }],
+      startingEquipment: [{ a: [{ value: 200 }], b: [{ value: 400 }] }],
+    }
+    setGameDataItems([], [], [background])
+    const draft = createCharacterEditingDraft(character)
+    const { result } = renderHook(useBackgroundProvenanceMutations, {
+      wrapper: ({ children }) => (
+        <CharacterEditingContext.Provider value={draft}>
+          {children}
+        </CharacterEditingContext.Provider>
+      ),
+    })
+    const opened = result.current.applyBackgroundEquipment
+    act(() => draft.getState().updateCharacter(character.id, { name: 'New Draft Name' }))
+    act(() => opened(background, ['a'], {}))
+    const updated = draft.getState().activeCharacter!
+    expect(updated.name).toBe('New Draft Name')
+    expect(updated.startingEquipmentGrants?.background?.declaredCurrency.gp).toBe(2)
+    expect(updated.proficiencies).toEqual(character.proficiencies)
+    expect(updated.provenance.proficiencies).toEqual(character.provenance.proficiencies)
+
+    const previousCatalog = result.current.applyBackgroundEquipment
+    act(() => setGameDataItems([], [], [background]))
+    expect(() => previousCatalog(background, ['b'], {})).toThrow(/Starting equipment changed/)
+    expect(draft.getState().activeCharacter).toBe(updated)
+    act(() => result.current.applyBackgroundEquipment(background, ['b'], {}))
+    expect(
+      draft.getState().activeCharacter?.startingEquipmentGrants?.background?.declaredCurrency.gp,
+    ).toBe(4)
   })
 })

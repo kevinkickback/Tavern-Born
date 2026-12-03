@@ -1,9 +1,9 @@
 import { useCallback, useMemo } from 'react'
 import { useStore } from 'zustand'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
+import { useStartingEquipmentConfirmation } from '@/hooks/character/useStartingEquipmentConfirmation'
 import { useItemLookup } from '@/hooks/data/useGameData'
 import { useStartingEquipmentAuthority } from '@/hooks/data/useStartingEquipment'
-import { startingEquipmentSetupHandle } from '@/lib/5etools/startingEquipmentPolicy'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
 import {
@@ -30,6 +30,7 @@ export function useClassProvenanceMutations() {
   const itemLookup = useItemLookup()
   const calculationContext = useCharacterCalculationContext(character)
   const { getPolicy: getEquipmentPolicy } = useStartingEquipmentAuthority()
+  const { confirmEquipment } = useStartingEquipmentConfirmation(sourceData)
 
   const ledger = useMemo<ProvenanceLedger>(
     () => character?.provenance ?? emptyProvenance(),
@@ -109,38 +110,20 @@ export function useClassProvenanceMutations() {
       choice: string,
       genericSelections?: Readonly<StartingEquipmentItemChoices>,
     ) => {
-      const latest = editingStore.getState().activeCharacter
-      if (
-        !hasCurrentCharacterSourceContext(
-          latest,
-          character,
-          useGameDataStore.getState().gameData,
-          sourceData,
-        ) ||
-        !latest ||
-        !character ||
-        startingEquipmentSetupHandle(latest, 'class') !==
-          startingEquipmentSetupHandle(character, 'class')
+      confirmEquipment('class', (current) =>
+        applyClassEquipmentChoiceCommand(
+          current,
+          current.provenance,
+          cls,
+          blockIndex,
+          choice,
+          itemLookup,
+          genericSelections,
+          getEquipmentPolicy(current, 'class', cls),
+        ),
       )
-        throw new RangeError(
-          'Starting equipment changed. Review the current choice before confirming.',
-        )
-      const result = applyClassEquipmentChoiceCommand(
-        latest,
-        latest.provenance,
-        cls,
-        blockIndex,
-        choice,
-        itemLookup,
-        genericSelections,
-        getEquipmentPolicy(latest, 'class', cls),
-      )
-      updateCharacter(latest.id, {
-        ...result.characterPatch,
-        provenance: result.provenanceUpdate,
-      })
     },
-    [editingStore, character, itemLookup, updateCharacter, sourceData, getEquipmentPolicy],
+    [confirmEquipment, itemLookup, getEquipmentPolicy],
   )
 
   const applyClassChoiceSelection = useCallback(

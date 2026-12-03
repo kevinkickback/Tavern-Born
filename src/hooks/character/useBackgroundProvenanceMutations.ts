@@ -1,17 +1,17 @@
 import { useCallback, useMemo } from 'react'
 import { useStore } from 'zustand'
+import { useStartingEquipmentConfirmation } from '@/hooks/character/useStartingEquipmentConfirmation'
 import { useItemLookup } from '@/hooks/data/useGameData'
 import { useStartingEquipmentAuthority } from '@/hooks/data/useStartingEquipment'
-import { startingEquipmentSetupHandle } from '@/lib/5etools/startingEquipmentPolicy'
-import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
 import {
   applyBackgroundAbilityChoicesCommand,
+  applyBackgroundEquipmentChoiceCommand,
   applyBackgroundSelectionCommand,
 } from '@/lib/character/commands/backgroundCommands'
+import { sameStartingReference } from '@/lib/character/startingEquipmentGrants'
 import type { ProvenanceLedger } from '@/lib/provenance/types'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { emptyProvenance, useCharacterStore } from '@/store/characterStore'
-import { useGameDataStore } from '@/store/gameDataStore'
 import type { Background5e } from '@/types/5etools'
 import type { Character, StartingEquipmentItemChoices } from '@/types/character'
 
@@ -42,6 +42,7 @@ export function useBackgroundProvenanceMutations() {
   const reconcileCharacter = useCharacterStore((s) => s.reconcileCharacter)
   const itemLookup = useItemLookup()
   const { getPolicy: getEquipmentPolicy, sourceData } = useStartingEquipmentAuthority()
+  const { confirmEquipment, readEquipmentDraft } = useStartingEquipmentConfirmation(sourceData)
 
   const ledger = useMemo<ProvenanceLedger>(
     () => character?.provenance ?? emptyProvenance(),
@@ -62,39 +63,21 @@ export function useBackgroundProvenanceMutations() {
       blockChoices: string[] = [],
       genericSelections?: Readonly<StartingEquipmentItemChoices>,
     ) => {
-      const latest = store.getState().activeCharacter
-      if (
-        !hasCurrentCharacterSourceContext(
-          latest,
-          character,
-          useGameDataStore.getState().gameData,
-          sourceData,
-        ) ||
-        !latest ||
-        !character ||
-        startingEquipmentSetupHandle(latest, 'background') !==
-          startingEquipmentSetupHandle(character, 'background')
-      )
-        throw new RangeError(
-          'Starting equipment changed. Review the current choice before confirming.',
+      confirmEquipment('background', (current) => {
+        const sameOwner = current.background === bg.name && current.backgroundSource === bg.source
+        return applyBackgroundSelectionCommand(
+          current,
+          current.provenance,
+          bg as Background5e,
+          blockChoices,
+          itemLookup,
+          genericSelections ?? (sameOwner ? (current.backgroundEquipmentItemChoices ?? {}) : {}),
+          getEquipmentPolicy(current, 'background', bg),
+          true,
         )
-      const sameOwner = latest.background === bg.name && latest.backgroundSource === bg.source
-      const result = applyBackgroundSelectionCommand(
-        latest,
-        latest.provenance,
-        bg as Background5e,
-        blockChoices,
-        itemLookup,
-        genericSelections ?? (sameOwner ? (latest.backgroundEquipmentItemChoices ?? {}) : {}),
-        getEquipmentPolicy(latest, 'background', bg),
-        true,
-      )
-      updateCharacter(latest.id, {
-        ...result.characterPatch,
-        provenance: result.provenanceUpdate,
       })
     },
-    [character, store, updateCharacter, itemLookup, getEquipmentPolicy, sourceData],
+    [confirmEquipment, itemLookup, getEquipmentPolicy],
   )
 
   const applyBackgroundAbilityChoices = useCallback(
@@ -116,6 +99,36 @@ export function useBackgroundProvenanceMutations() {
       )
     },
     [character, ledger, updateCharacter],
+  )
+
+  const applyBackgroundEquipment = useCallback(
+    (background: Background5e, choices: string[], items: Readonly<StartingEquipmentItemChoices>) =>
+      confirmEquipment('background', (current) =>
+        applyBackgroundEquipmentChoiceCommand(
+          current,
+          background,
+          choices,
+          itemLookup,
+          items,
+          getEquipmentPolicy(current, 'background', background),
+        ),
+      ),
+    [confirmEquipment, itemLookup, getEquipmentPolicy],
+  )
+
+  const readBackgroundEquipmentDraft = useCallback(
+    (background: Background5e) => {
+      const current = readEquipmentDraft('background')
+      if (
+        !sameStartingReference(
+          { name: current.background, source: current.backgroundSource ?? '' },
+          background,
+        )
+      )
+        throw new RangeError('Only the current Background can change starting equipment.')
+      return current
+    },
+    [readEquipmentDraft],
   )
 
   const reconcileBackgroundAbilityChoices = useCallback(
@@ -141,6 +154,8 @@ export function useBackgroundProvenanceMutations() {
 
   return {
     applyBackgroundSelection,
+    applyBackgroundEquipment,
+    readBackgroundEquipmentDraft,
     applyBackgroundAbilityChoices,
     reconcileBackgroundAbilityChoices,
   }

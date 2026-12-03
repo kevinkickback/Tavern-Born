@@ -45,11 +45,11 @@ export function OverviewAttention({
   const viewAll = useRef<HTMLButtonElement>(null)
   const fullListHeading = useRef<HTMLHeadingElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
-  const { applyBackgroundSelection } = useBackgroundProvenanceMutations()
+  const backgroundMutations = useBackgroundProvenanceMutations()
   const { picker, ownerAvailable, resetDraft } = useBackgroundStartingEquipment(
     character,
     background,
-    applyBackgroundSelection,
+    backgroundMutations,
   )
   const equipmentIssue = 'starting-equipment:background'
   const equipmentPending = readiness.blockingIssues.find((issue) => issue.id === equipmentIssue)

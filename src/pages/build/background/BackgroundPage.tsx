@@ -86,8 +86,8 @@ export function BuildBackgroundPage() {
   const [detailCollapsed, setDetailCollapsed] = useState(false)
   const [compactPane, setCompactPane] = useState<CompactPane>('left')
   const [bgSearch, setBgSearch] = useState('')
-  const { applyBackgroundSelection, applyBackgroundAbilityChoices } =
-    useBackgroundProvenanceMutations()
+  const backgroundMutations = useBackgroundProvenanceMutations()
+  const { applyBackgroundSelection, applyBackgroundAbilityChoices } = backgroundMutations
   const { ledger } = useProvenanceLedger()
   const selectedBackgroundRef = useRef<HTMLDivElement | null>(null)
   const optionsRef = useRef<HTMLElement>(null)
@@ -131,7 +131,7 @@ export function BuildBackgroundPage() {
     picker: equipmentPicker,
     policy,
     ownerAvailable,
-  } = useBackgroundStartingEquipment(character, selectedBg, applyBackgroundSelection)
+  } = useBackgroundStartingEquipment(character, selectedBg, backgroundMutations)
   const equipmentBlocks = equipmentPicker.blocks
   const equipmentDecisions = ownerAvailable
     ? getWorkbenchEquipmentDecisions(equipmentBlocks, equipmentPicker.choices, bgEquipmentChoices)

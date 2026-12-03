@@ -1228,6 +1228,71 @@ test('creates a complete character and persists it across a full reload', async 
   }
   await expect(page.getByPlaceholder('Player name', { exact: true })).toHaveValue('')
 
+  await test.step('edit both starting grants and retry acknowledged Save', async () => {
+    const read = async () =>
+      characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
+    const created = await read()
+
+    await page.getByRole('link', { name: 'Background', exact: true }).click()
+    const background = page.getByRole('region', { name: 'Background Options' })
+    await background.getByRole('button', { name: 'Change Amulet for holy symbol' }).click()
+    await background.getByRole('combobox', { name: /Choose holy symbol/ }).press('Enter')
+    await page.getByRole('option', { name: 'Emblem', exact: true }).click()
+    await expect(
+      background.getByRole('button', { name: 'Change Emblem for holy symbol' }),
+    ).toBeVisible()
+
+    await page.getByRole('link', { name: 'Class', exact: true }).click()
+    const classOptions = page.getByRole('region', { name: 'Class Options' })
+    await classOptions.getByRole('button', { name: 'Change 3 gp for starting equipment' }).click()
+    await classOptions
+      .getByRole('combobox', { name: 'Class starting equipment choice 1' })
+      .press('Enter')
+    await page.getByRole('option', { name: '2 gp', exact: true }).click()
+    await expect(
+      classOptions.getByRole('button', { name: 'Change 2 gp for starting equipment' }),
+    ).toBeVisible()
+    expect(await read()).toEqual(created)
+
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put = function (value, key) {
+        if (key === 'character-storage') {
+          IDBObjectStore.prototype.put = put
+          throw new DOMException('Injected write failure', 'QuotaExceededError')
+        }
+        return put.call(this, value, key)
+      }
+    })
+    const save = page.getByRole('button', { name: 'Save character', exact: true })
+    await save.click()
+    await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
+    expect(await read()).toEqual(created)
+    await save.click()
+    await expect(save).toBeDisabled()
+    const saved = await read()
+    expect(saved.currency?.gp).toBe(12)
+    expect(saved.classEquipmentChoices?.['Fighter|PHB']).toEqual(['a'])
+    expect(saved.startingEquipmentGrants?.background?.items).toEqual([
+      expect.objectContaining({ reference: { kind: 'item', name: 'Emblem', source: 'PHB' } }),
+    ])
+    expect(saved.proficiencies).toEqual(created.proficiencies)
+
+    await page.reload()
+    await selectCharacterFromHome(page, 'E2E Created Hero')
+    expect(await read()).toEqual(saved)
+    await page.goto('/#/character-sheet/2014/official')
+    await page.getByRole('button', { name: 'Generate Preview' }).click()
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
+    const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
+    if (await preflight.isVisible())
+      await preflight.getByRole('button', { name: 'Download PDF' }).click()
+    const output = await PDFDocument.load(readFileSync(await (await download).path()))
+    expect(output.getForm().getTextField('Equipment').getText()).toContain('Emblem')
+    expect(output.getForm().getTextField('GP').getText()).toBe('12')
+  })
+
   await page.goto('/#/build/ability-scores')
   await expect(page.getByRole('tab', { name: 'Point Buy' })).toHaveAttribute(
     'aria-selected',
