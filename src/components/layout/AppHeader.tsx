@@ -31,7 +31,11 @@ import { getRaceDisplayName } from '@/lib/calculations/raceDisplay'
 import { BUILD_CHOICES_PATH, PROFICIENCY_MANAGEMENT_PATH } from '@/lib/character/buildChoices'
 import { isSettingsPath } from '@/lib/navigation/settingsNavigation'
 import { resolvePortraitSrc } from '@/lib/portraitConstants'
-import { CharacterSaveConflictError, useCharacterStore } from '@/store/characterStore'
+import {
+  CharacterSaveConflictError,
+  CharacterSaveValidationError,
+  useCharacterStore,
+} from '@/store/characterStore'
 
 const GuidedLevelUpWizard = lazy(() => import('@/components/modals/GuidedLevelUpWizard'))
 
@@ -117,6 +121,12 @@ export function AppHeader() {
         toast.error('The saved character changed', {
           description:
             'Your draft is still open. Note your edits, then reload the app and reopen the saved character to reapply them.',
+        })
+        return
+      }
+      if (error instanceof CharacterSaveValidationError) {
+        toast.error('Could not save character', {
+          description: `Your draft is still open. ${error.message}`,
         })
         return
       }

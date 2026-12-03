@@ -226,6 +226,7 @@ test('a failed Save retains both spell owners, then a retry removes only the Sor
     .array()
     .parse(await readPersistedCharacters(page))
   expect(beforeRetry.managedClassSpellChoices).toEqual(both.managedClassSpellChoices)
+  expect(beforeRetry.history).toBeUndefined()
   await clearSorcererSpell()
 
   await page.evaluate(() => {
@@ -244,10 +245,20 @@ test('a failed Save retains both spell owners, then a retry removes only the Sor
   await expect(save).toBeEnabled()
   const [unchanged] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
   expect(unchanged.managedClassSpellChoices).toEqual(both.managedClassSpellChoices)
+  expect(unchanged.history).toBeUndefined()
   const committed = await saveAndRead(page, [])
   expect(committed.managedClassSpellChoices).toEqual(
     both.managedClassSpellChoices?.filter(({ slot }) => slot[1] !== 'class-known'),
   )
+  expect(committed.history?.entries).toEqual([
+    expect.objectContaining({
+      kind: 'managed-spell',
+      order: 1,
+      ownerLabel: 'Sorcerer',
+      before: expect.objectContaining({ name: 'Magic Missile', source: 'PHB' }),
+      after: null,
+    }),
+  ])
   await page.reload()
   await selectCharacterFromHome(page, both.name)
   await expect(page.getByRole('heading', { name: 'Needs attention', exact: true })).toBeVisible()

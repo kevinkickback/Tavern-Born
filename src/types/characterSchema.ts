@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { isManagedClassSpellSlot } from '@/lib/5etools/classCastingRules'
 import { findClassReference } from '@/lib/5etools/classReference'
 import { EPIC_BOON_LEVEL, isEpicBoonTarget } from '@/lib/5etools/epicBoonAdvancement'
 import { isStormAuraChoiceId } from '@/lib/5etools/stormAuraIdentity'
@@ -9,7 +10,10 @@ import {
   MAX_CHARACTER_LEVEL,
 } from '@/lib/calculations/gameRules'
 import { getFighterStylePair } from '@/lib/character/fighterStyleChoices'
-import { isPlainSpellIdentityPart } from '@/lib/character/managedClassSpellIdentity'
+import {
+  allowsManagedSpellListBypass,
+  isPlainSpellIdentityPart,
+} from '@/lib/character/managedClassSpellIdentity'
 import { getInvalidOptionalClassAdoptionIndexes } from '@/lib/character/optionalClassFeatureIdentity'
 import { isReservedProficiencyCheckNoteId } from '@/lib/provenance/conditionalProficiencyIdentity'
 import { getInvalidFeatSelectionPaths } from '@/lib/provenance/featSelectionValidation'
@@ -105,6 +109,57 @@ const managedClassSpellChoiceSchema = z
     prepare: z.literal(true).optional(),
   })
   .strict()
+
+const managedHistoryValue = managedClassSpellChoiceSchema.shape.target
+  .extend({ policy: managedClassSpellChoiceSchema.shape.policy, prepared: z.boolean() })
+  .nullable()
+
+const characterHistorySchema = z
+  .object({
+    version: z.literal(1),
+    entries: z
+      .array(
+        z
+          .object({
+            id: z.uuid(),
+            operationId: z.uuid(),
+            order: z.number().int().positive(),
+            at: z.iso.datetime(),
+            actor: z.literal('player'),
+            kind: z.literal('managed-spell'),
+            slot: managedClassSpellChoiceSchema.shape.slot,
+            ownerLabel: z.string().min(1),
+            before: managedHistoryValue,
+            after: managedHistoryValue,
+          })
+          .strict()
+          .refine(({ slot }) => isManagedClassSpellSlot(slot), {
+            path: ['slot'],
+            message: 'Spell history requires a valid managed spell slot.',
+          })
+          .refine(
+            ({ slot, before, after }) =>
+              [before, after].every(
+                (value) =>
+                  !value ||
+                  ((!value.prepared || slot[1] === 'class-spellbook') &&
+                    (value.policy === 'default' || allowsManagedSpellListBypass(slot))),
+              ),
+            { message: 'Spell history preparation and list policy must match the slot.' },
+          )
+          .refine(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after), {
+            message: 'Spell history entries must record a change.',
+          }),
+      )
+      .min(1),
+  })
+  .strict()
+  .refine(
+    ({ entries }) =>
+      entries.every(({ order }, index) => order === index + 1) &&
+      new Set(entries.map(({ id }) => id.toLowerCase())).size === entries.length,
+    { message: 'Character history requires unique event IDs and consecutive order.' },
+  )
 
 /** Any legal ability score, including magical boosted maximums. */
 // Keep format 15 integer admission for fields without an explicit safe-integer limit.
@@ -1094,6 +1149,7 @@ export const characterSchema = z
       .optional(),
     optionalClassFeatureAdoptions: z.array(optionalClassAdoptionSchema).optional(),
     managedClassSpellChoices: z.array(managedClassSpellChoiceSchema).optional(),
+    history: characterHistorySchema.optional(),
     managedClassSpellRevision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
     fixedFeatOptions: z.record(z.string(), featOptionSelectionsSchema).optional(),
     provenance: provenanceLedgerSchema,

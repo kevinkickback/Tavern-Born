@@ -578,11 +578,21 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
         }
         if (pendingImports.length > 0) {
           try {
-            const added = await useCharacterStore
-              .getState()
-              .importCharacters(pendingImports.map((entry) => entry.character))
+            const rejected = new Map<number, string>()
+            const added = await useCharacterStore.getState().importCharacters(
+              pendingImports.map((entry) => entry.character),
+              (index, reason) => rejected.set(index, reason),
+            )
+            for (const [index, reason] of rejected) {
+              report.failures.push({
+                label: pendingImports[index].label,
+                reason,
+                kind: 'validation',
+              })
+            }
+            const accepted = pendingImports.filter((_, index) => !rejected.has(index))
             added.forEach((character, index) => {
-              const entry = pendingImports[index]
+              const entry = accepted[index]
               if (!entry) return
               report.imported.push({
                 label: entry.label,

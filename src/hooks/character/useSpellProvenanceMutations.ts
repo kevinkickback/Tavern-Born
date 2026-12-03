@@ -4,6 +4,7 @@ import { useStore } from 'zustand'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
+import { captureSpellHistory } from '@/lib/character/characterSpellHistory'
 import {
   getManagedSpellEditConsequences,
   type ManagedClassSpellRequest,
@@ -104,11 +105,17 @@ export function useSpellProvenanceMutations() {
             },
           )
         : undefined
-      editingStore.getState().updateCharacter(latest.id, {
+      const updates = {
         ...result.characterPatch,
         ...(next ? { spells: next.spells } : {}),
         provenance: next?.provenance ?? result.provenanceUpdate,
-      })
+      }
+      const events = captureSpellHistory(
+        latest,
+        { ...latest, ...updates },
+        requests.map(({ slot }) => slot),
+      )
+      editingStore.getState().updateCharacter(latest.id, updates, events)
       if (editingStore.getState().activeCharacter === latest)
         throw new RangeError('The spell choices could not be applied to the draft.')
     },

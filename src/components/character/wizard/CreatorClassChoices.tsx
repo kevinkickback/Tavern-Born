@@ -8,6 +8,7 @@ import { getSelectedSubclassData, getSubclassSelectionInfo } from '@/lib/5etools
 import { findClassReference } from '@/lib/5etools/classReference'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { isSubclassEligible } from '@/lib/calculations/subclassEligibility'
+import { captureSpellHistory } from '@/lib/character/characterSpellHistory'
 import {
   getClassProgressionRestriction,
   selectSubclass,
@@ -80,10 +81,21 @@ export function CreatorClassChoices({
           spellContext: context.classChoices.spellContext,
         },
       )
-      store.getState().updateCharacter(character.id, {
+      const patch = {
         ...result.characterPatch,
         provenance: result.provenanceUpdate,
-      })
+      }
+      store
+        .getState()
+        .updateCharacter(
+          character.id,
+          patch,
+          captureSpellHistory(
+            character,
+            { ...character, ...patch },
+            character.managedClassSpellChoices?.map(({ slot }) => slot) ?? [],
+          ),
+        )
       setPickerOpen(false)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'The subclass could not be selected.')

@@ -819,6 +819,7 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
 
   await wizard.getByRole('button', { name: 'Review level' }).click()
   await wizard.getByRole('button', { name: 'Apply level', exact: true }).click()
+  expect(await saved()).toEqual(before)
   await header.getByRole('button', { name: 'Save character' }).click()
   await expect.poll(async () => (await saved()).classProgression[0].levels).toBe(4)
   const applied = await saved()
@@ -827,6 +828,13 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
       ?.filter(({ slot }) => slot[3] === 4)
       .map(({ target }) => target),
   ).toEqual([{ name: 'Shield', source: 'XPHB' }])
+  const history = applied.history?.entries
+  expect(history?.map(({ before, after }) => [before?.name, after?.name])).toEqual([
+    [undefined, 'Thunderwave'],
+    ['Thunderwave', undefined],
+    [undefined, 'Shield'],
+  ])
+  expect(new Set(history?.map(({ operationId }) => operationId)).size).toBe(1)
   expect(
     applied.classChoiceSelections
       ?.find(({ label }) => label === 'Weapon Mastery')
@@ -908,6 +916,22 @@ test('Creator hides the Wizard spell picker when full and reopens a choice from 
   await expect(row.getByRole('button', { name: 'Remove Ray of Frost', exact: true })).toBeVisible()
   await expect(edit).toHaveCount(0)
   await expect(row.getByText('Complete', { exact: true })).toBeVisible()
+
+  await next.click()
+  await creator.getByRole('button', { name: /^Criminal\s+PHB/ }).click()
+  await next.click()
+  await creator.getByRole('tab', { name: 'Standard Array' }).click()
+  await next.click()
+  await creator.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(creator).toBeHidden()
+  const [created] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  const history = created.history?.entries
+  expect(history?.slice(0, 9).map(({ after }) => after?.name)).toEqual([...cantrips, ...book])
+  expect(history?.slice(9).map(({ before, after }) => [before?.name, after?.name])).toEqual([
+    ['Fire Bolt', undefined],
+    [undefined, 'Ray of Frost'],
+  ])
+  expect(new Set(history?.map(({ operationId }) => operationId)).size).toBe(1)
 })
 
 test('@golden 2014 Variant Human Arcane Trickster progresses from creation through level 20', async ({

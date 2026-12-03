@@ -1,24 +1,38 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
-import { prepareUnsupportedCharacterDownload } from '@/lib/character/characterTransfer'
+import { MAX_CHARACTER_SIZE } from '@/lib/calculations/gameRules'
+import { captureSpellHistory } from '@/lib/character/characterSpellHistory'
+import {
+  prepareCharacterDownload,
+  prepareCharacterImport,
+  prepareLibraryDownload,
+  prepareUnsupportedCharacterDownload,
+} from '@/lib/character/characterTransfer'
 import {
   commitFeatOptionsCommand,
   editFeatOptionsCommand,
   replaceBonusFeatSelectionsCommand,
 } from '@/lib/character/commands/featCommands'
+import { setManagedClassSpellChoiceCommand } from '@/lib/character/commands/managedClassSpellCommands'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
 import { setRacialSpellChoice } from '@/lib/character/commands/spellCommands'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
 import { pruneSpellsForDisabledSources } from '@/lib/sourceConflicts'
 import { createIdbStorage } from '@/lib/storage/idb-storage'
-import { useCharacterStore } from '@/store/characterStore'
+import { createCharacterEditingDraft } from '@/store/characterEditingContext'
+import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Race5e, Spell5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
+import type { CharacterHistory } from '@/types/characterHistory'
+import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeGameDataFixture, makeSpellFixture } from '../fixtures/gameDataFixtures'
-import { makeManagedClassSpellFixtures } from '../fixtures/managedClassSpellFixtures'
+import {
+  authorManagedClassSpellFixture,
+  makeManagedClassSpellFixtures,
+} from '../fixtures/managedClassSpellFixtures'
 import {
   nativeChoiceSpellLookup,
   nativeChoiceSpells,
@@ -208,6 +222,208 @@ describe('acknowledged character library in IndexedDB', () => {
   test('a new character is available to a fresh storage read when creation completes', async () => {
     const created = await useCharacterStore.getState().createNewCharacter({ name: 'Durable Hero' })
     expect(await readCharacters()).toEqual([created])
+  })
+
+  test('transfers history at the exact character limit and rejects oversized collision renames', async () => {
+    const uuid = (value: number) =>
+      `00000000-0000-4000-8000-${value.toString(16).padStart(12, '0')}`
+    const choices = ['Fire Bolt', 'Ray of Frost'].map((name) => ({
+      name,
+      source: 'PHB',
+      policy: 'default' as const,
+      prepared: false,
+    }))
+    const entries = Array.from(
+      { length: 13000 },
+      (_, index): CharacterHistory['entries'][number] => ({
+        id: uuid(index + 1),
+        operationId: uuid(index + 15000),
+        at: '2026-12-03T00:00:00.000Z',
+        actor: 'player',
+        kind: 'managed-spell',
+        slot: [
+          ['class', 'wizard', 'phb'],
+          'class-cantrip',
+          'class-feature|spellcasting|wizard|phb|1|phb',
+          1,
+          0,
+        ],
+        ownerLabel: 'Wizard',
+        before: choices[index % 2],
+        after: choices[(index + 1) % 2],
+        order: index + 1,
+      }),
+    )
+    const character = characterPersistenceSchema.parse(
+      makeCharacterFixture({
+        name: 'Long-running Wizard',
+        portrait: 'data:image/png;base64,',
+        history: { version: 1, entries },
+      }),
+    )
+    character.portrait += 'A'.repeat(
+      MAX_CHARACTER_SIZE - new Blob([JSON.stringify(character)]).size,
+    )
+    expect(new Blob([JSON.stringify(character, null, 2)]).size).toBeGreaterThan(MAX_CHARACTER_SIZE)
+    const { text, filename } = prepareCharacterDownload(character)
+    expect(new Blob([text]).size).toBe(MAX_CHARACTER_SIZE)
+    const prepared = prepareCharacterImport(text, filename, validateCharacterData)
+    expect(prepared.failures).toEqual([])
+    const [candidate] = prepared.characters.map(({ character }) => character)
+    const library = useCharacterStore.getState()
+    const [neighbor] = await library.importCharacters([
+      makeCharacterFixture({ id: character.id, name: character.name }),
+    ])
+    await expect(library.importCharacters([candidate])).rejects.toThrow('exceeds maximum allowed')
+    expect(await readCharacters()).toEqual([neighbor])
+    const onRejected = vi.fn()
+    const [other] = await library.importCharacters(
+      [candidate, makeCharacterFixture({ id: 'other-import', name: 'Other import' })],
+      onRejected,
+    )
+    expect(onRejected).toHaveBeenCalledExactlyOnceWith(
+      0,
+      expect.stringContaining('exceeds maximum allowed'),
+    )
+    expect(other.name).toBe('Other import')
+    expect(await readCharacters()).toEqual([neighbor, other])
+
+    await library.setCharacters([])
+    await library.importCharacters([candidate])
+    await useCharacterStore.persist.rehydrate()
+    const reopenedEntries = useCharacterStore.getState().characters[0].history?.entries
+    expect(reopenedEntries).toHaveLength(entries.length)
+    expect(reopenedEntries?.[entries.length - 1]).toEqual(entries[entries.length - 1])
+  })
+
+  test('acknowledges overlapping managed spell history and preserves it on reopen and both transfer formats', async () => {
+    const fixture = makeManagedClassSpellFixtures()
+    const wizard = { name: 'Wizard', source: 'PHB', levels: 1 }
+    const sorcerer = { name: 'Sorcerer', source: 'PHB', levels: 1 }
+    const original = makeCharacterFixture({
+      id: 'spell-history-pilot',
+      originSystem: '2014',
+      allowedSources: ['PHB'],
+      classProgression: [wizard, sorcerer],
+    })
+    const wizardSlot = ['class', 'wizard', 'phb']
+    const sorcererSlot = ['class', 'sorcerer', 'phb']
+    const fireBolt = { name: 'Fire Bolt', source: 'PHB' }
+    const ray = { name: 'Ray of Frost', source: 'PHB' }
+    const shield = { name: 'Shield', source: 'PHB' }
+    const creation = createCharacterEditingDraft(original)
+    const selected = authorManagedClassSpellFixture(original, fixture, [
+      { owner: wizard, domain: 'class-cantrip', gain: 1, targets: [fireBolt] },
+      { owner: sorcerer, domain: 'class-cantrip', gain: 1, targets: [fireBolt] },
+      { owner: wizard, domain: 'class-spellbook', gain: 1, targets: [shield] },
+    ])
+    creation.getState().updateCharacter(
+      original.id,
+      selected,
+      captureSpellHistory(
+        original,
+        selected,
+        selected.managedClassSpellChoices!.map(({ slot }) => slot),
+      ),
+    )
+    const creatorState = creation.getState()
+    const created = await useCharacterStore
+      .getState()
+      .addCharacter(creatorState.activeCharacter!, creatorState.spellHistory)
+    expect(created.history?.entries[0].operationId).toBe(created.history?.entries[1].operationId)
+    useCharacterStore.getState().setActiveCharacter(created.id)
+    function editWizardSpell(
+      domain: 'class-cantrip' | 'class-spellbook',
+      target: typeof fireBolt,
+      prepare?: boolean,
+    ) {
+      const state = useCharacterStore.getState()
+      const active = state.activeCharacter!
+      const expected = active.managedClassSpellChoices!.find(
+        ({ slot }) => slot[0][1] === 'wizard' && slot[1] === domain,
+      )!
+      const result = setManagedClassSpellChoiceCommand(
+        active,
+        active.provenance,
+        { slot: expected.slot, expected, target, policy: 'default', prepare },
+        { ...fixture.context, abilityScores: active.abilityScores },
+      )
+      const patch = {
+        ...result.characterPatch,
+        provenance: result.provenanceUpdate,
+      }
+      state.updateCharacter(
+        active.id,
+        patch,
+        captureSpellHistory(active, { ...active, ...patch }, [expected.slot]),
+      )
+    }
+    editWizardSpell('class-cantrip', ray)
+    useCharacterStore.getState().setActiveCharacter(created.id)
+    expect((await readCharacters())?.[0].history).toEqual(created.history)
+    editWizardSpell('class-cantrip', ray)
+    editWizardSpell('class-cantrip', fireBolt)
+    editWizardSpell('class-spellbook', shield, true)
+    editWizardSpell('class-spellbook', shield, false)
+    await useCharacterStore.getState().saveActiveCharacter()
+    await useCharacterStore.persist.rehydrate()
+    useCharacterStore.getState().setActiveCharacter(created.id)
+    const reopened = useCharacterStore.getState().activeCharacter!
+    expect(
+      reopened.history?.entries.map(({ order, slot, before, after }) => [
+        order,
+        slot[0],
+        before && { name: before.name, source: before.source },
+        after && { name: after.name, source: after.source },
+      ]),
+    ).toEqual([
+      [1, wizardSlot, null, fireBolt],
+      [2, sorcererSlot, null, fireBolt],
+      [3, wizardSlot, null, shield],
+      [4, wizardSlot, fireBolt, ray],
+      [5, wizardSlot, ray, fireBolt],
+      [6, wizardSlot, shield, shield],
+      [7, wizardSlot, shield, shield],
+    ])
+    expect(
+      reopened.history?.entries
+        .slice(-2)
+        .map(({ before, after }) => [before?.prepared, after?.prepared]),
+    ).toEqual([
+      [false, true],
+      [true, false],
+    ])
+    expect(
+      reopened.managedClassSpellChoices?.filter(({ target }) => target.name === 'Fire Bolt'),
+    ).toHaveLength(2)
+    for (const file of [prepareCharacterDownload(reopened), prepareLibraryDownload([reopened])]) {
+      const parsed = prepareCharacterImport(file.text, file.filename, validateCharacterData)
+      expect(parsed.failures).toEqual([])
+      const [copy] = await useCharacterStore
+        .getState()
+        .importCharacters(parsed.characters.map(({ character }) => character))
+      expect(copy.id).not.toBe(reopened.id)
+      expect(copy.history).toEqual(reopened.history)
+    }
+    const malformed = structuredClone(reopened)
+    malformed.history!.entries[1].id = malformed.history!.entries[0].id
+    const rejected = prepareCharacterImport(
+      JSON.stringify(malformed),
+      'malformed-history.tbc',
+      validateCharacterData,
+    )
+    expect(rejected.characters).toEqual([])
+    expect(rejected.failures[0]?.reason).toContain('unique event IDs')
+    const impossible = structuredClone(reopened)
+    const [cantrip, secondCantrip] = impossible.history!.entries
+    cantrip.after!.prepared = true
+    secondCantrip.slot[2] = 'unknown-grant'
+    const reason = validateCharacterData(impossible)
+    expect(reason).toContain('preparation and list policy must match the slot')
+    expect(reason).toContain('requires a valid managed spell slot')
+    const copy = await useCharacterStore.getState().duplicateCharacter(reopened.id)
+    expect(copy.history).toBeUndefined()
+    expect(copy.managedClassSpellChoices).toEqual(reopened.managedClassSpellChoices)
   })
 
   test.each([

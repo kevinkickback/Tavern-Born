@@ -478,7 +478,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
       toast.error('The character or source rules changed. Reopen the wizard to update the draft.')
       return
     }
-    store.updateCharacter(character.id, projected)
+    store.updateCharacter(character.id, projected, editor.getState().spellHistory)
     if (useCharacterStore.getState().activeCharacter === character) {
       toast.error('The level could not be applied. Your draft is still open.')
       return

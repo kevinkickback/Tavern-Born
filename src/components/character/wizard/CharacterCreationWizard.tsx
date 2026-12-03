@@ -37,6 +37,7 @@ import { ABILITY_SCORE_MIN, POINT_BUY_MIN } from '@/lib/calculations/gameRules'
 import { isFixedBackgroundAbilityBlock } from '@/lib/calculations/originAbilityChoices'
 import { normalizeBackgroundForOriginSystem } from '@/lib/calculations/originSystem'
 import { getVariantRuleContentAvailability } from '@/lib/calculations/variantRuleAvailability'
+import { captureSpellHistory, groupDraftSpellHistory } from '@/lib/character/characterSpellHistory'
 import {
   applyBackgroundAbilityChoicesCommand,
   applyBackgroundSelectionCommand,
@@ -346,6 +347,7 @@ export function CharacterCreationWizard({
       return
     const old = canRetainOriginDraft ? choicesDraft?.store.getState().activeCharacter : undefined
     const creating = !old
+    let spellHistory = old ? (choicesDraft?.store.getState().spellHistory ?? []) : []
     try {
       let character =
         old ??
@@ -390,6 +392,7 @@ export function CharacterCreationWizard({
         character = { ...character, abilityScores: characterData.abilityScores }
       const primary = character.classProgression[0]
       if (primary?.name !== classEntity.name || primary.source !== classEntity.source) {
+        const beforeClassChange = character
         character = applyCharacterCommandResult(
           character,
           applyClassSelectionCommand(
@@ -410,6 +413,16 @@ export function CharacterCreationWizard({
             },
           ),
         )
+        if (beforeClassChange.managedClassSpellChoices?.length) {
+          spellHistory = groupDraftSpellHistory(
+            spellHistory,
+            captureSpellHistory(
+              beforeClassChange,
+              character,
+              beforeClassChange.managedClassSpellChoices.map(({ slot }) => slot),
+            ),
+          )
+        }
       }
       if (stepId === 'background' && background) {
         if (
@@ -459,7 +472,7 @@ export function CharacterCreationWizard({
         setChoicesDraft({
           rulesKey,
           raceSnapshot,
-          store: createCharacterEditingDraft(character),
+          store: createCharacterEditingDraft(character, spellHistory),
         })
       }
       setOriginDraftError(undefined)
@@ -516,7 +529,8 @@ export function CharacterCreationWizard({
           throw new RangeError(
             'Content changed. Review the current selections before creating the character.',
           )
-        const draft = originDraftStore?.getState().activeCharacter
+        const editing = originDraftStore?.getState()
+        const draft = editing?.activeCharacter
         if (
           !draft ||
           draft.background !== background?.name ||
@@ -561,12 +575,15 @@ export function CharacterCreationWizard({
           context.abilityScores.total,
           context.effects.sourceDeclarations,
         )
-        const saved = await addCharacter({
-          ...character,
-          ...(character.hitPointsInitialized && {
-            hitPoints: { ...character.hitPoints, current: maximum },
-          }),
-        })
+        const saved = await addCharacter(
+          {
+            ...character,
+            ...(character.hitPointsInitialized && {
+              hitPoints: { ...character.hitPoints, current: maximum },
+            }),
+          },
+          editing?.spellHistory,
+        )
         setActiveCharacter(saved.id)
         resetAndClose()
         toast.success('Character created')
