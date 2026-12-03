@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { isManagedClassSpellSlot } from '@/lib/5etools/classCastingRules'
 import { findClassReference } from '@/lib/5etools/classReference'
 import { EPIC_BOON_LEVEL, isEpicBoonTarget } from '@/lib/5etools/epicBoonAdvancement'
+import { startingItemSelectionKey } from '@/lib/5etools/startingEquipmentIdentity'
 import { isStormAuraChoiceId } from '@/lib/5etools/stormAuraIdentity'
 import { isEarnedWeaponInscription } from '@/lib/5etools/weaponInscriptionIdentity'
 import {
@@ -264,6 +265,80 @@ const skilledSkillHistoryEntry = characterHistoryBase
     message: 'Skilled history requires a change to the saved skill set.',
   })
 
+const historyEquipmentReference = z
+  .object({ name: nonBlankHistoryText, source: nonBlankHistoryText })
+  .strict()
+
+const historyEquipmentOwner = historyEquipmentReference
+  .extend({ role: z.enum(['class', 'background']) })
+  .strict()
+
+const equipmentHistoryBase = characterHistoryBase.extend({ actor: z.literal('player') })
+const packageValue = nonBlankHistoryText
+  .refine((value) => value === normalizeOwnerIdentity(value) && value !== '_')
+  .nullable()
+const startingPackageHistoryEntry = equipmentHistoryBase
+  .extend({
+    kind: z.literal('starting-package'),
+    owner: historyEquipmentOwner,
+    block: z.number().int().nonnegative(),
+    before: packageValue,
+    after: packageValue,
+  })
+  .strict()
+  .refine(({ before, after }) => before !== after, { message: 'The package must change.' })
+
+const startingItemHistoryValue = z.array(historyEquipmentReference)
+const startingItemHistoryEntry = equipmentHistoryBase
+  .extend({
+    kind: z.literal('starting-items'),
+    owner: historyEquipmentOwner,
+    slot: z.string().regex(/^\d+:.+:\d+$/),
+    before: startingItemHistoryValue,
+    after: startingItemHistoryValue,
+  })
+  .strict()
+  .refine(
+    ({ before, after }) => startingItemSelectionKey(before) !== startingItemSelectionKey(after),
+    {
+      message: 'The starting item selection must change.',
+    },
+  )
+
+const equipmentItemHistoryValue = z
+  .object({
+    quantity: finiteInteger().nonnegative(),
+    equipped: z.boolean(),
+    attuned: z.boolean(),
+  })
+  .strict()
+  .nullable()
+const equipmentItemHistoryEntry = equipmentHistoryBase
+  .extend({
+    kind: z.literal('equipment-item'),
+    owner: historyEquipmentOwner.optional(),
+    equipmentId: z.string().min(1),
+    item: z.object({ name: z.string().min(1), source: nonBlankHistoryText.optional() }).strict(),
+    before: equipmentItemHistoryValue,
+    after: equipmentItemHistoryValue,
+  })
+  .strict()
+  .refine(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after), {
+    message: 'The inventory row must change.',
+  })
+
+const equipmentCurrencyHistoryValue = z.number().int().safe().nonnegative()
+const equipmentCurrencyHistoryEntry = equipmentHistoryBase
+  .extend({
+    kind: z.literal('equipment-currency'),
+    owner: historyEquipmentOwner.optional(),
+    denomination: z.enum(['cp', 'sp', 'ep', 'gp', 'pp']),
+    before: equipmentCurrencyHistoryValue,
+    after: equipmentCurrencyHistoryValue,
+  })
+  .strict()
+  .refine(({ before, after }) => before !== after, { message: 'The coin balance must change.' })
+
 const characterHistorySchema = z
   .object({
     version: z.literal(1),
@@ -275,11 +350,20 @@ const characterHistorySchema = z
             catalogSpellHistoryEntry,
             classProgressionHistoryEntry,
             skilledSkillHistoryEntry,
+            startingPackageHistoryEntry,
+            startingItemHistoryEntry,
+            equipmentItemHistoryEntry,
+            equipmentCurrencyHistoryEntry,
           ])
-          .refine((entry) => !('slot' in entry) || isManagedClassSpellSlot(entry.slot), {
-            path: ['slot'],
-            message: 'Spell history requires a valid managed spell slot.',
-          }),
+          .refine(
+            (entry) =>
+              (entry.kind !== 'managed-spell' && entry.kind !== 'catalog-spell-status') ||
+              isManagedClassSpellSlot(entry.slot),
+            {
+              path: ['slot'],
+              message: 'Spell history requires a valid managed spell slot.',
+            },
+          ),
       )
       .min(1),
   })

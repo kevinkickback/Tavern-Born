@@ -1232,6 +1232,33 @@ test('creates a complete character and persists it across a full reload', async 
     const read = async () =>
       characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
     const created = await read()
+    const starterHistory = created.history?.entries ?? []
+    expect(starterHistory.filter((entry) => entry.kind === 'starting-package')).toEqual([
+      expect.objectContaining({
+        owner: { role: 'class', name: 'Fighter', source: 'PHB' },
+        block: 0,
+        before: null,
+        after: 'b',
+      }),
+      expect.objectContaining({
+        owner: { role: 'background', name: 'Acolyte', source: 'PHB' },
+        block: 1,
+        before: null,
+        after: 'b',
+      }),
+    ])
+    expect(starterHistory.filter((entry) => entry.kind === 'starting-items')).toEqual([
+      expect.objectContaining({
+        owner: { role: 'background', name: 'Acolyte', source: 'PHB' },
+        slot: '0:_:0',
+        before: [],
+        after: [{ name: 'Amulet', source: 'PHB' }],
+      }),
+    ])
+    const starterChoices = starterHistory.filter(
+      (entry) => entry.kind === 'starting-package' || entry.kind === 'starting-items',
+    )
+    expect(new Set(starterChoices.map(({ operationId }) => operationId)).size).toBe(3)
 
     await page.getByRole('link', { name: 'Background', exact: true }).click()
     const background = page.getByRole('region', { name: 'Background Options' })
@@ -1277,10 +1304,39 @@ test('creates a complete character and persists it across a full reload', async 
       expect.objectContaining({ reference: { kind: 'item', name: 'Emblem', source: 'PHB' } }),
     ])
     expect(saved.proficiencies).toEqual(created.proficiencies)
+    expect(saved.history?.entries.slice(0, starterHistory.length)).toEqual(starterHistory)
+    const edits = saved.history?.entries.slice(starterHistory.length) ?? []
+    expect(edits.filter((entry) => entry.kind === 'starting-items')).toEqual([
+      expect.objectContaining({
+        owner: { role: 'background', name: 'Acolyte', source: 'PHB' },
+        before: [{ name: 'Amulet', source: 'PHB' }],
+        after: [{ name: 'Emblem', source: 'PHB' }],
+      }),
+    ])
+    expect(edits.filter((entry) => entry.kind === 'starting-package')).toEqual([
+      expect.objectContaining({
+        owner: { role: 'class', name: 'Fighter', source: 'PHB' },
+        before: 'b',
+        after: 'a',
+      }),
+    ])
+    expect(new Set(edits.map(({ operationId }) => operationId)).size).toBe(2)
+    expect(new Set(saved.history?.entries.map(({ id }) => id)).size).toBe(
+      saved.history?.entries.length,
+    )
 
     await page.reload()
     await selectCharacterFromHome(page, 'E2E Created Hero')
     expect(await read()).toEqual(saved)
+    for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
+      const restored = prepareCharacterImport(
+        file.text,
+        file.filename,
+        (value) => characterPersistenceSchema.safeParse(value).error?.message ?? null,
+      )
+      expect(restored.failures).toEqual([])
+      expect(restored.characters[0].character.history).toEqual(saved.history)
+    }
     await page.goto('/#/character-sheet/2014/official')
     await page.getByRole('button', { name: 'Generate Preview' }).click()
     const download = page.waitForEvent('download')

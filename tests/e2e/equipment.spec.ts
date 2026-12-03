@@ -1,9 +1,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
+import { characterPersistenceSchema } from '@/types/characterSchema'
 import {
   ensureStartupPromptResolved,
   MINIMAL_GAME_DATA,
+  readPersistedCharacters,
   seedAppState,
   selectCharacterFromHome,
 } from './helpers/startup'
@@ -208,4 +210,42 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
     'true',
   )
   await expect(page.getByRole('heading', { name: 'Item details' })).toBeVisible()
+  await paneSwitcher.getByRole('tab', { name: 'Inventory' }).click()
+  await page.getByRole('button', { name: 'Remove Shield', exact: true }).click()
+  const attune = page.getByRole('switch', { name: 'Attune Ring of Testing' })
+  await attune.click()
+  await attune.click()
+  await page.getByRole('spinbutton', { name: 'GP', exact: true }).fill('7')
+
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  const events = saved.history?.entries ?? []
+  const inventory = events.filter((entry) => entry.kind === 'equipment-item')
+  expect(inventory.slice(0, 3).map(({ item }) => item.name)).toEqual([
+    'Potion of Healing',
+    'Leather Armor',
+    'Shield',
+  ])
+  expect(new Set(inventory.slice(0, 3).map(({ operationId }) => operationId)).size).toBe(1)
+  const shield = inventory.find(({ item }) => item.name === 'Shield')
+  expect(
+    inventory.find(({ item, after }) => item.name === 'Shield' && after === null),
+  ).toMatchObject({ equipmentId: shield?.equipmentId, item: shield?.item })
+  expect(
+    inventory.filter(({ item }) => item.name === 'Ring of Testing').map(({ after }) => after),
+  ).toEqual([
+    { quantity: 2, equipped: false, attuned: false },
+    { quantity: 2, equipped: true, attuned: false },
+    { quantity: 2, equipped: true, attuned: true },
+    { quantity: 2, equipped: true, attuned: false },
+    { quantity: 2, equipped: true, attuned: true },
+  ])
+  expect(events[events.length - 1]).toMatchObject({
+    kind: 'equipment-currency',
+    denomination: 'gp',
+    before: 0,
+    after: 7,
+  })
 })

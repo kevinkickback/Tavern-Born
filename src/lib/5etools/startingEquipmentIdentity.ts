@@ -3,6 +3,9 @@ import type { StartingItemReference } from '@/types/character'
 export const startingItemKey = (reference: StartingItemReference): string =>
   JSON.stringify([reference.name.trim().toLowerCase(), reference.source.trim().toLowerCase()])
 
+export const startingItemSelectionKey = (items: readonly StartingItemReference[]): string =>
+  JSON.stringify(items.map(startingItemKey).sort())
+
 export function startingItemUid(
   uid: string,
   defaultSource = 'PHB',

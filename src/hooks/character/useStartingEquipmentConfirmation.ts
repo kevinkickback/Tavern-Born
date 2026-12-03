@@ -1,6 +1,10 @@
 import { useCallback, useLayoutEffect, useRef } from 'react'
 import { useStore } from 'zustand'
 import { startingEquipmentSetupHandle } from '@/lib/5etools/startingEquipmentPolicy'
+import {
+  captureStartingEquipmentHistory,
+  type StartingEquipmentHistoryIntent,
+} from '@/lib/character/characterEquipmentHistory'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
 import type { CharacterCommandResult } from '@/lib/character/commands/commandResult'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
@@ -46,13 +50,20 @@ export function useStartingEquipmentConfirmation(sourceData: GameData | null) {
   )
 
   const confirmEquipment = useCallback(
-    (role: 'class' | 'background', apply: (character: Character) => CharacterCommandResult) => {
+    (
+      role: 'class' | 'background',
+      apply: (character: Character) => CharacterCommandResult,
+      intent?: StartingEquipmentHistoryIntent,
+    ) => {
       const current = readEquipmentDraft(role)
       const result = apply(current)
-      store.getState().updateCharacter(current.id, {
-        ...result.characterPatch,
-        provenance: result.provenanceUpdate,
-      })
+      store
+        .getState()
+        .updateCharacter(
+          current.id,
+          { ...result.characterPatch, provenance: result.provenanceUpdate },
+          intent && captureStartingEquipmentHistory(current, result.characterPatch, role, intent),
+        )
       if (store.getState().activeCharacter === current)
         throw new RangeError('The starting equipment could not be applied to the draft.')
     },

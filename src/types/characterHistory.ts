@@ -1,4 +1,4 @@
-import type { CharacterClassEntry } from './character'
+import type { CharacterClassEntry, Currency, StartingItemReference } from './character'
 import type { ClassSpellSelectionPolicy, ManagedClassSpellSlot } from './classCasting'
 
 interface ManagedSpellHistoryValue {
@@ -60,10 +60,56 @@ export interface PendingSkilledSkillHistoryEntry extends CharacterHistoryEvent, 
   kind: 'skilled-skills'
 }
 
+export interface StartingEquipmentHistoryOwner extends StartingItemReference {
+  role: 'class' | 'background'
+}
+
+interface InventoryHistoryValue {
+  quantity: number
+  equipped: boolean
+  attuned: boolean
+}
+
+export type EquipmentHistoryChange = { ownerLabel: string } & (
+  | {
+      kind: 'starting-package'
+      owner: StartingEquipmentHistoryOwner
+      block: number
+      before: string | null
+      after: string | null
+    }
+  | {
+      kind: 'starting-items'
+      owner: StartingEquipmentHistoryOwner
+      slot: string
+      before: StartingItemReference[]
+      after: StartingItemReference[]
+    }
+  | {
+      kind: 'equipment-item'
+      owner?: StartingEquipmentHistoryOwner
+      equipmentId: string
+      item: { name: string; source?: string }
+      before: InventoryHistoryValue | null
+      after: InventoryHistoryValue | null
+    }
+  | {
+      kind: 'equipment-currency'
+      owner?: StartingEquipmentHistoryOwner
+      denomination: keyof Currency
+      before: number
+      after: number
+    }
+)
+
+type PendingEquipmentHistoryEntry = CharacterHistoryEvent &
+  EquipmentHistoryChange & { actor: 'player' }
+
 export type PendingPlayerHistoryEntry =
   | PendingSpellHistoryEntry
   | PendingClassProgressionHistoryEntry
   | PendingSkilledSkillHistoryEntry
+  | PendingEquipmentHistoryEntry
 export type PendingCharacterHistoryEntry =
   | PendingPlayerHistoryEntry
   | PendingCatalogSpellHistoryEntry

@@ -79,6 +79,18 @@ export function groupPlayerHistory(
   events: readonly PendingPlayerHistoryEntry[],
 ): readonly PendingPlayerHistoryEntry[] {
   if (!events.length) return existing
-  const operationId = existing[0]?.operationId ?? events[0].operationId
-  return [...existing, ...events.map((event) => ({ ...event, operationId }))]
+  // Equipment confirmations are separate operations inside a larger creation draft.
+  const groupsWithDraft = ({ kind }: PendingPlayerHistoryEntry) =>
+    kind !== 'starting-package' &&
+    kind !== 'starting-items' &&
+    kind !== 'equipment-item' &&
+    kind !== 'equipment-currency'
+  const operationId =
+    existing.find(groupsWithDraft)?.operationId ?? events.find(groupsWithDraft)?.operationId
+  return [
+    ...existing,
+    ...events.map((event) =>
+      operationId && groupsWithDraft(event) ? { ...event, operationId } : event,
+    ),
+  ]
 }

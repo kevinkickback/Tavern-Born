@@ -103,15 +103,18 @@ export function useBackgroundProvenanceMutations() {
 
   const applyBackgroundEquipment = useCallback(
     (background: Background5e, choices: string[], items: Readonly<StartingEquipmentItemChoices>) =>
-      confirmEquipment('background', (current) =>
-        applyBackgroundEquipmentChoiceCommand(
-          current,
-          background,
-          choices,
-          itemLookup,
-          items,
-          getEquipmentPolicy(current, 'background', background),
-        ),
+      confirmEquipment(
+        'background',
+        (current) =>
+          applyBackgroundEquipmentChoiceCommand(
+            current,
+            background,
+            choices,
+            itemLookup,
+            items,
+            getEquipmentPolicy(current, 'background', background),
+          ),
+        { packages: 'all', items: true },
       ),
     [confirmEquipment, itemLookup, getEquipmentPolicy],
   )

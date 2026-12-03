@@ -37,6 +37,7 @@ import { ABILITY_SCORE_MIN, POINT_BUY_MIN } from '@/lib/calculations/gameRules'
 import { isFixedBackgroundAbilityBlock } from '@/lib/calculations/originAbilityChoices'
 import { normalizeBackgroundForOriginSystem } from '@/lib/calculations/originSystem'
 import { getVariantRuleContentAvailability } from '@/lib/calculations/variantRuleAvailability'
+import { retainCreatorEquipmentHistory } from '@/lib/character/characterEquipmentHistory'
 import {
   captureSkilledSkillHistory,
   retainActiveSkilledHistory,
@@ -509,7 +510,10 @@ export function CharacterCreationWizard({
           raceHistoryIds,
           store: createCharacterEditingDraft(character, {
             creating: true,
-            initialHistory: retainActiveSkilledHistory(pendingHistory, character),
+            initialHistory: retainCreatorEquipmentHistory(
+              retainActiveSkilledHistory(pendingHistory, character),
+              character,
+            ),
           }),
         })
       }

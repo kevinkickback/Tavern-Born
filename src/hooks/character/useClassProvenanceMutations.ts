@@ -110,17 +110,20 @@ export function useClassProvenanceMutations() {
       choice: string,
       genericSelections?: Readonly<StartingEquipmentItemChoices>,
     ) => {
-      confirmEquipment('class', (current) =>
-        applyClassEquipmentChoiceCommand(
-          current,
-          current.provenance,
-          cls,
-          blockIndex,
-          choice,
-          itemLookup,
-          genericSelections,
-          getEquipmentPolicy(current, 'class', cls),
-        ),
+      confirmEquipment(
+        'class',
+        (current) =>
+          applyClassEquipmentChoiceCommand(
+            current,
+            current.provenance,
+            cls,
+            blockIndex,
+            choice,
+            itemLookup,
+            genericSelections,
+            getEquipmentPolicy(current, 'class', cls),
+          ),
+        genericSelections ? { items: true } : { packages: blockIndex },
       )
     },
     [confirmEquipment, itemLookup, getEquipmentPolicy],

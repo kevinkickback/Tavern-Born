@@ -239,6 +239,20 @@ test('@focused starting packages support keyboard dropdowns, independent quantit
     )
     .toBe(2)
   const before = await saved()
+  expect(before.history?.entries).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        kind: 'starting-items',
+        owner: { role: 'background', name: 'Quartermaster', source: 'PHB' },
+        slot: '0:a:0',
+        before: [],
+        after: [
+          { name: 'Warhammer', source: 'PHB' },
+          { name: 'Warhammer', source: 'PHB' },
+        ],
+      }),
+    ]),
+  )
   expect(
     before.equipment
       .filter((item) => item.name === 'Dagger')
