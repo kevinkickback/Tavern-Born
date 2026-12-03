@@ -1,8 +1,6 @@
 import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
-import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
-import { canChangeSkilledSkills } from '@/lib/character/featSkillSelections'
 import { hasResolvedRaceAbilitySelection } from '@/lib/character/raceAbilityState'
 import type { ToolProficiencyPools } from '@/lib/character/toolProficiencyChoices'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
@@ -10,17 +8,16 @@ import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { isSelectedRaceOwner } from '@/lib/provenance/raceOwnership'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
+import { confirmFeatOptionsCommand } from './confirmFeatOptions'
 import { type FeatOptionTarget, isSameGrantSource } from './featCommandIdentity'
 import { applyCharacterCommandResult, getFeatChoiceSelectedRefs } from './featCommandSupport'
 import {
-  commitFeatOptionsCommand,
   removeFeatChoiceCommand,
   resolveConcreteToolChoiceCommand,
   resolveFeatChoiceCommand,
   resolveProficiencyChoiceCommand,
 } from './featCommands'
 import type { InitialCharacterLookups } from './originSelectionCommand'
-import { projectProficiencyCommandResult } from './proficiencyProjection'
 import { applyRaceAsiChoicesCommand, applyRaceAsiDistributionCommand } from './raceCommands'
 
 export function applyCreatorRaceAsi(
@@ -89,17 +86,25 @@ export function synchronizeCreatorRaceChoices(
   const apply = (result: ReturnType<typeof resolveFeatChoiceCommand>) => {
     current = applyCharacterCommandResult(current, result)
   }
-  const applyFeatOptions = (target: FeatOptionTarget, options: FeatOptionSelections) => {
-    const effective = effectiveCharacter(current)
-    if (
-      !canChangeSkilledSkills(current, effective, target, options, feats) ||
-      !canChangeFeatExpertise(current, effective, target, options, feats)
-    )
+  const applyFeatOptions = (
+    target: FeatOptionTarget,
+    previous: FeatOptionSelections | undefined,
+    options: FeatOptionSelections,
+  ) => {
+    try {
+      apply(
+        confirmFeatOptionsCommand(current, target, previous ?? {}, options, {
+          effectiveCharacter: effectiveCharacter(current),
+          feats,
+          spells,
+          catalogs: lookups.classChoiceFeatureCatalogs,
+        }),
+      )
+    } catch {
       throw new RangeError(
         `Review ${target.name} on the Race step. Its options conflict with your other choices.`,
       )
-    const result = commitFeatOptionsCommand(current, current.provenance, target, options, spells)
-    apply(projectProficiencyCommandResult(current, result, lookups.classChoiceFeatureCatalogs))
+    }
   }
   for (const choice of raceDraft.provenance.choices) {
     const { id, domain, sourceTag, selected } = choice
@@ -118,7 +123,8 @@ export function synchronizeCreatorRaceChoices(
           removeFeatChoiceCommand(current, current.provenance, id, oldFeat.name, oldFeat.source),
         )
       if (newFeat) {
-        if (!oldFeat || getFeatSelectionKey(oldFeat) !== getFeatSelectionKey(newFeat))
+        const sameTarget = oldFeat && getFeatSelectionKey(oldFeat) === getFeatSelectionKey(newFeat)
+        if (!sameTarget)
           apply(
             resolveFeatChoiceCommand(current, current.provenance, id, {
               name: newFeat.name,
@@ -126,7 +132,11 @@ export function synchronizeCreatorRaceChoices(
             }),
           )
         if (newFeat.options)
-          applyFeatOptions({ ...newFeat, provenanceChoiceId: id }, newFeat.options)
+          applyFeatOptions(
+            { ...newFeat, provenanceChoiceId: id },
+            sameTarget ? oldFeat.options : undefined,
+            newFeat.options,
+          )
       }
     } else if (
       domain === 'skills' ||
@@ -179,12 +189,9 @@ export function synchronizeCreatorRaceChoices(
   for (const { target, provider, options, focusKey } of getFeatSetupOwners(raceDraft, feats)) {
     if (!target.fixedGrant || !provider || !isSelectedRaceOwner(provider, raceDraft) || !options)
       continue
-    if (
-      JSON.stringify(previousFeatOptions.find((row) => row.focusKey === focusKey)?.options) ===
-      JSON.stringify(options)
-    )
-      continue
-    applyFeatOptions(target, options)
+    const previous = previousFeatOptions.find((row) => row.focusKey === focusKey)?.options
+    if (JSON.stringify(previous) === JSON.stringify(options)) continue
+    applyFeatOptions(target, previous, options)
   }
   current = applyCreatorRaceAsi(
     current,

@@ -145,6 +145,19 @@ test('exact saved printing is highlighted; opening, Cancel and unchanged Confirm
   await user.keyboard('{Escape}')
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(useCharacterStore.getState().activeCharacter).toBe(character)
+
+  await user.click(screen.getByRole('button', { name: 'Edit feat options' }))
+  const setup = within(screen.getByRole('dialog'))
+  await user.click(setup.getByRole('checkbox', { name: 'Arcana' }))
+  await user.click(setup.getByRole('checkbox', { name: 'Survival' }))
+  await user.click(setup.getByRole('button', { name: 'Finish' }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+  const edited = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
+  expect(edited.provenance.choices.find(({ domain }) => domain === 'feats')?.selectedRefs).toEqual([
+    { name: 'Training', source: 'BOOK-B', options: { skills: ['survival'] } },
+  ])
+  expect(edited.specialFeats).toEqual(character.specialFeats)
+  expect(edited.proficiencies.skills).not.toContain('arcana')
 })
 
 test.each([

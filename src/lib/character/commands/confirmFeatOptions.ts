@@ -1,0 +1,80 @@
+import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
+import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
+import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
+import { resolveFeatSetupOwner } from '@/lib/character/featSetupOwners'
+import {
+  canChooseSkilledSkills,
+  getSkilledSkillAuthority,
+} from '@/lib/character/featSkillSelections'
+import type { Feat5e, Spell5e } from '@/types/5etools'
+import type { Character, FeatOptionSelections } from '@/types/character'
+import type { FeatOptionTarget } from './featCommandIdentity'
+import { commitFeatOptionsCommand, getSavedFeatOptions } from './featCommands'
+import { projectProficiencyCommandResult } from './proficiencyProjection'
+
+interface FeatOptionAuthority {
+  effectiveCharacter: Character
+  feats: readonly Feat5e[]
+  spells?: Spell5e[]
+  catalogs?: ClassChoiceFeatureCatalogs
+}
+
+/** Confirm a single current setup before the existing atomic option and grant write. */
+export function confirmFeatOptionsCommand(
+  character: Character,
+  requested: FeatOptionTarget,
+  expected: FeatOptionSelections,
+  selections: FeatOptionSelections,
+  { effectiveCharacter, feats, spells, catalogs }: FeatOptionAuthority,
+) {
+  const skilled = isSkilledFeatTarget(requested)
+  const fixed = requested.fixedGrant || requested.grantVariant !== undefined
+  const authority = skilled
+    ? getSkilledSkillAuthority(character, effectiveCharacter, requested, feats)
+    : undefined
+  const setupTarget = skilled
+    ? authority?.target
+    : fixed
+      ? resolveFeatSetupOwner(character, feats, requested)?.target
+      : requested
+  const target = fixed && setupTarget ? { ...setupTarget, name: requested.name } : setupTarget
+  const current = skilled
+    ? authority?.options
+    : target && getSavedFeatOptions(character, character.provenance, target)
+  if (!target || JSON.stringify(current ?? {}) !== JSON.stringify(expected))
+    throw new RangeError(
+      'This feat changed while setup was open. Reopen it to use the current choices.',
+    )
+  if (authority && !canChooseSkilledSkills(authority.pool, selections))
+    throw new RangeError('Choose skills you are not already proficient in.')
+  if (
+    authority &&
+    (Object.keys(selections) as Array<keyof FeatOptionSelections>).some((key) => {
+      const value = selections[key]
+      return (
+        key !== 'skills' &&
+        value &&
+        (!Array.isArray(value) || value.length > 0) &&
+        JSON.stringify(value) !== JSON.stringify(authority.options?.[key])
+      )
+    })
+  )
+    throw new RangeError('Only the skill choices can be changed in this Skilled setup.')
+  if (!canChangeFeatExpertise(character, effectiveCharacter, target, selections, feats))
+    throw new RangeError(
+      'Expertise needs a current proficient skill without another Expertise grant.',
+    )
+  const result = commitFeatOptionsCommand(
+    character,
+    character.provenance,
+    target,
+    selections,
+    spells,
+  )
+  if (
+    !Object.keys(result.characterPatch).length &&
+    result.provenanceUpdate === character.provenance
+  )
+    throw new RangeError('These choices could not be applied to the current feat.')
+  return projectProficiencyCommandResult(character, result, catalogs)
+}

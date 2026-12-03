@@ -353,8 +353,7 @@ function ClassFeatOptions({
         if (!open) onCancel()
       }}
       onFinish={(selections) => {
-        commit(feat, selections, spells)
-        clear()
+        if (commit(feat, selections, spells)) clear()
       }}
     />
   )

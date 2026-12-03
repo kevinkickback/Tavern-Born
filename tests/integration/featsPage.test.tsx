@@ -23,10 +23,12 @@ import { restoreDismissedConfirmations } from '@/lib/storage/hints'
 import { FeatsPage } from '@/pages/feats/FeatsPage'
 import { useFeatsPageController } from '@/pages/feats/hooks/useFeatsPageController'
 import { emptyProvenance, useCharacterStore } from '@/store/characterStore'
+import { useGameDataStore } from '@/store/gameDataStore'
 import type { Class5e, ClassFeature, Feat5e, Race5e } from '@/types/5etools'
 import type { FeatOptionSelections } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 import { makeNativeRacialCharacter } from '../fixtures/nativeRacialCharacter'
 
 const skilledSources = JSON.parse(
@@ -236,10 +238,12 @@ describe('FeatsPage bonus feat configuration', () => {
 
   afterEach(() => {
     cleanup()
+    useGameDataStore.setState({ gameData: null })
     vi.clearAllMocks()
   })
 
   test('automatically configures a newly selected bonus feat', () => {
+    useGameDataStore.setState({ gameData: makeGameDataFixture({ feats: [configurableFeat] }) })
     renderPage()
 
     expect(screen.queryByRole('tab', { name: /Needs Setup/ })).toBeNull()

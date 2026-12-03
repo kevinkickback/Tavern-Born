@@ -24,6 +24,10 @@ import {
 } from '@/lib/character/commands/featCommands'
 import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
 import { canChangeSkilledSkills, getSkilledSkillPool } from '@/lib/character/featSkillSelections'
+import {
+  CharacterEditingContext,
+  createCharacterEditingDraft,
+} from '@/store/characterEditingContext'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Feat5e } from '@/types/5etools'
@@ -71,7 +75,7 @@ test.each([
   store(f)
   const { result } = renderHook(() => useFeatProvenanceMutations())
   const before = active()
-  act(() => result.current.commitFeatWithOptions(f.target, { skills: ['stealth'] }))
+  act(() => result.current.editFeatWithOptions(f.target, {}, { skills: ['stealth'] }))
   expect(active()).toBe(before)
   render(
     <MemoryRouter>
@@ -80,7 +84,7 @@ test.each([
         onOpenChange={() => {}}
         feat={f.feat}
         optionTarget={f.target}
-        onFinish={(options) => result.current.commitFeatWithOptions(f.target, options)}
+        onFinish={(options) => result.current.editFeatWithOptions(f.target, {}, options)}
       />
     </MemoryRouter>,
   )
@@ -122,7 +126,7 @@ test('Skilled rechecks a new proficiency gained while its picker is open before 
         onOpenChange={() => {}}
         feat={f.feat}
         optionTarget={f.target}
-        onFinish={(options) => result.current.commitFeatWithOptions(f.target, options)}
+        onFinish={(options) => result.current.editFeatWithOptions(f.target, {}, options)}
       />
     </MemoryRouter>,
   )
@@ -149,9 +153,13 @@ test('Skilled rechecks a new proficiency gained while its picker is open before 
   expect(dialog.getByText('Already proficient')).toBeTruthy()
   const before = active()
   act(() =>
-    result.current.commitFeatWithOptions(f.target, {
-      skills: ['acrobatics', 'athletics', 'deception'],
-    }),
+    result.current.editFeatWithOptions(
+      f.target,
+      {},
+      {
+        skills: ['acrobatics', 'athletics', 'deception'],
+      },
+    ),
   )
   expect(active()).toBe(before)
   fireEvent.click(dialog.getByRole('checkbox', { name: /^acrobatics/i }))
@@ -165,6 +173,42 @@ test('Skilled rechecks a new proficiency gained while its picker is open before 
   ])
   expect(active().proficiencies.skills).toContain('acrobatics')
   expect(characterPersistenceSchema.safeParse(active()).success).toBe(true)
+})
+
+test('an open Skilled picker cannot commit into a replacement draft with the same character ID', () => {
+  const f = fixture('Skilled', 'XPHB')
+  useGameDataStore.setState({ gameData: f.data })
+  const opening = createCharacterEditingDraft(f.character)
+  const replacement = createCharacterEditingDraft(f.character)
+  function Setup() {
+    const { editFeatWithOptions } = useFeatProvenanceMutations()
+    return (
+      <FeatOptionsModal
+        open
+        onOpenChange={() => {}}
+        feat={f.feat}
+        optionTarget={f.target}
+        onFinish={(choices) => editFeatWithOptions(f.target, {}, choices)}
+      />
+    )
+  }
+  const modal = (draft: typeof opening) => (
+    <MemoryRouter>
+      <CharacterEditingContext.Provider value={draft}>
+        <Setup />
+      </CharacterEditingContext.Provider>
+    </MemoryRouter>
+  )
+  const { rerender } = render(modal(opening))
+  const dialog = within(screen.getByRole('dialog'))
+  for (const name of [/^acrobatics$/i, /^athletics$/i, /^deception$/i])
+    fireEvent.click(dialog.getByRole('checkbox', { name }))
+  rerender(modal(replacement))
+  const finish = screen.getByRole('button', { name: 'Finish' })
+  expect(finish.hasAttribute('disabled')).toBe(false)
+  fireEvent.click(finish)
+  expect(opening.getState().activeCharacter).toBe(f.character)
+  expect(replacement.getState().activeCharacter).toBe(f.character)
 })
 
 test('Skilled retains source-unavailable own picks and independent overlap but rejects additions, changed sources and stale new proficiency', () => {
@@ -212,10 +256,24 @@ test('Skilled retains source-unavailable own picks and independent overlap but r
   const { result } = renderHook(() => useFeatProvenanceMutations())
   const before = active()
   act(() =>
-    result.current.editFeatWithOptions(f.target, { skills: ['stale'] }, { skills: ['stealth'] }),
+    result.current.editFeatWithOptions(f.target, { skills: ['stale'] }, { skills: ['athletics'] }),
   )
   expect(active()).toBe(before)
   act(() => result.current.clearFeatWithOptions(f.target, {}))
+  expect(active()).toBe(before)
+  act(() =>
+    result.current.editFeatWithOptions(
+      f.target,
+      { skills: ['acrobatics'] },
+      {
+        skills: ['acrobatics'],
+        abilityScore: 'int',
+      },
+    ),
+  )
+  expect(active()).toBe(before)
+  act(() => result.current.clearFeatWithOptions(f.target, { skills: ['acrobatics'] }))
+  expect(active().specialFeats?.[0].options).toEqual({})
   expect(active().proficiencies.skills).toContain('acrobatics')
 })
 
@@ -232,11 +290,15 @@ test.each([
   const { result } = renderHook(() => useFeatProvenanceMutations())
   const before = active()
   act(() =>
-    result.current.commitFeatWithOptions(f.target, {
-      abilityScore: 'dex',
-      skills: ['acrobatics'],
-      expertiseSkill: 'stealth',
-    }),
+    result.current.editFeatWithOptions(
+      f.target,
+      {},
+      {
+        abilityScore: 'dex',
+        skills: ['acrobatics'],
+        expertiseSkill: 'stealth',
+      },
+    ),
   )
   expect(active()).toBe(before)
   expect(

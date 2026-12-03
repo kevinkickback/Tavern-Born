@@ -674,8 +674,8 @@ export function GuidedLevelChoices({
           optionTarget={pendingFeat}
           proficientSkillNames={character.proficiencies.skills}
           onFinish={(selections) => {
-            asi.commitFeatWithOptions(pendingFeat, selections, spells)
-            asi.setOptionsPendingFeat(null)
+            if (asi.commitFeatWithOptions(pendingFeat, selections, spells))
+              asi.setOptionsPendingFeat(null)
           }}
           onDismiss={() => asi.setOptionsPendingFeat(null)}
         />

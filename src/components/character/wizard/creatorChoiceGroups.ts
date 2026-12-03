@@ -454,6 +454,32 @@ export function getCreatorRacialSpellOptions(choice: RaceSpellChoice, spells: Sp
     .map((spell) => formatSpellReference(spell.name, spell.source))
 }
 
+export function getCreatorRaceProficiencyReader(
+  character: Character,
+  laterOrigin: Character,
+  feats: readonly Feat5e[],
+) {
+  if (laterOrigin === character)
+    return (domain: ProficiencyBlockDomain) => character.proficiencies[domain]
+  const previousRaceFeatTags = getFeatSetupOwners(laterOrigin, feats)
+    .filter((owner) => isCreatorFeatOwner(owner, laterOrigin, 'race'))
+    .map(({ target }) => getFeatOptionSourceTag(target))
+  return (domain: ProficiencyBlockDomain) => {
+    const otherGrants = laterOrigin.proficiencies[domain].filter((name) => {
+      const owners = laterOrigin.provenance.proficiencies[domain]?.[normalizeKey(name)]
+      return (
+        !owners?.length ||
+        owners.some(
+          (tag) =>
+            !isSelectedRaceOwner(tag, character) &&
+            !previousRaceFeatTags.some((feat) => isSameGrantSource(tag, feat)),
+        )
+      )
+    })
+    return [...character.proficiencies[domain], ...otherGrants]
+  }
+}
+
 export function getCreatorChoiceGroups(
   character: Character,
   rules: CreatorChoiceCatalog,
@@ -472,27 +498,9 @@ export function getCreatorChoiceGroups(
       ['feats', 'skills', 'languages', 'tools', 'armor', 'weapons'].includes(choice.domain),
   )
   const toolPools = buildToolSubtypeOptionsByKind(rules)
-  const previousRaceFeatTags =
-    isRace && effective !== character
-      ? getFeatSetupOwners(effective, rules.feats)
-          .filter((owner) => isCreatorFeatOwner(owner, effective, 'race'))
-          .map(({ target }) => getFeatOptionSourceTag(target))
-      : []
-  const currentProficiencies = (domain: ProficiencyBlockDomain) => {
-    if (!isRace || effective === character) return effective.proficiencies[domain]
-    const otherGrants = effective.proficiencies[domain].filter((name) => {
-      const owners = effective.provenance.proficiencies[domain]?.[normalizeKey(name)]
-      return (
-        !owners?.length ||
-        owners.some(
-          (tag) =>
-            !isSelectedRaceOwner(tag, character) &&
-            !previousRaceFeatTags.some((feat) => isSameGrantSource(tag, feat)),
-        )
-      )
-    })
-    return [...character.proficiencies[domain], ...otherGrants]
-  }
+  const currentProficiencies = isRace
+    ? getCreatorRaceProficiencyReader(character, effective, rules.feats)
+    : (domain: ProficiencyBlockDomain) => effective.proficiencies[domain]
   const tools = buildToolChoiceSlots({
     choices: scopedChoices,
     selectedTools: currentProficiencies('tools'),

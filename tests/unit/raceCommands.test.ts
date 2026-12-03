@@ -282,6 +282,7 @@ describe('race commands', () => {
       buildToolSubtypeOptionsByKind(catalog),
       [],
       { classes: [] },
+      { feats: catalog.feats, effectiveCharacter: (draft) => draft },
     )
     expect(result.provenanceUpdate.proficiencies.skills.stealth).toEqual([
       expect.objectContaining({ sourceName: 'Criminal', grantType: 'fixed' }),

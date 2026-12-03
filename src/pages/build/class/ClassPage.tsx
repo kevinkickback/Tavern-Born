@@ -725,8 +725,8 @@ export function BuildClassPage() {
           optionTarget={optionsPendingFeat}
           proficientSkillNames={character.proficiencies?.skills ?? []}
           onFinish={(selections) => {
-            commitFeatWithOptions(optionsPendingFeat, selections, allSpells)
-            setOptionsPendingFeat(null)
+            if (commitFeatWithOptions(optionsPendingFeat, selections, allSpells))
+              setOptionsPendingFeat(null)
           }}
           onDismiss={() => setOptionsPendingFeat(null)}
         />

@@ -185,7 +185,12 @@ export function CharacterCreationWizard({
   const originalValues = useRef<Record<string, unknown>>({})
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [confirmResetChoices, setConfirmResetChoices] = useState(false)
-  const [overlapDraft, setOverlapDraft] = useState<CreatorProficiencyOverlapDraft>()
+  const [overlapDraft, setOverlapDraft] = useState<
+    CreatorProficiencyOverlapDraft & {
+      store: ReturnType<typeof createCharacterEditingDraft>
+      editSession?: symbol
+    }
+  >()
   const overlapOrigin = useRef<HTMLElement | null>(null)
   const continueAfterOverlap = useRef(false)
   const acknowledgedOverlaps = useRef(new Set<string>())
@@ -637,7 +642,13 @@ export function CharacterCreationWizard({
       if (
         !current ||
         current.scope !== overlapDraft.scope ||
-        current.overlaps.length !== overlapDraft.overlaps.length
+        current.store !== overlapDraft.store ||
+        current.store.getState().editSession !== overlapDraft.editSession ||
+        current.overlaps.length !== overlapDraft.overlaps.length ||
+        current.overlaps.some((overlap) => {
+          const opening = overlapDraft.overlaps.find(({ id }) => id === overlap.id)
+          return !opening || JSON.stringify(opening.feat) !== JSON.stringify(overlap.feat)
+        })
       )
         throw new RangeError('The overlapping choices changed. Return to the step and try again.')
 
@@ -658,6 +669,11 @@ export function CharacterCreationWizard({
           toolPools,
           wizardData.spells,
           current.calculation.classChoices,
+          {
+            feats: wizardData.feats,
+            effectiveCharacter: (draft) =>
+              getCachedCharacterCalculationContext(draft, wizardData, gameData?.lookups).character,
+          },
         )
         const { data } = parseCharacterUpdate(character, {
           ...result.characterPatch,
@@ -699,6 +715,8 @@ export function CharacterCreationWizard({
         document.activeElement instanceof HTMLElement ? document.activeElement : null
       setValidationError(null)
       setOverlapDraft({
+        store: current.store,
+        editSession: current.store.getState().editSession,
         scope: current.scope,
         overlaps,
         replacementCount: getCreatorReplacementCount(overlaps),

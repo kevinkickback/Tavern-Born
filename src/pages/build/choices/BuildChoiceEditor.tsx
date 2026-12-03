@@ -256,8 +256,8 @@ function FeatSetupChoiceEditor({
       onClear={
         owner.options
           ? () => {
-              if (owner.options) featActions.clearFeatWithOptions(owner.target, owner.options)
-              onClose()
+              if (owner.options && featActions.clearFeatWithOptions(owner.target, owner.options))
+                onClose()
             }
           : undefined
       }
@@ -273,11 +273,16 @@ function FeatSetupChoiceEditor({
             openingContext.sourceData,
           )
         ) {
-          if (owner.options)
-            featActions.editFeatWithOptions(owner.target, owner.options, selections, rules.spells)
-          else featActions.commitFeatWithOptions(owner.target, selections, rules.spells)
-        }
-        onClose()
+          if (
+            featActions.editFeatWithOptions(
+              owner.target,
+              owner.options ?? {},
+              selections,
+              rules.spells,
+            )
+          )
+            onClose()
+        } else onClose()
       }}
     />
   )

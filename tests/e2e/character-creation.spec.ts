@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs'
+import { PDFDocument } from '@cantoo/pdf-lib'
 import { expect, test } from '@playwright/test'
 import { parseBackgrounds, parseFeats, parseItems } from '@/lib/5etools/parsers/basic'
 import { parseRaces } from '@/lib/5etools/parsers/races'
 import { prepareToolProficiencySources } from '@/lib/5etools/toolProficiencySource'
+import { ALL_SKILLS } from '@/lib/calculations/skills'
 import type { GameData, Race5e } from '@/types/5etools'
+import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeSpellFixture } from '../fixtures/gameDataFixtures'
 import {
   ensureStartupPromptResolved,
@@ -65,6 +68,139 @@ const CHARACTER_CREATION_GAME_DATA: GameData = {
 }
 
 test.use({ viewport: { width: 1280, height: 720 } })
+
+test('an exact Skilled origin feat survives Creator, Editor, Save retry and official PDF', async ({
+  page,
+}) => {
+  const gameData: GameData = {
+    ...CHARACTER_CREATION_GAME_DATA,
+    races: CHARACTER_CREATION_GAME_DATA.races.map((race) => ({
+      ...race,
+      source: 'XPHB',
+      edition: 'one',
+    })),
+    classes: CHARACTER_CREATION_GAME_DATA.classes.map((entry) => ({
+      ...entry,
+      source: 'XPHB',
+      edition: 'one',
+    })),
+    skills: ALL_SKILLS.map((name) => ({ name, source: 'XPHB' })),
+    feats: parseFeats(
+      JSON.parse(readFileSync('tests/fixtures/skilledFeatSources.json', 'utf8')),
+    ) as GameData['feats'],
+    backgrounds: parseBackgrounds([
+      {
+        name: 'Sage',
+        source: 'XPHB',
+        edition: 'one',
+        entries: ['A lifetime of study.'],
+        skillProficiencies: [{ history: true, investigation: true }],
+        feats: [{ 'skilled|xphb': true }],
+      },
+    ]) as GameData['backgrounds'],
+    sources: [
+      { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+    ],
+  }
+  const name = 'Skilled Origin Journey'
+  await page.goto('/')
+  await ensureStartupPromptResolved(page, 'e2e-skilled-origin-history', gameData)
+  await page.getByRole('button', { name: 'New Character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create New Character' })
+  const next = creator.getByRole('button', { name: 'Next', exact: true })
+  await creator.getByLabel('Character Name').fill(name)
+  await next.click()
+  await creator.getByRole('button', { name: /5.5e Revised/ }).click()
+  for (const heading of [
+    'Choose sourcebooks',
+    'Choose a race',
+    'Choose a class',
+    'Choose a background',
+  ]) {
+    await next.click()
+    await expect(creator.getByRole('heading', { name: heading, exact: true })).toBeVisible()
+  }
+  await creator.getByRole('button', { name: 'Configure feat', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Configure: Skilled', exact: true })
+  for (const skill of ['Arcana', 'Medicine', 'Stealth']) {
+    await setup.getByRole('checkbox', { name: skill, exact: true }).check()
+  }
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await next.click()
+  await creator.getByRole('tab', { name: 'Standard Array' }).click()
+  await next.click()
+  await creator.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(creator).toBeHidden()
+  const read = async () =>
+    characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
+  await expect.poll(async () => (await read())?.name).toBe(name)
+  const created = await read()
+  expect(created.fixedFeatOptions?.['skilled|xphb|']?.skills).toEqual([
+    'arcana',
+    'medicine',
+    'stealth',
+  ])
+
+  await page.reload()
+  await selectCharacterFromHome(page, name)
+  await page.goto('/#/feats')
+  await page.getByRole('button', { name: 'Edit Setup', exact: true }).click()
+  await page
+    .getByRole('alertdialog', { name: 'Edit feat setup?' })
+    .getByRole('button', { name: 'Continue', exact: true })
+    .click()
+  await setup.getByRole('checkbox', { name: 'Arcana', exact: true }).uncheck()
+  await setup.getByRole('checkbox', { name: 'Survival', exact: true }).check()
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'character-storage') {
+        IDBObjectStore.prototype.put = put
+        throw new DOMException('Injected write failure', 'QuotaExceededError')
+      }
+      return put.call(this, value, key)
+    }
+  })
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
+  expect(await read()).toEqual(created)
+  await save.click()
+  await expect(save).toBeDisabled()
+  const edited = await read()
+  expect(edited.fixedFeatOptions?.['skilled|xphb|']?.skills).toEqual([
+    'medicine',
+    'stealth',
+    'survival',
+  ])
+  expect(edited.proficiencies.skills).toEqual(
+    expect.arrayContaining(['history', 'investigation', 'medicine', 'stealth', 'survival']),
+  )
+  expect(edited.proficiencies.skills).not.toContain('arcana')
+  expect(edited.provenance.proficiencies.skills.history).toEqual(
+    created.provenance.proficiencies.skills.history,
+  )
+
+  await page.reload()
+  await selectCharacterFromHome(page, name)
+  await page.getByRole('tab', { name: 'Skills', exact: true }).click()
+  const skills = page.getByRole('tabpanel', { name: 'Skills', exact: true })
+  await expect(skills).toContainText('● Survival +2')
+  await expect(skills).toContainText('● History +3')
+  await expect(skills).toContainText('○ Arcana +1')
+  await page.goto('/#/character-sheet/2024/official')
+  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
+  const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
+  if (await preflight.isVisible())
+    await preflight.getByRole('button', { name: 'Download PDF' }).click()
+  const output = await PDFDocument.load(readFileSync(await (await download).path()))
+  expect(output.getForm().getCheckBox('Checkbox_18').isChecked()).toBe(true)
+  expect(output.getForm().getCheckBox('Checkbox_20').isChecked()).toBe(true)
+  expect(output.getForm().getCheckBox('Checkbox_19').isChecked()).toBe(false)
+})
 
 test('Creator starting equipment gives independent offers room beside included gear', async ({
   page,

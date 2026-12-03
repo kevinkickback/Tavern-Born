@@ -1,5 +1,6 @@
 import { ArrowLeft, ArrowRight, Check, MagicWand } from '@phosphor-icons/react'
 import { memo, useCallback, useMemo, useState } from 'react'
+import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -38,7 +39,11 @@ import { getSpellReferenceKey, parseSpellReference } from '@/lib/calculations/sp
 import { getSchoolName } from '@/lib/calculations/spellUtils'
 import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdentity'
 import { getFeatExpertiseSkillPool } from '@/lib/character/featExpertiseSelections'
-import { canChangeSkilledSkills, getSkilledSkillPool } from '@/lib/character/featSkillSelections'
+import {
+  canChooseSkilledSkills,
+  getSkilledSkillAuthority,
+  withAdditionalFeatSkillProficiencies,
+} from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { SELECTED_FEAT_ABILITY_BONUS } from '@/lib/featGrants'
@@ -584,6 +589,7 @@ export interface FeatOptionsModalProps {
   feat: Feat5e
   optionTarget?: FeatOptionTarget
   proficientSkillNames?: string[]
+  additionalProficientSkillNames?: readonly string[]
   initialSelections?: FeatOptionSelections
   fixedSpellcastingClass?: string
   onClear?: () => void
@@ -598,6 +604,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   feat,
   optionTarget,
   proficientSkillNames = [],
+  additionalProficientSkillNames,
   initialSelections,
   fixedSpellcastingClass,
   onClear,
@@ -606,6 +613,25 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   onDismiss,
 }: FeatOptionsModalProps) {
   const editingStore = useCharacterEditingStore()
+  const [openingDraft] = useState(() => {
+    const { activeCharacter, editSession } = editingStore.getState()
+    return { store: editingStore, characterId: activeCharacter?.id, editSession }
+  })
+  const canConfirmDraft = useCallback(() => {
+    const { activeCharacter, editSession } = editingStore.getState()
+    if (
+      openingDraft.store === editingStore &&
+      openingDraft.characterId === activeCharacter?.id &&
+      openingDraft.editSession === editSession
+    )
+      return true
+    toast.info('The character changed. Reopen the feat choices.')
+    onOpenChange(false)
+    return false
+  }, [editingStore, onOpenChange, openingDraft])
+  const clearCurrentDraft = () => {
+    if (canConfirmDraft()) onClear?.()
+  }
   const activeCharacter = useStore(editingStore, (state) => state.activeCharacter)
   const calculation = useCharacterCalculationContext(activeCharacter)
   const ownedExpertise = isKnownFeatExpertiseTarget(feat)
@@ -661,30 +687,23 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
         )
       : localExpertisePool
   const skilled = isSkilledFeatTarget(feat)
-  const skilledPool = skilled
-    ? new Set(
-        activeCharacter && optionTarget
-          ? getSkilledSkillPool(
-              activeCharacter,
-              calculation?.character ?? activeCharacter,
-              optionTarget,
-              feats as Feat5e[],
-              skillNames,
-            )
-          : [],
-      )
-    : undefined
+  const skilledAuthority =
+    skilled && activeCharacter && optionTarget
+      ? getSkilledSkillAuthority(
+          activeCharacter,
+          withAdditionalFeatSkillProficiencies(
+            calculation?.character ?? activeCharacter,
+            additionalProficientSkillNames,
+          ),
+          optionTarget,
+          feats as Feat5e[],
+          skillNames,
+        )
+      : undefined
+  const skilledPool = skilled ? new Set(skilledAuthority?.pool) : undefined
   const validSkilledSelections =
     !skilled ||
-    (!!activeCharacter &&
-      !!optionTarget &&
-      canChangeSkilledSkills(
-        activeCharacter,
-        calculation?.character ?? activeCharacter,
-        optionTarget,
-        { skills: newSkills },
-        feats as Feat5e[],
-      ))
+    (!!skilledAuthority && canChooseSkilledSkills(skilledAuthority.pool, { skills: newSkills }))
 
   const currentStep = allSteps[stepIndex]
   const openingValue = getStepValue(
@@ -871,10 +890,10 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     if (!canAdvance) return
     if (!isLast) {
       setStepIndex((i) => i + 1)
-    } else {
+    } else if (canConfirmDraft()) {
       onFinish(buildSelections())
     }
-  }, [canAdvance, isLast, buildSelections, onFinish])
+  }, [canAdvance, isLast, canConfirmDraft, buildSelections, onFinish])
 
   const handleOpenChange = useCallback(
     (isOpen: boolean) => {
@@ -947,7 +966,11 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
               Cancel
             </Button>
             {savedChoices.length > 0 && onClear && (
-              <Button variant="destructive" disabled={!!clearDisabledReason} onClick={onClear}>
+              <Button
+                variant="destructive"
+                disabled={!!clearDisabledReason}
+                onClick={clearCurrentDraft}
+              >
                 Clear saved setup
               </Button>
             )}
@@ -1104,7 +1127,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
               size="sm"
               disabled={!!clearDisabledReason}
               title={clearDisabledReason}
-              onClick={onClear}
+              onClick={clearCurrentDraft}
             >
               Clear saved setup
             </Button>

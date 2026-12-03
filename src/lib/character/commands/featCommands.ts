@@ -565,7 +565,7 @@ function hasActiveFeatChoiceSetupTarget(ledger: ProvenanceLedger, feat: FeatOpti
 }
 
 /** Dialog snapshots are not authoritative for retracting the active owner's setup. */
-function getSavedFeatOptions(
+export function getSavedFeatOptions(
   character: Character,
   ledger: ProvenanceLedger,
   feat: FeatOptionTarget,

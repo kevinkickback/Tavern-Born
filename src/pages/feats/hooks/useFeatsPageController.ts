@@ -556,46 +556,33 @@ export function useFeatsPageController() {
   const handleFeatOptionsFinish = useCallback(
     (selections: FeatOptionSelections) => {
       if (!featOptionsTarget) return
-      if (
-        !canEditOptionTarget(featOptionsTarget) ||
-        JSON.stringify(currentOptions(featOptionsTarget) ?? {}) !==
-          JSON.stringify(featOptionsTarget.initialOptions ?? {})
-      ) {
+      if (!canEditOptionTarget(featOptionsTarget)) {
         toast.info('This feat changed while setup was open. Reopen it to use the current choices.')
         setFeatOptionsTarget(null)
         return
       }
-      editFeatWithOptions(
-        featOptionsTarget,
-        featOptionsTarget.initialOptions ?? {},
-        selections,
-        featOptionsTarget.fixedGrant ? rawSpells : (spells as Spell5e[]),
+      if (
+        editFeatWithOptions(
+          featOptionsTarget,
+          featOptionsTarget.initialOptions ?? {},
+          selections,
+          featOptionsTarget.fixedGrant ? rawSpells : (spells as Spell5e[]),
+        )
       )
-      setFeatOptionsTarget(null)
+        setFeatOptionsTarget(null)
     },
-    [
-      featOptionsTarget,
-      currentOptions,
-      editFeatWithOptions,
-      rawSpells,
-      spells,
-      canEditOptionTarget,
-    ],
+    [featOptionsTarget, editFeatWithOptions, rawSpells, spells, canEditOptionTarget],
   )
   const handleFeatOptionsClear = useCallback(() => {
     if (!featOptionsTarget?.initialOptions) return
-    if (
-      !canEditOptionTarget(featOptionsTarget) ||
-      JSON.stringify(currentOptions(featOptionsTarget) ?? {}) !==
-        JSON.stringify(featOptionsTarget.initialOptions)
-    ) {
+    if (!canEditOptionTarget(featOptionsTarget)) {
       toast.info('This feat changed while setup was open. Reopen it to use the current choices.')
       setFeatOptionsTarget(null)
       return
     }
-    clearFeatWithOptions(featOptionsTarget, featOptionsTarget.initialOptions)
-    setFeatOptionsTarget(null)
-  }, [featOptionsTarget, currentOptions, clearFeatWithOptions, canEditOptionTarget])
+    if (clearFeatWithOptions(featOptionsTarget, featOptionsTarget.initialOptions))
+      setFeatOptionsTarget(null)
+  }, [featOptionsTarget, clearFeatWithOptions, canEditOptionTarget])
   const handleEditSetup = useCallback(
     (
       featName: string,
@@ -709,30 +696,28 @@ export function useFeatsPageController() {
   const handleEditFinish = useCallback(
     (selections: FeatOptionSelections) => {
       if (!featEditTarget) return
-      if (
-        !canEditOptionTarget(featEditTarget.feat5e) ||
-        JSON.stringify(currentOptions(featEditTarget.feat5e) ?? {}) !==
-          JSON.stringify(featEditTarget.priorOptions)
-      ) {
+      if (!canEditOptionTarget(featEditTarget.feat5e)) {
         toast.info('This feat changed while setup was open. Reopen it to use the current choices.')
         setFeatEditTarget(null)
         return
       }
-      editFeatWithOptions(
-        featEditTarget.feat5e,
-        featEditTarget.priorOptions,
-        selections,
-        featEditTarget.feat5e.fixedGrant ? rawSpells : (spells as Spell5e[]),
+      if (
+        editFeatWithOptions(
+          featEditTarget.feat5e,
+          featEditTarget.priorOptions,
+          selections,
+          featEditTarget.feat5e.fixedGrant ? rawSpells : (spells as Spell5e[]),
+        )
       )
-      setFeatEditTarget(null)
+        setFeatEditTarget(null)
     },
-    [featEditTarget, currentOptions, editFeatWithOptions, rawSpells, spells, canEditOptionTarget],
+    [featEditTarget, editFeatWithOptions, rawSpells, spells, canEditOptionTarget],
   )
 
   const handleEditClear = useCallback(() => {
     if (!featEditTarget || !canEditOptionTarget(featEditTarget.feat5e)) return
-    clearFeatWithOptions(featEditTarget.feat5e, featEditTarget.priorOptions)
-    setFeatEditTarget(null)
+    if (clearFeatWithOptions(featEditTarget.feat5e, featEditTarget.priorOptions))
+      setFeatEditTarget(null)
   }, [featEditTarget, clearFeatWithOptions, canEditOptionTarget])
 
   const pendingOptionFeatIds = useMemo(

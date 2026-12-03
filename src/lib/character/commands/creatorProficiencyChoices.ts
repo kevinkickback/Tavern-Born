@@ -1,7 +1,7 @@
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import type { ProficiencyBlockDomain } from '@/lib/provenance/applyProficiencyBlocks'
 import { normalizeKey } from '@/lib/provenance/normalization'
-import type { Spell5e } from '@/types/5etools'
+import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
 import type { NormalizedCharacterChoice, NormalizedChoiceOptionReference } from '@/types/classRules'
 import type { ToolProficiencyPools } from '../toolProficiencyChoices'
@@ -10,13 +10,10 @@ import {
   type ClassChoiceAuthority,
 } from './classChoiceCommands'
 import type { CharacterCommandResult } from './commandResult'
+import { confirmFeatOptionsCommand } from './confirmFeatOptions'
 import type { FeatOptionTarget } from './featCommandIdentity'
 import { applyCharacterCommandResult } from './featCommandSupport'
-import {
-  commitFeatOptionsCommand,
-  resolveConcreteToolChoiceCommand,
-  resolveProficiencyChoiceCommand,
-} from './featCommands'
+import { resolveConcreteToolChoiceCommand, resolveProficiencyChoiceCommand } from './featCommands'
 
 export interface CreatorProficiencyReplacement {
   choiceId: string
@@ -38,6 +35,7 @@ export function replaceCreatorProficiencyChoices(
   toolPools: ToolProficiencyPools,
   spells: Spell5e[],
   classAuthority: ClassChoiceAuthority,
+  featAuthority: { feats: readonly Feat5e[]; effectiveCharacter: (draft: Character) => Character },
 ): CharacterCommandResult {
   const catalogs = classAuthority.catalogs
   let current = character
@@ -105,12 +103,13 @@ export function replaceCreatorProficiencyChoices(
 
   const featReplacements = new Map<
     string,
-    { target: FeatOptionTarget; options: FeatOptionSelections }
+    { target: FeatOptionTarget; expected: FeatOptionSelections; options: FeatOptionSelections }
   >()
   for (const { choiceId, domain, previous, replacement, feat } of replacements) {
     if (!feat || domain === 'armor' || domain === 'weapons') continue
     const next = featReplacements.get(choiceId) ?? {
       target: feat.target,
+      expected: feat.options,
       options: { ...feat.options },
     }
     const picked = next.options[domain]
@@ -119,8 +118,17 @@ export function replaceCreatorProficiencyChoices(
     next.options[domain] = picked.map((name) => (name === previous ? replacement : name))
     featReplacements.set(choiceId, next)
   }
-  for (const { target, options } of featReplacements.values()) {
-    if (!apply(commitFeatOptionsCommand(current, current.provenance, target, options, spells)))
+  for (const { target, expected, options } of featReplacements.values()) {
+    if (
+      !apply(
+        confirmFeatOptionsCommand(current, target, expected, options, {
+          effectiveCharacter: featAuthority.effectiveCharacter(current),
+          feats: featAuthority.feats,
+          spells,
+          catalogs,
+        }),
+      )
+    )
       throw new RangeError('The overlapping feat choices changed. Review your selections again.')
   }
 
