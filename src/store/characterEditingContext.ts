@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react'
 import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
-import { retainActiveSkilledHistory } from '@/lib/character/characterSkilledHistory'
+import { retainActiveChoiceHistory } from '@/lib/character/characterChoiceHistory'
 import { groupPlayerHistory } from '@/lib/character/characterSpellHistory'
 import type { Character } from '@/types/character'
 import type { PendingPlayerHistoryEntry } from '@/types/characterHistory'
@@ -57,7 +57,7 @@ export function createCharacterEditingDraft(
       const accepted = groupPlayerHistory(pendingHistory, events)
       set({
         activeCharacter: parsed.data,
-        pendingHistory: creating ? retainActiveSkilledHistory(accepted, parsed.data) : accepted,
+        pendingHistory: creating ? retainActiveChoiceHistory(accepted, parsed.data) : accepted,
       })
     },
   }))

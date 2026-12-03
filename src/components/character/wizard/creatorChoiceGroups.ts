@@ -35,6 +35,7 @@ import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
 import { getSkilledSkillPool } from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
+import { getLanguageChoiceOptions } from '@/lib/character/languageChoices'
 import {
   canChooseConcreteTool,
   type ToolProficiencyPools,
@@ -54,7 +55,15 @@ import type { Character, RaceSpellChoice } from '@/types/character'
 
 export type CreatorChoiceCatalog = Pick<
   GameData,
-  'classes' | 'feats' | 'items' | 'itemsBase' | 'languages' | 'optionalfeatures' | 'spells'
+  | 'backgrounds'
+  | 'classes'
+  | 'feats'
+  | 'items'
+  | 'itemsBase'
+  | 'languages'
+  | 'optionalfeatures'
+  | 'races'
+  | 'spells'
 >
 export type CreatorChoiceScope = 'race' | 'class' | 'background'
 
@@ -558,9 +567,7 @@ export function getCreatorChoiceGroups(
           ? choice.optionPool
           : domain === 'skills'
             ? ALL_SKILLS
-            : domain === 'languages'
-              ? rules.languages.map(({ name }) => name)
-              : []
+            : []
     const current = currentProficiencies(domain)
     const owned = new Set([...current, ...choice.selected].map(normalizeKey))
     const covers = (proficiencies: string[], name: string) => {
@@ -579,12 +586,12 @@ export function getCreatorChoiceGroups(
         }) ?? false
       )
     }
-    const options = [...new Set(pool)].filter(
-      (name) =>
-        !owned.has(normalizeKey(name)) &&
-        !covers(current, name) &&
-        (domain !== 'languages' || !isCommonLanguage(name)),
-    )
+    const options =
+      domain === 'languages'
+        ? getLanguageChoiceOptions(character, choice, rules, current)
+        : [...new Set(pool)].filter(
+            (name) => !owned.has(normalizeKey(name)) && !covers(current, name),
+          )
     proficiencyOptions.set(id, options)
     const grants = new Map<string, SourceTag>()
     const ledger = effective.provenance.proficiencies[domain]

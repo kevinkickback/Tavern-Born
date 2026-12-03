@@ -37,10 +37,14 @@ import { ABILITY_SCORE_MIN, POINT_BUY_MIN } from '@/lib/calculations/gameRules'
 import { isFixedBackgroundAbilityBlock } from '@/lib/calculations/originAbilityChoices'
 import { normalizeBackgroundForOriginSystem } from '@/lib/calculations/originSystem'
 import { getVariantRuleContentAvailability } from '@/lib/calculations/variantRuleAvailability'
+import {
+  captureLanguageChoiceHistory,
+  languageHistoryAddressKey,
+  retainActiveChoiceHistory,
+} from '@/lib/character/characterChoiceHistory'
 import { retainCreatorEquipmentHistory } from '@/lib/character/characterEquipmentHistory'
 import {
   captureSkilledSkillHistory,
-  retainActiveSkilledHistory,
   skilledHistoryAddressKey,
 } from '@/lib/character/characterSkilledHistory'
 import { captureSpellHistory, groupPlayerHistory } from '@/lib/character/characterSpellHistory'
@@ -401,6 +405,7 @@ export function CharacterCreationWizard({
             feats: wizardData.feats,
             spells: wizardData.spells,
             lookups: wizardData.creationLookups,
+            languageRules: wizardData,
             toolPools: buildToolSubtypeOptionsByKind(wizardData),
             effectiveCharacter: (draft) =>
               getCachedCharacterCalculationContext(draft, wizardData, gameData?.lookups).character,
@@ -408,7 +413,7 @@ export function CharacterCreationWizard({
         )
       }
       // Replay has applied the saved Race choices. Carry their original events into this draft.
-      const raceHistory = retainActiveSkilledHistory(
+      const raceHistory = retainActiveChoiceHistory(
         raceStore.getState().pendingHistory,
         raceSnapshot,
       )
@@ -511,7 +516,7 @@ export function CharacterCreationWizard({
           store: createCharacterEditingDraft(character, {
             creating: true,
             initialHistory: retainCreatorEquipmentHistory(
-              retainActiveSkilledHistory(pendingHistory, character),
+              retainActiveChoiceHistory(pendingHistory, character),
               character,
             ),
           }),
@@ -625,7 +630,7 @@ export function CharacterCreationWizard({
               hitPoints: { ...character.hitPoints, current: maximum },
             }),
           },
-          retainActiveSkilledHistory(editing?.pendingHistory ?? [], character),
+          retainActiveChoiceHistory(editing?.pendingHistory ?? [], character),
         )
         setActiveCharacter(saved.id)
         resetAndClose()
@@ -709,6 +714,7 @@ export function CharacterCreationWizard({
           current.calculation.classChoices,
           {
             feats: wizardData.feats,
+            languageRules: wizardData,
             effectiveCharacter: (draft) =>
               getCachedCharacterCalculationContext(draft, wizardData, gameData?.lookups).character,
           },
@@ -718,18 +724,36 @@ export function CharacterCreationWizard({
           provenance: result.provenanceUpdate,
         })
         if (!data) throw new Error('Could not save the replacement choices. Try again.')
-        return { data, changes: result.skilledChanges }
+        const languageIds = new Set(
+          picks.flatMap(({ domain, choiceId, feat, guided }) =>
+            domain === 'languages' && !feat && !guided ? [choiceId] : [],
+          ),
+        )
+        return {
+          data,
+          changes: result.skilledChanges,
+          languageChanges: captureLanguageChoiceHistory(
+            character,
+            data,
+            character.provenance.choices.filter(({ id }) => languageIds.has(id)),
+          ),
+        }
       }
       if (replacements.length) {
         const next = prepareDraft(current.character, replacements)
-        const events = captureSkilledSkillHistory(next.changes)
+        const events = [...captureSkilledSkillHistory(next.changes), ...next.languageChanges]
         const raceReplacements = replacements.filter(({ scope }) => scope === 'race')
         if (current.store !== current.raceStore && raceReplacements.length) {
           const race = prepareDraft(current.race, raceReplacements)
           const raceAddresses = new Set(race.changes.map(skilledHistoryAddressKey))
+          const raceLanguages = new Set(race.languageChanges.map(languageHistoryAddressKey))
           const raceHistory = groupPlayerHistory(
             current.raceStore.getState().pendingHistory,
-            events.filter((event) => raceAddresses.has(skilledHistoryAddressKey(event))),
+            events.filter((event) =>
+              event.kind === 'language-choice'
+                ? raceLanguages.has(languageHistoryAddressKey(event))
+                : raceAddresses.has(skilledHistoryAddressKey(event)),
+            ),
           )
           current.raceStore.setState({
             activeCharacter: race.data,

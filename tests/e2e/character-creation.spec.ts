@@ -1505,6 +1505,7 @@ test('edits race options in the responsive Race step and saves the latest draft'
       ],
       languages: [
         ...CHARACTER_CREATION_GAME_DATA.languages,
+        { name: 'Dwarvish', source: 'PHB', type: 'standard' },
         { name: 'Gnomish', source: 'PHB', type: 'standard' },
         { name: 'Halfling', source: 'PHB', type: 'standard' },
       ],
@@ -1740,6 +1741,113 @@ test('edits race options in the responsive Race step and saves the latest draft'
       skills: ['perception'],
       racialSpells: [{ cantrips: ['Light|PHB'], castingAbility: 'int' }],
     })
+
+  const read = async () =>
+    characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
+  const created = await read()
+  const events = created.history?.entries.filter((entry) => entry.kind === 'language-choice') ?? []
+  expect(events.filter(({ owner }) => owner.type === 'race')).toMatchObject([
+    { owner: { type: 'race', name: 'Trailborn', source: 'PHB' }, before: [], after: ['elvish'] },
+    { before: ['elvish'], after: [] },
+    { before: [], after: ['dwarvish'] },
+  ])
+  expect(events.filter(({ owner }) => owner.type === 'background')).toMatchObject([
+    {
+      owner: { type: 'background', name: 'Acolyte', source: 'PHB' },
+      before: [],
+      after: ['halfling'],
+    },
+    { before: ['halfling'], after: ['gnomish', 'halfling'] },
+  ])
+  expect(new Set(events.map(({ operationId }) => operationId)).size).toBe(5)
+
+  await page.setViewportSize({ width: 1366, height: 900 })
+  const attention = encodeURIComponent('choice:background:acolyte:languages:any:0')
+  await page.goto(`/#/build/choices?attention=${attention}`)
+  const change = page
+    .getByRole('button', { name: 'Change Languages', exact: true })
+    .and(page.locator('button:focus'))
+  await expect(change).toHaveAccessibleDescription('Acolyte (PHB)')
+  await page.keyboard.press('Enter')
+  const languagesDialog = page.getByRole('dialog', { name: 'Languages', exact: true })
+  const options = languagesDialog.getByRole('combobox', { name: /Language Proficiency · Acolyte/ })
+  const selectLanguage = async (name: string) => {
+    await options.click()
+    await page.getByRole('option', { name, exact: true }).click()
+  }
+  await selectLanguage('Elvish')
+  await languagesDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await expect(save).toBeDisabled()
+  expect(await read()).toEqual(created)
+  await page.keyboard.press('Enter')
+  await selectLanguage('Halfling')
+  await selectLanguage('Elvish')
+  await languagesDialog.getByRole('button', { name: 'Done', exact: true }).click()
+
+  await page.goto('/#/build/overview/proficiencies')
+  await page.getByRole('tab', { name: /^Languages/ }).click()
+  await page.getByRole('button', { name: /^Halfling/ }).click()
+  await page.getByRole('button', { name: /^Dwarvish/ }).click()
+  await page.getByRole('button', { name: /^Dwarvish/ }).click()
+  await page.getByRole('menuitem', { name: 'Choose for Trailborn (PHB)' }).click()
+  expect(await read()).toEqual(created)
+
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'character-storage') {
+        IDBObjectStore.prototype.put = put
+        throw new DOMException('Injected write failure', 'QuotaExceededError')
+      }
+      return put.call(this, value, key)
+    }
+  })
+  await save.click()
+  await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
+  expect(await read()).toEqual(created)
+  await save.click()
+  await expect(save).toBeDisabled()
+  const saved = await read()
+  const edits = saved.history?.entries.slice(created.history?.entries.length) ?? []
+  expect(edits).toMatchObject([
+    {
+      kind: 'language-choice',
+      owner: { type: 'background', name: 'Acolyte', source: 'PHB' },
+      before: ['gnomish', 'halfling'],
+      after: ['elvish', 'halfling'],
+    },
+    { owner: { name: 'Acolyte' }, before: ['elvish', 'halfling'], after: ['elvish'] },
+    { owner: { name: 'Trailborn' }, before: ['dwarvish'], after: [] },
+    { owner: { name: 'Trailborn' }, before: [], after: ['dwarvish'] },
+  ])
+  expect(new Set(edits.map(({ operationId }) => operationId)).size).toBe(4)
+  await page.reload()
+  await selectCharacterFromHome(page, created.name)
+  expect(await read()).toEqual(saved)
+  for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
+    const restored = prepareCharacterImport(
+      file.text,
+      file.filename,
+      (value) => characterPersistenceSchema.safeParse(value).error?.message ?? null,
+    )
+    expect(restored.failures).toEqual([])
+    expect(restored.characters[0].character.history).toEqual(saved.history)
+  }
+  await page.goto('/#/character-sheet/2014/official')
+  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
+  const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
+  if (await preflight.isVisible())
+    await preflight.getByRole('button', { name: 'Download PDF' }).click()
+  const output = await PDFDocument.load(readFileSync(await (await download).path()))
+  const text = output.getForm().getTextField('ProficienciesLang').getText()
+  const printed = text
+    ?.match(/Languages: ([^\r\n]+)/)?.[1]
+    .split(', ')
+    .sort()
+  expect(printed).toEqual(['Common', 'Dwarvish', 'Elvish'])
 })
 
 test('Creator can replace one spell granted by a background feat without clearing its other pick', async ({

@@ -337,8 +337,8 @@ function resolveProficiencyChoice(
 
   const selected = matchingChoice.selected.filter((entry) => normalizeKey(entry) !== normalized)
   const resolvedLedger = resolveChoice(ledger, matchingChoice.id, selected)
-  const hasOtherToolChoice =
-    domain === 'tools' &&
+  const hasOtherOwnedChoice =
+    (domain === 'tools' || domain === 'languages') &&
     resolvedLedger.choices.some(
       (choice) =>
         choice.id !== matchingChoice.id &&
@@ -346,7 +346,7 @@ function resolveProficiencyChoice(
         isSameGrantSource(choice.sourceTag, matchingChoice.sourceTag) &&
         choice.selected.some((entry) => normalizeKey(entry) === normalized),
     )
-  const provenanceUpdate = hasOtherToolChoice
+  const provenanceUpdate = hasOtherOwnedChoice
     ? resolvedLedger
     : removeChoiceGrant(resolvedLedger, domain, itemName, matchingChoice.sourceTag)
   const hasRemainingGrant = Boolean(provenanceUpdate.proficiencies[domain][normalized]?.length)

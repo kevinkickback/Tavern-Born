@@ -76,7 +76,10 @@ export function is2024OriginLanguageChoice(
   return (
     choice.id === ORIGIN_2024_LANGUAGE_CHOICE_ID &&
     choice.domain === 'languages' &&
-    is2024OriginLanguageTag(choice.sourceTag)
+    is2024OriginLanguageTag(choice.sourceTag) &&
+    !choice.sourceTag.sourceRef &&
+    !choice.sourceTag.grantSource &&
+    !choice.sourceTag.grantVariant
   )
 }
 

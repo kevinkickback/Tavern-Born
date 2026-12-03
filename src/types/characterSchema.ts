@@ -25,7 +25,7 @@ import {
 } from '@/lib/provenance/featSelectionIdentity'
 import { getInvalidFeatSelectionPaths } from '@/lib/provenance/featSelectionValidation'
 import { getInvalidNativeRacialSpellPaths } from '@/lib/provenance/nativeRacialSpellValidation'
-import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { getInvalidRaceAbilityChoicePaths } from '@/lib/provenance/raceAbilityChoiceIdentity'
 import {
   getUnselectedRaceOwnerPaths,
@@ -237,6 +237,44 @@ const skilledSkillSet = z
     message: 'Skilled history requires unique skills in canonical order.',
   })
 
+const languageHistorySelection = z
+  .array(nonBlankHistoryText)
+  .refine((names) =>
+    names.every(
+      (name, index) => name === normalizeKey(name) && (!index || names[index - 1] < name),
+    ),
+  )
+
+const languageChoiceHistoryEntry = characterHistoryBase
+  .extend({
+    actor: z.literal('player'),
+    kind: z.literal('language-choice'),
+    choiceId: nonBlankHistoryText,
+    owner: z.union([
+      z.object({ type: z.literal('origin-2024') }).strict(),
+      z
+        .object({
+          type: z.enum(['race', 'subrace', 'background']),
+          name: nonBlankHistoryText,
+          source: nonBlankHistoryText,
+        })
+        .strict(),
+    ]),
+    before: languageHistorySelection,
+    after: languageHistorySelection,
+  })
+  .strict()
+  .refine(
+    ({ choiceId, owner, before, after }) => {
+      const addressed =
+        owner.type === 'origin-2024'
+          ? choiceId === 'origin:2024:languages'
+          : choiceId.startsWith(`${owner.type}:${normalizeKey(owner.name)}:languages:`)
+      return addressed && JSON.stringify(before) !== JSON.stringify(after)
+    },
+    { message: 'Language history requires a change to the addressed choice.' },
+  )
+
 const skilledSkillHistoryEntry = characterHistoryBase
   .extend({
     actor: z.literal('player'),
@@ -447,6 +485,7 @@ const characterHistorySchema = z
             catalogSpellHistoryEntry,
             classProgressionHistoryEntry,
             skilledSkillHistoryEntry,
+            languageChoiceHistoryEntry,
             startingPackageHistoryEntry,
             startingItemHistoryEntry,
             equipmentItemHistoryEntry,

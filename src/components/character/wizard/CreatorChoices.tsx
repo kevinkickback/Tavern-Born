@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/select'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceMutations'
+import { useLanguageChoiceMutations } from '@/hooks/character/useLanguageChoiceMutations'
 import { useSpellProfileMutations } from '@/hooks/character/useSpellProfileMutations'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
@@ -86,6 +87,7 @@ export function CreatorChoices({
     [laterOriginDraft],
   )
   const featActions = useFeatProvenanceMutations(readAdditionalSkills)
+  const confirmLanguage = useLanguageChoiceMutations()
   const profiles = context?.character.spells.spellProfiles ?? []
   const spellActions = useSpellProfileMutations(profiles)
   const [featChoiceId, setFeatChoiceId] = useState(initialFeatChoiceId)
@@ -293,7 +295,23 @@ export function CreatorChoices({
         const conflicts = conflictingProficiencies.get(choice.id)?.grants
         const update = (name: string, adding: boolean) => {
           if (store.getState().activeCharacter !== character) return
-          if (domain !== 'tools') {
+          if (domain === 'languages') {
+            const next = adding
+              ? [...selected, name]
+              : selected.filter((item) => normalizeKey(item) !== normalizeKey(name))
+            const accepted = confirmLanguage(choice, selected, next, {
+              capture: initialLanguagePicks === undefined,
+              additionalLanguages: laterOriginDraft
+                ? getCreatorRaceProficiencyReader(
+                    character,
+                    laterOriginDraft,
+                    rules.feats,
+                  )('languages')
+                : [],
+            })
+            if (!accepted)
+              toast.info('That language choice has changed. Review the available options.')
+          } else if (domain !== 'tools') {
             featActions.resolveChoiceSelection(domain, name, adding, choice.id)
           } else {
             const result = resolveConcreteToolChoiceCommand(

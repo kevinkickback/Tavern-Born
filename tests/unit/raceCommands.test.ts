@@ -29,12 +29,14 @@ import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 const resolveNoChoices = () => []
 const emptyChoiceCatalog = {
+  backgrounds: [],
   classes: [],
   feats: [],
   items: [],
   itemsBase: [],
   languages: [],
   optionalfeatures: [],
+  races: [],
   spells: [],
 }
 
@@ -283,7 +285,7 @@ describe('race commands', () => {
       buildToolSubtypeOptionsByKind(catalog),
       [],
       { classes: [] },
-      { feats: catalog.feats, effectiveCharacter: (draft) => draft },
+      { feats: catalog.feats, languageRules: catalog, effectiveCharacter: (draft) => draft },
     )
     expect(result.provenanceUpdate.proficiencies.skills.stealth).toEqual([
       expect.objectContaining({ sourceName: 'Criminal', grantType: 'fixed' }),
@@ -338,6 +340,7 @@ describe('race commands', () => {
         feats: [feat],
         spells: [],
         lookups: {},
+        languageRules: emptyChoiceCatalog,
         toolPools: buildToolSubtypeOptionsByKind(emptyChoiceCatalog),
         effectiveCharacter: (draft) => draft,
       },

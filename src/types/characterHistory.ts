@@ -67,6 +67,19 @@ export interface PendingSkilledSkillHistoryEntry extends CharacterHistoryEvent, 
   kind: 'skilled-skills'
 }
 
+export type LanguageChoiceHistoryOwner =
+  | { type: 'race' | 'subrace' | 'background'; name: string; source: string }
+  | { type: 'origin-2024' }
+
+export interface PendingLanguageChoiceHistoryEntry extends CharacterHistoryEvent {
+  actor: 'player'
+  kind: 'language-choice'
+  choiceId: string
+  owner: LanguageChoiceHistoryOwner
+  before: string[]
+  after: string[]
+}
+
 export interface StartingEquipmentHistoryOwner extends StartingItemReference {
   role: 'class' | 'background'
 }
@@ -150,6 +163,7 @@ export type PendingPlayerHistoryEntry =
   | PendingSpellHistoryEntry
   | PendingClassProgressionHistoryEntry
   | PendingSkilledSkillHistoryEntry
+  | PendingLanguageChoiceHistoryEntry
   | PendingEquipmentHistoryEntry
   | PendingRuntimeHistoryEntry
 export type PendingCharacterHistoryEntry =

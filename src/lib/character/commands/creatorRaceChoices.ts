@@ -1,15 +1,22 @@
 import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
+import {
+  type LanguageChoiceCatalog,
+  matchLanguageChoice,
+  sameLanguageSelection,
+} from '@/lib/character/languageChoices'
 import { hasResolvedRaceAbilitySelection } from '@/lib/character/raceAbilityState'
 import type { ToolProficiencyPools } from '@/lib/character/toolProficiencyChoices'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { getFixedFeatOptionKey } from '@/lib/featGrants'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import { normalizeKey } from '@/lib/provenance/normalization'
 import { isSelectedRaceOwner } from '@/lib/provenance/raceOwnership'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
 import { confirmFeatOptionsCommand } from './confirmFeatOptions'
+import { confirmLanguageChoice } from './confirmLanguageChoice'
 import { type FeatOptionTarget, isSameGrantSource } from './featCommandIdentity'
 import { applyCharacterCommandResult, getFeatChoiceSelectedRefs } from './featCommandSupport'
 import {
@@ -59,12 +66,14 @@ export function synchronizeCreatorRaceChoices(
     feats,
     spells,
     lookups,
+    languageRules,
     toolPools,
     effectiveCharacter,
   }: {
     feats: Feat5e[]
     spells: Spell5e[]
     lookups: InitialCharacterLookups
+    languageRules: LanguageChoiceCatalog
     toolPools: ToolProficiencyPools
     effectiveCharacter: (character: Character) => Character
   },
@@ -141,9 +150,24 @@ export function synchronizeCreatorRaceChoices(
             newFeat.options,
           )
       }
+    } else if (domain === 'languages') {
+      if (sameLanguageSelection(previous.selected, selected)) continue
+      const opening = matchLanguageChoice(current, choice)
+      // Race already accepted these picks. Other grants are retained for Creator overlap review.
+      const approved = new Set(selected.map(normalizeKey))
+      const result =
+        opening &&
+        confirmLanguageChoice(current, choice, previous.selected, selected, {
+          rules: languageRules,
+          catalogs: lookups.classChoiceFeatureCatalogs,
+          currentLanguages: effectiveCharacter(current).proficiencies.languages.filter(
+            (name) => !approved.has(normalizeKey(name)),
+          ),
+        })
+      if (!result) throw new RangeError('Review the languages for your selected race.')
+      apply(result)
     } else if (
       domain === 'skills' ||
-      domain === 'languages' ||
       domain === 'tools' ||
       domain === 'armor' ||
       domain === 'weapons'

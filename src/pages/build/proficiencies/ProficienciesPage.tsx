@@ -8,6 +8,7 @@ import { ScrollArea } from '@/components/ui/scroll-area'
 import { WorkspaceBody, WorkspacePage, WorkspacePaneHeader } from '@/components/workspace'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceMutations'
+import { useLanguageChoiceMutations } from '@/hooks/character/useLanguageChoiceMutations'
 import { useProvenanceLedger } from '@/hooks/character/useProvenanceLedger'
 import { useSavingThrows } from '@/hooks/character/useSavingThrows'
 import { useSkills } from '@/hooks/character/useSkills'
@@ -29,6 +30,7 @@ import {
   removeSavedSkillProficiencyCommand,
 } from '@/lib/character/commands/skillProficiencyCommands'
 import { getFixedLanguageDetails } from '@/lib/character/fixedProficiencyOwnership'
+import { getLanguageChoiceOptions } from '@/lib/character/languageChoices'
 import { getSkillExpertiseChoices } from '@/lib/character/skillExpertiseChoices'
 import { getSkillProficiencyChoices } from '@/lib/character/skillProficiencyChoices'
 import {
@@ -71,6 +73,7 @@ export function BuildProficienciesPage() {
   const { savingThrows } = useSavingThrows()
   const { ledger, getSourcesRowsBySection } = useProvenanceLedger()
   const { resolveChoiceSelection } = useFeatProvenanceMutations()
+  const confirmLanguage = useLanguageChoiceMutations()
   const availableProficiencies = useAvailableProficiencies()
   const expertiseAuthority = useMemo(
     () => ({
@@ -304,6 +307,15 @@ export function BuildProficienciesPage() {
     [sourceData],
   )
   const handleChoice: typeof resolveChoiceSelection = (domain, name, adding, choiceId) => {
+    if (domain === 'languages') {
+      const choice = ledger.choices.find(({ id }) => id === choiceId)
+      if (!choice || choice.domain !== 'languages') return
+      const selected = adding
+        ? [...choice.selected, name]
+        : choice.selected.filter((item) => normalizeKey(item) !== normalizeKey(name))
+      confirmLanguage(choice, choice.selected, selected)
+      return
+    }
     if (
       domain === 'weapons' &&
       adding &&
@@ -355,6 +367,35 @@ export function BuildProficienciesPage() {
     }
     return map
   }, [languages])
+
+  const languageChoiceOptions = useMemo(() => {
+    const options = new Map<string, string[]>()
+    if (savedCharacter)
+      for (const choice of savedCharacter.provenance.choices) {
+        if (choice.domain !== 'languages') continue
+        options.set(
+          choice.id,
+          getLanguageChoiceOptions(
+            savedCharacter,
+            choice,
+            data,
+            character?.proficiencies.languages,
+          ),
+        )
+      }
+    return options
+  }, [savedCharacter, character, data])
+  const availableLanguages = useMemo(() => {
+    const names = new Map(
+      availableProficiencies.languages.map((name) => [normalizeKey(name), name]),
+    )
+    for (const choice of ledger.choices) {
+      if (choice.domain !== 'languages') continue
+      for (const name of [...choice.selected, ...(languageChoiceOptions.get(choice.id) ?? [])])
+        if (!names.has(normalizeKey(name))) names.set(normalizeKey(name), name)
+    }
+    return [...names.values()].sort((a, b) => a.localeCompare(b))
+  }, [availableProficiencies.languages, languageChoiceOptions, ledger.choices])
 
   const toolTypeMap = useMemo(() => {
     const map = new Map<string, string>()
@@ -457,9 +498,8 @@ export function BuildProficienciesPage() {
                     availableWeapons={availableProficiencies.weapons.filter(
                       (weaponKey): weaponKey is string => typeof weaponKey === 'string',
                     )}
-                    availableLanguages={availableProficiencies.languages.filter(
-                      (langName): langName is string => typeof langName === 'string',
-                    )}
+                    availableLanguages={availableLanguages}
+                    languageChoiceOptions={languageChoiceOptions}
                     currentProficiencies={{
                       armor: character.proficiencies.armor,
                       weapons: weaponProficiencies,

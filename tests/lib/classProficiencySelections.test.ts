@@ -146,7 +146,7 @@ test('Creator replaces a guided Canny language while preserving the later fixed 
     { tool: [], 'musical instrument': [], "artisan's tools": [], 'gaming set': [] },
     f.data.spells,
     authority(f),
-    { feats: f.data.feats, effectiveCharacter: (draft) => draft },
+    { feats: f.data.feats, languageRules: f.data, effectiveCharacter: (draft) => draft },
   )
   expect(result.provenanceUpdate.proficiencies.languages.elvish).toEqual([
     expect.objectContaining({ sourceType: 'background', grantType: 'fixed' }),

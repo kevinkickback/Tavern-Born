@@ -51,12 +51,14 @@ describe('RaceStep', () => {
           error: undefined,
         }}
         choiceCatalog={{
+          backgrounds: [],
           classes: [],
           feats: [],
           items: [],
           itemsBase: [],
           languages: [],
           optionalfeatures: [],
+          races: [race],
           spells: [],
         }}
       />,

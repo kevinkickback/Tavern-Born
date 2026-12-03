@@ -69,14 +69,17 @@ export function DraftChoiceEditor({
   choice,
   onClose,
   initialCharacter = character,
+  commit,
   children,
 }: EditorProps & {
   initialCharacter?: Character
+  commit?: (draft: Character) => boolean
   children: (props: DraftEditorProps) => ReactNode
 }) {
   const [opening] = useState(() => ({
     character,
     data: useGameDataStore.getState().gameData,
+    session: useCharacterStore.getState().editSession,
     store: createCharacterEditingDraft(initialCharacter),
   }))
   const draft = useStore(opening.store, (state) => state.activeCharacter)
@@ -87,6 +90,7 @@ export function DraftChoiceEditor({
     if (
       state.activeCharacter !== opening.character ||
       state.activeCharacterId !== opening.character.id ||
+      state.editSession !== opening.session ||
       useGameDataStore.getState().gameData !== opening.data
     ) {
       toast.info('The character or its sources changed. Reopen this choice before editing.')
@@ -94,6 +98,10 @@ export function DraftChoiceEditor({
       return
     }
     const { activeCharacter: latestDraft, pendingHistory } = opening.store.getState()
+    if (commit) {
+      if (latestDraft && commit(latestDraft)) onClose()
+      return
+    }
     if (latestDraft && latestDraft !== opening.character) {
       // A draft can remove an optional field or return to its original selection.
       const keys = Object.keys({ ...opening.character, ...latestDraft }) as (keyof Character)[]

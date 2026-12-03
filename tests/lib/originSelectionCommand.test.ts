@@ -65,6 +65,7 @@ describe('buildInitialCharacter', () => {
           feats,
           spells: [],
           lookups: {},
+          languageRules: { backgrounds: [], languages: [], races: [race] },
           toolPools: {
             tool: [],
             "artisan's tools": [],

@@ -1,3 +1,4 @@
+import type { LanguageChoiceCatalog } from '@/lib/character/languageChoices'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import type { ProficiencyBlockDomain } from '@/lib/provenance/applyProficiencyBlocks'
 import { normalizeKey } from '@/lib/provenance/normalization'
@@ -12,6 +13,7 @@ import {
 } from './classChoiceCommands'
 import type { CharacterCommandResult } from './commandResult'
 import { confirmFeatOptionsCommand } from './confirmFeatOptions'
+import { confirmLanguageChoice } from './confirmLanguageChoice'
 import type { FeatOptionTarget } from './featCommandIdentity'
 import { applyCharacterCommandResult } from './featCommandSupport'
 import { resolveConcreteToolChoiceCommand, resolveProficiencyChoiceCommand } from './featCommands'
@@ -36,7 +38,11 @@ export function replaceCreatorProficiencyChoices(
   toolPools: ToolProficiencyPools,
   spells: Spell5e[],
   classAuthority: ClassChoiceAuthority,
-  featAuthority: { feats: readonly Feat5e[]; effectiveCharacter: (draft: Character) => Character },
+  authority: {
+    feats: readonly Feat5e[]
+    languageRules: LanguageChoiceCatalog
+    effectiveCharacter: (draft: Character) => Character
+  },
 ): CharacterCommandResult & { skilledChanges: SkilledSkillChange[] } {
   const catalogs = classAuthority.catalogs
   let current = character
@@ -49,7 +55,9 @@ export function replaceCreatorProficiencyChoices(
   }
 
   const originReplacements = replacements.filter(({ feat, guided }) => !feat && !guided)
+  const languageReplacements = new Map<string, CreatorProficiencyReplacement[]>()
   for (const { choiceId, domain, previous } of originReplacements) {
+    if (domain === 'languages') continue
     if (
       !apply(
         resolveProficiencyChoiceCommand(
@@ -66,7 +74,14 @@ export function replaceCreatorProficiencyChoices(
       throw new RangeError('The overlapping choices changed. Review your selections again.')
   }
 
-  for (const { choiceId, domain, replacement } of originReplacements) {
+  for (const request of originReplacements) {
+    const { choiceId, domain, replacement } = request
+    if (domain === 'languages') {
+      const group = languageReplacements.get(choiceId) ?? []
+      group.push(request)
+      languageReplacements.set(choiceId, group)
+      continue
+    }
     const choice = current.provenance.choices.find(
       (row) => row.id === choiceId && row.domain === domain,
     )
@@ -102,6 +117,33 @@ export function replaceCreatorProficiencyChoices(
       )
   }
 
+  for (const [id, requests] of languageReplacements) {
+    const choice = current.provenance.choices.find(
+      (row) => row.id === id && row.domain === 'languages',
+    )
+    const replacementsByName = new Map(
+      requests.map(({ previous, replacement }) => [normalizeKey(previous), replacement]),
+    )
+    const selected = choice?.selected.map(
+      (name) => replacementsByName.get(normalizeKey(name)) ?? name,
+    )
+    const result =
+      choice &&
+      selected &&
+      requests.every(({ previous }) =>
+        choice.selected.some((name) => normalizeKey(name) === normalizeKey(previous)),
+      ) &&
+      confirmLanguageChoice(current, choice, choice.selected, selected, {
+        rules: authority.languageRules,
+        currentLanguages: authority.effectiveCharacter(current).proficiencies.languages,
+        catalogs,
+      })
+    if (!result || !apply(result))
+      throw new RangeError(
+        'The overlapping language choices changed. Review your selections again.',
+      )
+  }
+
   const featReplacements = new Map<
     string,
     { target: FeatOptionTarget; expected: FeatOptionSelections; options: FeatOptionSelections }
@@ -122,8 +164,8 @@ export function replaceCreatorProficiencyChoices(
   const skilledChanges: SkilledSkillChange[] = []
   for (const { target, expected, options } of featReplacements.values()) {
     const result = confirmFeatOptionsCommand(current, target, expected, options, {
-      effectiveCharacter: featAuthority.effectiveCharacter(current),
-      feats: featAuthority.feats,
+      effectiveCharacter: authority.effectiveCharacter(current),
+      feats: authority.feats,
       spells,
       catalogs,
     })

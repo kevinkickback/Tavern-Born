@@ -1,10 +1,14 @@
 import { expect, test } from '@playwright/test'
+import { parseBackgrounds } from '@/lib/5etools/parsers/basic'
 import type { GameData } from '@/types/5etools'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { MINIMAL_GAME_DATA, seedAppState, selectCharacterFromHome } from './helpers/startup'
 
 const GAME_DATA: GameData = {
   ...MINIMAL_GAME_DATA,
+  backgrounds: parseBackgrounds([
+    { name: 'Acolyte', source: 'PHB', languageProficiencies: [{ anyStandard: 2 }] },
+  ]) as GameData['backgrounds'],
   skills: [
     { name: 'Acrobatics', ability: 'dex' },
     { name: 'Arcana', ability: 'int' },
@@ -25,6 +29,7 @@ const sourceTag = {
   grantType: 'choice' as const,
   label: 'Acolyte',
 }
+const languageChoiceId = 'background:acolyte:languages:any:0'
 
 test('legacy proficiency links open the exact Build decision or the Overview reference', async ({
   page,
@@ -33,6 +38,8 @@ test('legacy proficiency links open the exact Build decision or the Overview ref
   const baseCharacter = makeCharacterFixture({
     id: 'proficiency-attention-character',
     name: 'Proficiency Attention',
+    background: 'Acolyte',
+    backgroundSource: 'PHB',
   })
   const character = {
     ...baseCharacter,
@@ -40,11 +47,11 @@ test('legacy proficiency links open the exact Build decision or the Overview ref
       ...baseCharacter.provenance!,
       choices: [
         {
-          id: 'acolyte-languages',
+          id: languageChoiceId,
           domain: 'languages' as const,
           sourceTag,
           chooseCount: 2,
-          optionPool: ['Common', 'Dwarvish', 'Elvish', 'Gnomish'],
+          optionPool: [],
           selected: [],
           status: 'pending' as const,
         },
@@ -90,7 +97,9 @@ test('legacy proficiency links open the exact Build decision or the Overview ref
   await expect(rightPane).toBeVisible()
   await expect(rightPane).toHaveText('')
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('/#/build/proficiencies?attention=choice%3Aacolyte-languages')
+  await page.goto(
+    `/#/build/proficiencies?attention=${encodeURIComponent(`choice:${languageChoiceId}`)}`,
+  )
 
   await expect(page).toHaveURL(/#\/build\/choices\?attention=/)
   await expect(page.getByRole('link', { name: 'Build', exact: true })).toHaveAttribute(
@@ -238,7 +247,7 @@ test('legacy proficiency links open the exact Build decision or the Overview ref
   await page.goto('/#/build/proficiencies')
   await expect(page).toHaveURL(/#\/build\/overview\?tab=skills&proficiencies=1$/)
   const reference = page.getByRole('region', { name: 'Proficiencies & Languages' })
-  await expect(reference.getByText('Dwarvish, Gnomish', { exact: true })).toBeVisible()
+  await expect(reference.getByText(/^(Dwarvish, Gnomish|Gnomish, Dwarvish)$/)).toBeVisible()
   await expect(reference.getByText(/\bElvish\b/)).toHaveCount(0)
   const sources = reference.getByRole('button', { name: /^Sources \d+$/ })
   await expect(sources).toHaveAttribute('aria-expanded', 'false')

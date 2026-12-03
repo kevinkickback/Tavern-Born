@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useMemo, useRef } from 'react'
+import { toast } from 'sonner'
 import {
   BackgroundAbilityBonusPanel,
   RacialAbilityBonusPanel,
@@ -9,6 +10,7 @@ import { FeatOptionsModal } from '@/components/modals/FeatOptionsModal'
 import { useBackgroundProvenanceMutations } from '@/hooks/character/useBackgroundProvenanceMutations'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceMutations'
+import { useLanguageChoiceMutations } from '@/hooks/character/useLanguageChoiceMutations'
 import { useRaceProvenanceMutations } from '@/hooks/character/useRaceProvenanceMutations'
 import { useSpellProvenanceMutations } from '@/hooks/character/useSpellProvenanceMutations'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
@@ -18,14 +20,14 @@ import { normalizeBackgroundForOriginSystem } from '@/lib/calculations/originSys
 import { getAvailableSubraces, mergeRaceWithSubrace } from '@/lib/calculations/raceUtils'
 import type { BuildChoiceEditor as Editor } from '@/lib/character/buildChoices'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
+import { confirmLanguageChoice } from '@/lib/character/commands/confirmLanguageChoice'
 import { getFeatOptionOwnerKey } from '@/lib/character/commands/featCommandIdentity'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
-import { resolveProficiencyChoiceCommand } from '@/lib/character/commands/featCommands'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
+import { matchLanguageChoice } from '@/lib/character/languageChoices'
 import { managedClassSpellId } from '@/lib/character/managedClassSpellIdentity'
 import { getFixedSpellcastingClass } from '@/lib/featGrants'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
-import { normalizeKey } from '@/lib/provenance/normalization'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -78,6 +80,8 @@ function ProvenanceChoiceEditor({
   editor: Extract<Editor, { kind: 'proficiency' | 'granted-feat' | 'racial-spell' }>
 }) {
   const calculation = useCharacterCalculationContext(character)
+  const rules = useFilteredGameData()
+  const finishLanguage = useLanguageChoiceMutations()
   const hasBackgroundFeat =
     editor.kind === 'granted-feat' &&
     editor.scope === 'background' &&
@@ -110,22 +114,13 @@ function ProvenanceChoiceEditor({
           (record) => record.id === editor.id && record.domain === 'languages',
         )
       : undefined
-  const initialCharacter = language?.selected.reduce(
-    (draft, name) =>
-      applyCharacterCommandResult(
-        draft,
-        resolveProficiencyChoiceCommand(
-          draft,
-          draft.provenance,
-          'languages',
-          name,
-          false,
-          language.id,
-          calculation?.classChoices.catalogs,
-        ),
-      ),
-    character,
-  )
+  const cleared =
+    language &&
+    confirmLanguageChoice(character, language, language.selected, [], {
+      rules,
+      catalogs: calculation?.classChoices.catalogs,
+    })
+  const initialCharacter = cleared && applyCharacterCommandResult(character, cleared)
 
   return (
     <DraftChoiceEditor
@@ -133,26 +128,20 @@ function ProvenanceChoiceEditor({
       character={character}
       onClose={onClose}
       initialCharacter={initialCharacter}
+      commit={
+        language &&
+        ((draft) => {
+          const selection = matchLanguageChoice(draft, language)
+          const accepted =
+            !!selection && finishLanguage(language, language.selected, selection.selected)
+          if (!accepted)
+            toast.info('That language choice has changed. Review the available options.')
+          return accepted
+        })
+      }
     >
-      {({ character: draft, onDone }) => (
-        <ChoiceDialog
-          choice={choice}
-          onClose={onClose}
-          onDone={() => {
-            if (language?.status === 'resolved') {
-              const picks = draft.provenance.choices.find(({ id }) => id === language.id)?.selected
-              const original = new Set(language.selected.map(normalizeKey))
-              if (
-                picks?.length === original.size &&
-                picks.every((name) => original.has(normalizeKey(name)))
-              ) {
-                onClose()
-                return
-              }
-            }
-            onDone()
-          }}
-        >
+      {({ onDone }) => (
+        <ChoiceDialog choice={choice} onClose={onClose} onDone={onDone}>
           {!!language?.selected.length && (
             <p className="text-sm text-muted-foreground">
               Choosing Done with no languages selected clears this choice.
