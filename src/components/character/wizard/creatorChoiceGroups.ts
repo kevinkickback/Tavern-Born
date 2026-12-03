@@ -39,6 +39,7 @@ import {
   canChooseConcreteTool,
   type ToolProficiencyPools,
 } from '@/lib/character/toolProficiencyChoices'
+import { getFixedFeatOptionKey } from '@/lib/featGrants'
 import type { ProficiencyBlockDomain } from '@/lib/provenance/applyProficiencyBlocks'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
@@ -277,9 +278,15 @@ function getCreatorFeatOverlaps(
   scope: CreatorChoiceScope,
   currentProficiencies: (domain: ProficiencyBlockDomain) => string[],
 ): CreatorProficiencyOverlap[] {
+  const fixedOptions = new Set<string>()
   return owners.flatMap((owner) => {
     const { data, options, target, focusKey } = owner
     if (!data || !options || !isCreatorFeatOwner(owner, character, scope)) return []
+    if (target.fixedGrant) {
+      const key = getFixedFeatOptionKey(target.name, target.source, target.grantVariant)
+      if (fixedOptions.has(key)) return []
+      fixedOptions.add(key)
+    }
     const tag = getFeatOptionSourceTag(target)
     const steps = deriveFeatOptionSteps(data)
     return (['skills', 'languages', 'tools'] as const).flatMap((domain) => {

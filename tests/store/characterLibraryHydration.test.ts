@@ -392,7 +392,10 @@ test.each([
   await later
   const result = store.getState().characters[0]
   expect(
-    result.history?.entries.map(({ order, before, after }) => [order, before?.name, after?.name]),
+    result.history?.entries.map(
+      (entry) =>
+        entry.kind === 'managed-spell' && [entry.order, entry.before?.name, entry.after?.name],
+    ),
   ).toEqual([
     [1, 'Fire Bolt', 'Ray of Frost'],
     [2, 'Ray of Frost', 'Fire Bolt'],

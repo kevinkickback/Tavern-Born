@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { useWizardGameData } from '@/hooks/data/useWizardGameData'
 import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
+import { retainActiveSkilledHistory } from '@/lib/character/characterSkilledHistory'
 import { applyCreatorRaceAsi } from '@/lib/character/commands/creatorRaceChoices'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
@@ -57,10 +58,12 @@ export function useCreatorRaceDraft(
     if (!active || !available || !parentRace || (data.subrace && !subraceData)) return
     if (current) return
     try {
-      const previous = draft?.store.getState().activeCharacter
+      const previousDraft = draft?.store.getState()
+      const previous = previousDraft?.activeCharacter
+      const sameParent = draft?.parentKey === parentKey
       const spellOptions = { ...rules.creationLookups, subraceIsNested }
       const character =
-        previous && draft?.parentKey === parentKey
+        previous && sameParent
           ? applyCharacterCommandResult(
               previous,
               applySubraceSelectionCommand(
@@ -100,7 +103,12 @@ export function useCreatorRaceDraft(
         childKey,
         previousSubrace: subraceData,
         previousSubraceIsNested: subraceIsNested,
-        store: createCharacterEditingDraft(character),
+        store: createCharacterEditingDraft(character, {
+          creating: true,
+          initialHistory: sameParent
+            ? retainActiveSkilledHistory(previousDraft?.pendingHistory ?? [], character)
+            : [],
+        }),
       })
       setError(undefined)
     } catch (error) {

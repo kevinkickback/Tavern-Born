@@ -839,7 +839,11 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
     before: { name: 'Fighter', source: 'XPHB', levels: 3 },
     after: { name: 'Fighter', source: 'XPHB', levels: 4 },
   })
-  expect(history?.slice(1).map(({ before, after }) => [before?.name, after?.name])).toEqual([
+  expect(
+    history
+      ?.slice(1)
+      .map((entry) => entry.kind === 'managed-spell' && [entry.before?.name, entry.after?.name]),
+  ).toEqual([
     [undefined, 'Thunderwave'],
     ['Thunderwave', undefined],
     [undefined, 'Shield'],
@@ -968,7 +972,7 @@ test('Creator hides the Wizard spell picker when full and reopens a choice from 
   await creator.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(creator).toBeHidden()
   const [created] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
-  const history = created.history?.entries
+  const history = created.history?.entries.filter((entry) => entry.kind === 'managed-spell')
   expect(history?.slice(0, 9).map(({ after }) => after?.name)).toEqual([...cantrips, ...book])
   expect(history?.slice(9).map(({ before, after }) => [before?.name, after?.name])).toEqual([
     ['Fire Bolt', undefined],

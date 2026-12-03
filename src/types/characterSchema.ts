@@ -9,6 +9,7 @@ import {
   ABILITY_SCORE_MIN,
   MAX_CHARACTER_LEVEL,
 } from '@/lib/calculations/gameRules'
+import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { getFighterStylePair } from '@/lib/character/fighterStyleChoices'
 import {
   allowsManagedSpellListBypass,
@@ -16,6 +17,10 @@ import {
 } from '@/lib/character/managedClassSpellIdentity'
 import { getInvalidOptionalClassAdoptionIndexes } from '@/lib/character/optionalClassFeatureIdentity'
 import { isReservedProficiencyCheckNoteId } from '@/lib/provenance/conditionalProficiencyIdentity'
+import {
+  isFeatSetupHistoryOwner,
+  isOriginFeatHistoryOwner,
+} from '@/lib/provenance/featSelectionIdentity'
 import { getInvalidFeatSelectionPaths } from '@/lib/provenance/featSelectionValidation'
 import { getInvalidNativeRacialSpellPaths } from '@/lib/provenance/nativeRacialSpellValidation'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
@@ -223,6 +228,42 @@ const classProgressionHistoryEntry = characterHistoryBase
     { message: 'Class progression history requires a change to the same exact class.' },
   )
 
+const skilledSkillSet = z
+  .array(z.string().refine((skill) => ALL_SKILLS.includes(skill)))
+  .max(3)
+  .refine((skills) => skills.every((skill, index) => !index || skills[index - 1] < skill), {
+    message: 'Skilled history requires unique skills in canonical order.',
+  })
+
+const skilledSkillHistoryEntry = characterHistoryBase
+  .extend({
+    actor: z.literal('player'),
+    kind: z.literal('skilled-skills'),
+    feat: z.object({ name: z.literal('Skilled'), source: z.enum(['PHB', 'XPHB']) }).strict(),
+    owner: z.string().refine(isFeatSetupHistoryOwner),
+    origin: z
+      .object({
+        type: z.enum(['race', 'subrace', 'background']),
+        name: nonBlankHistoryText,
+        source: nonBlankHistoryText,
+      })
+      .strict()
+      .optional(),
+    before: skilledSkillSet,
+    after: skilledSkillSet,
+  })
+  .strict()
+  .refine(
+    ({ owner, origin }) =>
+      origin ? isOriginFeatHistoryOwner(owner, origin) : !owner.startsWith('choice:'),
+    {
+      message: 'An origin choice requires its exact provider in Skilled history.',
+    },
+  )
+  .refine(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after), {
+    message: 'Skilled history requires a change to the saved skill set.',
+  })
+
 const characterHistorySchema = z
   .object({
     version: z.literal(1),
@@ -233,14 +274,12 @@ const characterHistorySchema = z
             managedSpellHistoryEntry,
             catalogSpellHistoryEntry,
             classProgressionHistoryEntry,
+            skilledSkillHistoryEntry,
           ])
-          .refine(
-            (entry) => entry.kind === 'class-progression' || isManagedClassSpellSlot(entry.slot),
-            {
-              path: ['slot'],
-              message: 'Spell history requires a valid managed spell slot.',
-            },
-          ),
+          .refine((entry) => !('slot' in entry) || isManagedClassSpellSlot(entry.slot), {
+            path: ['slot'],
+            message: 'Spell history requires a valid managed spell slot.',
+          }),
       )
       .min(1),
   })

@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react'
 import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
+import { retainActiveSkilledHistory } from '@/lib/character/characterSkilledHistory'
 import { groupPlayerHistory } from '@/lib/character/characterSpellHistory'
 import type { Character } from '@/types/character'
 import type { PendingPlayerHistoryEntry } from '@/types/characterHistory'
@@ -34,7 +35,10 @@ export function useEditingCharacter() {
 
 export function createCharacterEditingDraft(
   character: Character | null,
-  initialHistory: readonly PendingPlayerHistoryEntry[] = [],
+  {
+    initialHistory = [],
+    creating = false,
+  }: { initialHistory?: readonly PendingPlayerHistoryEntry[]; creating?: boolean } = {},
 ) {
   return createStore<
     CharacterEditingState & { pendingHistory: readonly PendingPlayerHistoryEntry[] }
@@ -50,9 +54,10 @@ export function createCharacterEditingDraft(
         toast.error('The choice could not be applied to this draft.')
         return
       }
+      const accepted = groupPlayerHistory(pendingHistory, events)
       set({
         activeCharacter: parsed.data,
-        pendingHistory: groupPlayerHistory(pendingHistory, events),
+        pendingHistory: creating ? retainActiveSkilledHistory(accepted, parsed.data) : accepted,
       })
     },
   }))

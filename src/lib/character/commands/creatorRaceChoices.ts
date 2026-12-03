@@ -4,6 +4,7 @@ import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { hasResolvedRaceAbilitySelection } from '@/lib/character/raceAbilityState'
 import type { ToolProficiencyPools } from '@/lib/character/toolProficiencyChoices'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
+import { getFixedFeatOptionKey } from '@/lib/featGrants'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { isSelectedRaceOwner } from '@/lib/provenance/raceOwnership'
 import type { Feat5e, Spell5e } from '@/types/5etools'
@@ -118,13 +119,15 @@ export function synchronizeCreatorRaceChoices(
       const [oldFeat] = getFeatChoiceSelectedRefs(previous)
       const [newFeat] = getFeatChoiceSelectedRefs(choice)
       if (JSON.stringify(oldFeat) === JSON.stringify(newFeat)) continue
-      if (oldFeat && !newFeat)
+      const sameTarget =
+        oldFeat && newFeat && getFeatSelectionKey(oldFeat) === getFeatSelectionKey(newFeat)
+      const resetSetup = sameTarget && oldFeat.options && !newFeat?.options
+      if (oldFeat && (!newFeat || resetSetup))
         apply(
           removeFeatChoiceCommand(current, current.provenance, id, oldFeat.name, oldFeat.source),
         )
       if (newFeat) {
-        const sameTarget = oldFeat && getFeatSelectionKey(oldFeat) === getFeatSelectionKey(newFeat)
-        if (!sameTarget)
+        if (!sameTarget || resetSetup)
           apply(
             resolveFeatChoiceCommand(current, current.provenance, id, {
               name: newFeat.name,
@@ -186,12 +189,20 @@ export function synchronizeCreatorRaceChoices(
     }
   }
   const previousFeatOptions = getFeatSetupOwners(before, feats)
+  const replayedFixedOptions = new Set<string>()
   for (const { target, provider, options, focusKey } of getFeatSetupOwners(raceDraft, feats)) {
-    if (!target.fixedGrant || !provider || !isSelectedRaceOwner(provider, raceDraft) || !options)
-      continue
+    if (!target.fixedGrant || !provider || !isSelectedRaceOwner(provider, raceDraft)) continue
+    const key = getFixedFeatOptionKey(target.name, target.source, target.grantVariant)
+    if (replayedFixedOptions.has(key)) continue
+    replayedFixedOptions.add(key)
     const previous = previousFeatOptions.find((row) => row.focusKey === focusKey)?.options
     if (JSON.stringify(previous) === JSON.stringify(options)) continue
-    applyFeatOptions(target, previous, options)
+    applyFeatOptions(target, previous, options ?? {})
+    if (!options) {
+      const fixedFeatOptions = { ...current.fixedFeatOptions }
+      delete fixedFeatOptions[key]
+      current = { ...current, fixedFeatOptions }
+    }
   }
   current = applyCreatorRaceAsi(
     current,

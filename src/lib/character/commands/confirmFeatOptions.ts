@@ -1,4 +1,5 @@
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
+import { describeSkilledSkillChange } from '@/lib/character/characterSkilledHistory'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
 import { resolveFeatSetupOwner } from '@/lib/character/featSetupOwners'
@@ -76,5 +77,8 @@ export function confirmFeatOptionsCommand(
     result.provenanceUpdate === character.provenance
   )
     throw new RangeError('These choices could not be applied to the current feat.')
-  return projectProficiencyCommandResult(character, result, catalogs)
+  const skilledChange = authority
+    ? describeSkilledSkillChange(character, authority.target, authority.label, current, selections)
+    : undefined
+  return { ...projectProficiencyCommandResult(character, result, catalogs), skilledChange }
 }

@@ -23,7 +23,7 @@ export function getSkilledSkillAuthority(
   const pool = [...new Set(skillNames.map(normalizeKey))].filter(
     (name) => retained.has(name) || (available && !proficient.has(name)),
   )
-  return { target: owner.target, options: owner.options, pool }
+  return { target: owner.target, options: owner.options, label: owner.label, pool }
 }
 
 export function getSkilledSkillPool(

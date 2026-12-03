@@ -46,9 +46,24 @@ export interface PendingClassProgressionHistoryEntry extends CharacterHistoryEve
   after: CharacterClassEntry | null
 }
 
+export interface SkilledSkillChange {
+  feat: { name: 'Skilled'; source: 'PHB' | 'XPHB' }
+  owner: string
+  origin?: { type: 'race' | 'subrace' | 'background'; name: string; source: string }
+  ownerLabel: string
+  before: string[]
+  after: string[]
+}
+
+export interface PendingSkilledSkillHistoryEntry extends CharacterHistoryEvent, SkilledSkillChange {
+  actor: 'player'
+  kind: 'skilled-skills'
+}
+
 export type PendingPlayerHistoryEntry =
   | PendingSpellHistoryEntry
   | PendingClassProgressionHistoryEntry
+  | PendingSkilledSkillHistoryEntry
 export type PendingCharacterHistoryEntry =
   | PendingPlayerHistoryEntry
   | PendingCatalogSpellHistoryEntry

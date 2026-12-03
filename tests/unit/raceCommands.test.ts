@@ -9,6 +9,7 @@ import {
 } from '@/components/character/wizard/creatorChoiceGroups'
 import { parseRaces } from '@/lib/5etools/parsers/races'
 import { replaceCreatorProficiencyChoices } from '@/lib/character/commands/creatorProficiencyChoices'
+import { synchronizeCreatorRaceChoices } from '@/lib/character/commands/creatorRaceChoices'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
   commitFeatOptionsCommand,
@@ -292,6 +293,62 @@ describe('race commands', () => {
     ).toMatchObject([
       { name: 'Skilled', options: { skills: ['insight', 'perception', 'survival'] } },
     ])
+  })
+
+  test('Creator treats two fixed racial providers as one setup in overlap and replay', () => {
+    const race: Race5e = { name: 'Variant Human', source: 'PHB', feats: [{ 'skilled|phb': true }] }
+    const subrace: Race5e = { name: 'Trailborn', source: 'PHB', feats: [{ 'skilled|phb': true }] }
+    const empty = makeCharacterFixture({ race: '', raceSource: '', originSystem: '2014' })
+    const raceDraft = applyCharacterCommandResult(
+      empty,
+      applyRaceSelectionCommand(empty, empty.provenance, race, subrace, 0, resolveNoChoices),
+    )
+    const feat = (
+      JSON.parse(readFileSync('tests/fixtures/skilledFeatSources.json', 'utf8')) as Feat5e[]
+    ).find(({ source }) => source === 'PHB')!
+    const configured = applyCharacterCommandResult(
+      raceDraft,
+      commitFeatOptionsCommand(
+        raceDraft,
+        raceDraft.provenance,
+        { name: feat.name, source: feat.source, fixedGrant: true },
+        { skills: ['insight', 'perception', 'stealth'] },
+      ),
+    )
+    const complete = {
+      ...configured,
+      provenance: addGrant(
+        configured.provenance,
+        'skills',
+        'stealth',
+        makeSourceTag('background', 'Criminal', 'fixed', 'PHB'),
+      ),
+    }
+    expect(configured.provenance.feats.skilled).toHaveLength(2)
+    const rules = { ...emptyChoiceCatalog, feats: [feat] }
+    expect(getCreatorProficiencyOverlaps(configured, rules, 'race', complete)).toMatchObject([
+      { owner: 'Skilled', previous: 'stealth' },
+    ])
+    const result = synchronizeCreatorRaceChoices(
+      complete,
+      raceDraft,
+      configured,
+      { parentRace: race, subraceData: subrace, mergedRace: race, subraceIsNested: true },
+      {
+        feats: [feat],
+        spells: [],
+        lookups: {},
+        toolPools: buildToolSubtypeOptionsByKind(emptyChoiceCatalog),
+        effectiveCharacter: (draft) => draft,
+      },
+    )
+    expect(result.fixedFeatOptions?.['skilled|phb|']).toBeUndefined()
+    expect(result.provenance.feats.skilled).toEqual(configured.provenance.feats.skilled)
+    expect(result.provenance.proficiencies.skills.stealth).toEqual([
+      expect.objectContaining({ sourceName: 'Criminal', grantType: 'fixed' }),
+    ])
+    expect(result.proficiencies.skills).toContain('stealth')
+    expect(result.proficiencies.skills).not.toContain('perception')
   })
 
   test('an unmatched tool pick still uses its original source branch', () => {
