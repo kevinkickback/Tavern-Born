@@ -2,9 +2,9 @@ import { createContext, useContext } from 'react'
 import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
-import { groupDraftSpellHistory } from '@/lib/character/characterSpellHistory'
+import { groupPlayerHistory } from '@/lib/character/characterSpellHistory'
 import type { Character } from '@/types/character'
-import type { PendingSpellHistoryEntry } from '@/types/characterHistory'
+import type { PendingPlayerHistoryEntry } from '@/types/characterHistory'
 import { parseCharacterUpdate, useCharacterStore } from './characterStore'
 
 interface CharacterEditingState {
@@ -13,7 +13,7 @@ interface CharacterEditingState {
   updateCharacter: (
     id: string,
     updates: Partial<Character>,
-    spellHistory?: readonly PendingSpellHistoryEntry[],
+    pendingHistory?: readonly PendingPlayerHistoryEntry[],
   ) => void | Promise<void>
 }
 
@@ -34,26 +34,26 @@ export function useEditingCharacter() {
 
 export function createCharacterEditingDraft(
   character: Character | null,
-  initialHistory: readonly PendingSpellHistoryEntry[] = [],
+  initialHistory: readonly PendingPlayerHistoryEntry[] = [],
 ) {
-  return createStore<CharacterEditingState & { spellHistory: readonly PendingSpellHistoryEntry[] }>(
-    (set, get) => ({
-      activeCharacter: character,
-      editSession: Symbol(),
-      spellHistory: initialHistory,
-      updateCharacter: (id, updates, events = []) => {
-        const { activeCharacter: current, spellHistory } = get()
-        if (current?.id !== id) return
-        const parsed = parseCharacterUpdate(current, updates)
-        if (!parsed.data) {
-          toast.error('The choice could not be applied to this draft.')
-          return
-        }
-        set({
-          activeCharacter: parsed.data,
-          spellHistory: groupDraftSpellHistory(spellHistory, events),
-        })
-      },
-    }),
-  )
+  return createStore<
+    CharacterEditingState & { pendingHistory: readonly PendingPlayerHistoryEntry[] }
+  >((set, get) => ({
+    activeCharacter: character,
+    editSession: Symbol(),
+    pendingHistory: initialHistory,
+    updateCharacter: (id, updates, events = []) => {
+      const { activeCharacter: current, pendingHistory } = get()
+      if (current?.id !== id) return
+      const parsed = parseCharacterUpdate(current, updates)
+      if (!parsed.data) {
+        toast.error('The choice could not be applied to this draft.')
+        return
+      }
+      set({
+        activeCharacter: parsed.data,
+        pendingHistory: groupPlayerHistory(pendingHistory, events),
+      })
+    },
+  }))
 }

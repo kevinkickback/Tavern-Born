@@ -40,6 +40,7 @@ import {
   rollDie,
 } from '@/lib/calculations/gameRules'
 import { isSubclassEligible } from '@/lib/calculations/subclassEligibility'
+import { captureProgressionHistory } from '@/lib/character/characterProgressionHistory'
 import { advanceClassLevel } from '@/lib/character/commands/advanceClassLevel'
 import {
   getClassProgressionRestriction,
@@ -478,7 +479,12 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
       toast.error('The character or source rules changed. Reopen the wizard to update the draft.')
       return
     }
-    store.updateCharacter(character.id, projected, editor.getState().spellHistory)
+    const history = captureProgressionHistory(
+      character,
+      projected,
+      editor.getState().pendingHistory,
+    )
+    store.updateCharacter(character.id, projected, history)
     if (useCharacterStore.getState().activeCharacter === character) {
       toast.error('The level could not be applied. Your draft is still open.')
       return

@@ -43,6 +43,7 @@ import {
   getHitDiceFromClass,
   MAX_CHARACTER_LEVEL,
 } from '@/lib/calculations/gameRules'
+import { captureProgressionHistory } from '@/lib/character/characterProgressionHistory'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
 import { advanceClassLevel } from '@/lib/character/commands/advanceClassLevel'
 import {
@@ -157,7 +158,7 @@ export function ClassProgressionControls({
     ) {
       throw new RangeError('The character or source rules changed. Try the action again.')
     }
-    updateCharacter(character.id, draft)
+    updateCharacter(character.id, draft, captureProgressionHistory(character, draft))
     if (useCharacterStore.getState().activeCharacter === character) {
       throw new RangeError('The level changes could not be applied.')
     }
@@ -226,7 +227,6 @@ export function ClassProgressionControls({
       const newProgression = classProgression.map((entry, index) =>
         index === targetIndex ? { ...entry, levels: pending.classLevel } : entry,
       )
-      let result: ReturnType<typeof applyLevelUp>
       try {
         if (useCharacterStore.getState().activeCharacter !== character)
           throw new RangeError('The character changed. Review the level before confirming.')
@@ -242,7 +242,7 @@ export function ClassProgressionControls({
           throw new RangeError(
             'The discipline source changed. Review the choices before confirming.',
           )
-        result = applyLevelUp(
+        const result = applyLevelUp(
           character,
           character.provenance,
           newProgression,
@@ -250,14 +250,11 @@ export function ClassProgressionControls({
           calculationContext,
           replacement,
         )
+        commitProgression(applyCharacterCommandResult(character, result))
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'Could not add the level.')
         return
       }
-      updateCharacter(character.id, {
-        ...result.characterPatch,
-        provenance: result.provenanceUpdate,
-      })
       toast.success(`${pending.className} is now level ${pending.classLevel}.`)
       return true
     }

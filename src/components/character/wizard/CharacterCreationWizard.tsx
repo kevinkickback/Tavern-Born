@@ -37,7 +37,7 @@ import { ABILITY_SCORE_MIN, POINT_BUY_MIN } from '@/lib/calculations/gameRules'
 import { isFixedBackgroundAbilityBlock } from '@/lib/calculations/originAbilityChoices'
 import { normalizeBackgroundForOriginSystem } from '@/lib/calculations/originSystem'
 import { getVariantRuleContentAvailability } from '@/lib/calculations/variantRuleAvailability'
-import { captureSpellHistory, groupDraftSpellHistory } from '@/lib/character/characterSpellHistory'
+import { captureSpellHistory, groupPlayerHistory } from '@/lib/character/characterSpellHistory'
 import {
   applyBackgroundAbilityChoicesCommand,
   applyBackgroundSelectionCommand,
@@ -347,7 +347,7 @@ export function CharacterCreationWizard({
       return
     const old = canRetainOriginDraft ? choicesDraft?.store.getState().activeCharacter : undefined
     const creating = !old
-    let spellHistory = old ? (choicesDraft?.store.getState().spellHistory ?? []) : []
+    let pendingHistory = old ? (choicesDraft?.store.getState().pendingHistory ?? []) : []
     try {
       let character =
         old ??
@@ -414,8 +414,8 @@ export function CharacterCreationWizard({
           ),
         )
         if (beforeClassChange.managedClassSpellChoices?.length) {
-          spellHistory = groupDraftSpellHistory(
-            spellHistory,
+          pendingHistory = groupPlayerHistory(
+            pendingHistory,
             captureSpellHistory(
               beforeClassChange,
               character,
@@ -472,7 +472,7 @@ export function CharacterCreationWizard({
         setChoicesDraft({
           rulesKey,
           raceSnapshot,
-          store: createCharacterEditingDraft(character, spellHistory),
+          store: createCharacterEditingDraft(character, pendingHistory),
         })
       }
       setOriginDraftError(undefined)
@@ -582,7 +582,7 @@ export function CharacterCreationWizard({
               hitPoints: { ...character.hitPoints, current: maximum },
             }),
           },
-          editing?.spellHistory,
+          editing?.pendingHistory,
         )
         setActiveCharacter(saved.id)
         resetAndClose()

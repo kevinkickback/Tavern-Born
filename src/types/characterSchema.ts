@@ -18,6 +18,7 @@ import { getInvalidOptionalClassAdoptionIndexes } from '@/lib/character/optional
 import { isReservedProficiencyCheckNoteId } from '@/lib/provenance/conditionalProficiencyIdentity'
 import { getInvalidFeatSelectionPaths } from '@/lib/provenance/featSelectionValidation'
 import { getInvalidNativeRacialSpellPaths } from '@/lib/provenance/nativeRacialSpellValidation'
+import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { getInvalidRaceAbilityChoicePaths } from '@/lib/provenance/raceAbilityChoiceIdentity'
 import {
   getUnselectedRaceOwnerPaths,
@@ -115,13 +116,28 @@ const managedHistoryValue = managedClassSpellChoiceSchema.shape.target.extend({
   prepared: z.boolean(),
 })
 
-const spellHistoryBase = z.object({
+const characterClassEntrySchema = z.object({
+  name: z.string().min(1),
+  source: z.string().min(1),
+  levels: z.number().int().min(1).max(MAX_CHARACTER_LEVEL),
+  subclass: z.string().optional(),
+  subclassSource: z.string().optional(),
+})
+
+const nonBlankHistoryText = z.string().refine((value) => Boolean(value.trim()), {
+  message: 'History identity text cannot be blank.',
+})
+
+const characterHistoryBase = z.object({
   id: z.uuid(),
   operationId: z.uuid(),
   order: z.number().int().positive(),
   at: z.iso.datetime(),
+  ownerLabel: nonBlankHistoryText,
+})
+
+const spellHistoryBase = characterHistoryBase.extend({
   slot: managedClassSpellChoiceSchema.shape.slot,
-  ownerLabel: z.string().min(1),
 })
 
 const managedSpellHistoryEntry = spellHistoryBase
@@ -171,17 +187,60 @@ const catalogSpellHistoryEntry = spellHistoryBase
     { message: 'Catalog history must change the status of the same saved spell printing.' },
   )
 
+const classProgressionValue = characterClassEntrySchema
+  .extend({
+    name: nonBlankHistoryText,
+    source: nonBlankHistoryText,
+    subclass: nonBlankHistoryText.optional(),
+    subclassSource: nonBlankHistoryText.optional(),
+  })
+  .strict()
+  .refine(({ subclass, subclassSource }) => !!subclass === !!subclassSource, {
+    message: 'Class progression history requires an exact subclass printing.',
+  })
+  .nullable()
+
+const classProgressionHistoryEntry = characterHistoryBase
+  .extend({
+    actor: z.literal('player'),
+    kind: z.literal('class-progression'),
+    before: classProgressionValue,
+    after: classProgressionValue,
+  })
+  .strict()
+  .refine(
+    ({ before, after }) => {
+      if (!before || !after) return !!(before || after)
+      return (
+        normalizeOwnerIdentity(before.name) === normalizeOwnerIdentity(after.name) &&
+        normalizeOwnerIdentity(before.source) === normalizeOwnerIdentity(after.source) &&
+        (before.levels !== after.levels ||
+          normalizeOwnerIdentity(before.subclass) !== normalizeOwnerIdentity(after.subclass) ||
+          normalizeOwnerIdentity(before.subclassSource) !==
+            normalizeOwnerIdentity(after.subclassSource))
+      )
+    },
+    { message: 'Class progression history requires a change to the same exact class.' },
+  )
+
 const characterHistorySchema = z
   .object({
     version: z.literal(1),
     entries: z
       .array(
         z
-          .discriminatedUnion('kind', [managedSpellHistoryEntry, catalogSpellHistoryEntry])
-          .refine(({ slot }) => isManagedClassSpellSlot(slot), {
-            path: ['slot'],
-            message: 'Spell history requires a valid managed spell slot.',
-          }),
+          .discriminatedUnion('kind', [
+            managedSpellHistoryEntry,
+            catalogSpellHistoryEntry,
+            classProgressionHistoryEntry,
+          ])
+          .refine(
+            (entry) => entry.kind === 'class-progression' || isManagedClassSpellSlot(entry.slot),
+            {
+              path: ['slot'],
+              message: 'Spell history requires a valid managed spell slot.',
+            },
+          ),
       )
       .min(1),
   })
@@ -225,14 +284,6 @@ const variantRulesSchema = z
     allowAbilityScoresAbove20: z.boolean().optional(),
   })
   .strict()
-
-const characterClassEntrySchema = z.object({
-  name: z.string().min(1),
-  source: z.string().min(1),
-  levels: z.number().int().min(1).max(MAX_CHARACTER_LEVEL),
-  subclass: z.string().optional(),
-  subclassSource: z.string().optional(),
-})
 
 const hitPointGainSchema = z
   .object({

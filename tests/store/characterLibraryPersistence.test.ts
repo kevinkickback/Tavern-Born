@@ -36,7 +36,7 @@ import { useCharacterStore, validateCharacterData } from '@/store/characterStore
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { DataSourceConfig, Race5e, Spell5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
-import type { CharacterHistory } from '@/types/characterHistory'
+import type { CharacterHistory, PendingSpellHistoryEntry } from '@/types/characterHistory'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeGameDataFixture, makeSpellFixture } from '../fixtures/gameDataFixtures'
@@ -233,6 +233,34 @@ describe('acknowledged character library in IndexedDB', () => {
   test('a new character is available to a fresh storage read when creation completes', async () => {
     const created = await useCharacterStore.getState().createNewCharacter({ name: 'Durable Hero' })
     expect(await readCharacters()).toEqual([created])
+  })
+
+  test('rejects a portable class progression event with a blank class printing', () => {
+    const character = makeCharacterFixture({
+      history: {
+        version: 1,
+        entries: [
+          {
+            id: crypto.randomUUID(),
+            operationId: crypto.randomUUID(),
+            at: new Date().toISOString(),
+            order: 1,
+            actor: 'player',
+            kind: 'class-progression',
+            ownerLabel: 'Fighter',
+            before: null,
+            after: { name: 'Fighter', source: ' ', levels: 1 },
+          },
+        ],
+      },
+    })
+    const { text, filename } = prepareCharacterDownload(character)
+    const prepared = prepareCharacterImport(text, filename, validateCharacterData)
+    expect(prepared.characters).toEqual([])
+    expect(prepared.failures[0]).toMatchObject({
+      kind: 'validation',
+      reason: expect.stringContaining('History identity text cannot be blank'),
+    })
   })
 
   test('acknowledges exact catalog withdrawal and restoration with the character library', async () => {
@@ -541,7 +569,7 @@ describe('acknowledged character library in IndexedDB', () => {
     const creatorState = creation.getState()
     const created = await useCharacterStore
       .getState()
-      .addCharacter(creatorState.activeCharacter!, creatorState.spellHistory)
+      .addCharacter(creatorState.activeCharacter!, creatorState.pendingHistory)
     expect(created.history?.entries[0].operationId).toBe(created.history?.entries[1].operationId)
     useCharacterStore.getState().setActiveCharacter(created.id)
     function editWizardSpell(
@@ -581,8 +609,12 @@ describe('acknowledged character library in IndexedDB', () => {
     await useCharacterStore.persist.rehydrate()
     useCharacterStore.getState().setActiveCharacter(created.id)
     const reopened = useCharacterStore.getState().activeCharacter!
+    const spellEvents = (reopened.history?.entries ?? []).filter(
+      (entry): entry is PendingSpellHistoryEntry & { order: number } =>
+        entry.kind === 'managed-spell',
+    )
     expect(
-      reopened.history?.entries.map(({ order, slot, before, after }) => [
+      spellEvents.map(({ order, slot, before, after }) => [
         order,
         slot[0],
         before && { name: before.name, source: before.source },
@@ -598,9 +630,7 @@ describe('acknowledged character library in IndexedDB', () => {
       [7, wizardSlot, shield, shield],
     ])
     expect(
-      reopened.history?.entries
-        .slice(-2)
-        .map(({ before, after }) => [before?.prepared, after?.prepared]),
+      spellEvents.slice(-2).map(({ before, after }) => [before?.prepared, after?.prepared]),
     ).toEqual([
       [false, true],
       [true, false],
@@ -628,6 +658,8 @@ describe('acknowledged character library in IndexedDB', () => {
     expect(rejected.failures[0]?.reason).toContain('unique event IDs')
     const impossible = structuredClone(reopened)
     const [cantrip, secondCantrip] = impossible.history!.entries
+    if (cantrip.kind !== 'managed-spell' || secondCantrip.kind !== 'managed-spell')
+      throw new Error('Expected the exact spell events under test')
     cantrip.after!.prepared = true
     secondCantrip.slot[2] = 'unknown-grant'
     const reason = validateCharacterData(impossible)

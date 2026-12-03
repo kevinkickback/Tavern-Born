@@ -1,6 +1,11 @@
 import { expect, type Page, test } from '@playwright/test'
 import { normalizeClassRules } from '@/lib/5etools/classRuleNormalization'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import {
+  prepareCharacterDownload,
+  prepareCharacterImport,
+  prepareLibraryDownload,
+} from '@/lib/character/characterTransfer'
 import type { Class5e, ClassFeatureReference, GameData } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -829,7 +834,12 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
       .map(({ target }) => target),
   ).toEqual([{ name: 'Shield', source: 'XPHB' }])
   const history = applied.history?.entries
-  expect(history?.map(({ before, after }) => [before?.name, after?.name])).toEqual([
+  expect(history?.[0]).toMatchObject({
+    kind: 'class-progression',
+    before: { name: 'Fighter', source: 'XPHB', levels: 3 },
+    after: { name: 'Fighter', source: 'XPHB', levels: 4 },
+  })
+  expect(history?.slice(1).map(({ before, after }) => [before?.name, after?.name])).toEqual([
     [undefined, 'Thunderwave'],
     ['Thunderwave', undefined],
     [undefined, 'Shield'],
@@ -841,6 +851,39 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
       ?.selected.map(({ name }) => name)
       .sort(),
   ).toEqual(['Battleaxe', 'Dagger', 'Greataxe', 'Longbow'])
+
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  const controls = page.getByRole('group', { name: 'Class level controls' })
+  await controls.getByRole('button', { name: 'Remove a level from Fighter' }).click()
+  const remove = page.getByRole('alertdialog', { name: 'Remove Level' })
+  await remove.getByRole('button', { name: 'Remove', exact: true }).click()
+  expect(await saved()).toEqual(applied)
+  await header.getByRole('button', { name: 'Save character' }).click()
+  await expect.poll(async () => (await saved()).classProgression[0].levels).toBe(3)
+  await page.reload()
+  const lowered = await saved()
+  expect(lowered.managedClassSpellChoices?.some(({ slot }) => slot[3] === 4) ?? false).toBe(false)
+  const removal = lowered.history?.entries.slice(history!.length)
+  expect(removal).toEqual([
+    expect.objectContaining({
+      kind: 'class-progression',
+      before: expect.objectContaining({ name: 'Fighter', levels: 4 }),
+      after: expect.objectContaining({ name: 'Fighter', levels: 3 }),
+    }),
+    expect.objectContaining({
+      kind: 'managed-spell',
+      before: expect.objectContaining({ name: 'Shield', source: 'XPHB' }),
+      after: null,
+    }),
+  ])
+  expect(new Set(removal?.map(({ operationId }) => operationId)).size).toBe(1)
+  for (const file of [prepareCharacterDownload(lowered), prepareLibraryDownload([lowered])]) {
+    const transferred = prepareCharacterImport(file.text, file.filename, (data) =>
+      characterPersistenceSchema.safeParse(data).success ? null : 'Invalid character',
+    )
+    expect(transferred.failures).toEqual([])
+    expect(transferred.characters[0].character.history).toEqual(lowered.history)
+  }
 })
 
 test('Creator hides the Wizard spell picker when full and reopens a choice from a pill', async ({

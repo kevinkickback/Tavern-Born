@@ -5,7 +5,7 @@ import { settleOnAbort } from '@/lib/abortable'
 import { MAX_CHARACTER_SIZE, MAX_PORTRAIT_SIZE } from '@/lib/calculations/gameRules'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
 import { captureCatalogSpellHistory } from '@/lib/character/catalogSpellHistory'
-import { appendSpellHistory } from '@/lib/character/characterSpellHistory'
+import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
 import {
   duplicateCharacter,
   getDuplicateCharacterName,
@@ -26,7 +26,7 @@ import {
 } from '@/lib/storage/characterLibrarySnapshot'
 import { createIdbStorage } from '@/lib/storage/idb-storage'
 import type { Character } from '@/types/character'
-import type { PendingSpellHistoryEntry } from '@/types/characterHistory'
+import type { PendingPlayerHistoryEntry } from '@/types/characterHistory'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { registerCatalogCharacterActivation } from './catalogCharacterActivation'
 import { useGameDataStore } from './gameDataStore'
@@ -99,7 +99,7 @@ interface CharacterState {
   setCharacters: (characters: Character[]) => Promise<void>
   addCharacter: (
     character: Character,
-    spellHistory?: readonly PendingSpellHistoryEntry[],
+    pendingHistory?: readonly PendingPlayerHistoryEntry[],
   ) => Promise<Character>
   duplicateCharacter: (id: string) => Promise<Character>
   importCharacters: (
@@ -109,7 +109,7 @@ interface CharacterState {
   updateCharacter: (
     id: string,
     updates: Partial<Character>,
-    spellHistory?: readonly PendingSpellHistoryEntry[],
+    pendingHistory?: readonly PendingPlayerHistoryEntry[],
   ) => void | Promise<void>
   /** Silent system correction. Clean drafts receive the patch in both snapshots;
    * dirty drafts receive it only in-memory so unrelated user edits are never persisted. */
@@ -125,7 +125,7 @@ interface CharacterState {
 
 interface DraftRevision {
   lineage: { acknowledged: Character | undefined }
-  spellHistory: readonly PendingSpellHistoryEntry[]
+  pendingHistory: readonly PendingPlayerHistoryEntry[]
 }
 
 const CHARACTER_STORAGE_NAME = CHARACTER_LIBRARY_KEY
@@ -321,7 +321,7 @@ export const useCharacterStore = create<CharacterState>()(
         if (current) return current
         const revision: DraftRevision = {
           lineage: { acknowledged: get().characters.find(({ id }) => id === draft.id) },
-          spellHistory: [],
+          pendingHistory: [],
         }
         draftRevisions.set(draft, revision)
         return revision
@@ -330,14 +330,14 @@ export const useCharacterStore = create<CharacterState>()(
       const editedDraft = (
         previous: Character,
         next: Character,
-        events: readonly PendingSpellHistoryEntry[] = [],
+        events: readonly PendingPlayerHistoryEntry[] = [],
       ) => {
         const revision = getDraftRevision(previous)
         draftRevisions.set(next, {
           lineage: revision.lineage,
-          spellHistory: events.length
-            ? [...revision.spellHistory, ...events]
-            : revision.spellHistory,
+          pendingHistory: events.length
+            ? [...revision.pendingHistory, ...events]
+            : revision.pendingHistory,
         })
         return { activeCharacter: next, isActiveCharacterDirty: true }
       }
@@ -355,7 +355,7 @@ export const useCharacterStore = create<CharacterState>()(
             throw new CharacterSaveConflictError()
           const parsed = parseCharacterData({
             ...draft,
-            history: appendSpellHistory(durable.history, revision.spellHistory),
+            history: appendCharacterHistory(durable.history, revision.pendingHistory),
             lastModified: new Date().toISOString(),
           })
           if (!parsed.data)
@@ -376,10 +376,10 @@ export const useCharacterStore = create<CharacterState>()(
               const currentDraft =
                 state.activeCharacter && draftRevisions.get(state.activeCharacter)
               if (state.activeCharacter && currentDraft?.lineage === revision.lineage) {
-                const savedIds = new Set(revision.spellHistory.map(({ id }) => id))
+                const savedIds = new Set(revision.pendingHistory.map(({ id }) => id))
                 draftRevisions.set(state.activeCharacter, {
                   ...currentDraft,
-                  spellHistory: currentDraft.spellHistory.filter(({ id }) => !savedIds.has(id)),
+                  pendingHistory: currentDraft.pendingHistory.filter(({ id }) => !savedIds.has(id)),
                 })
               }
               return { isActiveCharacterDirty: true }
@@ -415,7 +415,7 @@ export const useCharacterStore = create<CharacterState>()(
           for (const [character, events] of affected) {
             const saved = parseCharacterData({
               ...character,
-              history: appendSpellHistory(character.history, events),
+              history: appendCharacterHistory(character.history, events),
             })
             if (!saved.data)
               throw new Error(
@@ -542,7 +542,7 @@ export const useCharacterStore = create<CharacterState>()(
           enqueueLibraryOperation(async () => {
             const parsed = parseCharacterData({
               ...character,
-              history: appendSpellHistory(character.history, events),
+              history: appendCharacterHistory(character.history, events),
             })
             if (!parsed.data) {
               throw new Error(parsed.error ?? 'Character could not be added')
@@ -636,7 +636,7 @@ export const useCharacterStore = create<CharacterState>()(
             if (previous.history || events.length) {
               parsed = parseCharacterData({
                 ...parsed.data,
-                history: appendSpellHistory(previous.history, events),
+                history: appendCharacterHistory(previous.history, events),
               })
               if (!parsed.data) throw new Error(parsed.error ?? 'Character could not be updated')
             }
@@ -757,7 +757,7 @@ export const useCharacterStore = create<CharacterState>()(
           set((state) => {
             const found = id ? state.characters.find((c) => c.id === id) || null : null
             if (found)
-              draftRevisions.set(found, { lineage: { acknowledged: found }, spellHistory: [] })
+              draftRevisions.set(found, { lineage: { acknowledged: found }, pendingHistory: [] })
             return {
               activeCharacterId: id,
               activeCharacter: found,

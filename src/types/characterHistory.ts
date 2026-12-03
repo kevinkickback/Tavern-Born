@@ -1,3 +1,4 @@
+import type { CharacterClassEntry } from './character'
 import type { ClassSpellSelectionPolicy, ManagedClassSpellSlot } from './classCasting'
 
 interface ManagedSpellHistoryValue {
@@ -7,12 +8,15 @@ interface ManagedSpellHistoryValue {
   prepared: boolean
 }
 
-interface SpellHistoryEvent {
+interface CharacterHistoryEvent {
   id: string
   operationId: string
   at: string
-  slot: ManagedClassSpellSlot
   ownerLabel: string
+}
+
+interface SpellHistoryEvent extends CharacterHistoryEvent {
+  slot: ManagedClassSpellSlot
 }
 
 export interface PendingSpellHistoryEntry extends SpellHistoryEvent {
@@ -35,7 +39,21 @@ export interface PendingCatalogSpellHistoryEntry extends SpellHistoryEvent {
   after: CatalogSpellStatus
 }
 
+export interface PendingClassProgressionHistoryEntry extends CharacterHistoryEvent {
+  actor: 'player'
+  kind: 'class-progression'
+  before: CharacterClassEntry | null
+  after: CharacterClassEntry | null
+}
+
+export type PendingPlayerHistoryEntry =
+  | PendingSpellHistoryEntry
+  | PendingClassProgressionHistoryEntry
+export type PendingCharacterHistoryEntry =
+  | PendingPlayerHistoryEntry
+  | PendingCatalogSpellHistoryEntry
+
 export interface CharacterHistory {
   version: 1
-  entries: Array<(PendingSpellHistoryEntry | PendingCatalogSpellHistoryEntry) & { order: number }>
+  entries: Array<PendingCharacterHistoryEntry & { order: number }>
 }

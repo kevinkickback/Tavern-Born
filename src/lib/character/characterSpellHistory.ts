@@ -1,7 +1,8 @@
 import type { Character } from '@/types/character'
 import type {
   CharacterHistory,
-  PendingCatalogSpellHistoryEntry,
+  PendingCharacterHistoryEntry,
+  PendingPlayerHistoryEntry,
   PendingSpellHistoryEntry,
 } from '@/types/characterHistory'
 import type { ManagedClassSpellChoice, ManagedClassSpellSlot } from '@/types/classCasting'
@@ -57,9 +58,9 @@ export function captureSpellHistory(
   })
 }
 
-export function appendSpellHistory(
+export function appendCharacterHistory(
   saved: CharacterHistory | undefined,
-  pending: readonly (PendingSpellHistoryEntry | PendingCatalogSpellHistoryEntry)[],
+  pending: readonly PendingCharacterHistoryEntry[],
 ): CharacterHistory | undefined {
   if (!pending.length) return saved
   const entries = [...(saved?.entries ?? [])]
@@ -73,10 +74,10 @@ export function appendSpellHistory(
   return { version: 1, entries }
 }
 
-export function groupDraftSpellHistory(
-  existing: readonly PendingSpellHistoryEntry[],
-  events: readonly PendingSpellHistoryEntry[],
-): readonly PendingSpellHistoryEntry[] {
+export function groupPlayerHistory(
+  existing: readonly PendingPlayerHistoryEntry[],
+  events: readonly PendingPlayerHistoryEntry[],
+): readonly PendingPlayerHistoryEntry[] {
   if (!events.length) return existing
   const operationId = existing[0]?.operationId ?? events[0].operationId
   return [...existing, ...events.map((event) => ({ ...event, operationId }))]
