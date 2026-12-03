@@ -17,6 +17,7 @@ import { createCharacterCalculationContext } from '@/lib/calculations/characterC
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceOptions'
 import { setOptionalClassAdoptionCommand } from '@/lib/character/commands/optionalClassFeatureCommands'
 import { validateClassChoices } from '@/lib/readiness/classReadiness'
+import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { useClassChoiceController } from '@/pages/build/class/hooks/useClassChoiceController'
 import { BuildOverviewPage } from '@/pages/build/overview/OverviewPage'
@@ -92,6 +93,7 @@ test('Overview navigates to the offered shared ancestry selector at the earned l
       <LocationProbe />
       <Routes>
         <Route path="/build/overview" element={<BuildOverviewPage />} />
+        <Route path="/build/choices" element={<BuildChoicesPage />} />
         <Route path="/build/class" element={<BuildClassPage />} />
       </Routes>
     </MemoryRouter>,
@@ -102,14 +104,16 @@ test('Overview navigates to the offered shared ancestry selector at the earned l
   expect(issue).toBeTruthy()
   fireEvent.click(issue)
   const route = screen.getByLabelText('Current route').textContent!
-  expect(route).toContain('/build/class')
+  expect(route).toContain('/build/choices')
+  const select = await screen.findByRole('button', { name: 'Select Dragon Ancestor' })
+  await waitFor(() => expect(document.activeElement).toBe(select))
+  fireEvent.click(select)
   expect(await screen.findByRole('heading', { name: 'Choose Dragon Ancestor' })).toBeTruthy()
   expect(screen.queryByText(/requires a dragon ancestry choice/)).toBeNull()
   expect(screen.queryByText(/could not safely determine its options or count/)).toBeNull()
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-  const card = screen.getByRole('group', { name: 'Subclass' })
-  await waitFor(() => expect(card.className).toContain('animate-route-focus'))
+  await waitFor(() => expect(document.activeElement).toBe(select))
   expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(saved)
 })
 
@@ -305,6 +309,7 @@ test.each([
     <MemoryRouter initialEntries={['/build/overview']}>
       <Routes>
         <Route path="/build/overview" element={<BuildOverviewPage />} />
+        <Route path="/build/choices" element={<BuildChoicesPage />} />
         <Route path="/build/class" element={<BuildClassPage />} />
       </Routes>
     </MemoryRouter>,
@@ -317,20 +322,23 @@ test.each([
   })
   expect(screen.queryByText(`Restore or clear ${name}`)).toBeNull()
   fireEvent.click(setup().getByRole('link', { name: /^Finish Canny expertise/ }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Select Canny expertise' }))
   expect(await screen.findByRole('heading', { name: 'Choose Canny expertise' })).toBeTruthy()
   fireEvent.click(within(screen.getByRole('dialog')).getByText('Cancel', { selector: 'button' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   await act(async () => {
     useGameDataStore.setState({ gameData: ambiguous })
   })
+  const optionalFeatures = screen.getByRole('button', { name: /^Optional Features.*required$/ })
+  if (optionalFeatures.getAttribute('aria-expanded') === 'false') fireEvent.click(optionalFeatures)
   expect(screen.getByText(/Source unavailable/)).toBeTruthy()
   if (name === 'Deft Explorer')
-    expect(screen.queryByRole('group', { name: 'Canny expertise' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Select Canny expertise' })).toBeNull()
   await act(async () => {
     useGameDataStore.setState({ gameData: exact })
   })
   expect(screen.queryByText(/Source unavailable/)).toBeNull()
-  expect(screen.getByRole('group', { name: 'Canny expertise' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Select Canny expertise' })).toBeTruthy()
   expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(saved)
 })
 

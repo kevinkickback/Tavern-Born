@@ -76,7 +76,7 @@ function replaceCatalog(feats: Feat5e[]) {
 function expectRestoredSelection() {
   expect(screen.getByText('Prerequisites unmet')).toBeTruthy()
   expect(screen.queryByText('Feat data unavailable')).toBeNull()
-  expect(screen.getAllByText('Requested training rules.')).toHaveLength(2)
+  expect(screen.getByText('Requested training rules.')).toBeTruthy()
   expect(screen.queryByText('Competing training rules.')).toBeNull()
   expect(screen.getByRole('button', { name: 'Select Training' }).getAttribute('aria-pressed')).toBe(
     'true',

@@ -19,6 +19,7 @@ interface Props {
   profiles: SpellProfile[]
   owners: NativeRacialSpellOwner[] | null
   layout?: 'workbench'
+  exact?: { choiceId?: string; control?: 'suite' | 'ability' }
   onSetSuite: (profileId: string, suiteId: string | undefined) => void
   onEditChoice: (profileId: string, choiceId: string) => void
   onClearChoice: (profileId: string, choiceId: string, selected: string[]) => void
@@ -30,6 +31,7 @@ export function NativeRacialSpellControls({
   profiles,
   owners,
   layout,
+  exact,
   onSetSuite,
   onEditChoice,
   onClearChoice,
@@ -80,44 +82,45 @@ export function NativeRacialSpellControls({
             })
           }
         }
-        const suiteControls = state.mode === 'alternative' && (
-          <>
-            <Select
-              value={state.suite?.id ?? ''}
-              disabled={!live}
-              onValueChange={(value) => onSetSuite(profile.id, value)}
-            >
-              <SelectTrigger
-                aria-label={`${label} spell suite`}
-                className={isWorkbench ? 'min-w-40 max-w-full' : 'min-w-0 flex-1'}
+        const suiteControls = (!exact || exact.control === 'suite') &&
+          state.mode === 'alternative' && (
+            <>
+              <Select
+                value={state.suite?.id ?? ''}
+                disabled={!live}
+                onValueChange={(value) => onSetSuite(profile.id, value)}
               >
-                <SelectValue placeholder="Choose spell suite" />
-              </SelectTrigger>
-              <SelectContent>
-                {!live && state.suite ? (
-                  <SelectItem value={state.suite.id}>
-                    {state.suite.name ?? 'Selected spell suite'}
-                  </SelectItem>
-                ) : null}
-                {suites?.map((suite) => (
-                  <SelectItem key={suite.id} value={suite.id}>
-                    {suite.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!state.suite}
-              aria-label={`Clear ${label} spell suite`}
-              onClick={() => onSetSuite(profile.id, undefined)}
-            >
-              Clear
-            </Button>
-          </>
-        )
-        const abilityControl = hasAbilityChoice && (
+                <SelectTrigger
+                  aria-label={`${label} spell suite`}
+                  className={isWorkbench ? 'min-w-40 max-w-full' : 'min-w-0 flex-1'}
+                >
+                  <SelectValue placeholder="Choose spell suite" />
+                </SelectTrigger>
+                <SelectContent>
+                  {!live && state.suite ? (
+                    <SelectItem value={state.suite.id}>
+                      {state.suite.name ?? 'Selected spell suite'}
+                    </SelectItem>
+                  ) : null}
+                  {suites?.map((suite) => (
+                    <SelectItem key={suite.id} value={suite.id}>
+                      {suite.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!state.suite}
+                aria-label={`Clear ${label} spell suite`}
+                onClick={() => onSetSuite(profile.id, undefined)}
+              >
+                Clear
+              </Button>
+            </>
+          )
+        const abilityControl = (!exact || exact.control === 'ability') && hasAbilityChoice && (
           <Select value={profile.castingAbility ?? ''} disabled={!live} onValueChange={setAbility}>
             <SelectTrigger
               ref={isWorkbench ? focusAbilityControl : undefined}
@@ -138,6 +141,7 @@ export function NativeRacialSpellControls({
           </Select>
         )
         const choiceRows = profile.choices?.map((choice, index) => {
+          if (exact && exact.choiceId !== choice.id) return null
           const title = choice.isCantrip ? 'Cantrips' : 'Spells'
           const repeated = profile.choices?.some(
             (other) => other.id !== choice.id && !!other.isCantrip === !!choice.isCantrip,

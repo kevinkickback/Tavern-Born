@@ -6,6 +6,7 @@ import {
   type SpellListItem,
 } from '@/lib/calculations/spellProfileDisplayModel'
 import { SpellProfileManager } from '@/pages/spells/components/SpellProfileManager'
+import { ALL_SPELL_FILTERS } from '@/pages/spells/spellFilters'
 import type { Spell5e } from '@/types/5etools'
 
 afterEach(cleanup)
@@ -34,7 +35,7 @@ function listProps(overrides: Partial<ComponentProps<typeof SpellProfileManager>
     label: 'All spells',
     showProfileLabels: true,
     search: '',
-    preparationFilter: 'all' as const,
+    filters: ALL_SPELL_FILTERS,
     models: [],
     additionalItems: [],
     selectionSourceByProfileAndSpell: new Map(),
@@ -119,7 +120,12 @@ test('only manually preparable rows in the unprepared filter use their source li
   })
   const onTogglePrepared = vi.fn()
   const props = listProps({ models, onTogglePrepared })
-  const { rerender } = render(<SpellProfileManager {...props} preparationFilter="unprepared" />)
+  const { rerender } = render(
+    <SpellProfileManager
+      {...props}
+      filters={{ ...ALL_SPELL_FILTERS, preparation: 'unprepared' }}
+    />,
+  )
   expect(screen.getByRole('button', { name: 'Prepare Detect Magic' })).toHaveProperty(
     'disabled',
     true,
@@ -130,7 +136,9 @@ test('only manually preparable rows in the unprepared filter use their source li
   expect(screen.queryByText('Div', { exact: true })).toBeNull()
   expect(screen.queryByText('Light')).toBeNull()
   expect(screen.queryByText('Mage Armor')).toBeNull()
-  rerender(<SpellProfileManager {...props} preparationFilter="prepared" />)
+  rerender(
+    <SpellProfileManager {...props} filters={{ ...ALL_SPELL_FILTERS, preparation: 'prepared' }} />,
+  )
   const lock = screen.getByRole('img', {
     name: /^Always prepared, exempt from the preparation limit\b/,
   })

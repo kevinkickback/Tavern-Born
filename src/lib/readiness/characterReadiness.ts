@@ -1,3 +1,4 @@
+import type { BuildChoice, CollectBuildChoice } from '@/lib/character/buildChoices'
 import type { Character } from '@/types/character'
 import { validateClassChoices } from './classReadiness'
 import {
@@ -28,18 +29,33 @@ export function getCharacterReadiness(
   context: CharacterReadinessContext = {},
 ): CharacterReadinessResult {
   character = context.calculation?.character ?? character
+  const choices = context.includeBuildChoices ? new Map<string, BuildChoice>() : undefined
+  const collect: CollectBuildChoice | undefined = choices
+    ? (choice) => {
+        const previous = choices.get(choice.id)
+        choices.set(
+          choice.id,
+          previous
+            ? {
+                ...choice,
+                issueIds: [...new Set([...(previous.issueIds ?? []), ...(choice.issueIds ?? [])])],
+              }
+            : choice,
+        )
+      }
+    : undefined
   const issues: CharacterReadinessIssue[] = [
     ...validateIdentity(character),
     ...validateBaseScores(character),
-    ...validateProvenanceChoices(character),
+    ...validateProvenanceChoices(character, collect, context.featsByKey),
   ]
   const calculation = context.calculation
   if (calculation) {
     issues.push(
       ...validateSourceReferences(character, calculation),
-      ...validateOriginAbilityChoices(character, calculation),
-      ...validateClassChoices(character, calculation, context.classChoiceCatalogs),
-      ...validateSpells(character, calculation, context.spellsByKey),
+      ...validateOriginAbilityChoices(character, calculation, collect),
+      ...validateClassChoices(character, calculation, context.classChoiceCatalogs, collect),
+      ...validateSpells(character, calculation, context.spellsByKey, collect),
     )
   }
   issues.push(
@@ -47,6 +63,7 @@ export function getCharacterReadiness(
       character,
       context.featsByKey,
       calculation?.lookups.primary.featExpertiseFeats,
+      collect,
     ),
     ...validateEquipment(character, calculation ?? undefined),
     ...validateStartingEquipment(character, calculation ?? undefined),
@@ -72,5 +89,6 @@ export function getCharacterReadiness(
     issues: deduplicated,
     blockingIssues,
     recommendations,
+    ...(choices && { buildChoices: [...choices.values()] }),
   }
 }

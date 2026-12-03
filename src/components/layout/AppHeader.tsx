@@ -28,6 +28,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { getRaceDisplayName } from '@/lib/calculations/raceDisplay'
+import { BUILD_CHOICES_PATH, PROFICIENCY_MANAGEMENT_PATH } from '@/lib/character/buildChoices'
 import { isSettingsPath } from '@/lib/navigation/settingsNavigation'
 import { resolvePortraitSrc } from '@/lib/portraitConstants'
 import { useCharacterStore } from '@/store/characterStore'
@@ -35,10 +36,11 @@ import { useCharacterStore } from '@/store/characterStore'
 const GuidedLevelUpWizard = lazy(() => import('@/components/modals/GuidedLevelUpWizard'))
 
 const PAGE_DETAILS: Array<[prefix: string, title: string, icon: Icon]> = [
+  [PROFICIENCY_MANAGEMENT_PATH, 'Manage Proficiencies', Certificate],
   ['/build/overview', 'Overview', ClipboardText],
   ['/build/adjustments', 'Actions & Effects', HandFist],
   ['/build/ability-scores', 'Ability Scores', Barbell],
-  ['/build/proficiencies', 'Proficiencies', Certificate],
+  [BUILD_CHOICES_PATH, 'Build', Certificate],
   ['/build/background', 'Background', IdentificationCard],
   ['/build/class', 'Class', Sword],
   ['/build/race', 'Race', PersonSimple],

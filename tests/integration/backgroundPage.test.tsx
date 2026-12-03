@@ -9,10 +9,15 @@ import { prepareToolProficiencySources } from '@/lib/5etools/toolProficiencySour
 import { ensureOriginLanguageBaseline } from '@/lib/calculations/languageOrigin'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import {
+  commitFeatOptionsCommand,
+  resolveFeatChoiceCommand,
+} from '@/lib/character/commands/featCommands'
 import { emptyProvenance } from '@/lib/character/createCharacter'
 import { addReadinessFocus, provenanceChoiceReadinessId } from '@/lib/navigation/readinessFocus'
 import { addGrant, makeSourceTag } from '@/lib/provenance'
 import { BuildBackgroundPage } from '@/pages/build/background/BackgroundPage'
+import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Background5e, Feat5e } from '@/types/5etools'
@@ -590,6 +595,71 @@ describe('BackgroundPage', () => {
         'configurable fixture feat'
       ]?.[0].sourceRef,
     ).toBe('TEST')
+  })
+
+  test('Build preserves a retained origin feat on unchanged confirmation and clears only on explicit removal', async () => {
+    const blank = useCharacterStore.getState().activeCharacter!
+    const choiceBackground = {
+      ...background,
+      feats: [{ anyFromCategory: { category: ['O'], count: 1 } }],
+    }
+    const actor = applyCharacterCommandResult(
+      blank,
+      applyBackgroundSelectionCommand(blank, blank.provenance, choiceBackground, [], new Map()),
+    )
+    const choice = actor.provenance.choices.find(({ domain }) => domain === 'feats')!
+    const chosen = applyCharacterCommandResult(
+      actor,
+      resolveFeatChoiceCommand(actor, actor.provenance, choice.id, feat),
+    )
+    const saved = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        chosen,
+        commitFeatOptionsCommand(
+          chosen,
+          chosen.provenance,
+          {
+            ...feat,
+            provenanceChoiceId: choice.id,
+          },
+          { abilityScore: 'str' },
+        ),
+      ),
+    )
+    useCharacterStore.setState({ activeCharacter: saved, characters: [saved] })
+    const data = makeGameDataFixture({ backgrounds: [choiceBackground], feats: [] })
+    useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <BuildChoicesPage />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: /^Feat Selection.*required$/ }))
+    const action = await screen.findByRole('button', { name: /^Change Feat Selection/ })
+    expect(action.closest('li')?.textContent).toContain('Source unavailable')
+    await user.click(action)
+    await user.click(await screen.findByRole('button', { name: 'Change feat' }))
+    const picker = within(await screen.findByRole('dialog', { name: 'Select Feats' }))
+    await user.click(picker.getByRole('button', { name: 'Confirm' }))
+    expect(useCharacterStore.getState().activeCharacter).toEqual(saved)
+    await user.click(
+      await screen.findByRole('button', {
+        name: /Remove Configurable Fixture Feat from Origin Feat/,
+      }),
+    )
+    expect(useCharacterStore.getState().activeCharacter).toEqual(saved)
+    await user.click(screen.getByRole('button', { name: /^Done$/ }))
+    const after = useCharacterStore.getState().activeCharacter!
+    const hasChoiceAbilityBonus = (actor: typeof after) =>
+      actor.provenance.abilityBonuses.some(
+        ({ sourceTag }) => sourceTag.grantVariant === `choice:${choice.id}`,
+      )
+    expect(after.provenance.choices.find(({ id }) => id === choice.id)?.selected).toEqual([])
+    expect(hasChoiceAbilityBonus(saved)).toBe(true)
+    expect(hasChoiceAbilityBonus(after)).toBe(false)
   })
 
   test('an origin feat readiness link scrolls to its option, including when its feat rules disappear', async () => {

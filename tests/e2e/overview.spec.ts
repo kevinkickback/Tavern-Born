@@ -524,7 +524,8 @@ test('Overview keeps setup choices and class actions reachable at different widt
   }
   await actionTrigger.click()
   await allActions.getByRole('link', { name: /^Finish Language 20/ }).click()
-  await expect(page).toHaveURL(/\/build\/proficiencies\?attention=choice%3Atest-language-19/)
+  await expect(page).toHaveURL(/\/build\/choices\?attention=.*test-language-19/)
+  await expect(page.getByRole('button', { name: /Select Languages · Language 20/ })).toBeFocused()
 
   await save.click()
   await expect(save).toBeDisabled()

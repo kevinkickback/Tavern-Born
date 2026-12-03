@@ -266,6 +266,13 @@ test('creates and reloads both rules generations using only the Included SRD', a
       await expect(
         page.getByRole('region', { name: 'Character overview' }).getByText(/\bLevel 2\b/),
       ).toBeVisible()
+      await page.getByRole('link', { name: 'Build', exact: true }).click()
+      await page.getByRole('searchbox', { name: 'Search choices' }).fill('weapon mastery')
+      await page
+        .getByRole('main')
+        .getByRole('button', { name: / required$/ })
+        .click()
+      await expect(page.getByRole('button', { name: 'Change Weapon Mastery' })).toBeVisible()
 
       const saveStatus = page.getByTestId('character-save-status')
       await expect(saveStatus).toHaveText('Unsaved changes')
@@ -298,6 +305,10 @@ test('creates and reloads both rules generations using only the Included SRD', a
     await test.step('check the legacy character remained in the library and open an SRD entry', async () => {
       await page.getByRole('button', { name: 'Characters' }).click()
       await expect(page.getByRole('heading', { level: 3, name: 'SRD Legacy' })).toBeVisible()
+      await openCharacter(page, 'SRD Legacy')
+      await page.getByRole('link', { name: 'Build', exact: true }).click()
+      await page.getByRole('button', { name: /^Languages .* required$/ }).click()
+      await expect(page.getByText(/Dwarvish.*Elvish/)).toBeVisible()
       await page.getByRole('button', { name: 'Compendium' }).click()
       await page.getByLabel('Search compendium').fill('Fireball')
       await page.getByRole('button').filter({ hasText: 'Fireball' }).first().click()

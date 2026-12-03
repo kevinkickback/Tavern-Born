@@ -78,7 +78,7 @@ describe('desktop workspace navigation', () => {
     ).toEqual([
       [undefined, ['Overview']],
       ['Core', ['Race', 'Class', 'Background', 'Ability Scores']],
-      ['Management', ['Proficiencies', 'Feats', 'Spells', 'Equipment']],
+      ['Management', ['Build', 'Feats', 'Spells', 'Equipment']],
       ['Details', ['Portrait', 'Characteristics', 'Conditions', 'Actions & Effects']],
     ])
     expect(screen.queryByRole('link', { name: /^Review/ })).toBeNull()

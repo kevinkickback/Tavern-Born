@@ -45,7 +45,7 @@ describe('ClassStep', () => {
       } as Class5e,
     ]
 
-    const { getByText } = render(
+    const { getByText, getByRole, queryByText } = render(
       <ClassStep
         recursiveLookup={buildRecursiveLookup({})}
         data={{
@@ -63,11 +63,12 @@ describe('ClassStep', () => {
     expect(getByText('Weapon Proficiencies')).toBeTruthy()
     expect(getByText('Tool Proficiencies')).toBeTruthy()
     expect(getByText('Saving Throws')).toBeTruthy()
-    expect(getByText('Spellcasting Stat')).toBeTruthy()
+    expect(getByText('Spellcasting Ability')).toBeTruthy()
     expect(getByText('d6')).toBeTruthy()
     expect(getByText('Intelligence, Wisdom')).toBeTruthy()
-    expect(getByText(/supreme magic-users/i)).toBeTruthy()
-    expect(getByText('Spellcasting')).toBeTruthy()
+    expect(getByText('Intelligence')).toBeTruthy()
+    expect(getByRole('button', { name: 'Spellcasting' })).toBeTruthy()
+    expect(queryByText(/supreme magic-users/i)).toBeNull()
   })
 
   test('selecting a class updates class and source', () => {

@@ -86,10 +86,12 @@ const REMOVE_LEVEL_CONFIRMATION = 'quick-actions-remove-level'
 export function ClassProgressionControls({
   entry,
   onSelectClass,
+  onOpenMulticlass,
   children,
 }: {
   entry?: CharacterClassEntry
   onSelectClass: (key: string) => void
+  onOpenMulticlass?: () => void
   children: (controls: { levelControls?: ReactNode; multiclassControl?: ReactNode }) => ReactNode
 }) {
   const character = useCharacterStore((s) => s.activeCharacter)
@@ -513,12 +515,19 @@ export function ClassProgressionControls({
     </fieldset>
   )
   const multiclassControl = (
-    <Dialog open={multiclassOpen} onOpenChange={setMulticlassOpen}>
+    <Dialog
+      open={multiclassOpen}
+      onOpenChange={(open) => {
+        if (open) onOpenMulticlass?.()
+        setMulticlassOpen(open)
+      }}
+    >
       <DialogTrigger asChild>
         <Button
           variant="outline"
           size="sm"
           className="h-8 w-28 shrink-0 gap-1.5 px-2 text-xs"
+          data-class-multiclass
           disabled={isAtCap}
         >
           <Users aria-hidden /> Multiclass

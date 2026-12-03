@@ -11,9 +11,12 @@ import type {
 import { formatSpellDisplayName, getSchoolName, isRitualSpell } from '@/lib/calculations/spellUtils'
 import { cn } from '@/lib/utils'
 import type { Spell5e } from '@/types/5etools'
+import { countSpellFilters, type SpellFilters } from '../spellFilters'
 import './spell-rows.css'
 
-export type PreparationFilter = 'all' | 'prepared' | 'unprepared'
+function isConcentrationSpell(spell?: Spell5e) {
+  return spell?.duration?.some((duration) => duration.concentration) === true
+}
 
 const SPELL_TAG = 'h-auto rounded px-1.5 py-0 text-[10px] leading-4'
 
@@ -33,7 +36,7 @@ interface Props {
   additionalItems: (SpellListItem & { id: string })[]
   focusProfileId?: string
   search: string
-  preparationFilter: PreparationFilter
+  filters: SpellFilters
   selectionSourceByProfileAndSpell: ReadonlyMap<string, string>
   getSpellByName: (name: string) => Spell5e | undefined
   onTogglePrepared: (profileId: string, spellName: string) => void
@@ -52,7 +55,7 @@ export function SpellProfileManager({
   additionalItems,
   focusProfileId,
   search,
-  preparationFilter,
+  filters,
   selectionSourceByProfileAndSpell,
   getSpellByName,
   onTogglePrepared,
@@ -80,8 +83,13 @@ export function SpellProfileManager({
         !item.alwaysPrepared &&
         !!spell
       const prepared = leveled && (item.prepared || !!item.levelUpPrepared)
-      if (preparationFilter === 'prepared' && !prepared) return
-      if (preparationFilter === 'unprepared' && (!preparable || prepared)) return
+      if (filters.preparation === 'prepared' && !prepared) return
+      if (filters.preparation === 'unprepared' && (!preparable || prepared)) return
+      if (filters.level !== 'all' && filters.level !== String(item.level)) return
+      if (filters.school !== 'all' && filters.school !== spell?.school?.toUpperCase()) return
+      if (filters.tags.includes('ritual') && !isRitualSpell(spell)) return
+      if (filters.tags.includes('concentration') && !isConcentrationSpell(spell)) return
+      if (!filters.components.every((component) => !!spell?.components?.[component])) return
       if (
         query &&
         ![
@@ -130,7 +138,7 @@ export function SpellProfileManager({
             ) || left.key.localeCompare(right.key),
         ),
       }))
-  }, [additionalItems, getSpellByName, models, preparationFilter, search])
+  }, [additionalItems, getSpellByName, models, filters, search])
 
   return (
     <section aria-label={label} ref={ref} className={cn(highlighted && 'animate-route-focus')}>
@@ -275,7 +283,7 @@ export function SpellProfileManager({
                                 <span aria-hidden>R</span>
                               </Badge>
                             )}
-                            {spell?.duration?.some((duration) => duration.concentration) && (
+                            {isConcentrationSpell(spell) && (
                               <Badge
                                 variant="outline"
                                 className={cn(
@@ -325,7 +333,7 @@ export function SpellProfileManager({
       </div>
       {!levels.length && (
         <p className="px-2 py-8 text-center text-sm text-muted-foreground">
-          {search.trim() || preparationFilter !== 'all'
+          {search.trim() || countSpellFilters(filters) > 0
             ? 'No matching spells.'
             : 'No spells assigned yet.'}
         </p>

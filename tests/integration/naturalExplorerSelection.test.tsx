@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
 import { setOptionalClassAdoptionCommand } from '@/lib/character/commands/optionalClassFeatureCommands'
+import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { BuildOverviewPage } from '@/pages/build/overview/OverviewPage'
 import { RulesPage } from '@/pages/rules/RulesPage'
@@ -15,8 +16,10 @@ import {
   makeNaturalExplorerFixture,
   selectNaturalExplorer,
 } from '../fixtures/naturalExplorerFixtures'
+import { openBuildChoice } from '../fixtures/overviewSetup'
 
-beforeEach(() => {
+beforeEach(async () => {
+  await import('@/pages/build/overview/OverviewSections')
   resetCharacterStore()
   useCharacterStore.setState({ isActiveCharacterDirty: false })
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
@@ -42,6 +45,7 @@ function mount(
   return render(
     <MemoryRouter initialEntries={[route]}>
       <Routes>
+        <Route path="/build/choices" element={<BuildChoicesPage />} />
         <Route path="/build/class" element={<BuildClassPage />} />
         <Route
           path="/build/overview"
@@ -102,7 +106,7 @@ test('Overview finishes an actual terrain with the shared modal and strict reope
   const f = makeNaturalExplorerFixture(1)
   mount(f, f.character, '/build/overview')
   fireEvent.click((await overviewActions()).getByRole('link', { name: /^Finish Natural Explorer/ }))
-  await screen.findByRole('dialog')
+  await openBuildChoice('Natural Explorer')
   fireEvent.click(await row('Forest'))
   await confirm()
   const saved = active().classChoiceSelections!.find(
@@ -171,7 +175,7 @@ test.each([
   fireEvent.click(
     (await overviewActions()).getByRole('link', { name: /^Restore or remove Natural Explorer/ }),
   )
-  await screen.findByRole('dialog')
+  await openBuildChoice('Natural Explorer')
   expect(dialog().getByRole('heading', { name: 'Review saved Natural Explorer' })).toBeTruthy()
   await confirm()
   expect(JSON.stringify(active())).toBe(before)
@@ -183,9 +187,7 @@ test.each([
   await act(async () => {
     await useGameDataStore.setState({ gameData: missing.data })
   })
-  const card = await screen.findByRole('group', { name: 'Natural Explorer' })
-  fireEvent.click(within(card).getByRole('button', { name: 'Review saved choice' }))
-  await screen.findByRole('dialog')
+  await openBuildChoice('Natural Explorer')
   fireEvent.click(await row('Forest'))
   await confirm()
   expect(active().classChoiceSelections).toEqual([])
@@ -385,10 +387,14 @@ test('saved gain recovery suppresses only its matching generic warning in Overvi
   expect(actions.getAllByText('Restore or remove Natural Explorer')).toHaveLength(1)
   expect(actions.getAllByText('Review unresolved Natural Explorer choice')).toHaveLength(2)
   fireEvent.click(actions.getByRole('link', { name: /^Restore or remove Natural Explorer/ }))
-  await within(await screen.findByRole('dialog')).findByRole('heading', {
+  const action = await screen.findByRole('button', { name: 'Change Natural Explorer' })
+  expect(action.closest('li')?.textContent).toContain('Level 6')
+  await within(await openBuildChoice('Natural Explorer')).findByRole('heading', {
     name: 'Review saved Natural Explorer',
   })
   fireEvent.click(footer('Cancel'))
+  cleanup()
+  mount(missing, saved, '/build/class?level=6')
   const level = await levelButton(6)
   expect(
     within(level).queryByText(/Natural Explorer favored-terrain rules are unavailable/),

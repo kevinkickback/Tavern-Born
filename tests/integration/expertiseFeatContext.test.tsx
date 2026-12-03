@@ -124,7 +124,6 @@ test('partial Complete Setup offers deliberate full Clear without inventing or r
   f.character = { ...f.character, ...setup.characterPatch, provenance: setup.provenanceUpdate }
   const owner = getFeatSetupOwners(f.character, f.data.feats).find((row) => row.view === 'bonus')!
   mount(f, featSetupOwnerTarget(owner))
-  expect(screen.getByText('Setup pending')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Complete Setup' }))
   fireEvent.click(modal().getByRole('button', { name: 'Clear saved setup' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())

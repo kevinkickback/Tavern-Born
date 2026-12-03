@@ -15,6 +15,7 @@ import { getProficiencyOption } from '@/lib/5etools/classProficiencyIdentity'
 import { refreshClassProficiencyState } from '@/lib/character/classProficiencySelections'
 import { removeSavedSkillProficiencyCommand } from '@/lib/character/commands/skillProficiencyCommands'
 import { getSkillProficiencyChoices } from '@/lib/character/skillProficiencyChoices'
+import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { BuildProficienciesPage } from '@/pages/build/proficiencies/ProficienciesPage'
 import { useCharacterStore } from '@/store/characterStore'
@@ -46,6 +47,7 @@ function mount(
   return render(
     <MemoryRouter initialEntries={[route]}>
       <Routes>
+        <Route path="/build/choices" element={<BuildChoicesPage />} />
         <Route path="/build/class" element={<BuildClassPage />} />
         <Route path="/build/proficiencies" element={<BuildProficienciesPage />} />
       </Routes>
@@ -68,22 +70,23 @@ test('Class and Proficiencies share both Primal gains through strict reopen and 
   )
   const before = JSON.stringify(active())
   fireEvent.click(link)
-  await waitFor(() =>
-    expect(screen.getByLabelText('Nature proficiency', { selector: 'fieldset' })).toBeTruthy(),
-  )
+  const exact = await waitFor(() => {
+    const action = document.activeElement
+    expect(action?.getAttribute('aria-label')).toBe('Select Primal Knowledge skills')
+    expect(action?.closest('li')?.textContent).toContain('Level 3')
+    if (!action) throw new Error('Expected the Build action to have focus')
+    return action
+  })
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(JSON.stringify(active())).toBe(before)
-  fireEvent.pointerDown(
-    within(screen.getByLabelText('Nature proficiency', { selector: 'fieldset' })).getByTitle(
-      'Choose a proficiency source',
-    ),
-    { button: 0, ctrlKey: false },
-  )
-  fireEvent.click(
-    (await screen.findAllByRole('menuitem', { name: /Use Primal Knowledge skills/ })).find((row) =>
-      row.textContent?.includes('level 3'),
-    )!,
-  )
+  fireEvent.click(exact)
+  const picker = within(await screen.findByRole('dialog', { name: 'Primal Knowledge skills' }))
+  fireEvent.keyDown(picker.getByRole('combobox', { name: 'Skill proficiency' }), {
+    key: 'ArrowDown',
+  })
+  fireEvent.click(await screen.findByRole('option', { name: 'Nature' }))
+  expect(active().proficiencies.skills).not.toContain('nature')
+  fireEvent.click(picker.getByRole('button', { name: 'Done' }))
   const saved = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(active())))
   expect(saved.proficiencies.skills).toContain('nature')
   cleanup()

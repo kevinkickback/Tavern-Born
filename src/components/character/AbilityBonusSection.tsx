@@ -7,6 +7,7 @@ export function AbilityBonusSection({
   actions,
   children,
   className,
+  'aria-label': accessibleLabel,
   ...props
 }: Omit<ComponentProps<'section'>, 'title'> & {
   title: string
@@ -17,7 +18,8 @@ export function AbilityBonusSection({
   return (
     <section
       {...props}
-      aria-labelledby={headingId}
+      aria-label={accessibleLabel}
+      aria-labelledby={accessibleLabel ? undefined : headingId}
       className={cn(
         '@container mt-4 border-t border-primary/35 bg-primary/10 px-3 pt-3 pb-1',
         className,

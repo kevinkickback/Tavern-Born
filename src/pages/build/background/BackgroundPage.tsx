@@ -34,7 +34,6 @@ import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCa
 import { useProvenanceLedger } from '@/hooks/character/useProvenanceLedger'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useBackgroundLookup, useFeatLookup, useItemLookup } from '@/hooks/data/useGameData'
-import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
 import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { resolveBackgroundReference } from '@/lib/5etools/entityResolvers'
@@ -59,15 +58,12 @@ import { findFocusedProvenanceChoice, getReadinessFocus } from '@/lib/navigation
 import { applyBackgroundGrants } from '@/lib/provenance/applyBackgroundGrants'
 import { emptyProvenance } from '@/lib/provenance/ledger'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
-import { isHintDismissed, setHintDismissed, subscribeToHintReset } from '@/lib/storage/hints'
 import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
 import { BuildBackgroundDetailsPanel } from '@/pages/build/background/components/DetailsPanel'
 import { getBackgroundProficiencyDetails } from '@/pages/build/background/model/data'
 import { useBackgroundStartingEquipment } from '@/pages/build/background/model/useBackgroundStartingEquipment'
 import { useCharacterStore } from '@/store/characterStore'
-
-const EQUIPMENT_HINT_ID = 'background-starting-equipment'
 
 export function BuildBackgroundPage() {
   const [searchParams] = useSearchParams()
@@ -101,11 +97,6 @@ export function BuildBackgroundPage() {
     '[data-background-workspace] :is([data-slot="split-pane-compact-controls"], [data-slot="split-pane-collapse-controls"])',
     Boolean(character),
   )
-  const [showEquipmentHint, setShowEquipmentHint] = useState(
-    () => !isHintDismissed(EQUIPMENT_HINT_ID),
-  )
-  useEffect(() => subscribeToHintReset(() => setShowEquipmentHint(true)), [])
-
   const filteredBackgrounds = useMemo(() => {
     const search = bgSearch.trim().toLowerCase()
     return orderedBackgrounds.filter(
@@ -167,15 +158,6 @@ export function BuildBackgroundPage() {
       ),
     [backgroundRules.feats, feats, rawFeats],
   )
-  const canShowEquipmentHint =
-    showEquipmentHint &&
-    character?.originSystem === '2024' &&
-    ownerAvailable &&
-    equipmentBlocks.some((block) => !block.isFixed && block.choiceKeys.length > 1)
-  const equipmentHintPosition = useAnchoredHintPosition({
-    enabled: canShowEquipmentHint,
-    selector: '[data-background-equipment-hint]',
-  })
   const optionCountByBackground = useMemo(() => {
     const counts = new Map<string, number>()
     for (const bg of backgrounds) {
@@ -300,22 +282,11 @@ export function BuildBackgroundPage() {
         dismissLabel="Dismiss Background pane hint"
         dismissOnReferenceAction
       >
-        Use these controls to expand or close the background list or background details.
+        Use these controls to collapse or expand the windows.
       </AnchoredHint>
       <WorkspaceBody className="flex overflow-hidden">
         <SplitPane
-          className={cn(
-            'my-0 h-full overflow-visible',
-            !leftCollapsed && !detailCollapsed && 'gap-3',
-          )}
-          leftClassName={cn(
-            'rounded-lg bg-workspace-pane',
-            leftCollapsed ? 'border-0 @min-[840px]:hidden' : 'border border-border',
-          )}
-          rightClassName={cn(
-            'rounded-lg bg-workspace-detail',
-            detailCollapsed ? 'border-0 @min-[840px]:hidden' : 'border border-border',
-          )}
+          className="h-full overflow-visible"
           leftCollapsed={leftCollapsed}
           rightCollapsed={detailCollapsed}
           onLeftCollapsedChange={setLeftCollapsed}
@@ -324,7 +295,6 @@ export function BuildBackgroundPage() {
           onCompactPaneChange={setCompactPane}
           compactLeftLabel="Backgrounds & options"
           compactRightLabel="Background details"
-          rightWidth="@min-[840px]:flex-1"
           left={
             <div className="flex h-full min-h-0 flex-col">
               <WorkspacePaneHeader
@@ -462,7 +432,6 @@ export function BuildBackgroundPage() {
                     <section
                       ref={equipmentChoiceRef}
                       className={equipmentChoiceHighlighted ? 'animate-route-focus' : undefined}
-                      data-background-equipment-hint
                     >
                       {applyCurrentEquipment && (
                         <WorkbenchEquipmentApplication onApply={applyCurrentEquipment} />
@@ -551,17 +520,6 @@ export function BuildBackgroundPage() {
           }
         />
       </WorkspaceBody>
-      <AnchoredHint
-        position={canShowEquipmentHint ? equipmentHintPosition : null}
-        width={288}
-        onDismiss={() => {
-          setHintDismissed(EQUIPMENT_HINT_ID, true)
-          setShowEquipmentHint(false)
-        }}
-        dismissLabel="Dismiss background starting equipment hint"
-      >
-        Choose a starting package for this background. You can change it from its tag.
-      </AnchoredHint>
     </WorkspacePage>
   )
 }

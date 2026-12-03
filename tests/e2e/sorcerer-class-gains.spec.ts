@@ -277,6 +277,13 @@ test('@focused classic Battle Master chooses Maneuvers at the earned Fighter lev
   const actions = page.getByRole('dialog', { name: 'Character setup' })
   await actions.getByRole('link', { name: /^Finish Maneuvers/ }).click()
   await expect(actions).toBeHidden()
+  const selection = page
+    .getByRole('listitem')
+    .filter({ hasText: 'Maneuvers' })
+    .filter({ hasText: 'Level 7' })
+    .getByRole('button', { name: 'Select Maneuvers', exact: true })
+  await expect(selection).toBeFocused()
+  await selection.click()
   const dialog = page.getByRole('dialog')
   const search = dialog.getByRole('textbox', { name: /search/i })
   await search.fill('Precision Attack')
@@ -292,6 +299,7 @@ test('@focused classic Battle Master chooses Maneuvers at the earned Fighter lev
   }
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect(dialog).toBeHidden()
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
   const group = (await openLevel(page, 7)).getByRole('group', { name: 'Maneuvers', exact: true })
   await expect(group.getByText('Complete', { exact: true })).toBeVisible()
   await group.getByRole('button', { name: 'Additional Maneuvers', exact: true }).click()

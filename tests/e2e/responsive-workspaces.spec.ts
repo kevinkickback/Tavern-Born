@@ -3,6 +3,7 @@ import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import {
   ensureStartupPromptResolved,
+  MINIMAL_GAME_DATA,
   seedAppState,
   selectCharacterFromHome,
 } from './helpers/startup'
@@ -11,8 +12,9 @@ const SPLIT_WORKSPACES = [
   { route: '/build/race', heading: 'Race' },
   { route: '/build/class', heading: 'Class' },
   { route: '/build/background', heading: 'Background' },
+  { route: '/build/choices', heading: 'Build' },
   { route: '/build/ability-scores', heading: 'Ability Scores' },
-  { route: '/build/proficiencies', heading: 'Proficiencies' },
+  { route: '/build/overview/proficiencies', heading: 'Manage Proficiencies' },
   { route: '/build/adjustments', heading: 'Actions & Effects' },
   { route: '/feats', heading: 'Feats' },
   { route: '/spells', heading: 'Spells' },
@@ -28,6 +30,16 @@ test('split workspaces remain usable at the minimum app width', async ({ page })
   await page.goto('/')
   await seedAppState(page, {
     sourcePath: 'e2e-responsive-workspaces',
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      races: [
+        {
+          name: 'Human',
+          source: 'PHB',
+          ability: [{ choose: { from: ['str', 'dex'], amount: 1, count: 1 } }],
+        },
+      ],
+    },
     characters: [character],
     activeCharacterId: character.id,
   })
@@ -35,6 +47,7 @@ test('split workspaces remain usable at the minimum app width', async ({ page })
   await ensureStartupPromptResolved(page, 'e2e-responsive-workspaces')
   await selectCharacterFromHome(page, 'Equipment E2E Hero')
   await page.setViewportSize({ width: 1440, height: 800 })
+  await page.evaluate(() => localStorage.setItem('tb:hint-dismissed:race-workspace-panes', 'true'))
   await expect(page.getByRole('complementary', { name: 'Editor navigation' })).toBeVisible()
 
   for (const workspace of SPLIT_WORKSPACES) {
@@ -44,12 +57,18 @@ test('split workspaces remain usable at the minimum app width', async ({ page })
       page.getByRole('banner').getByRole('heading', { name: workspace.heading, exact: true }),
     ).toBeVisible()
 
-    const racePaneHint = page.getByRole('button', { name: 'Dismiss Race pane hint' })
+    const raceSelectionHint = page.getByRole('button', {
+      name: 'Dismiss race selection and options hint',
+    })
     if (workspace.route === '/build/race') {
       await expect(page.getByRole('button', { name: 'Collapse details panel' })).toBeVisible()
-      await expect(racePaneHint).toBeInViewport()
+      await expect(page.getByRole('separator', { name: 'Resize Race Options' })).toBeVisible()
+      await expect(raceSelectionHint).toBeInViewport()
+      await expect(page.getByRole('status').filter({ has: raceSelectionHint })).toContainText(
+        /resize/i,
+      )
       await page.setViewportSize({ width: 900, height: 700 })
-      await expect(racePaneHint).toBeVisible()
+      await expect(raceSelectionHint).toBeVisible()
     } else {
       const dismissHint = page.getByRole('button', { name: /Dismiss .*hint/i }).first()
       if (await dismissHint.isVisible().catch(() => false)) {
@@ -75,7 +94,7 @@ test('split workspaces remain usable at the minimum app width', async ({ page })
     await paneTabs.nth(1).click()
     await expect(paneTabs.nth(1)).toHaveAttribute('aria-selected', 'true')
     if (workspace.route === '/build/race') {
-      await expect(racePaneHint).toHaveCount(0)
+      await expect(raceSelectionHint).toHaveCount(0)
     }
     await expect(rightPane).toBeVisible()
     await expect(leftPane).toBeHidden()
@@ -84,5 +103,84 @@ test('split workspaces remain usable at the minimum app width', async ({ page })
 
     await paneTabs.first().click()
     await expect(leftPane).toBeVisible()
+    if (workspace.route === '/build/race') {
+      await expect(raceSelectionHint).toBeVisible()
+      await raceSelectionHint.click()
+      await expect(raceSelectionHint).toHaveCount(0)
+    }
   }
+})
+
+test('desktop split panes animate both collapse directions for equal and fixed widths', async ({
+  page,
+}) => {
+  const character = JSON.parse(fs.readFileSync('tests/fixtures/equipment-e2e.tbc', 'utf-8')) as {
+    id: string
+  }
+  await page.setViewportSize({ width: 1440, height: 800 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-split-transitions',
+    characters: [character],
+    activeCharacterId: character.id,
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, 'e2e-split-transitions')
+  await selectCharacterFromHome(page, 'Equipment E2E Hero')
+
+  const split = page.locator('[data-slot="split-pane"]')
+  const cases = [
+    { route: '/build/race', side: 'left', name: 'list' },
+    { route: '/build/class', side: 'left', name: 'list' },
+    { route: '/build/class', side: 'right', name: 'details' },
+    { route: '/equipment', side: 'left', name: 'list' },
+    { route: '/equipment', side: 'right', name: 'details' },
+  ] as const
+  for (const { route, side, name } of cases) {
+    await page.goto(`/#${route}`)
+    const pane = split.locator(`[data-slot="split-pane-${side}"]`)
+    await expect(pane).toBeVisible()
+    const expandedWidth = (await pane.boundingBox())!.width
+    for (const action of ['Collapse', 'Expand']) {
+      const button = split.getByRole('button', { name: `${action} ${name} panel` })
+      const { width: middleWidth, gap } = await button.evaluate(async (control, paneSide) => {
+        const workspace = control.closest('[data-slot="split-pane"]')!
+        const target = workspace.querySelector(`[data-slot="split-pane-${paneSide}"]`)!
+        const toggle = control as HTMLButtonElement
+        toggle.click()
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+        const animations = workspace
+          .getAnimations({ subtree: true })
+          .filter(
+            (animation) =>
+              animation instanceof CSSTransition &&
+              ['flex-grow', 'flex-basis', 'column-gap'].includes(animation.transitionProperty),
+          )
+        for (const animation of animations) {
+          animation.pause()
+          animation.currentTime = 150
+        }
+        const other = workspace.querySelector(
+          `[data-slot="split-pane-${paneSide === 'left' ? 'right' : 'left'}"]`,
+        )!
+        const width = target.getBoundingClientRect().width
+        const gap = workspace.clientWidth - width - other.getBoundingClientRect().width
+        for (const animation of animations) animation.finish()
+        return { width, gap }
+      }, side)
+      expect(middleWidth, `${route} ${action} interpolates the pane width`).toBeGreaterThan(20)
+      expect(middleWidth).toBeLessThan(expandedWidth - 20)
+      expect(gap).toBeGreaterThanOrEqual(-1)
+      expect(gap).toBeLessThan(13)
+      if (action === 'Collapse') await expect(pane).toBeHidden()
+      else await expect(pane).toBeVisible()
+    }
+  }
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await split.getByRole('button', { name: 'Collapse details panel' }).click()
+  const pane = split.locator('[data-slot="split-pane-right"]')
+  await expect(pane).toBeHidden()
+  expect(await pane.evaluate((element) => getComputedStyle(element).transitionDuration)).toBe('0s')
 })

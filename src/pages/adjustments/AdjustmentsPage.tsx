@@ -48,18 +48,7 @@ export function AdjustmentsPage() {
       <WorkspaceBody className="flex overflow-hidden">
         <Tabs value={section} onValueChange={selectSection} className="min-h-0 flex-1">
           <SplitPane
-            className={cn(
-              'my-0 h-full overflow-visible',
-              !workbenchCollapsed && !detailCollapsed && 'gap-3',
-            )}
-            leftClassName={cn(
-              'rounded-lg bg-workspace-pane',
-              workbenchCollapsed ? 'border-0' : 'border border-border',
-            )}
-            rightClassName={cn(
-              'rounded-lg bg-workspace-detail',
-              detailCollapsed ? 'border-0' : 'border border-border',
-            )}
+            className="h-full overflow-visible"
             leftCollapsed={workbenchCollapsed}
             rightCollapsed={detailCollapsed}
             onLeftCollapsedChange={setWorkbenchCollapsed}

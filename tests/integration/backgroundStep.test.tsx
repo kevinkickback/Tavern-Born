@@ -80,7 +80,7 @@ describe('BackgroundStep', () => {
     })
   })
 
-  test('uses non-feature text for Background Overview', () => {
+  test('keeps the authored background feature accessible in compact Details', () => {
     const backgrounds: Background5e[] = [
       {
         name: 'Sage',
@@ -96,7 +96,7 @@ describe('BackgroundStep', () => {
       } as Background5e,
     ]
 
-    const { getByText } = render(
+    const { getByRole, queryByText } = render(
       <BackgroundStep
         recursiveLookup={buildRecursiveLookup({})}
         data={{
@@ -109,39 +109,8 @@ describe('BackgroundStep', () => {
       />,
     )
 
-    expect(getByText(/spent years learning the lore/i)).toBeTruthy()
-    expect(getByText(/attempt to learn lore/i)).toBeTruthy()
-  })
-
-  test('uses source-qualified fluff for a 2024 background with no inline entries', () => {
-    const backgrounds: Background5e[] = [
-      {
-        name: 'Acolyte',
-        source: 'XPHB',
-        edition: 'one',
-        fluffEntries: [
-          'You devoted yourself to service in a temple and learned to play a {@item lute|XPHB}.',
-        ],
-      },
-    ]
-
-    const { container, getByText, queryByText } = render(
-      <BackgroundStep
-        recursiveLookup={buildRecursiveLookup({})}
-        data={{
-          ...INITIAL_CHARACTER_DATA,
-          background: 'Acolyte',
-          backgroundSource: 'XPHB',
-        }}
-        onChange={vi.fn()}
-        backgrounds={backgrounds}
-      />,
-    )
-
-    expect(getByText(/devoted yourself to service in a temple/i)).toBeTruthy()
-    const itemTag = container.querySelector('[data-hover-type="item"]')
-    expect(itemTag?.textContent).toBe('lute')
-    expect(itemTag?.getAttribute('data-hover-source')).toBe('XPHB')
-    expect(queryByText(/no background feature details available/i)).toBeNull()
+    expect(getByRole('heading', { name: 'Background Feature' })).toBeTruthy()
+    expect(getByRole('button', { name: 'Researcher' })).toBeTruthy()
+    expect(queryByText(/spent years learning the lore/i)).toBeNull()
   })
 })

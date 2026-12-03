@@ -1,7 +1,6 @@
 import {
   getInvocationRitualBookProducer,
   isInvocationRitualTranscriptionSlot,
-  isSelectedInvocationRitualSlot,
 } from '@/lib/5etools/selectedFeatureSpellIdentity'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { getSchoolName } from '@/lib/calculations/spellUtils'
@@ -12,11 +11,14 @@ import {
   managedClassSpellUniquenessGroup,
 } from '@/lib/character/managedClassSpellIdentity'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
-import {
-  getManagedClassSpellPool,
-  type ManagedClassSpellContext,
-  type ManagedClassSpellStatus,
+import type {
+  ManagedClassSpellContext,
+  ManagedClassSpellStatus,
 } from '@/lib/character/managedClassSpells'
+import {
+  getManagedSpellPickGroups,
+  sharesManagedSpellGainPool,
+} from '@/lib/character/managedSpellPickGroups'
 import {
   getInvocationRitualTranscriptionOffers,
   getSelectedFeatureCantripSetups,
@@ -32,15 +34,6 @@ export interface ClassSpellOffer {
   kind: AcquisitionKind
   label: string
   remaining: number
-}
-
-function sharesGainPool(slot: ManagedClassSpellSlot): boolean {
-  return (
-    slot[1] === 'feature-cantrip' ||
-    isSelectedInvocationRitualSlot(slot) ||
-    (['class-cantrip', 'class-known', 'class-spellbook'].includes(slot[1]) &&
-      !getManagedClassSpellFeatureLabel(slot))
-  )
 }
 
 export function getClassSpellAcquisition(
@@ -69,34 +62,16 @@ export function getClassSpellAcquisition(
         !isInvocationRitualTranscriptionSlot(slot) &&
         !occupied.has(managedClassSpellId(slot)),
     )
-    const gains = new Map<string, ClassSpellOffer['slots']>()
-    for (const slot of vacant) {
-      // These gains share a declaration-level pool, subject to school privileges below.
-      const gainKey = JSON.stringify(sharesGainPool(slot) ? slot.slice(0, 4) : slot)
-      const gain = gains.get(gainKey)
-      if (gain) gain.push(slot)
-      else gains.set(gainKey, [slot])
-    }
     for (const { slot } of getInvocationRitualTranscriptionOffers(
       character,
       entry,
       featureSetups,
     )) {
       while (occupied.has(managedClassSpellId(slot))) slot[4]++
-      gains.set(managedClassSpellId(slot), [slot])
+      vacant.push(slot)
     }
 
-    const pools = [...gains.values()].flatMap((slots) => {
-      const [first, second, ...rest] = slots
-      const pool = getManagedClassSpellPool(character, first, context, statuses)
-      if (!second || !pool.privileged || !pool.schools?.length) return [{ slots, pool }]
-      // The unrestricted ordinal at this gain must retain its own school eligibility.
-      const restricted = getManagedClassSpellPool(character, second, context, statuses)
-      return [
-        { slots: [first] as ClassSpellOffer['slots'], pool },
-        { slots: [second, ...rest] as ClassSpellOffer['slots'], pool: restricted },
-      ]
-    })
+    const pools = getManagedSpellPickGroups(character, vacant, context, statuses)
 
     return pools.flatMap(({ slots, pool }): ClassSpellOffer[] => {
       const [slot] = slots
@@ -141,7 +116,9 @@ export function getClassSpellAcquisition(
           ? ` · Spell level ${pool.allowedLevels[0]}`
           : ''
       const ordinal =
-        feature && kind !== 'ritual' && !sharesGainPool(slot) ? ` · Choice ${slot[4] + 1}` : ''
+        feature && kind !== 'ritual' && !sharesManagedSpellGainPool(slot)
+          ? ` · Choice ${slot[4] + 1}`
+          : ''
       const schools =
         !feature && kind !== 'cantrip' && pool.schools?.length
           ? ` · ${pool.privileged ? 'Any school' : pool.schools.map(getSchoolName).join(' or ')}`

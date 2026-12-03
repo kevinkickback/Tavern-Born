@@ -18,6 +18,7 @@ import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceOptions'
 import { applySkillExpertiseActionCommand } from '@/lib/character/commands/skillExpertiseCommands'
 import { getSkillExpertiseChoices } from '@/lib/character/skillExpertiseChoices'
+import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { BuildOverviewPage } from '@/pages/build/overview/OverviewPage'
 import { BuildProficienciesPage } from '@/pages/build/proficiencies/ProficienciesPage'
@@ -69,6 +70,7 @@ function mount(f: Fixture, saved = f.character, route = '/build/class') {
   return render(
     <MemoryRouter initialEntries={[route]}>
       <Routes>
+        <Route path="/build/choices" element={<BuildChoicesPage />} />
         <Route path="/build/class" element={<BuildClassPage />} />
         <Route
           path="/build/overview"
@@ -204,11 +206,16 @@ test('the additional focus feature is a separate opt-in and creates no item, pro
 })
 
 test('Overview routes the real Canny requirement to shared picker and strictly saves the selected proficient skill', async () => {
+  await import('@/pages/build/overview/OverviewSections')
   const f = makeCannyFixture()
   mount(f, f.character, '/build/overview')
   fireEvent.click(await screen.findByRole('button', { name: /^View all \d+ actions$/ }))
   const allActions = await screen.findByRole('dialog', { name: 'Character setup' })
   fireEvent.click(within(allActions).getByRole('link', { name: /^Finish Canny expertise/ }))
+  const select = await screen.findByRole('button', { name: 'Select Canny expertise' })
+  await waitFor(() => expect(document.activeElement).toBe(select))
+  fireEvent.click(select)
+  await screen.findByRole('heading', { name: 'Choose Canny expertise' })
   fireEvent.click(await option('Survival'))
   await confirm()
   const saved = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(active())))
@@ -252,6 +259,33 @@ test('language replacement and Clear preserve sibling expertise and use the same
   fireEvent.click(await option('Dwarvish'))
   await confirm()
   expect(active().proficiencies.languages).toEqual([])
+  expect(active().proficiencies.expertise).toEqual(['survival'])
+})
+
+test('Build opens the Canny language picker without preselecting its saved languages', async () => {
+  await import('@/pages/build/choices/BuildChoiceEditor')
+  const f = makeCannyFixture()
+  mount(f, configured(f), '/build/choices')
+  const before = active()
+  fireEvent.click(await screen.findByRole('button', { name: /^Languages.*required$/ }))
+  const change = await screen.findByRole('button', { name: /^Change Canny languages$/i })
+  const openBuildLanguages = async () => {
+    fireEvent.click(change)
+    await screen.findByRole('dialog')
+  }
+  await openBuildLanguages()
+  fireEvent.click(await option('Elvish'))
+  fireEvent.click(await option('Giant'))
+  expect(active()).toBe(before)
+  fireEvent.click(footer('Cancel'))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(active()).toBe(before)
+  expect(useCharacterStore.getState().isActiveCharacterDirty).toBe(false)
+  await openBuildLanguages()
+  fireEvent.click(await option('Elvish'))
+  fireEvent.click(await option('Giant'))
+  await confirm()
+  expect(active().proficiencies.languages.slice().sort()).toEqual(['elvish', 'giant'])
   expect(active().proficiencies.expertise).toEqual(['survival'])
 })
 

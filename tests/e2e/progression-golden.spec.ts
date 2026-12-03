@@ -346,9 +346,7 @@ async function chooseWeaponMastery(page: Page, level = 1, count = 3, previous = 
       .click()
   }
   await modal.getByRole('button', { name: 'Confirm' }).click()
-  await expect(
-    group.getByText(`${count - previous} / ${count - previous} chosen`, { exact: true }),
-  ).toBeVisible()
+  await expect(group.getByText('Complete', { exact: true })).toBeVisible()
   for (const name of MASTERY_WEAPONS.slice(previous, count)) {
     await expect(group.getByText(name, { exact: true })).toBeVisible()
   }
@@ -408,7 +406,7 @@ async function chooseSubclass(page: Page, level: number, name: string, dialogNam
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   await page
     .getByRole('region', { name: `Level ${level} options` })
-    .getByRole('group', { name: dialogName })
+    .getByRole('group', { name: dialogName.replace(/^Choose /, ''), exact: true })
     .getByRole('button', { name: 'Choose', exact: true })
     .click()
   const dialog = page.getByRole('dialog', { name: dialogName })
@@ -447,7 +445,6 @@ async function chooseSpellGain(
   const section = page
     .getByRole('region', { name: `Level ${plan.level} options` })
     .getByRole('group', { name: 'Spell Selection', exact: true })
-    .locator('..')
   await section.getByRole('button', { name: /^(Choose|Edit)$/ }).click()
   const draft = page.getByRole('dialog', { name: className + ' spells at level ' + plan.level })
   for (const [kind, names] of [
@@ -904,7 +901,7 @@ test('Creator hides the Wizard spell picker when full and reopens a choice from 
   await expect(row.getByRole('button', { name: 'Remove Light', exact: true })).toBeVisible()
   await expect(row.getByText('Complete', { exact: true })).toHaveCount(0)
   await expect(edit).toBeVisible()
-  await expect(next).toBeDisabled()
+  await expect(next).toBeEnabled()
   await edit.click()
   await pickSpell('Cantrip 1', 'Ray of Frost')
   await draft.getByRole('button', { name: 'Finish', exact: true }).click()

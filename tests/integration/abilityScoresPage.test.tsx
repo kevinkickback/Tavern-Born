@@ -259,12 +259,24 @@ describe('BuildAbilityScoresPage', () => {
     const user = userEvent.setup()
     renderPage()
 
-    expect(screen.getByTestId('background-ability-choices')).toBeTruthy()
-    await user.click(screen.getByLabelText('Background ability bonus +2'))
+    const bonuses = within(
+      screen.getByRole('region', { name: 'Background ability score improvements' }),
+    )
+    expect(bonuses.getByRole('heading', { name: 'Ability Score Improvements' })).toBeTruthy()
+    const row = within(bonuses.getByRole('listitem'))
+    expect(row.getByText('Choose abilities')).toBeTruthy()
+    await user.click(row.getByRole('combobox', { name: 'Background ability bonus +2' }))
     await user.click(screen.getByRole('option', { name: 'STR' }))
 
     expect(useCharacterStore.getState().activeCharacter?.backgroundAsiChoices).toEqual([
       'strength',
+      '',
+    ])
+    expect(bonuses.queryByRole('button', { name: 'Clear bonuses' })).toBeNull()
+    await user.click(row.getByRole('combobox', { name: 'Background ability bonus +2' }))
+    await user.click(screen.getByRole('option', { name: 'DEX' }))
+    expect(useCharacterStore.getState().activeCharacter?.backgroundAsiChoices).toEqual([
+      'dexterity',
       '',
     ])
   })

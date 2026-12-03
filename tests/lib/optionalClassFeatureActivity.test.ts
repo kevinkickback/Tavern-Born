@@ -1,6 +1,9 @@
 import { expect, test } from 'vitest'
 import { OPTIONAL_CLASS_FEATURE_RULES } from '@/lib/5etools/optionalClassFeatureRules'
+import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import { createClassChoiceCatalogs } from '@/lib/character/classChoiceOptions'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
+import { getCharacterReadiness } from '@/lib/readiness/characterReadiness'
 import type { OptionalClassFeatureAdoption, OptionalClassFeatureOwner } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -55,7 +58,7 @@ test.each([
 })
 
 test('permission and old setup cannot infer adoption; OFF and source loss preserve exact intent with distinct reservation', () => {
-  const { catalogs } = makeOptionalClassSourceData()
+  const { data, catalogs } = makeOptionalClassSourceData()
   const character = actor([A(0)])
   const before = JSON.stringify(character)
   const empty = { ...catalogs, optionalClassFeatureSources: [] }
@@ -75,6 +78,18 @@ test('permission and old setup cannot infer adoption; OFF and source loss preser
     ),
   ).toBe(true)
   expect(createOptionalClassFeatureActivity(character, catalogs).states[0].state).toBe('active')
+  const calculation = createCharacterCalculationContext(character, data.lookups!)
+  const buildChoice = (authority: typeof catalogs) =>
+    getCharacterReadiness(character, {
+      calculation,
+      classChoiceCatalogs: createClassChoiceCatalogs(authority),
+      includeBuildChoices: true,
+    }).buildChoices?.find(
+      ({ label, editor }) => label === 'Deft Explorer' && editor?.kind === 'optional-class',
+    )
+  expect(buildChoice(catalogs)?.status).toBe('complete')
+  const pending = buildChoice(empty)
+  expect(pending?.status).toBe('unavailable')
   expect(JSON.stringify(character)).toBe(before)
 })
 

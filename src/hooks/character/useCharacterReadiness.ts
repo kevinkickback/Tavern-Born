@@ -5,7 +5,10 @@ import { getCatalogCharacterReadiness } from '@/lib/readiness/catalogCharacterRe
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Character } from '@/types/character'
 
-export function useCharacterReadiness(character: Character | null | undefined) {
+export function useCharacterReadiness(
+  character: Character | null | undefined,
+  includeBuildChoices = false,
+) {
   const filtered = useCharacterGameDataParams({
     allowedSources: character?.allowedSources,
     originSystem: character?.originSystem,
@@ -15,7 +18,15 @@ export function useCharacterReadiness(character: Character | null | undefined) {
   const itemProperties = useItemPropertyLookup()
   return useMemo(
     () =>
-      character ? getCatalogCharacterReadiness(character, filtered, raw, itemProperties) : null,
-    [character, filtered, raw, itemProperties],
+      character
+        ? getCatalogCharacterReadiness(
+            character,
+            filtered,
+            raw,
+            itemProperties,
+            includeBuildChoices,
+          )
+        : null,
+    [character, filtered, raw, itemProperties, includeBuildChoices],
   )
 }

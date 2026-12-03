@@ -20,7 +20,7 @@ import { useSpellProvenanceMutations } from '@/hooks/character/useSpellProvenanc
 import { useSpellSlots } from '@/hooks/character/useSpellSlots'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useItemTextContext } from '@/hooks/data/useGameData'
-import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
+import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { getClassSpellProfilePolicy } from '@/lib/5etools/classCastingRules'
 import {
   getFixedClassSpellCastingNotes,
@@ -61,24 +61,21 @@ import {
   isSpellProfileReadinessFocus,
 } from '@/lib/navigation/readinessFocus'
 import { buildRecursiveLookup, type RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
-import { isHintDismissed, setHintDismissed } from '@/lib/storage/hints'
 import { cn } from '@/lib/utils'
 import { ManagedClassSpellsDialog } from '@/pages/build/class/components/ManagedClassSpellsDialog'
 import { SpellcastingDetailsCard } from '@/pages/spells/components/SpellcastingDetailsCard'
 import { SpellListHeader, type SpellOffer } from '@/pages/spells/components/SpellListHeader'
 import { SpellNameTooltip } from '@/pages/spells/components/SpellNameTooltip'
-import {
-  type PreparationFilter,
-  SpellProfileManager,
-} from '@/pages/spells/components/SpellProfileManager'
+import { SpellProfileManager } from '@/pages/spells/components/SpellProfileManager'
 import { useCharacterStore } from '@/store/characterStore'
 import type { Spell5e } from '@/types/5etools'
 import type { RaceSpellChoice } from '@/types/character'
 import { NoCharCard } from '../_shared'
 import { NativeRacialSpellControls } from './components/NativeRacialSpellControls'
 import { type ClassSpellOffer, getClassSpellAcquisition } from './spellAcquisition'
+import { ALL_SPELL_FILTERS } from './spellFilters'
 
-const SPELLS_PREPARE_SELECTOR = '[data-spell-prepare-toggle="true"]'
+const SPELLS_PREPARE_SELECTOR = '[data-spell-prepare-toggle="true"]:not(:disabled)'
 const SPELLS_HINT_WIDTH = 300
 
 type ClassSpellView = `class:${string}`
@@ -154,7 +151,7 @@ export function SpellsPage() {
   const [bonusSpellModalOpen, setBonusSpellModalOpen] = useState(false)
   const [classSpellOffer, setClassSpellOffer] = useState<ClassSpellOffer>()
   const [spellSearch, setSpellSearch] = useState('')
-  const [preparationFilter, setPreparationFilter] = useState<PreparationFilter>('all')
+  const [spellFilters, setSpellFilters] = useState(ALL_SPELL_FILTERS)
   const addButtonRef = useRef<HTMLButtonElement>(null)
   const racialPickerReturnRef = useRef<HTMLElement | null>(null)
   const { finishClassSpellChoices } = useSpellProvenanceMutations()
@@ -587,18 +584,12 @@ export function SpellsPage() {
 
   const hasMultipleSpellcastingClasses = spellcastingDetails.length > 1
 
-  const [showPreparedHint, setShowPreparedHint] = useState(
-    () => !isHintDismissed('spells-prepared-caster'),
+  const prepareHint = useOneTimeHint(
+    'spells-prepared-caster',
+    SPELLS_PREPARE_SELECTOR,
+    preparation.length > 0,
+    'start',
   )
-  const hintPosition = useAnchoredHintPosition({
-    enabled: showPreparedHint && preparation.length > 0,
-    selector: SPELLS_PREPARE_SELECTOR,
-  })
-
-  const handleDismissPreparedHint = () => {
-    setShowPreparedHint(false)
-    setHintDismissed('spells-prepared-caster', true)
-  }
 
   const racialProfiles = useMemo(
     () => spellProfiles.filter((p) => p.type === 'racial'),
@@ -799,23 +790,19 @@ export function SpellsPage() {
   return (
     <WorkspacePage className="p-3">
       <AnchoredHint
-        position={showPreparedHint ? hintPosition : null}
+        position={prepareHint.position}
         width={SPELLS_HINT_WIDTH}
-        onDismiss={handleDismissPreparedHint}
+        onDismiss={prepareHint.dismiss}
+        dismissLabel="Dismiss spell preparation hint"
         dismissOnReferenceAction
       >
-        Toggle this circle to mark a spell prepared — as a prepared caster you can freely swap
-        prepared spells between rests.
+        Click here to prepare or unprepare spells.
       </AnchoredHint>
 
       <WorkspaceBody className="flex overflow-hidden">
         <SplitPane
-          className="my-0 h-full overflow-visible"
-          leftClassName={cn(
-            '@container/spell-list rounded-lg',
-            listCollapsed ? 'border-0' : 'border border-border',
-          )}
-          rightClassName={cn('rounded-lg', detailCollapsed ? 'border-0' : 'border border-border')}
+          className="h-full overflow-visible"
+          leftClassName="@container/spell-list"
           leftCollapsed={listCollapsed}
           rightCollapsed={detailCollapsed}
           onLeftCollapsedChange={setListCollapsed}
@@ -865,8 +852,8 @@ export function SpellsPage() {
                 addButtonRef={addButtonRef}
                 search={spellSearch}
                 onSearchChange={setSpellSearch}
-                preparationFilter={preparationFilter}
-                onPreparationFilterChange={setPreparationFilter}
+                filters={spellFilters}
+                onFiltersChange={setSpellFilters}
               />
               <ScrollArea className="flex-1 overflow-hidden">
                 <div className="@container mx-auto w-full max-w-7xl px-3 pt-2 pb-4">
@@ -954,7 +941,7 @@ export function SpellsPage() {
                     additionalItems={visibleInvocationItems}
                     focusProfileId={focusedProfileId}
                     search={spellSearch}
-                    preparationFilter={preparation.length ? preparationFilter : 'all'}
+                    filters={spellFilters}
                     selectionSourceByProfileAndSpell={selectionSourceByProfileAndSpell}
                     getSpellByName={getSpellByName}
                     onTogglePrepared={togglePrepared}

@@ -21,6 +21,7 @@ import { UpdateProgressModal } from '@/components/updates/UpdateProgressModal'
 import { useDataInit } from '@/hooks/data/useDataInit'
 import { useAppUpdatePreference } from '@/hooks/useAppUpdatePreference'
 import { useInstallAppUpdate } from '@/hooks/useInstallAppUpdate'
+import { BUILD_CHOICES_PATH, PROFICIENCY_MANAGEMENT_PATH } from '@/lib/character/buildChoices'
 import { setAccentTheme, setAppearanceTheme } from '@/lib/themeManager'
 import { OverviewRoute } from '@/pages/build/overview/OverviewRoute'
 import { CompendiumSkeleton } from '@/pages/compendium/CompendiumSkeleton'
@@ -51,6 +52,16 @@ const BuildClassPage = lazy(() =>
 const BuildProficienciesPage = lazy(() =>
   import('@/pages/build/proficiencies/ProficienciesPage').then((module) => ({
     default: module.BuildProficienciesPage,
+  })),
+)
+const BuildChoicesPage = lazy(() =>
+  import('@/pages/build/choices/BuildChoicesPage').then(({ BuildChoicesPage }) => ({
+    default: BuildChoicesPage,
+  })),
+)
+const LegacyProficienciesRoute = lazy(() =>
+  import('@/pages/build/choices/BuildChoicesPage').then(({ LegacyProficienciesRoute }) => ({
+    default: LegacyProficienciesRoute,
   })),
 )
 const BuildRacePage = lazy(() =>
@@ -299,7 +310,9 @@ function App() {
                   <Route path="/build/race" element={<BuildRacePage />} />
                   <Route path="/build/class" element={<BuildClassPage />} />
                   <Route path="/build/background" element={<BuildBackgroundPage />} />
-                  <Route path="/build/proficiencies" element={<BuildProficienciesPage />} />
+                  <Route path={BUILD_CHOICES_PATH} element={<BuildChoicesPage />} />
+                  <Route path={PROFICIENCY_MANAGEMENT_PATH} element={<BuildProficienciesPage />} />
+                  <Route path="/build/proficiencies" element={<LegacyProficienciesRoute />} />
                   <Route path="/build/ability-scores" element={<BuildAbilityScoresPage />} />
                   <Route path="/build/adjustments" element={<AdjustmentsPage />} />
                   <Route path="/feats" element={<FeatsPage />} />

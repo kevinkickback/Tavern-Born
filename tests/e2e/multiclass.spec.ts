@@ -196,8 +196,8 @@ test('multiclass Overview and class switching retain both classes after reload',
 
   await expect(levelUpHint).toHaveCount(0)
   const classSwitcher = page.getByRole('combobox', { name: 'Switch class' })
-  const classSwitcherHint = page.getByRole('button', { name: 'Dismiss class switcher hint' })
-  await expect(classSwitcherHint).toBeVisible()
+  const switcherHint = page.getByRole('button', { name: 'Dismiss class switcher hint' })
+  await expect(switcherHint).toBeVisible()
   const selectedClass = page.getByRole('region', { name: 'Selected class' })
   const classLevel = selectedClass.getByRole('status', { name: 'Class level' })
   await expect(selectedClass.getByRole('heading', { name: 'Fighter', exact: true })).toBeVisible()
@@ -205,7 +205,7 @@ test('multiclass Overview and class switching retain both classes after reload',
   await classSwitcher.click()
   await expect(page.getByRole('option', { name: 'Fighter · Level 5' })).toBeVisible()
   await page.getByRole('option', { name: 'Wizard · Level 3' }).click()
-  await expect(classSwitcherHint).toHaveCount(0)
+  await expect(switcherHint).toHaveCount(0)
   await expect(selectedClass.getByRole('heading', { name: 'Wizard', exact: true })).toBeVisible()
   await expect(classLevel).toHaveText('Level 3')
 
@@ -221,7 +221,7 @@ test('multiclass Overview and class switching retain both classes after reload',
   await expect(page).toHaveURL(/\/build\/class$/)
 
   const reloadedSwitcher = page.getByRole('combobox', { name: 'Switch class' })
-  await expect(classSwitcherHint).toHaveCount(0)
+  await expect(switcherHint).toHaveCount(0)
   await reloadedSwitcher.click()
   await expect(page.getByRole('option', { name: 'Fighter · Level 5' })).toBeVisible()
   await expect(page.getByRole('option', { name: 'Wizard · Level 3' })).toBeVisible()

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest'
+import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
 import { managedClassSpellId } from '@/lib/character/managedClassSpellIdentity'
@@ -9,6 +10,7 @@ import { validateClassChoices } from '@/lib/readiness/classReadiness'
 import type { Background5e, Class5e, Feat5e, Item5e, Race5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeClassCastingLayer } from '../fixtures/classCastingFixtures'
 import {
   authorManagedClassSpellFixture,
   makeManagedClassSpellFixtures,
@@ -718,6 +720,37 @@ describe('getCharacterReadiness', () => {
         expect.stringContaining('choice:race-test-feat'),
         expect.stringContaining('fixed:background:Test Background:'),
       ]),
+    )
+  })
+
+  test('groups Artificer class proficiencies and earned choices under one exact source', () => {
+    const data = makeClassCastingLayer('class/class-artificer.json')
+    const entry = { name: 'Artificer', source: 'TCE', levels: 6 }
+    const artificer = data.classes.find(
+      ({ name, source }) => name === entry.name && source === entry.source,
+    )!
+    const character = buildInitialCharacter(
+      {
+        initial: makeCharacterFixture({
+          classProgression: [entry],
+          allowedSources: ['PHB', 'TCE'],
+        }),
+        classEntity: artificer,
+      },
+      new Map(),
+      () => [],
+    )
+    const calculation = createCharacterCalculationContext(character, buildGameDataLookups(data))
+    const baseChoices = getCharacterReadiness(character, {
+      calculation,
+      includeBuildChoices: true,
+    }).buildChoices!.filter(({ source }) => source === 'Artificer (TCE)')
+    expect(baseChoices.map(({ type }) => type)).toEqual(
+      expect.arrayContaining(['Skill Proficiencies', 'Tool Proficiencies', 'Features', 'Spells']),
+    )
+    expect(new Set(baseChoices.map(({ sourceKey }) => sourceKey)).size).toBe(1)
+    expect(new Set(baseChoices.map(({ sourceHeading }) => sourceHeading))).toEqual(
+      new Set(['Class: Artificer']),
     )
   })
 

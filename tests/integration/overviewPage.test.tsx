@@ -357,7 +357,7 @@ describe('BuildOverviewPage', () => {
       <MemoryRouter initialEntries={['/build/overview']}>
         <Routes>
           <Route path="/build/overview" element={<BuildOverviewPage />} />
-          <Route path="/build/proficiencies" element={<ProficiencyDestination />} />
+          <Route path="/build/choices" element={<ProficiencyDestination />} />
         </Routes>
       </MemoryRouter>,
     )
@@ -394,9 +394,14 @@ describe('BuildOverviewPage', () => {
 
     await user.click(blocked)
     expect(screen.getByText('Proficiency destination')).toBeTruthy()
-    expect(screen.getByTestId('destination-search').textContent).toBe(
-      '?attention=choice%3Atest-language-choice',
-    )
+    const attention = new URLSearchParams(
+      screen.getByTestId('destination-search').textContent ?? '',
+    ).get('attention')
+    expect(attention && JSON.parse(attention)).toEqual([
+      'provenance',
+      JSON.stringify(['background', 'test background', 'test']),
+      'test-language-choice',
+    ])
   })
 
   test('keeps required work in the preview when a suggestion precedes a blocker', async () => {

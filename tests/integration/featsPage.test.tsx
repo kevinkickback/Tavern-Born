@@ -315,10 +315,9 @@ describe('FeatsPage bonus feat configuration', () => {
     expect(
       addFeatButton.closest('header')?.contains(screen.getByRole('tablist', { name: 'Feat view' })),
     ).toBe(true)
-    expect(screen.getByRole('status').textContent).toContain(
-      "You can revise a configured feat's spells, skills, or other choices later.",
-    )
-    expect(screen.getByRole('status').textContent).toContain('Edit Setup')
+    expect(
+      within(screen.getByRole('status')).getByRole('button', { name: 'Dismiss hint' }),
+    ).toBeTruthy()
   })
 
   test('resolves and configures a parameterized fixed background feat', async () => {

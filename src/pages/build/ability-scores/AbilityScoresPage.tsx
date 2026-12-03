@@ -214,18 +214,7 @@ export function BuildAbilityScoresPage() {
     <WorkspacePage className="p-3">
       <WorkspaceBody className="flex overflow-hidden">
         <SplitPane
-          className={cn(
-            'my-0 h-full overflow-visible',
-            !leftCollapsed && !detailCollapsed && 'gap-3',
-          )}
-          leftClassName={cn(
-            'rounded-lg bg-workspace-pane',
-            leftCollapsed ? 'border-0' : 'border border-border',
-          )}
-          rightClassName={cn(
-            'rounded-lg bg-workspace-detail',
-            detailCollapsed ? 'border-0' : 'border border-border',
-          )}
+          className="h-full overflow-visible"
           leftCollapsed={leftCollapsed}
           rightCollapsed={detailCollapsed}
           onLeftCollapsedChange={setLeftCollapsed}
@@ -305,16 +294,6 @@ export function BuildAbilityScoresPage() {
                               : choices,
                           )
                         }}
-                        onClear={
-                          bgAsiData.blocks[backgroundBlockIndex]
-                            ? () =>
-                                applyBackgroundAbilityChoices(
-                                  backgroundAbilityEntity,
-                                  backgroundBlockIndex,
-                                  [],
-                                )
-                            : undefined
-                        }
                         sectionRef={backgroundBonusesRef}
                         highlighted={backgroundBonusesHighlighted}
                       />

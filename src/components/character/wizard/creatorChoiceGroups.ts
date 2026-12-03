@@ -459,12 +459,15 @@ export function getCreatorChoiceGroups(
   rules: CreatorChoiceCatalog,
   scope: CreatorChoiceScope,
   effective = character,
+  exactChoiceId?: string,
 ) {
   const isRace = scope === 'race'
   const scopedChoices = character.provenance.choices.filter(
     (choice) =>
-      (isCreatorChoiceOwner(choice.sourceTag, character, scope) ||
-        (scope === 'background' && is2024OriginLanguageChoice(choice))) &&
+      (exactChoiceId === undefined
+        ? isCreatorChoiceOwner(choice.sourceTag, character, scope) ||
+          (scope === 'background' && is2024OriginLanguageChoice(choice))
+        : choice.id === exactChoiceId) &&
       choice.chooseCount > 0 &&
       ['feats', 'skills', 'languages', 'tools', 'armor', 'weapons'].includes(choice.domain),
   )
@@ -596,20 +599,21 @@ export function getCreatorChoiceGroups(
     }
     return choice.selected.length > 0 || options.length > 0
   })
-  const racialProfiles = isRace
-    ? character.spells.spellProfiles.filter(
-        (profile) =>
-          profile.type === 'racial' &&
-          (profile.racial?.mode === 'alternative' ||
-            profile.choices?.some(
-              (choice) =>
-                choice.selected.length > 0 ||
-                getCreatorRacialSpellOptions(choice, rules.spells).length > 0,
-            ) ||
-            (!!profile.racial?.suite && !!profile.castingAbilityOptions?.length)),
-      )
-    : []
-  const featOwners = getFeatSetupOwners(character, rules.feats)
+  const racialProfiles =
+    isRace && exactChoiceId === undefined
+      ? character.spells.spellProfiles.filter(
+          (profile) =>
+            profile.type === 'racial' &&
+            (profile.racial?.mode === 'alternative' ||
+              profile.choices?.some(
+                (choice) =>
+                  choice.selected.length > 0 ||
+                  getCreatorRacialSpellOptions(choice, rules.spells).length > 0,
+              ) ||
+              (!!profile.racial?.suite && !!profile.castingAbilityOptions?.length)),
+        )
+      : []
+  const featOwners = exactChoiceId === undefined ? getFeatSetupOwners(character, rules.feats) : []
   const featOverlaps = getCreatorFeatOverlaps(
     featOwners,
     character,

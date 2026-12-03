@@ -92,6 +92,7 @@ test('Proficiencies Sources shows the complete conditional rule without filled E
 })
 
 test('Overview conditional notes follow source suppression and exact restoration', async () => {
+  await import('@/pages/build/overview/OverviewSections')
   const f = makeConditionalCharacterFixture('Fighter', 'XPHB')
   f.character = f.select(['Fire Rune'])
   const note = deriveConditionalProficiencyNotes(f.character, f.catalogs)[0]

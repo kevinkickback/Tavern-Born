@@ -64,6 +64,7 @@ interface Props {
   onFinish: (requests: readonly ManagedClassSpellRequest[]) => void
   /** Slots that share an owner, pool and earned level, ready to be filled together. */
   acquisitionSlots?: readonly [ManagedClassSpellSlot, ...ManagedClassSpellSlot[]]
+  editSlots?: readonly ManagedClassSpellSlot[]
   returnFocusRef?: RefObject<HTMLElement | null>
 }
 
@@ -79,6 +80,7 @@ export function ManagedClassSpellsDialog({
   onOpenChange,
   onFinish,
   acquisitionSlots,
+  editSlots,
   returnFocusRef,
 }: Props) {
   // The opening snapshot owns expected lifetimes and the captured source adapter until Finish or Cancel.
@@ -88,6 +90,7 @@ export function ManagedClassSpellsDialog({
   const [draft, setDraft] = useState(() => {
     const slots =
       acquisitionSlots ??
+      editSlots ??
       getManagedClassSpellSlots(entry, character, context?.catalogs, {
         effectiveAbilityScores: context?.abilityScores,
         effectiveSpellProfiles: context?.independentSpellProfiles,
@@ -193,11 +196,11 @@ export function ManagedClassSpellsDialog({
     [character, context],
   )
   const featureNames = new Map(featureSetups.map((setup) => [setup.producer, setup.name]))
-  const transcriptionOffers = getInvocationRitualTranscriptionOffers(
-    character,
-    entry,
-    featureSetups,
-  ).filter(({ slot }) => slot[3] === level)
+  const transcriptionOffers = editSlots
+    ? []
+    : getInvocationRitualTranscriptionOffers(character, entry, featureSetups).filter(
+        ({ slot }) => slot[3] === level,
+      )
   const selected = pickerIndex === null ? undefined : rows[pickerIndex]
   const isBookSpecialty = selected?.slot[1] === 'class-spellbook-specialty'
   const isBonusReplacement = selected?.slot[1] === 'subclass-spell-replacement'

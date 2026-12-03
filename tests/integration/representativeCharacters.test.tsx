@@ -302,13 +302,15 @@ describe('representative character consumers', () => {
       for (const [label, total] of [
         ['Wizard', '4d6'],
         ['Warlock', '2d8'],
-        ['Level 1', '4'],
-        ['Level 2', '3'],
-        ['Pact level 1', '2'],
       ]) {
         expect(resources.getByText(label, { exact: true }).nextElementSibling?.textContent).toBe(
           total,
         )
+      }
+      await userEvent.setup().click(screen.getByRole('tab', { name: 'Spells' }))
+      const spells = within(screen.getByRole('tabpanel', { name: 'Spells' }))
+      for (const capacity of ['Level 1: 4', 'Level 2: 3', 'Pact Level 1: 2']) {
+        expect(spells.getByText(capacity, { exact: true })).toBeTruthy()
       }
     }
     if (expectedIssues.length) {

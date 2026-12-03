@@ -20,6 +20,7 @@ import {
   getProgressiveChoiceReviewLevel,
 } from '@/lib/5etools/classChoiceNormalization'
 import { resolveClassEquipmentBlocks } from '@/lib/5etools/startingEquipment'
+import { MAX_CHARACTER_LEVEL } from '@/lib/calculations/gameRules'
 import { buildClassSpellSelectionsByLevel } from '@/lib/calculations/spellProfiles'
 import {
   getClassChoiceFeatureTarget,
@@ -35,6 +36,7 @@ import {
   getSubclassConfigurations,
   hasUnavailableSubclassConfiguration,
 } from '@/lib/character/subclassConfigurations'
+import { getTotalCharacterLevel } from '@/lib/characterUtils'
 import { getClassIconUrl } from '@/lib/classIcons'
 import {
   classAsiReadinessId,
@@ -362,10 +364,14 @@ export function BuildClassLevelsPanel({
   })
 
   const classIcon = getClassIconUrl(viewingClass)
-  const classSwitcherHint = useOneTimeHint(
-    'class-switcher',
-    '[data-class-switcher]',
-    classProgression.length > 1,
+  const canMulticlass = getTotalCharacterLevel(character) < MAX_CHARACTER_LEVEL
+  const hasMultipleClasses = classProgression.length > 1
+  const classProgressionHint = useOneTimeHint(
+    'class-multiclass-controls',
+    hasMultipleClasses ? '[data-class-switcher]' : '[data-class-multiclass]:not(:disabled)',
+    hasMultipleClasses || (canMulticlass && classProgression.length > 0),
+    'end',
+    'top',
   )
 
   const optionLevels = [
@@ -811,17 +817,22 @@ export function BuildClassLevelsPanel({
   return (
     <div className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg">
       <AnchoredHint
-        position={classSwitcherHint.position}
+        position={classProgressionHint.position}
         width={280}
-        onDismiss={classSwitcherHint.dismiss}
-        dismissLabel="Dismiss class switcher hint"
+        onDismiss={classProgressionHint.dismiss}
+        dismissLabel={
+          hasMultipleClasses ? 'Dismiss class switcher hint' : 'Dismiss multiclass hint'
+        }
       >
-        Use this dropdown to switch between your classes.
+        {hasMultipleClasses
+          ? 'Use the class dropdown to switch between your classes.'
+          : 'Select Multiclass to add a level in another class.'}
       </AnchoredHint>
       <ClassProgressionControls
         key={character.id}
         entry={viewingEntry}
         onSelectClass={onSelectClassTab}
+        onOpenMulticlass={classProgressionHint.dismiss}
       >
         {({ levelControls, multiclassControl }) => (
           <>
@@ -831,12 +842,12 @@ export function BuildClassLevelsPanel({
             >
               <div className="ml-auto flex min-w-0 items-center gap-1.5">
                 {multiclassControl}
-                {classProgression.length > 1 ? (
+                {hasMultipleClasses ? (
                   <Select
                     value={viewingEntry ? classEntryKey(viewingEntry) : ''}
                     onValueChange={(value) => onSelectClassTab(value)}
                     onOpenChange={(open) => {
-                      if (open) classSwitcherHint.dismiss()
+                      if (open) classProgressionHint.dismiss()
                     }}
                   >
                     <SelectTrigger

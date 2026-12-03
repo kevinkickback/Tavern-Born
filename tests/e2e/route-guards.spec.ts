@@ -10,6 +10,8 @@ const CHARACTER_ROUTES = [
   '/build/class',
   '/build/background',
   '/build/proficiencies',
+  '/build/choices',
+  '/build/overview/proficiencies',
   '/build/ability-scores',
   '/build/adjustments',
   '/feats',

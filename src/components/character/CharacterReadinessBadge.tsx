@@ -17,7 +17,9 @@ export function CharacterReadinessBadge({
   const readiness = useCharacterReadiness(character)
   if (!readiness) return null
 
+  const count = readiness.blockingIssues.length
   const ready = readiness.status === 'ready'
+  const label = `${count} ${count === 1 ? 'item' : 'items'} to review`
   return (
     <Badge
       variant={ready ? 'default' : 'outline'}
@@ -25,17 +27,9 @@ export function CharacterReadinessBadge({
         !ready && 'border-warning/50 bg-background/80 text-warning-foreground',
         className,
       )}
-      aria-label={
-        ready
-          ? 'Character ready'
-          : `${readiness.blockingIssues.length} ${readiness.blockingIssues.length === 1 ? 'item' : 'items'} to review`
-      }
+      aria-label={ready ? 'Character ready' : label}
     >
-      {ready
-        ? 'Ready'
-        : compact
-          ? readiness.blockingIssues.length
-          : `${readiness.blockingIssues.length} to review`}
+      {ready ? 'Ready' : compact ? count : `${count} to review`}
     </Badge>
   )
 }

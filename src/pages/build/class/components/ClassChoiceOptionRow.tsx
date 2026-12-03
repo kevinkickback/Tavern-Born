@@ -7,6 +7,7 @@ import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { decodeClassProficiencyChoiceId } from '@/lib/5etools/classProficiencyIdentity'
 import { classProficiencyRule, isOwnedExpertiseTarget } from '@/lib/5etools/classProficiencyRules'
 import { optionalClassProficiencyRule } from '@/lib/5etools/ownedClassProficiencyRules'
+import { BUILD_CHOICES_PATH } from '@/lib/character/buildChoices'
 import {
   getAutomaticToolFallback,
   getHistoricalProficiencyRule,
@@ -146,7 +147,7 @@ export function ClassChoiceOptionRow({
       )}
       {optionalSkill ? (
         <Button asChild variant="outline" size="sm" className="flex-shrink-0 ml-2 h-7 text-xs">
-          <Link to={addReadinessFocus('/build/proficiencies', classChoiceReadinessId(id))}>
+          <Link to={addReadinessFocus(BUILD_CHOICES_PATH, classChoiceReadinessId(id))}>
             {recovery ? 'Review saved skill' : selectedCount > 0 ? 'Edit skill' : 'Choose skill'}
           </Link>
         </Button>
@@ -184,7 +185,7 @@ function PendingProficiencyHint() {
   if (!pending) return null
   return (
     <p className="basis-full text-xs text-muted-foreground @lg:text-right">
-      <Link className="text-primary underline" to="/build/proficiencies">
+      <Link className="text-primary underline" to={BUILD_CHOICES_PATH}>
         You still have proficiency choices to make.
       </Link>
     </p>

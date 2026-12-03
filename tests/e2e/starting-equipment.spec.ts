@@ -47,7 +47,7 @@ async function pick(page: Page, name: string) {
     .click({ position: { x: 8, y: 8 } })
 }
 
-test('@focused the background package hint is dismissible and specific to 2024 characters', async ({
+test('@focused background packages stay editable without a starting-package hint', async ({
   page,
 }) => {
   const { character: classic, data } = makeStartingEquipmentScenario()
@@ -103,12 +103,11 @@ test('@focused the background package hint is dismissible and specific to 2024 c
   await expect(hint).toHaveCount(0)
   await page.getByRole('button', { name: /Revised Courier/ }).click()
   await chooser.scrollIntoViewIfNeeded()
-  await expect(hint).toBeVisible()
+  await expect(hint).toHaveCount(0)
   await chooser.click()
   await page.getByRole('option', { name: '50 gp', exact: true }).click()
   await expect(tag).toBeFocused()
   await expect(chooser).toHaveCount(0)
-  await hint.click()
   await expect(hint).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
@@ -129,7 +128,7 @@ test('@focused the background package hint is dismissible and specific to 2024 c
   await page.goto('/')
   await openBackground(revised.name)
   await tag.scrollIntoViewIfNeeded()
-  await expect(hint).toBeVisible()
+  await expect(hint).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Rules', exact: true }).click()
   await page.getByRole('link', { name: 'Additional Content', exact: true }).click()

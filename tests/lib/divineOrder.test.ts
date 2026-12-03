@@ -5,6 +5,7 @@ import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { parseSpells, type SpellSourceLookup } from '@/lib/5etools/parsers/spells'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { deriveAllSkills } from '@/lib/calculations/skills'
+import { findBuildChoice } from '@/lib/character/buildChoices'
 import {
   buildClassChoiceFeatureCatalogs,
   type ClassChoiceFeatureCatalogs,
@@ -21,6 +22,7 @@ import {
   getSelectedFeatureCantripPool,
   getSelectedFeatureCantripSlots,
 } from '@/lib/character/selectedFeatureSpells'
+import { getCharacterReadiness } from '@/lib/readiness/characterReadiness'
 import { validateClassChoices } from '@/lib/readiness/classReadiness'
 import { validateSpells } from '@/lib/readiness/spellReadiness'
 import { getCreatorClassSpellStatus } from '@/pages/build/class/model/creatorClassSpellStatus'
@@ -157,6 +159,26 @@ function verifyOrder(path: string, order: OrderCase) {
   ).find((state) => state.classOrder)
   expect(recovery).toMatchObject({ recovery: true, selection: { label: order.name } })
   if (!recovery) throw new Error(`${order.name} recovery was not offered`)
+  const issueId = `class-choice:${recovery.selection.choiceId}`
+  const buildRow = (authority: ClassChoiceFeatureCatalogs) =>
+    findBuildChoice(
+      getCharacterReadiness(protector, {
+        calculation: calculate(protector, authority),
+        includeBuildChoices: true,
+      }).buildChoices ?? [],
+      issueId,
+    )
+  expect(buildRow(catalogs)).toMatchObject({ status: 'complete' })
+  expect(buildRow(conflictingProtector)).toMatchObject({
+    id: buildRow(catalogs)?.id,
+    status: 'invalid',
+    editor: { id: recovery.selection.choiceId },
+  })
+  expect(buildRow(orderWithdrawn)).toMatchObject({
+    id: buildRow(catalogs)?.id,
+    status: 'unavailable',
+    editor: { id: recovery.selection.choiceId },
+  })
   const recovered = retainSavedFeatureOptionsCommand(
     protector,
     protector.provenance,

@@ -1,5 +1,5 @@
-import { CaretDown, MagnifyingGlass, Plus } from '@phosphor-icons/react'
-import { type RefObject, useRef } from 'react'
+import { CaretDown, Plus } from '@phosphor-icons/react'
+import { type ComponentProps, type RefObject, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -7,10 +7,9 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import type { AcquisitionKind } from '../spellAcquisition'
-import type { PreparationFilter } from './SpellProfileManager'
+import { SpellFilterBar } from './SpellFilterBar'
 
 export interface SpellOffer {
   id: string
@@ -20,32 +19,19 @@ export interface SpellOffer {
   open: () => void
 }
 
-interface Props {
+interface Props extends ComponentProps<typeof SpellFilterBar> {
   total: number
   preparation: { id: string; label: string; count: number; limit: number }[]
   offers: SpellOffer[]
   addButtonRef: RefObject<HTMLButtonElement | null>
-  search: string
-  onSearchChange: (value: string) => void
-  preparationFilter: PreparationFilter
-  onPreparationFilterChange: (value: PreparationFilter) => void
 }
-
-const FILTERS = [
-  ['all', 'All'],
-  ['prepared', 'Prepared'],
-  ['unprepared', 'Unprepared'],
-] as const
 
 export function SpellListHeader({
   total,
   preparation,
   offers,
   addButtonRef,
-  search,
-  onSearchChange,
-  preparationFilter,
-  onPreparationFilterChange,
+  ...filterBarProps
 }: Props) {
   const openingPicker = useRef(false)
   const counts = new Map<AcquisitionKind, number>()
@@ -147,44 +133,7 @@ export function SpellListHeader({
           </p>
         )}
       </div>
-      <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-2 px-3 pb-2.5">
-        <div className="relative min-w-32 flex-1 @min-[32rem]/spell-list:max-w-72">
-          <MagnifyingGlass
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
-          <Input
-            type="search"
-            aria-label="Search spells"
-            placeholder="Search spells…"
-            value={search}
-            onChange={(event) => onSearchChange(event.target.value)}
-            className="h-8 pl-8 text-sm"
-          />
-        </div>
-        {preparation.length > 0 && (
-          <fieldset className="inline-flex flex-wrap gap-0.5 rounded-md bg-surface-raised p-0.5">
-            <legend className="sr-only">Preparation filter</legend>
-            {FILTERS.map(([value, label]) => (
-              <Button
-                key={value}
-                type="button"
-                size="sm"
-                variant="ghost"
-                aria-pressed={preparationFilter === value}
-                onClick={() => onPreparationFilterChange(value)}
-                className={cn(
-                  'h-7 px-2 text-xs text-muted-foreground',
-                  preparationFilter === value &&
-                    'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground',
-                )}
-              >
-                {label}
-              </Button>
-            ))}
-          </fieldset>
-        )}
-      </div>
+      <SpellFilterBar {...filterBarProps} />
     </div>
   )
 }

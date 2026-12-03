@@ -11,9 +11,12 @@ import {
   Sword,
 } from '@phosphor-icons/react'
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { RulesPreviewButton } from '@/components/editor/RulesPreviewButton'
 import { getSpellPreviewDescriptor } from '@/components/editor/rulesPreviewReferences'
+import { SourcesAccordion } from '@/components/provenance/SourcesAccordion'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useClassResources } from '@/hooks/character/useClassResources'
 import type { HitPointsState } from '@/hooks/character/useHitPoints'
@@ -37,12 +40,15 @@ import { formatModifier } from '@/lib/calculations/abilityScores'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getEffectiveDefensiveTraits } from '@/lib/calculations/defensiveTraits'
 import { isCharacterEffectActive } from '@/lib/calculations/effects'
+import { getProficiencyCheckNoteRows } from '@/lib/calculations/proficiencyCheckNotes'
 import {
   getRacialSourceDisplayName,
   getSpellProfileDisplayLabel,
 } from '@/lib/calculations/raceDisplay'
 import { getRaceTraits } from '@/lib/calculations/raceUtils'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
+import { getCurrentWeaponProficiencies } from '@/lib/calculations/weaponProficiency'
+import { PROFICIENCY_MANAGEMENT_PATH } from '@/lib/character/buildChoices'
 import { getInvocationCantripLabel } from '@/lib/character/classChoiceIdentity'
 import { effectiveDeclaredEntries } from '@/lib/character/classFeatureActivityView'
 import {
@@ -50,6 +56,7 @@ import {
   getActiveOptionalClassFeatureDeclarations,
 } from '@/lib/character/optionalClassFeatureActivity'
 import { capitalizeLabel, formatProficiencyLabel } from '@/lib/displayLabels'
+import { getAllProficiencyRows } from '@/lib/provenance'
 import { normalizeKey } from '@/lib/provenance/normalization'
 import {
   getEntryWithHoverTitles,
@@ -312,6 +319,15 @@ export function CharacterOverviewDetails({
   sources: readonly { id: string; name: string; unavailable: boolean }[]
 }) {
   const { character } = calculation
+  const [searchParams] = useSearchParams()
+  const proficiencyReference = searchParams.get('proficiencies') === '1'
+  const proficiencyHeadingId = useId()
+  const proficiencyHeading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (!proficiencyReference) return
+    proficiencyHeading.current?.focus({ preventScroll: true })
+    proficiencyHeading.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [proficiencyReference])
   const { savingThrows } = useSavingThrows()
   const { skills, passivePerception, passiveInvestigation, passiveInsight } = skillChecks
   const passiveHeadingId = useId()
@@ -455,12 +471,41 @@ export function CharacterOverviewDetails({
     })),
     ...spellcasting.racialSpellcastingDetails,
   ]
+  const weaponProficiencies = getCurrentWeaponProficiencies(character, calculation.classes)
+  const proficiencyRows = Object.values(getAllProficiencyRows(character.provenance, character))
+    .flat()
+    .filter((row) => !row.isPending)
+  for (const row of getProficiencyCheckNoteRows(
+    calculation.effects.sourceDeclarations,
+    calculation.effects.resolutionContext,
+  )) {
+    proficiencyRows.push({
+      itemName: row.text,
+      category: 'Conditional proficiency',
+      attribution: 'Class',
+      sourceTypes: ['class'],
+      isPending: false,
+    })
+  }
   const skillsSection = (
-    <>
+    <section aria-labelledby={proficiencyHeadingId}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
+        <h3
+          id={proficiencyHeadingId}
+          ref={proficiencyHeading}
+          tabIndex={-1}
+          className="text-sm font-semibold"
+        >
+          Proficiencies &amp; Languages
+        </h3>
+        <Button asChild size="sm" variant="outline">
+          <Link to={PROFICIENCY_MANAGEMENT_PATH}>Manage proficiencies</Link>
+        </Button>
+      </div>
       <div className="overview-skills-layout">
         <div className="overview-proficiencies">
           <ProficiencyList label="Armor" values={character.proficiencies.armor} />
-          <ProficiencyList label="Weapons" values={character.proficiencies.weapons} />
+          <ProficiencyList label="Weapons" values={weaponProficiencies} />
           <ProficiencyList label="Languages" values={character.proficiencies.languages} />
         </div>
         <div className="overview-saving-throws py-2">
@@ -509,13 +554,22 @@ export function CharacterOverviewDetails({
           <section aria-labelledby={toolsHeadingId} className="mt-4 border-t border-border pt-3">
             <ProficiencyList
               label="Tools"
-              values={character.proficiencies.tools}
+              values={character.proficiencies.tools.map((tool) =>
+                character.proficiencies.expertise.some(
+                  (entry) => normalizeKey(tool) === normalizeKey(entry),
+                )
+                  ? `${tool} (Expertise)`
+                  : tool,
+              )}
               headingId={toolsHeadingId}
             />
           </section>
         </div>
       </div>
-    </>
+      <div className="mt-4 border-t border-border">
+        <SourcesAccordion sectionId="overview-proficiencies" rows={proficiencyRows} />
+      </div>
+    </section>
   )
 
   const actionsSection = (
@@ -1067,5 +1121,7 @@ export function CharacterOverviewDetails({
     { id: 'sources', label: 'Sources', icon: Books, panel: sourcesSection },
   ]
 
-  return <OverviewDetails tabs={detailTabs} />
+  return (
+    <OverviewDetails key={proficiencyReference ? 'proficiencies' : 'overview'} tabs={detailTabs} />
+  )
 }

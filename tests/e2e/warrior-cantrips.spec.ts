@@ -13,8 +13,9 @@ import {
 
 async function openSetup(page: Page, name: string) {
   await page.getByRole('link', { name: 'Class', exact: true }).click()
-  await expect(page.getByRole('region', { name: 'Level 2 options' })).toBeVisible()
-  const section = page.getByRole('group', { name: 'Spell Selection', exact: true }).locator('..')
+  const section = page
+    .getByRole('region', { name: 'Level 2 options' })
+    .getByRole('group', { name: 'Spell Selection', exact: true })
   await section.getByRole('button', { name: /^(Choose|Edit)$/ }).click()
   return page.getByRole('dialog', { name: `${name} spells at level 2`, exact: true })
 }
@@ -80,7 +81,9 @@ for (const [name, source] of [
     await draft.getByRole('button', { name: 'Finish', exact: true }).click()
     await expect(draft).toHaveCount(0)
     await page.getByRole('link', { name: 'Spells', exact: true }).click()
-    const profile = page.getByRole('region', { name: new RegExp(name) })
+    const classSpells = page.getByRole('tab', { name: new RegExp('^' + name + ' ') })
+    await classSpells.click()
+    const profile = page.getByRole('region', { name: new RegExp('^' + name + ' spells$', 'i') })
     await expect(profile.getByRole('button', { name: 'Guidance', exact: true })).toBeVisible()
     await expect(profile.getByRole('button', { name: 'Resistance', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Save character', exact: true }).click()

@@ -102,11 +102,6 @@ export function BuildRacePage() {
     options?: FeatOptionSelections
   } | null>(null)
   const selectedRaceRef = useRef<HTMLDivElement | null>(null)
-  const workspacePaneHint = useOneTimeHint(
-    'race-workspace-panes',
-    '[data-race-workspace] :is([data-slot="split-pane-compact-controls"], [data-slot="split-pane-collapse-controls"])',
-    Boolean(character),
-  )
 
   const raceCatalog = useMemo(
     () =>
@@ -271,6 +266,13 @@ export function BuildRacePage() {
     canChooseAsi ||
     selectedRaceFeatChoices.length > 0 ||
     Boolean(supportingChoices)
+  const selectionHint = useOneTimeHint(
+    'race-selection-and-options',
+    hasChoices
+      ? '[data-race-workspace] [aria-label="Resize Race Options"]'
+      : '[data-race-workspace] [data-race-selector]',
+    Boolean(character && races.length),
+  )
   const readinessFocus = getReadinessFocus(searchParams)
   const focusedChoice = findFocusedProvenanceChoice(
     readinessFocus,
@@ -297,17 +299,18 @@ export function BuildRacePage() {
   return (
     <WorkspacePage className="p-3" data-race-workspace>
       <AnchoredHint
-        position={workspacePaneHint.position}
+        position={selectionHint.position}
         width={290}
-        onDismiss={workspacePaneHint.dismiss}
-        dismissLabel="Dismiss Race pane hint"
-        dismissOnReferenceAction
+        onDismiss={selectionHint.dismiss}
+        dismissLabel="Dismiss race selection and options hint"
+        dismissOnReferenceAction={!!hasChoices}
       >
-        Use these controls to expand or close the race list or race details.
+        {hasChoices
+          ? 'Slide the divider up or down to resize the options list.'
+          : 'Choose a race to see its options.'}
       </AnchoredHint>
       <WorkspaceBody className="flex overflow-hidden">
         <SplitPane
-          rightWidth="@min-[840px]:flex-1"
           leftCollapsed={leftCollapsed}
           rightCollapsed={detailCollapsed}
           onLeftCollapsedChange={setLeftCollapsed}
@@ -316,18 +319,7 @@ export function BuildRacePage() {
           onCompactPaneChange={setCompactPane}
           compactLeftLabel="Races & options"
           compactRightLabel="Race details"
-          className={cn(
-            'my-0 h-full overflow-visible',
-            !leftCollapsed && !detailCollapsed && 'gap-3',
-          )}
-          leftClassName={cn(
-            'rounded-lg bg-workspace-pane',
-            leftCollapsed ? 'border-0 @min-[840px]:hidden' : 'border border-border',
-          )}
-          rightClassName={cn(
-            'rounded-lg bg-workspace-detail',
-            detailCollapsed ? 'border-0 @min-[840px]:hidden' : 'border border-border',
-          )}
+          className="h-full overflow-visible"
           left={
             <div className="flex h-full min-h-0 flex-col">
               <WorkspacePaneHeader
@@ -336,6 +328,7 @@ export function BuildRacePage() {
               >
                 <WorkspacePaneSearch
                   aria-label="Search races"
+                  data-race-selector
                   placeholder="Search available races"
                   value={raceSearch}
                   onChange={(event) => setRaceSearch(event.target.value)}

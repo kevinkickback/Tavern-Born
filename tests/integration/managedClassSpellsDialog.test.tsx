@@ -20,13 +20,18 @@ import { useSpellProvenanceMutations } from '@/hooks/character/useSpellProvenanc
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
+import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import { findBuildChoice } from '@/lib/character/buildChoices'
 import { applyClassProgressionUpdate } from '@/lib/character/commands/classCommands'
 import {
   setManagedClassSpellChoiceCommand,
   setManagedClassSpellChoicesCommand,
 } from '@/lib/character/commands/managedClassSpellCommands'
+import { managedClassSpellId } from '@/lib/character/managedClassSpellIdentity'
 import { projectManagedClassSpellState } from '@/lib/character/managedClassSpells'
+import { getCharacterReadiness } from '@/lib/readiness/characterReadiness'
 import { validateSpells } from '@/lib/readiness/spellReadiness'
+import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { ManagedClassSpellsDialog } from '@/pages/build/class/components/ManagedClassSpellsDialog'
 import { useClassSpellChoiceController } from '@/pages/build/class/hooks/useClassSpellChoiceController'
 import { SpellsPage } from '@/pages/spells/SpellsPage'
@@ -273,7 +278,108 @@ describe('Class spell Finish and current-state adapter', () => {
     ])
   })
 
-  test('the Prepared filter includes revised level-up spells while keeping Arcanum separate', () => {
+  test('Build retains managed spell row addresses when the first slot fills and its printing is withdrawn', async () => {
+    await import('@/pages/build/choices/BuildChoiceEditor')
+    const fighter = {
+      name: 'Fighter',
+      source: 'PHB',
+      levels: 3,
+      subclass: 'Eldritch Knight',
+      subclassSource: 'PHB',
+    }
+    const before = makeCharacterFixture({ allowedSources: ['PHB'], classProgression: [fighter] })
+    const project = (character: Character, primary = fixture.lookups) =>
+      getCharacterReadiness(character, {
+        calculation: createCharacterCalculationContext(character, primary, fixture.lookups),
+        includeBuildChoices: true,
+      }).buildChoices ?? []
+    const known = project(before).filter(
+      ({ editor }) => editor?.kind === 'managed-spell' && editor.slots[0][1] === 'class-known',
+    )
+    const [unrestricted, restricted] = known
+    const first = unrestricted.editor?.kind === 'managed-spell' && unrestricted.editor.slots[0]
+    if (!first) throw new Error('The fixture must offer an unrestricted learned spell.')
+    expect(known.map(({ progress }) => progress?.required)).toEqual([1, 2])
+    const alias = `spells:managed:${managedClassSpellId(first)}`
+    expect(findBuildChoice(known, alias)?.id).toBe(unrestricted.id)
+
+    install(before)
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <BuildChoicesPage />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: /^Spells.*required$/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /Select spell · Unrestricted/i }))
+    const picker = within(await screen.findByRole('dialog', { name: 'Choose spell 1' }))
+    fireEvent.change(picker.getByRole('textbox', { name: /Search/ }), {
+      target: { value: 'Charm Person' },
+    })
+    fireEvent.click(await picker.findByText('Charm Person', { exact: true }))
+    fireEvent.click(picker.getByRole('button', { name: 'Confirm' }))
+    await screen.findByRole('button', { name: /Change spell · Unrestricted/i })
+    const saved = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
+    expect(saved.managedClassSpellChoices?.map(({ slot, target }) => [slot, target])).toEqual([
+      [first, { name: 'Charm Person', source: 'PHB' }],
+    ])
+    const after = project(saved)
+    expect(findBuildChoice(after, unrestricted.id)?.status).toBe('complete')
+    expect(findBuildChoice(after, alias)?.id).toBe(restricted.id)
+    const completedRow = screen
+      .getByRole('button', { name: `Change ${unrestricted.label}` })
+      .closest('li')!
+    expect(within(completedRow).getByText('Complete')).toBeTruthy()
+    const pendingRow = screen
+      .getByRole('button', { name: `Select ${restricted.label}` })
+      .closest('li')!
+    expect(within(pendingRow).getByText('0 / 2 selected')).toBeTruthy()
+
+    const primary = {
+      ...fixture.lookups,
+      spellsByKey: Object.fromEntries(
+        Object.entries(fixture.lookups.spellsByKey).filter(
+          ([, spell]) => spell.name !== 'Charm Person',
+        ),
+      ),
+    }
+    const unavailable = project(saved, primary)
+    expect(findBuildChoice(unavailable, alias)?.id).toBe(unrestricted.id)
+    expect(findBuildChoice(unavailable, unrestricted.id)?.status).toBe('invalid')
+    expect(findBuildChoice(unavailable, restricted.id)?.status).toBe('incomplete')
+
+    const restrictedSlot = restricted.editor?.kind === 'managed-spell' && restricted.editor.slots[0]
+    if (!restrictedSlot) throw new Error('The fixture must offer a school-restricted slot.')
+    const pickedRestricted = setManagedClassSpellChoiceCommand(
+      before,
+      before.provenance,
+      {
+        slot: restrictedSlot,
+        expected: null,
+        expectedEmptyRevision: 0,
+        target: { name: 'Magic Missile', source: 'PHB' },
+        policy: 'default',
+      },
+      fixture.context,
+    )
+    const restrictedOnly = {
+      ...before,
+      ...pickedRestricted.characterPatch,
+      provenance: pickedRestricted.provenanceUpdate,
+    }
+    const withoutMissile = {
+      ...fixture.lookups,
+      spellsByKey: Object.fromEntries(
+        Object.entries(fixture.lookups.spellsByKey).filter(
+          ([, spell]) => spell.name !== 'Magic Missile',
+        ),
+      ),
+    }
+    expect(findBuildChoice(project(restrictedOnly, withoutMissile), alias)?.id).toBe(restricted.id)
+  })
+
+  test('the Prepared filter includes revised level-up spells while keeping Arcanum separate', async () => {
     const warlock = { name: 'Warlock', source: 'XPHB', levels: 11 }
     const character = authorManagedClassSpellFixture(
       makeCharacterFixture({
@@ -308,9 +414,17 @@ describe('Class spell Finish and current-state adapter', () => {
     expect(screen.getByText('Prepared at level-up')).toBeTruthy()
     expect(screen.getByText('Granted cast')).toBeTruthy()
     expect(screen.getByText(/once per long rest, without expending a spell slot/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Prepared' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Filter spells' }))
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Preparation' }), { key: 'Enter' })
+    fireEvent.click(await screen.findByRole('option', { name: 'Prepared' }))
     expect(screen.getByRole('button', { name: 'Charm Person' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Circle of Death' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('tab', { name: /Warlock/ }))
+    const warlockSpells = within(screen.getByRole('region', { name: 'Warlock spells' }))
+    expect(screen.getByRole('combobox', { name: 'Preparation' })).toHaveProperty('disabled', false)
+    expect(warlockSpells.getByRole('button', { name: 'Charm Person' })).toBeTruthy()
+    expect(warlockSpells.queryByRole('button', { name: 'Circle of Death' })).toBeNull()
   })
 
   test('Spells header commits the exact revised Wizard spellbook choice', async () => {

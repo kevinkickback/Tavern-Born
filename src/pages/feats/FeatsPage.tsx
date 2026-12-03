@@ -199,18 +199,7 @@ export function FeatsPage() {
     <WorkspacePage className="p-3">
       <WorkspaceBody className="flex overflow-hidden">
         <SplitPane
-          className={cn(
-            'my-0 h-full overflow-visible',
-            !listCollapsed && !detailCollapsed && 'gap-3',
-          )}
-          leftClassName={cn(
-            'rounded-lg bg-workspace-pane',
-            listCollapsed ? 'border-0' : 'border border-border',
-          )}
-          rightClassName={cn(
-            'rounded-lg bg-workspace-detail',
-            detailCollapsed ? 'border-0' : 'border border-border',
-          )}
+          className="h-full overflow-visible"
           leftCollapsed={listCollapsed}
           rightCollapsed={detailCollapsed}
           onLeftCollapsedChange={setListCollapsed}
@@ -286,8 +275,7 @@ export function FeatsPage() {
                     onDismiss={handleDismissEditHint}
                     dismissOnReferenceAction
                   >
-                    You can revise a configured feat's spells, skills, or other choices later. Click{' '}
-                    <strong>Edit Setup</strong> to change its selections.
+                    You can revise a configured feat's choices here.
                   </AnchoredHint>
 
                   {/* Pending choice warnings */}

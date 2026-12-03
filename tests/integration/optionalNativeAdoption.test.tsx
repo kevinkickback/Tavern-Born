@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getClassChoiceDeclaration } from '@/lib/character/classChoiceIdentity'
 import { getCharacterClassChoices } from '@/lib/character/classChoiceOptions'
 import { applyClassChoiceSelectionCommand } from '@/lib/character/commands/classChoiceCommands'
@@ -9,6 +10,7 @@ import {
   setOptionalClassAdoptionCommand,
 } from '@/lib/character/commands/optionalClassFeatureCommands'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
+import { getCharacterReadiness } from '@/lib/readiness/characterReadiness'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -266,6 +268,18 @@ test.each([
   expect(screen.queryByRole('group', { name: "Ranger's Companion" })).toBeNull()
   expect(currentChoices().map((row) => row.label)).toContain('Primal Companion')
   expect(currentChoices().map((row) => row.label)).not.toContain("Ranger's Companion")
+  const buildChoices = getCharacterReadiness(active(), {
+    calculation: createCharacterCalculationContext(active(), fixture.data.lookups!),
+    includeBuildChoices: true,
+  }).buildChoices!
+  expect(
+    buildChoices.find(
+      ({ label, editor }) => label === 'Primal Companion' && editor?.kind === 'optional-class',
+    ),
+  ).toMatchObject({
+    sourceHeading: 'Subclass: Beast Master',
+    source: 'Ranger (PHB) · Beast Master (PHB)',
+  })
   // One companion allocation plus the independent spell gain at this PHB level.
   expect(within(level).getByRole('group', { name: 'Spell Selection' })).toBeTruthy()
   expect(

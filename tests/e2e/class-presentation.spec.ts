@@ -48,17 +48,37 @@ test('@focused Class header, level filter and replacement choices preserve indep
     ...character,
     id: 'class-presentation-level-cap',
     name: 'Class at Level Cap',
-    classProgression: [{ ...character.classProgression[0], levels: 20 }],
+    classProgression: [
+      { ...character.classProgression[0], levels: 19 },
+      character.classProgression[1],
+    ],
+  }
+  const singleClass = {
+    ...character,
+    id: 'class-presentation-single-class',
+    name: 'Single Class Presentation',
+    classProgression: [character.classProgression[0]],
   }
   await page.goto('/')
   await ensureStartupPromptResolved(page, 'e2e-class-presentation', data)
   await seedAppState(page, {
     sourcePath: 'e2e-class-presentation',
     gameData: data,
-    characters: [character, capped],
+    characters: [character, capped, singleClass],
     activeCharacterId: character.id,
   })
   await page.reload()
+  const switcherHint = page.getByRole('button', { name: 'Dismiss class switcher hint' })
+  const switcherTip = page.getByRole('status').filter({ has: switcherHint })
+  const multiclassHint = page.getByRole('button', { name: 'Dismiss multiclass hint' })
+  await selectCharacterFromHome(page, singleClass.name)
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Multiclass', exact: true })).toBeEnabled()
+  await expect(page.getByRole('combobox', { name: 'Switch class' })).toHaveCount(0)
+  await expect(page.getByRole('status').filter({ has: multiclassHint })).toContainText(
+    /select multiclass to add a level/i,
+  )
+  await page.getByRole('button', { name: 'Characters', exact: true }).click()
   await selectCharacterFromHome(page, capped.name)
   await page.getByRole('button', { name: 'Level up character' }).click()
   const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
@@ -68,6 +88,9 @@ test('@focused Class header, level filter and replacement choices preserve indep
     ),
   ).toBeVisible()
   await wizard.press('Escape')
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Multiclass', exact: true })).toBeDisabled()
+  await expect(switcherTip).toContainText(/switch between your classes/i)
   await page.getByRole('button', { name: 'Characters', exact: true }).click()
   await selectCharacterFromHome(page, character.name)
   await page.getByRole('link', { name: 'Class', exact: true }).click()
@@ -80,7 +103,16 @@ test('@focused Class header, level filter and replacement choices preserve indep
   const paneHeader = paneHeading.locator('..')
   const multiclass = paneHeader.getByRole('button', { name: 'Multiclass', exact: true })
   const switcher = paneHeader.getByRole('combobox', { name: 'Switch class' })
-  await expect(multiclass).toBeVisible()
+  await expect(multiclass).toBeEnabled()
+  await expect(switcher).toBeVisible()
+  await expect(switcherTip).toContainText(/switch between your classes/i)
+  await expect(multiclassHint).toHaveCount(0)
+  await multiclass.click()
+  const multiclassDialog = page.getByRole('dialog', { name: 'Multiclass', exact: true })
+  await expect(multiclassDialog).toBeVisible()
+  await expect(switcherHint).toHaveCount(0)
+  await multiclassDialog.press('Escape')
+  await expect(multiclassDialog).toBeHidden()
   await expect(header.getByText('PHB', { exact: true })).toBeVisible()
   await expect(header.getByText(subclass.name, { exact: true })).toHaveCount(0)
   await expect(header.getByRole('status', { name: 'Class level' })).toHaveText('Level 6')

@@ -1,5 +1,5 @@
 import { Sparkle } from '@phosphor-icons/react'
-import type { ReactNode, Ref } from 'react'
+import type { Ref } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -9,7 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { formatAbilityBonus, formatAbilityChoice } from '@/lib/calculations/abilityScoreDisplay'
+import { formatAbilityBonus } from '@/lib/calculations/abilityScoreDisplay'
 import {
   ABILITY_ABBREVIATIONS,
   type AbilityName,
@@ -27,46 +27,6 @@ import { RaceChoiceRow } from './RaceChoiceRow'
 interface PanelFocus {
   sectionRef?: Ref<HTMLElement>
   highlighted?: boolean
-}
-
-function BonusPanel({
-  title,
-  description,
-  controls,
-  children,
-  testId,
-  sectionRef,
-  highlighted,
-}: PanelFocus & {
-  title: string
-  description?: string
-  controls?: ReactNode
-  children: ReactNode
-  testId: string
-}) {
-  return (
-    <section
-      ref={sectionRef}
-      className={cn(
-        'mx-auto mt-6 w-full max-w-2xl rounded-lg border border-border-subtle bg-surface-raised/35 p-4',
-        highlighted && 'animate-route-focus',
-      )}
-      data-testid={testId}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-subtle pb-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h3 className="text-sm font-semibold text-foreground">{title}</h3>
-          </div>
-          {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
-        </div>
-        {controls}
-      </div>
-      {children && (
-        <div className="mt-4 flex flex-wrap items-center justify-center gap-3">{children}</div>
-      )}
-    </section>
-  )
 }
 
 function DistributionPicker<T extends number>({
@@ -114,7 +74,6 @@ function BonusSelect({
   abilities,
   taken,
   disabled,
-  compact,
   onChange,
 }: {
   label: string
@@ -123,26 +82,17 @@ function BonusSelect({
   abilities: AbilityName[]
   taken: Set<string>
   disabled?: boolean
-  compact?: boolean
   onChange: (ability: string) => void
 }) {
   return (
-    <div
-      className={cn(
-        'flex items-center rounded-md border border-border bg-background/35 p-1',
-        compact ? 'w-24 gap-1 pl-2' : 'min-w-44 gap-2 pl-3',
-      )}
-    >
+    <div className="flex w-24 items-center gap-1 rounded-md border border-border bg-background/35 p-1 pl-2">
       <span className="shrink-0 text-xs font-semibold text-muted-foreground">+{amount}</span>
       <Select value={selected} disabled={disabled} onValueChange={onChange}>
         <SelectTrigger
-          className={cn(
-            'h-8 min-w-0 flex-1 border-0 bg-transparent text-xs shadow-none focus:ring-0',
-            compact ? 'gap-1 px-1' : 'px-2',
-          )}
+          className="h-8 min-w-0 flex-1 gap-1 border-0 bg-transparent px-1 text-xs shadow-none focus:ring-0"
           aria-label={label}
         >
-          <SelectValue placeholder={compact ? 'Ability' : 'Ability…'} />
+          <SelectValue placeholder="Ability" />
         </SelectTrigger>
         <SelectContent>
           {abilities.map((ability) => (
@@ -173,6 +123,7 @@ export function RacialAbilityBonusPanel({
   distribution,
   onDistributionChange,
   onChoicesChange,
+  onlyIndex,
   ...focus
 }: PanelFocus & {
   data: RaceAbilityData
@@ -181,6 +132,7 @@ export function RacialAbilityBonusPanel({
   distribution: RaceLineageAsiBlockIndex
   onDistributionChange?: (value: RaceLineageAsiBlockIndex) => void
   onChoicesChange: (next: string[][]) => void
+  onlyIndex?: number
 }) {
   if (fixed.length === 0 && choices.length === 0) return null
 
@@ -193,30 +145,31 @@ export function RacialAbilityBonusPanel({
     />
   )
   const choiceControls = choices.flatMap((block, blockIndex) =>
-    Array.from({ length: block.count }, (_, slotIndex) => {
-      const taken = new Set(
-        choices.flatMap((_, groupIndex) =>
-          (selections[groupIndex] ?? []).filter(
-            (_, index) => groupIndex !== blockIndex || index !== slotIndex,
-          ),
-        ),
-      )
-      return (
-        <BonusSelect
-          // biome-ignore lint/suspicious/noArrayIndexKey: ability choice slots are stored by block and slot position
-          key={`${blockIndex}|${slotIndex}|${block.amount}|${block.from.join(',')}`}
-          label={`Racial ability bonus +${block.amount}, group ${blockIndex + 1}, choice ${slotIndex + 1}`}
-          amount={block.amount}
-          selected={selections[blockIndex]?.[slotIndex] ?? ''}
-          compact
-          abilities={block.from}
-          taken={taken}
-          onChange={(ability) =>
-            onChoicesChange(updateRaceAsiChoices(selections, blockIndex, slotIndex, ability))
-          }
-        />
-      )
-    }),
+    onlyIndex !== undefined && onlyIndex !== blockIndex
+      ? []
+      : Array.from({ length: block.count }, (_, slotIndex) => {
+          const taken = new Set(
+            choices.flatMap((_, groupIndex) =>
+              (selections[groupIndex] ?? []).filter(
+                (_, index) => groupIndex !== blockIndex || index !== slotIndex,
+              ),
+            ),
+          )
+          return (
+            <BonusSelect
+              // biome-ignore lint/suspicious/noArrayIndexKey: ability choice slots are stored by block and slot position
+              key={`${blockIndex}|${slotIndex}|${block.amount}|${block.from.join(',')}`}
+              label={`Racial ability bonus +${block.amount}, group ${blockIndex + 1}, choice ${slotIndex + 1}`}
+              amount={block.amount}
+              selected={selections[blockIndex]?.[slotIndex] ?? ''}
+              abilities={block.from}
+              taken={taken}
+              onChange={(ability) =>
+                onChoicesChange(updateRaceAsiChoices(selections, blockIndex, slotIndex, ability))
+              }
+            />
+          )
+        }),
   )
 
   if (layout === 'inline')
@@ -266,7 +219,6 @@ export function BackgroundAbilityBonusPanel({
   choices,
   fixedAssignment,
   onChoicesChange,
-  onClear,
   ...focus
 }: PanelFocus & {
   data: BackgroundAbilityData
@@ -276,10 +228,8 @@ export function BackgroundAbilityBonusPanel({
   choices: string[]
   fixedAssignment?: boolean
   onChoicesChange: (index: number, choices: string[]) => void
-  onClear?: () => void
 }) {
-  const canClear = !fixedAssignment && choices.some(Boolean) && onClear
-  if (data.blocks.length === 0 && !canClear) return null
+  if (data.blocks.length === 0) return null
 
   const complete = isBackgroundAbilitySelectionComplete(data, blockIndex, choices)
   const distributionPicker = data.blocks.length > 1 && (
@@ -300,7 +250,6 @@ export function BackgroundAbilityBonusPanel({
       label={`Background ability bonus +${amount}${block.weights.filter((weight) => weight === amount).length > 1 ? `, choice ${slotIndex + 1}` : ''}`}
       amount={amount}
       selected={choices[slotIndex] ?? ''}
-      compact={layout === 'inline'}
       abilities={block.from}
       taken={new Set(choices.filter((_, index) => index !== slotIndex))}
       disabled={fixedAssignment}
@@ -338,27 +287,24 @@ export function BackgroundAbilityBonusPanel({
     )
 
   return (
-    <BonusPanel
-      title="Background bonuses"
-      description={
-        block
-          ? formatAbilityChoice(block.weights.length, block.from, block.weights)
-          : 'These bonuses are no longer available with the current source data.'
-      }
-      testId="background-ability-choices"
-      {...focus}
-      controls={
-        <div className="flex flex-wrap items-center gap-2">
-          {distributionPicker}
-          {canClear && (
-            <Button variant="ghost" size="sm" onClick={onClear}>
-              Clear bonuses
-            </Button>
-          )}
-        </div>
-      }
+    <AbilityBonusSection
+      title="Ability Score Improvements"
+      aria-label="Background ability score improvements"
+      icon={<Sparkle className="size-4" />}
+      data-testid="background-ability-choices"
+      ref={focus.sectionRef}
+      className={focus.highlighted ? 'animate-route-focus' : undefined}
+      actions={distributionPicker}
     >
-      {choiceControls}
-    </BonusPanel>
+      {block ? (
+        <AbilityBonusRow label={fixedAssignment ? 'Fixed bonuses' : 'Choose abilities'}>
+          {choiceControls}
+        </AbilityBonusRow>
+      ) : (
+        <li className="py-2 text-xs text-muted-foreground">
+          These bonuses are no longer available with the current source data.
+        </li>
+      )}
+    </AbilityBonusSection>
   )
 }

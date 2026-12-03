@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { BuildOverviewPage } from '@/pages/build/overview/OverviewPage'
 import { useCharacterStore } from '@/store/characterStore'
@@ -13,7 +14,7 @@ import {
   selectFeatureOption,
 } from '../fixtures/featureOptionFixtures'
 
-import { openOverviewSetupLink } from '../fixtures/overviewSetup'
+import { openBuildChoice, openOverviewSetupLink } from '../fixtures/overviewSetup'
 
 beforeEach(() => {
   resetCharacterStore()
@@ -42,6 +43,7 @@ function mount(
   return render(
     <MemoryRouter initialEntries={[route]}>
       <Routes>
+        <Route path="/build/choices" element={<BuildChoicesPage />} />
         <Route path="/build/class" element={<BuildClassPage />} />
         <Route path="/build/overview" element={<BuildOverviewPage />} />
       </Routes>
@@ -91,7 +93,7 @@ test('Overview chooses ancestry through the real shared selector and strictly re
   const fixture = makeFeatureOptionFixture()
   const view = mount(fixture, fixture.character, '/build/overview')
   await openOverviewSetupLink(/^Finish Dragon Ancestor/)
-  await screen.findByRole('dialog')
+  await openBuildChoice('Dragon Ancestor')
   const before = JSON.stringify(active())
   fireEvent.click(await row('Red'))
   expect(dialog().getByText('Damage type: Fire')).toBeTruthy()
@@ -166,32 +168,27 @@ test('fully pruned source routes to shared removal-only recovery; unchanged and 
   const view = mount(missing, saved, '/build/overview')
   const bytes = JSON.stringify(active())
   await openOverviewSetupLink(/^Restore or remove Dragon Ancestor/)
-  await screen.findByRole('dialog')
+  await openBuildChoice('Dragon Ancestor')
   expect(dialog().getByRole('heading', { name: 'Review saved Dragon Ancestor' })).toBeTruthy()
   expect(dialog().getByText(/Keep or remove saved choices/)).toBeTruthy()
   expect(dialog().queryByText('1 / 1')).toBeNull()
   await confirm()
   expect(JSON.stringify(active())).toBe(bytes)
   expect(useCharacterStore.getState().isActiveCharacterDirty).toBe(false)
-  expect(screen.getByRole('group', { name: 'Sorcerous Origin' }).className).toContain(
-    'border-warning',
-  )
-  await open('Review saved choice')
+  const action = () => screen.getByRole('button', { name: 'Change Dragon Ancestor' })
+  expect(action().closest('li')?.textContent).toContain('Source unavailable')
+  await openBuildChoice('Dragon Ancestor')
   fireEvent.click(dialog().getByRole('button', { name: 'Cancel' }))
   expect(JSON.stringify(active())).toBe(bytes)
   await act(async () => {
     await useGameDataStore.setState({ gameData: fixture.data })
   })
-  await showCard()
-  expect(within(card()).getByRole('button', { name: 'Edit Dragon Ancestor' })).toBeTruthy()
-  expect(screen.getByRole('group', { name: 'Sorcerous Origin' }).className).toContain(
-    'border-success',
-  )
+  expect(action().closest('li')?.textContent).toContain('Complete')
   expect(JSON.stringify(active())).toBe(bytes)
   await act(async () => {
     await useGameDataStore.setState({ gameData: missing.data })
   })
-  await open('Review saved choice')
+  await openBuildChoice('Dragon Ancestor')
   fireEvent.click(await row('Red'))
   await confirm()
   expect(active().classChoiceSelections ?? []).toEqual([])

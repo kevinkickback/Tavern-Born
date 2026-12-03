@@ -42,9 +42,8 @@ import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClas
 import { optionalClassOwner } from '@/lib/character/optionalClassFeatureIdentity'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
 import { getReadinessFocus } from '@/lib/navigation/readinessFocus'
-import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
-import { ClassChoiceSelectionModal } from '@/pages/build/class/components/ClassChoiceSelectionModal'
+import { CurrentClassChoiceModal } from '@/pages/build/class/components/CurrentClassChoiceModal'
 import { BuildClassDetailsPanel } from '@/pages/build/class/components/DetailsPanel'
 import { BuildClassLevelsPanel } from '@/pages/build/class/components/LevelsPanel'
 import { BuildClassModals } from '@/pages/build/class/components/Modals'
@@ -561,18 +560,7 @@ export function BuildClassPage() {
     <WorkspacePage className="p-3">
       <WorkspaceBody className="flex overflow-hidden">
         <SplitPane
-          className={cn(
-            'my-0 h-full overflow-visible',
-            !leftCollapsed && !detailCollapsed && 'gap-3',
-          )}
-          leftClassName={cn(
-            'rounded-lg bg-workspace-pane',
-            leftCollapsed ? 'border-0' : 'border border-border',
-          )}
-          rightClassName={cn(
-            'rounded-lg bg-workspace-detail',
-            detailCollapsed ? 'border-0' : 'border border-border',
-          )}
+          className="h-full overflow-visible"
           leftCollapsed={leftCollapsed}
           rightCollapsed={detailCollapsed}
           onLeftCollapsedChange={setLeftCollapsed}
@@ -719,30 +707,12 @@ export function BuildClassPage() {
         onFeatConfirm={handleFeatConfirm}
       />
 
-      {classChoiceController.activeChoice && (
-        <ClassChoiceSelectionModal
-          key={
-            classChoiceController.activeChoice.id +
-            ':' +
-            String(classChoiceController.activeRemovalOnly) +
-            ':' +
-            String(classChoiceController.activeGainLevel ?? '')
-          }
-          choice={classChoiceController.activeChoice}
-          removalOnly={classChoiceController.activeRemovalOnly}
-          options={classChoiceController.activeOptionViews}
-          maximumSelections={classChoiceController.activeRequiredCount}
-          initialSelectedIds={classChoiceController.activeInitialSelectedIds}
-          characterSnapshot={characterSnapshot}
-          className={viewingClass}
-          classSource={viewingClassSource}
-          onClose={classChoiceController.close}
-          onConfirm={classChoiceController.confirm}
-          getDraftError={classChoiceController.getDraftError}
-          historicalSetup={classChoiceController.historicalSetup}
-          enemySetup={classChoiceController.enemySetup}
-        />
-      )}
+      <CurrentClassChoiceModal
+        controller={classChoiceController}
+        characterSnapshot={characterSnapshot}
+        className={viewingClass}
+        classSource={viewingClassSource}
+      />
 
       {optionsPendingFeat && (
         <FeatOptionsModal

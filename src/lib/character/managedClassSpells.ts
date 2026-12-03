@@ -706,6 +706,19 @@ function getFeaturePreparedSpellPool(
 }
 
 /** Picker and command share all hard bounds; the explicit bypass changes only default list membership. */
+/** The gain metadata used to group earned picks. Catalog candidates are resolved when opening the picker. */
+export function getManagedSpellSchoolAccess(
+  character: Character,
+  slot: ManagedClassSpellSlot,
+  context: ManagedClassSpellContext,
+) {
+  if (slot[1] !== 'class-known') return { schools: undefined, privileged: false }
+  const state = resolveSlot(character, slot, context, currentClasses(character, context))
+  return typeof state === 'string'
+    ? { schools: undefined, privileged: false }
+    : { schools: state.authority.rule.schools, privileged: state.privileged }
+}
+
 export function getManagedClassSpellPool(
   character: Character,
   slot: ManagedClassSpellSlot,

@@ -1,20 +1,34 @@
 import { getSavantSpellbookGain } from '@/lib/5etools/savantSpellbookRules'
-import { isSelectedInvocationRitualSlot } from '@/lib/5etools/selectedFeatureSpellIdentity'
+import {
+  isInvocationRitualTranscriptionSlot,
+  isSelectedInvocationRitualSlot,
+} from '@/lib/5etools/selectedFeatureSpellIdentity'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import { getNativeRacialSpellOwners } from '@/lib/calculations/nativeRacialSpells'
 import { getSpellProfileDisplayLabel } from '@/lib/calculations/raceDisplay'
 import {
   buildSpellNameKeySet,
   getSpellNameKey,
   getSpellReferenceKey,
+  parseSpellReference,
 } from '@/lib/calculations/spellIdentity'
 import type { SpellcastingClassDetail } from '@/lib/calculations/spellProfiles.casting'
 import { getSpellProfileSelectionCounts } from '@/lib/calculations/spellProfiles.profiles'
+import {
+  buildChoiceOwner,
+  buildChoiceSource,
+  buildClassChoiceOwner,
+  type CollectBuildChoice,
+} from '@/lib/character/buildChoices'
 import {
   getManagedClassSpellFeatureLabel,
   managedClassSpellId,
 } from '@/lib/character/managedClassSpellIdentity'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
+import { getManagedSpellSchoolAccess } from '@/lib/character/managedClassSpells'
+import { groupManagedSpellPicks } from '@/lib/character/managedSpellPickGroups'
 import { getSelectedFeatureCantripSetups } from '@/lib/character/selectedFeatureSpells'
+import { capitalizeLabel } from '@/lib/displayLabels'
 import { spellChoiceReadinessId, spellProfileReadinessId } from '@/lib/navigation/readinessFocus'
 import type { Spell5e } from '@/types/5etools'
 import type { Character, SpellProfile } from '@/types/character'
@@ -62,10 +76,16 @@ export function validateSpells(
   character: Character,
   calculation: CharacterCalculationContext,
   spellsByKey: Readonly<Record<string, Spell5e>> | undefined,
+  collect?: CollectBuildChoice,
 ): CharacterReadinessIssue[] {
   character = calculation.character
   const details = calculation.classCasting.details
   const spellProfiles = character.spells.spellProfiles
+  const knownReferences =
+    spellsByKey &&
+    new Set(
+      Object.values(spellsByKey).map((spell) => getSpellReferenceKey(spell.name, spell.source)),
+    )
   const profileById = new Map(spellProfiles.map((profile) => [profile.id, profile]))
   const issues = details.flatMap((detail) => {
     const profile = profileById.get(detail.profileId)
@@ -159,7 +179,6 @@ export function validateSpells(
     for (const slots of groups.values()) {
       const rows = slots.map((slot) => statuses.get(managedClassSpellId(slot)))
       const active = rows.filter((row) => row?.active).length
-      if (active === slots.length) continue
       const unavailable = rows.flatMap((row) => (row && !row.active ? [row] : []))
       const level = slots[0][3]
       const savant = getSavantSpellbookGain(slots[0])
@@ -176,9 +195,57 @@ export function validateSpells(
               : savant
                 ? `${featureLabel ?? 'Savant'} spellbook`
                 : (featureLabel ?? 'spell')
+      const issueId = `spells:managed:${managedClassSpellId(slots[0])}`
+      const spellContext = calculation.classChoices.spellContext
+      if (collect && spellContext) {
+        const picks = groupManagedSpellPicks(
+          slots.filter((slot) => !isInvocationRitualTranscriptionSlot(slot)),
+          (slot) => getManagedSpellSchoolAccess(character, slot, spellContext),
+        )
+        for (const { slots: group, pool } of picks) {
+          const states = group.map((slot) => statuses.get(managedClassSpellId(slot)))
+          const filled = states.filter((state) => state?.active).length
+          const owner = group[0][0]
+          const poolLabel = pool.schools?.length
+            ? pool.privileged
+              ? ' · Unrestricted'
+              : ' · School restricted'
+            : ''
+          const ordinal = picks.length > 1 && !poolLabel ? ` · Choice ${group[0][4] + 1}` : ''
+          collect({
+            id: JSON.stringify(['managed-spell', ...group.map(managedClassSpellId)]),
+            issueIds: [issueId],
+            label: `${capitalizeLabel(kind)}${poolLabel}${ordinal}`,
+            ...buildClassChoiceOwner(
+              entry,
+              owner[0] === 'subclass' ? owner[3] : undefined,
+              owner[0] === 'subclass' ? (entry.subclassSource ?? owner[4]) : undefined,
+              owner[0] === 'subclass' ? entry.subclass : undefined,
+            ),
+            detail: `Level ${level}`,
+            type: 'Spells',
+            required: true,
+            selected: states.flatMap((state) =>
+              state
+                ? [buildChoiceSource(state.choice.target.name, state.choice.target.source)]
+                : [],
+            ),
+            status:
+              filled === group.length
+                ? 'complete'
+                : states.some((state) => state && !state.active)
+                  ? 'invalid'
+                  : 'incomplete',
+            progress: { selected: filled, required: group.length },
+            editor: { kind: 'managed-spell', entry, slots: group },
+            destination: `/build/class?${new URLSearchParams({ class: `${entry.name}|${entry.source}`, level: String(level) })}`,
+          })
+        }
+      }
+      if (active === slots.length) continue
       issues.push(
         readinessIssue(
-          `spells:managed:${managedClassSpellId(slots[0])}`,
+          issueId,
           'blocking',
           'spells',
           `${unavailable.length ? 'Review' : 'Finish'} ${entry.name} ${kind} choices at level ${level}`,
@@ -197,9 +264,75 @@ export function validateSpells(
     }
   }
 
+  const racialOwners = collect
+    ? getNativeRacialSpellOwners(character, calculation.raceResolution)
+    : []
   for (const profile of spellProfiles) {
     const label = getSpellProfileDisplayLabel(profile)
     if (profile.type === 'racial' && profile.racial) {
+      if (collect) {
+        const owner = racialOwners?.find((owner) => owner.id === profile.id)
+        const base = {
+          ...buildChoiceOwner(owner?.ownerType ?? 'race', owner?.name ?? label, owner?.source),
+          type: 'Spells',
+          required: true,
+          destination: '/spells?view=racial',
+        } as const
+        const issueIds = [spellProfileReadinessId('profile', profile.id)]
+        if (profile.racial.mode === 'alternative')
+          collect({
+            ...base,
+            id: JSON.stringify(['racial-suite', profile.id]),
+            issueIds,
+            label: 'Spell Suite',
+            selected: profile.racial.suite
+              ? [profile.racial.suite.name ?? 'Selected spell suite']
+              : [],
+            status: !owner ? 'unavailable' : profile.racial.suite ? 'complete' : 'incomplete',
+            editor: { kind: 'racial-spell', profileId: profile.id, control: 'suite' },
+          })
+        if (profile.racial.suite && profile.castingAbilityOptions?.length)
+          collect({
+            ...base,
+            id: JSON.stringify(['racial-casting-ability', profile.id]),
+            issueIds,
+            label: 'Spellcasting Ability',
+            selected: profile.castingAbility ? [capitalizeLabel(profile.castingAbility)] : [],
+            status: !owner ? 'unavailable' : profile.castingAbility ? 'complete' : 'incomplete',
+            editor: { kind: 'racial-spell', profileId: profile.id, control: 'ability' },
+          })
+        for (const [index, choice] of (profile.choices ?? []).entries()) {
+          const missing = knownReferences
+            ? choice.selected.filter(
+                (reference) => !knownReferences.has(getSpellReferenceKey(reference)),
+              )
+            : []
+          collect({
+            ...base,
+            id: JSON.stringify(['racial-spell', profile.id, choice.id]),
+            issueIds: [
+              spellChoiceReadinessId(profile.id, choice.id),
+              ...missing.map((reference) => `source:spell:${reference}`),
+            ],
+            label: `${choice.isCantrip ? 'Cantrips' : 'Spells'}${(profile.choices?.length ?? 0) > 1 ? ` · Choice ${index + 1}` : ''}`,
+            selected: choice.selected.map((reference) => {
+              const spell = parseSpellReference(reference)
+              return buildChoiceSource(spell.name, spell.source)
+            }),
+            status: !owner
+              ? 'unavailable'
+              : missing.length
+                ? 'invalid'
+                : choice.selected.length === choice.count
+                  ? 'complete'
+                  : choice.selected.length > choice.count
+                    ? 'invalid'
+                    : 'incomplete',
+            progress: { selected: choice.selected.length, required: choice.count },
+            editor: { kind: 'racial-spell', profileId: profile.id, choiceId: choice.id },
+          })
+        }
+      }
       if (profile.racial.mode === 'alternative' && !profile.racial.suite)
         issues.push(
           readinessIssue(
@@ -236,11 +369,8 @@ export function validateSpells(
     }
   }
 
-  if (spellsByKey) {
+  if (spellsByKey && knownReferences) {
     const knownNames = buildSpellNameKeySet(Object.values(spellsByKey).map((spell) => spell.name))
-    const knownReferences = new Set(
-      Object.values(spellsByKey).map((spell) => getSpellReferenceKey(spell.name, spell.source)),
-    )
     const selected = spellProfiles.flatMap((profile) =>
       [
         ...profile.cantrips,

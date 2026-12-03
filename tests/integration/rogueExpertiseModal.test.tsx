@@ -11,6 +11,7 @@ import {
 import { applySkillExpertiseActionCommand } from '@/lib/character/commands/skillExpertiseCommands'
 import { getSkillExpertiseChoices } from '@/lib/character/skillExpertiseChoices'
 import { applyClassGrants } from '@/lib/provenance/applyClassGrants'
+import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { BuildProficienciesPage } from '@/pages/build/proficiencies/ProficienciesPage'
 import { useCharacterStore } from '@/store/characterStore'
@@ -52,6 +53,7 @@ function mount(
     <MemoryRouter initialEntries={[route]}>
       <Routes>
         <Route path="/build/class" element={<BuildClassPage />} />
+        <Route path="/build/choices" element={<BuildChoicesPage />} />
         <Route path="/build/proficiencies" element={<BuildProficienciesPage />} />
       </Routes>
     </MemoryRouter>,
@@ -75,7 +77,7 @@ test('Class proficiency hint appears only while actual proficiency choices remai
   mount(f)
   await openLevel(1)
   const hint = 'You still have proficiency choices to make.'
-  expect(screen.getByRole('link', { name: hint }).getAttribute('href')).toBe('/build/proficiencies')
+  expect(screen.getByRole('link', { name: hint }).getAttribute('href')).toBe('/build/choices')
   const choose = (name: string, adding: boolean) => {
     const result = resolveProficiencyChoiceCommand(
       active(),
@@ -190,11 +192,17 @@ test.each([
   const pending = modal()
   expect(pending.getByText(/Choose up to 2 proficient options\./)).toBeTruthy()
   expect(pending.getByRole('link', { name: 'Choose proficiencies' }).getAttribute('href')).toBe(
-    '/build/proficiencies',
+    '/build/choices',
   )
   fireEvent.click(pending.getByRole('link', { name: 'Choose proficiencies' }))
   expect(screen.queryByRole('region', { name: 'Expertise choices' })).toBeNull()
   expect(screen.queryByRole('dialog')).toBeNull()
+  const build = within(await screen.findByRole('region', { name: 'Build selections' }))
+  const skills = build.getByRole('button', { name: /^Skill Proficiencies\s*0 \/ 1 required$/ })
+  if (skills.getAttribute('aria-expanded') === 'false') fireEvent.click(skills)
+  expect(build.getByRole('button', { name: /^Select / })).toBeTruthy()
+  cleanup()
+  mount({ ...f, character: active() }, '/build/proficiencies')
   const marker = skillCircle('Stealth', 'No expertise: Stealth')
   expect(marker.querySelectorAll('[data-expertise-indicator]')).toHaveLength(1)
   expect(marker.querySelector('[data-expertise-indicator]')?.classList.contains('size-4')).toBe(
