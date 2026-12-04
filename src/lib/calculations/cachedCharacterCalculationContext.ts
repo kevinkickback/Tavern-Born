@@ -11,7 +11,7 @@ import {
   type CharacterCalculationContext,
   createCharacterCalculationContext,
 } from '@/lib/calculations/characterCalculationContext'
-import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceOptions'
+import { getCachedClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import type { GameData } from '@/types/5etools'
 import type { Character } from '@/types/character'
 
@@ -28,7 +28,7 @@ function getPrimaryLookups(data: GameData): EntityLookupSet {
   const startingEquipmentItems = [...data.items, ...data.itemsBase]
   const lookups = {
     classChoiceClasses: data.classes,
-    classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(data),
+    classChoiceFeatureCatalogs: getCachedClassChoiceFeatureCatalogs(data),
     backgroundsByKey: buildBackgroundLookup(data.backgrounds ?? []),
     classesByKey: buildClassLookup(data.classes ?? []),
     featsByKey: buildFeatLookup(data.feats ?? []),

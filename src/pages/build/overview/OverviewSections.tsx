@@ -29,7 +29,7 @@ export function OverviewSections({
   skillChecks: SkillsState
 }) {
   const readiness = useCharacterReadiness(character, true)
-  const actions = useCharacterActions(character)
+  const actions = useCharacterActions(character, calculation)
   const gameData = useGameDataStore((state) => state.gameData)
   const usingIncludedSrd = useGameDataStore(
     (state) => !!state.sessionBundledSource || state.dataSourceConfig?.type === 'bundled',

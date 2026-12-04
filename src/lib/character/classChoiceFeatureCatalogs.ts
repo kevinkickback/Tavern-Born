@@ -133,6 +133,19 @@ export function scopeClassChoiceFeatureCatalogs(
 }
 
 /** Build all qualified targets together from one authoritative, complete filtered data view. */
+const filteredCatalogs = new WeakMap<object, ReturnType<typeof buildClassChoiceFeatureCatalogs>>()
+
+/** Filtered game data retains its identity until the rules or source settings change. */
+export function getCachedClassChoiceFeatureCatalogs(
+  data: Parameters<typeof buildClassChoiceFeatureCatalogs>[0],
+) {
+  const cached = filteredCatalogs.get(data)
+  if (cached) return cached
+  const catalogs = buildClassChoiceFeatureCatalogs(data)
+  filteredCatalogs.set(data, catalogs)
+  return catalogs
+}
+
 export function buildClassChoiceFeatureCatalogs(
   data: Pick<GameData, 'classes' | 'classFeatures'> &
     Partial<
