@@ -128,6 +128,7 @@ import {
   getCharacterEffectResolutionContext,
   getCharacterEffects,
 } from './characterEffects'
+import { deriveClassicAlertInitiative } from './classicAlertInitiative'
 import { deriveCurrentClassCasting } from './currentClassCasting'
 import { type EffectResolutionContext, resolveNumericEffect } from './effects'
 import { deriveFighterPassiveEffects } from './fighterPassiveEffects'
@@ -540,12 +541,14 @@ export function createCharacterCalculationContext(
       primaryLookups,
     ),
   }
+  const currentFeats =
+    primaryLookups.featExpertiseFeats ??
+    primaryLookups.classChoiceFeatureCatalogs?.featExpertiseFeats ??
+    Object.values(primaryLookups.featsByKey ?? {})
   let epicBoonSlots = getEpicBoonSlots(
     character,
     primaryLookups.classChoiceFeatureCatalogs,
-    primaryLookups.featExpertiseFeats ??
-      primaryLookups.classChoiceFeatureCatalogs?.featExpertiseFeats ??
-      Object.values(primaryLookups.featsByKey ?? {}),
+    currentFeats,
     rawLookups.classesByKey,
   )
   character = projectEpicBoonSlots(character, epicBoonSlots)
@@ -615,6 +618,7 @@ export function createCharacterCalculationContext(
     ...deriveStructuredRaceEffects(raceResolution.mergedRace),
     ...deriveRacialDefenseEffects(character.racialDefenses),
     ...deriveStructuredFeatEffects(resolvedFeats),
+    ...deriveClassicAlertInitiative(character, currentFeats, primaryLookups),
     ...deriveRevisedAffinityEffects(character, choiceCatalogs),
     ...deriveStormAuraEffects(
       getStormAuraSelectionStates(character, choiceClasses, choiceCatalogs),

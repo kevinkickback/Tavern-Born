@@ -1128,6 +1128,8 @@ test('@golden 2014 Variant Human Arcane Trickster progresses from creation throu
   await expect(page.getByText('Rogue', { exact: true }).first()).toBeVisible()
   await saveReloadAndAssertReady(page, name, TRICKSTER_SPELLS, 'Rogue', 'PHB', 'Arcane Trickster')
   await assertOrigin()
+  const summary = page.getByRole('region', { name: 'Character overview' })
+  await expect(summary.getByText('Initiative', { exact: true }).locator('..')).toContainText('+8')
 
   await page.getByRole('button', { name: 'Character Sheet' }).click()
   await page.getByRole('link', { name: '5e (2014) Wizards of the Coast' }).click()
@@ -1141,6 +1143,7 @@ test('@golden 2014 Variant Human Arcane Trickster progresses from creation throu
   const pdfPath = testInfo.outputPath('variant-human-2014.pdf')
   await (await downloading).saveAs(pdfPath)
   const form = (await PDFDocument.load(await readFile(pdfPath))).getForm()
+  expect(form.getTextField('Initiative').getText()).toBe('+8')
   expect(form.getCheckBox('Check Box 23').isChecked()).toBe(true)
   expect(form.getTextField('Feat+Traits').getText()).toContain(
     'Alert: You gain a +5 bonus to initiative.',

@@ -117,7 +117,7 @@ interface FeatEvidenceContext {
   originLookups?: Pick<EntityLookupSet, 'backgroundsByKey' | 'racesByKey'>
 }
 
-function getCurrentOriginFeatGrants(character: Character, lookups: EntityLookupSet = {}) {
+export function getCurrentOriginFeatGrants(character: Character, lookups: EntityLookupSet = {}) {
   const { parentRace, subraceData } = resolveRaceReference(
     {
       name: character.race,
