@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { del, get, set } from 'idb-keyval'
+import { delMany, get, set, setMany } from 'idb-keyval'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { CatalogRequestMessage, CatalogWorkerMessage } from '@/lib/5etools/catalogProtocol'
 import { createEmptyGameData } from '@/lib/5etools/emptyGameData'
@@ -16,6 +16,10 @@ import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/comm
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
+import {
+  CHARACTER_LIBRARY_KEY,
+  CHARACTER_LIBRARY_REVISION_KEY,
+} from '@/lib/storage/characterLibrarySnapshot'
 import {
   clearGameDataCache,
   computeGameDataFingerprint,
@@ -54,7 +58,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   useGameDataStore.setState(initial)
   await clearGameDataCache(true)
-  await del('character-storage')
+  await delMany([CHARACTER_LIBRARY_KEY, CHARACTER_LIBRARY_REVISION_KEY])
 })
 
 async function setUpObsoleteCache(origin: Exclude<DataSourceConfig, { type: 'bundled' }> = source) {
@@ -402,7 +406,12 @@ test.each([
     : kind === 'https'
       ? source
       : github
-  const changedLibrary = vi.fn(() => set('character-storage', { state: { characters: [] } }))
+  const writeLibrary = (snapshot: { state: { characters: unknown[] } }) =>
+    setMany([
+      [CHARACTER_LIBRARY_KEY, snapshot],
+      [CHARACTER_LIBRARY_REVISION_KEY, crypto.randomUUID()],
+    ])
+  const changedLibrary = vi.fn(() => writeLibrary({ state: { characters: [] } }))
   try {
     const { accepted, changeRevision, changeUpstreamMetadata, beforeActivation } =
       await setUpObsoleteCache(origin)
@@ -455,7 +464,7 @@ test.each([
       ...(condition === 'unsupported saved character' && { schemaVersion: 0 }),
     })
     const savedLibrary = { state: { characters: [character] } }
-    await set('character-storage', savedLibrary)
+    await writeLibrary(savedLibrary)
     if (condition === 'different GitHub commit') changeRevision()
     if (condition === 'changed HTTPS input') changeUpstreamMetadata()
     if (condition === 'changed local bytes' && folder) {

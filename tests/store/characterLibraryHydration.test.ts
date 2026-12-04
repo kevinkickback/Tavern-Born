@@ -15,6 +15,14 @@ const storage = vi.hoisted(() => ({
   removeItem: vi.fn(async () => undefined),
 }))
 vi.mock('@/lib/storage/idb-storage', () => ({
+  characterLibraryStorage: {
+    read: async () => ({ snapshot: await storage.getItem(), revision: null }),
+    write: async (_revision: unknown, snapshot: unknown) => {
+      if (snapshot) await storage.setItem('character-storage', snapshot)
+      else await storage.removeItem()
+      return null
+    },
+  },
   createIdbStorage: () => ({
     getItem: (name: string) =>
       name === 'character-storage' ? storage.getItem() : Promise.resolve(null),

@@ -33,8 +33,9 @@ import {
 import {
   CHARACTER_LIBRARY_KEY,
   type CharacterLibrary,
+  type CharacterLibraryRevision,
 } from '@/lib/storage/characterLibrarySnapshot'
-import { createIdbStorage } from '@/lib/storage/idb-storage'
+import { characterLibraryStorage } from '@/lib/storage/idb-storage'
 import type { Character } from '@/types/character'
 import type { PendingPlayerHistoryEntry } from '@/types/characterHistory'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -139,10 +140,10 @@ interface DraftRevision {
 }
 
 const CHARACTER_STORAGE_NAME = CHARACTER_LIBRARY_KEY
-const characterStorage = createIdbStorage<CharacterLibrary>()
 let pendingLibraryOperation: Promise<void> | null = null
 let runningLibraryOperation = Promise.resolve()
 let durableLibrary: CharacterLibrary | null = null
+let libraryRevision: CharacterLibraryRevision = null
 let readLibrary: () => CharacterLibrary
 let characterHydration = Promise.resolve()
 let characterHydrationError: unknown = null
@@ -187,21 +188,27 @@ function isDurableLibrary(library: CharacterLibrary): boolean {
 }
 
 async function writeLibrary(library: CharacterLibrary): Promise<void> {
-  await characterStorage.setItem(CHARACTER_STORAGE_NAME, { state: library, version: 0 })
+  libraryRevision = await characterLibraryStorage.write(libraryRevision, {
+    state: library,
+    version: 0,
+  })
   durableLibrary = library
 }
 
 // Persist handles hydration and quarantine changes. Explicit library transactions write before
 // publishing; draft-only changes and the publication of an acknowledged snapshot need no write.
 const libraryStorage: PersistStorage<CharacterLibrary> = {
-  getItem: async (name) => {
+  getItem: async () => {
     // Queued operations can await hydration; only an executing transaction may delay this read.
+    const hydration = characterHydration
     await runningLibraryOperation
-    return characterStorage.getItem(name)
+    const { snapshot, revision } = await characterLibraryStorage.read()
+    if (hydration === characterHydration) libraryRevision = revision
+    return snapshot ?? { state: { characters: [], unsupportedCharacters: [] }, version: 0 }
   },
-  removeItem: (name) =>
+  removeItem: () =>
     enqueueLibraryOperation(async () => {
-      await characterStorage.removeItem(name)
+      libraryRevision = await characterLibraryStorage.write(libraryRevision, null)
       durableLibrary = null
     }),
   setItem: (_name, value) => {
@@ -423,6 +430,7 @@ export const useCharacterStore = create<CharacterState>()(
         enqueueLibraryOperation(async () => {
           signal.throwIfAborted()
           const priorLibrary = readLibrary()
+          const expected = libraryRevision
           const prior = priorLibrary.characters.length
             ? await settleOnAbort(readPrior(), signal)
             : null
@@ -432,7 +440,7 @@ export const useCharacterStore = create<CharacterState>()(
             : null
           signal.throwIfAborted()
           if (!affected?.size) {
-            const entry = await commit()
+            const entry = await commit({ expected })
             publish(entry)
             return entry
           }
@@ -450,26 +458,19 @@ export const useCharacterStore = create<CharacterState>()(
               )
             changes.set(character, saved.data)
           }
-          const stored = await settleOnAbort(
-            Promise.resolve(characterStorage.getItem(CHARACTER_STORAGE_NAME)),
-            signal,
-          )
-          const expected = JSON.stringify(stored)
-          if (!stored || expected !== JSON.stringify({ ...stored, state: priorLibrary }))
-            throw new Error(
-              'The saved character library changed. Restart and check the catalog again.',
-            )
           const nextLibrary = {
             ...priorLibrary,
             characters: priorLibrary.characters.map(
               (character) => changes.get(character) ?? character,
             ),
           }
+          const revision = crypto.randomUUID()
           const entry = await commit({
             expected,
-            next: { ...stored, state: nextLibrary },
+            write: { snapshot: { state: nextLibrary, version: 0 }, revision },
           })
 
+          libraryRevision = revision
           durableLibrary = nextLibrary
           publishingCatalog = true
           try {
@@ -511,18 +512,28 @@ export const useCharacterStore = create<CharacterState>()(
             const newlyUnsupportedCharacters = state.characters.filter(
               (_character, index) => !results[index]?.data,
             )
-            return {
-              characters: ensureUniqueCharacterIds(
-                results.filter((result) => result.data).map((result) => result.data as Character),
-              ),
-              activeCharacterId: null,
-              activeCharacter: null,
-              editSession: Symbol(),
-              isActiveCharacterDirty: false,
+            const validated = results.flatMap(({ data }) => (data ? [data] : []))
+            const characters = ensureUniqueCharacterIds(validated)
+            const library = {
+              characters,
               unsupportedCharacters: [
                 ...state.unsupportedCharacters,
                 ...newlyUnsupportedCharacters,
               ],
+            }
+            // Opening a valid library acknowledges the read. Only id repairs and quarantine
+            // change its saved rows, and field defaults can be written on the next Save.
+            if (
+              !newlyUnsupportedCharacters.length &&
+              characters.every((character, index) => character === validated[index])
+            )
+              durableLibrary = library
+            return {
+              ...library,
+              activeCharacterId: null,
+              activeCharacter: null,
+              editSession: Symbol(),
+              isActiveCharacterDirty: false,
             }
           }),
 
