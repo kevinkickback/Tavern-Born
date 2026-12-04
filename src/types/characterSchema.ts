@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { isManagedClassSpellSlot, isSavedDailyCastingTarget } from '@/lib/5etools/classCastingRules'
 import { findClassReference } from '@/lib/5etools/classReference'
 import { EPIC_BOON_LEVEL, isEpicBoonTarget } from '@/lib/5etools/epicBoonAdvancement'
+import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { claimsKenseiChoice } from '@/lib/5etools/legacySubclassChoiceIdentity'
 import { decodePsionicChoiceId } from '@/lib/5etools/psionicIdentity'
 import { startingItemSelectionKey } from '@/lib/5etools/startingEquipmentIdentity'
@@ -18,6 +19,10 @@ import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { sameClassChoiceHistoryValue } from '@/lib/character/characterClassChoiceHistory'
 import { matchesHistoryEpicBoonSlot } from '@/lib/character/characterFeatHistory'
+import {
+  matchesClassFeatSetupSlot,
+  sameFeatHistoryOptions,
+} from '@/lib/character/characterFeatSetupHistory'
 import { matchesProficiencyChoiceAddress } from '@/lib/character/characterProficiencyHistory'
 import {
   matchesRacialSpellHistoryAbility,
@@ -813,6 +818,58 @@ const classAdvancementHistorySlot = historyClassOwner
   .strict()
   .refine(matchesHistoryEpicBoonSlot)
 
+const featSetupHistoryName = nonBlankHistoryText.refine(
+  (value) => normalizeOwnerIdentity(value) === value,
+)
+const featSetupHistorySpellRefs = nativeHistorySpellSelection.min(1).refine((refs) => {
+  const keys = refs.map((ref) => getSpellReferenceKey(ref))
+  return keys.every((key, index) => !index || keys[index - 1] < key)
+})
+const featSetupHistoryValue = z
+  .object({
+    spellcastingClass: featSetupHistoryName.optional(),
+    spells: featSetupHistorySpellRefs.optional(),
+    skills: orderedChoiceHistorySelection.min(1).optional(),
+    languages: orderedChoiceHistorySelection.min(1).optional(),
+    tools: orderedChoiceHistorySelection.min(1).optional(),
+    abilityScore: z.enum(ABILITY_NAMES).optional(),
+    optionalFeature: featSetupHistoryName.optional(),
+    expertiseSkill: nonBlankHistoryText.refine((value) => normalizeKey(value) === value).optional(),
+  })
+  .strict()
+const featSetupHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('feat-setup'),
+    feat: historyClassOwner,
+    owner: z.string().refine(isFeatSetupHistoryOwner),
+    origin: z
+      .union([
+        historyClassOwner.extend({ type: z.enum(['race', 'background']) }).strict(),
+        historyClassOwner
+          .extend({ type: z.literal('subrace'), parent: historyClassOwner })
+          .strict(),
+      ])
+      .optional(),
+    slot: classAdvancementHistorySlot.optional(),
+    before: featSetupHistoryValue,
+    after: featSetupHistoryValue,
+  })
+  .strict()
+  .refine(({ feat, owner, origin, slot, before, after }) => {
+    const originMatches = owner.startsWith('choice:')
+      ? !!origin && isOriginFeatHistoryOwner(owner, origin)
+      : origin === undefined
+    const slotMatches = owner.startsWith('class:')
+      ? matchesClassFeatSetupSlot(owner, slot)
+      : !slot || owner === 'selection:ordinary'
+    return (
+      originMatches &&
+      slotMatches &&
+      !isSkilledFeatTarget(feat) &&
+      !sameFeatHistoryOptions(before, after)
+    )
+  })
+
 const orderedFeatReferences = z.array(historyClassOwner).refine((refs) => {
   const keys = refs.map(getFeatSelectionKey)
   return keys.every((key, index) => !index || keys[index - 1] < key)
@@ -1009,6 +1066,7 @@ const characterHistorySchema = z
             originRacialAbilityHistoryEntry,
             originBackgroundAbilityHistoryEntry,
             featSelectionHistoryEntry,
+            featSetupHistoryEntry,
             abilityImprovementHistoryEntry,
             skilledSkillHistoryEntry,
             languageChoiceHistoryEntry,

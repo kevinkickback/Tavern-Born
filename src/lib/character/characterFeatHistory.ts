@@ -34,7 +34,7 @@ export function matchesHistoryEpicBoonSlot({ level, epicBoonTarget }: ClassAdvan
   return !!declaration && declaration.classSource === declaration.source
 }
 
-function classSlot(
+export function getClassAdvancementHistorySlot(
   {
     className,
     classSource,
@@ -100,7 +100,8 @@ function selectedFeatRows(feats: readonly Feat[], type: 'ordinary' | 'bonus'): F
   return feats.flatMap((entry) => {
     const feat = printedFeat(entry)
     if (!feat) return []
-    const slot = type === 'ordinary' ? classSlot(entry, entry.classLevel) : undefined
+    const slot =
+      type === 'ordinary' ? getClassAdvancementHistorySlot(entry, entry.classLevel) : undefined
     if (
       !slot &&
       type === 'ordinary' &&
@@ -142,7 +143,7 @@ function originFeatRows(choices: readonly ChoiceRecord[]): FeatOwnerRow[] {
 
 function abilityRows(choices: readonly AsiChoice[]): AsiRow[] {
   return choices.flatMap((choice) => {
-    const slot = classSlot(choice, choice.level)
+    const slot = getClassAdvancementHistorySlot(choice, choice.level)
     const selected = Object.fromEntries(
       ABILITY_NAMES.flatMap((ability) => {
         const bonus = choice.abilityChanges[ability]

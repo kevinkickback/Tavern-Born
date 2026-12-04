@@ -267,7 +267,11 @@ test('records exact spell withdrawal and restoration only on approved catalog ac
           await page.evaluate(() => {
             window.location.hash = '/details/characteristics'
           })
-          await expect(page.getByText('Applying game data…', { exact: true })).toBeAttached()
+          await expect(
+            page
+              .locator('#app-interactive-content')
+              .getByText('Applying game data…', { exact: true }),
+          ).toBeAttached()
           await expect(page.getByPlaceholder('Character name')).toHaveCount(0)
         } finally {
           await release()

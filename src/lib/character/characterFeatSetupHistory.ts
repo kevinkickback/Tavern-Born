@@ -1,0 +1,197 @@
+import { normalizedChoiceIdPart } from '@/lib/5etools/classChoiceId'
+import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
+import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
+import {
+  formatSpellReference,
+  getSpellReferenceKey,
+  isSourceQualifiedSpellReference,
+} from '@/lib/calculations/spellIdentity'
+import {
+  getFeatSelectionKey,
+  isFeatSetupHistoryOwner,
+  isOriginFeatHistoryOwner,
+} from '@/lib/provenance/featSelectionIdentity'
+import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import type { Feat5e } from '@/types/5etools'
+import type { Character, FeatOptionSelections } from '@/types/character'
+import type {
+  FeatSetupHistoryChange,
+  PendingFeatSetupHistoryEntry,
+  PendingPlayerHistoryEntry,
+} from '@/types/characterHistory'
+import { getClassAdvancementHistorySlot } from './characterFeatHistory'
+import { type FeatOptionTarget, getFeatOptionOwnerKey } from './commands/featCommandIdentity'
+import { getFeatSetupOwners, resolveFeatSetupOwner } from './featSetupOwners'
+import { isPlainSpellReference } from './managedClassSpellIdentity'
+
+type Address = Pick<FeatSetupHistoryChange, 'feat' | 'owner' | 'origin' | 'slot'>
+type SetupOwner = NonNullable<ReturnType<typeof resolveFeatSetupOwner>>
+type Options = FeatSetupHistoryChange['before']
+
+export function matchesClassFeatSetupSlot(owner: string, slot: FeatSetupHistoryChange['slot']) {
+  if (!slot || slot.epicBoonTarget) return false
+  const choiceId = owner.slice('class:'.length)
+  const parts =
+    /^class:([a-z0-9-]+)\|([a-z0-9-]+)(?:\|subclass:[a-z0-9-]+\|[a-z0-9-]+)?\|choice:[a-z0-9-]+\|([1-9]\d*)$/.exec(
+      choiceId,
+    )
+  return (
+    !!parts &&
+    parts[1] === normalizedChoiceIdPart(slot.name) &&
+    parts[2] === normalizedChoiceIdPart(slot.source) &&
+    Number(parts[3]) <= slot.level
+  )
+}
+
+function featAddress(character: Character, target: SetupOwner['target']): Address | undefined {
+  const key = getFeatOptionOwnerKey(target)
+  if (!key) return
+  const owner = key.startsWith('fixed:') ? normalizeOwnerIdentity(key) : key
+  if (!isFeatSetupHistoryOwner(owner)) return
+  const feat = { name: target.name, source: target.source }
+  const slot =
+    owner === 'selection:ordinary' || owner.startsWith('class:')
+      ? getClassAdvancementHistorySlot(target, target.classLevel)
+      : undefined
+  if (owner.startsWith('class:') && !matchesClassFeatSetupSlot(owner, slot)) return
+  const base = { feat, owner, ...(slot && { slot }) }
+  if (!target.provenanceChoiceId) return base
+  const matches = character.provenance.choices.filter(
+    ({ id, domain }) => domain === 'feats' && id === target.provenanceChoiceId,
+  )
+  if (matches.length !== 1) return
+  const { sourceType, sourceName, sourceRef } = matches[0].sourceTag
+  if (
+    (sourceType !== 'race' && sourceType !== 'subrace' && sourceType !== 'background') ||
+    !sourceName.trim() ||
+    !sourceRef?.trim()
+  )
+    return
+  const { race, raceSource } = character
+  if (sourceType === 'subrace' && (!race.trim() || !raceSource?.trim())) return
+  const printing = { name: sourceName, source: sourceRef }
+  const origin: FeatSetupHistoryChange['origin'] =
+    sourceType === 'subrace'
+      ? { ...printing, type: 'subrace', parent: { name: race, source: raceSource ?? '' } }
+      : { ...printing, type: sourceType }
+  return isOriginFeatHistoryOwner(owner, origin) ? { ...base, origin } : undefined
+}
+
+export function featSetupHistoryAddress({ feat, owner, origin, slot }: Address) {
+  return JSON.stringify([
+    normalizeOwnerIdentity(feat.name),
+    normalizeOwnerIdentity(feat.source),
+    owner,
+    origin?.type,
+    normalizeOwnerIdentity(origin?.name),
+    normalizeOwnerIdentity(origin?.source),
+    ...(origin?.type === 'subrace'
+      ? [normalizeOwnerIdentity(origin.parent.name), normalizeOwnerIdentity(origin.parent.source)]
+      : []),
+    normalizeOwnerIdentity(slot?.name),
+    normalizeOwnerIdentity(slot?.source),
+    slot?.level,
+    slot?.epicBoonTarget,
+  ])
+}
+
+function optionsValue(options: FeatOptionSelections = {}): Options {
+  const names = (values?: string[]) =>
+    [...new Set(values?.map(normalizeKey).filter(Boolean))].sort()
+  const spellRefs = new Map(
+    options.spells
+      ?.filter(isSourceQualifiedSpellReference)
+      .map((ref) => formatSpellReference(ref))
+      .filter(isPlainSpellReference)
+      .map((ref) => [getSpellReferenceKey(ref), ref] as const),
+  )
+  const spells = [...spellRefs.entries()]
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([, ref]) => ref)
+  const skills = names(options.skills)
+  const languages = names(options.languages)
+  const tools = names(options.tools)
+  const abilityScore = options.abilityScore && normalizeAbilityName(options.abilityScore)
+  const spellcastingClass = normalizeOwnerIdentity(options.spellcastingClass)
+  const optionalFeature = normalizeOwnerIdentity(options.optionalFeature)
+  const expertiseSkill = normalizeKey(options.expertiseSkill)
+  return {
+    ...(spellcastingClass && { spellcastingClass }),
+    ...(spells.length && { spells }),
+    ...(skills.length && { skills }),
+    ...(languages.length && { languages }),
+    ...(tools.length && { tools }),
+    ...(abilityScore && { abilityScore }),
+    ...(optionalFeature && { optionalFeature }),
+    ...(expertiseSkill && { expertiseSkill }),
+  }
+}
+
+export function sameFeatHistoryOptions(before: Options, after: Options) {
+  return (
+    JSON.stringify({
+      ...before,
+      spells: before.spells?.map((ref) => getSpellReferenceKey(ref)),
+    }) ===
+    JSON.stringify({ ...after, spells: after.spells?.map((ref) => getSpellReferenceKey(ref)) })
+  )
+}
+
+export function describeFeatSetupHistory(
+  previous: Character,
+  next: Character,
+  target: FeatOptionTarget,
+  feats: readonly Feat5e[],
+): FeatSetupHistoryChange | undefined {
+  if (isSkilledFeatTarget(target)) return
+  const key = getFeatSelectionKey(target)
+  const printings = feats.filter((feat) => getFeatSelectionKey(feat) === key)
+  const opening = resolveFeatSetupOwner(previous, printings, target)
+  const closing = resolveFeatSetupOwner(next, printings, target)
+  if (!opening || !closing) return
+  const original = featAddress(previous, opening.target)
+  const address = featAddress(next, closing.target)
+  if (
+    !original ||
+    !address ||
+    featSetupHistoryAddress(original) !== featSetupHistoryAddress(address)
+  )
+    return
+  const before = optionsValue(opening.options)
+  const after = optionsValue(closing.options)
+  if (!sameFeatHistoryOptions(before, after))
+    return { ...address, ownerLabel: closing.label, before, after }
+}
+
+export function captureFeatSetupHistory(
+  change?: FeatSetupHistoryChange,
+): PendingFeatSetupHistoryEntry[] {
+  return change
+    ? [
+        {
+          ...change,
+          kind: 'feat-setup',
+          actor: 'player',
+          id: crypto.randomUUID(),
+          operationId: crypto.randomUUID(),
+          at: new Date().toISOString(),
+        },
+      ]
+    : []
+}
+
+export function retainCreatorFeatSetupHistory(
+  events: readonly PendingPlayerHistoryEntry[],
+  character: Character,
+) {
+  if (!events.some(({ kind }) => kind === 'feat-setup')) return events
+  const active = new Set(
+    getFeatSetupOwners(character, []).flatMap(({ target }) => {
+      const address = featAddress(character, target)
+      return address ? [featSetupHistoryAddress(address)] : []
+    }),
+  )
+  return events.filter(
+    (event) => event.kind !== 'feat-setup' || active.has(featSetupHistoryAddress(event)),
+  )
+}

@@ -44,6 +44,10 @@ import {
 } from '@/lib/character/characterChoiceHistory'
 import { captureClassChoiceHistory } from '@/lib/character/characterClassChoiceHistory'
 import { retainCreatorEquipmentHistory } from '@/lib/character/characterEquipmentHistory'
+import {
+  captureFeatSetupHistory,
+  featSetupHistoryAddress,
+} from '@/lib/character/characterFeatSetupHistory'
 import { captureProficiencyChoiceHistory } from '@/lib/character/characterProficiencyHistory'
 import {
   captureSkilledSkillHistory,
@@ -760,6 +764,7 @@ export function CharacterCreationWizard({
         return {
           data,
           changes: result.skilledChanges,
+          featSetupChanges: result.featSetupChanges.flatMap(captureFeatSetupHistory),
           classChanges: captureClassChoiceHistory(character, data),
           languageChanges: captureLanguageChoiceHistory(
             character,
@@ -773,6 +778,7 @@ export function CharacterCreationWizard({
         const next = prepareDraft(current.character, replacements)
         const changes = [
           ...captureSkilledSkillHistory(next.changes),
+          ...next.featSetupChanges,
           ...next.languageChanges,
           ...next.classChanges,
           ...next.proficiencyChanges,
@@ -783,6 +789,7 @@ export function CharacterCreationWizard({
         if (current.store !== current.raceStore && raceReplacements.length) {
           const race = prepareDraft(current.race, raceReplacements)
           const raceAddresses = new Set(race.changes.map(skilledHistoryAddressKey))
+          const raceFeatSetups = new Set(race.featSetupChanges.map(featSetupHistoryAddress))
           const raceLanguages = new Set(race.languageChanges.map(languageHistoryAddressKey))
           const raceProficiencies = new Set(race.proficiencyChanges.map(({ choiceId }) => choiceId))
           const raceHistory = [
@@ -791,6 +798,8 @@ export function CharacterCreationWizard({
               if (event.kind === 'language-choice')
                 return raceLanguages.has(languageHistoryAddressKey(event))
               if (event.kind === 'proficiency-choice') return raceProficiencies.has(event.choiceId)
+              if (event.kind === 'feat-setup')
+                return raceFeatSetups.has(featSetupHistoryAddress(event))
               return (
                 event.kind === 'skilled-skills' &&
                 raceAddresses.has(skilledHistoryAddressKey(event))

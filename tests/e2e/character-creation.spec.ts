@@ -265,7 +265,7 @@ test('Creator keeps Skilled history in order through Race replay and mirrored ov
           source: 'PHB',
           size: ['M'],
           speed: 30,
-          feats: [{ any: 1 }],
+          feats: [{ any: 1 }, { 'Field Scholar|PHB': true }],
         },
         { name: 'Wayfarer', source: 'PHB', size: ['M'], speed: 30 },
       ],
@@ -274,13 +274,18 @@ test('Creator keeps Skilled history in order through Race replay and mirrored ov
     feats: parseFeats([
       ...JSON.parse(readFileSync('tests/fixtures/skilledFeatSources.json', 'utf8')),
       { name: 'Alert', source: 'PHB', entries: ['You are always on the lookout for danger.'] },
+      {
+        name: 'Field Scholar',
+        source: 'PHB',
+        skillProficiencies: [{ choose: { from: ['animal handling', 'perception'], count: 1 } }],
+      },
     ]) as GameData['feats'],
     backgrounds: parseBackgrounds([
       { name: 'Sage', source: 'PHB' },
       {
         name: 'Scholar',
         source: 'PHB',
-        skillProficiencies: [{ stealth: true }],
+        skillProficiencies: [{ stealth: true, 'animal handling': true }],
       },
     ]) as GameData['backgrounds'],
   }
@@ -321,6 +326,13 @@ test('Creator keeps Skilled history in order through Race replay and mirrored ov
   await creator.getByRole('button', { name: /^Wayfarer\s+PHB/ }).click()
   await expect(creator.getByRole('heading', { name: 'Wayfarer', exact: true })).toBeVisible()
   await creator.getByRole('button', { name: /^Human\s+PHB/ }).click()
+  const fieldScholar = creator
+    .getByRole('heading', { name: 'Field Scholar', exact: true })
+    .locator('xpath=ancestor::section[1]')
+  await fieldScholar.getByRole('button', { name: 'Configure feat', exact: true }).click()
+  const scholarSetup = page.getByRole('dialog', { name: 'Configure: Field Scholar' })
+  await scholarSetup.getByRole('checkbox', { name: /^animal handling$/i }).check()
+  await scholarSetup.getByRole('button', { name: 'Finish', exact: true }).click()
   await chooseSkills(['Athletics', 'Deception', 'Nature'])
   await chooseFeat('Alert', 'Change feat')
   await chooseFeat('Skilled', 'Change feat')
@@ -328,13 +340,16 @@ test('Creator keeps Skilled history in order through Race replay and mirrored ov
   await next.click()
   await expect(creator.getByRole('heading', { name: 'Choose a class' })).toBeVisible()
   await creator.getByRole('button', { name: 'Race, completed' }).click()
-  await creator.getByRole('button', { name: 'Edit feat options', exact: true }).click()
+  const skilledRow = creator
+    .getByRole('heading', { name: 'Skilled', exact: true })
+    .locator('xpath=ancestor::section[1]')
+  await skilledRow.getByRole('button', { name: 'Edit feat options', exact: true }).click()
   await configureSkills(['Arcana', 'Medicine', 'Stealth'])
   await next.click()
   await next.click()
   await creator.getByRole('button', { name: /^Sage\s+PHB/ }).click()
   await creator.getByRole('button', { name: 'Race, completed' }).click()
-  await creator.getByRole('button', { name: 'Edit feat options', exact: true }).click()
+  await skilledRow.getByRole('button', { name: 'Edit feat options', exact: true }).click()
   await setup.getByRole('checkbox', { name: 'Arcana', exact: true }).uncheck()
   await setup.getByRole('checkbox', { name: 'Survival', exact: true }).check()
   await finish.click()
@@ -345,6 +360,8 @@ test('Creator keeps Skilled history in order through Race replay and mirrored ov
   const overlap = page.getByRole('alertdialog', { name: 'Replace overlapping proficiencies' })
   await overlap.getByRole('combobox', { name: /Replace Stealth.*Skilled/ }).click()
   await page.getByRole('option', { name: 'History', exact: true }).click()
+  await overlap.getByRole('combobox', { name: /Replace Animal Handling.*Field Scholar/i }).click()
+  await page.getByRole('option', { name: 'Perception', exact: true }).click()
   await overlap.getByRole('button', { name: 'Save & Continue' }).click()
   await expect(creator.getByRole('heading', { name: 'Set ability scores' })).toBeVisible()
   await creator.getByRole('button', { name: 'Race, completed' }).click()
@@ -359,6 +376,18 @@ test('Creator keeps Skilled history in order through Race replay and mirrored ov
   const entries = created.history?.entries.filter((entry) => entry.kind === 'skilled-skills')
   expect(entries).toHaveLength(3)
   expect(new Set(entries?.map(({ id }) => id)).size).toBe(3)
+  const general = created.history?.entries.filter(({ kind }) => kind === 'feat-setup') ?? []
+  const fieldScholarRef = { name: 'Field Scholar', source: 'PHB' }
+  expect(general).toMatchObject([
+    { feat: fieldScholarRef, owner: 'fixed:', before: {}, after: { skills: ['animal handling'] } },
+    {
+      feat: fieldScholarRef,
+      owner: 'fixed:',
+      before: { skills: ['animal handling'] },
+      after: { skills: ['perception'] },
+    },
+  ])
+  expect(general[1].operationId).toBe(entries?.[2].operationId)
   const origin = { type: 'race', name: 'Human', source: 'PHB' }
   const owner = { type: 'origin', origin, choiceId: 'race:human:feats:any:0' }
   const skilled = { name: 'Skilled', source: 'PHB' }
@@ -1994,6 +2023,39 @@ test('Creator can replace one spell granted by a background feat without clearin
   await expect(row.getByRole('button', { name: 'Remove Sacred Flame', exact: true })).toBeVisible()
   await expect(row.getByRole('button', { name: 'Remove Guidance', exact: true })).toBeVisible()
   await expect(row.getByText('Complete', { exact: true })).toBeVisible()
+  await next.click()
+  await creator.getByRole('tab', { name: 'Standard Array' }).click()
+  await next.click()
+  await creator.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(creator).toBeHidden()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  const feat = { name: 'Temple Magic', source: 'XPHB' }
+  const entries = saved.history?.entries.filter(({ kind }) => kind === 'feat-setup')
+  expect(entries).toMatchObject([
+    { feat, owner: 'fixed:', before: {}, after: { spells: ['Guidance|XPHB', 'Light|XPHB'] } },
+    {
+      feat,
+      owner: 'fixed:',
+      before: { spells: ['Guidance|XPHB', 'Light|XPHB'] },
+      after: { spells: ['Guidance|XPHB'] },
+    },
+    {
+      feat,
+      owner: 'fixed:',
+      before: { spells: ['Guidance|XPHB'] },
+      after: { spells: ['Guidance|XPHB', 'Sacred Flame|XPHB'] },
+    },
+  ])
+  expect(new Set(entries?.map(({ operationId }) => operationId)).size).toBe(3)
+  for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
+    const restored = prepareCharacterImport(
+      file.text,
+      file.filename,
+      (value) => characterPersistenceSchema.safeParse(value).error?.message ?? null,
+    )
+    expect(restored.failures).toEqual([])
+    expect(restored.characters[0].character.history).toEqual(saved.history)
+  }
 })
 
 test('Creator can continue when there are fewer legal replacements than overlaps', async ({

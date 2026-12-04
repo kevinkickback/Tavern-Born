@@ -3,6 +3,7 @@ import type {
   CharacterClassChoiceSelection,
   CharacterClassEntry,
   Currency,
+  FeatOptionSelections,
   HitPointAdjustment,
   HitPointGainMethod,
   HitPoints,
@@ -214,6 +215,28 @@ export interface ClassAdvancementHistorySlot {
   epicBoonTarget?: string
 }
 
+type FeatSetupHistoryOptions = Omit<FeatOptionSelections, 'abilityScore'> & {
+  abilityScore?: AbilityName
+}
+
+export interface FeatSetupHistoryChange {
+  ownerLabel: string
+  feat: PrintedEntity
+  owner: string
+  origin?: PrintedEntity &
+    ({ type: 'race' | 'background' } | { type: 'subrace'; parent: PrintedEntity })
+  slot?: ClassAdvancementHistorySlot
+  before: FeatSetupHistoryOptions
+  after: FeatSetupHistoryOptions
+}
+
+export interface PendingFeatSetupHistoryEntry
+  extends CharacterHistoryEvent,
+    FeatSetupHistoryChange {
+  actor: 'player'
+  kind: 'feat-setup'
+}
+
 export type FeatSelectionHistoryOwner =
   | { type: 'class-slot'; slot: ClassAdvancementHistorySlot }
   | { type: 'origin'; origin: OriginHistoryOwner; choiceId: string }
@@ -371,6 +394,7 @@ export type PendingPlayerHistoryEntry =
   | PendingProficiencyHistoryEntry
   | PendingOriginChoiceHistoryEntry
   | PendingFeatAbilityHistoryEntry
+  | PendingFeatSetupHistoryEntry
   | PendingClassChoiceHistoryEntry
   | PendingEquipmentHistoryEntry
   | PendingRuntimeHistoryEntry

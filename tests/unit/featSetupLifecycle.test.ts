@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'vitest'
+import { captureFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
+import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
+import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
 import {
   clearFeatOptionsCommand,
   commitFeatOptionsCommand,
@@ -82,6 +85,65 @@ function ownerFixture(owner: 'fixed' | 'class' | 'choice') {
 }
 
 describe('active feat setup lifecycle', () => {
+  test('strict setup history binds a normalized class choice to its printing and attained slot', () => {
+    const draft = makeCharacterFixture({
+      allowedSources: ['PHB', 'One'],
+      classProgression: [{ name: 'Fighter', source: 'PHB', levels: 6 }],
+    })
+    const choiceId = 'class:fighter|phb|choice:training|4'
+    const opening = apply(
+      draft,
+      replaceClassFeatSelectionsCommand(
+        draft,
+        draft.provenance,
+        {
+          choiceId,
+          className: 'Fighter',
+          classSource: 'PHB',
+          progressionName: 'Training',
+          categories: [],
+          slotLevels: [6],
+        },
+        [reference],
+      ),
+    )
+    const confirmed = confirmFeatOptionsCommand(
+      opening,
+      { ...reference, classFeatChoiceId: choiceId },
+      {},
+      firstOptions,
+      { effectiveCharacter: opening, feats: [reference] },
+    )
+    const saved = characterPersistenceSchema.parse({
+      ...apply(opening, confirmed),
+      history: appendCharacterHistory(
+        undefined,
+        captureFeatSetupHistory(confirmed.featSetupChange),
+      ),
+    })
+    const entry = saved.history?.entries[0]
+    expect(entry).toMatchObject({
+      kind: 'feat-setup',
+      owner: `class:${choiceId}`,
+      slot: { name: 'Fighter', source: 'PHB', level: 6 },
+      before: {},
+      after: { skills: ['arcana'] },
+    })
+    for (const mutation of [
+      { slot: { name: 'Artificer', source: 'PHB', level: 6 } },
+      { slot: { name: 'Fighter', source: 'XPHB', level: 6 } },
+      { slot: { name: 'Fighter', source: 'PHB', level: 1 } },
+      { owner: 'class:unrecognized' },
+    ]) {
+      expect(
+        characterPersistenceSchema.safeParse({
+          ...saved,
+          history: { version: 1, entries: [{ ...entry, ...mutation }] },
+        }).success,
+      ).toBe(false)
+    }
+  })
+
   test('class removal followed by stale Finish cannot recreate setup benefits', () => {
     let { character, target } = ownerFixture('class')
     character = apply(

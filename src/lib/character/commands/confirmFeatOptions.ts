@@ -1,4 +1,5 @@
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
+import { describeFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
 import { describeSkilledSkillChange } from '@/lib/character/characterSkilledHistory'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
@@ -10,6 +11,7 @@ import {
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
 import type { FeatOptionTarget } from './featCommandIdentity'
+import { applyCharacterCommandResult } from './featCommandSupport'
 import { commitFeatOptionsCommand, getSavedFeatOptions } from './featCommands'
 import { projectProficiencyCommandResult } from './proficiencyProjection'
 
@@ -80,5 +82,12 @@ export function confirmFeatOptionsCommand(
   const skilledChange = authority
     ? describeSkilledSkillChange(character, authority.target, authority.label, current, selections)
     : undefined
-  return { ...projectProficiencyCommandResult(character, result, catalogs), skilledChange }
+  const projected = projectProficiencyCommandResult(character, result, catalogs)
+  const featSetupChange = describeFeatSetupHistory(
+    character,
+    applyCharacterCommandResult(character, projected),
+    target,
+    feats,
+  )
+  return { ...projected, skilledChange, featSetupChange }
 }

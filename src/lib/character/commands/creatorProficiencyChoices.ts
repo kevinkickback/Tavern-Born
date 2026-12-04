@@ -4,7 +4,7 @@ import type { ProficiencyBlockDomain } from '@/lib/provenance/applyProficiencyBl
 import { normalizeKey } from '@/lib/provenance/normalization'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
-import type { SkilledSkillChange } from '@/types/characterHistory'
+import type { FeatSetupHistoryChange, SkilledSkillChange } from '@/types/characterHistory'
 import type { NormalizedCharacterChoice, NormalizedChoiceOptionReference } from '@/types/classRules'
 import type { ToolProficiencyPools } from '../toolProficiencyChoices'
 import {
@@ -43,7 +43,10 @@ export function replaceCreatorProficiencyChoices(
     languageRules: LanguageChoiceCatalog
     effectiveCharacter: (draft: Character) => Character
   },
-): CharacterCommandResult & { skilledChanges: SkilledSkillChange[] } {
+): CharacterCommandResult & {
+  skilledChanges: SkilledSkillChange[]
+  featSetupChanges: FeatSetupHistoryChange[]
+} {
   const catalogs = classAuthority.catalogs
   let current = character
   let patch: Partial<Character> = {}
@@ -162,6 +165,7 @@ export function replaceCreatorProficiencyChoices(
     featReplacements.set(choiceId, next)
   }
   const skilledChanges: SkilledSkillChange[] = []
+  const featSetupChanges: FeatSetupHistoryChange[] = []
   for (const { target, expected, options } of featReplacements.values()) {
     const result = confirmFeatOptionsCommand(current, target, expected, options, {
       effectiveCharacter: authority.effectiveCharacter(current),
@@ -172,6 +176,7 @@ export function replaceCreatorProficiencyChoices(
     if (!apply(result))
       throw new RangeError('The overlapping feat choices changed. Review your selections again.')
     if (result.skilledChange) skilledChanges.push(result.skilledChange)
+    if (result.featSetupChange) featSetupChanges.push(result.featSetupChange)
   }
 
   const guidedReplacements = new Map<
@@ -208,5 +213,10 @@ export function replaceCreatorProficiencyChoices(
     )
       throw new RangeError('The overlapping class choices changed. Review your selections again.')
   }
-  return { characterPatch: patch, provenanceUpdate: current.provenance, skilledChanges }
+  return {
+    characterPatch: patch,
+    provenanceUpdate: current.provenance,
+    skilledChanges,
+    featSetupChanges,
+  }
 }

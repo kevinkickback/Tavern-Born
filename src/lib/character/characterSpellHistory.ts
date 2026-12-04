@@ -85,6 +85,7 @@ export function groupPlayerHistory(
     kind !== 'starting-items' &&
     kind !== 'language-choice' &&
     kind !== 'proficiency-choice' &&
+    kind !== 'feat-setup' &&
     kind !== 'equipment-item' &&
     kind !== 'equipment-currency'
   const operationId =

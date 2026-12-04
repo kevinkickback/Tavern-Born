@@ -91,7 +91,7 @@ export function captureProgressionHistory(
       return address === undefined || !handledChoices.has(address)
     }),
     ...choices.map((entry) =>
-      entry.kind === 'proficiency-choice'
+      entry.kind === 'proficiency-choice' || entry.kind === 'feat-setup'
         ? { ...entry, operationId: progression[0].operationId }
         : entry,
     ),

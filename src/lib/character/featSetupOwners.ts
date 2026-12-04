@@ -36,7 +36,8 @@ export function getFeatSetupFocusKey(
   ])
 }
 
-type FeatSetupTarget = FeatOptionTarget & Pick<Feat, 'className' | 'classSource' | 'classLevel'>
+type FeatSetupTarget = FeatOptionTarget &
+  Pick<Feat, 'className' | 'classSource' | 'classLevel' | 'epicBoonTarget'>
 
 interface FeatSetupOwner {
   provider?: SourceTag

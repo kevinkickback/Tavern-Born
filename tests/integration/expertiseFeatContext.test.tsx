@@ -14,6 +14,7 @@ import { FeatsPage } from '@/pages/feats/FeatsPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Feat5e } from '@/types/5etools'
+import { characterPersistenceSchema } from '@/types/characterSchema'
 import { resetCharacterStore, setActiveCharacter } from '../fixtures/characterStoreFixtures'
 import { makeClassProficiencyFixture } from '../fixtures/classProficiencyFixtures'
 
@@ -150,6 +151,11 @@ test.each([
 })
 test('inline bonus Expertise preserves its exact owner, completes partial setup on Feats and clears only Expertise in source recovery', async () => {
   const f = fixture()
+  Object.assign(f.character.specialFeats![0], {
+    className: 'Rogue',
+    classSource: 'PHB',
+    classLevel: 1,
+  })
   mount(f)
   expect(screen.queryByRole('region', { name: 'Expertise choices' })).toBeNull()
   fireEvent.pointerDown(skillCircle('Stealth', 'Choose expertise source: Stealth'), {
@@ -169,6 +175,8 @@ test('inline bonus Expertise preserves its exact owner, completes partial setup 
   expect(active().specialFeats![0].options).toEqual({ expertiseSkill: 'stealth' })
   expect(active().feats[0].options).toBeUndefined()
   expect(active().provenance.proficiencies.skills.stealth).toBeUndefined()
+  expect(active().history).toBeUndefined()
+  await act(async () => useCharacterStore.getState().saveActiveCharacter())
   const selected = active()
   const owner = getFeatSetupOwners(selected, f.data.feats).find((row) => row.view === 'bonus')!
   cleanup()
@@ -186,6 +194,7 @@ test('inline bonus Expertise preserves its exact owner, completes partial setup 
     expertiseSkill: 'stealth',
   })
   expect(active().feats[0].options).toBeUndefined()
+  await act(async () => useCharacterStore.getState().saveActiveCharacter())
   const configured = active()
   cleanup()
   const missing = { ...f.data, feats: [] }
@@ -206,6 +215,31 @@ test('inline bonus Expertise preserves its exact owner, completes partial setup 
   expect(active().proficiencies.skills).toContain('stealth')
   expect(active().proficiencies.skills).toContain('acrobatics')
   expect(active().feats[0].options).toBeUndefined()
+  await act(async () => useCharacterStore.getState().saveActiveCharacter())
+  const saved = characterPersistenceSchema.parse(useCharacterStore.getState().characters[0])
+  const feat = { name: 'Skill Expert', source: 'TCE' }
+  const ordinarySetup = { abilityScore: 'dexterity', skills: ['acrobatics'] }
+  const expertise = { expertiseSkill: 'stealth' }
+  expect(saved.history?.entries).toMatchObject([
+    { kind: 'feat-setup', feat, owner: 'selection:bonus', before: {}, after: expertise },
+    {
+      kind: 'feat-setup',
+      feat,
+      owner: 'selection:bonus',
+      before: expertise,
+      after: { ...ordinarySetup, ...expertise },
+    },
+    {
+      kind: 'feat-setup',
+      feat,
+      owner: 'selection:bonus',
+      before: { ...ordinarySetup, ...expertise },
+      after: ordinarySetup,
+    },
+  ])
+  expect(saved.history?.entries.every((entry) => entry.kind === 'feat-setup' && !entry.slot)).toBe(
+    true,
+  )
 })
 
 test('owner links react on the current Feats page and a stale bonus owner never focuses the ordinary copy', async () => {

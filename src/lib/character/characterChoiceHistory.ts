@@ -9,6 +9,7 @@ import type {
 } from '@/types/characterHistory'
 import { retainCreatorClassHistory } from './characterClassChoiceHistory'
 import { retainCreatorFeatHistory } from './characterFeatHistory'
+import { retainCreatorFeatSetupHistory } from './characterFeatSetupHistory'
 import { retainCreatorProficiencyHistory } from './characterProficiencyHistory'
 import { retainCreatorRacialSpellHistory } from './characterRacialSpellHistory'
 import { retainActiveSkilledHistory } from './characterSkilledHistory'
@@ -82,17 +83,12 @@ export function retainActiveChoiceHistory(
   character: Character,
   previous?: Character,
 ) {
-  const activeHistory = retainCreatorProficiencyHistory(
-    retainCreatorClassHistory(
-      retainCreatorRacialSpellHistory(
-        retainCreatorFeatHistory(retainActiveSkilledHistory(history, character), character),
-        character,
-        previous,
-      ),
-      character,
-    ),
-    character,
-  )
+  const skilled = retainActiveSkilledHistory(history, character)
+  const featSetup = retainCreatorFeatSetupHistory(skilled, character)
+  const feats = retainCreatorFeatHistory(featSetup, character)
+  const racialSpells = retainCreatorRacialSpellHistory(feats, character, previous)
+  const classChoices = retainCreatorClassHistory(racialSpells, character)
+  const activeHistory = retainCreatorProficiencyHistory(classChoices, character)
   if (!activeHistory.some(({ kind }) => kind === 'language-choice')) return activeHistory
   const active = new Set(
     character.provenance.choices.flatMap((choice) => {

@@ -4,6 +4,7 @@ import { useStore } from 'zustand'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
+import { captureFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
 import { captureSkilledSkillHistory } from '@/lib/character/characterSkilledHistory'
 import type { CharacterCommandResult } from '@/lib/character/commands/commandResult'
 import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
@@ -152,7 +153,9 @@ export function useFeatProvenanceMutations(
         updateCharacter(
           latest.id,
           { ...result.characterPatch, provenance: result.provenanceUpdate },
-          result.skilledChange ? captureSkilledSkillHistory([result.skilledChange]) : undefined,
+          result.skilledChange
+            ? captureSkilledSkillHistory([result.skilledChange])
+            : captureFeatSetupHistory(result.featSetupChange),
         )
         if (editingStore.getState().activeCharacter === latest)
           throw new RangeError('The feat choices could not be applied to the draft.')
