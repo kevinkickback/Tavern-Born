@@ -47,7 +47,6 @@ describe('RaceStep', () => {
         recursiveLookup={buildRecursiveLookup({})}
         raceDraft={{
           store: createCharacterEditingDraft(character),
-          reset: () => undefined,
           error: undefined,
         }}
         choiceCatalog={{
