@@ -24,7 +24,7 @@ import { useInstallAppUpdate } from '@/hooks/useInstallAppUpdate'
 import { BUILD_CHOICES_PATH, PROFICIENCY_MANAGEMENT_PATH } from '@/lib/character/buildChoices'
 import { setAccentTheme, setAppearanceTheme } from '@/lib/themeManager'
 import { OverviewRoute } from '@/pages/build/overview/OverviewRoute'
-import { CompendiumRoute } from '@/pages/compendium/CompendiumRoute'
+import { CompendiumRoute, preloadCompendium } from '@/pages/compendium/CompendiumRoute'
 import { applyUiScale, useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 
@@ -190,6 +190,29 @@ function App() {
   )
   const canOpenStartupDialogs = initialRouteReady && startupComplete
   const finishStartup = useCallback(() => setStartupComplete(true), [])
+
+  useEffect(() => {
+    if (startupComplete) return
+
+    let cancelled = false
+    const warm = (catalog: ReturnType<typeof useGameDataStore.getState>['gameData']) => {
+      if (!catalog) return
+      void preloadCompendium(() => {
+        const current = useGameDataStore.getState().gameData
+        return !cancelled && current === catalog ? catalog : null
+      }).catch(() => {
+        // The startup warmup is optional. Navigation can retry a failed chunk load.
+      })
+    }
+    warm(useGameDataStore.getState().gameData)
+    const unsubscribe = useGameDataStore.subscribe((state, previous) => {
+      if (state.gameData !== previous.gameData) warm(state.gameData)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [startupComplete])
   const openAppUpdate = useCallback(() => {
     const active = document.activeElement
     updateReturnFocus.current = active instanceof HTMLElement ? active : null

@@ -7,19 +7,23 @@ export function createProgressiveChunk<Module>(load: () => Promise<Module>) {
   let loaded: Loaded | undefined
   let pending: Promise<Loaded> | undefined
 
-  return function useProgressiveChunk() {
+  function preload() {
+    pending ??= load().then(
+      (module) => (loaded = { module }),
+      (error: unknown) => {
+        pending = undefined
+        throw error
+      },
+    )
+    return pending
+  }
+
+  function useProgressiveChunk() {
     const [chunk, setChunk] = useState<Loaded | { error: unknown } | undefined>(() => loaded)
     useEffect(() => {
       if (chunk !== undefined) return
       let mounted = true
-      pending ??= load().then(
-        (module) => (loaded = { module }),
-        (error: unknown) => {
-          pending = undefined
-          throw error
-        },
-      )
-      void pending.then(
+      void preload().then(
         (result) => {
           if (mounted) startTransition(() => setChunk(result))
         },
@@ -33,4 +37,6 @@ export function createProgressiveChunk<Module>(load: () => Promise<Module>) {
     }, [chunk])
     return chunk
   }
+
+  return Object.assign(useProgressiveChunk, { preload })
 }

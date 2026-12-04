@@ -53,6 +53,8 @@ const ENTRY_TYPES = [
 
 const MAX_DISPLAY = 200
 
+export { getCachedCompendiumEntries }
+
 export function CompendiumPage() {
   const editionLabelId = useId()
   const sourceFilterId = useId()

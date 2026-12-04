@@ -219,6 +219,13 @@ export class FiveEToolsDataLoader {
       { key: 'rewards', file: 'rewards.json' },
       { key: 'cultsBoons', file: 'cultsboons.json' },
     ]
+    if (this.sourceType !== 'bundled') {
+      resources.push({
+        key: 'generatedVariantRules',
+        file: 'generated/gendata-variantrules.json',
+        required: false,
+      })
+    }
     const hasOptionalClassBook = this.availableResources?.has(OPTIONAL_CLASS_BOOK)
     if (hasOptionalClassBook)
       resources.push({ key: 'optionalClassBook', file: OPTIONAL_CLASS_BOOK, required: false })
@@ -246,6 +253,7 @@ export class FiveEToolsDataLoader {
     let bestiaryIndexData: unknown = null
     let raceData: unknown = null
     let spellSourceLookupData: unknown = null
+    let generatedVariantRules: GameData['variantrules'] = []
     let raceFluffSummaryByKey = new Map<string, string>()
     let backgroundFluffEntriesByKey = new Map<string, unknown[]>()
     let loadedTopLevelResources = 0
@@ -382,6 +390,9 @@ export class FiveEToolsDataLoader {
             gameData.variantrules = parseVariantRules(data)
             this.addItemSources(gameData.variantrules, sourcesSet)
             break
+          case 'generatedVariantRules':
+            generatedVariantRules = parseVariantRules(data)
+            break
           case 'trapHazards':
             gameData.trapHazards = parseTrapHazards(data)
             this.addItemSources(gameData.trapHazards, sourcesSet)
@@ -413,6 +424,12 @@ export class FiveEToolsDataLoader {
         }
       }
     })
+
+    // Upstream combines the standalone rule document before the generated book sections.
+    // The generated sections are references and do not contribute selectable character sources.
+    if (generatedVariantRules.length) {
+      gameData.variantrules = [...gameData.variantrules, ...generatedVariantRules]
+    }
 
     if (loadedTopLevelResources === 0) {
       throw new Error(

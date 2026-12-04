@@ -7,10 +7,17 @@ import {
   WorkspaceToolbar,
 } from '@/components/workspace'
 import { createProgressiveChunk } from '@/hooks/ui/createProgressiveChunk'
+import type { GameData } from '@/types/5etools'
 
 const RESULT_WIDTHS = ['w-24', 'w-40', 'w-32', 'w-28', 'w-20', 'w-48']
 
 const useCompendiumPage = createProgressiveChunk(() => import('./CompendiumPage'))
+
+export async function preloadCompendium(getCurrentCatalog: () => GameData | null) {
+  const { module } = await useCompendiumPage.preload()
+  const catalog = getCurrentCatalog()
+  if (catalog) module.getCachedCompendiumEntries(catalog)
+}
 
 export function CompendiumRoute({ onReady }: { onReady: (ready: boolean) => void }) {
   const page = useCompendiumPage()

@@ -25,7 +25,9 @@ test('an unavailable page chunk reports its error, retries, and reuses its succe
   expect((await screen.findByRole('alert')).textContent).toBe('Error: Chunk unavailable')
   failed.unmount()
 
+  const warming = useChunk.preload()
   const retried = render(<Route />)
+  await warming
   await screen.findByText('Character details')
   retried.unmount()
 

@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { prepareCatalogCandidate } from '@/lib/5etools/catalogClient'
 import type { CatalogRequestMessage, CatalogWorkerMessage } from '@/lib/5etools/catalogProtocol'
+import { buildCompendiumEntries } from '@/lib/compendiumEntries'
 import { clearGameDataCache, readGameDataCachePair } from '@/lib/storage/dataCache'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { CatalogResourceProof } from '@/types/5etools'
@@ -226,9 +227,13 @@ test('an oversized configured resource leaves the previously accepted catalog ac
   expect(await check()).toEqual({ kind: 'applied', changed: false })
 })
 
-test('conditional HTTPS check preserves the cache and stages an edited indexed child for manual Apply', async () => {
+test('conditional HTTPS check stages changed indexed data and newly recognized rules for manual Apply', async () => {
   const { documents, fetch, getBytes } = installSource()
   const { loadCatalog, loadFromCache } = useGameDataStore.getState()
+  const generated = 'generated/gendata-variantrules.json'
+  const legacyRule = { name: 'Multiclassing', source: 'PHB', entries: ['Classic rules.'] }
+  const revisedRule = { name: 'Multiclassing', source: 'XPHB', entries: ['Revised rules.'] }
+  documents.set('variantrules.json', { body: { variantrule: [legacyRule] }, etag: '"classic"' })
   documents.get('feats.json')!.etag = ''
   expect(await loadCatalog(source)).toMatchObject({ kind: 'applied' })
   const pair = await readGameDataCachePair()
@@ -254,6 +259,38 @@ test('conditional HTTPS check preserves the cache and stages an edited indexed c
   )
   expect((await readGameDataCachePair()).cache).toEqual(pair.cache)
 
+  const prior = useGameDataStore.getState().dataSourceConfig
+  if (prior?.type !== 'remote' || !prior.resourceProof) throw new Error('Missing HTTPS proof')
+  useGameDataStore.setState({
+    dataSourceConfig: {
+      ...prior,
+      catalogInventoryVersion: undefined,
+      resourceProof: {
+        ...prior.resourceProof,
+        entries: prior.resourceProof.entries.filter(([path]) => path !== generated),
+      },
+    },
+  })
+  documents.set(generated, { body: { variantrule: [revisedRule] }, etag: '"revised"' })
+  expect(await check()).toEqual({ kind: 'staged' })
+  expect(useGameDataStore.getState().gameData).toBe(active)
+  const discovered = useGameDataStore.getState().pendingCatalog!.candidate
+  expect(
+    await loadCatalog(discovered.config, false, { prepared: discovered, confirmed: true }),
+  ).toMatchObject({ kind: 'applied' })
+  const withRules = useGameDataStore.getState().gameData!
+  expect(withRules.variantrules).toEqual([legacyRule, revisedRule])
+  expect(withRules.sources.map(({ abbreviation }) => abbreviation)).not.toContain('XPHB')
+  expect(buildCompendiumEntries(withRules).filter(({ name }) => name === 'Multiclassing')).toEqual([
+    expect.objectContaining({ type: 'Variant Rule', source: 'PHB', description: 'Classic rules.' }),
+    expect.objectContaining({
+      type: 'Variant Rule',
+      source: 'XPHB',
+      description: 'Revised rules.',
+    }),
+  ])
+  const acceptedWithRules = await readGameDataCachePair()
+
   fetch.mockClear()
   documents.set(child, {
     body: { spell: [{ name: 'Updated Spell', source: 'PHB', level: 1 }] },
@@ -261,13 +298,24 @@ test('conditional HTTPS check preserves the cache and stages an edited indexed c
   })
   expect(await check()).toEqual({ kind: 'staged' })
   expect(fetch.mock.calls.filter(([url]) => url.endsWith(child))).toHaveLength(1)
-  expect(useGameDataStore.getState().gameData).toBe(active)
-  expect((await readGameDataCachePair()).cache).toEqual(pair.cache)
+  expect(useGameDataStore.getState().gameData).toBe(withRules)
+  expect((await readGameDataCachePair()).cache).toEqual(acceptedWithRules.cache)
   const { candidate } = useGameDataStore.getState().pendingCatalog!
   expect(
     await loadCatalog(candidate.config, false, { prepared: candidate, confirmed: true }),
   ).toMatchObject({ kind: 'applied' })
   expect(useGameDataStore.getState().gameData?.spells[0].name).toBe('Updated Spell')
+
+  const edited = await readGameDataCachePair()
+  documents.set(generated, {
+    body: { variantrule: [{ ...revisedRule, source: '' }] },
+    etag: '"broken"',
+  })
+  expect(await check()).toMatchObject({
+    kind: 'rejected',
+    message: expect.stringContaining(`Incompatible ${generated}`),
+  })
+  expect((await readGameDataCachePair()).cache).toEqual(edited.cache)
 })
 
 test('records missing HTTPS hashes during an unchanged check without replacing the cache', async () => {
