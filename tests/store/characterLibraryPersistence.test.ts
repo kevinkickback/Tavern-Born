@@ -22,10 +22,12 @@ import {
   commitFeatOptionsCommand,
   editFeatOptionsCommand,
   replaceBonusFeatSelectionsCommand,
+  resolveProficiencyChoiceCommand,
 } from '@/lib/character/commands/featCommands'
 import { setManagedClassSpellChoiceCommand } from '@/lib/character/commands/managedClassSpellCommands'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
 import { setRacialSpellChoice } from '@/lib/character/commands/spellCommands'
+import { applyRaceGrants } from '@/lib/provenance'
 import { applyFeatGrantBlocks } from '@/lib/provenance/applyFeatAndOptionalFeatureGrants'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
 import { pruneSpellsForDisabledSources } from '@/lib/sourceConflicts'
@@ -140,6 +142,64 @@ describe('acknowledged character library in IndexedDB', () => {
       await useCharacterStore.persist.rehydrate()
       await clearGameDataCache(true)
     }
+  })
+
+  test('queued proficiency edits cannot overwrite a different accepted choice or repeat its history', async () => {
+    const character = makeCharacterFixture({
+      name: 'Choice opening',
+      race: 'Learner',
+      raceSource: 'TB',
+    })
+    character.provenance = applyRaceGrants(
+      {
+        name: character.race,
+        source: character.raceSource,
+        skillProficiencies: [
+          { choose: { from: ['arcana'], count: 1 } },
+          { choose: { from: ['nature'], count: 1 } },
+        ],
+      },
+      undefined,
+      character.provenance,
+    )
+    const store = useCharacterStore.getState()
+    await store.setCharacters([character])
+    const opening = useCharacterStore.getState().characters[0]
+    const command = (name: string) => {
+      const choice = opening.provenance.choices.find(({ optionPool }) => optionPool.includes(name))!
+      return resolveProficiencyChoiceCommand(
+        opening,
+        opening.provenance,
+        'skills',
+        name,
+        true,
+        choice.id,
+      )
+    }
+    const submit = ({
+      characterPatch,
+      provenanceUpdate,
+      proficiencyEdit,
+    }: ReturnType<typeof command>) =>
+      store.updateCharacter(
+        opening.id,
+        { ...characterPatch, provenance: provenanceUpdate },
+        [],
+        proficiencyEdit,
+      )
+
+    const nature = command('nature')
+    const savedFirst = submit(nature)
+    const stale = submit(command('arcana'))
+    await expect(stale).rejects.toThrow('The proficiency choice changed')
+    await savedFirst
+    await expect(submit(nature)).rejects.toThrow('The proficiency choice changed')
+
+    const saved = (await readCharacters())?.[0]
+    expect(saved?.proficiencies.skills).toEqual(['nature'])
+    expect(saved?.history?.entries).toEqual([
+      expect.objectContaining({ kind: 'proficiency-choice', before: [], after: ['nature'] }),
+    ])
   })
 
   test('native refresh without a mounted page survives immediate Save, absence and actual durable reopen', async () => {

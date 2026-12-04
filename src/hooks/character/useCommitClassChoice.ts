@@ -17,10 +17,15 @@ export function useCommitClassChoice() {
       )
         return
       const patch = { ...result.characterPatch, provenance: result.provenanceUpdate }
-      state.updateCharacter(character.id, patch, [
-        ...captureClassChoiceHistory(character, { ...character, ...patch }),
-        ...captureFeatSetupHistory(result.featSetupChange),
-      ])
+      state.updateCharacter(
+        character.id,
+        patch,
+        [
+          ...captureClassChoiceHistory(character, { ...character, ...patch }),
+          ...captureFeatSetupHistory(result.featSetupChange),
+        ],
+        result.proficiencyEdit,
+      )
     },
     [store],
   )

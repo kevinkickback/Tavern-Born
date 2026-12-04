@@ -1,4 +1,5 @@
 import { normalizeGenericToolChoice, normalizeKey } from '@/lib/provenance/normalization'
+import { readProficiencyChoiceSlot } from '@/lib/provenance/proficiencyChoiceIdentity'
 import type { ChoiceRecord } from '@/lib/provenance/types'
 
 export type ToolGenericKind = 'musical instrument' | "artisan's tools" | 'gaming set' | 'tool'
@@ -10,7 +11,7 @@ export function getGenericToolKind(name: string) {
 
 export function getToolChoiceBranches(choice: ChoiceRecord) {
   if (choice.optionPool.length) return choice.optionPool
-  return /:tools:any:\d+$/.test(choice.id) ? ['tool'] : []
+  return readProficiencyChoiceSlot(choice.id)?.startsWith('any:') ? ['tool'] : []
 }
 
 function getToolChoiceOptions(choice: ChoiceRecord, pools: ToolProficiencyPools) {

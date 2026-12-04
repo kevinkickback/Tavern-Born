@@ -2,6 +2,7 @@ import { ALL_SKILLS } from '@/lib/calculations/skills'
 import { applyProficiencyBlocks, toProficiencyBlocks } from './applyProficiencyBlocks'
 import { addChoicePlaceholder, addGrant, addSpellGrant } from './ledger'
 import { normalizeGenericToolChoice, normalizeKey, stripItemTag } from './normalization'
+import { proficiencyChoiceId } from './proficiencyChoiceIdentity'
 import { makeSourceTag } from './sourceLabels'
 import type { ChoiceRecord, ProvenanceLedger, SpellSourceTag } from './types'
 
@@ -99,13 +100,7 @@ export function applyClassGrants(
     toolBlocks.length > 1 && singleToolAlternatives.length === toolBlocks.length
       ? toProficiencyBlocks([{ choose: { from: [...new Set(singleToolAlternatives)], count: 1 } }])
       : toolBlocks
-  result = applyProficiencyBlocks(
-    result,
-    'tools',
-    toolChoices,
-    clsTag,
-    `class:${normalizeKey(cls.name)}:${normalizeKey(cls.source ?? '')}`,
-  )
+  result = applyProficiencyBlocks(result, 'tools', toolChoices, clsTag)
 
   const skillsArray = Array.isArray(profs.skills)
     ? profs.skills
@@ -150,7 +145,11 @@ function addClassSkillChoice(
   pool: readonly string[],
 ) {
   const choice: ChoiceRecord = {
-    id: `class:${normalizeKey(cls.sourceName)}:${normalizeKey(cls.sourceRef ?? '')}:skills:choose`,
+    id: proficiencyChoiceId(
+      'skills',
+      { type: 'class', name: cls.sourceName, source: cls.sourceRef ?? '' },
+      'choose',
+    ),
     domain: 'skills',
     sourceTag: { ...cls, grantType: 'placeholder' },
     chooseCount: count,

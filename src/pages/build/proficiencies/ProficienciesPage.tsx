@@ -349,10 +349,12 @@ export function BuildProficienciesPage() {
       !Object.keys(result.characterPatch).length
     )
       return
-    state.updateCharacter(current.id, {
-      ...result.characterPatch,
-      provenance: result.provenanceUpdate,
-    })
+    state.updateCharacter(
+      current.id,
+      { ...result.characterPatch, provenance: result.provenanceUpdate },
+      undefined,
+      result.proficiencyEdit,
+    )
   }
 
   const languageTypes = useMemo(() => {

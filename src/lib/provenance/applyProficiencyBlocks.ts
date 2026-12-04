@@ -1,5 +1,6 @@
 import { addChoicePlaceholder, addGrant } from './ledger'
-import { normalizeGenericToolChoice } from './normalization'
+import { normalizeGenericToolChoice, normalizeKey } from './normalization'
+import { getProficiencyChoiceOwner, proficiencyChoiceId } from './proficiencyChoiceIdentity'
 import type { ChoiceRecord, ProvenanceLedger, SourceTag } from './types'
 
 export type ProficiencyBlock = Record<
@@ -81,75 +82,49 @@ export function applyProficiencyBlocks(
   domain: ProficiencyBlockDomain,
   blocks: ProficiencyBlock[],
   tag: SourceTag,
-  choiceIdPrefix: string,
-  resolveFilterOptions?: (domain: 'armor' | 'weapons', fromFilter: string) => string[],
+  options?: {
+    parent?: { name: string; source?: string }
+    resolveFilterOptions?: (domain: 'armor' | 'weapons', fromFilter: string) => string[]
+  },
 ): ProvenanceLedger {
   let result = ledger
   let choiceIndex = 0
-
+  const owner = getProficiencyChoiceOwner(tag, options?.parent)
   for (const entry of iterateProficiencyBlocks(blocks, domain)) {
-    if (entry.kind === 'fixed') {
+    if (entry.kind === 'fixed' || entry.kind === 'numeric') {
       result = addGrant(result, domain, entry.key, tag)
       continue
     }
-
-    if (entry.kind === 'numeric') {
-      // Numeric non-tool entries are rare; treat as fixed fallback.
-      result = addGrant(result, domain, entry.key, tag)
-      continue
-    }
-
+    let optionPool: string[] = []
+    let slot: string
     if (entry.kind === 'generic-tool') {
-      const choiceRecord: ChoiceRecord = {
-        id: `${choiceIdPrefix}:${domain}:generic:${choiceIndex}`,
-        domain,
-        sourceTag: { ...tag, grantType: 'placeholder' },
-        chooseCount: entry.count,
-        optionPool: [entry.genericKey],
-        selected: [],
-        status: 'pending',
-      }
-      result = addChoicePlaceholder(result, choiceRecord)
-      choiceIndex++
-      continue
-    }
-
-    if (entry.kind === 'any-standard') {
-      const choiceRecord: ChoiceRecord = {
-        id: `${choiceIdPrefix}:${domain}:any:${choiceIndex}`,
-        domain,
-        sourceTag: { ...tag, grantType: 'placeholder' },
-        chooseCount: entry.count,
-        optionPool: [],
-        selected: [],
-        status: 'pending',
-      }
-      result = addChoicePlaceholder(result, choiceRecord)
-      choiceIndex++
-      continue
-    }
-
-    if (entry.kind === 'choose') {
-      const normalizedPool =
+      slot = `generic:${choiceIndex}`
+      optionPool = [entry.genericKey]
+    } else if (entry.kind === 'any-standard') {
+      slot = `any:${choiceIndex}`
+    } else {
+      slot = `choose:${choiceIndex}`
+      optionPool =
         domain === 'tools'
           ? entry.from.map((item) => normalizeGenericToolChoice(item) ?? item)
           : entry.fromFilter && (domain === 'armor' || domain === 'weapons')
-            ? (resolveFilterOptions?.(domain, entry.fromFilter) ?? [])
+            ? (options?.resolveFilterOptions?.(domain, entry.fromFilter) ?? [])
             : entry.from
-
-      const choiceRecord: ChoiceRecord = {
-        id: `${choiceIdPrefix}:${domain}:choose:${choiceIndex}`,
-        domain,
-        sourceTag: { ...tag, grantType: 'placeholder' },
-        chooseCount: entry.count,
-        optionPool: normalizedPool,
-        selected: [],
-        status: 'pending',
-      }
-      result = addChoicePlaceholder(result, choiceRecord)
-      choiceIndex++
     }
+    const choice: ChoiceRecord = {
+      id:
+        owner && domain !== 'languages'
+          ? proficiencyChoiceId(domain, owner, slot)
+          : `${tag.sourceType}:${normalizeKey(tag.sourceName)}:${domain}:${slot}`,
+      domain,
+      sourceTag: { ...tag, grantType: 'placeholder' },
+      chooseCount: entry.count,
+      optionPool,
+      selected: [],
+      status: 'pending',
+    }
+    result = addChoicePlaceholder(result, choice)
+    choiceIndex++
   }
-
   return result
 }

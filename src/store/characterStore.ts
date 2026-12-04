@@ -13,7 +13,11 @@ import {
   catalogWorkCheckpoint,
 } from '@/lib/character/catalogCharacterHistory'
 import { withFeatChoiceHistory } from '@/lib/character/characterFeatHistory'
-import { withProficiencyChoiceHistory } from '@/lib/character/characterProficiencyHistory'
+import {
+  type ConfirmedProficiencyEdit,
+  confirmProficiencyChanges,
+  withProficiencyChoiceHistory,
+} from '@/lib/character/characterProficiencyHistory'
 import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
 import {
   duplicateCharacter,
@@ -121,6 +125,7 @@ interface CharacterState {
     id: string,
     updates: Partial<Character>,
     pendingHistory?: readonly PendingPlayerHistoryEntry[],
+    proficiencyEdit?: ConfirmedProficiencyEdit,
   ) => void | Promise<void>
   /** Silent system correction. Clean drafts receive the patch in both snapshots;
    * dirty drafts receive it only in-memory so unrelated user edits are never persisted. */
@@ -312,20 +317,34 @@ export function parseCharacterUpdate(character: Character, updates: Partial<Char
   return parseDraftCharacter(next, character.history)
 }
 
-function acceptedChoiceHistory(
+export function acceptCharacterEdit(
   previous: Character,
-  next: Character,
   updates: Partial<Character>,
   events: readonly PendingPlayerHistoryEntry[],
+  proficiencyEdit?: ConfirmedProficiencyEdit,
+  includeOrigin = false,
 ) {
+  if (proficiencyEdit && proficiencyEdit.opening !== previous)
+    return { data: null, error: 'The proficiency choice changed. Review the current selections.' }
+  const parsed = parseCharacterUpdate(previous, updates)
+  const next = parsed.data
+  if (!next) return { data: null, error: parsed.error }
+  const confirmed =
+    proficiencyEdit && confirmProficiencyChanges(previous, next, proficiencyEdit.changes)
+  if (confirmed === null)
+    return { data: null, error: 'The proficiency choice changed. Review the current selections.' }
   const featHistory = withFeatChoiceHistory(previous, next, updates, events)
-  const proficiencyHistory = withProficiencyChoiceHistory(previous, next, updates, featHistory)
-  const originHistory = withOriginChoiceHistory(previous, next, updates, proficiencyHistory)
+  const choices = withProficiencyChoiceHistory(previous, next, updates, featHistory, confirmed)
+  if (!includeOrigin) return { data: next, events: choices }
+  const originHistory = withOriginChoiceHistory(previous, next, updates, choices)
   const abilityHistory =
     'abilityScores' in updates || 'variantRules' in updates
       ? captureAbilityAssignment(readAbilityAssignment(previous), readAbilityAssignment(next))
       : []
-  return abilityHistory.length ? [...originHistory, ...abilityHistory] : originHistory
+  return {
+    data: next,
+    events: abilityHistory.length ? [...originHistory, ...abilityHistory] : originHistory,
+  }
 }
 
 export const useCharacterStore = create<CharacterState>()(
@@ -658,12 +677,18 @@ export const useCharacterStore = create<CharacterState>()(
           })
         },
 
-        updateCharacter: (id, updates, events = []) => {
+        updateCharacter: (id, updates, events = [], proficiencyEdit) => {
           const state = get()
 
           // Active character updates are treated as in-memory draft changes.
           if (state.activeCharacterId === id && state.activeCharacter) {
-            const parsed = parseCharacterUpdate(state.activeCharacter, updates)
+            const parsed = acceptCharacterEdit(
+              state.activeCharacter,
+              updates,
+              events,
+              proficiencyEdit,
+              true,
+            )
             if (!parsed.data) {
               console.error('updateCharacter validation failed:', {
                 id,
@@ -671,29 +696,23 @@ export const useCharacterStore = create<CharacterState>()(
               })
               return
             }
-            set(
-              editedDraft(
-                state.activeCharacter,
-                parsed.data,
-                acceptedChoiceHistory(state.activeCharacter, parsed.data, updates, events),
-              ),
-            )
+            set(editedDraft(state.activeCharacter, parsed.data, parsed.events))
             return
           }
 
           return enqueueLibraryOperation(async () => {
             const previous = get().characters.find((character) => character.id === id)
             if (!previous) throw new Error('Character is no longer in the library')
-            let parsed = parseCharacterUpdate(previous, updates)
+            const accepted = acceptCharacterEdit(previous, updates, events, proficiencyEdit, true)
+            if (!accepted.data) throw new Error(accepted.error ?? 'Character could not be updated')
+            const parsed =
+              previous.history || accepted.events.length
+                ? parseCharacterData({
+                    ...accepted.data,
+                    history: appendCharacterHistory(previous.history, accepted.events),
+                  })
+                : accepted
             if (!parsed.data) throw new Error(parsed.error ?? 'Character could not be updated')
-            const accepted = acceptedChoiceHistory(previous, parsed.data, updates, events)
-            if (previous.history || accepted.length) {
-              parsed = parseCharacterData({
-                ...parsed.data,
-                history: appendCharacterHistory(previous.history, accepted),
-              })
-              if (!parsed.data) throw new Error(parsed.error ?? 'Character could not be updated')
-            }
             const saved = parsed.data
             await commitCharacters(
               get().characters.map((character) => (character.id === id ? saved : character)),

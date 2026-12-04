@@ -769,11 +769,6 @@ export function CharacterCreationWizard({
             domain === 'languages' && !feat && !guided ? [choiceId] : [],
           ),
         )
-        const proficiencyIds = new Set(
-          picks.flatMap(({ domain, choiceId, feat, guided }) =>
-            domain !== 'languages' && !feat && !guided ? [choiceId] : [],
-          ),
-        )
         return {
           data,
           changes: result.skilledChanges,
@@ -784,7 +779,7 @@ export function CharacterCreationWizard({
             data,
             character.provenance.choices.filter(({ id }) => languageIds.has(id)),
           ),
-          proficiencyChanges: captureProficiencyChoiceHistory(character, data, proficiencyIds),
+          proficiencyChanges: captureProficiencyChoiceHistory(result.proficiencyChoiceChanges),
         }
       }
       if (replacements.length) {

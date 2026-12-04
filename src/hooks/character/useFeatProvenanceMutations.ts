@@ -51,6 +51,7 @@ export function useFeatProvenanceMutations(
     (result: CharacterCommandResult) => {
       if (
         !character ||
+        editingStore.getState().activeCharacter !== character ||
         (Object.keys(result.characterPatch).length === 0 && result.provenanceUpdate === ledger)
       )
         return
@@ -59,12 +60,14 @@ export function useFeatProvenanceMutations(
         result,
         calculation?.classChoices.catalogs,
       )
-      updateCharacter(character.id, {
-        ...projected.characterPatch,
-        provenance: projected.provenanceUpdate,
-      })
+      updateCharacter(
+        character.id,
+        { ...projected.characterPatch, provenance: projected.provenanceUpdate },
+        undefined,
+        projected.proficiencyEdit,
+      )
     },
-    [character, ledger, updateCharacter, calculation],
+    [character, ledger, editingStore, updateCharacter, calculation],
   )
 
   const replaceFeatSelections = useCallback(

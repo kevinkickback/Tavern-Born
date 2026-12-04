@@ -97,13 +97,10 @@ function currentLanguageRule(
   }
   if (!owner || tag.grantVariant || tag.grantSource) return
   const parsedBlocks = toProficiencyBlocks(blocks)
-  const declarations = applyProficiencyBlocks(
-    emptyProvenance(),
-    'languages',
-    parsedBlocks,
-    { ...tag, grantType: 'fixed' },
-    `${tag.sourceType}:${normalizeKey(owner.name)}`,
-  ).choices
+  const declarations = applyProficiencyBlocks(emptyProvenance(), 'languages', parsedBlocks, {
+    ...tag,
+    grantType: 'fixed',
+  }).choices
   const index = declarations.findIndex(({ id }) => id === choice.id)
   if (index < 0) return
   const entry = [...iterateProficiencyBlocks(parsedBlocks, 'languages')].filter(

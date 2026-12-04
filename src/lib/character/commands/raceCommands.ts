@@ -294,7 +294,6 @@ export function applySubraceSelectionCommand(
       'skills',
       toProficiencyBlocks(normalized.race.skillProficiencies),
       makeSourceTag('race', race.name, 'fixed', race.source),
-      `race:${normalizeKey(race.name)}`,
     )
   }
   if (normalized.subrace) {
