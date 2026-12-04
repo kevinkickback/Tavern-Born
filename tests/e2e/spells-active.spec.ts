@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
+import {
+  prepareCharacterDownload,
+  prepareCharacterImport,
+  prepareLibraryDownload,
+} from '@/lib/character/characterTransfer'
 import type { Race5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -194,6 +199,13 @@ test('@focused active-character spell workflow: profile switch, independent remo
   const bonusSpells = page.getByRole('region', { name: /Bonus Spells/ })
   await bonusSpells.getByRole('button', { name: /Remove Magic Missile/ }).click()
   await expect(bonusSpells.getByText('Magic Missile')).toHaveCount(0)
+  await page.getByRole('button', { name: /^Add spells/ }).click()
+  const bonusPicker = page.getByRole('dialog', { name: 'Add Bonus Spells' })
+  await bonusPicker.getByRole('textbox', { name: /Search/ }).fill('Fire Bolt')
+  await bonusPicker.getByText('Fire Bolt', { exact: true }).click()
+  await bonusPicker.getByRole('button', { name: 'Confirm' }).click()
+  await expect(bonusSpells.getByRole('button', { name: 'Fire Bolt', exact: true })).toBeVisible()
+  await bonusSpells.getByRole('button', { name: /Remove Fire Bolt/ }).click()
   await wizardTab.click()
   await expect(wizardSpells.getByText('Magic Missile', { exact: true })).toBeVisible()
   await expect(
@@ -201,7 +213,26 @@ test('@focused active-character spell workflow: profile switch, independent remo
   ).toBeVisible()
   await druidTab.click()
   await expect(entangle.getByTitle('Prepared — click to unprepare')).toBeVisible()
-  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+  await entangle.getByTitle('Prepared — click to unprepare').click()
+  await entangle.getByTitle('Not prepared — click to prepare').click()
+  const read = async () =>
+    characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
+  expect((await read()).history).toBeUndefined()
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'character-storage') {
+        IDBObjectStore.prototype.put = put
+        throw new DOMException('Injected write failure', 'QuotaExceededError')
+      }
+      return put.call(this, value, key)
+    }
+  })
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
+  expect((await read()).history).toBeUndefined()
+  await save.click()
   await expect
     .poll(async () => {
       const saved = characterPersistenceSchema.parse(
@@ -214,6 +245,45 @@ test('@focused active-character spell workflow: profile switch, independent remo
       ]
     })
     .toEqual([true, ['Entangle|PHB'], []])
+  const saved = await read()
+  const daily = {
+    kind: 'daily-spell-preparation',
+    owner: { name: 'Druid', source: 'PHB' },
+    declaration: 'class-feature|spellcasting|druid|phb|1|phb',
+    spell: { name: 'Entangle', source: 'PHB' },
+  }
+  const fireBolt = {
+    kind: 'bonus-spell',
+    spellKind: 'cantrip',
+    spell: { name: 'Fire Bolt', source: 'PHB' },
+  }
+  const independent = saved.history?.entries.filter(
+    ({ kind }) => kind === 'daily-spell-preparation' || kind === 'bonus-spell',
+  )
+  expect(independent).toMatchObject([
+    { ...daily, before: false, after: true },
+    {
+      kind: 'bonus-spell',
+      spellKind: 'spell',
+      spell: { name: 'Magic Missile', source: 'PHB' },
+      before: true,
+      after: false,
+    },
+    { ...fireBolt, before: false, after: true },
+    { ...fireBolt, before: true, after: false },
+    { ...daily, before: true, after: false },
+    { ...daily, before: false, after: true },
+  ])
+  expect(new Set(independent?.map(({ operationId }) => operationId)).size).toBe(6)
+  for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
+    const restored = prepareCharacterImport(
+      file.text,
+      file.filename,
+      (value) => characterPersistenceSchema.safeParse(value).error?.message ?? null,
+    )
+    expect(restored.failures).toEqual([])
+    expect(restored.characters[0].character.history).toEqual(saved.history)
+  }
   await page.reload()
   await selectCharacterFromHome(page, character.name)
   await page.getByRole('link', { name: 'Spells' }).click()
@@ -223,6 +293,7 @@ test('@focused active-character spell workflow: profile switch, independent remo
   ).toBeVisible()
   await druidTab.click()
   await expect(entangle.getByTitle('Prepared — click to unprepare')).toBeVisible()
+  expect((await read()).history).toEqual(saved.history)
 })
 
 test('class and racial casting badges display the shared ability casing', async ({ page }) => {

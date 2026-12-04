@@ -55,6 +55,20 @@ export interface PendingCatalogSpellHistoryEntry extends SpellHistoryEvent, Cata
 }
 
 type PrintedEntity = { name: string; source: string }
+
+export type IndependentSpellHistoryChange = {
+  spell: PrintedEntity
+  ownerLabel: string
+  before: boolean
+  after: boolean
+} & (
+  | { kind: 'daily-spell-preparation'; owner: PrintedEntity; declaration: string }
+  | { kind: 'bonus-spell'; spellKind: 'cantrip' | 'spell' }
+)
+
+type PendingIndependentSpellHistoryEntry = CharacterHistoryEvent &
+  IndependentSpellHistoryChange & { actor: 'player' }
+
 export type CatalogHistoryReference = PrintedEntity &
   (
     | { kind: 'race' | 'background' | 'class' | 'feat'; parent?: never }
@@ -280,6 +294,7 @@ type PendingRuntimeHistoryEntry = CharacterHistoryEvent & RuntimeHistoryChange &
 
 export type PendingPlayerHistoryEntry =
   | PendingSpellHistoryEntry
+  | PendingIndependentSpellHistoryEntry
   | PendingClassProgressionHistoryEntry
   | PendingSkilledSkillHistoryEntry
   | PendingLanguageChoiceHistoryEntry

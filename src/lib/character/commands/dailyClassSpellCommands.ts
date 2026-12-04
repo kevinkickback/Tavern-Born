@@ -11,9 +11,10 @@ import { normalizeOwnerIdentity as norm } from '@/lib/provenance/normalization'
 import type { ProvenanceLedger } from '@/lib/provenance/types'
 import type { Character } from '@/types/character'
 import { getDailyClassSpellAccess, getDailyClassSpellEntry } from '../dailyClassSpells'
+import { dailySpellPreparationChange } from '../independentSpellHistory'
 import { isPlainSpellIdentityPart } from '../managedClassSpellIdentity'
 import { type ManagedClassSpellContext, projectManagedClassSpellState } from '../managedClassSpells'
-import type { CharacterCommandResult } from './commandResult'
+import type { SpellCommandResult } from './spellCommands'
 
 /** Desired exact daily intent; withdrawal is source-free, a new benefit requires current authority. */
 export function setDailyClassSpellPreparedCommand(
@@ -23,7 +24,7 @@ export function setDailyClassSpellPreparedCommand(
   reference: string,
   prepared: boolean,
   context?: ManagedClassSpellContext,
-): CharacterCommandResult {
+): SpellCommandResult {
   const parts = reference.split('|')
   if (parts.length !== 2 || !parts.every(isPlainSpellIdentityPart))
     throw new RangeError('Choose an exact spell printing.')
@@ -84,7 +85,18 @@ export function setDailyClassSpellPreparedCommand(
     provenance: ledger,
     spells: { ...character.spells, spellProfiles },
   }
-  if (!prepared) return { characterPatch: { spells: proposed.spells }, provenanceUpdate: ledger }
+  const change = dailySpellPreparationChange(
+    owner,
+    prepared ? currentTarget : (dailyCastingTarget ?? historicTarget),
+    reference,
+    prepared,
+  )
+  const result = {
+    characterPatch: { spells: proposed.spells },
+    provenanceUpdate: ledger,
+    ...(change && { spellHistoryChanges: [change] }),
+  }
+  if (!prepared) return result
   const projected = projectManagedClassSpellState(proposed, context)
   const status = projected.dailyStatuses.find(
     (row) => row.profileId === profileId && getSpellReferenceKey(row.reference) === key,
@@ -115,8 +127,5 @@ export function setDailyClassSpellPreparedCommand(
   ).size
   if (capacity === null || count > capacity)
     throw new RangeError('The class preparation limit has been reached.')
-  return {
-    characterPatch: { spells: proposed.spells },
-    provenanceUpdate: ledger,
-  }
+  return result
 }

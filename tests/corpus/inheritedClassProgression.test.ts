@@ -85,6 +85,7 @@ import {
   projectEpicBoonSlots,
   replaceEpicBoonSelection,
 } from '@/lib/character/epicBoonSlots'
+import { captureIndependentSpellHistory } from '@/lib/character/independentSpellHistory'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import {
   getManagedClassSpellPool,
@@ -2797,8 +2798,8 @@ describe.runIf(available)('configured inherited class progression', () => {
     async (name, source) => {
       let character = start(name, source)
       const profileId = `class:${name}|${source}`
-      const prepare = (prepared: boolean, context = spellContext(character)) =>
-        setDailyClassSpellPreparedCommand(
+      const prepare = (prepared: boolean, context = spellContext(character)) => {
+        const result = setDailyClassSpellPreparedCommand(
           character,
           character.provenance,
           profileId,
@@ -2806,7 +2807,15 @@ describe.runIf(available)('configured inherited class progression', () => {
           prepared,
           context,
         )
-      character = reopen(character, prepare(true))
+        character = characterPersistenceSchema.parse({
+          ...reopen(character, result),
+          history: appendCharacterHistory(
+            character.history,
+            captureIndependentSpellHistory(result.spellHistoryChanges),
+          ),
+        })
+      }
+      prepare(true)
       const replacementData = composeGameDataLayers([await loadWithCopy('Druid', name, source)])
       const replacement = {
         ...spellContext(character),
@@ -2816,17 +2825,33 @@ describe.runIf(available)('configured inherited class progression', () => {
       expect(projectManagedClassSpellState(character, replacement).dailyStatuses).toContainEqual(
         expect.objectContaining({ profileId, active: false }),
       )
-      character = reopen(character, prepare(false, replacement))
+      prepare(false, replacement)
       expect(
         character.spells.spellProfiles.find((row) => row.id === profileId)?.dailyCastingTarget,
       ).toBeUndefined()
-      character = reopen(character, prepare(true, replacement))
+      prepare(true, replacement)
       expect(
         character.spells.spellProfiles.find((row) => row.id === profileId)?.dailyCastingTarget,
       ).toBe('class-feature|spellcasting|druid|xphb|1|xphb')
       expect(projectManagedClassSpellState(character, replacement).dailyStatuses).toContainEqual(
         expect.objectContaining({ profileId, active: true }),
       )
+      const original = {
+        kind: 'daily-spell-preparation',
+        owner: { name, source },
+        declaration: 'class-feature|spellcasting|cleric|xphb|1|xphb',
+        spell: { name: 'Cure Wounds', source: 'XPHB' },
+      }
+      expect(character.history?.entries).toMatchObject([
+        { ...original, before: false, after: true },
+        { ...original, before: true, after: false },
+        {
+          ...original,
+          declaration: 'class-feature|spellcasting|druid|xphb|1|xphb',
+          before: false,
+          after: true,
+        },
+      ])
     },
     25_000,
   )

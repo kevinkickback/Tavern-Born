@@ -25,14 +25,37 @@ import {
   isSourceQualifiedSpellReference,
 } from '@/lib/calculations/spellIdentity'
 import { isFixedProfileSpell, isSpecialSpellGrant } from '@/lib/calculations/spellOwnership'
+import { describeBonusSpellChanges } from '@/lib/character/independentSpellHistory'
 import { getSpecialSpellKind, refreshSpecialSpellKinds } from '@/lib/character/specialSpellState'
 import { addSpellGrant, makeSourceTag } from '@/lib/provenance'
 import type { ProvenanceLedger } from '@/lib/provenance/types'
 import type { Spell5e } from '@/types/5etools'
 import type { Character, SpellProfile } from '@/types/character'
+import type { IndependentSpellHistoryChange } from '@/types/characterHistory'
 import type { CharacterCommandResult } from './commandResult'
 
-export interface SpellCommandResult extends CharacterCommandResult {}
+export interface SpellCommandResult extends CharacterCommandResult {
+  spellHistoryChanges?: IndependentSpellHistoryChange[]
+}
+
+function bonusSpellResult(
+  character: Character,
+  previousLedger: ProvenanceLedger,
+  spellProfiles: SpellProfile[],
+  provenanceUpdate: ProvenanceLedger,
+): SpellCommandResult {
+  const changes = describeBonusSpellChanges(
+    character.spells.spellProfiles,
+    previousLedger,
+    spellProfiles,
+    provenanceUpdate,
+  )
+  return {
+    characterPatch: createSpellProfilePatch(character, spellProfiles),
+    provenanceUpdate,
+    ...(changes.length && { spellHistoryChanges: changes }),
+  }
+}
 
 function createSpellProfilePatch(
   character: Character,
@@ -115,10 +138,12 @@ export function removeSpellFromCharacter(
         : {}),
     }
   })
-  return {
-    characterPatch: createSpellProfilePatch(character, updatedProfiles),
-    provenanceUpdate: reconcileNativeRacialSpellLedger({ ...ledger, spells }, updatedProfiles),
-  }
+  return bonusSpellResult(
+    character,
+    ledger,
+    updatedProfiles,
+    reconcileNativeRacialSpellLedger({ ...ledger, spells }, updatedProfiles),
+  )
 }
 
 /**
@@ -214,16 +239,15 @@ export function setProfileSpells(
         reference,
         makeSourceTag('manual', 'User Choice', 'choice'),
       )
-  return {
-    characterPatch: createSpellProfilePatch(
-      character,
-      refreshSpecialSpellKinds(
-        { ...character, spells: { ...character.spells, spellProfiles: updatedProfiles } },
-        spellsByKey,
-      ).spells.spellProfiles,
-    ),
+  return bonusSpellResult(
+    character,
+    ledger,
+    refreshSpecialSpellKinds(
+      { ...character, spells: { ...character.spells, spellProfiles: updatedProfiles } },
+      spellsByKey,
+    ).spells.spellProfiles,
     provenanceUpdate,
-  }
+  )
 }
 
 export function selectRacialSpell(

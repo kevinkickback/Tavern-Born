@@ -27,6 +27,7 @@ import {
   setRacialSpellChoice as setRacialSpellChoiceCommand,
   setRacialSpellSuite as setRacialSpellSuiteCommand,
 } from '@/lib/character/commands/spellCommands'
+import { captureIndependentSpellHistory } from '@/lib/character/independentSpellHistory'
 import {
   isManagedClassSpellProfile,
   managedClassSpellId,
@@ -96,10 +97,13 @@ export function useSpellProfileMutations(spellProfiles: SpellProfile[]) {
           }
         const result = command(base, current)
         if (Object.keys(result.characterPatch).length)
-          editingStore.getState().updateCharacter(latest.id, {
-            ...result.characterPatch,
-            provenance: result.provenanceUpdate,
-          })
+          editingStore
+            .getState()
+            .updateCharacter(
+              latest.id,
+              { ...result.characterPatch, provenance: result.provenanceUpdate },
+              captureIndependentSpellHistory(result.spellHistoryChanges),
+            )
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'The spell change could not be saved.')
       }

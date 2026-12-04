@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { isManagedClassSpellSlot } from '@/lib/5etools/classCastingRules'
+import { isManagedClassSpellSlot, isSavedDailyCastingTarget } from '@/lib/5etools/classCastingRules'
 import { findClassReference } from '@/lib/5etools/classReference'
 import { EPIC_BOON_LEVEL, isEpicBoonTarget } from '@/lib/5etools/epicBoonAdvancement'
 import { claimsKenseiChoice } from '@/lib/5etools/legacySubclassChoiceIdentity'
@@ -602,6 +602,38 @@ const choiceHistoryOwner = z
   .refine(({ subclassName, subclassSource }) => !!subclassName === !!subclassSource)
 const historyClassLevel = z.number().int().min(1).max(MAX_CHARACTER_LEVEL)
 
+const independentSpellHistoryBase = playerHistoryBase.extend({
+  spell: z
+    .object({
+      name: nonBlankHistoryText.refine(isPlainSpellIdentityPart),
+      source: nonBlankHistoryText.refine(isPlainSpellIdentityPart),
+    })
+    .strict(),
+  before: z.boolean(),
+  after: z.boolean(),
+})
+const dailySpellPreparationHistoryEntry = independentSpellHistoryBase
+  .extend({
+    kind: z.literal('daily-spell-preparation'),
+    owner: historyClassOwner,
+    declaration: nonBlankHistoryText,
+  })
+  .strict()
+  .refine(
+    ({ owner, declaration, before, after }) =>
+      before !== after && isSavedDailyCastingTarget({ ...owner, levels: 1 }, declaration),
+    {
+      message:
+        'Daily preparation history requires a change under an exact class casting declaration.',
+    },
+  )
+const bonusSpellHistoryEntry = independentSpellHistoryBase
+  .extend({ kind: z.literal('bonus-spell'), spellKind: z.enum(['cantrip', 'spell']) })
+  .strict()
+  .refine(({ before, after }) => before !== after, {
+    message: 'Bonus spell ownership must change.',
+  })
+
 const classAdvancementHistorySlot = historyClassOwner
   .extend({
     level: historyClassLevel,
@@ -787,6 +819,8 @@ const characterHistorySchema = z
         z
           .discriminatedUnion('kind', [
             managedSpellHistoryEntry,
+            dailySpellPreparationHistoryEntry,
+            bonusSpellHistoryEntry,
             catalogSpellHistoryEntry,
             catalogReferenceHistoryEntry,
             catalogAbilityHistoryEntry,

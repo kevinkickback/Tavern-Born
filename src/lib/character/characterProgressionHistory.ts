@@ -7,6 +7,10 @@ import type {
 import { captureClassChoiceHistory, classChoiceHistoryAddress } from './characterClassChoiceHistory'
 import { captureProgressionDieHistory } from './characterRuntimeHistory'
 import { captureSpellHistory, groupPlayerHistory } from './characterSpellHistory'
+import {
+  captureIndependentSpellHistory,
+  describeRetiredDailySpells,
+} from './independentSpellHistory'
 import { managedClassSpellId } from './managedClassSpellIdentity'
 
 function owner({ name, source }: CharacterClassEntry) {
@@ -81,6 +85,7 @@ export function captureProgressionHistory(
   return groupPlayerHistory(progression, [
     ...captureProgressionDieHistory(previous, next),
     ...captureSpellHistory(previous, next, retired),
+    ...captureIndependentSpellHistory(describeRetiredDailySpells(previous, next)),
     ...captureClassChoiceHistory(previous, next).filter((event) => {
       const address = classChoiceHistoryAddress(event)
       return address === undefined || !handledChoices.has(address)
