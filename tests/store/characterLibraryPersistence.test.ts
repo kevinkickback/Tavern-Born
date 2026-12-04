@@ -275,6 +275,7 @@ describe('acknowledged character library in IndexedDB', () => {
     const fixture = makeManagedClassSpellFixtures()
     const wizard = { name: 'Wizard', source: 'PHB', levels: 1 }
     const selected = { name: 'Mind Sliver', source: 'TCE' }
+    const fireBolt = { name: 'Fire Bolt', source: 'PHB' }
     const saved = authorManagedClassSpellFixture(
       makeCharacterFixture({ classProgression: [wizard], allowedSources: ['PHB', 'TCE', 'XGE'] }),
       fixture,
@@ -321,10 +322,15 @@ describe('acknowledged character library in IndexedDB', () => {
     }
     const alternate = makeSpellFixture({ name: selected.name, source: 'XGE', level: 0 })
     const classicAcolyte = { name: 'Acolyte', source: 'PHB' }
+    const relevantSpells = fixture.spells.filter(({ name, source }) =>
+      [selected, fireBolt].some(
+        (reference) => name === reference.name && source === reference.source,
+      ),
+    )
     const data = {
       ...fixture.data,
       backgrounds: [acolyte, classicAcolyte],
-      spells: [...fixture.spells, alternate],
+      spells: [...relevantSpells, alternate],
       lookups: undefined,
     }
     const withdrawn = {
@@ -399,7 +405,6 @@ describe('acknowledged character library in IndexedDB', () => {
       const exact = useCharacterStore.getState().activeCharacter!
       const newSlot = structuredClone(exact.managedClassSpellChoices![0].slot)
       newSlot[4] = 1
-      const fireBolt = { name: 'Fire Bolt', source: 'PHB' }
       const result = setManagedClassSpellChoiceCommand(
         exact,
         exact.provenance,
@@ -521,7 +526,7 @@ describe('acknowledged character library in IndexedDB', () => {
     } finally {
       await clearGameDataCache(true)
     }
-  }, 15_000)
+  })
 
   test('catalog history recognizes a revised Sorcerer spell prepared at level-up', async () => {
     const fixture = makeManagedClassSpellFixtures()
@@ -593,7 +598,12 @@ describe('acknowledged character library in IndexedDB', () => {
     const current = {
       ...fixture.data,
       feats: [originalFeat, otherFeat],
-      spells: [...fixture.spells, spellAlternative],
+      spells: [
+        ...fixture.spells.filter(
+          ({ name, source }) => name === spell.name && source === spell.source,
+        ),
+        spellAlternative,
+      ],
       lookups: undefined,
     }
     const withdrawn = {
