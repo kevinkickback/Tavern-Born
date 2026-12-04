@@ -1,14 +1,20 @@
 import { expect, test } from '@playwright/test'
 import { parseBackgrounds } from '@/lib/5etools/parsers/basic'
+import { applyBackgroundGrants } from '@/lib/provenance'
 import type { GameData } from '@/types/5etools'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { MINIMAL_GAME_DATA, seedAppState, selectCharacterFromHome } from './helpers/startup'
 
+const acolyte = {
+  name: 'Acolyte',
+  source: 'PHB',
+  languageProficiencies: [{ anyStandard: 2 }],
+  skillProficiencies: [{ choose: { from: ['Acrobatics', 'Arcana'], count: 1 } }],
+}
+
 const GAME_DATA: GameData = {
   ...MINIMAL_GAME_DATA,
-  backgrounds: parseBackgrounds([
-    { name: 'Acolyte', source: 'PHB', languageProficiencies: [{ anyStandard: 2 }] },
-  ]) as GameData['backgrounds'],
+  backgrounds: parseBackgrounds([acolyte]) as GameData['backgrounds'],
   skills: [
     { name: 'Acrobatics', ability: 'dex' },
     { name: 'Arcana', ability: 'int' },
@@ -22,51 +28,22 @@ const GAME_DATA: GameData = {
   sources: [{ abbreviation: 'PHB', name: "Player's Handbook", group: 'core', year: 2014 }],
 }
 
-const sourceTag = {
-  sourceType: 'background' as const,
-  sourceName: 'Acolyte',
-  sourceRef: 'PHB',
-  grantType: 'choice' as const,
-  label: 'Acolyte',
-}
-const languageChoiceId = 'background:acolyte:languages:any:0'
+const attentionLink = (choiceId: string) =>
+  `/#/build/proficiencies?attention=${encodeURIComponent(`choice:${choiceId}`)}`
 
 test('legacy proficiency links open the exact Build decision or the Overview reference', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  const baseCharacter = makeCharacterFixture({
+  const character = makeCharacterFixture({
     id: 'proficiency-attention-character',
     name: 'Proficiency Attention',
-    background: 'Acolyte',
-    backgroundSource: 'PHB',
+    background: acolyte.name,
+    backgroundSource: acolyte.source,
   })
-  const character = {
-    ...baseCharacter,
-    provenance: {
-      ...baseCharacter.provenance!,
-      choices: [
-        {
-          id: languageChoiceId,
-          domain: 'languages' as const,
-          sourceTag,
-          chooseCount: 2,
-          optionPool: [],
-          selected: [],
-          status: 'pending' as const,
-        },
-        {
-          id: 'fixture-skill',
-          domain: 'skills' as const,
-          sourceTag,
-          chooseCount: 1,
-          optionPool: ['Acrobatics', 'Arcana'],
-          selected: [],
-          status: 'pending' as const,
-        },
-      ],
-    },
-  }
+  character.provenance = applyBackgroundGrants(acolyte, character.provenance)
+  const languageChoice = character.provenance.choices.find(({ domain }) => domain === 'languages')!
+  const skillChoice = character.provenance.choices.find(({ domain }) => domain === 'skills')!
 
   await page.goto('/')
   await seedAppState(page, {
@@ -97,9 +74,7 @@ test('legacy proficiency links open the exact Build decision or the Overview ref
   await expect(rightPane).toBeVisible()
   await expect(rightPane).toHaveText('')
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto(
-    `/#/build/proficiencies?attention=${encodeURIComponent(`choice:${languageChoiceId}`)}`,
-  )
+  await page.goto(attentionLink(languageChoice.id))
 
   await expect(page).toHaveURL(/#\/build\/choices\?attention=/)
   await expect(page.getByRole('link', { name: 'Build', exact: true })).toHaveAttribute(
@@ -217,13 +192,13 @@ test('legacy proficiency links open the exact Build decision or the Overview ref
   await expect(group).toHaveAttribute('aria-expanded', 'false')
   await expect(page.getByRole('button', { name: 'Change Languages' })).toHaveCount(0)
 
-  await page.goto('/#/build/proficiencies?attention=choice%3Afixture-skill')
+  await page.goto(attentionLink(skillChoice.id))
   await expect(skills).toBeFocused()
   await expect(search).toBeEmpty()
   await page.setViewportSize({ width: 1600, height: 900 })
   await page.reload()
   await selectCharacterFromHome(page, character.name)
-  await page.goto('/#/build/proficiencies?attention=choice%3Afixture-skill')
+  await page.goto(attentionLink(skillChoice.id))
   await expect(skills).toBeFocused()
   await page.setViewportSize({ width: 900, height: 720 })
   await details.click()
