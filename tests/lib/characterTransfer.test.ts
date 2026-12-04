@@ -4,12 +4,12 @@ import {
   getDuplicateCharacterName,
   getImportedCharacterName,
   prepareCharacterDownload,
-  prepareCharacterImport,
   prepareLibraryDownload,
   prepareUnsupportedCharacterDownload,
 } from '@/lib/character/characterTransfer'
 import { validateCharacterData } from '@/store/characterStore'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
 
 function makeUsedCharacter() {
   return makeCharacterFixture({

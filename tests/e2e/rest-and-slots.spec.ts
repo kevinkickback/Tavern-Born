@@ -2,11 +2,7 @@ import { readFileSync } from 'node:fs'
 import { PDFDocument } from '@cantoo/pdf-lib'
 import { expect, test } from '@playwright/test'
 import { composeGameDataLayers } from '@/lib/5etools/contentLayers'
-import {
-  prepareCharacterDownload,
-  prepareCharacterImport,
-  prepareLibraryDownload,
-} from '@/lib/character/characterTransfer'
+import { prepareCharacterDownload, prepareLibraryDownload } from '@/lib/character/characterTransfer'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '../../src/lib/schema/characterSchemaVersion'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -14,6 +10,7 @@ import {
   makeBundledClassCastingLayer,
   makeClassCastingLayer,
 } from '../fixtures/classCastingFixtures'
+import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
 import {
   ensureStartupPromptResolved,
   readPersistedCharacters,

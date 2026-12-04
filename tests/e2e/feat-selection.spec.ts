@@ -2,11 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { parseFeats } from '@/lib/5etools/parsers/basic'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
-import {
-  prepareCharacterDownload,
-  prepareCharacterImport,
-  prepareLibraryDownload,
-} from '@/lib/character/characterTransfer'
+import { prepareCharacterDownload, prepareLibraryDownload } from '@/lib/character/characterTransfer'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
   editFeatOptionsCommand,
@@ -16,6 +12,7 @@ import {
 import type { Class5e, ClassFeature, Feat5e, GameData } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
 import {
   MINIMAL_GAME_DATA,
   readPersistedCharacters,

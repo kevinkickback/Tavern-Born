@@ -113,7 +113,7 @@ interface CharacterState {
   ) => Promise<Character>
   duplicateCharacter: (id: string) => Promise<Character>
   importCharacters: (
-    characters: readonly Character[],
+    characters: readonly unknown[] | AsyncIterable<unknown>,
     onRejected?: (index: number, reason: string) => void,
   ) => Promise<Character[]>
   updateCharacter: (
@@ -271,7 +271,6 @@ function parseCharacterData(character: unknown): {
 
   const parsedCharacter = result.data as Character
 
-  // Validate character size before returning
   const sizeError = validateCharacterSize(parsedCharacter)
   if (sizeError) {
     return {
@@ -603,41 +602,50 @@ export const useCharacterStore = create<CharacterState>()(
             return unique
           }),
 
-        importCharacters: (candidates, onRejected) =>
-          enqueueLibraryOperation(async () => {
-            if (candidates.length === 0) return []
+        importCharacters: async (candidates, onRejected) => {
+          const admitted: Array<{ index: number; character: Character }> = []
+          const admit = (candidate: unknown, index: number) => {
+            const parsed = parseCharacterData(candidate)
+            if (parsed.data) {
+              admitted.push({ index, character: parsed.data })
+            } else {
+              const reason = parsed.error ?? 'Character could not be imported'
+              if (!onRejected) throw new Error(reason)
+              onRejected(index, reason)
+            }
+          }
+          if (Symbol.asyncIterator in candidates) {
+            let index = 0
+            for await (const candidate of candidates) admit(candidate, index++)
+          } else {
+            for (const [index, candidate] of candidates.entries()) admit(candidate, index)
+          }
+          if (!admitted.length) return []
 
-            const existingIds = new Set(get().characters.map((character) => character.id))
-            const existingNames = get().characters.map((character) => character.name)
+          return enqueueLibraryOperation(async () => {
+            const existingIds = new Set(get().characters.map(({ id }) => id))
+            const existingNames = get().characters.map(({ name }) => name)
             const imported: Character[] = []
-            const rejected = new Map<number, string>()
-            for (const [index, candidate] of candidates.entries()) {
-              const parsed = parseCharacterData(candidate)
-              if (!parsed.data) {
-                const reason = parsed.error ?? 'Character could not be imported'
-                if (!onRejected) throw new Error(reason)
-                rejected.set(index, reason)
-                continue
-              }
-              const name = getImportedCharacterName(parsed.data.name, existingNames)
+            for (const { index, character: candidate } of admitted) {
+              const name = getImportedCharacterName(candidate.name, existingNames)
               const character = ensureUniqueCharacterId(
-                name === parsed.data.name ? parsed.data : { ...parsed.data, name },
+                name === candidate.name ? candidate : { ...candidate, name },
                 existingIds,
               )
-              const sizeError = character !== parsed.data && validateCharacterSize(character)
+              const sizeError = character !== candidate && validateCharacterSize(character)
               if (sizeError) {
                 if (!onRejected) throw new Error(sizeError)
                 existingIds.delete(character.id)
-                rejected.set(index, sizeError)
+                onRejected(index, sizeError)
                 continue
               }
               existingNames.push(name)
               imported.push(character)
             }
             if (imported.length) await commitCharacters([...get().characters, ...imported])
-            for (const [index, reason] of rejected) onRejected?.(index, reason)
             return imported
-          }),
+          })
+        },
 
         updateCharacter: (id, updates, events = []) => {
           const state = get()

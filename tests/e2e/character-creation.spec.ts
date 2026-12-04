@@ -5,14 +5,11 @@ import { parseBackgrounds, parseFeats, parseItems } from '@/lib/5etools/parsers/
 import { parseRaces } from '@/lib/5etools/parsers/races'
 import { prepareToolProficiencySources } from '@/lib/5etools/toolProficiencySource'
 import { ALL_SKILLS } from '@/lib/calculations/skills'
-import {
-  prepareCharacterDownload,
-  prepareCharacterImport,
-  prepareLibraryDownload,
-} from '@/lib/character/characterTransfer'
+import { prepareCharacterDownload, prepareLibraryDownload } from '@/lib/character/characterTransfer'
 import type { GameData, Race5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeSpellFixture } from '../fixtures/gameDataFixtures'
+import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
 import {
   ensureStartupPromptResolved,
   MINIMAL_GAME_DATA,

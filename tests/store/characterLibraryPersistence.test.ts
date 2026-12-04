@@ -13,7 +13,6 @@ import {
 import { appendCharacterHistory, captureSpellHistory } from '@/lib/character/characterSpellHistory'
 import {
   prepareCharacterDownload,
-  prepareCharacterImport,
   prepareLibraryDownload,
   prepareUnsupportedCharacterDownload,
 } from '@/lib/character/characterTransfer'
@@ -61,6 +60,7 @@ import { makeNonracialSourceCharacter } from '../fixtures/nonracialSourceCharact
 import { selectRace } from '../fixtures/racialAbilityCharacter'
 import { makeRacialSourceCharacter } from '../fixtures/racialSourceCharacter'
 import { makeRacialRefreshCharacter, racialRefreshRace } from '../fixtures/racialSpellRefresh'
+import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
 
 vi.unmock('@/lib/storage/idb-storage')
 
@@ -1467,6 +1467,65 @@ describe('acknowledged character library in IndexedDB', () => {
       expect((await reader.getItem('character-storage'))?.state).toEqual(persisted)
     }
     expect(malformed).toEqual(original)
+  })
+
+  test('admits streamed imports before a failed library read blocks the durable write', async () => {
+    const state = useCharacterStore.getState()
+    const saved = await state.addCharacter(makeCharacterFixture({ name: 'Existing' }))
+    const read = vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementationOnce(() => {
+      throw new DOMException('Could not read the library', 'UnknownError')
+    })
+    try {
+      await useCharacterStore.persist.rehydrate()
+    } finally {
+      read.mockRestore()
+    }
+
+    const rejected = vi.fn()
+    async function* candidates() {
+      yield { name: 'Broken' }
+      expect(rejected).toHaveBeenCalledExactlyOnceWith(0, expect.any(String))
+      expect(await readCharacters()).toEqual([saved])
+      yield makeCharacterFixture({ id: 'new-character', name: 'Valid' })
+    }
+
+    try {
+      await expect(state.importCharacters(candidates(), rejected)).rejects.toThrow(
+        'Character library could not be loaded',
+      )
+      expect(await readCharacters()).toEqual([saved])
+    } finally {
+      await useCharacterStore.persist.rehydrate()
+    }
+  })
+
+  test('a pending import file read leaves library writes free and checks collisions at commit', async () => {
+    const state = useCharacterStore.getState()
+    let resumeRead!: () => void
+    const fileRead = new Promise<void>((resolve) => {
+      resumeRead = resolve
+    })
+    async function* candidates() {
+      await fileRead
+      yield makeCharacterFixture({ id: 'imported', name: 'Shared name' })
+    }
+
+    const importing = state.importCharacters(candidates())
+    const creating = state.addCharacter(
+      makeCharacterFixture({ id: 'created', name: 'Shared name' }),
+    )
+    try {
+      await vi.waitFor(async () => {
+        expect(await readCharacters()).toEqual(
+          expect.arrayContaining([expect.objectContaining({ id: 'created' })]),
+        )
+      })
+    } finally {
+      resumeRead()
+    }
+    await creating
+    const [imported] = await importing
+    expect(imported.name).toBe('Shared name (Imported)')
   })
 
   test('overlapping duplicates receive independent identities and collision-free names', async () => {
