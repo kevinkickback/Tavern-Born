@@ -4,7 +4,10 @@ import { resolveRaceReference } from '@/lib/5etools/entityResolvers'
 import { settleOnAbort } from '@/lib/abortable'
 import { MAX_CHARACTER_SIZE, MAX_PORTRAIT_SIZE } from '@/lib/calculations/gameRules'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
-import { captureCatalogSpellHistory } from '@/lib/character/catalogSpellHistory'
+import {
+  captureCatalogCharacterHistory,
+  catalogWorkCheckpoint,
+} from '@/lib/character/catalogCharacterHistory'
 import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
 import {
   duplicateCharacter,
@@ -398,13 +401,14 @@ export const useCharacterStore = create<CharacterState>()(
         enqueueLibraryOperation(async () => {
           signal.throwIfAborted()
           const priorLibrary = readLibrary()
-          const hasChoices = priorLibrary.characters.some(
-            (character) => character.managedClassSpellChoices?.length,
-          )
-          const prior = hasChoices ? await settleOnAbort(readPrior(), signal) : null
-          const affected = prior
-            ? captureCatalogSpellHistory(prior, next, priorLibrary.characters)
+          const prior = priorLibrary.characters.length
+            ? await settleOnAbort(readPrior(), signal)
             : null
+          const checkpoint = catalogWorkCheckpoint(signal)
+          const affected = prior
+            ? await captureCatalogCharacterHistory(prior, next, priorLibrary.characters, checkpoint)
+            : null
+          signal.throwIfAborted()
           if (!affected?.size) {
             const entry = await commit()
             publish(entry)
@@ -413,6 +417,7 @@ export const useCharacterStore = create<CharacterState>()(
 
           const changes = new Map<Character, Character>()
           for (const [character, events] of affected) {
+            await checkpoint()
             const saved = parseCharacterData({
               ...character,
               history: appendCharacterHistory(character.history, events),

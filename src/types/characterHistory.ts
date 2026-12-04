@@ -1,4 +1,5 @@
 import type {
+  AbilityName,
   CharacterClassChoiceSelection,
   CharacterClassEntry,
   Currency,
@@ -7,6 +8,7 @@ import type {
   HitPoints,
   MysticDisciplineReplacement,
   OptionalClassFeatureOwner,
+  Proficiencies,
   StartingItemReference,
 } from './character'
 import type { ClassSpellSelectionPolicy, ManagedClassSpellSlot } from './classCasting'
@@ -40,14 +42,54 @@ interface CatalogSpellStatus extends ManagedSpellHistoryValue {
   available: boolean
 }
 
-export interface PendingCatalogSpellHistoryEntry extends SpellHistoryEvent {
+interface CatalogHistoryEvent extends CharacterHistoryEvent {
   actor: 'catalog'
-  kind: 'catalog-spell-status'
   catalogBefore: string
   catalogAfter: string
+}
+
+export interface PendingCatalogSpellHistoryEntry extends SpellHistoryEvent, CatalogHistoryEvent {
+  kind: 'catalog-spell-status'
   before: CatalogSpellStatus
   after: CatalogSpellStatus
 }
+
+type PrintedEntity = { name: string; source: string }
+export type CatalogHistoryReference = PrintedEntity &
+  (
+    | { kind: 'race' | 'background' | 'class' | 'feat'; parent?: never }
+    | { kind: 'subrace' | 'subclass'; parent: PrintedEntity }
+  )
+
+export type CatalogBenefitChange = { ownerLabel: string } & (
+  | {
+      kind: 'catalog-reference-status'
+      reference: CatalogHistoryReference
+      before: boolean
+      after: boolean
+    }
+  | { kind: 'catalog-ability'; ability: AbilityName; before: number; after: number }
+  | {
+      kind: 'catalog-proficiency'
+      domain: keyof Proficiencies
+      name: string
+      before: boolean
+      after: boolean
+    }
+  | { kind: 'catalog-initiative'; before: number; after: number }
+  | { kind: 'catalog-movement'; mode: string; before: number | null; after: number | null }
+  | {
+      kind: 'catalog-sense'
+      sense: string
+      before: number | true | null
+      after: number | true | null
+    }
+)
+
+type PendingCatalogBenefitHistoryEntry = CatalogHistoryEvent & CatalogBenefitChange
+export type PendingCatalogCharacterHistoryEntry =
+  | PendingCatalogSpellHistoryEntry
+  | PendingCatalogBenefitHistoryEntry
 
 export interface PendingClassProgressionHistoryEntry extends CharacterHistoryEvent {
   actor: 'player'
@@ -217,7 +259,7 @@ export type PendingPlayerHistoryEntry =
   | PendingRuntimeHistoryEntry
 export type PendingCharacterHistoryEntry =
   | PendingPlayerHistoryEntry
-  | PendingCatalogSpellHistoryEntry
+  | PendingCatalogCharacterHistoryEntry
 
 export interface CharacterHistory {
   version: 1

@@ -7,6 +7,7 @@ import { decodePsionicChoiceId } from '@/lib/5etools/psionicIdentity'
 import { startingItemSelectionKey } from '@/lib/5etools/startingEquipmentIdentity'
 import { isStormAuraChoiceId } from '@/lib/5etools/stormAuraIdentity'
 import { isEarnedWeaponInscription } from '@/lib/5etools/weaponInscriptionIdentity'
+import { ABILITY_NAMES } from '@/lib/calculations/abilityScores'
 import {
   ABILITY_SCORE_EXTENDED_MAX,
   ABILITY_SCORE_MIN,
@@ -188,6 +189,103 @@ const managedSpellHistoryEntry = spellHistoryBase
 
 const catalogSpellStatus = managedHistoryValue.extend({ available: z.boolean() })
 const catalogFingerprint = z.string().regex(/^[a-f\d]{64}$/i)
+const catalogHistoryBase = characterHistoryBase.extend({
+  actor: z.literal('catalog'),
+  catalogBefore: catalogFingerprint,
+  catalogAfter: catalogFingerprint,
+})
+function hasCatalogChange<T>({
+  before,
+  after,
+  catalogBefore,
+  catalogAfter,
+}: {
+  before: T
+  after: T
+  catalogBefore: string
+  catalogAfter: string
+}) {
+  return before !== after && catalogBefore.toLowerCase() !== catalogAfter.toLowerCase()
+}
+const catalogReferenceIdentity = z.object({
+  name: nonBlankHistoryText,
+  source: nonBlankHistoryText,
+})
+const catalogReferenceHistoryEntry = catalogHistoryBase
+  .extend({
+    kind: z.literal('catalog-reference-status'),
+    reference: z.union([
+      catalogReferenceIdentity
+        .extend({
+          kind: z.enum(['race', 'background', 'class', 'feat']),
+        })
+        .strict(),
+      catalogReferenceIdentity
+        .extend({
+          kind: z.enum(['subrace', 'subclass']),
+          parent: catalogReferenceIdentity.strict(),
+        })
+        .strict(),
+    ]),
+    before: z.boolean(),
+    after: z.boolean(),
+  })
+  .strict()
+  .refine(hasCatalogChange)
+const catalogAbilityHistoryEntry = catalogHistoryBase
+  .extend({
+    kind: z.literal('catalog-ability'),
+    ability: z.enum(ABILITY_NAMES),
+    before: finiteInteger().positive(),
+    after: finiteInteger().positive(),
+  })
+  .strict()
+  .refine(hasCatalogChange)
+const catalogProficiencyHistoryEntry = catalogHistoryBase
+  .extend({
+    kind: z.literal('catalog-proficiency'),
+    domain: z.enum([
+      'armor',
+      'weapons',
+      'tools',
+      'skills',
+      'expertise',
+      'languages',
+      'savingThrows',
+    ]),
+    name: nonBlankHistoryText.refine((name) => normalizeKey(name) === name),
+    before: z.boolean(),
+    after: z.boolean(),
+  })
+  .strict()
+  .refine(hasCatalogChange)
+const catalogInitiativeHistoryEntry = catalogHistoryBase
+  .extend({
+    kind: z.literal('catalog-initiative'),
+    before: finiteInteger(),
+    after: finiteInteger(),
+  })
+  .strict()
+  .refine(hasCatalogChange)
+const catalogMovementHistoryEntry = catalogHistoryBase
+  .extend({
+    kind: z.literal('catalog-movement'),
+    mode: nonBlankHistoryText,
+    before: finiteInteger().nonnegative().nullable(),
+    after: finiteInteger().nonnegative().nullable(),
+  })
+  .strict()
+  .refine(hasCatalogChange)
+const catalogSenseValue = z.union([z.literal(true), finiteInteger().nonnegative()]).nullable()
+const catalogSenseHistoryEntry = catalogHistoryBase
+  .extend({
+    kind: z.literal('catalog-sense'),
+    sense: nonBlankHistoryText.refine((name) => normalizeOwnerIdentity(name) === name),
+    before: catalogSenseValue,
+    after: catalogSenseValue,
+  })
+  .strict()
+  .refine(hasCatalogChange)
 const catalogSpellHistoryEntry = spellHistoryBase
   .extend({
     actor: z.literal('catalog'),
@@ -613,6 +711,12 @@ const characterHistorySchema = z
           .discriminatedUnion('kind', [
             managedSpellHistoryEntry,
             catalogSpellHistoryEntry,
+            catalogReferenceHistoryEntry,
+            catalogAbilityHistoryEntry,
+            catalogProficiencyHistoryEntry,
+            catalogInitiativeHistoryEntry,
+            catalogMovementHistoryEntry,
+            catalogSenseHistoryEntry,
             classProgressionHistoryEntry,
             skilledSkillHistoryEntry,
             languageChoiceHistoryEntry,

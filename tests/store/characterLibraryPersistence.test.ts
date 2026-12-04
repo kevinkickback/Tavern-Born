@@ -1,9 +1,13 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { parseRaces } from '@/lib/5etools/parsers/races'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { MAX_CHARACTER_SIZE } from '@/lib/calculations/gameRules'
-import { captureCatalogSpellHistory } from '@/lib/character/catalogSpellHistory'
+import {
+  captureCatalogCharacterHistory,
+  catalogWorkCheckpoint,
+} from '@/lib/character/catalogCharacterHistory'
 import { captureSpellHistory } from '@/lib/character/characterSpellHistory'
 import {
   prepareCharacterDownload,
@@ -34,7 +38,7 @@ import { activateWithCharacterHistory } from '@/store/catalogCharacterActivation
 import { createCharacterEditingDraft } from '@/store/characterEditingContext'
 import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { DataSourceConfig, Race5e, Spell5e } from '@/types/5etools'
+import type { Background5e, DataSourceConfig, Race5e, Spell5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import type { CharacterHistory, PendingSpellHistoryEntry } from '@/types/characterHistory'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -280,8 +284,31 @@ describe('acknowledged character library in IndexedDB', () => {
         },
       ],
     )
+    const acolyte: Background5e = {
+      name: 'Acolyte',
+      source: 'XPHB',
+      edition: 'one',
+      ability: [{ choose: { weighted: { from: ['wis', 'int', 'cha'], weights: [2, 1] } } }],
+    }
+    const spellFree = makeCharacterFixture({
+      id: 'inactive-catalog-benefit',
+      name: 'Inactive Acolyte',
+      originSystem: '2024',
+      background: 'Acolyte',
+      backgroundSource: 'XPHB',
+      allowedSources: ['PHB', 'XPHB'],
+      backgroundAsiChoices: ['wisdom', 'charisma'],
+      abilityScores: {
+        strength: 10,
+        dexterity: 14,
+        constitution: 12,
+        intelligence: 10,
+        wisdom: 15,
+        charisma: 8,
+      },
+    })
     const library = useCharacterStore.getState()
-    const [created] = await library.importCharacters([saved])
+    const [created, inactive] = await library.importCharacters([saved, spellFree])
     library.setActiveCharacter(created.id)
     const config: DataSourceConfig = {
       type: 'remote',
@@ -289,9 +316,16 @@ describe('acknowledged character library in IndexedDB', () => {
       isValid: true,
     }
     const alternate = makeSpellFixture({ name: selected.name, source: 'XGE', level: 0 })
-    const data = { ...fixture.data, spells: [...fixture.spells, alternate], lookups: undefined }
+    const classicAcolyte = { name: 'Acolyte', source: 'PHB' }
+    const data = {
+      ...fixture.data,
+      backgrounds: [acolyte, classicAcolyte],
+      spells: [...fixture.spells, alternate],
+      lookups: undefined,
+    }
     const withdrawn = {
       ...data,
+      backgrounds: [classicAcolyte],
       spells: data.spells.filter(
         ({ name, source }) => name !== selected.name || source !== selected.source,
       ),
@@ -338,8 +372,8 @@ describe('acknowledged character library in IndexedDB', () => {
       try {
         await expect(activate(start, withdrawn)).rejects.toThrow()
         expect((await readGameDataCachePair()).cache?.generation).toBe(start.generation)
-        expect(await readCharacters()).toEqual([created])
-        expect(useCharacterStore.getState().characters).toEqual([created])
+        expect(await readCharacters()).toEqual([created, inactive])
+        expect(useCharacterStore.getState().characters).toEqual([created, inactive])
         expect(publish).not.toHaveBeenCalled()
       } finally {
         put.mockRestore()
@@ -387,7 +421,7 @@ describe('acknowledged character library in IndexedDB', () => {
       expect(library.hasUnsavedChanges()).toBe(false)
       expect((await readGameDataCachePair()).cache?.generation).toBe(removal.generation)
       expect(publish).toHaveBeenCalledExactlyOnceWith(removal)
-      const [dormant] = (await readCharacters())!
+      const [dormant, inactiveWithdrawal] = (await readCharacters())!
       expect(dormant.managedClassSpellChoices?.map(({ target }) => target)).toEqual([
         selected,
         fireBolt,
@@ -407,17 +441,49 @@ describe('acknowledged character library in IndexedDB', () => {
           after: expect.objectContaining(fireBolt),
         }),
       ])
+      const transition = dormant.history?.entries[0].operationId
+      const { history: inactiveHistory, ...inactiveIntent } = inactiveWithdrawal
+      expect(inactiveIntent).toEqual(inactive)
+      expect(inactiveHistory?.entries).toMatchObject([
+        {
+          kind: 'catalog-reference-status',
+          operationId: transition,
+          reference: { kind: 'background', name: 'Acolyte', source: 'XPHB' },
+          before: true,
+          after: false,
+        },
+        {
+          kind: 'catalog-ability',
+          ability: 'wisdom',
+          before: 17,
+          after: 15,
+          operationId: transition,
+        },
+        {
+          kind: 'catalog-ability',
+          ability: 'charisma',
+          before: 9,
+          after: 8,
+          operationId: transition,
+        },
+      ])
+      expect(useCharacterStore.getState().activeCharacter?.id).toBe(created.id)
       await expect(activate(start, data)).rejects.toThrow('saved game data changed')
-      expect(await readCharacters()).toEqual([dormant])
+      expect(await readCharacters()).toEqual([dormant, inactiveWithdrawal])
       const unchanged = await activate(removal, withdrawn)
-      expect(await readCharacters()).toEqual([dormant])
+      expect(await readCharacters()).toEqual([dormant, inactiveWithdrawal])
+      const unrelated = await activate(unchanged, {
+        ...withdrawn,
+        languages: [...withdrawn.languages, { name: 'Unrelated', source: 'PHB' }],
+      })
+      expect(await readCharacters()).toEqual([dormant, inactiveWithdrawal])
 
       library.updateCharacter(dormant.id, { name: 'Edited before restoration' })
       const leadingSave = library.saveActiveCharacter()
-      await activate(unchanged, data)
+      await activate(unrelated, data)
       await leadingSave
       await useCharacterStore.persist.rehydrate()
-      const [reopened] = useCharacterStore.getState().characters
+      const [reopened, inactiveRestored] = useCharacterStore.getState().characters
       expect(reopened.name).toBe('Edited before restoration')
       expect(reopened.managedClassSpellChoices).toEqual(dormant.managedClassSpellChoices)
       expect(reopened.history?.entries).toEqual([
@@ -429,12 +495,31 @@ describe('acknowledged character library in IndexedDB', () => {
           after: expect.objectContaining({ ...selected, available: true }),
         }),
       ])
+      expect(inactiveRestored.history?.entries.slice(0, 3)).toEqual(inactiveHistory?.entries)
+      expect(inactiveRestored.history?.entries.slice(3)).toMatchObject([
+        {
+          kind: 'catalog-reference-status',
+          reference: { kind: 'background', name: 'Acolyte', source: 'XPHB' },
+          before: false,
+          after: true,
+        },
+        { kind: 'catalog-ability', ability: 'wisdom', before: 15, after: 17 },
+        { kind: 'catalog-ability', ability: 'charisma', before: 8, after: 9 },
+      ])
+      for (const file of [
+        prepareCharacterDownload(inactiveRestored),
+        prepareLibraryDownload([inactiveRestored]),
+      ]) {
+        const restored = prepareCharacterImport(file.text, file.filename, validateCharacterData)
+        expect(restored.failures).toEqual([])
+        expect(restored.characters[0].character).toEqual(inactiveRestored)
+      }
     } finally {
       await clearGameDataCache(true)
     }
   })
 
-  test('catalog history recognizes a revised Sorcerer spell prepared at level-up', () => {
+  test('catalog history recognizes a revised Sorcerer spell prepared at level-up', async () => {
     const fixture = makeManagedClassSpellFixtures()
     const sorcerer = { name: 'Sorcerer', source: 'XPHB', levels: 1 }
     const target = { name: 'Shield', source: 'XPHB' }
@@ -456,11 +541,109 @@ describe('acknowledged character library in IndexedDB', () => {
     }
     const prior = { data, contentFingerprint: computeGameDataFingerprint(data) }
     const next = { data: without, contentFingerprint: computeGameDataFingerprint(without) }
-    expect(captureCatalogSpellHistory(prior, next, [character]).get(character)).toEqual([
+    const affected = await captureCatalogCharacterHistory(
+      prior,
+      next,
+      [character],
+      catalogWorkCheckpoint(new AbortController().signal),
+    )
+    expect(affected.get(character)).toEqual([
       expect.objectContaining({
         before: { ...target, policy: 'default', available: true, prepared: true },
         after: { ...target, policy: 'default', available: false, prepared: false },
       }),
+    ])
+  })
+
+  test('a revised subclass can filter a saved printing without withdrawing it from the catalog', async () => {
+    const classic = {
+      name: 'Knowledge Domain',
+      shortName: 'Knowledge',
+      source: 'PHB',
+      className: 'Cleric',
+      classSource: 'PHB',
+      reprintedAs: ['Knowledge|Cleric|XPHB|FRHoF'],
+    }
+    const revised = {
+      name: 'Revised Knowledge Domain',
+      shortName: 'Knowledge',
+      source: 'FRHoF',
+      className: 'Cleric',
+      classSource: 'XPHB',
+    }
+    const original = { name: 'Cleric', source: 'PHB', subclasses: [classic] }
+    const alternate = { name: 'Cleric', source: 'XPHB', subclasses: [revised] }
+    const character = makeCharacterFixture({
+      classProgression: [
+        {
+          name: 'Cleric',
+          source: 'PHB',
+          levels: 1,
+          subclass: classic.name,
+          subclassSource: classic.source,
+        },
+      ],
+      allowedSources: ['PHB', 'XPHB', 'FRHoF'],
+      variantRules: { preferNewerPrintings: true },
+    })
+    const prior = makeGameDataFixture({ classes: [original, { ...alternate, subclasses: [] }] })
+    const next = makeGameDataFixture({ classes: [original, alternate] })
+    const filtered = filterCharacterGameData(next, {
+      allowedSources: character.allowedSources,
+      originSystem: character.originSystem,
+      preferNewerPrintings: true,
+    })
+    expect(filtered.classes.find(({ source }) => source === 'PHB')?.subclasses).toEqual([])
+    const affected = await captureCatalogCharacterHistory(
+      { data: prior, contentFingerprint: computeGameDataFingerprint(prior) },
+      { data: next, contentFingerprint: computeGameDataFingerprint(next) },
+      [character],
+      catalogWorkCheckpoint(new AbortController().signal),
+    )
+    expect(affected.has(character)).toBe(false)
+  })
+
+  test('an unrelated same-name race cannot replace a withdrawn child under its selected parent', async () => {
+    const [parent] = parseRaces({
+      race: [{ name: 'Siltfolk', source: 'PHB' }],
+      subrace: [
+        {
+          name: 'Coastal',
+          source: 'PHB',
+          raceName: 'Siltfolk',
+          raceSource: 'PHB',
+        },
+      ],
+    }) as Race5e[]
+    const child = parent.subraces?.[0]
+    if (!child) throw new Error('Missing the parsed child race')
+    const sameNamed = { name: child.name, source: child.source }
+    const actor = makeCharacterFixture({
+      race: parent.name,
+      raceSource: parent.source,
+      subrace: child.name,
+      subraceSource: child.source,
+      allowedSources: ['PHB'],
+    })
+    const prior = makeGameDataFixture({ races: [parent, sameNamed] })
+    const next = makeGameDataFixture({ races: [{ ...parent, subraces: [] }, sameNamed] })
+    const affected = await captureCatalogCharacterHistory(
+      { data: prior, contentFingerprint: computeGameDataFingerprint(prior) },
+      { data: next, contentFingerprint: computeGameDataFingerprint(next) },
+      [actor],
+      catalogWorkCheckpoint(new AbortController().signal),
+    )
+    expect(affected.get(actor)).toMatchObject([
+      {
+        kind: 'catalog-reference-status',
+        reference: {
+          kind: 'subrace',
+          ...sameNamed,
+          parent: { name: parent.name, source: parent.source },
+        },
+        before: true,
+        after: false,
+      },
     ])
   })
 
