@@ -79,11 +79,12 @@ export function groupPlayerHistory(
   events: readonly PendingPlayerHistoryEntry[],
 ): readonly PendingPlayerHistoryEntry[] {
   if (!events.length) return existing
-  // Explicit equipment and language confirmations retain their own operation inside a draft.
+  // Explicit equipment and ordinary proficiency confirmations retain their own operation.
   const groupsWithDraft = ({ kind }: PendingPlayerHistoryEntry) =>
     kind !== 'starting-package' &&
     kind !== 'starting-items' &&
     kind !== 'language-choice' &&
+    kind !== 'proficiency-choice' &&
     kind !== 'equipment-item' &&
     kind !== 'equipment-currency'
   const operationId =

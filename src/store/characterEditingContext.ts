@@ -4,6 +4,7 @@ import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { retainActiveChoiceHistory } from '@/lib/character/characterChoiceHistory'
 import { withFeatChoiceHistory } from '@/lib/character/characterFeatHistory'
+import { withProficiencyChoiceHistory } from '@/lib/character/characterProficiencyHistory'
 import { groupPlayerHistory } from '@/lib/character/characterSpellHistory'
 import type { Character } from '@/types/character'
 import type { PendingPlayerHistoryEntry } from '@/types/characterHistory'
@@ -57,7 +58,12 @@ export function createCharacterEditingDraft(
       }
       const accepted = groupPlayerHistory(
         pendingHistory,
-        withFeatChoiceHistory(current, parsed.data, updates, events),
+        withProficiencyChoiceHistory(
+          current,
+          parsed.data,
+          updates,
+          withFeatChoiceHistory(current, parsed.data, updates, events),
+        ),
       )
       set({
         activeCharacter: parsed.data,

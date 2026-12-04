@@ -9,6 +9,7 @@ import {
   catalogWorkCheckpoint,
 } from '@/lib/character/catalogCharacterHistory'
 import { withFeatChoiceHistory } from '@/lib/character/characterFeatHistory'
+import { withProficiencyChoiceHistory } from '@/lib/character/characterProficiencyHistory'
 import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
 import {
   duplicateCharacter,
@@ -299,6 +300,17 @@ export function parseCharacterUpdate(character: Character, updates: Partial<Char
   const next = { ...character, ...updates, lastModified: new Date().toISOString() }
   if (updates.asiChoices) next.provenance = applyAsiChoices(next.provenance, updates.asiChoices)
   return parseDraftCharacter(next, character.history)
+}
+
+function acceptedChoiceHistory(
+  previous: Character,
+  next: Character,
+  updates: Partial<Character>,
+  events: readonly PendingPlayerHistoryEntry[],
+) {
+  const featHistory = withFeatChoiceHistory(previous, next, updates, events)
+  const proficiencyHistory = withProficiencyChoiceHistory(previous, next, updates, featHistory)
+  return withOriginChoiceHistory(previous, next, updates, proficiencyHistory)
 }
 
 export const useCharacterStore = create<CharacterState>()(
@@ -635,12 +647,7 @@ export const useCharacterStore = create<CharacterState>()(
               editedDraft(
                 state.activeCharacter,
                 parsed.data,
-                withOriginChoiceHistory(
-                  state.activeCharacter,
-                  parsed.data,
-                  updates,
-                  withFeatChoiceHistory(state.activeCharacter, parsed.data, updates, events),
-                ),
+                acceptedChoiceHistory(state.activeCharacter, parsed.data, updates, events),
               ),
             )
             return
@@ -651,12 +658,7 @@ export const useCharacterStore = create<CharacterState>()(
             if (!previous) throw new Error('Character is no longer in the library')
             let parsed = parseCharacterUpdate(previous, updates)
             if (!parsed.data) throw new Error(parsed.error ?? 'Character could not be updated')
-            const accepted = withOriginChoiceHistory(
-              previous,
-              parsed.data,
-              updates,
-              withFeatChoiceHistory(previous, parsed.data, updates, events),
-            )
+            const accepted = acceptedChoiceHistory(previous, parsed.data, updates, events)
             if (previous.history || accepted.length) {
               parsed = parseCharacterData({
                 ...parsed.data,

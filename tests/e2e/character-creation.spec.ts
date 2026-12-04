@@ -2205,6 +2205,56 @@ test('5.5e Creator replaces both race and class proficiencies in the Background 
         ]),
       },
     })
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  const choices = saved.history?.entries.filter(({ kind }) => kind === 'proficiency-choice') ?? []
+  const race = { type: 'race', name: 'Trailborn', source: 'XPHB' }
+  const rogue = { type: 'class', name: 'Rogue', source: 'XPHB' }
+  const raceSkills = {
+    owner: race,
+    domain: 'skills',
+    choiceId: JSON.stringify(['race', 'trailborn', 'xphb', null, 'skills', 'choose:0']),
+  }
+  const raceTools = {
+    owner: race,
+    domain: 'tools',
+    choiceId: JSON.stringify(['race', 'trailborn', 'xphb', null, 'tools', 'choose:0']),
+  }
+  const classSkills = {
+    owner: rogue,
+    domain: 'skills',
+    choiceId: JSON.stringify(['class', 'rogue', 'xphb', null, 'skills', 'choose']),
+  }
+  expect(choices).toMatchObject([
+    { ...raceSkills, before: [], after: ['history'] },
+    { ...raceTools, before: [], after: ["thieves' tools"] },
+    { ...classSkills, before: [], after: ['stealth'] },
+    { ...raceTools, before: ["thieves' tools"], after: ['disguise kit'] },
+    { ...raceSkills, before: ['history'], after: ['insight'] },
+    { ...classSkills, before: ['stealth'], after: ['perception'] },
+  ])
+  expect(choices[4].operationId).toBe(choices[5].operationId)
+  expect(new Set(choices.map(({ operationId }) => operationId)).size).toBe(5)
+  expect(new Set(choices.map(({ id }) => id)).size).toBe(6)
+  const file = prepareLibraryDownload([saved])
+  const restored = prepareCharacterImport(
+    file.text,
+    file.filename,
+    (value) => characterPersistenceSchema.safeParse(value).error?.message ?? null,
+  )
+  expect(restored.failures).toEqual([])
+  expect(restored.characters[0].character.history).toEqual(saved.history)
+  const malformed = structuredClone(saved)
+  const classChoice = malformed.history?.entries.find(
+    (event) => event.kind === 'proficiency-choice' && event.owner.type === 'class',
+  )
+  if (!classChoice || classChoice.kind !== 'proficiency-choice')
+    throw new Error('Expected saved Rogue proficiency')
+  classChoice.owner.source = 'XPHB|PHB'
+  expect(characterPersistenceSchema.safeParse(malformed).success).toBe(false)
+  classChoice.owner.source = 'XPHB'
+  classChoice.domain = 'weapons'
+  classChoice.choiceId = JSON.stringify(['class', 'rogue', 'xphb', null, 'weapons', 'choose:0'])
+  expect(characterPersistenceSchema.safeParse(malformed).success).toBe(false)
 })
 
 test('revised background bonuses update review, starting HP, and the saved character', async ({

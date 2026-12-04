@@ -18,6 +18,7 @@ import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { sameClassChoiceHistoryValue } from '@/lib/character/characterClassChoiceHistory'
 import { matchesHistoryEpicBoonSlot } from '@/lib/character/characterFeatHistory'
+import { matchesProficiencyChoiceAddress } from '@/lib/character/characterProficiencyHistory'
 import {
   matchesRacialSpellHistoryAbility,
   matchesRacialSpellHistoryChoice,
@@ -365,12 +366,37 @@ const skilledSkillSet = z
     message: 'Skilled history requires unique skills in canonical order.',
   })
 
-const languageHistorySelection = z
+const orderedChoiceHistorySelection = z
   .array(nonBlankHistoryText)
   .refine((names) =>
     names.every(
       (name, index) => name === normalizeKey(name) && (!index || names[index - 1] < name),
     ),
+  )
+
+const proficiencyChoiceHistoryEntry = characterHistoryBase
+  .extend({
+    actor: z.literal('player'),
+    kind: z.literal('proficiency-choice'),
+    choiceId: nonBlankHistoryText,
+    domain: z.enum(['skills', 'tools', 'armor', 'weapons']),
+    owner: z.union([
+      catalogReferenceIdentity.extend({ type: z.enum(['race', 'background', 'class']) }).strict(),
+      catalogReferenceIdentity
+        .extend({
+          type: z.literal('subrace'),
+          parent: catalogReferenceIdentity.strict(),
+        })
+        .strict(),
+    ]),
+    before: orderedChoiceHistorySelection,
+    after: orderedChoiceHistorySelection,
+  })
+  .strict()
+  .refine(
+    (entry) =>
+      matchesProficiencyChoiceAddress(entry) &&
+      JSON.stringify(entry.before) !== JSON.stringify(entry.after),
   )
 
 const languageChoiceHistoryEntry = characterHistoryBase
@@ -388,8 +414,8 @@ const languageChoiceHistoryEntry = characterHistoryBase
         })
         .strict(),
     ]),
-    before: languageHistorySelection,
-    after: languageHistorySelection,
+    before: orderedChoiceHistorySelection,
+    after: orderedChoiceHistorySelection,
   })
   .strict()
   .refine(
@@ -986,6 +1012,7 @@ const characterHistorySchema = z
             abilityImprovementHistoryEntry,
             skilledSkillHistoryEntry,
             languageChoiceHistoryEntry,
+            proficiencyChoiceHistoryEntry,
             startingPackageHistoryEntry,
             startingItemHistoryEntry,
             equipmentItemHistoryEntry,

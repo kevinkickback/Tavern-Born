@@ -44,6 +44,7 @@ import {
 } from '@/lib/character/characterChoiceHistory'
 import { captureClassChoiceHistory } from '@/lib/character/characterClassChoiceHistory'
 import { retainCreatorEquipmentHistory } from '@/lib/character/characterEquipmentHistory'
+import { captureProficiencyChoiceHistory } from '@/lib/character/characterProficiencyHistory'
 import {
   captureSkilledSkillHistory,
   skilledHistoryAddressKey,
@@ -440,10 +441,7 @@ export function CharacterCreationWizard({
           ({ id }) => !priorRaceHistoryIds.has(id) || raceHistoryIds.has(id),
         )
       const capturedIds = new Set(pendingHistory.map(({ id }) => id))
-      pendingHistory = groupPlayerHistory(
-        pendingHistory,
-        raceHistory.filter(({ id }) => !capturedIds.has(id)),
-      )
+      pendingHistory = [...pendingHistory, ...raceHistory.filter(({ id }) => !capturedIds.has(id))]
       if (!sameWizardValue(character.abilityScores, characterData.abilityScores))
         character = { ...character, abilityScores: characterData.abilityScores }
       const primary = character.classProgression[0]
@@ -754,6 +752,11 @@ export function CharacterCreationWizard({
             domain === 'languages' && !feat && !guided ? [choiceId] : [],
           ),
         )
+        const proficiencyIds = new Set(
+          picks.flatMap(({ domain, choiceId, feat, guided }) =>
+            domain !== 'languages' && !feat && !guided ? [choiceId] : [],
+          ),
+        )
         return {
           data,
           changes: result.skilledChanges,
@@ -763,29 +766,37 @@ export function CharacterCreationWizard({
             data,
             character.provenance.choices.filter(({ id }) => languageIds.has(id)),
           ),
+          proficiencyChanges: captureProficiencyChoiceHistory(character, data, proficiencyIds),
         }
       }
       if (replacements.length) {
         const next = prepareDraft(current.character, replacements)
-        const events = [
+        const changes = [
           ...captureSkilledSkillHistory(next.changes),
           ...next.languageChanges,
           ...next.classChanges,
+          ...next.proficiencyChanges,
         ]
+        const operationId = changes[0]?.operationId
+        const events = operationId ? changes.map((entry) => ({ ...entry, operationId })) : []
         const raceReplacements = replacements.filter(({ scope }) => scope === 'race')
         if (current.store !== current.raceStore && raceReplacements.length) {
           const race = prepareDraft(current.race, raceReplacements)
           const raceAddresses = new Set(race.changes.map(skilledHistoryAddressKey))
           const raceLanguages = new Set(race.languageChanges.map(languageHistoryAddressKey))
-          const raceHistory = groupPlayerHistory(
-            current.raceStore.getState().pendingHistory,
-            events.filter((event) =>
-              event.kind === 'language-choice'
-                ? raceLanguages.has(languageHistoryAddressKey(event))
-                : event.kind === 'skilled-skills' &&
-                  raceAddresses.has(skilledHistoryAddressKey(event)),
-            ),
-          )
+          const raceProficiencies = new Set(race.proficiencyChanges.map(({ choiceId }) => choiceId))
+          const raceHistory = [
+            ...current.raceStore.getState().pendingHistory,
+            ...events.filter((event) => {
+              if (event.kind === 'language-choice')
+                return raceLanguages.has(languageHistoryAddressKey(event))
+              if (event.kind === 'proficiency-choice') return raceProficiencies.has(event.choiceId)
+              return (
+                event.kind === 'skilled-skills' &&
+                raceAddresses.has(skilledHistoryAddressKey(event))
+              )
+            }),
+          ]
           current.raceStore.setState({
             activeCharacter: race.data,
             pendingHistory: raceHistory,
@@ -801,7 +812,7 @@ export function CharacterCreationWizard({
         }
         current.store.setState(({ pendingHistory }) => ({
           activeCharacter: next.data,
-          pendingHistory: groupPlayerHistory(pendingHistory, events),
+          pendingHistory: [...pendingHistory, ...events],
         }))
       }
       for (const overlap of current.overlaps) {

@@ -90,6 +90,10 @@ export function captureProgressionHistory(
       const address = classChoiceHistoryAddress(event)
       return address === undefined || !handledChoices.has(address)
     }),
-    ...choices,
+    ...choices.map((entry) =>
+      entry.kind === 'proficiency-choice'
+        ? { ...entry, operationId: progression[0].operationId }
+        : entry,
+    ),
   ])
 }

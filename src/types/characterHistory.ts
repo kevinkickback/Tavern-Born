@@ -159,6 +159,19 @@ export interface PendingSkilledSkillHistoryEntry extends CharacterHistoryEvent, 
 type OriginHistoryOwner = PrintedEntity & { type: 'race' | 'subrace' | 'background' }
 export type LanguageChoiceHistoryOwner = OriginHistoryOwner | { type: 'origin-2024' }
 
+export type ProficiencyHistoryOwner = PrintedEntity &
+  ({ type: 'race' | 'background' | 'class' } | { type: 'subrace'; parent: PrintedEntity })
+
+export interface PendingProficiencyHistoryEntry extends CharacterHistoryEvent {
+  actor: 'player'
+  kind: 'proficiency-choice'
+  choiceId: string
+  domain: 'skills' | 'tools' | 'armor' | 'weapons'
+  owner: ProficiencyHistoryOwner
+  before: string[]
+  after: string[]
+}
+
 export type OriginChoiceHistoryChange = { ownerLabel: string } & (
   | { kind: 'origin-race'; before: RacialSpellContext | null; after: RacialSpellContext | null }
   | { kind: 'origin-background'; before: PrintedEntity | null; after: PrintedEntity | null }
@@ -355,6 +368,7 @@ export type PendingPlayerHistoryEntry =
   | PendingClassProgressionHistoryEntry
   | PendingSkilledSkillHistoryEntry
   | PendingLanguageChoiceHistoryEntry
+  | PendingProficiencyHistoryEntry
   | PendingOriginChoiceHistoryEntry
   | PendingFeatAbilityHistoryEntry
   | PendingClassChoiceHistoryEntry

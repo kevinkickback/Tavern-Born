@@ -9,6 +9,7 @@ import type {
 } from '@/types/characterHistory'
 import { retainCreatorClassHistory } from './characterClassChoiceHistory'
 import { retainCreatorFeatHistory } from './characterFeatHistory'
+import { retainCreatorProficiencyHistory } from './characterProficiencyHistory'
 import { retainCreatorRacialSpellHistory } from './characterRacialSpellHistory'
 import { retainActiveSkilledHistory } from './characterSkilledHistory'
 import {
@@ -81,11 +82,14 @@ export function retainActiveChoiceHistory(
   character: Character,
   previous?: Character,
 ) {
-  const activeHistory = retainCreatorClassHistory(
-    retainCreatorRacialSpellHistory(
-      retainCreatorFeatHistory(retainActiveSkilledHistory(history, character), character),
+  const activeHistory = retainCreatorProficiencyHistory(
+    retainCreatorClassHistory(
+      retainCreatorRacialSpellHistory(
+        retainCreatorFeatHistory(retainActiveSkilledHistory(history, character), character),
+        character,
+        previous,
+      ),
       character,
-      previous,
     ),
     character,
   )
