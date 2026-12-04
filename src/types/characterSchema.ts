@@ -17,6 +17,7 @@ import {
 import { getHitDiePoolId } from '@/lib/calculations/hitDice'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
+import { sameAbilityAssignment } from '@/lib/character/abilityAssignmentHistory'
 import { sameClassChoiceHistoryValue } from '@/lib/character/characterClassChoiceHistory'
 import { matchesHistoryEpicBoonSlot } from '@/lib/character/characterFeatHistory'
 import {
@@ -644,6 +645,23 @@ const choiceHistoryOwner = z
   .refine(({ subclassName, subclassSource }) => !!subclassName === !!subclassSource)
 const historyClassLevel = z.number().int().min(1).max(MAX_CHARACTER_LEVEL)
 
+const abilityAssignmentHistoryValue = z.lazy(() =>
+  z
+    .object({
+      method: abilityScoreMethodSchema.nullable(),
+      scores: abilityScoresSchema.strict(),
+    })
+    .strict(),
+)
+const baseAbilityAssignmentHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('base-ability-assignment'),
+    before: abilityAssignmentHistoryValue.nullable(),
+    after: abilityAssignmentHistoryValue,
+  })
+  .strict()
+  .refine(({ before, after }) => !sameAbilityAssignment(before, after))
+
 const originRaceContext = z
   .object({
     parent: historyClassOwner,
@@ -778,31 +796,52 @@ const racialSpellAbilityHistoryEntry = racialSpellHistoryBase
       matchesRacialSpellHistoryAbility(entry),
   )
 
+const historySpellPrinting = z
+  .object({
+    name: nonBlankHistoryText.refine(isPlainSpellIdentityPart),
+    source: nonBlankHistoryText.refine(isPlainSpellIdentityPart),
+  })
+  .strict()
+const dailyHistoryAddress = {
+  owner: historyClassOwner,
+  declaration: nonBlankHistoryText,
+}
+const changedDailyHistory = ({
+  owner,
+  declaration,
+  before,
+  after,
+}: {
+  owner: { name: string; source: string }
+  declaration: string
+  before: boolean
+  after: boolean
+}) => before !== after && isSavedDailyCastingTarget(owner, declaration)
 const independentSpellHistoryBase = playerHistoryBase.extend({
-  spell: z
-    .object({
-      name: nonBlankHistoryText.refine(isPlainSpellIdentityPart),
-      source: nonBlankHistoryText.refine(isPlainSpellIdentityPart),
-    })
-    .strict(),
+  spell: historySpellPrinting,
   before: z.boolean(),
   after: z.boolean(),
 })
 const dailySpellPreparationHistoryEntry = independentSpellHistoryBase
   .extend({
     kind: z.literal('daily-spell-preparation'),
-    owner: historyClassOwner,
-    declaration: nonBlankHistoryText,
+    ...dailyHistoryAddress,
   })
   .strict()
-  .refine(
-    ({ owner, declaration, before, after }) =>
-      before !== after && isSavedDailyCastingTarget({ ...owner, levels: 1 }, declaration),
-    {
-      message:
-        'Daily preparation history requires a change under an exact class casting declaration.',
-    },
-  )
+  .refine(changedDailyHistory, {
+    message:
+      'Daily preparation history requires a change under an exact class casting declaration.',
+  })
+const catalogDailyPreparationHistoryEntry = catalogHistoryBase
+  .extend({
+    kind: z.literal('catalog-daily-preparation-status'),
+    spell: historySpellPrinting,
+    ...dailyHistoryAddress,
+    before: z.boolean(),
+    after: z.boolean(),
+  })
+  .strict()
+  .refine(changedDailyHistory)
 const bonusSpellHistoryEntry = independentSpellHistoryBase
   .extend({ kind: z.literal('bonus-spell'), spellKind: z.enum(['cantrip', 'spell']) })
   .strict()
@@ -1053,6 +1092,7 @@ const characterHistorySchema = z
             racialSpellChoiceHistoryEntry,
             racialSpellAbilityHistoryEntry,
             catalogSpellHistoryEntry,
+            catalogDailyPreparationHistoryEntry,
             catalogReferenceHistoryEntry,
             catalogAbilityHistoryEntry,
             catalogProficiencyHistoryEntry,
@@ -1060,6 +1100,7 @@ const characterHistorySchema = z
             catalogMovementHistoryEntry,
             catalogSenseHistoryEntry,
             classProgressionHistoryEntry,
+            baseAbilityAssignmentHistoryEntry,
             originRaceHistoryEntry,
             originBackgroundHistoryEntry,
             originSizeHistoryEntry,

@@ -38,6 +38,10 @@ import { isFixedBackgroundAbilityBlock } from '@/lib/calculations/originAbilityC
 import { normalizeBackgroundForOriginSystem } from '@/lib/calculations/originSystem'
 import { getVariantRuleContentAvailability } from '@/lib/calculations/variantRuleAvailability'
 import {
+  captureAbilityAssignment,
+  readAbilityAssignment,
+} from '@/lib/character/abilityAssignmentHistory'
+import {
   captureLanguageChoiceHistory,
   languageHistoryAddressKey,
   retainActiveChoiceHistory,
@@ -86,7 +90,10 @@ import { createCharacterEditingDraft } from '@/store/characterEditingContext'
 import { parseCharacterUpdate, useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { AbilityScores, Character } from '@/types/character'
-import type { PendingOriginChoiceHistoryEntry } from '@/types/characterHistory'
+import type {
+  PendingAbilityAssignmentHistoryEntry,
+  PendingOriginChoiceHistoryEntry,
+} from '@/types/characterHistory'
 import {
   CreatorProficiencyOverlapDialog,
   type CreatorProficiencyOverlapDraft,
@@ -206,6 +213,7 @@ export function CharacterCreationWizard({
   const StepIcon = activeStep?.icon
   const [characterData, setCharacterData] = useState<CharacterWizardData>(INITIAL_CHARACTER_DATA)
   const originHistory = useRef<PendingOriginChoiceHistoryEntry[]>([])
+  const abilityHistory = useRef<PendingAbilityAssignmentHistoryEntry[]>([])
   const [choicesDraft, setChoicesDraft] = useState<{
     rulesKey: string
     raceSnapshot: Character
@@ -319,6 +327,7 @@ export function CharacterCreationWizard({
     resetChoicesOrigin.current = null
     originalValues.current = {}
     originHistory.current = []
+    abilityHistory.current = []
     setCurrentStep(1)
     setCompletedThrough(0)
     setCharacterData(INITIAL_CHARACTER_DATA)
@@ -641,6 +650,9 @@ export function CharacterCreationWizard({
           context.abilityScores.total,
           context.effects.sourceDeclarations,
         )
+        const baseAbilityHistory = abilityHistory.current.length
+          ? abilityHistory.current
+          : captureAbilityAssignment(null, readAbilityAssignment(character))
         const saved = await addCharacter(
           {
             ...character,
@@ -651,6 +663,7 @@ export function CharacterCreationWizard({
           [
             ...captureOriginChoiceHistory({}, character, 'identities'),
             ...[
+              ...baseAbilityHistory,
               ...retainCreatorOriginHistory(originHistory.current, character).filter(
                 ({ kind }) =>
                   kind !== 'origin-racial-abilities' || character.originSystem !== '2024',
@@ -942,6 +955,14 @@ export function CharacterCreationWizard({
     if (changed) {
       const opening = originForm(characterData)
       const closing = originForm({ ...characterData, ...normalizedUpdates })
+      if ('abilityScores' in normalizedUpdates || 'abilityScoreMethod' in normalizedUpdates) {
+        abilityHistory.current.push(
+          ...captureAbilityAssignment(
+            { method: opening.abilityScoreMethod, scores: opening.abilityScores },
+            { method: closing.abilityScoreMethod, scores: closing.abilityScores },
+          ),
+        )
+      }
       originHistory.current = [
         ...retainCreatorOriginHistory(originHistory.current, closing, opening),
         ...captureOriginChoiceHistory(opening, closing, 'options'),

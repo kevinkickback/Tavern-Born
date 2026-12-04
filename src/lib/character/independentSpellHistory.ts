@@ -8,6 +8,7 @@ import { SPECIAL_SPELL_PROFILE_ID } from '@/lib/calculations/spellProfiles.const
 import type { ProvenanceLedger } from '@/lib/provenance/types'
 import type { Character, CharacterClassEntry, SpellProfile } from '@/types/character'
 import type {
+  DailySpellHistoryReference,
   IndependentSpellHistoryChange,
   PendingPlayerHistoryEntry,
   RacialSpellHistoryChange,
@@ -15,24 +16,37 @@ import type {
 import { getDailyClassSpellEntry } from './dailyClassSpells'
 import { isPlainSpellIdentityPart, isPlainSpellReference } from './managedClassSpellIdentity'
 
+export function dailySpellHistoryReference(
+  owner: CharacterClassEntry,
+  declaration: string | undefined,
+  reference: string,
+): DailySpellHistoryReference | undefined {
+  if (!declaration || !isPlainSpellReference(reference)) return
+  const { name, source } = parseSpellReference(reference)
+  if (!source) return
+  return {
+    owner: { name: owner.name, source: owner.source },
+    declaration,
+    spell: { name, source },
+  }
+}
+
 export function dailySpellPreparationChange(
   owner: CharacterClassEntry,
   declaration: string | undefined,
   reference: string,
   prepared: boolean,
 ): IndependentSpellHistoryChange | undefined {
-  if (!declaration || !isPlainSpellReference(reference)) return
-  const { name, source } = parseSpellReference(reference)
-  if (!source) return
-  return {
-    kind: 'daily-spell-preparation',
-    ownerLabel: owner.name,
-    owner: { name: owner.name, source: owner.source },
-    declaration,
-    spell: { name, source },
-    before: !prepared,
-    after: prepared,
-  }
+  const address = dailySpellHistoryReference(owner, declaration, reference)
+  return (
+    address && {
+      ...address,
+      kind: 'daily-spell-preparation',
+      ownerLabel: owner.name,
+      before: !prepared,
+      after: prepared,
+    }
+  )
 }
 
 function manualBonusSpells(profiles: readonly SpellProfile[], ledger: ProvenanceLedger) {

@@ -171,7 +171,10 @@ export function isCatalogDerivedClassSpellSlot(slot: ManagedClassSpellSlot) {
   )
 }
 
-export function isSavedDailyCastingTarget(entry: CharacterClassEntry, target: string) {
+export function isSavedDailyCastingTarget(
+  entry: Pick<CharacterClassEntry, 'name' | 'source'>,
+  target: string,
+) {
   return (
     getRetainedClassCastingRule(['class', norm(entry.name), norm(entry.source)], target)
       ?.preparation?.mode === 'daily'

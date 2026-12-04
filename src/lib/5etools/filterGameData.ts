@@ -93,7 +93,7 @@ export function filterGameData(
       backgrounds,
       organizations,
       spells,
-      feats,
+      feats: DataFilter.filterFeats(feats, {}),
       items,
       itemsBase,
       itemMasteries,

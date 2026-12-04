@@ -816,7 +816,12 @@ export class DataFilter {
   }
 
   static filterFeats(feats: Feat5e[], filters: FeatFilters): Feat5e[] {
-    let filtered = [...feats]
+    let filtered = feats.filter(
+      (feat) =>
+        typeof feat?.name === 'string' &&
+        typeof feat.source === 'string' &&
+        feat.sourceIdentityConflict !== true,
+    )
 
     if (filters.sources && filters.sources.length > 0) {
       const sourcesUpper = new Set(filters.sources.map((s) => s.toUpperCase()))

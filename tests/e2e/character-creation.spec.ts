@@ -2483,6 +2483,15 @@ test('revised background bonuses update review, starting HP, and the saved chara
   await dialog.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(dialog).toBeHidden()
   const [created] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  const base =
+    created.history?.entries.filter((entry) => entry.kind === 'base-ability-assignment') ?? []
+  expect(
+    base.some(({ after }) => after.method === 'custom' && after.scores.constitution === 20),
+  ).toBe(true)
+  expect(base[base.length - 1]?.after).toMatchObject({
+    method: 'standard-array',
+    scores: { constitution: 13 },
+  })
   expect(
     created.history?.entries.filter(({ kind }) => kind === 'origin-background-abilities'),
   ).toMatchObject([

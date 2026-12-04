@@ -1,5 +1,6 @@
 import type {
   AbilityName,
+  AbilityScores,
   CharacterClassChoiceSelection,
   CharacterClassEntry,
   Currency,
@@ -14,6 +15,7 @@ import type {
   RaceSpellChoice,
   RacialSpellContext,
   StartingItemReference,
+  VariantRules,
 } from './character'
 import type { ClassSpellSelectionPolicy, ManagedClassSpellSlot } from './classCasting'
 
@@ -60,13 +62,19 @@ export interface PendingCatalogSpellHistoryEntry extends SpellHistoryEvent, Cata
 
 type PrintedEntity = { name: string; source: string }
 
+export interface DailySpellHistoryReference {
+  owner: PrintedEntity
+  declaration: string
+  spell: PrintedEntity
+}
+
 export type IndependentSpellHistoryChange = {
   spell: PrintedEntity
   ownerLabel: string
   before: boolean
   after: boolean
 } & (
-  | { kind: 'daily-spell-preparation'; owner: PrintedEntity; declaration: string }
+  | ({ kind: 'daily-spell-preparation' } & DailySpellHistoryReference)
   | { kind: 'bonus-spell'; spellKind: 'cantrip' | 'spell' }
 )
 
@@ -132,9 +140,17 @@ export type CatalogBenefitChange = { ownerLabel: string } & (
 )
 
 type PendingCatalogBenefitHistoryEntry = CatalogHistoryEvent & CatalogBenefitChange
+export interface CatalogDailyPreparationHistoryChange extends DailySpellHistoryReference {
+  kind: 'catalog-daily-preparation-status'
+  ownerLabel: string
+  before: boolean
+  after: boolean
+}
+
 export type PendingCatalogCharacterHistoryEntry =
   | PendingCatalogSpellHistoryEntry
   | PendingCatalogBenefitHistoryEntry
+  | (CatalogHistoryEvent & CatalogDailyPreparationHistoryChange)
 
 export interface PendingClassProgressionHistoryEntry extends CharacterHistoryEvent {
   actor: 'player'
@@ -198,6 +214,18 @@ export type OriginChoiceHistoryChange = { ownerLabel: string } & (
 
 export type PendingOriginChoiceHistoryEntry = CharacterHistoryEvent &
   OriginChoiceHistoryChange & { actor: 'player' }
+
+export interface AbilityAssignmentHistoryValue {
+  method: NonNullable<VariantRules['abilityScoreMethod']> | null
+  scores: AbilityScores
+}
+
+export interface PendingAbilityAssignmentHistoryEntry extends CharacterHistoryEvent {
+  kind: 'base-ability-assignment'
+  actor: 'player'
+  before: AbilityAssignmentHistoryValue | null
+  after: AbilityAssignmentHistoryValue
+}
 
 export interface PendingLanguageChoiceHistoryEntry extends CharacterHistoryEvent {
   actor: 'player'
@@ -393,6 +421,7 @@ export type PendingPlayerHistoryEntry =
   | PendingLanguageChoiceHistoryEntry
   | PendingProficiencyHistoryEntry
   | PendingOriginChoiceHistoryEntry
+  | PendingAbilityAssignmentHistoryEntry
   | PendingFeatAbilityHistoryEntry
   | PendingFeatSetupHistoryEntry
   | PendingClassChoiceHistoryEntry

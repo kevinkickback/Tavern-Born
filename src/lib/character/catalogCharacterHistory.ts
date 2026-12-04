@@ -1,8 +1,8 @@
+import { getClassSpellProfilePolicy } from '@/lib/5etools/classCastingRules'
 import { getSelectedSubclassData } from '@/lib/5etools/classData'
 import {
   resolveBackgroundReference,
   resolveClassReference,
-  resolveFeatReference,
   resolveRaceReference,
 } from '@/lib/5etools/entityResolvers'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
@@ -12,16 +12,20 @@ import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedC
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
+import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
-import type { GameData } from '@/types/5etools'
+import type { Feat5e, GameData } from '@/types/5etools'
 import type { Character, Proficiencies } from '@/types/character'
 import type {
   CatalogBenefitChange,
+  CatalogDailyPreparationHistoryChange,
   CatalogHistoryReference,
   PendingCatalogCharacterHistoryEntry,
   PendingCatalogSpellHistoryEntry,
 } from '@/types/characterHistory'
 import { characterizeSpellHistoryOwner } from './characterSpellHistory'
+import { getDailyClassSpellEntry } from './dailyClassSpells'
+import { dailySpellHistoryReference } from './independentSpellHistory'
 import { isManagedClassSpellProfile, managedClassSpellId } from './managedClassSpellIdentity'
 
 interface AcceptedCatalog {
@@ -49,8 +53,10 @@ export function catalogWorkCheckpoint(signal: AbortSignal) {
 
 function makeCalculationReader(data: GameData) {
   let rawLookups = data.lookups
+  let featPrintings: Map<string, Feat5e | null> | undefined
   return (character: Character) => {
     rawLookups ??= buildGameDataLookups(data)
+    featPrintings ??= indexFeatPrintings(data.feats)
     const { allowedSources, originSystem, variantRules } = character
     const filtered = filterCharacterGameData(data, {
       allowedSources,
@@ -59,9 +65,19 @@ function makeCalculationReader(data: GameData) {
     })
     return {
       calculation: getCachedCharacterCalculationContext(character, filtered, rawLookups),
-      references: resolvedReferences(character, rawLookups),
+      references: resolvedReferences(character, rawLookups, featPrintings),
     }
   }
+}
+
+function indexFeatPrintings(feats: readonly Feat5e[]) {
+  const printings = new Map<string, Feat5e | null>()
+  for (const feat of feats) {
+    if (typeof feat?.name !== 'string' || typeof feat?.source !== 'string') continue
+    const key = getFeatSelectionKey(feat)
+    printings.set(key, printings.has(key) ? null : feat)
+  }
+  return printings
 }
 
 function spellStatuses(calculation: CharacterCalculationContext) {
@@ -117,7 +133,54 @@ function spellChanges(
   })
 }
 
-function resolvedReferences(character: Character, lookups: NonNullable<GameData['lookups']>) {
+function dailySpellChanges(
+  character: Character,
+  previous: CharacterCalculationContext,
+  next: CharacterCalculationContext,
+): CatalogDailyPreparationHistoryChange[] {
+  if (!previous.dailyClassSpellStatuses.length && !next.dailyClassSpellStatuses.length) return []
+  const key = (profileId: string, reference: string) =>
+    JSON.stringify([profileId, getSpellReferenceKey(reference)])
+  const statuses = ({ dailyClassSpellStatuses }: CharacterCalculationContext) =>
+    new Set(
+      dailyClassSpellStatuses
+        .filter(({ active }) => active)
+        .map(({ profileId, reference }) => key(profileId, reference)),
+    )
+  const beforeActive = statuses(previous)
+  const afterActive = statuses(next)
+  return character.spells.spellProfiles.flatMap((profile) => {
+    if (!profile.preparedSpells.length) return []
+    const owner = getDailyClassSpellEntry(character, profile)
+    if (!owner) return []
+    const declaration =
+      profile.dailyCastingTarget ?? getClassSpellProfilePolicy(owner).rule?.declaration.target
+    return profile.preparedSpells.flatMap((reference) => {
+      const address = key(profile.id, reference)
+      const before = beforeActive.has(address)
+      const after = afterActive.has(address)
+      if (before === after) return []
+      const target = dailySpellHistoryReference(owner, declaration, reference)
+      return target
+        ? [
+            {
+              ...target,
+              ownerLabel: owner.name,
+              kind: 'catalog-daily-preparation-status',
+              before,
+              after,
+            },
+          ]
+        : []
+    })
+  })
+}
+
+function resolvedReferences(
+  character: Character,
+  lookups: NonNullable<GameData['lookups']>,
+  featPrintings: ReadonlyMap<string, Feat5e | null>,
+) {
   const statuses = new Map<string, { reference: CatalogHistoryReference; available: boolean }>()
   const record = (
     reference: CatalogHistoryReference,
@@ -191,11 +254,18 @@ function resolvedReferences(character: Character, lookups: NonNullable<GameData[
     ...character.feats,
     ...(character.specialFeats ?? []),
     ...(character.classFeatChoices?.flatMap(({ feats }) => feats) ?? []),
+    ...character.provenance.choices.flatMap(({ domain, selectedRefs }) =>
+      domain === 'feats' ? (selectedRefs ?? []) : [],
+    ),
+    ...Object.entries(character.provenance.feats).flatMap(([name, tags]) =>
+      tags.flatMap(({ grantType, grantSource }) =>
+        grantType === 'fixed' && grantSource ? [{ name, source: grantSource }] : [],
+      ),
+    ),
   ]) {
-    record(
-      { kind: 'feat', name: feat.name, source: feat.source },
-      resolveFeatReference(feat, lookups),
-    )
+    if (!feat.source?.trim()) continue
+    const resolved = featPrintings.get(getFeatSelectionKey(feat)) ?? undefined
+    record({ kind: 'feat', name: resolved?.name ?? feat.name, source: feat.source }, resolved)
   }
   return statuses
 }
@@ -220,14 +290,16 @@ function benefitChanges(prior: Evaluation, current: Evaluation) {
   const changes: CatalogBenefitChange[] = []
   for (const [key, { reference, available }] of current.references) {
     const before = prior.references.get(key)?.available ?? false
-    if (before !== available)
+    if (before !== available) {
+      const exact = available ? reference : (prior.references.get(key)?.reference ?? reference)
       changes.push({
         kind: 'catalog-reference-status',
-        ownerLabel: reference.name,
-        reference,
+        ownerLabel: exact.name,
+        reference: exact,
         before,
         after: available,
       })
+    }
   }
 
   for (const ability of ABILITY_NAMES) {
@@ -322,6 +394,7 @@ export async function captureCatalogCharacterHistory(
     const current = readNew(character)
     const changes = [
       ...spellChanges(character, previous.calculation, current.calculation),
+      ...dailySpellChanges(character, previous.calculation, current.calculation),
       ...benefitChanges(previous, current),
     ]
     if (changes.length)

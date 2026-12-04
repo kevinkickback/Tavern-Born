@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
-import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
+import { composeGameDataLayers } from '@/lib/5etools/contentLayers'
+import { filterCharacterGameData, filterGameData } from '@/lib/5etools/filterGameData'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { parseFeats } from '@/lib/5etools/parsers/basic'
 import { parseRaces } from '@/lib/5etools/parsers/races'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { MAX_CHARACTER_SIZE } from '@/lib/calculations/gameRules'
@@ -8,13 +10,14 @@ import {
   captureCatalogCharacterHistory,
   catalogWorkCheckpoint,
 } from '@/lib/character/catalogCharacterHistory'
-import { captureSpellHistory } from '@/lib/character/characterSpellHistory'
+import { appendCharacterHistory, captureSpellHistory } from '@/lib/character/characterSpellHistory'
 import {
   prepareCharacterDownload,
   prepareCharacterImport,
   prepareLibraryDownload,
   prepareUnsupportedCharacterDownload,
 } from '@/lib/character/characterTransfer'
+import { setDailyClassSpellPreparedCommand } from '@/lib/character/commands/dailyClassSpellCommands'
 import {
   commitFeatOptionsCommand,
   editFeatOptionsCommand,
@@ -23,6 +26,7 @@ import {
 import { setManagedClassSpellChoiceCommand } from '@/lib/character/commands/managedClassSpellCommands'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
 import { setRacialSpellChoice } from '@/lib/character/commands/spellCommands'
+import { applyFeatGrantBlocks } from '@/lib/provenance/applyFeatAndOptionalFeatureGrants'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
 import { pruneSpellsForDisabledSources } from '@/lib/sourceConflicts'
 import {
@@ -38,7 +42,7 @@ import { activateWithCharacterHistory } from '@/store/catalogCharacterActivation
 import { createCharacterEditingDraft } from '@/store/characterEditingContext'
 import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { Background5e, DataSourceConfig, Race5e, Spell5e } from '@/types/5etools'
+import type { Background5e, DataSourceConfig, Feat5e, Race5e, Spell5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import type { CharacterHistory, PendingSpellHistoryEntry } from '@/types/characterHistory'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -553,6 +557,132 @@ describe('acknowledged character library in IndexedDB', () => {
         after: { ...target, policy: 'default', available: false, prepared: false },
       }),
     ])
+  })
+
+  test('catalog history suspends and restores an exact daily preparation and fixed feat despite same-name printings', async () => {
+    const fixture = makeManagedClassSpellFixtures()
+    const owner = { name: 'Druid', source: 'PHB', levels: 1 }
+    const original = makeCharacterFixture({
+      classProgression: [owner],
+      allowedSources: ['PHB', 'XGE'],
+    })
+    const spell = { name: 'Entangle', source: 'PHB' }
+    const feat = { name: 'Magic Initiate', source: 'PHB' }
+    const spellAlternative = makeSpellFixture({ ...spell, source: 'XGE', level: 1 })
+    const prepared = setDailyClassSpellPreparedCommand(
+      original,
+      original.provenance,
+      'class:Druid|PHB',
+      'Entangle|PHB',
+      true,
+      { ...fixture.context, abilityScores: original.abilityScores },
+    )
+    const character = characterPersistenceSchema.parse({
+      ...original,
+      ...prepared.characterPatch,
+      provenance: applyFeatGrantBlocks(
+        prepared.provenanceUpdate,
+        [{ 'Magic Initiate|PHB': true }],
+        'background',
+        'Soldier',
+        'PHB',
+      ),
+    })
+    const originalFeat = { ...feat, entries: [], resist: ['fire'] }
+    const otherFeat = { ...originalFeat, source: 'XGE' }
+    const current = {
+      ...fixture.data,
+      feats: [originalFeat, otherFeat],
+      spells: [...fixture.spells, spellAlternative],
+      lookups: undefined,
+    }
+    const withdrawn = {
+      ...current,
+      feats: [otherFeat],
+      spells: current.spells.filter(
+        ({ name, source }) => name !== spell.name || source !== spell.source,
+      ),
+    }
+    const compare = (old: typeof fixture.data, next: typeof fixture.data) =>
+      captureCatalogCharacterHistory(
+        { data: old, contentFingerprint: computeGameDataFingerprint(old) },
+        { data: next, contentFingerprint: computeGameDataFingerprint(next) },
+        [character],
+        catalogWorkCheckpoint(new AbortController().signal),
+      )
+    const before = structuredClone(character)
+    const removed = (await compare(current, withdrawn)).get(character)
+    const restored = (await compare(withdrawn, current)).get(character)
+    const daily = {
+      actor: 'catalog',
+      kind: 'catalog-daily-preparation-status',
+      owner: { name: 'Druid', source: 'PHB' },
+      declaration: 'class-feature|spellcasting|druid|phb|1|phb',
+      spell,
+    }
+    const featStatus = {
+      actor: 'catalog',
+      kind: 'catalog-reference-status',
+      reference: { ...feat, kind: 'feat' },
+    }
+    expect(removed).toMatchObject([
+      { ...daily, before: true, after: false },
+      { ...featStatus, before: true, after: false },
+    ])
+    expect(restored).toMatchObject([
+      { ...daily, before: false, after: true },
+      { ...featStatus, before: false, after: true },
+    ])
+    expect(removed?.[0].operationId).toBe(removed?.[1].operationId)
+    expect((await compare(withdrawn, withdrawn)).size).toBe(0)
+
+    const ambiguousLayer = {
+      ...current,
+      feats: [...current.feats, { ...originalFeat, entries: ['Conflicting entry'] }],
+    }
+    const composed = composeGameDataLayers([current])
+    const ambiguous = composeGameDataLayers([ambiguousLayer])
+    const overlaid = composeGameDataLayers([
+      ambiguousLayer,
+      makeGameDataFixture({ feats: [originalFeat] }),
+    ])
+    const malformedFeat = { ...otherFeat, name: 42 } as unknown as Feat5e
+    const malformed = composeGameDataLayers([
+      { ...current, feats: [...current.feats, malformedFeat] },
+    ])
+    expect((await compare(composed, malformed)).size).toBe(0)
+    const parsed = { ...ambiguousLayer, feats: parseFeats({ feat: ambiguousLayer.feats }) }
+    expect(parsed.feats.filter((row) => row.sourceIdentityConflict === true)).toHaveLength(2)
+    const selected: Character = {
+      ...character,
+      feats: [{ ...feat, id: 'selected-feat', description: '' }],
+    }
+    const resistanceFromExactRawFeat = (data: typeof fixture.data) => {
+      const active = filterGameData(data, {})
+      const primary = buildGameDataLookups(active)
+      const raw = buildGameDataLookups(data)
+      return createCharacterCalculationContext(selected, primary, raw).effects.sourceDeclarations
+    }
+    expect(resistanceFromExactRawFeat(composed)).toContainEqual(
+      expect.objectContaining({ target: { kind: 'damage-resistance', damageType: 'fire' } }),
+    )
+    expect(resistanceFromExactRawFeat(ambiguous)).toEqual([])
+    expect(resistanceFromExactRawFeat(parsed)).toEqual([])
+    expect((await compare(composed, ambiguous)).get(character)).toMatchObject([
+      { ...featStatus, before: true, after: false },
+    ])
+    expect((await compare(ambiguous, overlaid)).get(character)).toMatchObject([
+      { ...featStatus, before: false, after: true },
+    ])
+    expect(character).toEqual(before)
+    const saved = characterPersistenceSchema.parse({
+      ...character,
+      history: appendCharacterHistory(undefined, [...(removed ?? []), ...(restored ?? [])]),
+    })
+    const file = prepareLibraryDownload([saved])
+    const imported = prepareCharacterImport(file.text, file.filename, validateCharacterData)
+    expect(imported.failures).toEqual([])
+    expect(imported.characters[0].character.history).toEqual(saved.history)
   })
 
   test('a revised subclass can filter a saved printing without withdrawing it from the catalog', async () => {

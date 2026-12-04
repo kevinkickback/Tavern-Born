@@ -46,7 +46,11 @@ export function resolveFixedFeatGrant(
   const feat = source
     ? catalog.find(
         (feat) =>
-          equalsIgnoreCase(feat.name, ledgerName) && equalsIgnoreCase(feat.source ?? '', source),
+          typeof feat?.name === 'string' &&
+          typeof feat.source === 'string' &&
+          feat.sourceIdentityConflict !== true &&
+          equalsIgnoreCase(feat.name, ledgerName) &&
+          equalsIgnoreCase(feat.source, source),
       )
     : undefined
   const variant = tag.grantVariant?.trim() || undefined

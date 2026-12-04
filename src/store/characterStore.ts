@@ -5,6 +5,10 @@ import { settleOnAbort } from '@/lib/abortable'
 import { MAX_CHARACTER_SIZE, MAX_PORTRAIT_SIZE } from '@/lib/calculations/gameRules'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
 import {
+  captureAbilityAssignment,
+  readAbilityAssignment,
+} from '@/lib/character/abilityAssignmentHistory'
+import {
   captureCatalogCharacterHistory,
   catalogWorkCheckpoint,
 } from '@/lib/character/catalogCharacterHistory'
@@ -310,7 +314,12 @@ function acceptedChoiceHistory(
 ) {
   const featHistory = withFeatChoiceHistory(previous, next, updates, events)
   const proficiencyHistory = withProficiencyChoiceHistory(previous, next, updates, featHistory)
-  return withOriginChoiceHistory(previous, next, updates, proficiencyHistory)
+  const originHistory = withOriginChoiceHistory(previous, next, updates, proficiencyHistory)
+  const abilityHistory =
+    'abilityScores' in updates || 'variantRules' in updates
+      ? captureAbilityAssignment(readAbilityAssignment(previous), readAbilityAssignment(next))
+      : []
+  return abilityHistory.length ? [...originHistory, ...abilityHistory] : originHistory
 }
 
 export const useCharacterStore = create<CharacterState>()(
