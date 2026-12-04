@@ -768,15 +768,9 @@ test.skipIf(!packs.includes('composed')).each(['2024-official', '2024-custom'] a
   },
 )
 
-test
-  .skipIf(!packs.includes('composed'))
-  .each(
-    patronFormCases.flatMap((row) =>
-      (['full', 'names'] as const).map((descriptions) => ({ ...row, descriptions })),
-    ),
-  )(
-  '$template prints $patron with $descriptions descriptions',
-  async ({ edition, patron, shortName, level, template, gains, descriptions }) => {
+test.skipIf(!packs.includes('composed')).each(patronFormCases)(
+  '$template prints full $patron rules and the compact projection omits prose',
+  async ({ edition, patron, shortName, level, template, gains }) => {
     const [, source] = edition
     const data = dataFor('composed')
     const view = createCharacterSheetViewModel(
@@ -804,8 +798,9 @@ test
       expect(body.length).toBeGreaterThan(0)
       return { label, body }
     })
+    const compact = normalize(withoutSheetDescriptions(view).classFeaturesSummary2014)
     const bytes = await generateTestCharacterSheet(view, template, {
-      text: { descriptions, overflow: 'notes' },
+      text: { descriptions: 'full', overflow: 'notes' },
     })
     const fields = (await PDFDocument.load(bytes))
       .getForm()
@@ -820,8 +815,9 @@ test
     )
     for (const { label, body } of rules) {
       expect(printed).toContain(label)
-      if (descriptions === 'names') expect(printed).not.toContain(body)
-      else if (template === '2014-custom' && label === 'Misty Escape') {
+      expect(compact).toContain(label)
+      expect(compact).not.toContain(body)
+      if (template === '2014-custom' && label === 'Misty Escape') {
         expect(notes).toContain(body)
         expect(printed.split(body)).toHaveLength(2)
       } else expect(printed).toContain(body)
