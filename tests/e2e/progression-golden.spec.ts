@@ -876,12 +876,25 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   ])
   expect(history?.map(({ kind }) => kind)).toEqual([
     'class-progression',
+    'feat-selection',
+    'feat-selection',
+    'ability-improvement',
     'managed-spell',
     'managed-spell',
     'managed-spell',
     'class-choice',
     'class-choice',
     'class-choice',
+  ])
+  const slot = { name: 'Fighter', source: 'XPHB', level: 4 }
+  const owner = { type: 'class-slot', slot }
+  const fieldScholar = { name: 'Field Scholar', source: 'XPHB' }
+  expect(
+    history?.filter(({ kind }) => kind === 'feat-selection' || kind === 'ability-improvement'),
+  ).toMatchObject([
+    { owner, before: [], after: [fieldScholar] },
+    { owner, before: [fieldScholar], after: [] },
+    { slot, before: null, after: { strength: 2 } },
   ])
   const masteryHistory = history?.filter((entry) => entry.kind === 'class-choice') ?? []
   const picked = masteryHistory[0].after?.selected.find(({ name }) => name === 'Longsword')
@@ -945,6 +958,12 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
           expect.objectContaining({ slotLevel: 1, source: 'XPHB' }),
         ]),
       },
+    }),
+    expect.objectContaining({
+      kind: 'ability-improvement',
+      slot,
+      before: { strength: 2 },
+      after: null,
     }),
   ])
   expect(new Set(removal?.map(({ operationId }) => operationId)).size).toBe(1)

@@ -16,6 +16,7 @@ import {
 import { getHitDiePoolId } from '@/lib/calculations/hitDice'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { sameClassChoiceHistoryValue } from '@/lib/character/characterClassChoiceHistory'
+import { matchesHistoryEpicBoonSlot } from '@/lib/character/characterFeatHistory'
 import { getFighterStylePair } from '@/lib/character/fighterStyleChoices'
 import {
   allowsManagedSpellListBypass,
@@ -27,6 +28,7 @@ import {
 } from '@/lib/character/optionalClassFeatureIdentity'
 import { isReservedProficiencyCheckNoteId } from '@/lib/provenance/conditionalProficiencyIdentity'
 import {
+  getFeatSelectionKey,
   isFeatSetupHistoryOwner,
   isOriginFeatHistoryOwner,
 } from '@/lib/provenance/featSelectionIdentity'
@@ -600,6 +602,81 @@ const choiceHistoryOwner = z
   .refine(({ subclassName, subclassSource }) => !!subclassName === !!subclassSource)
 const historyClassLevel = z.number().int().min(1).max(MAX_CHARACTER_LEVEL)
 
+const classAdvancementHistorySlot = historyClassOwner
+  .extend({
+    level: historyClassLevel,
+    epicBoonTarget: nonBlankHistoryText.optional(),
+  })
+  .strict()
+  .refine(matchesHistoryEpicBoonSlot)
+
+const orderedFeatReferences = z.array(historyClassOwner).refine((refs) => {
+  const keys = refs.map(getFeatSelectionKey)
+  return keys.every((key, index) => !index || keys[index - 1] < key)
+})
+
+const featSelectionHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('feat-selection'),
+    owner: z.union([
+      z.object({ type: z.literal('class-slot'), slot: classAdvancementHistorySlot }).strict(),
+      z.object({ type: z.enum(['ordinary', 'bonus']), feat: historyClassOwner }).strict(),
+      z
+        .object({
+          type: z.literal('origin'),
+          origin: historyClassOwner
+            .extend({ type: z.enum(['race', 'subrace', 'background']) })
+            .strict(),
+          choiceId: nonBlankHistoryText,
+        })
+        .strict(),
+    ]),
+    before: orderedFeatReferences,
+    after: orderedFeatReferences,
+  })
+  .strict()
+  .refine(
+    ({ owner, before, after }) => {
+      if (
+        JSON.stringify(before.map(getFeatSelectionKey)) ===
+        JSON.stringify(after.map(getFeatSelectionKey))
+      )
+        return false
+      switch (owner.type) {
+        case 'class-slot':
+          return before.length <= 1 && after.length <= 1
+        case 'origin':
+          return isOriginFeatHistoryOwner(`choice:${owner.choiceId}`, owner.origin)
+        default:
+          return [...before, ...after].every(
+            (feat) => getFeatSelectionKey(feat) === getFeatSelectionKey(owner.feat),
+          )
+      }
+    },
+    { message: 'Feat history requires a change to the exact feat owner.' },
+  )
+
+const abilityImprovementHistoryValue = z
+  .partialRecord(z.enum(ABILITY_NAMES), z.union([z.literal(1), z.literal(2)]))
+  .refine((changes) => {
+    const total = Object.values(changes).reduce<number>((sum, value) => sum + (value ?? 0), 0)
+    return total > 0 && total <= 2
+  })
+const abilityImprovementHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('ability-improvement'),
+    slot: classAdvancementHistorySlot,
+    before: abilityImprovementHistoryValue.nullable(),
+    after: abilityImprovementHistoryValue.nullable(),
+  })
+  .strict()
+  .refine(
+    ({ before, after }) => ABILITY_NAMES.some((ability) => before?.[ability] !== after?.[ability]),
+    {
+      message: 'Ability improvement history requires a change to the addressed class slot.',
+    },
+  )
+
 const classChoiceHistoryValue = z.lazy(() =>
   characterClassChoiceSelectionSchema
     .pick({ favoredEnemy: true, proficiencyAtGain: true })
@@ -718,6 +795,8 @@ const characterHistorySchema = z
             catalogMovementHistoryEntry,
             catalogSenseHistoryEntry,
             classProgressionHistoryEntry,
+            featSelectionHistoryEntry,
+            abilityImprovementHistoryEntry,
             skilledSkillHistoryEntry,
             languageChoiceHistoryEntry,
             startingPackageHistoryEntry,

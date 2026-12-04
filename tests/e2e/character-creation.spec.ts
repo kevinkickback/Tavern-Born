@@ -354,32 +354,39 @@ test('Creator keeps Skilled history in order through Race replay and mirrored ov
   await creator.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(creator).toBeHidden()
   const [created] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
-  const entries = created.history?.entries
+  const entries = created.history?.entries.filter((entry) => entry.kind === 'skilled-skills')
   expect(entries).toHaveLength(3)
   expect(new Set(entries?.map(({ id }) => id)).size).toBe(3)
   const origin = { type: 'race', name: 'Human', source: 'PHB' }
+  const owner = { type: 'origin', origin, choiceId: 'race:human:feats:any:0' }
+  const skilled = { name: 'Skilled', source: 'PHB' }
+  const alert = { name: 'Alert', source: 'PHB' }
+  expect(created.history?.entries.filter((entry) => entry.kind === 'feat-selection')).toMatchObject(
+    [
+      { owner, before: [], after: [skilled] },
+      { owner, before: [skilled], after: [alert] },
+      { owner, before: [alert], after: [skilled] },
+    ],
+  )
   expect(entries).toEqual([
     expect.objectContaining({
-      order: 1,
       origin,
       before: [],
       after: ['arcana', 'medicine', 'stealth'],
     }),
     expect.objectContaining({
-      order: 2,
       origin,
       before: ['arcana', 'medicine', 'stealth'],
       after: ['medicine', 'stealth', 'survival'],
     }),
     expect.objectContaining({
-      order: 3,
       origin,
       before: ['medicine', 'stealth', 'survival'],
       after: ['history', 'medicine', 'survival'],
     }),
   ])
   const mixed = structuredClone(created)
-  const mixedEvent = mixed.history?.entries[0]
+  const mixedEvent = mixed.history?.entries.find((entry) => entry.kind === 'skilled-skills')
   if (mixedEvent?.kind !== 'skilled-skills') throw new Error('Expected saved Skilled origin edit')
   mixedEvent.origin = { type: 'background', name: 'Scholar', source: 'PHB' }
   expect(characterPersistenceSchema.safeParse(mixed).success).toBe(false)

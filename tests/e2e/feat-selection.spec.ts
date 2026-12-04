@@ -2,6 +2,11 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { parseFeats } from '@/lib/5etools/parsers/basic'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
+import {
+  prepareCharacterDownload,
+  prepareCharacterImport,
+  prepareLibraryDownload,
+} from '@/lib/character/characterTransfer'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
   editFeatOptionsCommand,
@@ -11,7 +16,12 @@ import {
 import type { Class5e, ClassFeature, Feat5e, GameData } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
-import { MINIMAL_GAME_DATA, seedAppState, selectCharacterFromHome } from './helpers/startup'
+import {
+  MINIMAL_GAME_DATA,
+  readPersistedCharacters,
+  seedAppState,
+  selectCharacterFromHome,
+} from './helpers/startup'
 
 const watchfulFeat: Feat5e = {
   name: 'Watchful Fixture',
@@ -246,6 +256,51 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
   await removal.getByRole('button', { name: 'Remove Feat', exact: true }).click()
   await expect(page.getByText('2 ASI slots available')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Select Fixture Feat 01' })).toBeVisible()
+
+  const read = async () =>
+    characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
+  expect((await read()).history).toBeUndefined()
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'character-storage') {
+        IDBObjectStore.prototype.put = put
+        throw new DOMException('Injected write failure', 'QuotaExceededError')
+      }
+      return put.call(this, value, key)
+    }
+  })
+  const save = page.getByRole('button', { name: 'Save character' })
+  await save.click()
+  await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
+  expect((await read()).history).toBeUndefined()
+  await save.click()
+  await expect.poll(async () => (await read()).history?.entries.length).toBe(4)
+  const saved = await read()
+  const history = saved.history?.entries ?? []
+  const owner = { type: 'class-slot', slot: { name: 'Rogue', source: 'PHB', level: 4 } }
+  const watchfulRef = { name: 'Watchful Fixture', source: 'PHB' }
+  const replacement = { name: 'Fixture Feat 02', source: 'PHB' }
+  const bonus = { name: 'Fixture Feat 01', source: 'PHB' }
+  expect(history).toMatchObject([
+    { kind: 'feat-selection', owner, before: [], after: [watchfulRef] },
+    { kind: 'feat-selection', owner: { type: 'bonus', feat: bonus }, before: [], after: [bonus] },
+    { kind: 'feat-selection', owner, before: [watchfulRef], after: [replacement] },
+    { kind: 'feat-selection', owner, before: [replacement], after: [] },
+  ])
+  expect(new Set(history.map(({ operationId }) => operationId)).size).toBe(4)
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  expect((await read()).history).toEqual(saved.history)
+  for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
+    const restored = prepareCharacterImport(
+      file.text,
+      file.filename,
+      (value) => characterPersistenceSchema.safeParse(value).error?.message ?? null,
+    )
+    expect(restored.failures).toEqual([])
+    expect(restored.characters[0].character.history).toEqual(saved.history)
+  }
 })
 
 test('feat tiles align with different sources, tags and setup actions', async ({ page }, info) => {

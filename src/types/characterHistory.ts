@@ -112,9 +112,8 @@ export interface PendingSkilledSkillHistoryEntry extends CharacterHistoryEvent, 
   kind: 'skilled-skills'
 }
 
-export type LanguageChoiceHistoryOwner =
-  | { type: 'race' | 'subrace' | 'background'; name: string; source: string }
-  | { type: 'origin-2024' }
+type OriginHistoryOwner = PrintedEntity & { type: 'race' | 'subrace' | 'background' }
+export type LanguageChoiceHistoryOwner = OriginHistoryOwner | { type: 'origin-2024' }
 
 export interface PendingLanguageChoiceHistoryEntry extends CharacterHistoryEvent {
   actor: 'player'
@@ -124,6 +123,36 @@ export interface PendingLanguageChoiceHistoryEntry extends CharacterHistoryEvent
   before: string[]
   after: string[]
 }
+
+export interface ClassAdvancementHistorySlot {
+  name: string
+  source: string
+  level: number
+  epicBoonTarget?: string
+}
+
+export type FeatSelectionHistoryOwner =
+  | { type: 'class-slot'; slot: ClassAdvancementHistorySlot }
+  | { type: 'origin'; origin: OriginHistoryOwner; choiceId: string }
+  | { type: 'ordinary' | 'bonus'; feat: PrintedEntity }
+
+export type FeatAbilityHistoryChange = { ownerLabel: string } & (
+  | {
+      kind: 'feat-selection'
+      owner: FeatSelectionHistoryOwner
+      before: PrintedEntity[]
+      after: PrintedEntity[]
+    }
+  | {
+      kind: 'ability-improvement'
+      slot: ClassAdvancementHistorySlot
+      before: Partial<Record<AbilityName, 1 | 2>> | null
+      after: Partial<Record<AbilityName, 1 | 2>> | null
+    }
+)
+
+type PendingFeatAbilityHistoryEntry = CharacterHistoryEvent &
+  FeatAbilityHistoryChange & { actor: 'player' }
 
 export type ClassChoiceHistoryValue = Pick<
   CharacterClassChoiceSelection,
@@ -254,6 +283,7 @@ export type PendingPlayerHistoryEntry =
   | PendingClassProgressionHistoryEntry
   | PendingSkilledSkillHistoryEntry
   | PendingLanguageChoiceHistoryEntry
+  | PendingFeatAbilityHistoryEntry
   | PendingClassChoiceHistoryEntry
   | PendingEquipmentHistoryEntry
   | PendingRuntimeHistoryEntry

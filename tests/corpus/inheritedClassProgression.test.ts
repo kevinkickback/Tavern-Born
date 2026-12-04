@@ -39,6 +39,8 @@ import {
   createGameDataAvailabilityIndex,
   getUnavailableCharacterContent,
 } from '@/lib/character/additionalContentAvailability'
+import { withFeatChoiceHistory } from '@/lib/character/characterFeatHistory'
+import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
 import {
   buildClassChoiceFeatureCatalogs,
   createClassChoiceCatalogs,
@@ -2622,13 +2624,40 @@ describe.runIf(available)('configured inherited class progression', () => {
       },
       { feat: alert },
     ]) {
+      const selected = replaceEpicBoonSelection(character, slot, replacement, authority)
+      const recorded = withFeatChoiceHistory(character, selected, selected, [])
       const saved = characterPersistenceSchema.parse(
         JSON.parse(
-          JSON.stringify(replaceEpicBoonSelection(character, slot, replacement, authority)),
+          JSON.stringify({
+            ...selected,
+            history: appendCharacterHistory(undefined, recorded),
+          }),
         ),
       )
       const claim = 'feat' in replacement ? saved.feats[0] : saved.asiChoices?.[0]
       expect(claim?.epicBoonTarget).toBe(expected)
+      const historySlot = { name: 'Druid', source: 'WoW', level: 19, epicBoonTarget: expected }
+      const chosen =
+        'feat' in replacement
+          ? {
+              kind: 'feat-selection',
+              owner: { type: 'class-slot', slot: historySlot },
+              before: [],
+              after: [{ name: 'Alert', source: 'XPHB' }],
+            }
+          : { kind: 'ability-improvement', slot: historySlot, before: null, after: { wisdom: 2 } }
+      expect(saved.history?.entries).toMatchObject([chosen])
+      const invalid = structuredClone(saved)
+      const wrong = invalid.history?.entries[0]
+      const wrongSlot =
+        wrong?.kind === 'ability-improvement'
+          ? wrong.slot
+          : wrong?.kind === 'feat-selection' && wrong.owner.type === 'class-slot'
+            ? wrong.owner.slot
+            : undefined
+      if (!wrongSlot) throw new Error('Missing saved Epic Boon history slot')
+      wrongSlot.epicBoonTarget = 'class-feature|epic boon|druid|xphb|19|phb'
+      expect(characterPersistenceSchema.safeParse(invalid).success).toBe(false)
       const missing = { ...catalogs, classes: data.classes.filter((cls) => cls.source !== 'WoW') }
       const [dormant] = getEpicBoonSlots(saved, missing, data.feats)
       expect(dormant).toMatchObject({ current: false, state: 'unavailable', hasClaims: true })
@@ -2638,6 +2667,19 @@ describe.runIf(available)('configured inherited class progression', () => {
       const cleared = replaceEpicBoonSelection(saved, dormant, null)
       expect(getEpicBoonSlots(cleared, catalogs, data.feats)[0].state).toBe('empty')
       expect(getEpicBoonSlots(saved, catalogs, data.feats)[0].state).toBe('selected')
+      const removal = withFeatChoiceHistory(saved, cleared, cleared, [])
+      const reopened = characterPersistenceSchema.parse(
+        JSON.parse(
+          JSON.stringify({
+            ...cleared,
+            history: appendCharacterHistory(saved.history, removal),
+          }),
+        ),
+      )
+      expect(reopened.history?.entries).toMatchObject([
+        chosen,
+        { ...chosen, before: chosen.after, after: chosen.before },
+      ])
     }
   })
 

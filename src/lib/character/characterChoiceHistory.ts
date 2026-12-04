@@ -8,6 +8,7 @@ import type {
   PendingPlayerHistoryEntry,
 } from '@/types/characterHistory'
 import { retainCreatorClassHistory } from './characterClassChoiceHistory'
+import { retainCreatorFeatHistory } from './characterFeatHistory'
 import { retainActiveSkilledHistory } from './characterSkilledHistory'
 import {
   type LanguageChoiceAddress,
@@ -79,7 +80,7 @@ export function retainActiveChoiceHistory(
   character: Character,
 ) {
   const activeHistory = retainCreatorClassHistory(
-    retainActiveSkilledHistory(history, character),
+    retainCreatorFeatHistory(retainActiveSkilledHistory(history, character), character),
     character,
   )
   if (!activeHistory.some(({ kind }) => kind === 'language-choice')) return activeHistory

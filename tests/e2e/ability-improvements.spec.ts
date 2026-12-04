@@ -2,8 +2,14 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import type { Class5e, ClassFeature } from '@/types/5etools'
+import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
-import { MINIMAL_GAME_DATA, seedAppState, selectCharacterFromHome } from './helpers/startup'
+import {
+  MINIMAL_GAME_DATA,
+  readPersistedCharacters,
+  seedAppState,
+  selectCharacterFromHome,
+} from './helpers/startup'
 
 test('Ability Scores applies class improvements to totals and keeps Class in sync', async ({
   page,
@@ -81,6 +87,17 @@ test('Ability Scores applies class improvements to totals and keeps Class in syn
   await classPage.click()
   await expect(classOptions.getByRole('button', { name: 'STR +2' })).toHaveCount(0)
   await expect(classOptions.getByRole('combobox', { name: 'Improvement type' })).toBeVisible()
+
+  const read = async () =>
+    characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
+  expect((await read()).history).toBeUndefined()
+  await page.getByRole('button', { name: 'Save character' }).click()
+  await expect.poll(async () => (await read()).history?.entries.length).toBe(2)
+  const slot = { name: 'Fighter', source: 'PHB', level: 4 }
+  expect((await read()).history?.entries).toMatchObject([
+    { kind: 'ability-improvement', slot, before: null, after: { strength: 2 } },
+    { kind: 'ability-improvement', slot, before: { strength: 2 }, after: null },
+  ])
 
   const openOptions = async (name: string) => {
     await page.getByRole('link', { name, exact: true }).click()

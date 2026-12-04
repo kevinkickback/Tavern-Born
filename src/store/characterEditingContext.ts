@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { retainActiveChoiceHistory } from '@/lib/character/characterChoiceHistory'
+import { withFeatChoiceHistory } from '@/lib/character/characterFeatHistory'
 import { groupPlayerHistory } from '@/lib/character/characterSpellHistory'
 import type { Character } from '@/types/character'
 import type { PendingPlayerHistoryEntry } from '@/types/characterHistory'
@@ -54,7 +55,10 @@ export function createCharacterEditingDraft(
         toast.error('The choice could not be applied to this draft.')
         return
       }
-      const accepted = groupPlayerHistory(pendingHistory, events)
+      const accepted = groupPlayerHistory(
+        pendingHistory,
+        withFeatChoiceHistory(current, parsed.data, updates, events),
+      )
       set({
         activeCharacter: parsed.data,
         pendingHistory: creating ? retainActiveChoiceHistory(accepted, parsed.data) : accepted,

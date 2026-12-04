@@ -8,6 +8,7 @@ import {
   captureCatalogCharacterHistory,
   catalogWorkCheckpoint,
 } from '@/lib/character/catalogCharacterHistory'
+import { withFeatChoiceHistory } from '@/lib/character/characterFeatHistory'
 import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
 import {
   duplicateCharacter,
@@ -629,7 +630,13 @@ export const useCharacterStore = create<CharacterState>()(
               })
               return
             }
-            set(editedDraft(state.activeCharacter, parsed.data, events))
+            set(
+              editedDraft(
+                state.activeCharacter,
+                parsed.data,
+                withFeatChoiceHistory(state.activeCharacter, parsed.data, updates, events),
+              ),
+            )
             return
           }
 
@@ -638,10 +645,11 @@ export const useCharacterStore = create<CharacterState>()(
             if (!previous) throw new Error('Character is no longer in the library')
             let parsed = parseCharacterUpdate(previous, updates)
             if (!parsed.data) throw new Error(parsed.error ?? 'Character could not be updated')
-            if (previous.history || events.length) {
+            const accepted = withFeatChoiceHistory(previous, parsed.data, updates, events)
+            if (previous.history || accepted.length) {
               parsed = parseCharacterData({
                 ...parsed.data,
-                history: appendCharacterHistory(previous.history, events),
+                history: appendCharacterHistory(previous.history, accepted),
               })
               if (!parsed.data) throw new Error(parsed.error ?? 'Character could not be updated')
             }
