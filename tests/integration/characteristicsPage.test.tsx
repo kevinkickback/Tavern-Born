@@ -122,6 +122,21 @@ describe('CharacteristicsPage', () => {
     expect(useCharacterStore.getState().activeCharacter?.details.playerName).toBe('Updated Player')
   })
 
+  test('allows clearing and replacing the name while keeping the character valid', async () => {
+    const user = userEvent.setup()
+    render(<CharacteristicsPage />)
+
+    const name = screen.getByPlaceholderText('Character name')
+    await user.clear(name)
+    fireEvent.change(screen.getByPlaceholderText('Player name'), { target: { value: 'Editor' } })
+
+    expect((name as HTMLInputElement).value).toBe('')
+    expect(useCharacterStore.getState().activeCharacter?.name).toBe('First Character')
+
+    await user.type(name, 'Replacement')
+    expect(useCharacterStore.getState().activeCharacter?.name).toBe('Replacement')
+  })
+
   test('selecting a preset organization clears custom fields', async () => {
     const customCharacter = makeCharacterFixture({
       details: {

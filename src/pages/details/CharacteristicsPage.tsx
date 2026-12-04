@@ -34,16 +34,16 @@ import {
 import { readCharacterImage } from '@/lib/characterImageUpload'
 import { cn } from '@/lib/utils'
 import { useCharacterStore } from '@/store/characterStore'
+import { MAX_CHARACTER_NAME_LENGTH } from '@/types/characterSchema'
 import { NoCharCard } from '../_shared'
 import { CharacteristicsField as Field } from './characteristics/CharacteristicsField'
 import { CharacteristicsSectionHeader } from './characteristics/CharacteristicsSectionHeader'
 import { CharacteristicsTabs } from './characteristics/CharacteristicsTabs'
 import {
-  type CharacteristicsDraft,
   type CharacteristicsSection,
   CUSTOM_GRADIENT_PRESETS,
-  createCharacteristicsDraft,
   DEFAULT_CUSTOM_GRADIENT,
+  getCharacteristicsFields,
 } from './characteristics/model'
 import { OrganizationPreview } from './characteristics/OrganizationPreview'
 
@@ -58,9 +58,14 @@ export function CharacteristicsPage() {
   )
   const gameData = useFilteredGameData()
 
-  const [charName, setCharName] = useState(activeCharacter?.name || '')
-  const [xp, setXp] = useState(activeCharacter?.experiencePoints ?? 0)
-  const [draft, setDraft] = useState(() => createCharacteristicsDraft(activeCharacter))
+  const editSession = useCharacterStore((state) => state.editSession)
+  const [blankName, setBlankName] = useState<{
+    session: symbol
+    characterName: string
+    value: string
+  }>()
+  const charName = activeCharacter?.name ?? ''
+  const xp = activeCharacter?.experiencePoints ?? 0
   const {
     playerName,
     gender,
@@ -86,17 +91,12 @@ export function CharacteristicsPage() {
     organizationCustomDescription,
     organizationCustomImage,
     organizationCustomGradient,
-  } = draft
+  } = getCharacteristicsFields(activeCharacter)
   const [failedOrganizationPreviewImagePath, setFailedOrganizationPreviewImagePath] = useState('')
   const customImageInputRef = useRef<HTMLInputElement>(null)
   const emblemRequest = useRef(0)
   const characterId = activeCharacter?.id
 
-  const setDraftField = (field: keyof CharacteristicsDraft, value: string) => {
-    setDraft((current) => ({ ...current, [field]: value }))
-  }
-
-  // IDs
   const charNameId = useId()
   const playerNameId = useId()
   const genderId = useId()
@@ -147,12 +147,6 @@ export function CharacteristicsPage() {
   }, [gameData.deities])
 
   useEffect(() => {
-    setCharName(activeCharacter?.name || '')
-    setXp(activeCharacter?.experiencePoints ?? 0)
-    setDraft(createCharacteristicsDraft(activeCharacter))
-  }, [activeCharacter])
-
-  useEffect(() => {
     if (!characterId) return
     return () => {
       emblemRequest.current += 1
@@ -161,7 +155,6 @@ export function CharacteristicsPage() {
 
   const handleOrganizationSelect = (value: string) => {
     emblemRequest.current += 1
-    setDraftField('organizationSelectionKey', value)
 
     if (value === CUSTOM_ORGANIZATION_KEY) {
       updateActiveCharacterDetails({
@@ -170,14 +163,6 @@ export function CharacteristicsPage() {
       return
     }
 
-    setDraft((current) => ({
-      ...current,
-      organizationSelectionKey: value,
-      organizationCustomName: '',
-      organizationCustomDescription: '',
-      organizationCustomImage: '',
-      organizationCustomGradient: DEFAULT_CUSTOM_GRADIENT,
-    }))
     updateActiveCharacterDetails({
       organizationSelectionKey: value,
       organizationCustomName: '',
@@ -203,7 +188,6 @@ export function CharacteristicsPage() {
     void readCharacterImage(file, 'emblem')
       .then((image) => {
         if (!isCurrent()) return
-        setDraftField('organizationCustomImage', image)
         updateActiveCharacterDetails({ organizationCustomImage: image })
       })
       .catch((error: unknown) => {
@@ -214,7 +198,7 @@ export function CharacteristicsPage() {
 
   const handleClearCustomImage = () => {
     emblemRequest.current += 1
-    setDraftField('organizationCustomImage', '')
+
     updateActiveCharacterDetails({ organizationCustomImage: '' })
     if (customImageInputRef.current) {
       customImageInputRef.current.value = ''
@@ -268,7 +252,6 @@ export function CharacteristicsPage() {
                 activeSection !== 'identity' && 'hidden',
               )}
             >
-              {/* Character Name tile */}
               <div className="overflow-hidden rounded-md border border-border bg-surface-raised">
                 <div className="flex items-center gap-3 p-4">
                   <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-selected">
@@ -280,10 +263,19 @@ export function CharacteristicsPage() {
                     </p>
                     <Input
                       id={charNameId}
-                      value={charName}
-                      onChange={(e) => {
-                        setCharName(e.target.value)
-                        updateCharacter(activeCharacter.id, { name: e.target.value })
+                      maxLength={MAX_CHARACTER_NAME_LENGTH}
+                      value={
+                        blankName?.session === editSession && blankName.characterName === charName
+                          ? blankName.value
+                          : charName
+                      }
+                      onChange={({ target: { value } }) => {
+                        if (value.trim()) {
+                          setBlankName(undefined)
+                          updateCharacter(activeCharacter.id, { name: value })
+                        } else {
+                          setBlankName({ session: editSession, characterName: charName, value })
+                        }
                       }}
                       placeholder="Character name"
                       className="h-8 border-border bg-workspace-detail px-2 text-sm font-semibold shadow-sm transition-colors hover:border-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
@@ -292,7 +284,6 @@ export function CharacteristicsPage() {
                 </div>
               </div>
 
-              {/* Player Name tile */}
               <div className="overflow-hidden rounded-md border border-border bg-surface-raised">
                 <div className="flex items-center gap-3 p-4">
                   <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-selected">
@@ -305,10 +296,7 @@ export function CharacteristicsPage() {
                     <Input
                       id={playerNameId}
                       value={playerName}
-                      onChange={(e) => {
-                        setDraftField('playerName', e.target.value)
-                        updateActiveCharacterDetails({ playerName: e.target.value })
-                      }}
+                      onChange={(e) => updateActiveCharacterDetails({ playerName: e.target.value })}
                       placeholder="Player name"
                       className="h-8 border-border bg-workspace-detail px-2 text-sm font-semibold shadow-sm transition-colors hover:border-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"
                     />
@@ -316,7 +304,6 @@ export function CharacteristicsPage() {
                 </div>
               </div>
 
-              {/* XP tile */}
               <div className="overflow-hidden rounded-md border border-border bg-surface-raised">
                 <div className="flex items-center gap-3 p-4">
                   <div className="flex size-9 shrink-0 items-center justify-center rounded-md bg-surface-selected">
@@ -335,14 +322,12 @@ export function CharacteristicsPage() {
                       onChange={(e) => {
                         const raw = e.target.value
                         if (raw === '') {
-                          setXp(0)
                           updateCharacter(activeCharacter.id, { experiencePoints: 0 })
                           return
                         }
                         const parsed = Number.parseInt(raw, 10)
                         if (Number.isNaN(parsed)) return
                         const val = Math.max(0, parsed)
-                        setXp(val)
                         updateCharacter(activeCharacter.id, { experiencePoints: val })
                       }}
                       placeholder="0"
@@ -377,10 +362,7 @@ export function CharacteristicsPage() {
                     <Field id={genderId} label="Gender">
                       <Select
                         value={gender}
-                        onValueChange={(value) => {
-                          setDraftField('gender', value)
-                          updateActiveCharacterDetails({ gender: value })
-                        }}
+                        onValueChange={(value) => updateActiveCharacterDetails({ gender: value })}
                       >
                         <SelectTrigger id={genderId}>
                           <SelectValue placeholder={IDENTITY_PLACEHOLDERS.gender} />
@@ -397,10 +379,9 @@ export function CharacteristicsPage() {
                     <Field id={alignmentId} label="Alignment">
                       <Select
                         value={alignment}
-                        onValueChange={(value) => {
-                          setDraftField('alignment', value)
+                        onValueChange={(value) =>
                           updateActiveCharacterDetails({ alignment: value })
-                        }}
+                        }
                       >
                         <SelectTrigger id={alignmentId}>
                           <SelectValue placeholder="Select alignment" />
@@ -418,10 +399,9 @@ export function CharacteristicsPage() {
                     <Field id={lifestyleId} label="Lifestyle">
                       <Select
                         value={lifestyle}
-                        onValueChange={(value) => {
-                          setDraftField('lifestyle', value)
+                        onValueChange={(value) =>
                           updateActiveCharacterDetails({ lifestyle: value })
-                        }}
+                        }
                       >
                         <SelectTrigger id={lifestyleId}>
                           <SelectValue placeholder="Select lifestyle" />
@@ -441,10 +421,7 @@ export function CharacteristicsPage() {
                         id={deityId}
                         list={deityListId}
                         value={faith}
-                        onChange={(e) => {
-                          setDraftField('faith', e.target.value)
-                          updateActiveCharacterDetails({ faith: e.target.value })
-                        }}
+                        onChange={(e) => updateActiveCharacterDetails({ faith: e.target.value })}
                         placeholder="Enter or select deity"
                       />
                       <datalist id={deityListId}>
@@ -464,7 +441,6 @@ export function CharacteristicsPage() {
                         min={0}
                         value={age}
                         onChange={(e) => {
-                          setDraftField('age', e.target.value)
                           updateActiveCharacterDetails({
                             age: e.target.value ? Number.parseInt(e.target.value, 10) : undefined,
                           })
@@ -476,10 +452,7 @@ export function CharacteristicsPage() {
                       <Input
                         id={heightId}
                         value={height}
-                        onChange={(e) => {
-                          setDraftField('height', e.target.value)
-                          updateActiveCharacterDetails({ height: e.target.value })
-                        }}
+                        onChange={(e) => updateActiveCharacterDetails({ height: e.target.value })}
                         placeholder={IDENTITY_PLACEHOLDERS.height}
                       />
                     </Field>
@@ -487,10 +460,7 @@ export function CharacteristicsPage() {
                       <Input
                         id={weightId}
                         value={weight}
-                        onChange={(e) => {
-                          setDraftField('weight', e.target.value)
-                          updateActiveCharacterDetails({ weight: e.target.value })
-                        }}
+                        onChange={(e) => updateActiveCharacterDetails({ weight: e.target.value })}
                         placeholder={IDENTITY_PLACEHOLDERS.weight}
                       />
                     </Field>
@@ -498,10 +468,7 @@ export function CharacteristicsPage() {
                       <Input
                         id={eyesId}
                         value={eyes}
-                        onChange={(e) => {
-                          setDraftField('eyes', e.target.value)
-                          updateActiveCharacterDetails({ eyes: e.target.value })
-                        }}
+                        onChange={(e) => updateActiveCharacterDetails({ eyes: e.target.value })}
                         placeholder={IDENTITY_PLACEHOLDERS.eyes}
                       />
                     </Field>
@@ -509,10 +476,7 @@ export function CharacteristicsPage() {
                       <Input
                         id={hairId}
                         value={hair}
-                        onChange={(e) => {
-                          setDraftField('hair', e.target.value)
-                          updateActiveCharacterDetails({ hair: e.target.value })
-                        }}
+                        onChange={(e) => updateActiveCharacterDetails({ hair: e.target.value })}
                         placeholder={IDENTITY_PLACEHOLDERS.hair}
                       />
                     </Field>
@@ -520,10 +484,7 @@ export function CharacteristicsPage() {
                       <Input
                         id={skinId}
                         value={skin}
-                        onChange={(e) => {
-                          setDraftField('skin', e.target.value)
-                          updateActiveCharacterDetails({ skin: e.target.value })
-                        }}
+                        onChange={(e) => updateActiveCharacterDetails({ skin: e.target.value })}
                         placeholder="Tan"
                       />
                     </Field>
@@ -532,10 +493,7 @@ export function CharacteristicsPage() {
                     id={appearanceId}
                     label="Appearance"
                     value={appearance}
-                    onChange={(value) => {
-                      setDraftField('appearance', value)
-                      updateActiveCharacterDetails({ appearance: value })
-                    }}
+                    onChange={(value) => updateActiveCharacterDetails({ appearance: value })}
                     placeholder="Add details not captured above — unique scars, tattoos, distinctive features, build, posture, or anything else that defines how your character looks."
                     rows={4}
                   />
@@ -564,10 +522,9 @@ export function CharacteristicsPage() {
                       id={personalityTraitsId}
                       label="Personality Traits"
                       value={personalityTraits}
-                      onChange={(value) => {
-                        setDraftField('personalityTraits', value)
+                      onChange={(value) =>
                         updateActiveCharacterDetails({ personalityTraits: value })
-                      }}
+                      }
                       placeholder="Describe your character's personality traits."
                       rows={5}
                     />
@@ -575,10 +532,7 @@ export function CharacteristicsPage() {
                       id={idealsId}
                       label="Ideals"
                       value={ideals}
-                      onChange={(value) => {
-                        setDraftField('ideals', value)
-                        updateActiveCharacterDetails({ ideals: value })
-                      }}
+                      onChange={(value) => updateActiveCharacterDetails({ ideals: value })}
                       placeholder="What does your character believe in?"
                       rows={5}
                     />
@@ -586,10 +540,7 @@ export function CharacteristicsPage() {
                       id={bondsId}
                       label="Bonds"
                       value={bonds}
-                      onChange={(value) => {
-                        setDraftField('bonds', value)
-                        updateActiveCharacterDetails({ bonds: value })
-                      }}
+                      onChange={(value) => updateActiveCharacterDetails({ bonds: value })}
                       placeholder="What ties bind your character to the world?"
                       rows={5}
                     />
@@ -597,10 +548,7 @@ export function CharacteristicsPage() {
                       id={flawsId}
                       label="Flaws"
                       value={flaws}
-                      onChange={(value) => {
-                        setDraftField('flaws', value)
-                        updateActiveCharacterDetails({ flaws: value })
-                      }}
+                      onChange={(value) => updateActiveCharacterDetails({ flaws: value })}
                       placeholder="What weaknesses does your character have?"
                       rows={5}
                     />
@@ -611,10 +559,7 @@ export function CharacteristicsPage() {
                       id={goalsId}
                       label="Goals"
                       value={goals}
-                      onChange={(value) => {
-                        setDraftField('goals', value)
-                        updateActiveCharacterDetails({ goals: value })
-                      }}
+                      onChange={(value) => updateActiveCharacterDetails({ goals: value })}
                       placeholder="What does your character strive toward?"
                       rows={4}
                     />
@@ -622,10 +567,7 @@ export function CharacteristicsPage() {
                       id={fearsId}
                       label="Fears"
                       value={fears}
-                      onChange={(value) => {
-                        setDraftField('fears', value)
-                        updateActiveCharacterDetails({ fears: value })
-                      }}
+                      onChange={(value) => updateActiveCharacterDetails({ fears: value })}
                       placeholder="What does your character dread?"
                       rows={4}
                     />
@@ -654,10 +596,7 @@ export function CharacteristicsPage() {
                     id={backstoryId}
                     label="Backstory"
                     value={backstory}
-                    onChange={(value) => {
-                      setDraftField('backstory', value)
-                      updateActiveCharacterDetails({ backstory: value })
-                    }}
+                    onChange={(value) => updateActiveCharacterDetails({ backstory: value })}
                     placeholder="Your character's history, background, and how they came to be where they are."
                     rows={10}
                   />
@@ -711,7 +650,6 @@ export function CharacteristicsPage() {
                             value={organizationCustomName}
                             onChange={(event) => {
                               const value = event.target.value
-                              setDraftField('organizationCustomName', value)
                               updateActiveCharacterDetails({ organizationCustomName: value })
                             }}
                             placeholder="Organization name"
@@ -759,7 +697,6 @@ export function CharacteristicsPage() {
                               key={preset.key}
                               type="button"
                               onClick={() => {
-                                setDraftField('organizationCustomGradient', preset.key)
                                 updateActiveCharacterDetails({
                                   organizationCustomGradient: preset.key,
                                 })
@@ -794,7 +731,6 @@ export function CharacteristicsPage() {
                         value={organizationCustomDescription}
                         onChange={(event) => {
                           const value = event.target.value
-                          setDraftField('organizationCustomDescription', value)
                           updateActiveCharacterDetails({
                             organizationCustomDescription: value,
                           })

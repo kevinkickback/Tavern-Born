@@ -1,36 +1,14 @@
-import { startTransition, useEffect, useState } from 'react'
 import { WorkspaceBody, WorkspacePage } from '@/components/workspace'
 import { useCharacterStore } from '@/store/characterStore'
+import { createOverviewChunk } from './createOverviewChunk'
 import { OverviewSectionsPlaceholder } from './OverviewSkeleton'
 
-type OverviewPageModule = typeof import('./OverviewPage')
-let loadedPage: OverviewPageModule | undefined
+const useOverviewPage = createOverviewChunk(() => import('./OverviewPage'))
 
 export function OverviewRoute() {
   const hasPortrait = useCharacterStore((state) => !!state.activeCharacter?.portrait)
-  const [page, setPage] = useState<OverviewPageModule | 'unavailable' | undefined>(loadedPage)
-
-  useEffect(() => {
-    if (page) return
-    let detached = false
-    void import('./OverviewPage').then(
-      (module) => {
-        loadedPage = module
-        if (!detached) startTransition(() => setPage(module))
-      },
-      () => {
-        if (!detached) setPage('unavailable')
-      },
-    )
-    return () => {
-      detached = true
-    }
-  }, [page])
-
-  if (page && page !== 'unavailable') {
-    const { BuildOverviewPage } = page
-    return <BuildOverviewPage />
-  }
+  const page = useOverviewPage()
+  if (page && page !== 'unavailable') return <page.BuildOverviewPage />
 
   return (
     <WorkspacePage>
