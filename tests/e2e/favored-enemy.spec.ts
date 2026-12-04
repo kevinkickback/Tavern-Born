@@ -176,6 +176,25 @@ for (const [label, file] of [
       })
     const before = await saved()
     expect(before.proficiencies.languages).toContain('elvish')
+    const decisions = before.history?.entries ?? []
+    expect(decisions).toMatchObject([
+      {
+        kind: 'class-choice',
+        owner: { className: 'Ranger', classSource: 'PHB' },
+        before: null,
+        after: {
+          favoredEnemy: {
+            mode: 'humanoid-races',
+            humanoidsConfirmed: true,
+            language: { kind: 'spoken', name: 'elvish' },
+          },
+          selected: expect.arrayContaining([
+            expect.objectContaining({ name: 'Gnoll', source: 'PHB', slotLevel: 1 }),
+            expect.objectContaining({ name: 'Orc', source: 'PHB', slotLevel: 1 }),
+          ]),
+        },
+      },
+    ])
     await page.reload()
     await selectCharacterFromHome(page, character.name)
     draft = await open(page)
@@ -195,6 +214,21 @@ for (const [label, file] of [
         (await saved()).classChoiceSelections?.filter((s) => s.label === 'Favored Enemy'),
       )
       .toEqual([])
-    expect((await saved()).proficiencies.languages).not.toContain('elvish')
+    const cleared = await saved()
+    expect(cleared.proficiencies.languages).not.toContain('elvish')
+    expect(cleared.history?.entries).toEqual([
+      ...decisions,
+      expect.objectContaining({
+        kind: 'class-choice',
+        before: expect.objectContaining({
+          favoredEnemy: {
+            mode: 'humanoid-races',
+            humanoidsConfirmed: true,
+            language: { kind: 'spoken', name: 'elvish' },
+          },
+        }),
+        after: null,
+      }),
+    ])
   })
 }

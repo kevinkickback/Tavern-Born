@@ -4,6 +4,7 @@ import type {
   PendingClassProgressionHistoryEntry,
   PendingPlayerHistoryEntry,
 } from '@/types/characterHistory'
+import { captureClassChoiceHistory, classChoiceHistoryAddress } from './characterClassChoiceHistory'
 import { captureProgressionDieHistory } from './characterRuntimeHistory'
 import { captureSpellHistory, groupPlayerHistory } from './characterSpellHistory'
 import { managedClassSpellId } from './managedClassSpellIdentity'
@@ -74,9 +75,16 @@ export function captureProgressionHistory(
       const key = managedClassSpellId(slot)
       return !retainedSlots.has(key) && !handledSlots.has(key) ? [slot] : []
     }) ?? []
+  const handledChoices = new Set(
+    choices.map(classChoiceHistoryAddress).filter((address) => address !== undefined),
+  )
   return groupPlayerHistory(progression, [
     ...captureProgressionDieHistory(previous, next),
     ...captureSpellHistory(previous, next, retired),
+    ...captureClassChoiceHistory(previous, next).filter((event) => {
+      const address = classChoiceHistoryAddress(event)
+      return address === undefined || !handledChoices.has(address)
+    }),
     ...choices,
   ])
 }

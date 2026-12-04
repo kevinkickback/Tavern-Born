@@ -100,6 +100,16 @@ export function isValidLegacyStyleSelection(row: CharacterClassChoiceSelection):
   )
 }
 
+export function claimsLegacyStyleSelection(row: CharacterClassChoiceSelection): boolean {
+  return (
+    row.choiceId.includes('|subclass:college-of-swords|xge|') ||
+    (row.kind === 'optional-feature' &&
+      key(row.className) === 'bard' &&
+      key(row.subclassName) === 'college of swords' &&
+      key(row.subclassSource) === 'xge')
+  )
+}
+
 export function getInvalidLegacySubclassChoicePaths(
   character: Character,
 ): Array<Array<string | number>> {
@@ -108,13 +118,7 @@ export function getInvalidLegacySubclassChoicePaths(
     invalid = getInvalidKenseiSelectionIds(rows)
   const selections = new Map(rows.map((row) => [row.choiceId, row]))
   rows.forEach((row, index) => {
-    if (
-      row.choiceId.includes('|subclass:college-of-swords|xge|') ||
-      (row.kind === 'optional-feature' &&
-        key(row.className) === 'bard' &&
-        key(row.subclassName) === 'college of swords' &&
-        key(row.subclassSource) === 'xge')
-    ) {
+    if (claimsLegacyStyleSelection(row)) {
       const owner = character.classProgression.find(
         (v) => key(v.name) === key(row.className) && key(v.source) === key(row.classSource),
       )

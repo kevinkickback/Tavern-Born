@@ -2,6 +2,8 @@ import { z } from 'zod'
 import { isManagedClassSpellSlot } from '@/lib/5etools/classCastingRules'
 import { findClassReference } from '@/lib/5etools/classReference'
 import { EPIC_BOON_LEVEL, isEpicBoonTarget } from '@/lib/5etools/epicBoonAdvancement'
+import { claimsKenseiChoice } from '@/lib/5etools/legacySubclassChoiceIdentity'
+import { decodePsionicChoiceId } from '@/lib/5etools/psionicIdentity'
 import { startingItemSelectionKey } from '@/lib/5etools/startingEquipmentIdentity'
 import { isStormAuraChoiceId } from '@/lib/5etools/stormAuraIdentity'
 import { isEarnedWeaponInscription } from '@/lib/5etools/weaponInscriptionIdentity'
@@ -12,12 +14,16 @@ import {
 } from '@/lib/calculations/gameRules'
 import { getHitDiePoolId } from '@/lib/calculations/hitDice'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
+import { sameClassChoiceHistoryValue } from '@/lib/character/characterClassChoiceHistory'
 import { getFighterStylePair } from '@/lib/character/fighterStyleChoices'
 import {
   allowsManagedSpellListBypass,
   isPlainSpellIdentityPart,
 } from '@/lib/character/managedClassSpellIdentity'
-import { getInvalidOptionalClassAdoptionIndexes } from '@/lib/character/optionalClassFeatureIdentity'
+import {
+  getInvalidOptionalClassAdoptionIndexes,
+  getOptionalClassAdoptionRule,
+} from '@/lib/character/optionalClassFeatureIdentity'
 import { isReservedProficiencyCheckNoteId } from '@/lib/provenance/conditionalProficiencyIdentity'
 import {
   isFeatSetupHistoryOwner,
@@ -38,12 +44,23 @@ import {
 import { resolveRaceAsiChoicesInLedger } from '@/lib/provenance/resolveRaceAsiChoices'
 import { getInvalidSpecialSpellPaths } from '@/lib/provenance/specialSpellValidation'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
-import { getInvalidClassProficiencyPaths } from '@/lib/schema/classProficiencyValidation'
+import {
+  getInvalidClassProficiencyPaths,
+  getInvalidClassProficiencySelectionIds,
+} from '@/lib/schema/classProficiencyValidation'
 import { getInvalidFeatureOptionSelectionPaths } from '@/lib/schema/featureOptionValidation'
 import { getInvalidFixedProficiencyPaths } from '@/lib/schema/fixedProficiencyValidation'
-import { getInvalidLegacySubclassChoicePaths } from '@/lib/schema/legacySubclassChoiceValidation'
+import {
+  claimsLegacyStyleSelection,
+  getInvalidLegacySubclassChoicePaths,
+  isValidKenseiSelection,
+  isValidLegacyStyleSelection,
+} from '@/lib/schema/legacySubclassChoiceValidation'
 import { getInvalidManagedClassSpellPaths } from '@/lib/schema/managedClassSpellValidation'
-import { getInvalidPsionicPaths } from '@/lib/schema/psionicValidation'
+import {
+  getInvalidPsionicPaths,
+  getInvalidPsionicSelectionIds,
+} from '@/lib/schema/psionicValidation'
 import { getInvalidStartingEquipmentPaths } from '@/lib/schema/startingEquipmentValidation'
 import { isValidStormAuraSelection } from '@/lib/schema/stormAuraValidation'
 import type { Character } from './character'
@@ -474,6 +491,119 @@ const runtimePoolHistoryEntry = playerHistoryBase
     { message: 'Resource history requires a change to the addressed pool.' },
   )
 
+const choiceHistoryOwner = z
+  .object({
+    className: nonBlankHistoryText,
+    classSource: nonBlankHistoryText,
+    subclassName: nonBlankHistoryText.optional(),
+    subclassSource: nonBlankHistoryText.optional(),
+  })
+  .strict()
+  .refine(({ subclassName, subclassSource }) => !!subclassName === !!subclassSource)
+const historyClassLevel = z.number().int().min(1).max(MAX_CHARACTER_LEVEL)
+
+const classChoiceHistoryValue = z.lazy(() =>
+  characterClassChoiceSelectionSchema
+    .pick({ favoredEnemy: true, proficiencyAtGain: true })
+    .extend({ selected: z.array(characterClassChoiceOptionSchema.strict()) })
+    .strict()
+    .refine(({ selected, favoredEnemy, proficiencyAtGain }) =>
+      Boolean(selected.length || favoredEnemy || proficiencyAtGain),
+    ),
+)
+const classChoiceHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('class-choice'),
+    owner: choiceHistoryOwner,
+    choiceId: nonBlankHistoryText,
+    choiceLabel: nonBlankHistoryText,
+    choiceKind: z.lazy(() => characterClassChoiceSelectionSchema.shape.kind),
+    level: historyClassLevel,
+    before: classChoiceHistoryValue.nullable(),
+    after: classChoiceHistoryValue.nullable(),
+  })
+  .strict()
+  .refine(
+    ({ choiceId, choiceKind, choiceLabel, level, owner, before, after }) =>
+      !sameClassChoiceHistoryValue(before, after) &&
+      [before, after].every((value) => {
+        if (!value) return true
+        const row = {
+          ...owner,
+          ...value,
+          choiceId,
+          kind: choiceKind,
+          label: choiceLabel,
+          classLevel: level,
+        }
+        return (
+          row.selected.every(({ slotLevel }) => slotLevel >= level) &&
+          !getInvalidFeatureOptionSelectionPaths({ classChoiceSelections: [row] }).length &&
+          !getInvalidClassProficiencySelectionIds([row]).size &&
+          !getInvalidPsionicSelectionIds([row]).size &&
+          (!isStormAuraChoiceId(choiceId) || isValidStormAuraSelection(row)) &&
+          (!claimsKenseiChoice(row) || isValidKenseiSelection(row)) &&
+          (!claimsLegacyStyleSelection(row) || isValidLegacyStyleSelection(row))
+        )
+      }),
+    { message: 'Class choice history requires a valid change to the addressed choice.' },
+  )
+
+const classAdoptionHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('class-feature-adoption'),
+    owner: optionalClassAdoptionSchema.shape.owner,
+    target: optionalClassAdoptionSchema.shape.target,
+    level: historyClassLevel,
+    before: z.boolean(),
+    after: z.boolean(),
+  })
+  .strict()
+  .refine(
+    ({ owner, target, level, before, after }) =>
+      before !== after && !!getOptionalClassAdoptionRule({ owner, target, earnedLevel: level }),
+    { message: 'Class feature history requires the exact adoption owner and earned level.' },
+  )
+
+const mysticReplacementHistoryValue = z
+  .object({ from: historyClassOwner, to: historyClassOwner })
+  .strict()
+  .refine(
+    ({ from, to }) =>
+      normalizeOwnerIdentity(from.name) !== normalizeOwnerIdentity(to.name) ||
+      normalizeOwnerIdentity(from.source) !== normalizeOwnerIdentity(to.source),
+  )
+const mysticReplacementHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('mystic-discipline-replacement'),
+    owner: choiceHistoryOwner,
+    choiceId: nonBlankHistoryText,
+    slotLevel: historyClassLevel,
+    level: historyClassLevel,
+    before: mysticReplacementHistoryValue.nullable(),
+    after: mysticReplacementHistoryValue.nullable(),
+  })
+  .strict()
+  .refine(
+    ({ owner, choiceId, slotLevel, level, before, after }) => {
+      const decoded = decodePsionicChoiceId(choiceId)
+      const address = [
+        owner.className,
+        owner.classSource,
+        owner.subclassName,
+        owner.subclassSource,
+      ].map(normalizeOwnerIdentity)
+      return (
+        !!decoded &&
+        decoded.pool !== 'talent' &&
+        decoded.owner.every((part, index) => part === address[index]) &&
+        slotLevel < level &&
+        JSON.stringify(before) !== JSON.stringify(after)
+      )
+    },
+    { message: 'Mystic history requires a change to an exact discipline allocation.' },
+  )
+
 const characterHistorySchema = z
   .object({
     version: z.literal(1),
@@ -495,6 +625,9 @@ const characterHistorySchema = z
             hitPointAdjustmentHistoryEntry,
             hitPointDieHistoryEntry,
             runtimePoolHistoryEntry,
+            classChoiceHistoryEntry,
+            classAdoptionHistoryEntry,
+            mysticReplacementHistoryEntry,
           ])
           .refine(
             (entry) =>
@@ -802,6 +935,25 @@ const classChoiceIdSchema = z
   .min(1)
   .refine((id) => !isEpicBoonMirrorId(id), 'Epic Boons require the level-19 advancement slot.')
 
+const characterClassChoiceOptionSchema = z.object({
+  entityType: z.enum([
+    'classFeature',
+    'subclassFeature',
+    'feat',
+    'item',
+    'optionalFeature',
+    'psionic',
+    'creature',
+    'featureOption',
+    'proficiency',
+  ]),
+  name: z.string().min(1),
+  source: z.string().optional(),
+  ref: z.string().min(1).optional(),
+  invocationCantrip: managedClassSpellChoiceSchema.shape.target.optional(),
+  slotLevel: historyClassLevel,
+})
+
 const characterClassChoiceSelectionSchema = z.object({
   choiceId: classChoiceIdSchema,
   label: z.string().min(1),
@@ -821,7 +973,7 @@ const characterClassChoiceSelectionSchema = z.object({
   classSource: z.string().min(1),
   subclassName: z.string().min(1).optional(),
   subclassSource: z.string().min(1).optional(),
-  classLevel: z.number().int().min(1).max(MAX_CHARACTER_LEVEL),
+  classLevel: historyClassLevel,
   favoredEnemy: z
     .object({
       mode: z.enum(['type', 'humanoid-races']),
@@ -839,26 +991,7 @@ const characterClassChoiceSelectionSchema = z.object({
     .object({ name: z.string().min(1), alreadyProficient: z.boolean() })
     .strict()
     .optional(),
-  selected: z.array(
-    z.object({
-      entityType: z.enum([
-        'classFeature',
-        'subclassFeature',
-        'feat',
-        'item',
-        'optionalFeature',
-        'psionic',
-        'creature',
-        'featureOption',
-        'proficiency',
-      ]),
-      name: z.string().min(1),
-      source: z.string().optional(),
-      ref: z.string().min(1).optional(),
-      invocationCantrip: managedClassSpellChoiceSchema.shape.target.optional(),
-      slotLevel: z.number().int().min(1).max(MAX_CHARACTER_LEVEL),
-    }),
-  ),
+  selected: z.array(characterClassChoiceOptionSchema),
 })
 
 const featureSchema = z.object({

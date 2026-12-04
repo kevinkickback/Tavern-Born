@@ -7,6 +7,7 @@ import { type CompactPane, SplitPane } from '@/components/ui/SplitPane'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { WorkspaceBody, WorkspacePage, WorkspacePaneHeader } from '@/components/workspace'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
+import { useCommitClassChoice } from '@/hooks/character/useCommitClassChoice'
 import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceMutations'
 import { useLanguageChoiceMutations } from '@/hooks/character/useLanguageChoiceMutations'
 import { useProvenanceLedger } from '@/hooks/character/useProvenanceLedger'
@@ -74,6 +75,7 @@ export function BuildProficienciesPage() {
   const { ledger, getSourcesRowsBySection } = useProvenanceLedger()
   const { resolveChoiceSelection } = useFeatProvenanceMutations()
   const confirmLanguage = useLanguageChoiceMutations()
+  const commitClassChoice = useCommitClassChoice()
   const availableProficiencies = useAvailableProficiencies()
   const expertiseAuthority = useMemo(
     () => ({
@@ -113,34 +115,27 @@ export function BuildProficienciesPage() {
             expertiseAuthority,
           )
         : removeSavedSkillProficiencyCommand(current, current.provenance, skill, actionId)
-      if (
-        !Object.keys(result.characterPatch).length &&
-        result.provenanceUpdate === current.provenance
-      )
-        return
-      useCharacterStore.getState().updateCharacter(current.id, {
-        ...result.characterPatch,
-        provenance: result.provenanceUpdate,
-      })
+      commitClassChoice(current, result)
     },
-    [savedCharacter, sourceData, expertiseAuthority],
+    [savedCharacter, sourceData, expertiseAuthority, commitClassChoice],
   )
   const handleExpertiseAction = useCallback(
     (skill: string, actionId: string) => {
       const current = useCharacterStore.getState().activeCharacter
-      if (!current) return
-      const result = applySkillExpertiseActionCommand(current, skill, actionId, expertiseAuthority)
       if (
-        !Object.keys(result.characterPatch).length &&
-        result.provenanceUpdate === current.provenance
+        !current ||
+        !hasCurrentCharacterSourceContext(
+          current,
+          savedCharacter,
+          useGameDataStore.getState().gameData,
+          sourceData,
+        )
       )
         return
-      useCharacterStore.getState().updateCharacter(current.id, {
-        ...result.characterPatch,
-        provenance: result.provenanceUpdate,
-      })
+      const result = applySkillExpertiseActionCommand(current, skill, actionId, expertiseAuthority)
+      commitClassChoice(current, result)
     },
-    [expertiseAuthority],
+    [savedCharacter, sourceData, expertiseAuthority, commitClassChoice],
   )
 
   const [leftCollapsed, setLeftCollapsed] = useState(false)

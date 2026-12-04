@@ -7,6 +7,7 @@ import type {
   PendingLanguageChoiceHistoryEntry,
   PendingPlayerHistoryEntry,
 } from '@/types/characterHistory'
+import { retainCreatorClassHistory } from './characterClassChoiceHistory'
 import { retainActiveSkilledHistory } from './characterSkilledHistory'
 import {
   type LanguageChoiceAddress,
@@ -77,7 +78,10 @@ export function retainActiveChoiceHistory(
   history: readonly PendingPlayerHistoryEntry[],
   character: Character,
 ) {
-  const activeHistory = retainActiveSkilledHistory(history, character)
+  const activeHistory = retainCreatorClassHistory(
+    retainActiveSkilledHistory(history, character),
+    character,
+  )
   if (!activeHistory.some(({ kind }) => kind === 'language-choice')) return activeHistory
   const active = new Set(
     character.provenance.choices.flatMap((choice) => {

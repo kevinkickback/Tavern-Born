@@ -837,7 +837,21 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   await wizard.getByRole('button', { name: 'Review level' }).click()
   await wizard.getByRole('button', { name: 'Apply level', exact: true }).click()
   expect(await saved()).toEqual(before)
-  await header.getByRole('button', { name: 'Save character' }).click()
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'character-storage') {
+        IDBObjectStore.prototype.put = put
+        throw new DOMException('Injected write failure', 'QuotaExceededError')
+      }
+      return put.call(this, value, key)
+    }
+  })
+  const save = header.getByRole('button', { name: 'Save character' })
+  await save.click()
+  await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
+  expect(await saved()).toEqual(before)
+  await save.click()
   await expect.poll(async () => (await saved()).classProgression[0].levels).toBe(4)
   const applied = await saved()
   expect(
@@ -853,13 +867,44 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   })
   expect(
     history
-      ?.slice(1)
-      .map((entry) => entry.kind === 'managed-spell' && [entry.before?.name, entry.after?.name]),
+      ?.filter((entry) => entry.kind === 'managed-spell')
+      .map((entry) => [entry.before?.name, entry.after?.name]),
   ).toEqual([
     [undefined, 'Thunderwave'],
     ['Thunderwave', undefined],
     [undefined, 'Shield'],
   ])
+  expect(history?.map(({ kind }) => kind)).toEqual([
+    'class-progression',
+    'managed-spell',
+    'managed-spell',
+    'managed-spell',
+    'class-choice',
+    'class-choice',
+    'class-choice',
+  ])
+  const masteryHistory = history?.filter((entry) => entry.kind === 'class-choice') ?? []
+  const picked = masteryHistory[0].after?.selected.find(({ name }) => name === 'Longsword')
+  expect(masteryHistory[0]).toMatchObject({
+    owner: { className: 'Fighter', classSource: 'XPHB' },
+    before: null,
+    after: {
+      selected: expect.arrayContaining([
+        expect.objectContaining({
+          name: 'Longsword',
+          source: 'XPHB',
+          slotLevel: expect.any(Number),
+        }),
+      ]),
+    },
+  })
+  expect(masteryHistory[1].before).toEqual(masteryHistory[0].after)
+  expect(masteryHistory[1].after?.selected.some(({ name }) => name === 'Longsword')).toBe(false)
+  expect(masteryHistory[2].before).toEqual(masteryHistory[1].after)
+  expect(masteryHistory[2].after?.selected.find(({ name }) => name === 'Dagger')).toMatchObject({
+    source: 'XPHB',
+    slotLevel: picked?.slotLevel,
+  })
   expect(new Set(history?.map(({ operationId }) => operationId)).size).toBe(1)
   expect(
     applied.classChoiceSelections
@@ -890,6 +935,16 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
       kind: 'managed-spell',
       before: expect.objectContaining({ name: 'Shield', source: 'XPHB' }),
       after: null,
+    }),
+    expect.objectContaining({
+      kind: 'class-choice',
+      owner: expect.objectContaining({ className: 'Fighter', classSource: 'XPHB' }),
+      before: masteryHistory[2].after,
+      after: {
+        selected: expect.arrayContaining([
+          expect.objectContaining({ slotLevel: 1, source: 'XPHB' }),
+        ]),
+      },
     }),
   ])
   expect(new Set(removal?.map(({ operationId }) => operationId)).size).toBe(1)

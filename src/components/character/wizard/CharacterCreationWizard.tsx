@@ -42,6 +42,7 @@ import {
   languageHistoryAddressKey,
   retainActiveChoiceHistory,
 } from '@/lib/character/characterChoiceHistory'
+import { captureClassChoiceHistory } from '@/lib/character/characterClassChoiceHistory'
 import { retainCreatorEquipmentHistory } from '@/lib/character/characterEquipmentHistory'
 import {
   captureSkilledSkillHistory,
@@ -732,6 +733,7 @@ export function CharacterCreationWizard({
         return {
           data,
           changes: result.skilledChanges,
+          classChanges: captureClassChoiceHistory(character, data),
           languageChanges: captureLanguageChoiceHistory(
             character,
             data,
@@ -741,7 +743,11 @@ export function CharacterCreationWizard({
       }
       if (replacements.length) {
         const next = prepareDraft(current.character, replacements)
-        const events = [...captureSkilledSkillHistory(next.changes), ...next.languageChanges]
+        const events = [
+          ...captureSkilledSkillHistory(next.changes),
+          ...next.languageChanges,
+          ...next.classChanges,
+        ]
         const raceReplacements = replacements.filter(({ scope }) => scope === 'race')
         if (current.store !== current.raceStore && raceReplacements.length) {
           const race = prepareDraft(current.race, raceReplacements)
@@ -752,7 +758,8 @@ export function CharacterCreationWizard({
             events.filter((event) =>
               event.kind === 'language-choice'
                 ? raceLanguages.has(languageHistoryAddressKey(event))
-                : raceAddresses.has(skilledHistoryAddressKey(event)),
+                : event.kind === 'skilled-skills' &&
+                  raceAddresses.has(skilledHistoryAddressKey(event)),
             ),
           )
           current.raceStore.setState({

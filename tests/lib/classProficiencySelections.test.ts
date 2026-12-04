@@ -10,6 +10,7 @@ import { getProficiencyOption } from '@/lib/5etools/classProficiencyIdentity'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { calculateSkillModifier } from '@/lib/calculations/skills'
+import { captureClassChoiceHistory } from '@/lib/character/characterClassChoiceHistory'
 import {
   createClassChoiceCatalogs,
   getClassChoiceCandidates,
@@ -148,6 +149,27 @@ test('Creator replaces a guided Canny language while preserving the later fixed 
     authority(f),
     { feats: f.data.feats, languageRules: f.data, effectiveCharacter: (draft) => draft },
   )
+  const history = captureClassChoiceHistory(character, { ...character, ...result.characterPatch })
+  expect(history).toMatchObject([
+    {
+      kind: 'class-choice',
+      owner: { className: 'Ranger', classSource: 'PHB' },
+      before: {
+        selected: expect.arrayContaining([
+          expect.objectContaining({
+            ref: JSON.stringify(['proficiency', 'languages', 'elvish']),
+          }),
+        ]),
+      },
+      after: {
+        selected: expect.arrayContaining([
+          expect.objectContaining({
+            ref: JSON.stringify(['proficiency', 'languages', 'giant']),
+          }),
+        ]),
+      },
+    },
+  ])
   expect(result.provenanceUpdate.proficiencies.languages.elvish).toEqual([
     expect.objectContaining({ sourceType: 'background', grantType: 'fixed' }),
   ])

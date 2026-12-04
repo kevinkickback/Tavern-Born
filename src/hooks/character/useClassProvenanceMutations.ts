@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react'
 import { useStore } from 'zustand'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
+import { useCommitClassChoice } from '@/hooks/character/useCommitClassChoice'
 import { useStartingEquipmentConfirmation } from '@/hooks/character/useStartingEquipmentConfirmation'
 import { useItemLookup } from '@/hooks/data/useGameData'
 import { useStartingEquipmentAuthority } from '@/hooks/data/useStartingEquipment'
@@ -15,6 +16,7 @@ import {
   applyClassSelectionCommand,
 } from '@/lib/character/commands/classCommands'
 import { setHistoricalProficiencySetupCommand } from '@/lib/character/commands/historicalProficiencyCommands'
+import { getOptionalPoolSelectionHandle } from '@/lib/character/optionalClassPoolSelections'
 import type { ProvenanceLedger } from '@/lib/provenance/types'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { emptyProvenance } from '@/store/characterStore'
@@ -25,6 +27,7 @@ import type { NormalizedCharacterChoice, NormalizedChoiceOptionReference } from 
 export function useClassProvenanceMutations() {
   const editingStore = useCharacterEditingStore()
   const character = useStore(editingStore, (s) => s.activeCharacter)
+  const editSession = useStore(editingStore, (s) => s.editSession)
   const sourceData = useGameDataStore((state) => state.gameData)
   const updateCharacter = useStore(editingStore, (s) => s.updateCharacter)
   const itemLookup = useItemLookup()
@@ -36,6 +39,7 @@ export function useClassProvenanceMutations() {
     () => character?.provenance ?? emptyProvenance(),
     [character],
   )
+  const commitClassChoice = useCommitClassChoice()
 
   const applyClassSelection = useCallback(
     (
@@ -139,6 +143,7 @@ export function useClassProvenanceMutations() {
     ) => {
       const latest = editingStore.getState().activeCharacter
       if (
+        editingStore.getState().editSession !== editSession ||
         !hasCurrentCharacterSourceContext(
           latest,
           character,
@@ -165,20 +170,20 @@ export function useClassProvenanceMutations() {
         expectedSelectionHandle,
         progressionGainLevel,
       )
-      if (Object.keys(result.characterPatch).length === 0) return
-      updateCharacter(latest.id, {
-        ...result.characterPatch,
-        provenance: result.provenanceUpdate,
-      })
+      commitClassChoice(latest, result)
     },
-    [editingStore, character, sourceData, updateCharacter, calculationContext],
+    [editingStore, character, editSession, sourceData, commitClassChoice, calculationContext],
   )
 
   const retainSavedFeatureOptions = useCallback(
     (choiceId: string, keys: readonly string[], expectedSelectionHandle?: string) => {
       if (!character) return
       const latest = editingStore.getState().activeCharacter
-      if (!latest || latest.id !== character.id)
+      if (
+        !latest ||
+        latest.id !== character.id ||
+        editingStore.getState().editSession !== editSession
+      )
         throw new RangeError('The active character changed. Review the saved choice.')
       const current =
         calculationContext &&
@@ -202,21 +207,32 @@ export function useClassProvenanceMutations() {
         current?.classChoices,
         expectedSelectionHandle,
       )
-      if (Object.keys(result.characterPatch).length === 0) return
-      updateCharacter(latest.id, {
-        ...result.characterPatch,
-        provenance: result.provenanceUpdate,
-      })
+      commitClassChoice(latest, result)
     },
-    [editingStore, character, sourceData, updateCharacter, calculationContext],
+    [editingStore, character, editSession, sourceData, commitClassChoice, calculationContext],
   )
 
   return {
     setHistoricalProficiencySetup: (
       choice: NormalizedCharacterChoice,
       alreadyProficient: boolean,
+      expectedSelectionHandle?: string,
     ) => {
       if (!character || !calculationContext?.classChoices.catalogs) return
+      const state = editingStore.getState()
+      if (
+        state.activeCharacter !== character ||
+        state.editSession !== editSession ||
+        useGameDataStore.getState().gameData !== sourceData
+      )
+        throw new RangeError('The character or its sources changed. Review the current choice.')
+      const prior = character.classChoiceSelections?.find(({ choiceId }) => choiceId === choice.id)
+      if (
+        expectedSelectionHandle !== undefined &&
+        expectedSelectionHandle !== (prior ? getOptionalPoolSelectionHandle(prior) : '')
+      )
+        throw new RangeError('The saved proficiency setup changed. Review the current choice.')
+      if (prior?.proficiencyAtGain?.alreadyProficient === alreadyProficient) return
       const result = setHistoricalProficiencySetupCommand(
         character,
         ledger,
@@ -224,10 +240,7 @@ export function useClassProvenanceMutations() {
         alreadyProficient,
         calculationContext.classChoices.catalogs,
       )
-      updateCharacter(character.id, {
-        ...result.characterPatch,
-        provenance: result.provenanceUpdate,
-      })
+      commitClassChoice(character, result)
     },
     applyClassSelection,
     applyClassEquipmentChoice,

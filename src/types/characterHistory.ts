@@ -1,9 +1,12 @@
 import type {
+  CharacterClassChoiceSelection,
   CharacterClassEntry,
   Currency,
   HitPointAdjustment,
   HitPointGainMethod,
   HitPoints,
+  MysticDisciplineReplacement,
+  OptionalClassFeatureOwner,
   StartingItemReference,
 } from './character'
 import type { ClassSpellSelectionPolicy, ManagedClassSpellSlot } from './classCasting'
@@ -79,6 +82,51 @@ export interface PendingLanguageChoiceHistoryEntry extends CharacterHistoryEvent
   before: string[]
   after: string[]
 }
+
+export type ClassChoiceHistoryValue = Pick<
+  CharacterClassChoiceSelection,
+  'selected' | 'favoredEnemy' | 'proficiencyAtGain'
+>
+
+type ClassChoiceHistoryOwner = Pick<
+  CharacterClassChoiceSelection,
+  'className' | 'classSource' | 'subclassName' | 'subclassSource'
+>
+
+type MysticReplacementHistoryValue = Pick<MysticDisciplineReplacement, 'from' | 'to'>
+
+export type ClassChoiceHistoryChange = { ownerLabel: string } & (
+  | {
+      kind: 'class-choice'
+      owner: ClassChoiceHistoryOwner
+      choiceId: string
+      choiceLabel: string
+      choiceKind: CharacterClassChoiceSelection['kind']
+      level: number
+      before: ClassChoiceHistoryValue | null
+      after: ClassChoiceHistoryValue | null
+    }
+  | {
+      kind: 'class-feature-adoption'
+      owner: OptionalClassFeatureOwner
+      target: string
+      level: number
+      before: boolean
+      after: boolean
+    }
+  | {
+      kind: 'mystic-discipline-replacement'
+      owner: ClassChoiceHistoryOwner
+      choiceId: string
+      slotLevel: number
+      level: number
+      before: MysticReplacementHistoryValue | null
+      after: MysticReplacementHistoryValue | null
+    }
+)
+
+type PendingClassChoiceHistoryEntry = CharacterHistoryEvent &
+  ClassChoiceHistoryChange & { actor: 'player' }
 
 export interface StartingEquipmentHistoryOwner extends StartingItemReference {
   role: 'class' | 'background'
@@ -164,6 +212,7 @@ export type PendingPlayerHistoryEntry =
   | PendingClassProgressionHistoryEntry
   | PendingSkilledSkillHistoryEntry
   | PendingLanguageChoiceHistoryEntry
+  | PendingClassChoiceHistoryEntry
   | PendingEquipmentHistoryEntry
   | PendingRuntimeHistoryEntry
 export type PendingCharacterHistoryEntry =
