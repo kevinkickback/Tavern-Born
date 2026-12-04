@@ -88,6 +88,9 @@ import {
 } from '@/lib/characterUtils'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { renderEntriesToText } from '@/lib/entryText'
+import { resolveFixedFeatGrant } from '@/lib/featGrants'
+import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import { toDisplayName } from '@/lib/provenance/normalization'
 import type {
   Background5e,
   Class5e,
@@ -789,12 +792,38 @@ function buildDefensiveTraits(
   ]
 }
 
-function getSelectedFeats(character: Character): Feat[] {
-  return [
+function getSheetFeats(character: Character, sheetLookups: EntityLookupSet): Feat[] {
+  const selected = [
     ...(character.feats ?? []),
     ...(character.specialFeats ?? []),
     ...(character.classFeatChoices ?? []).flatMap((choice) => choice.feats),
-  ]
+  ].map((feat) => ({
+    ...feat,
+    description:
+      feat.description?.trim() ||
+      renderEntriesToText(resolveFeatReference(feat, sheetLookups)?.entries),
+  }))
+  const seen = new Set(selected.map(getFeatSelectionKey))
+  const catalog = Object.values(sheetLookups.featsByKey ?? {})
+  // Fixed origin feats live in provenance. Project them without creating saved feat selections.
+  for (const [name, tags] of Object.entries(character.provenance?.feats ?? {})) {
+    for (const tag of tags) {
+      const { sourceType, grantType, grantSource } = tag
+      if (grantType !== 'fixed' || !grantSource?.trim()) continue
+      if (sourceType !== 'race' && sourceType !== 'subrace' && sourceType !== 'background') continue
+      const key = getFeatSelectionKey({ name, source: grantSource })
+      if (seen.has(key)) continue
+      seen.add(key)
+      const { feat, source } = resolveFixedFeatGrant(catalog, name, tag)
+      selected.push({
+        id: `origin-feat:${key}`,
+        name: feat?.name ?? toDisplayName(name),
+        source,
+        description: renderEntriesToText(feat?.entries),
+      })
+    }
+  }
+  return selected
 }
 
 function isMagicItem(item: Equipment): boolean {
@@ -832,12 +861,7 @@ export function projectCharacterSheetViewModel(
   const classResourceSummary = unlimitedWildShape
     ? 'Wild Shape (Archdruid): Unlimited uses.'
     : undefined
-  const feats = getSelectedFeats(character).map((feat) => ({
-    ...feat,
-    description:
-      feat.description?.trim() ||
-      renderEntriesToText(resolveFeatReference(feat, rawLookups)?.entries),
-  }))
+  const feats = getSheetFeats(character, rawLookups)
   const magicEquipment = character.equipment.filter(isMagicItem)
   const needsDescription = magicEquipment.filter((item) => !item.description?.trim() && item.source)
   const itemRules = resolveItemReferences(needsDescription, rawLookups.itemLookup)

@@ -35,6 +35,7 @@ import { asFieldWithInternals, findAttachedWidgetLocation } from '@/lib/pdf/pdfF
 import { fillCharacterSheetPdf } from '@/lib/pdf/pdfFormAdapter'
 import { planSheetContent } from '@/lib/pdf/sheetContent'
 import type { SheetExportReport } from '@/lib/pdf/types'
+import { emptyProvenance, makeSourceTag } from '@/lib/provenance'
 import type { Background5e, Class5e, Creature5e, Race5e, Spell5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -777,9 +778,18 @@ describe('characterSheetPdf', () => {
     expect(map.textFields['P5.ASnotes.Notes.Left']).toContain('ORGANIZATION (CONTINUED)')
   })
 
-  test('2014 fills missing feat and magic-item descriptions from matching sources only', () => {
+  test('2014 fills exact selected and fixed feat printings and magic-item descriptions', () => {
     const character = makeCharacterFixture({
       feats: [{ id: 'alert', name: 'Alert', source: 'PHB', description: '' }],
+      provenance: {
+        ...emptyProvenance(),
+        feats: {
+          alert: [
+            { ...makeSourceTag('race', 'Human', 'fixed', 'PHB'), grantSource: 'phb' },
+            { ...makeSourceTag('background', 'Guard', 'fixed', 'XPHB'), grantSource: 'xphb' },
+          ],
+        },
+      },
       equipment: [
         {
           id: 'staff',
@@ -794,13 +804,19 @@ describe('characterSheetPdf', () => {
       ],
     })
     const viewModel = createCurrentCharacterSheetViewModel(character, {
-      featsByKey: buildFeatLookup([{ name: 'Alert', source: 'PHB', entries: ['Always ready.'] }]),
+      featsByKey: buildFeatLookup([
+        { name: 'Alert', source: 'PHB', entries: ['Always ready.'] },
+        { name: 'Alert', source: 'XPHB', entries: ['Initiative proficiency.'] },
+      ]),
       itemLookup: buildItemLookup([
         { name: 'Staff of Power', source: 'DMG', type: 'ST', entries: ['A powerful staff.'] },
       ]),
     })
     const map = mapCharacterSheetViewModel(viewModel, '2014-custom')
     expect(map.textFields['Feat Description 1']).toBe('Always ready.')
+    expect(map.textFields['Feat Name 2']).toBe('Alert')
+    expect(map.textFields['Feat Description 2']).toBe('Initiative proficiency.')
+    expect(map.textFields['Feat Name 3']).toBe('')
     expect(map.textFields['Extra.Magic Item Description 1']).toBe('A powerful staff.')
   })
 

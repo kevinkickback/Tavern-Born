@@ -38,7 +38,10 @@ interface Props {
   search: string
   filters: SpellFilters
   selectionSourceByProfileAndSpell: ReadonlyMap<string, string>
-  getSpellByName: (name: string) => Spell5e | undefined
+  getSpellByName: (
+    name: string,
+    profile?: SpellProfileDisplayModel['profile'],
+  ) => Spell5e | undefined
   onTogglePrepared: (profileId: string, spellName: string) => void
   onRemoveSpell: (item: SpellListItem) => void
   renderSpellName: (params: {
@@ -120,9 +123,9 @@ export function SpellProfileManager({
       )
       for (const item of items) {
         if (!isTruePrepared || item.kind === 'cantrip' || item.castOnly)
-          add(item, getSpellByName(item.name), model)
+          add(item, getSpellByName(item.name, model.profile), model)
         else if (!availableKeys.has(getSpellReferenceKey(item.name)))
-          add({ ...item, removable: false }, getSpellByName(item.name))
+          add({ ...item, removable: false }, getSpellByName(item.name, model.profile))
       }
       for (const { spell, item } of availableClassItems) add(item, spell, model)
     }

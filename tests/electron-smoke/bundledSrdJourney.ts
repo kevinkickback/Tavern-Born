@@ -1,8 +1,12 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { promisify } from 'node:util'
+import { PDFDocument } from '@cantoo/pdf-lib'
 import { _electron as electron, expect, type Locator, type Page, test } from '@playwright/test'
+import { characterPersistenceSchema } from '../../src/types/characterSchema'
+import { readPersistedCharacters } from '../e2e/helpers/startup'
 
 const HAS_DEVELOPMENT_SRD = existsSync(resolve('resources/srd/manifest.json'))
 
@@ -12,7 +16,9 @@ interface CharacterOptions {
   race: RegExp
   className: RegExp
   background: RegExp
-  reviewRaceChoices?: boolean
+  revised?: boolean
+  sourcePreset?: 'Standard'
+  chooseRaceDetails?: (dialog: Locator) => Promise<void>
 }
 
 async function expectDialogFitsWindow(dialog: Locator) {
@@ -48,13 +54,12 @@ async function createCharacter(page: Page, options: CharacterOptions) {
   await dialog.getByRole('button', { name: options.ruleset }).click()
   await dialog.getByRole('button', { name: 'Next' }).click()
   await expect(dialog.getByRole('heading', { name: 'Choose sourcebooks' })).toBeVisible()
+  if (options.sourcePreset) {
+    await dialog.getByRole('button', { name: options.sourcePreset, exact: true }).click()
+  }
   await dialog.getByRole('button', { name: 'Next' }).click()
   await dialog.getByRole('button', { name: options.race }).click()
-  if (options.reviewRaceChoices) {
-    await expect(dialog.getByRole('combobox', { name: 'Racial size' })).toHaveText('Medium')
-    await dialog.getByRole('combobox', { name: /^Skill Proficiency · Human/ }).click()
-    await page.getByRole('option', { name: 'History', exact: true }).click()
-  }
+  await options.chooseRaceDetails?.(dialog)
   await dialog.getByRole('button', { name: 'Next' }).click()
   await dialog.getByRole('button', { name: options.className }).click()
 
@@ -76,7 +81,7 @@ async function createCharacter(page: Page, options: CharacterOptions) {
       .click()
     await styles.getByRole('button', { name: 'Confirm', exact: true }).click()
   }
-  if (options.reviewRaceChoices) {
+  if (options.revised) {
     await dialog.getByRole('button', { name: 'Choose Weapon Mastery' }).click()
     const mastery = page.getByRole('dialog', { name: 'Choose weapons for Weapon Mastery' })
     for (const weapon of ['Greatsword', 'Longsword', 'Longbow']) {
@@ -89,7 +94,7 @@ async function createCharacter(page: Page, options: CharacterOptions) {
     await mastery.getByRole('button', { name: 'Confirm', exact: true }).click()
   }
   await expect(dialog.getByRole('button', { name: /^Use package / })).toHaveCount(0)
-  if (!options.reviewRaceChoices) {
+  if (!options.revised) {
     const weaponChoice = dialog.getByRole('combobox', {
       name: /Choose martial weapons, starting equipment choice 2/,
     })
@@ -106,7 +111,7 @@ async function createCharacter(page: Page, options: CharacterOptions) {
     await dialog.getByRole('combobox', { name: /^Language Proficiency ·/ }).click()
     await page.getByRole('option', { name: language, exact: true }).click()
   }
-  if (options.reviewRaceChoices) {
+  if (options.revised) {
     await dialog.getByRole('combobox', { name: 'Background ability bonus +2' }).click()
     await page.getByRole('option', { name: 'STR', exact: true }).click()
     await dialog.getByRole('combobox', { name: 'Background ability bonus +1' }).click()
@@ -220,7 +225,12 @@ test('creates and reloads both rules generations using only the Included SRD', a
         name: 'SRD Revised',
         ruleset: /5\.5e Revised/,
         race: /Human\s+XPHB/,
-        reviewRaceChoices: true,
+        revised: true,
+        chooseRaceDetails: async (dialog) => {
+          await expect(dialog.getByRole('combobox', { name: 'Racial size' })).toHaveText('Medium')
+          await dialog.getByRole('combobox', { name: /^Skill Proficiency · Human/ }).click()
+          await page.getByRole('option', { name: 'History', exact: true }).click()
+        },
         className: /Fighter\s+XPHB/,
         background: /Soldier\s+XPHB/,
       })
@@ -318,5 +328,174 @@ test('creates and reloads both rules generations using only the Included SRD', a
     })
   } finally {
     if (electronApp.process().exitCode === null) await electronApp.close()
+  }
+})
+
+test('keeps the configured Aarakocra origin choice from Creator through its earned spell and PDF', async ({
+  browserName: _browserName,
+}, testInfo) => {
+  const dataRoot = resolve('data')
+  test.skip(!existsSync(resolve(dataRoot, 'races.json')), 'requires configured 5etools data')
+  test.setTimeout(180_000)
+  const environment = Object.fromEntries(
+    Object.entries(process.env).filter(
+      (entry): entry is [string, string] =>
+        entry[0] !== 'ELECTRON_RUN_AS_NODE' && entry[1] !== undefined,
+    ),
+  )
+  const app = await electron.launch({
+    args: ['.', `--user-data-dir=${testInfo.outputPath('configured-origin-user-data')}`],
+    env: environment,
+    chromiumSandbox: process.platform === 'win32',
+  })
+
+  try {
+    await app.evaluate(({ dialog }, path) => {
+      dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] })
+    }, dataRoot)
+    const page = await app.firstWindow()
+    page.setDefaultTimeout(20_000)
+    await page.getByRole('button', { name: 'Get Started' }).click({ timeout: 60_000 })
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await page.getByRole('link', { name: 'Game Data', exact: true }).click()
+    const add = page.getByRole('button', { name: 'Add Additional Content', exact: true })
+    await add.click()
+    await page.getByRole('tab', { name: 'This Computer' }).click()
+    await page.getByRole('button', { name: 'Select Folder' }).click()
+    await expect(page.getByText(/^Found /)).toBeVisible({ timeout: 60_000 })
+    await add.click()
+    await expect(page.getByTestId('game-data-status')).toHaveText('Additional Content Loaded', {
+      timeout: 60_000,
+    })
+    const library = page.getByRole('button', { name: 'Characters', exact: true })
+    await library.click()
+
+    const name = 'Aarakocra Origin Journey'
+    await createCharacter(page, {
+      name,
+      ruleset: /5\.5e Revised/,
+      race: /Aarakocra\s+MPMM/,
+      className: /Fighter\s+XPHB/,
+      background: /Soldier\s+XPHB/,
+      revised: true,
+      sourcePreset: 'Standard',
+      chooseRaceDetails: async (dialog) => {
+        await dialog.getByRole('combobox', { name: 'Aarakocra spellcasting ability' }).click()
+        await expect(page.getByRole('option')).toHaveText(['Intelligence', 'Wisdom', 'Charisma'])
+        await page.getByRole('option', { name: 'Wisdom', exact: true }).click()
+        await expect(
+          dialog.getByRole('button', { name: 'Remove Wisdom as Aarakocra spellcasting ability' }),
+        ).toBeVisible()
+      },
+    })
+
+    const readCharacter = async () =>
+      characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
+    await expect.poll(async () => (await readCharacter())?.name).toBe(name)
+    const created = await readCharacter()
+    expect(created).toMatchObject({
+      originSystem: '2024',
+      race: 'Aarakocra',
+      raceSource: 'MPMM',
+      background: 'Soldier',
+      backgroundSource: 'XPHB',
+      classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 1 }],
+    })
+    expect(created.provenance.feats['savage attacker']).toContainEqual(
+      expect.objectContaining({
+        sourceType: 'background',
+        sourceName: 'Soldier',
+        sourceRef: 'XPHB',
+        grantSource: 'xphb',
+      }),
+    )
+    expect(created.spells.spellProfiles.find(({ type }) => type === 'racial')).toMatchObject({
+      castingAbility: 'wis',
+      spellsKnown: [],
+    })
+
+    await page.reload()
+    await library.click()
+    await openCharacter(page, name)
+    const spells = page.getByRole('link', { name: 'Spells', exact: true })
+    const racial = page.getByRole('tab', { name: /^Racial/ })
+    const racialSpells = page.getByRole('region', { name: 'Racial spells', exact: true })
+    await spells.click()
+    await racial.click()
+    await expect(page.getByRole('combobox', { name: 'Aarakocra casting ability' })).toHaveText(
+      'Wisdom',
+    )
+    const gust = racialSpells.getByText(/^Gust of Wind$/i)
+    await expect(gust).toHaveCount(0)
+
+    for (const level of [2, 3]) {
+      await page.getByRole('banner').getByRole('button', { name: 'Level up character' }).click()
+      const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
+      const next = wizard.getByRole('button', { name: 'Next', exact: true })
+      await next.click()
+      if (level === 3) {
+        await wizard.getByRole('button', { name: 'Choose subclass' }).click()
+        const picker = page.getByRole('dialog', { name: 'Choose a subclass' })
+        await picker.getByRole('button', { name: /^Champion XPHB/ }).click()
+        await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
+        await next.click()
+      }
+      await wizard.getByRole('button', { name: 'Review level' }).click()
+      await wizard.getByRole('button', { name: 'Apply level' }).click()
+      await expect(wizard).toBeHidden()
+      if (level === 2) {
+        await expect(racialSpells).toBeVisible()
+        await expect(gust).toHaveCount(0)
+      }
+    }
+
+    await page.getByRole('banner').getByRole('button', { name: 'Save character' }).click()
+    await expect.poll(async () => (await readCharacter()).classProgression[0].levels).toBe(3)
+    const learned = (await readCharacter()).spells.spellProfiles.find(
+      ({ type }) => type === 'racial',
+    )
+    expect(learned?.spellsKnown.map((reference) => reference.toLowerCase())).toEqual([
+      'gust of wind|phb',
+    ])
+    await page.reload()
+    await library.click()
+    await openCharacter(page, name)
+    await spells.click()
+    await racial.click()
+    await expect(page.getByRole('combobox', { name: 'Aarakocra casting ability' })).toHaveText(
+      'Wisdom',
+    )
+    await racialSpells
+      .getByRole('region', { name: 'Level 2', exact: true })
+      .getByRole('button', { name: 'Gust of Wind', exact: true })
+      .click()
+    const spellPreview = page.getByRole('dialog', { name: 'Gust of Wind preview' })
+    await expect(spellPreview.getByText(/^PHB p\. \d+$/)).toBeVisible()
+
+    await page.getByRole('button', { name: 'Character Sheet' }).click()
+    await page.getByRole('link', { name: '5.5e (2024) Wizards of the Coast' }).click()
+    await page.getByRole('button', { name: 'Generate Preview' }).click()
+    const pdfPath = testInfo.outputPath('aarakocra.pdf')
+    await app.evaluate(({ session }, path) => {
+      session.defaultSession.once('will-download', (_event, item) => item.setSavePath(path))
+    }, pdfPath)
+    await page.getByRole('button', { name: 'Download PDF', exact: true }).click({ timeout: 60_000 })
+    const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
+    if (await preflight.isVisible()) {
+      await preflight.getByRole('button', { name: 'Download PDF' }).click()
+    }
+    await expect.poll(() => existsSync(pdfPath)).toBe(true)
+    const document = await PDFDocument.load(await readFile(pdfPath))
+    const form = document.getForm()
+    expect(form.getTextField('Text_2').getText()).toBe('Soldier')
+    expect(form.getTextField('Text_3').getText()).toBe('Aarakocra')
+    expect(form.getTextField('Text_60').getText()).toMatch(
+      /Savage Attacker:.*roll the weapon's damage dice twice/i,
+    )
+    expect(form.getTextField('Text_230').getText()).toBe('Wisdom')
+    expect(form.getTextField('Text_122').getText()).toBe('Gust of Wind')
+    expect(form.getTextField('Text_92').getText()).toBe('2')
+  } finally {
+    await app.close()
   }
 })

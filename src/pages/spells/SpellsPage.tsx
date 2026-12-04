@@ -20,9 +20,10 @@ import { useSpellProfileMutations } from '@/hooks/character/useSpellProfileMutat
 import { useSpellProvenanceMutations } from '@/hooks/character/useSpellProvenanceMutations'
 import { useSpellSlots } from '@/hooks/character/useSpellSlots'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
-import { useItemTextContext } from '@/hooks/data/useGameData'
+import { useItemTextContext, useSpellLookup } from '@/hooks/data/useGameData'
 import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { getClassSpellProfilePolicy } from '@/lib/5etools/classCastingRules'
+import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import {
   getFixedClassSpellCastingNotes,
   getManagedSpellCastingNotes,
@@ -42,6 +43,7 @@ import {
   buildSpellProfileDisplayModels,
   type PreparedCasterSpellItem,
   type SpellListItem,
+  type SpellProfileDisplayModel,
 } from '@/lib/calculations/spellProfileDisplayModel'
 import { isSpellOnClassList } from '@/lib/calculations/spellProfiles'
 import { buildSpellSelectionSourceMap } from '@/lib/calculations/spellProfiles.attribution'
@@ -190,6 +192,7 @@ export function SpellsPage() {
   }, [focusedProfileId, focusedProfileType])
 
   const allSpells = spells as Spell5e[]
+  const rawSpellLookup = useSpellLookup()
   const itemTextContext = useItemTextContext()
   const recursiveLookup = useMemo<RecursiveLookup>(
     () =>
@@ -242,8 +245,15 @@ export function SpellsPage() {
   )
   const spellByName = recursiveLookup.spells
   const getSpellByName = useCallback(
-    (name: string) => resolveSpellReferenceFromMap(name, spellByName),
-    [spellByName],
+    (name: string, profile?: SpellProfileDisplayModel['profile']) => {
+      const spell = resolveSpellReferenceFromMap(name, spellByName)
+      if (spell || profile?.type !== 'racial') return spell
+      // An earned racial grant can name a printing outside the character's acquisition list.
+      const key = getSpellReferenceKey(name)
+      if (profile.racial?.fixed.some(({ reference }) => getSpellReferenceKey(reference) === key))
+        return resolveSpellReference(name, rawSpellLookup)
+    },
+    [rawSpellLookup, spellByName],
   )
 
   const detailsByProfileId = useMemo(
@@ -354,7 +364,7 @@ export function SpellsPage() {
         ].join(' ')
 
       for (const name of profile.cantrips) {
-        const spell = resolveSpellReferenceFromMap(name, spellByName)
+        const spell = getSpellByName(name, profile)
         const spellKey = spellIdentity(name)
         const alwaysPrepared = !!profile.alwaysPrepared || alwaysPreparedSet.has(spellKey)
         items.push({
@@ -372,7 +382,7 @@ export function SpellsPage() {
       }
 
       for (const name of profile.spellsKnown) {
-        const spell = resolveSpellReferenceFromMap(name, spellByName)
+        const spell = getSpellByName(name, profile)
         const spellKey = spellIdentity(name)
         const alwaysPrepared = !!profile.alwaysPrepared || alwaysPreparedSet.has(spellKey)
         const prepared =
@@ -422,7 +432,7 @@ export function SpellsPage() {
     }
 
     return items
-  }, [calculationContext, detailsByProfileId, ledger, spellByName, spellProfiles])
+  }, [calculationContext, detailsByProfileId, getSpellByName, ledger, spellByName, spellProfiles])
 
   const groupedItems = useMemo(() => {
     const map = new Map<string, SpellListItem[]>()
