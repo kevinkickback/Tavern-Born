@@ -4,6 +4,7 @@ import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import {
   characterUsesContentOutsideCatalog,
   createGameDataAvailabilityIndex,
+  getCachedGameDataAvailabilityIndex,
   getUnavailableCharacterContent,
 } from '@/lib/character/additionalContentAvailability'
 import type { GameData } from '@/types/5etools'
@@ -389,9 +390,8 @@ test('recognizes missing selected owner rules despite a wrong parent or conflict
       { name: 'Other Elf', source: 'PHB', subraces: [highElf] },
     ],
   })
-  expect([
-    ...getUnavailableCharacterContent(character, createGameDataAvailabilityIndex(incomplete)),
-  ]).toEqual([
+  const incompleteIndex = getCachedGameDataAvailabilityIndex(incomplete)
+  expect([...getUnavailableCharacterContent(character, incompleteIndex)]).toEqual([
     { name: 'High Elf', source: 'PHB' },
     { name: 'Fighter', source: 'PHB' },
   ])
@@ -399,7 +399,8 @@ test('recognizes missing selected owner rules despite a wrong parent or conflict
     ...makeIncludedSrdData(),
     races: [{ name: 'Elf', source: 'PHB', subraces: [highElf] }],
   })
+  expect(getCachedGameDataAvailabilityIndex(incomplete)).toBe(incompleteIndex)
   expect(
-    characterUsesContentOutsideCatalog(character, createGameDataAvailabilityIndex(exact)),
+    characterUsesContentOutsideCatalog(character, getCachedGameDataAvailabilityIndex(exact)),
   ).toBe(false)
 })

@@ -1,27 +1,28 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { createOverviewChunk } from '@/pages/build/overview/createOverviewChunk'
+import { createProgressiveChunk } from '@/hooks/ui/createProgressiveChunk'
 
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
 })
 
-test('an unavailable Overview chunk can retry and reuse its successful result', async () => {
+test('an unavailable page chunk reports its error, retries, and reuses its successful result', async () => {
   const logError = vi.spyOn(console, 'error')
   const load = vi.fn(async () => ({ default: () => <p>Character details</p> }))
   load.mockRejectedValueOnce(new Error('Chunk unavailable'))
-  const useChunk = createOverviewChunk(load)
+  const useChunk = createProgressiveChunk(load)
 
   function Route() {
     const chunk = useChunk()
-    if (chunk === 'unavailable') return <p role="alert">Unavailable</p>
-    return chunk ? <chunk.default /> : <p>Loading</p>
+    if (!chunk) return <p>Loading</p>
+    if ('error' in chunk) return <p role="alert">{String(chunk.error)}</p>
+    return <chunk.module.default />
   }
 
   const failed = render(<Route />)
   expect(screen.getByText('Loading')).toBeTruthy()
-  expect((await screen.findByRole('alert')).textContent).toBe('Unavailable')
+  expect((await screen.findByRole('alert')).textContent).toBe('Error: Chunk unavailable')
   failed.unmount()
 
   const retried = render(<Route />)

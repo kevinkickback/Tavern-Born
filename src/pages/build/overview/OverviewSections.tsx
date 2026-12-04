@@ -1,14 +1,13 @@
 import { useMemo } from 'react'
 import { AdditionalContentBadge } from '@/components/character/AdditionalContentBadge'
 import { ManualAdjustments } from '@/components/character/ManualAdjustments'
-import { useCharacterActions } from '@/hooks/character/useCharacterActions'
 import { useCharacterReadiness } from '@/hooks/character/useCharacterReadiness'
 import type { HitPointsState } from '@/hooks/character/useHitPoints'
 import type { SkillsState } from '@/hooks/character/useSkills'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import {
   characterUsesContentOutsideCatalog,
-  createGameDataAvailabilityIndex,
+  getCachedGameDataAvailabilityIndex,
 } from '@/lib/character/additionalContentAvailability'
 import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import { getImplicitSource } from '@/lib/sourcePresets'
@@ -29,18 +28,15 @@ export function OverviewSections({
   skillChecks: SkillsState
 }) {
   const readiness = useCharacterReadiness(character, true)
-  const actions = useCharacterActions(character, calculation)
   const gameData = useGameDataStore((state) => state.gameData)
   const usingIncludedSrd = useGameDataStore(
     (state) => !!state.sessionBundledSource || state.dataSourceConfig?.type === 'bundled',
   )
-  const availability = useMemo(
-    () => gameData && createGameDataAvailabilityIndex(gameData),
-    [gameData],
-  )
   const hasUnavailableContent = useMemo(
-    () => !!availability && characterUsesContentOutsideCatalog(character, availability),
-    [character, availability],
+    () =>
+      !!gameData &&
+      characterUsesContentOutsideCatalog(character, getCachedGameDataAvailabilityIndex(gameData)),
+    [character, gameData],
   )
 
   const sources = useMemo(() => {
@@ -87,7 +83,6 @@ export function OverviewSections({
       </div>
       <CharacterOverviewDetails
         calculation={calculation}
-        actions={actions}
         hitDicePools={hitDicePools}
         skillChecks={skillChecks}
         sources={sources}

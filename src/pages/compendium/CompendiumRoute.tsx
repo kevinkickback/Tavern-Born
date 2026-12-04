@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react'
 import {
   MasterDetail,
   WorkspaceBody,
@@ -5,10 +6,23 @@ import {
   WorkspacePaneHeader,
   WorkspaceToolbar,
 } from '@/components/workspace'
+import { createProgressiveChunk } from '@/hooks/ui/createProgressiveChunk'
 
 const RESULT_WIDTHS = ['w-24', 'w-40', 'w-32', 'w-28', 'w-20', 'w-48']
 
-export function CompendiumSkeleton() {
+const useCompendiumPage = createProgressiveChunk(() => import('./CompendiumPage'))
+
+export function CompendiumRoute({ onReady }: { onReady: (ready: boolean) => void }) {
+  const page = useCompendiumPage()
+  useLayoutEffect(() => {
+    if (page && 'module' in page) onReady(true)
+  }, [onReady, page])
+  if (!page) return <CompendiumSkeleton />
+  if ('error' in page) throw page.error
+  return <page.module.CompendiumPage />
+}
+
+function CompendiumSkeleton() {
   return (
     <>
       <WorkspacePage aria-hidden="true" data-testid="compendium-skeleton">

@@ -747,6 +747,19 @@ export function buildCompendiumEntries(
   return deduplicateEntries(entries)
 }
 
+const entriesByCatalog = new WeakMap<CompendiumGameData, readonly CompendiumEntry[]>()
+
+export function getCachedCompendiumEntries(
+  gameData: CompendiumGameData | null | undefined,
+): readonly CompendiumEntry[] {
+  if (!gameData) return []
+  const cached = entriesByCatalog.get(gameData)
+  if (cached) return cached
+  const entries = buildCompendiumEntries(gameData)
+  entriesByCatalog.set(gameData, entries)
+  return entries
+}
+
 function getCompendiumEntryEdition(
   entry: CompendiumEntry,
 ): Exclude<CompendiumEditionFilter, 'both'> {
@@ -757,7 +770,7 @@ function getCompendiumEntryEdition(
 }
 
 export function filterCompendiumEntries(
-  entries: CompendiumEntry[],
+  entries: readonly CompendiumEntry[],
   searchQuery: string,
   activeTypes: Set<string>,
   activeSources: Set<string>,
@@ -781,14 +794,13 @@ export function filterCompendiumEntries(
   if (searchQuery) {
     const queryTerms = tokenizeSearchQuery(searchQuery)
     const queryLower = searchQuery.toLowerCase()
-    filtered = filtered.filter((entry) =>
-      queryTerms.every((term) => matchesSearchTerm(entry, term)),
-    )
-    return filtered.sort((a, b) => {
-      const diff = scoreEntry(b, queryLower, queryTerms) - scoreEntry(a, queryLower, queryTerms)
-      return diff !== 0 ? diff : a.name.localeCompare(b.name)
-    })
+    return filtered
+      .filter((entry) => queryTerms.every((term) => matchesSearchTerm(entry, term)))
+      .sort((a, b) => {
+        const diff = scoreEntry(b, queryLower, queryTerms) - scoreEntry(a, queryLower, queryTerms)
+        return diff !== 0 ? diff : a.name.localeCompare(b.name)
+      })
   }
 
-  return filtered.sort((a, b) => a.name.localeCompare(b.name))
+  return filtered.slice().sort((a, b) => a.name.localeCompare(b.name))
 }

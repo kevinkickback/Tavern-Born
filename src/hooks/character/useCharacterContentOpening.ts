@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import {
-  createGameDataAvailabilityIndex,
+  getCachedGameDataAvailabilityIndex,
   getUnavailableCharacterContent,
   type UnavailableCharacterContent,
 } from '@/lib/character/additionalContentAvailability'
@@ -22,7 +22,7 @@ function inspectCharacter(id: string) {
   const { gameData } = useGameDataStore.getState()
   const missing = new Map<string, UnavailableCharacterContent>()
   if (gameData) {
-    const availability = createGameDataAvailabilityIndex(gameData)
+    const availability = getCachedGameDataAvailabilityIndex(gameData)
     for (const { name, source } of getUnavailableCharacterContent(character, availability)) {
       missing.set(JSON.stringify([name, source]), { name, source })
     }

@@ -4,27 +4,27 @@ import { useArmorClass } from '@/hooks/character/useArmorClass'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useHitPoints } from '@/hooks/character/useHitPoints'
 import { useSkills } from '@/hooks/character/useSkills'
+import { createProgressiveChunk } from '@/hooks/ui/createProgressiveChunk'
 import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { useCharacterStore } from '@/store/characterStore'
-import { createOverviewChunk } from './createOverviewChunk'
 import { OverviewSectionsPlaceholder } from './OverviewSkeleton'
 import { OverviewSummary } from './OverviewSummary'
 import './overview.css'
 
 type OverviewSectionsModule = typeof import('./OverviewSections')
-const useOverviewSections = createOverviewChunk(() => import('./OverviewSections'))
+const useOverviewSections = createProgressiveChunk(() => import('./OverviewSections'))
 
 function OverviewDetails(props: ComponentProps<OverviewSectionsModule['OverviewSections']>) {
   const sections = useOverviewSections()
-  if (sections === 'unavailable') {
+  if (!sections) return <OverviewSectionsPlaceholder />
+  if ('error' in sections) {
     return (
       <p role="alert" className="border-l-2 border-border px-3 py-3 text-muted-foreground">
         Character details couldn’t load.
       </p>
     )
   }
-  if (!sections) return <OverviewSectionsPlaceholder />
-  return <sections.OverviewSections {...props} />
+  return <sections.module.OverviewSections {...props} />
 }
 
 export function BuildOverviewPage() {
