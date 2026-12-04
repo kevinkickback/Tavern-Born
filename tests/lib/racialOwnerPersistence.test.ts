@@ -3,6 +3,10 @@ import { parseRaces } from '@/lib/5etools/parsers/races'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
 import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
 import { emptyProvenance, makeSourceTag } from '@/lib/provenance'
+import {
+  getProficiencyChoiceOwner,
+  proficiencyChoiceId,
+} from '@/lib/provenance/proficiencyChoiceIdentity'
 import type { ProvenanceLedger, SourceTag } from '@/lib/provenance/types'
 import type { Race5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -28,9 +32,12 @@ function putOwner(ledger: ProvenanceLedger, location: (typeof locations)[number]
   if (location === 'abilityBonuses') {
     ledger.abilityBonuses = [{ ability: 'strength', value: 1, sourceTag: tag }]
   } else if (location === 'choices') {
+    const owner = getProficiencyChoiceOwner(tag, { name: 'Human', source: 'PHB' })
     ledger.choices = [
       {
-        id: 'owner-proof',
+        id: owner
+          ? proficiencyChoiceId('skills', owner, owner.type === 'class' ? 'choose' : 'choose:0')
+          : 'owner-proof',
         domain: 'skills',
         sourceTag: { ...tag, grantType: 'placeholder' },
         chooseCount: 1,
