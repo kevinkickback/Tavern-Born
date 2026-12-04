@@ -11,7 +11,10 @@ import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
 import { resolveFeatReference } from '@/lib/5etools/entityResolvers'
 import { isKnownFeatExpertiseTarget } from '@/lib/5etools/featExpertiseRules'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
-import { buildFeatModalFeats } from '@/lib/calculations/featChoices'
+import {
+  buildFeatModalFeats,
+  resolveCurrentOriginFeatChoicePool,
+} from '@/lib/calculations/featChoices'
 import {
   buildPrerequisiteSnapshot,
   type PrereqCharacterSnapshot,
@@ -33,7 +36,7 @@ import {
   getFixedSpellcastingClass,
   resolveFixedFeatGrant,
 } from '@/lib/featGrants'
-import type { FeatSelectionKind } from '@/lib/provenance/featSelectionIdentity'
+import { type FeatSelectionKind, hasExactFeatOptions } from '@/lib/provenance/featSelectionIdentity'
 import type { ChoiceRecord, SourceTag } from '@/lib/provenance/types'
 import { isHintDismissed, setHintDismissed } from '@/lib/storage/hints'
 import { getAsiFeatSlots } from '@/pages/build/class/model/pageUtils'
@@ -132,7 +135,20 @@ export function useFeatsPageController() {
       isFeatOptionTargetActive(visibleCharacter, target),
     [character, visibleCharacter],
   )
-  const { classes, feats, spells } = useFilteredGameData()
+  const { backgrounds, classes, feats, spells } = useFilteredGameData()
+  const getChoiceFeatData = (
+    choice: ChoiceRecord,
+    selection: { name: string; source?: string },
+  ) => {
+    const candidates =
+      character && hasExactFeatOptions(choice.optionPool)
+        ? resolveCurrentOriginFeatChoicePool(feats, choice, character, backgrounds).eligibleFeats
+        : feats
+    return candidates.find(
+      (feat) =>
+        !!selection.source?.trim() && getFeatSelectionKey(feat) === getFeatSelectionKey(selection),
+    )
+  }
   const rawFeatLookup = useFeatLookup()
   const rawFeats = useMemo(() => Object.values(rawFeatLookup), [rawFeatLookup])
   const rawSpellLookup = useSpellLookup()
@@ -786,11 +802,7 @@ export function useFeatsPageController() {
       getChoiceFeatSelections(choice).filter((selection) => {
         if (isSetupComplete(selection, selection.options, { provenanceChoiceId: choice.id }))
           return false
-        const data = (feats as Feat5e[]).find(
-          (candidate) =>
-            !!selection.source?.trim() &&
-            getFeatSelectionKey(candidate) === getFeatSelectionKey(selection),
-        )
+        const data = getChoiceFeatData(choice, selection)
         return data ? hasFeatOptions(data) : false
       }).length,
     0,
@@ -838,9 +850,20 @@ export function useFeatsPageController() {
       : null) ??
     (exactFocus === null ? (visibleSelections[0] ?? null) : null)
   const activeFeatName = selectedFeat?.name ?? null
+  const activeExactOrigin =
+    selectedFeat &&
+    resolvedOriginChoices.find(
+      (choice) =>
+        hasExactFeatOptions(choice.optionPool) &&
+        getFeatCardOwnerKey({ ...selectedFeat, provenanceChoiceId: choice.id }) ===
+          selectedFeat.ownerKey,
+    )
   const activeFeatData =
-    (feats as Feat5e[]).find((feat) => isSelectedFeat(selectedFeat, feat.name, feat.source)) ??
-    fixedGrantedFeats.find((feat) => isSelectedFeat(selectedFeat, feat.name, feat.source))?.featData
+    selectedFeat && activeExactOrigin
+      ? getChoiceFeatData(activeExactOrigin, selectedFeat)
+      : (feats.find((feat) => isSelectedFeat(selectedFeat, feat.name, feat.source)) ??
+        fixedGrantedFeats.find((feat) => isSelectedFeat(selectedFeat, feat.name, feat.source))
+          ?.featData)
 
   return {
     focusedFeatOwnerKey,
@@ -865,6 +888,7 @@ export function useFeatsPageController() {
     feats: feats as Feat5e[],
     featView,
     getSourcesRowsBySection,
+    getChoiceFeatData,
     handleBonusModalConfirm,
     handleCompleteSetup,
     handleCompleteBonusSetup,

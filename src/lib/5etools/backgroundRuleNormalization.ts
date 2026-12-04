@@ -1,5 +1,7 @@
 import { ABILITY_CATALOG_FALLBACK, ORIGIN_BACKGROUND_FALLBACK } from '@/lib/5etools/rulesetMetadata'
+import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Background5e } from '@/types/5etools'
+import { asArray, asObject } from './parsers/shared'
 
 export interface NormalizedBackgroundOriginRules {
   ability: unknown[]
@@ -25,6 +27,56 @@ const FALLBACK_FEATS = [
     },
   },
 ]
+
+// BMT expresses these alternatives as separate singleton blocks. The PHB feat records
+// explicitly identify these exact XPHB printings as their revised counterparts.
+const BMT_FEAT_ALTERNATIVES = {
+  ruined: { feature: 'Feature: Still Standing', names: ['Alert', 'Skilled', 'Tough'] },
+  rewarded: { feature: "Feature: Fortune's Favor", names: ['Lucky', 'Magic Initiate', 'Skilled'] },
+} as const
+
+export function getRevisedBackgroundFeatAlternatives(background: Background5e) {
+  if (background.sourceIdentityConflict || normalizeOwnerIdentity(background.source) !== 'bmt')
+    return undefined
+  const name = normalizeOwnerIdentity(background.name)
+  if (name !== 'ruined' && name !== 'rewarded') return undefined
+  const { feature, names } = BMT_FEAT_ALTERNATIVES[name]
+  const blocks = asArray(background.feats)
+  const keys = blocks.map((block) => {
+    const entries = Object.entries(asObject(block))
+    return entries.length === 1 && entries[0][1] === true
+      ? normalizeOwnerIdentity(entries[0][0])
+      : undefined
+  })
+  if (
+    keys.length !== names.length ||
+    !names.every((feat) => keys.includes(`${feat.toLowerCase()}|phb`))
+  )
+    return undefined
+  const featureEntries = asArray(background.entries)
+    .map(asObject)
+    .filter((entry) => entry.name === feature)
+  if (
+    featureEntries.length !== 1 ||
+    !asArray(featureEntries[0].entries).some((line) => {
+      if (typeof line !== 'string') return false
+      const declaration = /You gain the (.+?) feat \(your choice\)/.exec(line)?.[1]
+      if (!declaration) return false
+      const refs = Array.from(
+        declaration.matchAll(/\{@feat ([^|}]+)(?:\|([^}]+))?\}/g),
+        ([, feat, source]) =>
+          `${normalizeOwnerIdentity(feat)}|${normalizeOwnerIdentity(source ?? 'PHB')}`,
+      )
+      return (
+        refs.length === keys.length &&
+        refs.every((ref) => keys.includes(ref)) &&
+        new Set(refs).size === keys.length
+      )
+    })
+  )
+    return undefined
+  return { oneFromExactFeats: names.map((name) => ({ name, source: 'XPHB' })) }
+}
 
 export function normalizeBackgroundOriginRules(
   background: Pick<Background5e, 'name' | 'source' | 'ability' | 'feats'>,

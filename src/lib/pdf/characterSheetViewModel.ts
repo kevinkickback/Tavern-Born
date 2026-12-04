@@ -22,6 +22,7 @@ import {
 import { getCharacterClassResources } from '@/lib/calculations/classResources'
 import { getEffectiveDefensiveTraits } from '@/lib/calculations/defensiveTraits'
 import type { EffectResolutionContext } from '@/lib/calculations/effects'
+import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getProficiencyBonus } from '@/lib/calculations/gameRules'
 import { getHitDiceUsedTotal, getHitDiePoolId } from '@/lib/calculations/hitDice'
 import {
@@ -89,7 +90,7 @@ import {
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { renderEntriesToText } from '@/lib/entryText'
 import { resolveFixedFeatGrant } from '@/lib/featGrants'
-import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import { getFeatSelectionKey, hasExactFeatOptions } from '@/lib/provenance/featSelectionIdentity'
 import { toDisplayName } from '@/lib/provenance/normalization'
 import type {
   Background5e,
@@ -833,13 +834,21 @@ function getSheetFeats(
   let currentFeats: Feat5e[] | undefined
   for (const choice of character.provenance?.choices ?? []) {
     if (choice.domain !== 'feats' || !ORIGIN_FEAT_OWNERS.has(choice.sourceTag.sourceType)) continue
+    currentFeats ??= Object.values(currentLookups.featsByKey ?? {})
+    const eligible = hasExactFeatOptions(choice.optionPool)
+      ? resolveCurrentOriginFeatChoicePool(
+          currentFeats,
+          choice,
+          character,
+          Object.values(currentLookups.backgroundsByKey ?? {}),
+        ).eligibleFeats
+      : currentFeats
     for (const reference of choice.selectedRefs ?? []) {
       if (!reference.name.trim() || !reference.source?.trim()) continue
       const key = getFeatSelectionKey(reference)
       if (seen.has(key)) continue
       seen.add(key)
-      currentFeats ??= Object.values(currentLookups.featsByKey ?? {})
-      const matches = currentFeats.filter((feat) => getFeatSelectionKey(feat) === key)
+      const matches = eligible.filter((feat) => getFeatSelectionKey(feat) === key)
       const feat =
         matches.length === 1 && !matches[0].sourceIdentityConflict ? matches[0] : undefined
       selected.push({

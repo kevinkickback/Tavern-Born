@@ -1,6 +1,11 @@
+// @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import {
+  resolveCurrentOriginFeatChoicePool,
+  resolveFeatChoicePool,
+} from '@/lib/calculations/featChoices'
 import { synchronizeCreatorRaceChoices } from '@/lib/character/commands/creatorRaceChoices'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
@@ -8,6 +13,7 @@ import {
   resolveFeatChoiceCommand,
 } from '@/lib/character/commands/featCommands'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
+import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { getCharacterReadiness } from '@/lib/readiness/characterReadiness'
 import type { Background5e, Class5e, Feat5e, Race5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -21,6 +27,123 @@ const BACKGROUND: Background5e = {
 }
 
 const resolveRaceChoiceOptions = () => []
+
+test('reopens one Rewarded feat with its setup and retracts only that choice on replacement', () => {
+  const background: Background5e = {
+    name: 'Rewarded',
+    source: 'BMT',
+    feats: [{ 'lucky|phb': true }, { 'magic initiate|phb': true }, { 'skilled|phb': true }],
+    entries: [
+      {
+        name: "Feature: Fortune's Favor",
+        entries: [
+          'You gain the {@feat Lucky}, {@feat Magic Initiate}, or {@feat Skilled} feat (your choice).',
+        ],
+      },
+    ],
+  }
+  const build = (originSystem: '2014' | '2024') =>
+    buildInitialCharacter(
+      { initial: { name: 'Rewarded Origin Journey', originSystem }, background },
+      new Map(),
+      resolveRaceChoiceOptions,
+    )
+  const classic = build('2014')
+  expect(classic.provenance.choices.filter(({ domain }) => domain === 'feats')).toEqual([])
+
+  const draft = build('2024')
+  expect(draft.provenance.feats).toEqual({})
+  const choices = draft.provenance.choices.filter(({ domain }) => domain === 'feats')
+  expect(choices).toHaveLength(1)
+  const [choice] = choices
+  expect(choice).toMatchObject({
+    chooseCount: 1,
+    status: 'pending',
+    sourceTag: { sourceRef: 'BMT' },
+  })
+
+  const skilled = { name: 'Skilled', source: 'XPHB' }
+  const oldSkilled = { ...skilled, source: 'PHB' }
+  const lucky = { name: 'Lucky', source: 'XPHB' }
+  const magicInitiate = { name: 'Magic Initiate', source: 'XPHB' }
+  const unrelated = { name: 'Tough', source: 'XPHB' }
+  expect(
+    resolveFeatChoicePool([oldSkilled, skilled, lucky, magicInitiate, unrelated], choice.optionPool)
+      .eligibleFeats,
+  ).toEqual([skilled, lucky, magicInitiate])
+  expect(
+    resolveFeatChoicePool(
+      [oldSkilled, skilled, { ...skilled, sourceIdentityConflict: true }],
+      choice.optionPool,
+    ).eligibleFeats,
+  ).toEqual([])
+
+  const select = (character: typeof draft, feat: Feat5e) =>
+    applyCharacterCommandResult(
+      character,
+      resolveFeatChoiceCommand(character, character.provenance, choice.id, feat),
+    )
+  const selected = select(draft, skilled)
+  const configured = applyCharacterCommandResult(
+    selected,
+    commitFeatOptionsCommand(
+      selected,
+      selected.provenance,
+      { ...skilled, provenanceChoiceId: choice.id },
+      { skills: ['acrobatics', 'athletics', 'stealth'] },
+    ),
+  )
+  const reopened = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(configured)))
+  expect(reopened.proficiencies.skills).toContain('stealth')
+  expect(
+    reopened.provenance.choices.find(({ id }) => id === choice.id)?.selectedRefs,
+  ).toMatchObject([{ ...skilled, options: { skills: ['acrobatics', 'athletics', 'stealth'] } }])
+  for (const invalid of [oldSkilled, unrelated]) {
+    expect(
+      resolveFeatChoiceCommand(reopened, reopened.provenance, choice.id, invalid).provenanceUpdate,
+    ).toBe(reopened.provenance)
+  }
+
+  const currentFeat = {
+    ...skilled,
+    entries: ['Gain three proficiencies.'],
+    skillToolLanguageProficiencies: [{ choose: [{ from: ['anySkill', 'anyTool'], count: 3 }] }],
+  }
+  const withoutBackground = { featsByKey: { 'Skilled|XPHB': currentFeat } }
+  const restored = { ...withoutBackground, backgroundsByKey: { 'Rewarded|BMT': background } }
+  const loss = createCharacterCalculationContext(reopened, withoutBackground, restored)
+  const readiness = { includeBuildChoices: true, featsByKey: withoutBackground.featsByKey }
+  const review = getCharacterReadiness(reopened, { ...readiness, calculation: loss })
+  expect(review.blockingIssues.map(({ id }) => id)).toContain(`choice:${choice.id}`)
+  expect(review.buildChoices?.some(({ label }) => label === 'Skilled Options')).toBe(false)
+  const refresh = getCharacterReadiness(reopened, {
+    ...readiness,
+    calculation: createCharacterCalculationContext(reopened, restored),
+  })
+  expect(refresh.buildChoices?.find(({ label }) => label === 'Skilled Options')).toMatchObject({
+    status: 'complete',
+  })
+  expect(
+    resolveCurrentOriginFeatChoicePool([currentFeat, lucky], choice, reopened, []).eligibleFeats,
+  ).toEqual([])
+  expect(
+    resolveCurrentOriginFeatChoicePool([currentFeat, lucky], choice, reopened, [background])
+      .eligibleFeats,
+  ).toEqual([currentFeat, lucky])
+  expect(createCharacterSheetViewModel(reopened, restored, withoutBackground).feats).toMatchObject([
+    { ...skilled, description: '' },
+  ])
+  expect(createCharacterSheetViewModel(reopened, restored, restored).feats).toMatchObject([
+    { ...skilled, description: 'Gain three proficiencies.' },
+  ])
+
+  const replaced = select(reopened, lucky)
+  expect(replaced.provenance.choices.find(({ id }) => id === choice.id)?.selectedRefs).toEqual([
+    lucky,
+  ])
+  expect(Object.keys(replaced.provenance.feats)).toEqual(['lucky'])
+  expect(replaced.proficiencies.skills).not.toContain('stealth')
+})
 
 describe('buildInitialCharacter', () => {
   test('validates a new racial Skilled selection against choices already made elsewhere', () => {

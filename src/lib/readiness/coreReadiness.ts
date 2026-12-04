@@ -1,3 +1,4 @@
+import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { isKnownFeatExpertiseTarget } from '@/lib/5etools/featExpertiseRules'
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
@@ -5,6 +6,7 @@ import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
 import { isPointBuyComplete } from '@/lib/calculations/abilityScoreMethods'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getRacialSourceDisplayName } from '@/lib/calculations/raceDisplay'
 import {
   buildChoiceKey,
@@ -27,7 +29,9 @@ import {
   featSetupReadinessId,
   provenanceChoiceReadinessId,
 } from '@/lib/navigation/readinessFocus'
+import { getFeatSelectionKey, hasExactFeatOptions } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeGenericToolChoice } from '@/lib/provenance/normalization'
+import type { ChoiceRecord } from '@/lib/provenance/types'
 import type { Feat5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
 import { readinessIssue } from './readinessIssue'
@@ -146,10 +150,35 @@ const buildProvenanceLabels = {
   featOptions: 'Feat Options',
 } as const
 
+function isUnavailableExactOriginFeatChoice(
+  character: Character,
+  choice: ChoiceRecord,
+  originLookups: EntityLookupSet | undefined,
+) {
+  if (choice.domain !== 'feats' || !originLookups || !hasExactFeatOptions(choice.optionPool))
+    return false
+  const { eligibleFeats } = resolveCurrentOriginFeatChoicePool(
+    Object.values(originLookups.featsByKey ?? {}),
+    choice,
+    character,
+    Object.values(originLookups.backgroundsByKey ?? {}),
+  )
+  return (
+    eligibleFeats.length === 0 ||
+    (choice.selected.length > 0 &&
+      (choice.selectedRefs?.length !== choice.selected.length ||
+        choice.selectedRefs.some(
+          (ref) =>
+            !eligibleFeats.some((feat) => getFeatSelectionKey(feat) === getFeatSelectionKey(ref)),
+        )))
+  )
+}
+
 export function validateProvenanceChoices(
   character: Character,
   collect?: CollectBuildChoice,
   featsByKey?: Readonly<Record<string, Feat5e>>,
+  originLookups?: EntityLookupSet,
 ): CharacterReadinessIssue[] {
   const sectionByDomain = {
     skills: 'proficiencies',
@@ -194,8 +223,12 @@ export function validateProvenanceChoices(
   return (character.provenance?.choices ?? []).flatMap((choice) => {
     const { domain, sourceTag: tag } = choice
     const genericTool = domain === 'tools' && choice.selected.some(normalizeGenericToolChoice)
+    const unavailable = isUnavailableExactOriginFeatChoice(character, choice, originLookups)
     const incomplete =
-      choice.status !== 'resolved' || choice.selected.length !== choice.chooseCount || genericTool
+      unavailable ||
+      choice.status !== 'resolved' ||
+      choice.selected.length !== choice.chooseCount ||
+      genericTool
     const canShowInBuild =
       domain !== 'equipment' && domain !== 'abilityBonuses' && tag.sourceType !== 'manual'
     if (!incomplete && !(collect && canShowInBuild)) return []
@@ -236,13 +269,14 @@ export function validateProvenanceChoices(
           choice.selectedRefs?.map((value) => buildChoiceSource(value.name, value.source)) ??
           choice.selected,
         required: choice.chooseCount > 0,
-        status: missingFeat
-          ? 'unavailable'
-          : !incomplete
-            ? 'complete'
-            : genericTool || choice.selected.length >= choice.chooseCount
-              ? 'invalid'
-              : 'incomplete',
+        status:
+          unavailable || missingFeat
+            ? 'unavailable'
+            : !incomplete
+              ? 'complete'
+              : genericTool || choice.selected.length >= choice.chooseCount
+                ? 'invalid'
+                : 'incomplete',
         progress: { selected: choice.selected.length, required: choice.chooseCount },
         editor:
           section === 'proficiencies'
@@ -272,9 +306,11 @@ export function validateProvenanceChoices(
                 ? ownerName
                 : choice.sourceTag.label
             }`,
-            genericTool
-              ? 'Clear the saved tool category and choose a specific tool.'
-              : `${ownerName} offers ${choice.chooseCount} ${choice.domain} ${choice.chooseCount === 1 ? 'selection' : 'selections'}; ${choice.selected.length} chosen.`,
+            unavailable
+              ? 'Restore the sources for the origin feat choice, or clear the saved feat to choose from available options.'
+              : genericTool
+                ? 'Clear the saved tool category and choose a specific tool.'
+                : `${ownerName} offers ${choice.chooseCount} ${choice.domain} ${choice.chooseCount === 1 ? 'selection' : 'selections'}; ${choice.selected.length} chosen.`,
             destination,
           ),
         ]
@@ -287,6 +323,7 @@ export function validateFeatSetup(
   featsByKey: Readonly<Record<string, Feat5e>> | undefined,
   featExpertiseFeats?: readonly Feat5e[],
   collect?: CollectBuildChoice,
+  originLookups?: EntityLookupSet,
 ): CharacterReadinessIssue[] {
   if (!featsByKey) return []
   const featCatalog = featExpertiseFeats ?? Object.values(featsByKey)
@@ -324,7 +361,11 @@ export function validateFeatSetup(
       })),
     ),
     ...(character.provenance?.choices ?? [])
-      .filter((choice) => choice.domain === 'feats')
+      .filter(
+        (choice) =>
+          choice.domain === 'feats' &&
+          !isUnavailableExactOriginFeatChoice(character, choice, originLookups),
+      )
       .flatMap((choice) =>
         (choice.selectedRefs ?? choice.selected.map((name) => ({ name }))).map((selection) => ({
           ...selection,

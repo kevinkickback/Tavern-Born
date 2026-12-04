@@ -7,6 +7,16 @@ export function getFeatSelectionKey(feat: { name: string; source?: string }): st
   return JSON.stringify([normalizeOwnerIdentity(feat.name), normalizeOwnerIdentity(feat.source)])
 }
 
+const EXACT_FEAT_OPTION_PREFIX = 'feat:'
+
+export function getExactFeatOptionKey(feat: { name: string; source?: string }): string {
+  return EXACT_FEAT_OPTION_PREFIX + getFeatSelectionKey(feat)
+}
+
+export function hasExactFeatOptions(optionPool: readonly string[]): boolean {
+  return optionPool.some((option) => option.startsWith(EXACT_FEAT_OPTION_PREFIX))
+}
+
 export function getSelectedFeatOwnerKey(kind: FeatSelectionKind): string {
   return `selection:${kind}`
 }
@@ -18,7 +28,8 @@ export function getOriginFeatChoicePrefix(type: string, name: string) {
 export function isOriginFeatHistoryOwner(owner: string, origin: { type: string; name: string }) {
   const prefix = `choice:${getOriginFeatChoicePrefix(origin.type, origin.name)}`
   return (
-    owner.startsWith(prefix) && /^(any|category):(?:0|[1-9]\d*)$/.test(owner.slice(prefix.length))
+    owner.startsWith(prefix) &&
+    /^(any|category|named):(?:0|[1-9]\d*)$/.test(owner.slice(prefix.length))
   )
 }
 

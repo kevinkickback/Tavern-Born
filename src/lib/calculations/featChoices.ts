@@ -1,5 +1,13 @@
-import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
-import type { Feat5e } from '@/types/5etools'
+import { getRevisedBackgroundFeatAlternatives } from '@/lib/5etools/backgroundRuleNormalization'
+import {
+  getExactFeatOptionKey,
+  getFeatSelectionKey,
+  hasExactFeatOptions,
+} from '@/lib/provenance/featSelectionIdentity'
+import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import type { ChoiceRecord } from '@/lib/provenance/types'
+import type { Background5e, Feat5e } from '@/types/5etools'
+import type { Character } from '@/types/character'
 
 /** Keep saved exact selections available for confirmation when their catalog is missing. */
 export function buildFeatModalFeats<T extends { name: string; source?: string }>({
@@ -23,11 +31,59 @@ export interface FeatChoicePoolResolution {
   initialFilters?: Record<string, Set<string>>
 }
 
+export function resolveCurrentOriginFeatChoicePool(
+  feats: Feat5e[],
+  choice: ChoiceRecord,
+  character: Pick<Character, 'background' | 'backgroundSource' | 'originSystem'>,
+  backgrounds: readonly Background5e[],
+): FeatChoicePoolResolution {
+  if (!hasExactFeatOptions(choice.optionPool))
+    return resolveFeatChoicePool(feats, choice.optionPool)
+
+  const name = normalizeOwnerIdentity(choice.sourceTag.sourceName)
+  const source = normalizeOwnerIdentity(choice.sourceTag.sourceRef)
+  if (
+    character.originSystem !== '2024' ||
+    choice.sourceTag.sourceType !== 'background' ||
+    name !== normalizeOwnerIdentity(character.background) ||
+    source !== normalizeOwnerIdentity(character.backgroundSource)
+  )
+    return { eligibleFeats: [] }
+
+  const matches = backgrounds.filter(
+    (background) =>
+      normalizeOwnerIdentity(background.name) === name &&
+      normalizeOwnerIdentity(background.source) === source,
+  )
+  const declaration = matches.length === 1 && getRevisedBackgroundFeatAlternatives(matches[0])
+  const pool = declaration
+    ? declaration.oneFromExactFeats
+        .map(getExactFeatOptionKey)
+        .filter((key) => choice.optionPool.includes(key))
+    : []
+  return pool.length ? resolveFeatChoicePool(feats, pool) : { eligibleFeats: [] }
+}
+
 export function resolveFeatChoicePool(
   feats: Feat5e[],
   optionPool: string[],
 ): FeatChoicePoolResolution {
   if (optionPool.length === 0) return { eligibleFeats: feats }
+
+  if (hasExactFeatOptions(optionPool)) {
+    const allowed = new Set(optionPool)
+    const candidates = feats.filter((feat) => allowed.has(getExactFeatOptionKey(feat)))
+    const counts = new Map<string, number>()
+    for (const feat of candidates) {
+      const key = getFeatSelectionKey(feat)
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    return {
+      eligibleFeats: candidates.filter(
+        (feat) => !feat.sourceIdentityConflict && counts.get(getFeatSelectionKey(feat)) === 1,
+      ),
+    }
+  }
 
   const categories = optionPool
     .filter((entry) => entry.startsWith('category:'))

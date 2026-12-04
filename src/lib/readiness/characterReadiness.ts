@@ -47,7 +47,12 @@ export function getCharacterReadiness(
   const issues: CharacterReadinessIssue[] = [
     ...validateIdentity(character),
     ...validateBaseScores(character),
-    ...validateProvenanceChoices(character, collect, context.featsByKey),
+    ...validateProvenanceChoices(
+      character,
+      collect,
+      context.featsByKey,
+      context.calculation?.lookups.primary,
+    ),
   ]
   const calculation = context.calculation
   if (calculation) {
@@ -64,6 +69,7 @@ export function getCharacterReadiness(
       context.featsByKey,
       calculation?.lookups.primary.featExpertiseFeats,
       collect,
+      calculation?.lookups.primary,
     ),
     ...validateEquipment(character, calculation ?? undefined),
     ...validateStartingEquipment(character, calculation ?? undefined),

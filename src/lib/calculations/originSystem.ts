@@ -1,4 +1,7 @@
-import { normalizeBackgroundOriginRules } from '@/lib/5etools/backgroundRuleNormalization'
+import {
+  getRevisedBackgroundFeatAlternatives,
+  normalizeBackgroundOriginRules,
+} from '@/lib/5etools/backgroundRuleNormalization'
 import { hasRaceAbilityOriginGrants } from '@/lib/provenance/raceOwnership'
 import type { Background5e, Race5e } from '@/types/5etools'
 import type { OriginSystem } from '@/types/character'
@@ -121,11 +124,12 @@ export function normalizeBackgroundForOriginSystem(
 
   const normalizedRules =
     background.normalizedOriginRules ?? normalizeBackgroundOriginRules(background)
+  const alternatives = getRevisedBackgroundFeatAlternatives(background)
 
   return {
     ...background,
     ability: normalizedRules.ability,
-    feats: normalizedRules.feats,
+    feats: alternatives ? [alternatives] : normalizedRules.feats,
     ...(normalizedRules.fallbackSource
       ? { _tavernBornOriginFallback: normalizedRules.fallbackSource }
       : {}),

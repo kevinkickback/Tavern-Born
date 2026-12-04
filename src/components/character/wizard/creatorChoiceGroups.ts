@@ -9,7 +9,7 @@ import {
   type FeatOptionStep,
   hasFeatOptions,
 } from '@/lib/5etools/parsers/featOptions'
-import { resolveFeatChoicePool } from '@/lib/calculations/featChoices'
+import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getNormalizedItemTraits } from '@/lib/calculations/itemClassification'
 import { hasArmorProficiency } from '@/lib/calculations/itemEquippable'
 import { is2024OriginLanguageChoice, isCommonLanguage } from '@/lib/calculations/languageOrigin'
@@ -549,7 +549,8 @@ export function getCreatorChoiceGroups(
     if (domain === 'feats') {
       return (
         choice.selected.length > 0 ||
-        resolveFeatChoicePool(rules.feats, choice.optionPool).eligibleFeats.length > 0
+        resolveCurrentOriginFeatChoicePool(rules.feats, choice, character, rules.backgrounds)
+          .eligibleFeats.length > 0
       )
     }
     if (

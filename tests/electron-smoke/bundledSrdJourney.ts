@@ -18,7 +18,9 @@ interface CharacterOptions {
   background: RegExp
   revised?: boolean
   sourcePreset?: 'Standard'
+  enableSourcebook?: RegExp
   chooseRaceDetails?: (dialog: Locator) => Promise<void>
+  chooseBackgroundDetails?: (dialog: Locator) => Promise<void>
 }
 
 async function expectDialogFitsWindow(dialog: Locator) {
@@ -57,6 +59,8 @@ async function createCharacter(page: Page, options: CharacterOptions) {
   if (options.sourcePreset) {
     await dialog.getByRole('button', { name: options.sourcePreset, exact: true }).click()
   }
+  if (options.enableSourcebook)
+    await dialog.getByRole('button', { name: options.enableSourcebook }).click()
   await dialog.getByRole('button', { name: 'Next' }).click()
   await dialog.getByRole('button', { name: options.race }).click()
   await options.chooseRaceDetails?.(dialog)
@@ -64,7 +68,7 @@ async function createCharacter(page: Page, options: CharacterOptions) {
   await dialog.getByRole('button', { name: options.className }).click()
 
   const classSkills = dialog.getByRole('combobox', { name: /^Skill Proficiency · Fighter/ })
-  for (const skill of ['Perception', 'Survival']) {
+  for (const skill of ['Perception', 'Animal Handling']) {
     await classSkills.click()
     await page.getByRole('option', { name: skill, exact: true }).click()
   }
@@ -116,11 +120,15 @@ async function createCharacter(page: Page, options: CharacterOptions) {
     await page.getByRole('option', { name: 'STR', exact: true }).click()
     await dialog.getByRole('combobox', { name: 'Background ability bonus +1' }).click()
     await page.getByRole('option', { name: 'CON', exact: true }).click()
-    const tool = dialog.getByRole('combobox', { name: /^Tool Proficiency · Soldier/ })
+    const tool = dialog.getByRole('combobox', { name: /^Tool Proficiency ·/ })
     await tool.click()
     await page.getByRole('option', { name: 'Dice Set', exact: true }).click()
-    await dialog.getByRole('combobox', { name: 'Background starting equipment choice 1' }).click()
-    await page.getByRole('option', { name: '50 gp', exact: true }).click()
+    if (options.chooseBackgroundDetails) {
+      await options.chooseBackgroundDetails(dialog)
+    } else {
+      await dialog.getByRole('combobox', { name: 'Background starting equipment choice 1' }).click()
+      await page.getByRole('option', { name: '50 gp', exact: true }).click()
+    }
   } else {
     const symbol = dialog.getByRole('combobox', { name: /Choose holy symbol/ })
     await symbol.click()
@@ -331,7 +339,7 @@ test('creates and reloads both rules generations using only the Included SRD', a
   }
 })
 
-test('keeps the configured Aarakocra origin choice from Creator through its earned spell and PDF', async ({
+test('keeps the configured Aarakocra and Ruined origin choices from Creator through the PDF', async ({
   browserName: _browserName,
 }, testInfo) => {
   const dataRoot = resolve('data')
@@ -371,14 +379,26 @@ test('keeps the configured Aarakocra origin choice from Creator through its earn
     await library.click()
 
     const name = 'Aarakocra Origin Journey'
+    const chooseRuinedFeat = async (name: string) => {
+      const picker = page.getByRole('dialog', { name: 'Select Feats', exact: true })
+      await expect(
+        picker.getByRole('button', { name: /^(Alert|Skilled|Tough)\s+XPHB/i }),
+      ).toHaveCount(3)
+      await expect(
+        picker.getByRole('button', { name: /^(Alert|Skilled|Tough)\s+PHB/i }),
+      ).toHaveCount(0)
+      await picker.getByRole('button', { name: new RegExp(`^${name}\\s+XPHB`, 'i') }).click()
+      await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
+    }
     await createCharacter(page, {
       name,
       ruleset: /5\.5e Revised/,
       race: /Aarakocra\s+MPMM/,
       className: /Fighter\s+XPHB/,
-      background: /Soldier\s+XPHB/,
+      background: /Ruined\s+BMT/,
       revised: true,
       sourcePreset: 'Standard',
+      enableSourcebook: /The Book of Many Things\s+BMT/,
       chooseRaceDetails: async (dialog) => {
         await dialog.getByRole('combobox', { name: 'Aarakocra spellcasting ability' }).click()
         await expect(page.getByRole('option')).toHaveText(['Intelligence', 'Wisdom', 'Charisma'])
@@ -386,6 +406,10 @@ test('keeps the configured Aarakocra origin choice from Creator through its earn
         await expect(
           dialog.getByRole('button', { name: 'Remove Wisdom as Aarakocra spellcasting ability' }),
         ).toBeVisible()
+      },
+      chooseBackgroundDetails: async (dialog) => {
+        await dialog.getByRole('button', { name: 'Choose feat', exact: true }).click()
+        await chooseRuinedFeat('Tough')
       },
     })
 
@@ -397,18 +421,23 @@ test('keeps the configured Aarakocra origin choice from Creator through its earn
       originSystem: '2024',
       race: 'Aarakocra',
       raceSource: 'MPMM',
-      background: 'Soldier',
-      backgroundSource: 'XPHB',
+      background: 'Ruined',
+      backgroundSource: 'BMT',
       classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 1 }],
     })
-    expect(created.provenance.feats['savage attacker']).toContainEqual(
-      expect.objectContaining({
-        sourceType: 'background',
-        sourceName: 'Soldier',
-        sourceRef: 'XPHB',
-        grantSource: 'xphb',
-      }),
-    )
+    const originChoice = (character: typeof created) =>
+      character.provenance.choices.find(
+        ({ domain, sourceTag }) => domain === 'feats' && sourceTag.sourceType === 'background',
+      )
+    const backgroundFeats = (character: typeof created) =>
+      Object.entries(character.provenance.feats)
+        .filter(([, tags]) => tags.some(({ sourceType }) => sourceType === 'background'))
+        .map(([name]) => name)
+    expect(originChoice(created)).toMatchObject({
+      sourceTag: { sourceName: 'Ruined', sourceRef: 'BMT' },
+      selectedRefs: [{ name: 'Tough', source: 'XPHB' }],
+    })
+    expect(backgroundFeats(created)).toEqual(['tough'])
     expect(created.spells.spellProfiles.find(({ type }) => type === 'racial')).toMatchObject({
       castingAbility: 'wis',
       spellsKnown: [],
@@ -417,6 +446,17 @@ test('keeps the configured Aarakocra origin choice from Creator through its earn
     await page.reload()
     await library.click()
     await openCharacter(page, name)
+    await page.getByRole('link', { name: 'Build', exact: true }).click()
+    await page.getByRole('link', { name: 'Background', exact: true }).click()
+    await page.getByRole('button', { name: 'Remove Tough from Origin Feat', exact: true }).click()
+    await page.getByRole('button', { name: 'Choose feat', exact: true }).click()
+    await chooseRuinedFeat('Alert')
+    await page.getByRole('banner').getByRole('button', { name: 'Save character' }).click()
+    await expect
+      .poll(async () => originChoice(await readCharacter())?.selectedRefs)
+      .toEqual([{ name: 'Alert', source: 'XPHB' }])
+    expect(backgroundFeats(await readCharacter())).toEqual(['alert'])
+    await page.getByRole('button', { name: 'Editor', exact: true }).click()
     const spells = page.getByRole('link', { name: 'Spells', exact: true })
     const racial = page.getByRole('tab', { name: /^Racial/ })
     const racialSpells = page.getByRole('region', { name: 'Racial spells', exact: true })
@@ -487,11 +527,12 @@ test('keeps the configured Aarakocra origin choice from Creator through its earn
     await expect.poll(() => existsSync(pdfPath)).toBe(true)
     const document = await PDFDocument.load(await readFile(pdfPath))
     const form = document.getForm()
-    expect(form.getTextField('Text_2').getText()).toBe('Soldier')
+    expect(form.getTextField('Text_2').getText()).toBe('Ruined')
     expect(form.getTextField('Text_3').getText()).toBe('Aarakocra')
     expect(form.getTextField('Text_60').getText()).toMatch(
-      /Savage Attacker:.*roll the weapon's damage dice twice/i,
+      /Alert:.*(?:Initiative Proficiency|Initiative Swap)/i,
     )
+    expect(form.getTextField('Text_60').getText()).not.toMatch(/(?:Tough|Skilled):/)
     expect(form.getTextField('Text_230').getText()).toBe('Wisdom')
     expect(form.getTextField('Text_122').getText()).toBe('Gust of Wind')
     expect(form.getTextField('Text_92').getText()).toBe('2')

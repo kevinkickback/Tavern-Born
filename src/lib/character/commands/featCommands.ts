@@ -37,6 +37,7 @@ import {
   resolveChoice,
   resolveChoiceRecord,
 } from '@/lib/provenance'
+import { getExactFeatOptionKey, hasExactFeatOptions } from '@/lib/provenance/featSelectionIdentity'
 import { getRepeatedFeatOptionDomains } from '@/lib/provenance/featSelectionValidation'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type {
@@ -130,6 +131,11 @@ export function resolveFeatChoiceCommand(
   )
   if (choices.length !== 1) return { characterPatch: {}, provenanceUpdate: ledger }
   const choice = choices[0]
+  if (
+    hasExactFeatOptions(choice.optionPool) &&
+    !choice.optionPool.includes(getExactFeatOptionKey(feat))
+  )
+    return { characterPatch: {}, provenanceUpdate: ledger }
 
   let workingCharacter = character
   let provenanceUpdate = ledger

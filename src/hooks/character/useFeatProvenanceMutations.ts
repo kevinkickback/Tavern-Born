@@ -4,6 +4,7 @@ import { useStore } from 'zustand'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
+import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { captureFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
 import { captureSkilledSkillHistory } from '@/lib/character/characterSkilledHistory'
 import type { CharacterCommandResult } from '@/lib/character/commands/commandResult'
@@ -19,12 +20,27 @@ import {
 } from '@/lib/character/commands/featCommands'
 import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
 import { withAdditionalFeatSkillProficiencies } from '@/lib/character/featSkillSelections'
-import type { ChoiceDomain, ProvenanceLedger } from '@/lib/provenance/types'
+import { getFeatSelectionKey, hasExactFeatOptions } from '@/lib/provenance/featSelectionIdentity'
+import type { ChoiceDomain, ChoiceRecord, ProvenanceLedger } from '@/lib/provenance/types'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { emptyProvenance } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { Feat5e, Spell5e } from '@/types/5etools'
+import type { Feat5e, GameData, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
+
+function isCurrentFeatChoiceSelection(
+  rules: Pick<GameData, 'feats' | 'backgrounds'>,
+  choice: ChoiceRecord,
+  character: Character,
+  feat: { name: string; source?: string },
+) {
+  return resolveCurrentOriginFeatChoicePool(
+    rules.feats,
+    choice,
+    character,
+    rules.backgrounds,
+  ).eligibleFeats.some((option) => getFeatSelectionKey(option) === getFeatSelectionKey(feat))
+}
 
 export function useFeatProvenanceMutations(
   readAdditionalSkills?: (character: Character, feats: readonly Feat5e[]) => readonly string[],
@@ -88,10 +104,23 @@ export function useFeatProvenanceMutations(
 
   const resolveFeatChoiceSelection = useCallback(
     (choiceId: string, feat: { name: string; source?: string }) => {
-      if (!character) return
+      if (!character || editingStore.getState().activeCharacter !== character) return false
+      const choice = ledger.choices.find(({ id, domain }) => id === choiceId && domain === 'feats')
+      if (choice && hasExactFeatOptions(choice.optionPool)) {
+        const rules = filterCharacterGameData(useGameDataStore.getState().gameData, {
+          allowedSources: character.allowedSources,
+          originSystem: character.originSystem,
+          preferNewerPrintings: character.variantRules?.preferNewerPrintings,
+        })
+        if (!isCurrentFeatChoiceSelection(rules, choice, character, feat)) {
+          toast.info('The feat or its background is unavailable from the current sources.')
+          return false
+        }
+      }
       applyCommand(resolveFeatChoiceCommand(character, ledger, choiceId, feat))
+      return true
     },
-    [character, ledger, applyCommand],
+    [character, ledger, applyCommand, editingStore],
   )
 
   const removeFeatChoiceSelection = useCallback(
@@ -143,6 +172,19 @@ export function useFeatProvenanceMutations(
           originSystem: latest.originSystem,
           preferNewerPrintings: latest.variantRules?.preferNewerPrintings,
         })
+        const choice =
+          feat.provenanceChoiceId &&
+          latest.provenance.choices.find(
+            ({ id, domain }) => id === feat.provenanceChoiceId && domain === 'feats',
+          )
+        if (
+          choice &&
+          hasExactFeatOptions(choice.optionPool) &&
+          !isCurrentFeatChoiceSelection(rules, choice, latest, feat)
+        )
+          throw new RangeError(
+            'The feat or its background is unavailable from the current sources.',
+          )
         const current = getCachedCharacterCalculationContext(latest, rules, gameData?.lookups)
         const result = confirmFeatOptionsCommand(latest, feat, oldOptions, newSelections, {
           effectiveCharacter: withAdditionalFeatSkillProficiencies(
