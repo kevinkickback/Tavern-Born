@@ -18,6 +18,11 @@ import {
   resolveClassChoiceOptions,
 } from '@/lib/character/classChoiceOptions'
 import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import {
+  removeFeatChoiceCommand,
+  resolveFeatChoiceCommand,
+} from '@/lib/character/commands/featCommands'
 import { setOptionalClassAdoptionCommand } from '@/lib/character/commands/optionalClassFeatureCommands'
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
@@ -778,11 +783,23 @@ describe('characterSheetPdf', () => {
     expect(map.textFields['P5.ASnotes.Notes.Left']).toContain('ORGANIZATION (CONTINUED)')
   })
 
-  test('2014 fills exact selected and fixed feat printings and magic-item descriptions', () => {
+  test('2014 prints exact fixed and chosen origin feats and retracts a cleared choice', () => {
+    const choiceId = 'subrace:variant:feats:any:0'
     const character = makeCharacterFixture({
       feats: [{ id: 'alert', name: 'Alert', source: 'PHB', description: '' }],
       provenance: {
         ...emptyProvenance(),
+        choices: [
+          {
+            id: choiceId,
+            domain: 'feats',
+            sourceTag: makeSourceTag('subrace', 'Variant', 'choice', 'PHB'),
+            chooseCount: 1,
+            optionPool: [],
+            selected: [],
+            status: 'pending',
+          },
+        ],
         feats: {
           alert: [
             { ...makeSourceTag('race', 'Human', 'fixed', 'PHB'), grantSource: 'phb' },
@@ -803,21 +820,50 @@ describe('characterSheetPdf', () => {
         },
       ],
     })
-    const viewModel = createCurrentCharacterSheetViewModel(character, {
+    const chosen = applyCharacterCommandResult(
+      character,
+      resolveFeatChoiceCommand(character, character.provenance, choiceId, {
+        name: ' Skilled ',
+        source: ' phb ',
+      }),
+    )
+    const lookups = {
       featsByKey: buildFeatLookup([
         { name: 'Alert', source: 'PHB', entries: ['Always ready.'] },
         { name: 'Alert', source: 'XPHB', entries: ['Initiative proficiency.'] },
+        { name: 'Skilled', source: 'PHB', entries: ['Three skills or tools.'] },
       ]),
       itemLookup: buildItemLookup([
         { name: 'Staff of Power', source: 'DMG', type: 'ST', entries: ['A powerful staff.'] },
       ]),
-    })
+    }
+    const viewModel = createCurrentCharacterSheetViewModel(chosen, lookups)
     const map = mapCharacterSheetViewModel(viewModel, '2014-custom')
     expect(map.textFields['Feat Description 1']).toBe('Always ready.')
     expect(map.textFields['Feat Name 2']).toBe('Alert')
     expect(map.textFields['Feat Description 2']).toBe('Initiative proficiency.')
-    expect(map.textFields['Feat Name 3']).toBe('')
+    expect(map.textFields['Feat Name 3']).toBe('Skilled')
+    expect(map.textFields['Feat Description 3']).toBe('Three skills or tools.')
     expect(map.textFields['Extra.Magic Item Description 1']).toBe('A powerful staff.')
+
+    const unavailable = createCharacterSheetViewModel(chosen, lookups, {
+      ...lookups,
+      featsByKey: buildFeatLookup([
+        { name: 'Skilled', source: 'XPHB', entries: ['Revised rules.'] },
+      ]),
+    })
+    expect(unavailable.feats.find(({ name }) => name === 'Skilled')).toMatchObject({
+      source: 'phb',
+      description: '',
+    })
+
+    const cleared = applyCharacterCommandResult(
+      chosen,
+      removeFeatChoiceCommand(chosen, chosen.provenance, choiceId, 'Skilled', 'PHB'),
+    )
+    expect(createCurrentCharacterSheetViewModel(cleared, lookups).feats).toEqual(
+      viewModel.feats.slice(0, 2),
+    )
   })
 
   test('2014 fills the active creature companion but ignores an inactive choice', async () => {

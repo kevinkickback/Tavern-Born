@@ -96,6 +96,7 @@ import type {
   Class5e,
   ClassFeature,
   Creature5e,
+  Feat5e,
   Organization5e,
   Race5e,
   SourceBook,
@@ -792,7 +793,13 @@ function buildDefensiveTraits(
   ]
 }
 
-function getSheetFeats(character: Character, sheetLookups: EntityLookupSet): Feat[] {
+const ORIGIN_FEAT_OWNERS = new Set(['race', 'subrace', 'background'])
+
+function getSheetFeats(
+  character: Character,
+  sheetLookups: EntityLookupSet,
+  currentLookups: EntityLookupSet,
+): Feat[] {
   const selected = [
     ...(character.feats ?? []),
     ...(character.specialFeats ?? []),
@@ -805,12 +812,12 @@ function getSheetFeats(character: Character, sheetLookups: EntityLookupSet): Fea
   }))
   const seen = new Set(selected.map(getFeatSelectionKey))
   const catalog = Object.values(sheetLookups.featsByKey ?? {})
-  // Fixed origin feats live in provenance. Project them without creating saved feat selections.
+  // Origin feats live in provenance. Project them without creating saved feat selections.
   for (const [name, tags] of Object.entries(character.provenance?.feats ?? {})) {
     for (const tag of tags) {
       const { sourceType, grantType, grantSource } = tag
       if (grantType !== 'fixed' || !grantSource?.trim()) continue
-      if (sourceType !== 'race' && sourceType !== 'subrace' && sourceType !== 'background') continue
+      if (!ORIGIN_FEAT_OWNERS.has(sourceType)) continue
       const key = getFeatSelectionKey({ name, source: grantSource })
       if (seen.has(key)) continue
       seen.add(key)
@@ -819,6 +826,26 @@ function getSheetFeats(character: Character, sheetLookups: EntityLookupSet): Fea
         id: `origin-feat:${key}`,
         name: feat?.name ?? toDisplayName(name),
         source,
+        description: renderEntriesToText(feat?.entries),
+      })
+    }
+  }
+  let currentFeats: Feat5e[] | undefined
+  for (const choice of character.provenance?.choices ?? []) {
+    if (choice.domain !== 'feats' || !ORIGIN_FEAT_OWNERS.has(choice.sourceTag.sourceType)) continue
+    for (const reference of choice.selectedRefs ?? []) {
+      if (!reference.name.trim() || !reference.source?.trim()) continue
+      const key = getFeatSelectionKey(reference)
+      if (seen.has(key)) continue
+      seen.add(key)
+      currentFeats ??= Object.values(currentLookups.featsByKey ?? {})
+      const matches = currentFeats.filter((feat) => getFeatSelectionKey(feat) === key)
+      const feat =
+        matches.length === 1 && !matches[0].sourceIdentityConflict ? matches[0] : undefined
+      selected.push({
+        id: `origin-feat:${key}`,
+        name: feat?.name ?? reference.name.trim(),
+        source: feat?.source ?? reference.source.trim(),
         description: renderEntriesToText(feat?.entries),
       })
     }
@@ -861,7 +888,7 @@ export function projectCharacterSheetViewModel(
   const classResourceSummary = unlimitedWildShape
     ? 'Wild Shape (Archdruid): Unlimited uses.'
     : undefined
-  const feats = getSheetFeats(character, rawLookups)
+  const feats = getSheetFeats(character, rawLookups, primaryLookups)
   const magicEquipment = character.equipment.filter(isMagicItem)
   const needsDescription = magicEquipment.filter((item) => !item.description?.trim() && item.source)
   const itemRules = resolveItemReferences(needsDescription, rawLookups.itemLookup)
