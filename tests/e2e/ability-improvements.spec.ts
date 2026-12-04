@@ -92,9 +92,15 @@ test('Ability Scores applies class improvements to totals and keeps Class in syn
     characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
   expect((await read()).history).toBeUndefined()
   await page.getByRole('button', { name: 'Save character' }).click()
-  await expect.poll(async () => (await read()).history?.entries.length).toBe(2)
+  await expect.poll(async () => (await read()).history?.entries.length).toBe(3)
   const slot = { name: 'Fighter', source: 'PHB', level: 4 }
   expect((await read()).history?.entries).toMatchObject([
+    {
+      kind: 'origin-racial-abilities',
+      race: { parent: { name: 'Trailborn', source: 'PHB' } },
+      before: { distribution: 0, choices: [] },
+      after: { distribution: 0, choices: [['dexterity']] },
+    },
     { kind: 'ability-improvement', slot, before: null, after: { strength: 2 } },
     { kind: 'ability-improvement', slot, before: { strength: 2 }, after: null },
   ])

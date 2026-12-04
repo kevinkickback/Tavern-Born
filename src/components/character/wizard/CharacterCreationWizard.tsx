@@ -67,6 +67,10 @@ import {
   buildInitialCharacter,
   getInitialEquipmentPolicy,
 } from '@/lib/character/commands/originSelectionCommand'
+import {
+  captureOriginChoiceHistory,
+  retainCreatorOriginHistory,
+} from '@/lib/character/originChoiceHistory'
 import { getEffectiveMaxHP } from '@/lib/characterUtils'
 import { resolveRaceGrantFilterOptions } from '@/lib/provenance/raceGrantFilterOptions'
 import { getEffectiveSources, normalizeSelectableAllowedSources } from '@/lib/sourceCompatibility'
@@ -77,6 +81,7 @@ import { createCharacterEditingDraft } from '@/store/characterEditingContext'
 import { parseCharacterUpdate, useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { AbilityScores, Character } from '@/types/character'
+import type { PendingOriginChoiceHistoryEntry } from '@/types/characterHistory'
 import {
   CreatorProficiencyOverlapDialog,
   type CreatorProficiencyOverlapDraft,
@@ -164,6 +169,14 @@ function sameWizardValue(left: unknown, right: unknown, sourceSelection = false)
   )
 }
 
+function originForm(data: CharacterWizardData) {
+  return {
+    ...data,
+    backgroundAsiBlockIndex: data.backgroundAsi?.blockIndex,
+    backgroundAsiChoices: data.backgroundAsi?.choices,
+  }
+}
+
 export function CharacterCreationWizard({
   open: requestedOpen,
   onOpenChange,
@@ -187,6 +200,7 @@ export function CharacterCreationWizard({
   const stepId = activeStep?.id
   const StepIcon = activeStep?.icon
   const [characterData, setCharacterData] = useState<CharacterWizardData>(INITIAL_CHARACTER_DATA)
+  const originHistory = useRef<PendingOriginChoiceHistoryEntry[]>([])
   const [choicesDraft, setChoicesDraft] = useState<{
     rulesKey: string
     raceSnapshot: Character
@@ -299,6 +313,7 @@ export function CharacterCreationWizard({
     acknowledgedOverlaps.current.clear()
     resetChoicesOrigin.current = null
     originalValues.current = {}
+    originHistory.current = []
     setCurrentStep(1)
     setCompletedThrough(0)
     setCharacterData(INITIAL_CHARACTER_DATA)
@@ -631,7 +646,16 @@ export function CharacterCreationWizard({
               hitPoints: { ...character.hitPoints, current: maximum },
             }),
           },
-          retainActiveChoiceHistory(editing?.pendingHistory ?? [], character),
+          [
+            ...captureOriginChoiceHistory({}, character, 'identities'),
+            ...[
+              ...retainCreatorOriginHistory(originHistory.current, character).filter(
+                ({ kind }) =>
+                  kind !== 'origin-racial-abilities' || character.originSystem !== '2024',
+              ),
+              ...retainActiveChoiceHistory(editing?.pendingHistory ?? [], character),
+            ].sort((left, right) => left.at.localeCompare(right.at)),
+          ],
         )
         setActiveCharacter(saved.id)
         resetAndClose()
@@ -894,6 +918,14 @@ export function CharacterCreationWizard({
       ) {
         originalValues.current[key] = characterData[key as keyof CharacterWizardData]
       }
+    }
+    if (changed) {
+      const opening = originForm(characterData)
+      const closing = originForm({ ...characterData, ...normalizedUpdates })
+      originHistory.current = [
+        ...retainCreatorOriginHistory(originHistory.current, closing, opening),
+        ...captureOriginChoiceHistory(opening, closing, 'options'),
+      ]
     }
     setCharacterData((previous) => ({ ...previous, ...normalizedUpdates }))
     setValidationError(null)

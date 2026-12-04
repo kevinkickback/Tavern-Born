@@ -9,6 +9,9 @@ import type {
   MysticDisciplineReplacement,
   OptionalClassFeatureOwner,
   Proficiencies,
+  RaceSize,
+  RaceSpellChoice,
+  RacialSpellContext,
   StartingItemReference,
 } from './character'
 import type { ClassSpellSelectionPolicy, ManagedClassSpellSlot } from './classCasting'
@@ -69,6 +72,33 @@ export type IndependentSpellHistoryChange = {
 type PendingIndependentSpellHistoryEntry = CharacterHistoryEvent &
   IndependentSpellHistoryChange & { actor: 'player' }
 
+export type RacialSpellAbility = 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
+
+export type RacialSpellHistoryChange = {
+  ownerLabel: string
+  context: RacialSpellContext
+  ownerType: 'race' | 'subrace'
+} & (
+  | { kind: 'racial-spell-suite'; before: string | null; after: string | null }
+  | {
+      kind: 'racial-spell-choice'
+      suiteId: string
+      choiceId: string
+      descriptor: Omit<RaceSpellChoice, 'id' | 'selected'>
+      before: string[]
+      after: string[]
+    }
+  | {
+      kind: 'racial-spell-ability'
+      suiteId: string
+      before: RacialSpellAbility | null
+      after: RacialSpellAbility | null
+    }
+)
+
+type PendingRacialSpellHistoryEntry = CharacterHistoryEvent &
+  RacialSpellHistoryChange & { actor: 'player' }
+
 export type CatalogHistoryReference = PrintedEntity &
   (
     | { kind: 'race' | 'background' | 'class' | 'feat'; parent?: never }
@@ -128,6 +158,32 @@ export interface PendingSkilledSkillHistoryEntry extends CharacterHistoryEvent, 
 
 type OriginHistoryOwner = PrintedEntity & { type: 'race' | 'subrace' | 'background' }
 export type LanguageChoiceHistoryOwner = OriginHistoryOwner | { type: 'origin-2024' }
+
+export type OriginChoiceHistoryChange = { ownerLabel: string } & (
+  | { kind: 'origin-race'; before: RacialSpellContext | null; after: RacialSpellContext | null }
+  | { kind: 'origin-background'; before: PrintedEntity | null; after: PrintedEntity | null }
+  | {
+      kind: 'origin-size'
+      race: RacialSpellContext
+      before: RaceSize | null
+      after: RaceSize | null
+    }
+  | {
+      kind: 'origin-racial-abilities'
+      race: RacialSpellContext
+      before: { distribution: 0 | 1; choices: Array<Array<AbilityName | null>> }
+      after: { distribution: 0 | 1; choices: Array<Array<AbilityName | null>> }
+    }
+  | {
+      kind: 'origin-background-abilities'
+      background: PrintedEntity
+      before: { distribution: number; choices: Array<AbilityName | null> }
+      after: { distribution: number; choices: Array<AbilityName | null> }
+    }
+)
+
+export type PendingOriginChoiceHistoryEntry = CharacterHistoryEvent &
+  OriginChoiceHistoryChange & { actor: 'player' }
 
 export interface PendingLanguageChoiceHistoryEntry extends CharacterHistoryEvent {
   actor: 'player'
@@ -295,9 +351,11 @@ type PendingRuntimeHistoryEntry = CharacterHistoryEvent & RuntimeHistoryChange &
 export type PendingPlayerHistoryEntry =
   | PendingSpellHistoryEntry
   | PendingIndependentSpellHistoryEntry
+  | PendingRacialSpellHistoryEntry
   | PendingClassProgressionHistoryEntry
   | PendingSkilledSkillHistoryEntry
   | PendingLanguageChoiceHistoryEntry
+  | PendingOriginChoiceHistoryEntry
   | PendingFeatAbilityHistoryEntry
   | PendingClassChoiceHistoryEntry
   | PendingEquipmentHistoryEntry

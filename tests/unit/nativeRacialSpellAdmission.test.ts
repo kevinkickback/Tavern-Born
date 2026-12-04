@@ -1,7 +1,15 @@
 import { expect, test } from 'vitest'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
+import { retainActiveChoiceHistory } from '@/lib/character/characterChoiceHistory'
+import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
 import { applyClassProgressionUpdate } from '@/lib/character/commands/classCommands'
+import { applySubraceSelectionCommand } from '@/lib/character/commands/raceCommands'
 import { setRacialSpellChoice } from '@/lib/character/commands/spellCommands'
+import { captureIndependentSpellHistory } from '@/lib/character/independentSpellHistory'
+import {
+  captureOriginChoiceHistory,
+  retainCreatorOriginHistory,
+} from '@/lib/character/originChoiceHistory'
 import type { Race5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -37,6 +45,60 @@ function choose(
   )
   return { ...character, ...result.characterPatch, provenance: result.provenanceUpdate }
 }
+
+test('Creator keeps an identical parent descriptor after changing ancestry and rejects a forged history pool', () => {
+  const alpha: Race5e = { name: 'Alpha', source: 'PHB' }
+  const beta: Race5e = { name: 'Beta', source: 'PHB' }
+  const parent = { ...race, subraces: [alpha, beta] }
+  const initial = makeNativeRacialCharacter(parent, alpha)
+  const original = profile(initial)
+  const choice = setRacialSpellChoice(
+    initial,
+    initial.provenance,
+    original.id,
+    original.choices![0].id,
+    ['mage hand|PHB'],
+    nativeRaceResolution(parent, alpha),
+  )
+  const chosen = { ...initial, ...choice.characterPatch, provenance: choice.provenanceUpdate }
+  const events = captureIndependentSpellHistory(choice.spellHistoryChanges)
+  const ancestry = applySubraceSelectionCommand(chosen, chosen.provenance, parent, beta, () => [], {
+    subraceIsNested: true,
+    previousSubrace: alpha,
+    previousSubraceIsNested: true,
+  })
+  const next = { ...chosen, ...ancestry.characterPatch, provenance: ancestry.provenanceUpdate }
+  expect(profile(next).choices?.[0].selected).toEqual(['mage hand|PHB'])
+  const retained = retainActiveChoiceHistory(events, next, chosen)
+  expect(retained).toEqual(events)
+  expect(retainActiveChoiceHistory(retained, next)).toEqual(events)
+  const openingForm = { ...chosen, raceSize: 'S' as const, raceAsiChoices: [['dexterity']] }
+  const formEntries = captureOriginChoiceHistory(chosen, openingForm, 'options')
+  const acceptingForm = { ...openingForm, subrace: beta.name, subraceSource: beta.source }
+  expect(formEntries.map(({ kind }) => kind)).toEqual(['origin-size', 'origin-racial-abilities'])
+  expect(retainCreatorOriginHistory(formEntries, acceptingForm, openingForm)).toEqual(formEntries)
+  expect(
+    retainCreatorOriginHistory(
+      formEntries,
+      {
+        ...acceptingForm,
+        raceSize: undefined,
+        raceAsiChoices: [],
+      },
+      openingForm,
+    ),
+  ).toEqual([])
+  const saved = characterPersistenceSchema.parse({
+    ...next,
+    history: appendCharacterHistory(undefined, retained),
+  })
+  const history = saved.history?.entries[0]
+  if (history?.kind !== 'racial-spell-choice' || !history.descriptor.pool)
+    throw new Error('Missing saved fixed-pool history')
+  expect(history.context.child).toEqual({ name: 'Alpha', source: 'PHB' })
+  history.descriptor.pool.push(history.descriptor.pool[0])
+  expect(characterPersistenceSchema.safeParse(saved).success).toBe(false)
+})
 
 test.each([
   'fixed declaration',

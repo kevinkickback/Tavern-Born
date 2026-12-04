@@ -16,6 +16,7 @@ import {
   getImportedCharacterName,
 } from '@/lib/character/characterTransfer'
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
+import { withOriginChoiceHistory } from '@/lib/character/originChoiceHistory'
 import { refreshRaceAbilityState } from '@/lib/character/raceAbilityState'
 import { refreshRacialDefenseState } from '@/lib/character/racialDefenseState'
 import { refreshSpecialSpellKinds } from '@/lib/character/specialSpellState'
@@ -634,7 +635,12 @@ export const useCharacterStore = create<CharacterState>()(
               editedDraft(
                 state.activeCharacter,
                 parsed.data,
-                withFeatChoiceHistory(state.activeCharacter, parsed.data, updates, events),
+                withOriginChoiceHistory(
+                  state.activeCharacter,
+                  parsed.data,
+                  updates,
+                  withFeatChoiceHistory(state.activeCharacter, parsed.data, updates, events),
+                ),
               ),
             )
             return
@@ -645,7 +651,12 @@ export const useCharacterStore = create<CharacterState>()(
             if (!previous) throw new Error('Character is no longer in the library')
             let parsed = parseCharacterUpdate(previous, updates)
             if (!parsed.data) throw new Error(parsed.error ?? 'Character could not be updated')
-            const accepted = withFeatChoiceHistory(previous, parsed.data, updates, events)
+            const accepted = withOriginChoiceHistory(
+              previous,
+              parsed.data,
+              updates,
+              withFeatChoiceHistory(previous, parsed.data, updates, events),
+            )
             if (previous.history || accepted.length) {
               parsed = parseCharacterData({
                 ...parsed.data,

@@ -10,6 +10,7 @@ import type { Character, CharacterClassEntry, SpellProfile } from '@/types/chara
 import type {
   IndependentSpellHistoryChange,
   PendingPlayerHistoryEntry,
+  RacialSpellHistoryChange,
 } from '@/types/characterHistory'
 import { getDailyClassSpellEntry } from './dailyClassSpells'
 import { isPlainSpellIdentityPart, isPlainSpellReference } from './managedClassSpellIdentity'
@@ -116,7 +117,7 @@ export function describeRetiredDailySpells(
 }
 
 export function captureIndependentSpellHistory(
-  changes: readonly IndependentSpellHistoryChange[] = [],
+  changes: readonly (IndependentSpellHistoryChange | RacialSpellHistoryChange)[] = [],
 ): PendingPlayerHistoryEntry[] {
   if (!changes.length) return []
   const operationId = crypto.randomUUID()

@@ -15,17 +15,25 @@ import {
 } from '@/lib/calculations/gameRules'
 import { getHitDiePoolId } from '@/lib/calculations/hitDice'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
+import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { sameClassChoiceHistoryValue } from '@/lib/character/characterClassChoiceHistory'
 import { matchesHistoryEpicBoonSlot } from '@/lib/character/characterFeatHistory'
+import {
+  matchesRacialSpellHistoryAbility,
+  matchesRacialSpellHistoryChoice,
+  matchesRacialSpellHistorySuite,
+} from '@/lib/character/characterRacialSpellHistory'
 import { getFighterStylePair } from '@/lib/character/fighterStyleChoices'
 import {
   allowsManagedSpellListBypass,
   isPlainSpellIdentityPart,
+  isPlainSpellReference,
 } from '@/lib/character/managedClassSpellIdentity'
 import {
   getInvalidOptionalClassAdoptionIndexes,
   getOptionalClassAdoptionRule,
 } from '@/lib/character/optionalClassFeatureIdentity'
+import { raceHistoryAddress } from '@/lib/character/originChoiceHistory'
 import { isReservedProficiencyCheckNoteId } from '@/lib/provenance/conditionalProficiencyIdentity'
 import {
   getFeatSelectionKey,
@@ -33,7 +41,10 @@ import {
   isOriginFeatHistoryOwner,
 } from '@/lib/provenance/featSelectionIdentity'
 import { getInvalidFeatSelectionPaths } from '@/lib/provenance/featSelectionValidation'
-import { getInvalidNativeRacialSpellPaths } from '@/lib/provenance/nativeRacialSpellValidation'
+import {
+  getInvalidNativeRacialSpellPaths,
+  validateNativeRacialSpellDescriptor,
+} from '@/lib/provenance/nativeRacialSpellValidation'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { getInvalidRaceAbilityChoicePaths } from '@/lib/provenance/raceAbilityChoiceIdentity'
 import {
@@ -602,6 +613,140 @@ const choiceHistoryOwner = z
   .refine(({ subclassName, subclassSource }) => !!subclassName === !!subclassSource)
 const historyClassLevel = z.number().int().min(1).max(MAX_CHARACTER_LEVEL)
 
+const originRaceContext = z
+  .object({
+    parent: historyClassOwner,
+    child: historyClassOwner.optional(),
+  })
+  .strict()
+const originRaceHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('origin-race'),
+    before: originRaceContext.nullable(),
+    after: originRaceContext.nullable(),
+  })
+  .strict()
+  .refine(({ before, after }) => raceHistoryAddress(before) !== raceHistoryAddress(after))
+const originBackgroundHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('origin-background'),
+    before: historyClassOwner.nullable(),
+    after: historyClassOwner.nullable(),
+  })
+  .strict()
+  .refine(
+    ({ before, after }) =>
+      normalizeOwnerIdentity(before?.name) !== normalizeOwnerIdentity(after?.name) ||
+      normalizeOwnerIdentity(before?.source) !== normalizeOwnerIdentity(after?.source),
+  )
+const historyRaceSize = z.enum(['T', 'S', 'M', 'L', 'H', 'G']).nullable()
+const originSizeHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('origin-size'),
+    race: originRaceContext,
+    before: historyRaceSize,
+    after: historyRaceSize,
+  })
+  .strict()
+  .refine(({ before, after }) => before !== after)
+const originAbilitySlots = z
+  .array(z.enum(ABILITY_NAMES).nullable())
+  .refine((slots) => !slots.length || slots[slots.length - 1] !== null)
+const originRacialAbilityHistoryValue = z
+  .object({
+    distribution: z.union([z.literal(0), z.literal(1)]),
+    choices: z
+      .array(originAbilitySlots)
+      .refine((choices) => !choices.length || !!choices[choices.length - 1].length),
+  })
+  .strict()
+const originRacialAbilityHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('origin-racial-abilities'),
+    race: originRaceContext,
+    before: originRacialAbilityHistoryValue,
+    after: originRacialAbilityHistoryValue,
+  })
+  .strict()
+  .refine(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after))
+const originBackgroundAbilityHistoryValue = z
+  .object({
+    distribution: z.number().int().nonnegative(),
+    choices: originAbilitySlots,
+  })
+  .strict()
+const originBackgroundAbilityHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('origin-background-abilities'),
+    background: historyClassOwner,
+    before: originBackgroundAbilityHistoryValue,
+    after: originBackgroundAbilityHistoryValue,
+  })
+  .strict()
+  .refine(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after))
+
+const racialSpellHistoryBase = playerHistoryBase.extend({
+  ownerType: z.enum(['race', 'subrace']),
+  context: originRaceContext,
+})
+const racialSpellSuiteHistoryEntry = racialSpellHistoryBase
+  .extend({
+    kind: z.literal('racial-spell-suite'),
+    before: nonBlankHistoryText.nullable(),
+    after: nonBlankHistoryText.nullable(),
+  })
+  .strict()
+  .refine(
+    (entry) =>
+      entry.before !== entry.after &&
+      [entry.before, entry.after].every(
+        (suiteId) => !suiteId || matchesRacialSpellHistorySuite(entry, suiteId),
+      ),
+  )
+const nativeHistorySpellSelection = z.array(z.string().refine(isPlainSpellReference))
+const racialSpellChoiceHistoryEntry = racialSpellHistoryBase
+  .extend({
+    kind: z.literal('racial-spell-choice'),
+    suiteId: nonBlankHistoryText,
+    choiceId: nonBlankHistoryText,
+    descriptor: z.lazy(() => raceSpellChoiceSchema.omit({ id: true, selected: true })),
+    before: nativeHistorySpellSelection,
+    after: nativeHistorySpellSelection,
+  })
+  .strict()
+  .refine((entry) => {
+    const { before, after, descriptor, suiteId } = entry
+    const { fields, pool } = validateNativeRacialSpellDescriptor(descriptor)
+    const validSelection = (refs: string[]) =>
+      refs.length <= descriptor.count &&
+      new Set(refs.map(getSpellNameKey)).size === refs.length &&
+      (!pool || refs.every((ref) => pool.has(getSpellReferenceKey(ref))))
+    return (
+      matchesRacialSpellHistorySuite(entry, suiteId) &&
+      matchesRacialSpellHistoryChoice(entry) &&
+      !fields.length &&
+      validSelection(before) &&
+      validSelection(after) &&
+      JSON.stringify(before.map((ref) => getSpellReferenceKey(ref)).sort()) !==
+        JSON.stringify(after.map((ref) => getSpellReferenceKey(ref)).sort())
+    )
+  })
+const nativeHistoryCastingAbility = z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha']).nullable()
+const racialSpellAbilityHistoryEntry = racialSpellHistoryBase
+  .extend({
+    kind: z.literal('racial-spell-ability'),
+    suiteId: nonBlankHistoryText,
+    before: nativeHistoryCastingAbility,
+    after: nativeHistoryCastingAbility,
+  })
+  .strict()
+  .refine(
+    (entry) =>
+      entry.before !== entry.after &&
+      matchesRacialSpellHistorySuite(entry, entry.suiteId) &&
+      matchesRacialSpellHistoryAbility(entry),
+  )
+
 const independentSpellHistoryBase = playerHistoryBase.extend({
   spell: z
     .object({
@@ -821,6 +966,9 @@ const characterHistorySchema = z
             managedSpellHistoryEntry,
             dailySpellPreparationHistoryEntry,
             bonusSpellHistoryEntry,
+            racialSpellSuiteHistoryEntry,
+            racialSpellChoiceHistoryEntry,
+            racialSpellAbilityHistoryEntry,
             catalogSpellHistoryEntry,
             catalogReferenceHistoryEntry,
             catalogAbilityHistoryEntry,
@@ -829,6 +977,11 @@ const characterHistorySchema = z
             catalogMovementHistoryEntry,
             catalogSenseHistoryEntry,
             classProgressionHistoryEntry,
+            originRaceHistoryEntry,
+            originBackgroundHistoryEntry,
+            originSizeHistoryEntry,
+            originRacialAbilityHistoryEntry,
+            originBackgroundAbilityHistoryEntry,
             featSelectionHistoryEntry,
             abilityImprovementHistoryEntry,
             skilledSkillHistoryEntry,

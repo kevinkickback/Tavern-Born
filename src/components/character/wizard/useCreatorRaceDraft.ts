@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { useWizardGameData } from '@/hooks/data/useWizardGameData'
 import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
-import { retainActiveSkilledHistory } from '@/lib/character/characterSkilledHistory'
+import { retainActiveChoiceHistory } from '@/lib/character/characterChoiceHistory'
 import { applyCreatorRaceAsi } from '@/lib/character/commands/creatorRaceChoices'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
@@ -106,7 +106,11 @@ export function useCreatorRaceDraft(
         store: createCharacterEditingDraft(character, {
           creating: true,
           initialHistory: sameParent
-            ? retainActiveSkilledHistory(previousDraft?.pendingHistory ?? [], character)
+            ? retainActiveChoiceHistory(
+                previousDraft?.pendingHistory ?? [],
+                character,
+                previous ?? undefined,
+              )
             : [],
         }),
       })

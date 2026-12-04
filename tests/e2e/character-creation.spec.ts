@@ -152,10 +152,10 @@ test('an exact Skilled origin feat survives Creator, Editor, Save retry and offi
     owner: 'fixed:',
     ownerLabel: 'background: Sage',
   }
-  expect(created.history?.entries).toEqual([
+  const createdSkilled = created.history?.entries.filter(({ kind }) => kind === 'skilled-skills')
+  expect(createdSkilled).toEqual([
     expect.objectContaining({
       ...address,
-      order: 1,
       before: [],
       after: ['arcana', 'medicine', 'stealth'],
     }),
@@ -189,16 +189,16 @@ test('an exact Skilled origin feat survives Creator, Editor, Save retry and offi
   await save.click()
   await expect(save).toBeDisabled()
   const edited = await read()
-  expect(edited.history?.entries).toEqual([
-    created.history?.entries[0],
+  const editedSkilled = edited.history?.entries.filter(({ kind }) => kind === 'skilled-skills')
+  expect(editedSkilled).toEqual([
+    createdSkilled?.[0],
     expect.objectContaining({
       ...address,
-      order: 2,
       before: ['arcana', 'medicine', 'stealth'],
       after: ['medicine', 'stealth', 'survival'],
     }),
   ])
-  expect(new Set(edited.history?.entries.map(({ id }) => id)).size).toBe(2)
+  expect(new Set(editedSkilled?.map(({ id }) => id)).size).toBe(2)
   expect(edited.fixedFeatOptions?.['skilled|xphb|']?.skills).toEqual([
     'medicine',
     'stealth',
@@ -223,7 +223,9 @@ test('an exact Skilled origin feat survives Creator, Editor, Save retry and offi
     expect(imported.characters[0].character.history).toEqual(edited.history)
   }
   const malformed = structuredClone(edited)
-  const modified = malformed.history?.entries[1]
+  const modified = malformed.history?.entries.find(
+    (entry) => entry.kind === 'skilled-skills' && entry.before.includes('arcana'),
+  )
   if (modified?.kind !== 'skilled-skills') throw new Error('Expected saved Skilled edit')
   modified.after = ['medicine', 'medicine']
   const rejected = prepareCharacterImport(
@@ -1464,6 +1466,23 @@ test('creates a character with unfinished Race, Class, and Background options', 
       languages: expect.arrayContaining(['elvish']),
       skills: [],
     })
+  await page.goto('/#/build/race')
+  await page.getByRole('combobox', { name: 'Draconic Ancestry' }).click()
+  await page.getByRole('option', { name: /^Blue\b/ }).click()
+  await page.getByRole('button', { name: 'Save character' }).click()
+  const parent = { name: 'Dragonborn', source: 'PHB' }
+  await expect
+    .poll(async () => {
+      const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+      return saved.history?.entries.filter(({ kind }) => kind === 'origin-race')
+    })
+    .toMatchObject([
+      { before: null, after: { parent } },
+      {
+        before: { parent },
+        after: { parent, child: { name: 'Dragonborn (Blue)', source: 'PHB' } },
+      },
+    ])
 })
 
 test('edits race options in the responsive Race step and saves the latest draft', async ({
@@ -1698,7 +1717,12 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await choose(/^Racial ability bonus/, 'STR')
   await next.click()
   await expect(dialog.getByText('Small', { exact: true })).toBeVisible()
-  await dialog.getByRole('button', { name: 'Race, completed' }).click()
+  await dialog.getByRole('button', { name: 'Rules, completed' }).click()
+  await dialog.getByRole('button', { name: /5.5e Revised/ }).click()
+  await dialog.getByRole('button', { name: /5e Legacy/ }).click()
+  await next.click()
+  await next.click()
+  await expect(dialog.getByRole('heading', { name: 'Choose a race' })).toBeVisible()
 
   await choices.getByRole('button', { name: /^Remove Elvish/ }).click()
   await expect(next).toBeEnabled()
@@ -1752,6 +1776,45 @@ test('edits race options in the responsive Race step and saves the latest draft'
   const read = async () =>
     characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
   const created = await read()
+  const trailbornOwner = { parent: { name: 'Trailborn', source: 'PHB' } }
+  const acolyteOwner = { name: 'Acolyte', source: 'PHB' }
+  expect(created.history?.entries.filter(({ kind }) => kind.startsWith('origin-'))).toMatchObject([
+    { kind: 'origin-race', before: null, after: trailbornOwner },
+    { kind: 'origin-background', before: null, after: acolyteOwner },
+    { kind: 'origin-size', race: trailbornOwner, before: null, after: 'S' },
+    {
+      kind: 'origin-racial-abilities',
+      race: trailbornOwner,
+      before: { choices: [] },
+      after: { choices: [['dexterity']] },
+    },
+    {
+      kind: 'origin-racial-abilities',
+      race: trailbornOwner,
+      before: { choices: [['dexterity']] },
+      after: { choices: [['strength']] },
+    },
+    {
+      kind: 'origin-racial-abilities',
+      race: trailbornOwner,
+      before: { choices: [['strength']] },
+      after: { choices: [['dexterity']] },
+    },
+  ])
+  expect(
+    created.history?.entries.filter(({ kind }) => kind === 'racial-spell-choice'),
+  ).toMatchObject([
+    { context: trailbornOwner, ownerType: 'race', before: [], after: ['Light|PHB'] },
+    { context: trailbornOwner, ownerType: 'race', before: ['Light|PHB'], after: [] },
+    { context: trailbornOwner, ownerType: 'race', before: [], after: ['Light|PHB'] },
+  ])
+  expect(
+    created.history?.entries.filter(({ kind }) => kind === 'racial-spell-ability'),
+  ).toMatchObject([
+    { context: trailbornOwner, ownerType: 'race', before: null, after: 'int' },
+    { context: trailbornOwner, ownerType: 'race', before: 'int', after: null },
+    { context: trailbornOwner, ownerType: 'race', before: null, after: 'int' },
+  ])
   const events = created.history?.entries.filter((entry) => entry.kind === 'language-choice') ?? []
   expect(events.filter(({ owner }) => owner.type === 'race')).toMatchObject([
     { owner: { type: 'race', name: 'Trailborn', source: 'PHB' }, before: [], after: ['elvish'] },
@@ -2244,6 +2307,12 @@ test('revised background bonuses update review, starting HP, and the saved chara
   await expect(originFeat).toBeVisible()
   await originFeat.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(originFeat).toBeHidden()
+  await dialog.getByRole('button', { name: 'Rules, completed' }).click()
+  await dialog.getByRole('button', { name: /5e Legacy/ }).click()
+  await dialog.getByRole('button', { name: /5.5e Revised/ }).click()
+  for (let step = 0; step < 4; step++) await next.click()
+  await expect(dialog.getByRole('heading', { name: 'Choose a background' })).toBeVisible()
+  await expect(dialog.getByRole('combobox', { name: 'Background ability bonus +2' })).toBeVisible()
   await dialog.getByRole('button', { name: '+2 / +1', exact: true }).click()
   await dialog.getByRole('combobox', { name: 'Background ability bonus +2' }).click()
   await page.getByRole('option', { name: 'INT', exact: true }).click()
@@ -2301,6 +2370,19 @@ test('revised background bonuses update review, starting HP, and the saved chara
   await expect(dialog.getByRole('button', { name: 'Create', exact: true })).toBeInViewport()
   await dialog.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(dialog).toBeHidden()
+  const [created] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(
+    created.history?.entries.filter(({ kind }) => kind === 'origin-background-abilities'),
+  ).toMatchObject([
+    {
+      before: { distribution: 0, choices: [] },
+      after: { distribution: 0, choices: ['intelligence'] },
+    },
+    {
+      before: { distribution: 0, choices: ['intelligence'] },
+      after: { distribution: 0, choices: ['intelligence', 'constitution'] },
+    },
+  ])
   await expect
     .poll(async () => {
       const characters = (await readPersistedCharacters(page)) as Array<{ name?: string }>
@@ -2309,6 +2391,15 @@ test('revised background bonuses update review, starting HP, and the saved chara
     .toMatchObject({
       allowedSources: expect.arrayContaining([extraBook.abbreviation]),
       backgroundAsiChoices: ['intelligence', 'constitution'],
+      history: {
+        entries: expect.arrayContaining([
+          expect.objectContaining({
+            kind: 'origin-background-abilities',
+            background: { name: 'Acolyte', source: 'XPHB' },
+            after: { distribution: 0, choices: ['intelligence', 'constitution'] },
+          }),
+        ]),
+      },
       abilityScores: { constitution: 13 },
       hitPoints: { current: 12 },
       provenance: {
