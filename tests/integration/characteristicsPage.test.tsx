@@ -50,7 +50,7 @@ vi.mock('@/hooks/data/useFilteredGameData', () => ({
       {
         name: 'Harpers',
         source: 'SCAG',
-        description: 'A covert network that opposes tyranny.',
+        description: 'A {@b covert network} that opposes tyranny.',
       },
     ],
   }),
@@ -120,6 +120,18 @@ describe('CharacteristicsPage', () => {
     await user.type(playerName, 'Updated Player')
 
     expect(useCharacterStore.getState().activeCharacter?.details.playerName).toBe('Updated Player')
+
+    const experience = screen.getByRole<HTMLInputElement>('textbox', { name: 'Experience Points' })
+    await user.click(experience)
+    await user.paste('12,345')
+    expect(useCharacterStore.getState().activeCharacter?.experiencePoints).toBe(12345)
+    expect(experience.value).toBe('12345')
+    await user.tab()
+    expect(experience.value).toBe('12,345')
+    await user.clear(experience)
+    expect(useCharacterStore.getState().activeCharacter?.experiencePoints).toBe(0)
+    await user.paste('9,007,199,254,740,992')
+    expect(useCharacterStore.getState().activeCharacter?.experiencePoints).toBe(9007199254740992)
   })
 
   test('allows clearing and replacing the name while keeping the character valid', async () => {
@@ -142,7 +154,7 @@ describe('CharacteristicsPage', () => {
       details: {
         organizationSelectionKey: CUSTOM_ORGANIZATION_KEY,
         organizationCustomName: 'Custom Group',
-        organizationCustomDescription: 'Custom description',
+        organizationCustomDescription: 'Send <warning> to {@b allies} & wait.',
         organizationCustomImage: 'data:image/png;base64,image',
         organizationCustomGradient: 'rose',
       },
@@ -152,6 +164,9 @@ describe('CharacteristicsPage', () => {
     render(<CharacteristicsPage />)
 
     await user.click(screen.getByRole('tab', { name: 'Connections' }))
+    expect(screen.getByText('allies').parentElement?.textContent).toBe(
+      'Send <warning> to allies & wait.',
+    )
     fireEvent.click(await screen.findByRole('option', { name: 'Harpers' }))
 
     await waitFor(() => {
@@ -163,6 +178,7 @@ describe('CharacteristicsPage', () => {
         organizationCustomGradient: 'indigo',
       })
     })
+    expect(screen.getByText('covert network').tagName).toBe('STRONG')
   })
 
   test('a pending emblem upload cannot replace the image on another character', async () => {

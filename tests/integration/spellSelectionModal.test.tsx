@@ -363,6 +363,28 @@ describe('SpellSelectionModal identity', () => {
     expect(onConfirm).toHaveBeenCalledWith(['Mage Hand|PHB'], 'default')
   })
 
+  test('a replacement withdrawn while the picker is open cannot clear the saved spell', async () => {
+    const options = {
+      open: true,
+      onOpenChange: vi.fn(),
+      onConfirm: vi.fn(),
+      initialSelectedNames: ['Light|PHB'],
+      replaceSelectedSpell: true,
+      selectionMode: 'racial-choice' as const,
+    }
+    const light = makeSpell('Light', 'PHB')
+    const { rerender } = render(
+      <SpellSelectionModal {...options} spells={[light, makeSpell('Mage Hand', 'PHB')]} />,
+    )
+    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: 'Confirm' })
+    fireEvent.click(await screen.findByText('Mage Hand'))
+    expect(confirm.disabled).toBe(false)
+    rerender(<SpellSelectionModal {...options} spells={[light]} />)
+    expect(confirm.disabled).toBe(true)
+    fireEvent.click(confirm)
+    expect(options.onConfirm).not.toHaveBeenCalled()
+  })
+
   test.each([
     false,
     true,

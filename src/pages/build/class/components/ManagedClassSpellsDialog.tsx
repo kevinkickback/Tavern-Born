@@ -582,6 +582,7 @@ export function ManagedClassSpellsDialog({
               ? [formatSpellReference(selected.target.name, selected.target.source)]
               : []
           }
+          replaceSelectedSpell={!acquisitionSlots && !!selected.target}
           characterSpellNames={peers}
           categories={[{ key: 'spell', label: pickLabel, max: pickLimit, test: () => true }]}
           selectionHint={

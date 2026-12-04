@@ -103,6 +103,7 @@ export function SourceDerivedActions({
 
   return (
     <MechanicsList
+      accent
       title="Source-derived actions"
       count={derivedActions.length}
       emptyMessage="No source-derived actions are currently available."

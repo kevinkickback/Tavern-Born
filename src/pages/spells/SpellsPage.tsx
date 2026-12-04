@@ -655,6 +655,8 @@ export function SpellsPage() {
         (activeRacialChoice.isCantrip ? ' cantrips' : ' spells'),
       allowedSpellReferences,
       initialSelectedNames: activeRacialChoice.selected,
+      replaceSelectedSpell:
+        activeRacialChoice.count === 1 && activeRacialChoice.selected.length > 0,
       allowedLevels,
       categories: [
         {
@@ -1006,6 +1008,7 @@ export function SpellsPage() {
         spells={allSpells}
         categories={racialChoiceModalConfig?.categories}
         initialSelectedNames={racialChoiceModalConfig?.initialSelectedNames}
+        replaceSelectedSpell={racialChoiceModalConfig?.replaceSelectedSpell}
         allowedLevels={racialChoiceModalConfig?.allowedLevels}
         allowedSpellReferences={racialChoiceModalConfig?.allowedSpellReferences}
         onConfirm={handleConfirmRacialChoice}

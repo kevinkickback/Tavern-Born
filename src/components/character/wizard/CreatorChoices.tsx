@@ -529,6 +529,7 @@ export function CreatorChoices({
           title={activeSpell.isCantrip ? 'Choose racial cantrips' : 'Choose racial spells'}
           spells={rules.spells}
           initialSelectedNames={activeSpell.selected}
+          replaceSelectedSpell={activeSpell.count === 1 && activeSpell.selected.length > 0}
           allowedSpellReferences={allowedSpellReferences}
           classListOverrides={allowedSpellReferences}
           selectionMode="racial-choice"

@@ -512,6 +512,7 @@ describe('BuildOverviewPage', () => {
         ...current.proficiencies,
         skills: ['perception', 'investigation'],
         expertise: ['investigation'],
+        weapons: ['{@item Longsword|test|longswords}'],
         languages: ['Common'],
         tools: ["thieves' tools", 'disguise kit'],
       },
@@ -607,6 +608,13 @@ describe('BuildOverviewPage', () => {
     expect(skills.queryByRole('region', { name: 'Passive checks' })).toBeNull()
     const tools = within(skills.getByRole('region', { name: 'Tools' }))
     expect(tools.getByText("Thieves' Tools, Disguise Kit")).toBeTruthy()
+    await user.click(skills.getByRole('button', { name: 'longswords' }))
+    expect(
+      within(screen.getByRole('dialog', { name: 'Longsword preview' })).getByText(
+        'Catalog sword rules.',
+      ),
+    ).toBeTruthy()
+    await user.keyboard('{Escape}')
     const armorCard = screen.getByText('Armor Class', { exact: true }).parentElement!
     const hpCard = screen.getByText('Max HP', { exact: true }).parentElement!
     expect(armorCard.nextElementSibling).toBe(hpCard)
@@ -711,6 +719,9 @@ describe('BuildOverviewPage', () => {
     )
     expect(screen.queryByRole('heading', { name: 'Spell slots' })).toBeNull()
     expect(screen.getByText('Poisoned')).toBeTruthy()
+    const hitDice = resources.getByRole('heading', { name: 'Hit dice' })
+    const conditions = resources.getByRole('heading', { name: 'Conditions' })
+    expect(hitDice.closest('section')?.nextElementSibling).toBe(conditions.closest('section'))
     expect(screen.queryByText('Organization')).toBeNull()
     expect(screen.queryByText('Spend a use to focus.')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Test Focus' }))

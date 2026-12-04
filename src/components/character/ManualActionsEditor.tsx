@@ -348,6 +348,7 @@ export function ManualActionsList() {
 
   return (
     <MechanicsList
+      accent
       title="Manual actions"
       count={manualActions.length}
       emptyMessage="No manual actions have been added."

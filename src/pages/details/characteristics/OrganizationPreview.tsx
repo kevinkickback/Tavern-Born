@@ -1,3 +1,4 @@
+import { GameContent } from '@/components/editor/GameContent'
 import { cn } from '@/lib/utils'
 import { getInitials } from './model'
 
@@ -55,14 +56,13 @@ function PreviewCard({
         <h4 className={cn('text-sm font-semibold', gradient ? 'text-white' : 'text-foreground')}>
           {title || <span className="italic opacity-40">Organization name</span>}
         </h4>
-        <p
+        <GameContent
+          entry={description}
           className={cn(
             'whitespace-pre-wrap text-sm leading-relaxed',
             gradient ? 'text-white/85' : 'text-muted-foreground',
           )}
-        >
-          {description}
-        </p>
+        />
       </div>
     </div>
   )
@@ -80,7 +80,11 @@ export function OrganizationPreview(props: OrganizationPreviewProps) {
 
   const preview = (
     <PreviewCard
-      description={props.description}
+      description={
+        props.custom
+          ? props.description.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+          : props.description
+      }
       gradient={props.gradient}
       image={props.image}
       showImage={props.showImage}
