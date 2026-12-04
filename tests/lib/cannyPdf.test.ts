@@ -77,17 +77,11 @@ test.each(
 })
 
 const cases = (['2014-official', '2014-custom', '2024-official', '2024-custom'] as const).flatMap(
-  (id) =>
-    (['full', 'names'] as const).flatMap((descriptions) =>
-      [true, false].map((available) => ({ id, descriptions, available })),
-    ),
+  (id) => [true, false].map((available) => ({ id, available })),
 )
 
-test.each(
-  cases,
-)('$id actual binary $descriptions export with current source $available uses effective grants', async ({
+test.each(cases)('$id actual binary with current source $available uses effective grants', async ({
   id,
-  descriptions,
   available,
 }) => {
   const f = makeCannyFixture()
@@ -110,7 +104,7 @@ test.each(
     ...inputs,
     classChoiceFeatureCatalogs: catalogs,
   })
-  const bytes = await generateTestCharacterSheet(vm, id, { text: { descriptions } })
+  const bytes = await generateTestCharacterSheet(vm, id)
   const form = (await PDFDocument.load(bytes)).getForm()
   const skillField = id === '2014-official' ? 'Survival' : id === '2014-custom' ? 'Sur' : 'Text_41'
   const languageField =

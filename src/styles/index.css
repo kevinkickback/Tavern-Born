@@ -204,10 +204,6 @@
     }
   }
 
-  .page-header-band {
-    position: relative;
-  }
-
   .changelog-markdown {
     @apply wrap-anywhere text-sm text-muted-foreground;
 
@@ -283,59 +279,6 @@
     p {
       @apply mb-2 last:mb-0;
     }
-  }
-
-  .formatted-text {
-    @apply text-foreground leading-relaxed;
-
-    p {
-      @apply mb-3 last:mb-0;
-    }
-
-    strong {
-      @apply font-semibold;
-    }
-
-    em {
-      @apply italic;
-    }
-
-    ul {
-      @apply list-disc pl-6 space-y-1 my-3;
-    }
-
-    ol {
-      @apply list-decimal pl-6 space-y-1 my-3;
-    }
-
-    li {
-      @apply mb-1;
-    }
-
-    sup {
-      @apply text-xs align-super;
-    }
-
-    a {
-      @apply text-primary underline hover:text-primary/80 transition-colors;
-    }
-  }
-
-  .bg-texture {
-    background-image: radial-gradient(
-      circle,
-      color-mix(in oklch, var(--foreground) 11%, transparent) 1px,
-      transparent 1px
-    );
-    background-size: 20px 20px;
-  }
-
-  .dark .bg-texture {
-    background-image: radial-gradient(
-      circle,
-      color-mix(in oklch, var(--foreground) 6%, transparent) 1px,
-      transparent 1px
-    );
   }
 }
 
