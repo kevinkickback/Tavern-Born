@@ -6,11 +6,17 @@ import {
   createGameDataAvailabilityIndex,
   getUnavailableCharacterContent,
 } from '@/lib/character/additionalContentAvailability'
+import { applyFeatGrant } from '@/lib/provenance'
 import { clearGameDataCache, readGameDataCachePair } from '@/lib/storage/dataCache'
+import { createIdbStorage } from '@/lib/storage/idb-storage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import type { Character } from '@/types/character'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
+vi.unmock('@/lib/storage/idb-storage')
+
+const library = createIdbStorage<{ characters: Character[] }>()
 const remote = {
   type: 'remote' as const,
   path: 'https://catalog.example.test/rules',
@@ -25,6 +31,7 @@ afterEach(async () => {
   vi.unstubAllGlobals()
   useGameDataStore.setState(initial)
   useCharacterStore.setState(initialCharacters)
+  await library.removeItem('character-storage')
   await clearGameDataCache(true)
 })
 
@@ -146,7 +153,7 @@ test.each([
   }
   expect((await readGameDataCachePair()).cache).toEqual(acceptedPair.cache)
 
-  const saved = makeCharacterFixture({
+  const character = makeCharacterFixture({
     name: 'Affected Hero',
     background: 'Sage',
     backgroundSource: 'PHB',
@@ -162,7 +169,14 @@ test.each([
       },
     ],
   })
-  useCharacterStore.setState({ characters: [saved] })
+  character.provenance = applyFeatGrant(
+    character.provenance,
+    'Retired Feat',
+    'PHB',
+    true,
+    'ordinary',
+  )
+  const [saved] = await useCharacterStore.getState().importCharacters([character])
   const withdrawnReferences = () => [
     ...getUnavailableCharacterContent(
       saved,
@@ -170,7 +184,8 @@ test.each([
     ),
   ]
   const user = userEvent.setup()
-  render(<DataSourceConfigurator />)
+  const onSourceLoaded = vi.fn()
+  render(<DataSourceConfigurator onSourceLoaded={onSourceLoaded} />)
   await user.click(screen.getByText('Added content'))
   expect(screen.getByText(/new feat.*phb/i)).toBeTruthy()
   await user.click(screen.getByText('Removed content'))
@@ -179,18 +194,45 @@ test.each([
   expect(await screen.findByText(/content unavailable in this preview: Affected Hero/)).toBeTruthy()
   expect((await readGameDataCachePair()).cache).toEqual(acceptedPair.cache)
   await user.click(screen.getByRole('button', { name: 'Apply game data update' }))
-  await waitFor(async () =>
-    expect((await readGameDataCachePair()).cache?.sourceSnapshot.resources).not.toContain(resource),
-  )
+  await waitFor(() => expect(onSourceLoaded).toHaveBeenCalledOnce())
+  const { cache } = await readGameDataCachePair()
+  expect(cache?.sourceSnapshot.resources).not.toContain(resource)
+  expect(cache?.generation).not.toBe(acceptedPair.cache?.generation)
   const { loadFromCache } = useGameDataStore.getState()
   await loadFromCache()
+  expect(useGameDataStore.getState().cacheStatus).toBe('cached')
   expect(withdrawnReferences()).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ name: 'Sage', source: 'PHB' }),
       expect.objectContaining({ name: 'Sentinel Shield', source: 'DMG' }),
     ]),
   )
-  expect(useCharacterStore.getState().characters).toEqual([saved])
+  const savedLibrary = useCharacterStore.getState().characters
+  expect(savedLibrary).toEqual([
+    {
+      ...saved,
+      history: {
+        version: 1,
+        entries: expect.arrayContaining([
+          expect.objectContaining({
+            actor: 'catalog',
+            kind: 'catalog-reference-status',
+            reference: { kind: 'background', name: 'Sage', source: 'PHB' },
+            before: true,
+            after: false,
+          }),
+          expect.objectContaining({
+            actor: 'catalog',
+            kind: 'catalog-reference-status',
+            reference: { kind: 'feat', name: 'Retired Feat', source: 'PHB' },
+            before: true,
+            after: false,
+          }),
+        ]),
+      },
+    },
+  ])
+  expect((await library.getItem('character-storage'))?.state.characters).toEqual(savedLibrary)
   expect(screen.queryByRole('button', { name: 'Restore previous game data' })).toBeNull()
   expect(useGameDataStore.getState().lastContentFingerprint).toMatch(/^[a-f0-9]{64}$/)
 })

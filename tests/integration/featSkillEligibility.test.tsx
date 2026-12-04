@@ -275,7 +275,14 @@ test('Build advancement publishes Skilled setup and its history only after Done 
   expect(active().feats[0].options?.skills).toEqual(['acrobatics', 'athletics', 'deception'])
   expect(useCharacterStore.getState().characters[0].history).toBeUndefined()
   await act(async () => useCharacterStore.getState().saveActiveCharacter())
-  expect(useCharacterStore.getState().characters[0].history?.entries).toEqual([
+  const entries = useCharacterStore.getState().characters[0].history?.entries ?? []
+  expect(entries).toEqual([
+    expect.objectContaining({
+      kind: 'feat-selection',
+      owner: { type: 'class-slot', slot: { name: 'Rogue', source: 'PHB', level: 4 } },
+      before: [],
+      after: [{ name: 'Skilled', source: 'PHB' }],
+    }),
     expect.objectContaining({
       kind: 'skilled-skills',
       feat: { name: 'Skilled', source: 'PHB' },
@@ -284,6 +291,7 @@ test('Build advancement publishes Skilled setup and its history only after Done 
       after: ['acrobatics', 'athletics', 'deception'],
     }),
   ])
+  expect(entries[0].operationId).toBe(entries[1].operationId)
 })
 
 test('Skilled retains source-unavailable own picks and independent overlap but rejects additions, changed sources and stale new proficiency', () => {

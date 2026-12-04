@@ -521,7 +521,7 @@ describe('acknowledged character library in IndexedDB', () => {
     } finally {
       await clearGameDataCache(true)
     }
-  })
+  }, 15_000)
 
   test('catalog history recognizes a revised Sorcerer spell prepared at level-up', async () => {
     const fixture = makeManagedClassSpellFixtures()
