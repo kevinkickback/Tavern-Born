@@ -11,7 +11,7 @@ import {
   Users,
   WarningCircle,
 } from '@phosphor-icons/react'
-import { useCallback, useContext, useId, useMemo, useState } from 'react'
+import { useCallback, useContext, useId, useLayoutEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -24,6 +24,7 @@ import {
   type LibraryGroup,
   type LibrarySort,
 } from '@/components/character/CharacterLibraryControls'
+import { reportCharacterSaveError } from '@/components/character/characterSaveFeedback'
 import { UnsupportedCharactersDialog } from '@/components/character/UnsupportedCharactersDialog'
 import { CharacterCreationWizard } from '@/components/character/wizard/CharacterCreationWizard'
 import { CharacterLibrarySidebarContext } from '@/components/layout/characterLibrarySidebar'
@@ -259,6 +260,11 @@ interface HomePageProps {
   readinessFocus?: string | null
 }
 
+interface PendingCharacterSwitch {
+  id: string
+  editSession: symbol
+}
+
 export function HomePage({ readinessFocus, showCompatibilityDialog = true }: HomePageProps = {}) {
   const librarySidebar = useContext(CharacterLibrarySidebarContext)
   const characters = useCharacterStore((state) => state.characters)
@@ -275,10 +281,14 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
     (state) => state.dismissUnsupportedCharacters,
   )
   const gameData = useGameDataStore((state) => state.gameData)
+  const protectCatalog = useGameDataStore((state) => state.protectCatalog)
   const viewMode = useAppPreferencesStore((state) => state.characterViewMode)
   const [showCreateWizard, setShowCreateWizard] = useState(false)
-  const [pendingCharacterId, setPendingCharacterId] = useState<string | null>(null)
-  const [confirmSwitchOpen, setConfirmSwitchOpen] = useState(false)
+  const [pendingSwitch, setPendingSwitch] = useState<PendingCharacterSwitch | null>(null)
+  const switchOpen = pendingSwitch !== null
+  useLayoutEffect(() => {
+    if (switchOpen) return protectCatalog()
+  }, [switchOpen, protectCatalog])
   const [pendingDeleteCharacterId, setPendingDeleteCharacterId] = useState<string | null>(null)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [skipDeleteConfirmation, setSkipDeleteConfirmation] = useState(false)
@@ -373,8 +383,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
       if (id === activeCharacterId) return
       rememberTrigger()
       if (hasUnsavedChanges) {
-        setPendingCharacterId(id)
-        setConfirmSwitchOpen(true)
+        setPendingSwitch({ id, editSession: useCharacterStore.getState().editSession })
         return
       }
       requestOpen(id)
@@ -382,11 +391,26 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
     [activeCharacterId, hasUnsavedChanges, rememberTrigger, requestOpen],
   )
 
-  const confirmSwitchCharacter = () => {
-    if (!pendingCharacterId) return
-    setPendingCharacterId(null)
-    setConfirmSwitchOpen(false)
-    requestOpen(pendingCharacterId)
+  const finishCharacterSwitch = ({ id, editSession }: PendingCharacterSwitch) => {
+    setPendingSwitch(null)
+    if (useCharacterStore.getState().editSession === editSession) requestOpen(id)
+  }
+
+  const saveAndSwitchCharacter = (request: PendingCharacterSwitch) => {
+    void runLibraryAction(async () => {
+      const state = useCharacterStore.getState()
+      if (state.editSession !== request.editSession) {
+        setPendingSwitch(null)
+        return
+      }
+      await state.saveActiveCharacter()
+      const current = useCharacterStore.getState()
+      if (current.editSession === request.editSession && current.hasUnsavedChanges()) {
+        toast.error('The character has newer unsaved changes. Select Save & Switch again.')
+        return
+      }
+      finishCharacterSwitch(request)
+    }, reportCharacterSaveError)
   }
 
   const reportLibraryError = useCallback((error: unknown) => {
@@ -946,20 +970,34 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
         </DialogContent>
       </Dialog>
       <CharacterContentOpeningDialog opening={opening} />
-      <AlertDialog open={confirmSwitchOpen} onOpenChange={setConfirmSwitchOpen}>
+      <AlertDialog
+        open={switchOpen}
+        onOpenChange={(open) => {
+          if (!open && !isLibraryPending) setPendingSwitch(null)
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+            <AlertDialogTitle>Save changes before switching?</AlertDialogTitle>
             <AlertDialogDescription>
-              You have unsaved changes on the current character. Switching characters will discard
-              them.
+              Save your changes to the current character, or discard them and switch.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={() => setPendingCharacterId(null)}>
-              Cancel
-            </AlertDialogCancel>
-            <AlertDialogAction onClick={confirmSwitchCharacter}>Discard & Switch</AlertDialogAction>
+            <AlertDialogCancel disabled={isLibraryPending}>Cancel</AlertDialogCancel>
+            <Button
+              variant="outline"
+              disabled={isLibraryPending}
+              onClick={() => pendingSwitch && finishCharacterSwitch(pendingSwitch)}
+            >
+              Discard & Switch
+            </Button>
+            <Button
+              disabled={isLibraryPending}
+              onClick={() => pendingSwitch && saveAndSwitchCharacter(pendingSwitch)}
+            >
+              {isLibraryPending ? 'Saving…' : 'Save & Switch'}
+            </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

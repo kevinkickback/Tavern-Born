@@ -63,6 +63,8 @@ let openingMainWindow = false
 let mainWindowReadyToShow = false
 let hasUnsavedChanges = false
 let forceClose = false
+let macQuitEvent: Electron.Event | undefined
+let resumeQuitAfterConfirmation = false
 let updateRestart: { window: BrowserWindow; cancelClose: (message: string) => void } | null = null
 let updateDeferral: Promise<void> | null = null
 let localDataRoots = new Set<string>()
@@ -131,6 +133,34 @@ async function approveLocalDataRoot(root: unknown): Promise<void> {
   localDataRoots = roots
 }
 
+async function saveExportFile(
+  ownerWindow: BrowserWindow,
+  filename: string,
+  filter: Electron.FileFilter,
+  contents: string | Uint8Array,
+): Promise<boolean> {
+  const { canceled, filePath } = await dialog.showSaveDialog(ownerWindow, {
+    defaultPath: join(app.getPath('downloads'), filename),
+    filters: [filter],
+  })
+  if (canceled || !filePath) return false
+
+  // Write beside the destination so a failed export cannot truncate a previous file.
+  const temporaryPath = join(dirname(filePath), `.tavern-born-${randomUUID()}.tmp`)
+  const temporary = await open(temporaryPath, 'wx')
+  try {
+    try {
+      await temporary.writeFile(contents)
+    } finally {
+      await temporary.close()
+    }
+    await rename(temporaryPath, filePath)
+  } finally {
+    await rm(temporaryPath, { force: true }).catch(() => undefined)
+  }
+  return true
+}
+
 function getBundledPackRoot(): string {
   return resolveBundledPackRoot({
     isPackaged: app.isPackaged,
@@ -172,6 +202,7 @@ function isDevToolsShortcut(input: Electron.Input): boolean {
 async function createWindow(): Promise<void> {
   const windowState = await loadWindowState()
   forceClose = false
+  resumeQuitAfterConfirmation = false
   hasUnsavedChanges = false
   mainWindowReadyToShow = false
 
@@ -249,6 +280,8 @@ async function createWindow(): Promise<void> {
   })
 
   mainWindow.on('close', (event) => {
+    const quitEvent = macQuitEvent
+    macQuitEvent = undefined
     if (hasUnsavedChanges && updateRestart && updateRestart.window === mainWindow) {
       event.preventDefault()
       updateRestart.cancelClose('Save your character before restarting.')
@@ -256,6 +289,8 @@ async function createWindow(): Promise<void> {
     }
     if (hasUnsavedChanges && !forceClose) {
       event.preventDefault()
+      // Electron cancels the original quit when its window close is prevented.
+      resumeQuitAfterConfirmation = quitEvent?.defaultPrevented === false
       mainWindow?.webContents.send('app:confirmClose')
     }
   })
@@ -395,7 +430,7 @@ async function initializeDesktop(): Promise<void> {
     }
   })
 
-  ipcMain.handle('character:save-file', async (event, filename: unknown, text: unknown) => {
+  ipcMain.handle('character:save-file', (event, filename: unknown, text: unknown) => {
     assertTrustedIpcSender(event)
     const ownerWindow = mainWindow
     if (!ownerWindow || event.sender !== ownerWindow.webContents) return false
@@ -409,30 +444,30 @@ async function initializeDesktop(): Promise<void> {
     ) {
       throw new TypeError('Invalid character export.')
     }
-    const { canceled, filePath } = await dialog.showSaveDialog(ownerWindow, {
-      defaultPath: join(app.getPath('downloads'), filename),
-      filters: [
-        libraryBackup
-          ? { name: 'Tavern Born Library Backup', extensions: ['tbclib'] }
-          : { name: 'Tavern Born Character', extensions: ['tbc'] },
-      ],
-    })
-    if (canceled || !filePath) return false
+    return saveExportFile(
+      ownerWindow,
+      filename,
+      libraryBackup
+        ? { name: 'Tavern Born Library Backup', extensions: ['tbclib'] }
+        : { name: 'Tavern Born Character', extensions: ['tbc'] },
+      text,
+    )
+  })
 
-    // Write beside the destination so a failed export cannot truncate a previous backup.
-    const temporaryPath = join(dirname(filePath), `.tavern-born-${randomUUID()}.tmp`)
-    const temporary = await open(temporaryPath, 'wx')
-    try {
-      try {
-        await temporary.writeFile(text, 'utf8')
-      } finally {
-        await temporary.close()
-      }
-      await rename(temporaryPath, filePath)
-    } finally {
-      await rm(temporaryPath, { force: true }).catch(() => undefined)
+  ipcMain.handle('pdf:save-file', (event, filename: unknown, bytes: unknown) => {
+    assertTrustedIpcSender(event)
+    const ownerWindow = mainWindow
+    if (!ownerWindow || event.sender !== ownerWindow.webContents) return false
+    if (
+      typeof filename !== 'string' ||
+      !filename.endsWith('.pdf') ||
+      /[<>:"/\\|?*\p{Cc}]/u.test(filename) ||
+      !(bytes instanceof Uint8Array) ||
+      Buffer.from(bytes.subarray(0, 5)).toString('latin1') !== '%PDF-'
+    ) {
+      throw new TypeError('Invalid PDF export.')
     }
-    return true
+    return saveExportFile(ownerWindow, filename, { name: 'PDF', extensions: ['pdf'] }, bytes)
   })
 
   ipcMain.on('fs:discardDataRoot', (event, root: unknown) => {
@@ -518,7 +553,10 @@ async function initializeDesktop(): Promise<void> {
   ipcMain.on('app:forceClose', (event) => {
     if (!isTrustedIpcSender(event)) return
     forceClose = true
-    mainWindow?.close()
+    const shouldQuit = resumeQuitAfterConfirmation
+    resumeQuitAfterConfirmation = false
+    if (shouldQuit) app.quit()
+    else mainWindow?.close()
   })
 
   ipcMain.on(
@@ -663,6 +701,9 @@ if (app.requestSingleInstanceLock()) {
   })
   app.on('activate', () => {
     void activateMainWindow()
+  })
+  app.on('before-quit', (event) => {
+    if (process.platform === 'darwin') macQuitEvent = event
   })
   nativeAutoUpdater.on('before-quit-for-update', () => {
     if (!acknowledgeInstallerHandoff()) return

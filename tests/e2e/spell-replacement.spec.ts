@@ -188,7 +188,7 @@ test('@focused Sorcerer edits retain acquisition limits and a later gain learns 
   await expect(wizardSpells.getByText('Fire Bolt', { exact: true })).toBeVisible()
 })
 
-test('a failed Save retains both spell owners, then a retry removes only the Sorcerer contribution in the reopened app and PDF', async ({
+test('Save & Switch retries a failed spell edit and keeps it in the reopened app and PDF', async ({
   page,
 }) => {
   const both = createPilot('Magic Missile')
@@ -213,7 +213,7 @@ test('a failed Save retains both spell owners, then a retry removes only the Sor
   await page.getByRole('button', { name: 'Characters', exact: true }).click()
   await page.getByRole('heading', { level: 3, name: neighbor.name, exact: true }).click()
   await page
-    .getByRole('alertdialog', { name: 'Discard unsaved changes?' })
+    .getByRole('alertdialog', { name: 'Save changes before switching?' })
     .getByRole('button', { name: 'Discard & Switch' })
     .click()
   const limitedAccess = page.getByRole('dialog', { name: 'Additional content unavailable' })
@@ -241,14 +241,26 @@ test('a failed Save retains both spell owners, then a retry removes only the Sor
       return put.call(this, value, key)
     }
   })
-  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await page.getByRole('button', { name: 'Characters', exact: true }).click()
+  await page.getByRole('heading', { level: 3, name: neighbor.name, exact: true }).click()
+  const confirmation = page.getByRole('alertdialog', { name: 'Save changes before switching?' })
+  const save = confirmation.getByRole('button', { name: 'Save & Switch', exact: true })
   await save.click()
   await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
   await expect(save).toBeEnabled()
   const [unchanged] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
   expect(unchanged.managedClassSpellChoices).toEqual(both.managedClassSpellChoices)
   expect(unchanged.history).toBeUndefined()
-  const committed = await saveAndRead(page, [])
+  await save.click()
+  await expect(confirmation).toHaveCount(0)
+  await expect(neighborName.or(limitedAccess).first()).toBeVisible()
+  if (await limitedAccess.isVisible())
+    await limitedAccess.getByRole('button', { name: 'Open with limited access' }).click()
+  await expect(neighborName).toBeVisible()
+  const committed = characterPersistenceSchema
+    .array()
+    .parse(await readPersistedCharacters(page))
+    .find(({ id }) => id === both.id)!
   expect(committed.managedClassSpellChoices).toEqual(
     both.managedClassSpellChoices?.filter(({ slot }) => slot[1] !== 'class-known'),
   )
@@ -276,9 +288,6 @@ test('a failed Save retains both spell owners, then a retry removes only the Sor
     await page.getByRole('button', { name: 'Generate Preview' }).click()
     const download = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
-    const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
-    if (await preflight.isVisible())
-      await preflight.getByRole('button', { name: 'Download PDF' }).click()
     return PDFDocument.load(readFileSync(await (await download).path()))
   }
   const fieldValues = (pdf: PDFDocument) =>

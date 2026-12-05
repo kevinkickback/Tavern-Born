@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { HashRouter, Link, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { Toaster, toast } from 'sonner'
+import { reportCharacterSaveError } from '@/components/character/characterSaveFeedback'
 import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { AppLoadingOverlay } from '@/components/layout/AppLoadingOverlay'
@@ -8,7 +9,6 @@ import { RequireActiveCharacter } from '@/components/layout/RequireActiveCharact
 import { DataSourceStartupModal } from '@/components/settings/DataSourceStartupModal'
 import {
   AlertDialog,
-  AlertDialogAction,
   AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
@@ -16,8 +16,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { Button } from '@/components/ui/button'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useDataInit } from '@/hooks/data/useDataInit'
+import { useAsyncAction } from '@/hooks/ui/useAsyncAction'
 import { useAppUpdatePreference } from '@/hooks/useAppUpdatePreference'
 import { useInstallAppUpdate } from '@/hooks/useInstallAppUpdate'
 import { BUILD_CHOICES_PATH, PROFICIENCY_MANAGEMENT_PATH } from '@/lib/character/buildChoices'
@@ -25,6 +27,7 @@ import { setAccentTheme, setAppearanceTheme } from '@/lib/themeManager'
 import { OverviewRoute } from '@/pages/build/overview/OverviewRoute'
 import { CompendiumRoute, preloadCompendium } from '@/pages/compendium/CompendiumRoute'
 import { applyUiScale, useAppPreferencesStore } from '@/store/appPreferencesStore'
+import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 
 const TOAST_VIEWPORT_OFFSET = { bottom: '3rem' }
@@ -134,6 +137,8 @@ function WorkspaceRoute({ onReady }: { onReady: (ready: boolean) => void }) {
 
 function CloseConfirmDialog() {
   const [open, setOpen] = useState(false)
+  const { isPending, run } = useAsyncAction()
+  const protectCatalog = useGameDataStore((state) => state.protectCatalog)
 
   const handleConfirmClose = useCallback(() => {
     setOpen(true)
@@ -142,21 +147,52 @@ function CloseConfirmDialog() {
   useEffect(() => {
     return window.electronAPI?.onConfirmClose(handleConfirmClose)
   }, [handleConfirmClose])
+  useLayoutEffect(() => {
+    if (open) return protectCatalog()
+  }, [open, protectCatalog])
+
+  const saveAndClose = () => {
+    void run(async () => {
+      const draft = useCharacterStore.getState()
+      if (draft.hasUnsavedChanges()) await draft.saveActiveCharacter()
+      const current = useCharacterStore.getState()
+      if (current.editSession !== draft.editSession || current.hasUnsavedChanges()) {
+        toast.error('Your draft changed while saving. Select Save & Close again.')
+        return
+      }
+      window.electronAPI?.forceClose()
+    }, reportCharacterSaveError)
+  }
 
   return (
-    <AlertDialog open={open} onOpenChange={setOpen}>
+    <AlertDialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!isPending) setOpen(nextOpen)
+      }}
+    >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+          <AlertDialogTitle>Save changes before closing?</AlertDialogTitle>
           <AlertDialogDescription>
-            Closing the app will discard unsaved changes to the current character.
+            Save your changes to the current character, or discard them and close.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction onClick={() => window.electronAPI?.forceClose()}>
+          <AlertDialogCancel disabled={isPending}>Cancel</AlertDialogCancel>
+          <Button
+            variant="outline"
+            disabled={isPending}
+            onClick={() => {
+              window.electronAPI?.forceClose()
+              setOpen(false)
+            }}
+          >
             Discard & Close
-          </AlertDialogAction>
+          </Button>
+          <Button disabled={isPending} onClick={saveAndClose}>
+            {isPending ? 'Saving…' : 'Save & Close'}
+          </Button>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

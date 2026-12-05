@@ -1136,9 +1136,6 @@ test('@golden 2014 Variant Human Arcane Trickster progresses from creation throu
   await page.getByRole('button', { name: 'Generate Preview' }).click()
   const downloading = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
-  const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
-  if (await preflight.isVisible())
-    await preflight.getByRole('button', { name: 'Download PDF' }).click()
 
   const pdfPath = testInfo.outputPath('variant-human-2014.pdf')
   await (await downloading).saveAs(pdfPath)

@@ -97,6 +97,7 @@ function resetCharacterStore() {
 }
 
 const libraryActions = {
+  saveActiveCharacter: useCharacterStore.getState().saveActiveCharacter,
   deleteCharacters: useCharacterStore.getState().deleteCharacters,
   duplicateCharacter: useCharacterStore.getState().duplicateCharacter,
   importCharacters: useCharacterStore.getState().importCharacters,
@@ -757,7 +758,7 @@ describe('home page integration workflows', () => {
     expect(source.hitPoints.current).toBe(4)
   })
 
-  test('prompts before switching when active character has unsaved changes', async () => {
+  test('keeps the active draft when a character switch is canceled', async () => {
     const user = userEvent.setup()
     const c1 = makeCharacterFixture({ id: 'c1', name: 'Alpha' })
     const c2 = makeCharacterFixture({ id: 'c2', name: 'Bravo' })
@@ -776,8 +777,108 @@ describe('home page integration workflows', () => {
 
     await user.click(screen.getByRole('button', { name: 'load-c2' }))
 
-    expect(screen.getByText('Discard unsaved changes?')).toBeTruthy()
+    const confirmation = screen.getByRole('alertdialog', { name: 'Save changes before switching?' })
+    await user.click(within(confirmation).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(useCharacterStore.getState().activeCharacterId).toBe('c1')
+    expect(useCharacterStore.getState().activeCharacter?.name).toBe('Alpha Draft Edit')
+    expect(useCharacterStore.getState().characters[0].name).toBe('Alpha')
+  })
+
+  test('finishes saving and checking the target before resuming a queued catalog restore', async ({
+    onTestFinished,
+  }) => {
+    const user = userEvent.setup()
+    const active = makeCharacterFixture({ id: 'active', name: 'Current' })
+    const target = makeCharacterFixture({
+      id: 'target',
+      name: 'Target',
+      race: 'External',
+      raceSource: 'TEST',
+    })
+    const draft = { ...active, name: 'Current draft' }
+    let acknowledgeSave!: () => void
+    const firstSave = new Promise<void>((resolve) => {
+      acknowledgeSave = resolve
+    })
+    const saveActiveCharacter = vi
+      .fn()
+      .mockImplementationOnce(() => firstSave)
+      .mockImplementationOnce(() => {
+        const { activeCharacter } = useCharacterStore.getState()
+        useCharacterStore.setState({
+          characters: [activeCharacter!, target],
+          isActiveCharacterDirty: false,
+        })
+        return Promise.resolve()
+      })
+    useCharacterStore.setState({
+      characters: [active, target],
+      activeCharacter: draft,
+      activeCharacterId: active.id,
+      isActiveCharacterDirty: true,
+      saveActiveCharacter,
+    })
+    const gameData = makeGameDataFixture({ races: [{ name: 'External', source: 'OTHER' }] })
+    const config = { type: 'remote' as const, path: 'https://example.test', isValid: true }
+    const previousLoadCatalog = useGameDataStore.getState().loadCatalog
+    const loadCatalog = vi.fn<typeof previousLoadCatalog>(() => {
+      useGameDataStore.setState({ isCatalogActivating: true })
+      return Promise.resolve({ kind: 'applied', changed: true })
+    })
+    useGameDataStore.setState({
+      gameData,
+      loadCatalog,
+      catalogDraftDirty: true,
+      pendingCatalog: {
+        candidate: { config, identity: config, data: gameData, keys: [], warnings: [] },
+        reason: 'reload',
+        removals: [],
+        incompleteRemovalPreview: false,
+        restoreWhenIdle: true,
+      },
+    })
+    onTestFinished(() => {
+      useGameDataStore.setState({
+        loadCatalog: previousLoadCatalog,
+        isCatalogActivating: false,
+        catalogDraftDirty: false,
+        pendingCatalog: null,
+      })
+    })
+    render(
+      <MemoryRouter>
+        <HomePage />
+      </MemoryRouter>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'load-target' }))
+    const confirmation = screen.getByRole('alertdialog', { name: 'Save changes before switching?' })
+    const save = () => within(confirmation).getByRole('button', { name: 'Save & Switch' })
+    await user.click(save())
+    expect(
+      within(confirmation).getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled,
+    ).toBe(true)
+    expect(useCharacterStore.getState().activeCharacter).toBe(draft)
+
+    const laterEdit = { ...draft, name: 'Current later edit' }
+    await act(async () => {
+      useCharacterStore.setState({ activeCharacter: laterEdit, characters: [draft, target] })
+      acknowledgeSave()
+      await firstSave
+    })
+    expect(useCharacterStore.getState().activeCharacter).toBe(laterEdit)
+    expect(screen.queryByRole('dialog', { name: 'Additional content unavailable' })).toBeNull()
+    await user.click(save())
+
+    const missing = await screen.findByRole('dialog', { name: 'Additional content unavailable' })
+    expect(within(missing).getByText('External (TEST)')).toBeTruthy()
+    expect(useCharacterStore.getState().characters[0]).toBe(laterEdit)
+    expect(useCharacterStore.getState().activeCharacterId).toBe(active.id)
+    expect(loadCatalog).not.toHaveBeenCalled()
+    await user.click(within(missing).getByRole('button', { name: 'Open with limited access' }))
+    expect(useCharacterStore.getState().activeCharacterId).toBe(target.id)
+    await waitFor(() => expect(loadCatalog).toHaveBeenCalledOnce())
   })
 
   test('imports a valid character file', async () => {
