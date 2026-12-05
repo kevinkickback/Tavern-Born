@@ -1,6 +1,7 @@
 import { MagicWand } from '@phosphor-icons/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { ManagedSpellConfirmationDialog } from '@/components/modals/ManagedSpellConfirmationDialog'
 import { SpellSelectionModal } from '@/components/modals/SpellSelectionModal'
 import { SourcesAccordion } from '@/components/provenance/SourcesAccordion'
 import { Button } from '@/components/ui/button'
@@ -139,6 +140,7 @@ export function SpellsPage() {
   } = useSpellSlots()
   const { getSourcesRowsBySection } = useProvenanceRows({ ledger, selection: character })
   const {
+    spellConfirmation,
     removeSpellFromProfile,
     clearClassSpellChoice,
     setProfileSpells,
@@ -1024,6 +1026,7 @@ export function SpellsPage() {
           onFinish={finishClassSpellChoices}
         />
       )}
+      {spellConfirmation && <ManagedSpellConfirmationDialog confirmation={spellConfirmation} />}
     </WorkspacePage>
   )
 }

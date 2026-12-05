@@ -345,6 +345,11 @@ describe('useSpellProfileMutations', () => {
     act(() => result.current.togglePrepared(WIZARD_PROFILE_ID, 'Magic Missile|PHB'))
     expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(beforeInvalid)
     act(() => result.current.removeSpellFromProfile(WIZARD_PROFILE_ID, 'Shield|PHB', 'spell'))
+    expect(useCharacterStore.getState().activeCharacter).toBe(prepared)
+    expect(result.current.spellConfirmation?.consequences).toEqual([
+      'The preparation request for Shield (PHB) will be cleared.',
+    ])
+    act(() => result.current.spellConfirmation?.confirm())
     const cleared = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
     expect(cleared.managedClassSpellChoices).toEqual([])
     expect(cleared.managedClassSpellRevision).toBe(2)

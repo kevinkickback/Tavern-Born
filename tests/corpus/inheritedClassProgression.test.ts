@@ -39,6 +39,8 @@ import {
   createGameDataAvailabilityIndex,
   getUnavailableCharacterContent,
 } from '@/lib/character/additionalContentAvailability'
+import { withFeatChoiceHistory } from '@/lib/character/characterFeatHistory'
+import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
 import {
   buildClassChoiceFeatureCatalogs,
   createClassChoiceCatalogs,
@@ -83,6 +85,7 @@ import {
   projectEpicBoonSlots,
   replaceEpicBoonSelection,
 } from '@/lib/character/epicBoonSlots'
+import { captureIndependentSpellHistory } from '@/lib/character/independentSpellHistory'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import {
   getManagedClassSpellPool,
@@ -2622,13 +2625,40 @@ describe.runIf(available)('configured inherited class progression', () => {
       },
       { feat: alert },
     ]) {
+      const selected = replaceEpicBoonSelection(character, slot, replacement, authority)
+      const recorded = withFeatChoiceHistory(character, selected, selected, [])
       const saved = characterPersistenceSchema.parse(
         JSON.parse(
-          JSON.stringify(replaceEpicBoonSelection(character, slot, replacement, authority)),
+          JSON.stringify({
+            ...selected,
+            history: appendCharacterHistory(undefined, recorded),
+          }),
         ),
       )
       const claim = 'feat' in replacement ? saved.feats[0] : saved.asiChoices?.[0]
       expect(claim?.epicBoonTarget).toBe(expected)
+      const historySlot = { name: 'Druid', source: 'WoW', level: 19, epicBoonTarget: expected }
+      const chosen =
+        'feat' in replacement
+          ? {
+              kind: 'feat-selection',
+              owner: { type: 'class-slot', slot: historySlot },
+              before: [],
+              after: [{ name: 'Alert', source: 'XPHB' }],
+            }
+          : { kind: 'ability-improvement', slot: historySlot, before: null, after: { wisdom: 2 } }
+      expect(saved.history?.entries).toMatchObject([chosen])
+      const invalid = structuredClone(saved)
+      const wrong = invalid.history?.entries[0]
+      const wrongSlot =
+        wrong?.kind === 'ability-improvement'
+          ? wrong.slot
+          : wrong?.kind === 'feat-selection' && wrong.owner.type === 'class-slot'
+            ? wrong.owner.slot
+            : undefined
+      if (!wrongSlot) throw new Error('Missing saved Epic Boon history slot')
+      wrongSlot.epicBoonTarget = 'class-feature|epic boon|druid|xphb|19|phb'
+      expect(characterPersistenceSchema.safeParse(invalid).success).toBe(false)
       const missing = { ...catalogs, classes: data.classes.filter((cls) => cls.source !== 'WoW') }
       const [dormant] = getEpicBoonSlots(saved, missing, data.feats)
       expect(dormant).toMatchObject({ current: false, state: 'unavailable', hasClaims: true })
@@ -2638,6 +2668,19 @@ describe.runIf(available)('configured inherited class progression', () => {
       const cleared = replaceEpicBoonSelection(saved, dormant, null)
       expect(getEpicBoonSlots(cleared, catalogs, data.feats)[0].state).toBe('empty')
       expect(getEpicBoonSlots(saved, catalogs, data.feats)[0].state).toBe('selected')
+      const removal = withFeatChoiceHistory(saved, cleared, cleared, [])
+      const reopened = characterPersistenceSchema.parse(
+        JSON.parse(
+          JSON.stringify({
+            ...cleared,
+            history: appendCharacterHistory(saved.history, removal),
+          }),
+        ),
+      )
+      expect(reopened.history?.entries).toMatchObject([
+        chosen,
+        { ...chosen, before: chosen.after, after: chosen.before },
+      ])
     }
   })
 
@@ -2755,8 +2798,8 @@ describe.runIf(available)('configured inherited class progression', () => {
     async (name, source) => {
       let character = start(name, source)
       const profileId = `class:${name}|${source}`
-      const prepare = (prepared: boolean, context = spellContext(character)) =>
-        setDailyClassSpellPreparedCommand(
+      const prepare = (prepared: boolean, context = spellContext(character)) => {
+        const result = setDailyClassSpellPreparedCommand(
           character,
           character.provenance,
           profileId,
@@ -2764,7 +2807,15 @@ describe.runIf(available)('configured inherited class progression', () => {
           prepared,
           context,
         )
-      character = reopen(character, prepare(true))
+        character = characterPersistenceSchema.parse({
+          ...reopen(character, result),
+          history: appendCharacterHistory(
+            character.history,
+            captureIndependentSpellHistory(result.spellHistoryChanges),
+          ),
+        })
+      }
+      prepare(true)
       const replacementData = composeGameDataLayers([await loadWithCopy('Druid', name, source)])
       const replacement = {
         ...spellContext(character),
@@ -2774,17 +2825,33 @@ describe.runIf(available)('configured inherited class progression', () => {
       expect(projectManagedClassSpellState(character, replacement).dailyStatuses).toContainEqual(
         expect.objectContaining({ profileId, active: false }),
       )
-      character = reopen(character, prepare(false, replacement))
+      prepare(false, replacement)
       expect(
         character.spells.spellProfiles.find((row) => row.id === profileId)?.dailyCastingTarget,
       ).toBeUndefined()
-      character = reopen(character, prepare(true, replacement))
+      prepare(true, replacement)
       expect(
         character.spells.spellProfiles.find((row) => row.id === profileId)?.dailyCastingTarget,
       ).toBe('class-feature|spellcasting|druid|xphb|1|xphb')
       expect(projectManagedClassSpellState(character, replacement).dailyStatuses).toContainEqual(
         expect.objectContaining({ profileId, active: true }),
       )
+      const original = {
+        kind: 'daily-spell-preparation',
+        owner: { name, source },
+        declaration: 'class-feature|spellcasting|cleric|xphb|1|xphb',
+        spell: { name: 'Cure Wounds', source: 'XPHB' },
+      }
+      expect(character.history?.entries).toMatchObject([
+        { ...original, before: false, after: true },
+        { ...original, before: true, after: false },
+        {
+          ...original,
+          declaration: 'class-feature|spellcasting|druid|xphb|1|xphb',
+          before: false,
+          after: true,
+        },
+      ])
     },
     25_000,
   )

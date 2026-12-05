@@ -76,7 +76,8 @@ export function resolveFeatReference(
   primaryLookups: EntityLookupSet,
   rawLookups: EntityLookupSet = primaryLookups,
 ): Feat5e | undefined {
-  return resolveEntity(reference, primaryLookups.featsByKey, rawLookups.featsByKey)
+  const feat = resolveEntity(reference, primaryLookups.featsByKey, rawLookups.featsByKey)
+  return feat?.sourceIdentityConflict === true ? undefined : feat
 }
 
 function resolveSubraceFromParents(

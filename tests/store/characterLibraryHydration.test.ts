@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { captureSpellHistory } from '@/lib/character/characterSpellHistory'
 import { prepareUnsupportedCharacterDownload } from '@/lib/character/characterTransfer'
+import { setManagedClassSpellChoiceCommand } from '@/lib/character/commands/managedClassSpellCommands'
 import type { Character } from '@/types/character'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import {
+  authorManagedClassSpellFixture,
+  makeManagedClassSpellFixtures,
+} from '../fixtures/managedClassSpellFixtures'
 
 const storage = vi.hoisted(() => ({
   getItem: vi.fn<() => Promise<unknown>>(async () => null),
@@ -323,6 +329,80 @@ test('a reload requested by a save subscriber waits for the acknowledged snapsho
   expect(readsBeforeAcknowledgment).toBe(0)
   expect(store.getState().characters[0].name).toBe('Draft')
   expect(durable.characters[0].name).toBe('Draft')
+})
+
+test.each([
+  false,
+  true,
+])('overlapping Saves record each accepted action once, first storage write rejects=%s', async (rejectWrite) => {
+  const fixture = makeManagedClassSpellFixtures()
+  const wizard = { name: 'Wizard', source: 'PHB', levels: 1 }
+  const initial = authorManagedClassSpellFixture(
+    makeCharacterFixture({ name: 'Queued saves', classProgression: [wizard] }),
+    fixture,
+    [
+      {
+        owner: wizard,
+        domain: 'class-cantrip',
+        gain: 1,
+        targets: [{ name: 'Fire Bolt', source: 'PHB' }],
+      },
+    ],
+  )
+  const { useCharacterStore: store } = await import('@/store/characterStore')
+  const saved = await store.getState().addCharacter(initial)
+  store.getState().setActiveCharacter(saved.id)
+  function changeCantrip(name: string) {
+    const state = store.getState()
+    const draft = state.activeCharacter!
+    const expected = draft.managedClassSpellChoices![0]
+    const result = setManagedClassSpellChoiceCommand(
+      draft,
+      draft.provenance,
+      { slot: expected.slot, expected, target: { name, source: 'PHB' }, policy: 'default' },
+      fixture.context,
+    )
+    const patch = {
+      ...result.characterPatch,
+      provenance: result.provenanceUpdate,
+    }
+    state.updateCharacter(
+      saved.id,
+      patch,
+      captureSpellHistory(draft, { ...draft, ...patch }, [expected.slot]),
+    )
+  }
+  let finish = () => {}
+  storage.setItem.mockClear().mockImplementationOnce(
+    () =>
+      new Promise((resolve, reject) => {
+        finish = () => (rejectWrite ? reject(new Error('Unavailable')) : resolve())
+      }),
+  )
+  changeCantrip('Ray of Frost')
+  const first = store.getState().saveActiveCharacter()
+  const firstResult = rejectWrite ? expect(first).rejects.toThrow('Unavailable') : first
+  await vi.waitFor(() => expect(storage.setItem).toHaveBeenCalledTimes(1))
+  expect(store.getState().characters[0].history).toBeUndefined()
+  changeCantrip('Fire Bolt')
+  store.getState().updateActiveCharacterDetails({ gender: 'Unrelated draft detail' })
+  const later = store.getState().saveActiveCharacter()
+  finish()
+  await firstResult
+  await later
+  const result = store.getState().characters[0]
+  expect(
+    result.history?.entries.map(
+      (entry) =>
+        entry.kind === 'managed-spell' && [entry.order, entry.before?.name, entry.after?.name],
+    ),
+  ).toEqual([
+    [1, 'Fire Bolt', 'Ray of Frost'],
+    [2, 'Ray of Frost', 'Fire Bolt'],
+  ])
+  expect(result.details.gender).toBe('Unrelated draft detail')
+  expect(store.getState().hasUnsavedChanges()).toBe(false)
+  expect(storage.setItem.mock.calls[1][1]).toMatchObject({ state: { characters: [result] } })
 })
 
 test('a hydration completion listener can start another read before queued mutations proceed', async () => {

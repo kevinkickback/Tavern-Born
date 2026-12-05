@@ -8,6 +8,9 @@ import { createCharacterCalculationContext } from '@/lib/calculations/characterC
 import { buildPrerequisiteSnapshot } from '@/lib/calculations/prerequisites'
 import { toClassProfileId } from '@/lib/calculations/spellProfiles.constants'
 import { ensureSpellProfiles } from '@/lib/calculations/spellProfiles.profiles'
+import { captureProgressionHistory } from '@/lib/character/characterProgressionHistory'
+import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
+import { removeMulticlass } from '@/lib/character/commands/classCommands'
 import { setDailyClassSpellPreparedCommand } from '@/lib/character/commands/dailyClassSpellCommands'
 import { setManagedClassSpellChoiceCommand } from '@/lib/character/commands/managedClassSpellCommands'
 import { pruneNonracialSpellSelections } from '@/lib/character/commands/sourceSpellPruningCommand'
@@ -58,6 +61,50 @@ const prepared = (character: Character) =>
   character.spells.spellProfiles.find((row) => row.id === profileId(character))!.preparedSpells
 
 describe('current daily class preparation and saved intent', () => {
+  test('removing a daily class retires only its exact preparation in the progression operation', () => {
+    const opening = makeCharacterFixture({
+      classProgression: [
+        { name: 'Cleric', source: 'PHB', levels: 1 },
+        { name: 'Druid', source: 'PHB', levels: 1 },
+      ],
+    })
+    const withCleric = prepare(opening, 'Bless|PHB')
+    const both = apply(
+      withCleric,
+      setDailyClassSpellPreparedCommand(
+        withCleric,
+        withCleric.provenance,
+        toClassProfileId('Druid', 'PHB'),
+        'Entangle|PHB',
+        true,
+        { ...context, abilityScores: withCleric.abilityScores },
+      ),
+    )
+    const draft = apply(both, removeMulticlass(both, both.provenance, 'Druid', 'PHB'))
+    expect(prepared(draft)).toEqual(['Bless|PHB'])
+    const stored = characterPersistenceSchema.parse({
+      ...draft,
+      history: appendCharacterHistory(undefined, captureProgressionHistory(both, draft)),
+    })
+    const entries = stored.history?.entries ?? []
+    expect(entries).toMatchObject([
+      {
+        kind: 'class-progression',
+        before: { name: 'Druid', source: 'PHB', levels: 1 },
+        after: null,
+      },
+      {
+        kind: 'daily-spell-preparation',
+        owner: { name: 'Druid', source: 'PHB' },
+        declaration: 'class-feature|spellcasting|druid|phb|1|phb',
+        spell: { name: 'Entangle', source: 'PHB' },
+        before: true,
+        after: false,
+      },
+    ])
+    expect(new Set(entries.map(({ operationId }) => operationId)).size).toBe(1)
+  })
+
   test.each([
     ['Ranger', 'XPHB', 1, 'Goodberry|XPHB'],
     ['Paladin', 'XPHB', 1, 'Bless|XPHB'],

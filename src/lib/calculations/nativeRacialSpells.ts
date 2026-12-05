@@ -32,7 +32,7 @@ export interface NativeRacialSpellOwner {
   suites: NativeRacialSpellSuite[]
 }
 
-function getNativeRacialProfileId(
+export function getNativeRacialProfileId(
   context: RacialSpellContext,
   ownerType: 'race' | 'subrace',
 ): string {

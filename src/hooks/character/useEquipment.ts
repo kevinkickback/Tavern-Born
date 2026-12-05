@@ -5,6 +5,11 @@ import { getEffectiveCarryCapacity } from '@/lib/calculations/carryingCapacity'
 import { MAX_ATTUNEMENT_SLOTS } from '@/lib/calculations/gameRules'
 import { getArmorEquipRestriction } from '@/lib/calculations/itemEquippable'
 import {
+  captureInventoryHistory,
+  captureWalletHistory,
+} from '@/lib/character/characterEquipmentHistory'
+import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
+import {
   addManualEquipmentBatchCommand,
   removeManualEquipmentCommand,
   setEquipmentRestrictionsIgnoredCommand,
@@ -14,7 +19,7 @@ import { setStartingCurrencyCommand } from '@/lib/character/startingEquipmentGra
 import { emptyProvenance, useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Item5e } from '@/types/5etools'
-import type { Currency, Equipment } from '@/types/character'
+import type { Character, Currency, Equipment } from '@/types/character'
 
 const DEFAULT_CURRENCY: Currency = {
   cp: 0,
@@ -44,10 +49,12 @@ export interface EquipmentState {
 
 export function useEquipment(): EquipmentState {
   const character = useCharacterStore((s) => s.activeCharacter)
+  const editSession = useCharacterStore((s) => s.editSession)
   const updateCharacter = useCharacterStore((s) => s.updateCharacter)
   const calculationContext = useCharacterCalculationContext(character)
   const armorTraining = calculationContext?.character.proficiencies.armor
   const itemLookup = useGameDataStore((s) => s.gameData?.lookups?.itemLookup)
+  const sourceData = useGameDataStore((s) => s.gameData)
   const attunementLimit = calculationContext?.equipment.attunementLimit ?? MAX_ATTUNEMENT_SLOTS
 
   const equipment = character?.equipment ?? []
@@ -78,74 +85,123 @@ export function useEquipment(): EquipmentState {
     [currency],
   )
 
+  const readCurrent = useCallback(() => {
+    const state = useCharacterStore.getState()
+    if (!character || state.activeCharacterId !== character.id || state.editSession !== editSession)
+      return null
+    return state.activeCharacter
+  }, [character, editSession])
+
   const patchEquipment = useCallback(
-    (list: Equipment[]) => {
-      if (!character) return
-      updateCharacter(character.id, { equipment: list })
+    (current: Character, updates: Partial<Character>, equipmentId?: string) => {
+      if (Object.keys(updates).length)
+        updateCharacter(
+          current.id,
+          updates,
+          captureInventoryHistory(current, updates.equipment, equipmentId),
+        )
     },
-    [character, updateCharacter],
+    [updateCharacter],
   )
 
   const addManyFromGameData = useCallback(
     (items: readonly Item5e[]) => {
-      if (!character || items.length === 0) return
+      const current = readCurrent()
+      if (
+        !current ||
+        items.length === 0 ||
+        !hasCurrentCharacterSourceContext(
+          current,
+          character,
+          useGameDataStore.getState().gameData,
+          sourceData,
+        )
+      )
+        return
       const result = addManualEquipmentBatchCommand(
-        character,
-        character.provenance ?? emptyProvenance(),
+        current,
+        current.provenance ?? emptyProvenance(),
         items,
       )
-      updateCharacter(character.id, {
+      patchEquipment(current, {
         ...result.characterPatch,
         provenance: result.provenanceUpdate,
       })
     },
-    [character, updateCharacter],
+    [character, readCurrent, patchEquipment, sourceData],
   )
 
   const removeItem = useCallback(
     (id: string) => {
-      if (!character) return
+      const current = readCurrent()
+      if (!current?.equipment.some((item) => item.id === id)) return
       const result = removeManualEquipmentCommand(
-        character,
-        character.provenance ?? emptyProvenance(),
+        current,
+        current.provenance ?? emptyProvenance(),
         id,
       )
-      updateCharacter(character.id, {
-        ...result.characterPatch,
-        provenance: result.provenanceUpdate,
-      })
+      patchEquipment(
+        current,
+        {
+          ...result.characterPatch,
+          provenance: result.provenanceUpdate,
+        },
+        id,
+      )
     },
-    [character, updateCharacter],
+    [readCurrent, patchEquipment],
   )
 
   const updateItem = useCallback(
     (id: string, patch: Partial<Equipment>) => {
-      const latest = useCharacterStore.getState().activeCharacter
-      if (!latest || latest.id !== character?.id) return
+      const latest = readCurrent()
+      if (!latest?.equipment.some((item) => item.id === id)) return
       if (patch.quantity !== undefined) {
         const result = updateEquipmentQuantityCommand(latest, latest.provenance, id, patch.quantity)
-        updateCharacter(latest.id, {
-          ...result.characterPatch,
-          provenance: result.provenanceUpdate,
-        })
+        patchEquipment(
+          latest,
+          {
+            ...result.characterPatch,
+            provenance: result.provenanceUpdate,
+          },
+          id,
+        )
         return
       }
-      patchEquipment(equipment.map((e) => (e.id === id ? { ...e, ...patch } : e)))
+      patchEquipment(
+        latest,
+        {
+          equipment: latest.equipment.map((item) =>
+            item.id === id ? { ...item, ...patch } : item,
+          ),
+        },
+        id,
+      )
     },
-    [character, equipment, patchEquipment, updateCharacter],
+    [readCurrent, patchEquipment],
   )
 
   const toggleEquip = useCallback(
     (id: string) => {
-      if (!character) return
-      const item = equipment.find((e) => e.id === id)
+      const current = readCurrent()
+      if (
+        !current ||
+        !hasCurrentCharacterSourceContext(
+          current,
+          character,
+          useGameDataStore.getState().gameData,
+          sourceData,
+        )
+      )
+        return
+      const item = current.equipment.find((e) => e.id === id)
       if (!item) return
 
-      if (!item.equipped && !(character.variantRules?.ignoreEquipRestrictions ?? false)) {
+      if (!item.equipped && !(current.variantRules?.ignoreEquipRestrictions ?? false)) {
         const restriction = getArmorEquipRestriction(
           item,
-          equipment,
-          armorTraining ?? character.proficiencies.armor,
+          current.equipment,
+          armorTraining ?? current.proficiencies.armor,
           itemLookup,
         )
         if (restriction?.kind === 'slot-conflict') {
@@ -157,14 +213,22 @@ export function useEquipment(): EquipmentState {
         if (restriction?.kind === 'missing-proficiency') {
           const label =
             restriction.armorType === 'shield' ? 'shields' : `${restriction.armorType} armor`
-          toast.warning(`${character.name} is not proficient with ${label}.`)
+          toast.warning(`${current.name} is not proficient with ${label}.`)
           return
         }
       }
 
-      patchEquipment(equipment.map((e) => (e.id === id ? { ...e, equipped: !e.equipped } : e)))
+      patchEquipment(
+        current,
+        {
+          equipment: current.equipment.map((row) =>
+            row.id === id ? { ...row, equipped: !row.equipped } : row,
+          ),
+        },
+        id,
+      )
     },
-    [character, equipment, patchEquipment, armorTraining, itemLookup],
+    [character, readCurrent, patchEquipment, armorTraining, itemLookup, sourceData],
   )
 
   const setRestrictionsIgnored = useCallback(
@@ -181,7 +245,7 @@ export function useEquipment(): EquipmentState {
   const toggleAttune = useCallback(
     (id: string) => {
       if (!character) return
-      const latest = useCharacterStore.getState().activeCharacter
+      const latest = readCurrent()
       if (
         latest?.id !== character.id ||
         latest.classProgression !== character.classProgression ||
@@ -192,19 +256,27 @@ export function useEquipment(): EquipmentState {
       const item = items.find((e) => e.id === id)
       if (!item) return
       if (!item.attuned && items.filter((row) => row.attuned).length >= attunementLimit) return
-      patchEquipment(items.map((e) => (e.id === id ? { ...e, attuned: !e.attuned } : e)))
+      patchEquipment(
+        latest,
+        {
+          equipment: items.map((row) => (row.id === id ? { ...row, attuned: !row.attuned } : row)),
+        },
+        id,
+      )
     },
-    [character, attunementLimit, patchEquipment],
+    [character, attunementLimit, readCurrent, patchEquipment],
   )
 
   const updateCurrency = useCallback(
     (denomination: keyof Currency, amount: number) => {
-      const latest = useCharacterStore.getState().activeCharacter
-      if (!latest || latest.id !== character?.id) return
+      const latest = readCurrent()
+      if (!latest) return
       const safeAmount = Math.max(0, Math.trunc(amount))
-      updateCharacter(latest.id, setStartingCurrencyCommand(latest, denomination, safeAmount))
+      if (safeAmount === (latest.currency?.[denomination] ?? 0)) return
+      const patch = setStartingCurrencyCommand(latest, denomination, safeAmount)
+      updateCharacter(latest.id, patch, captureWalletHistory(latest, patch.currency, denomination))
     },
-    [character, updateCharacter],
+    [readCurrent, updateCharacter],
   )
 
   return {

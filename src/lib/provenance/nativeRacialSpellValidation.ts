@@ -4,12 +4,40 @@ import {
   getRaceSpellChoiceKey,
 } from '@/lib/5etools/raceSpellIdentity'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
-import type { Character, SpellProfile } from '@/types/character'
+import type { Character, RaceSpellChoice, SpellProfile } from '@/types/character'
 import { normalizeOwnerIdentity } from './normalization'
 import type { SpellSourceTag } from './types'
 
 type Path = (string | number)[]
 const abilities = new Set(['str', 'dex', 'con', 'int', 'wis', 'cha'])
+
+function qualified(reference: string) {
+  const parts = reference.split('|')
+  return parts.length === 2 && parts.every((part) => !!part.trim() && !/[#{}]/.test(part))
+}
+
+export function validateNativeRacialSpellDescriptor(
+  choice: Omit<RaceSpellChoice, 'id' | 'selected'>,
+) {
+  const fields: Array<'dailyUses' | 'pool' | null> = []
+  if (
+    (!choice.filter && !choice.pool) ||
+    (choice.filter && choice.isCantrip !== (choice.filter.level === 0))
+  )
+    fields.push(null)
+  const expectedDaily = choice.usage?.startsWith('daily:') ? choice.usage.slice(6) : undefined
+  const dailyUses =
+    expectedDaily === 'pb' ? 'pb' : expectedDaily ? Number.parseInt(expectedDaily, 10) : undefined
+  if (choice.dailyUses !== dailyUses) fields.push('dailyUses')
+  const pool =
+    choice.pool && new Set(choice.pool.map((reference) => getSpellReferenceKey(reference)))
+  if (
+    choice.pool &&
+    (pool?.size !== choice.pool.length || choice.pool.some((reference) => !qualified(reference)))
+  )
+    fields.push('pool')
+  return { fields, pool }
+}
 
 /** Validate the saved applied inverse without loaded rules or interpreting IDs as schedules. */
 export function getInvalidNativeRacialSpellPaths(character: Character): Path[] {
@@ -24,10 +52,6 @@ export function getInvalidNativeRacialSpellPaths(character: Character): Path[] {
     path: Path
   }> = []
   const same = (a?: string, b?: string) => normalizeOwnerIdentity(a) === normalizeOwnerIdentity(b)
-  const qualified = (reference: string) => {
-    const parts = reference.split('|')
-    return parts.length === 2 && parts.every((part) => !!part.trim() && !/[#{}]/.test(part))
-  }
   profiles.forEach((profile, index) => {
     const path: Path = ['spells', 'spellProfiles', index]
     const fail = (...suffix: Path) => invalid.push([...path, ...suffix])
@@ -141,28 +165,8 @@ export function getInvalidNativeRacialSpellPaths(character: Character): Path[] {
         parts[2] !== getRaceSpellChoiceKey({ ...choice, level: choice.level ?? 0 })
       )
         invalid.push([...member, 'id'])
-      if (
-        (!choice.filter && !choice.pool) ||
-        (choice.filter && choice.isCantrip !== (choice.filter.level === 0))
-      )
-        invalid.push(member)
-      const expectedDaily = choice.usage?.startsWith('daily:') ? choice.usage.slice(6) : undefined
-      const dailyUses =
-        expectedDaily === 'pb'
-          ? 'pb'
-          : expectedDaily
-            ? Number.parseInt(expectedDaily, 10)
-            : undefined
-      if (choice.dailyUses !== dailyUses) invalid.push([...member, 'dailyUses'])
-      const pool = choice.pool
-        ? new Set(choice.pool.map((reference) => getSpellReferenceKey(reference)))
-        : undefined
-      if (
-        choice.pool &&
-        (pool?.size !== choice.pool.length ||
-          choice.pool.some((reference) => !qualified(reference)))
-      )
-        invalid.push([...member, 'pool'])
+      const { fields, pool } = validateNativeRacialSpellDescriptor(choice)
+      for (const field of fields) invalid.push(field ? [...member, field] : member)
       if (
         new Set(choice.selected.map(getSpellNameKey)).size !== choice.selected.length ||
         choice.selected.length > choice.count

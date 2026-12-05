@@ -11,8 +11,10 @@ import { useItemLookup } from '@/hooks/data/useGameData'
 import { useStartingEquipmentAuthority } from '@/hooks/data/useStartingEquipment'
 import { findClassReference } from '@/lib/5etools/classReference'
 import { startingEquipmentSetupHandle } from '@/lib/5etools/startingEquipmentPolicy'
+import { captureProgressionHistory } from '@/lib/character/characterProgressionHistory'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
 import { applyClassSelectionCommand } from '@/lib/character/commands/classCommands'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { emptyProvenance } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -69,10 +71,8 @@ export function useUnifiedClassSelection() {
         },
       )
 
-      updateCharacter(latest.id, {
-        ...result.characterPatch,
-        provenance: result.provenanceUpdate,
-      })
+      const draft = applyCharacterCommandResult(latest, result)
+      updateCharacter(latest.id, draft, captureProgressionHistory(latest, draft))
     },
     [
       character,
@@ -93,6 +93,17 @@ export function useUnifiedClassSelection() {
       viewingEntry: CharacterClassEntry | undefined,
     ) => {
       if (!character || !classProgression || !viewingEntry || !subclassSource) return
+      const latest = store.getState().activeCharacter
+      if (
+        latest !== character ||
+        !hasCurrentCharacterSourceContext(
+          latest,
+          character,
+          useGameDataStore.getState().gameData,
+          sourceData,
+        )
+      )
+        throw new RangeError('The class or source rules changed. Reopen the subclass selection.')
 
       const classEntity = {
         name: viewingEntry.name,
@@ -117,12 +128,10 @@ export function useUnifiedClassSelection() {
         },
       )
 
-      updateCharacter(character.id, {
-        ...result.characterPatch,
-        provenance: result.provenanceUpdate,
-      })
+      const draft = applyCharacterCommandResult(character, result)
+      updateCharacter(character.id, draft, captureProgressionHistory(character, draft))
     },
-    [character, updateCharacter, itemLookup, calculationContext],
+    [character, updateCharacter, itemLookup, calculationContext, store, sourceData],
   )
 
   return { selectClass, selectSubclass }

@@ -8,6 +8,8 @@ const EXPECTED_RAW_SCORE_READS = new Map<string, number>([
   ['src/hooks/character/useAbilityScores.ts', 2],
   ['src/lib/calculations/characterCalculationContext.ts', 1],
   ['src/lib/calculations/prerequisiteRules.ts', 1],
+  // History records assigned scores independently of effective bonuses.
+  ['src/lib/character/abilityAssignmentHistory.ts', 1],
   ['src/lib/readiness/coreReadiness.ts', 1],
 ])
 

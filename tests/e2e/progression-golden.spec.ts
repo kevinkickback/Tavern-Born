@@ -1,6 +1,11 @@
 import { expect, type Page, test } from '@playwright/test'
 import { normalizeClassRules } from '@/lib/5etools/classRuleNormalization'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import {
+  prepareCharacterDownload,
+  prepareCharacterImport,
+  prepareLibraryDownload,
+} from '@/lib/character/characterTransfer'
 import type { Class5e, ClassFeatureReference, GameData } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -611,6 +616,18 @@ test('Guided Level Up requires a manual-rule hit die result and saves only appli
       dieResult: roll,
       method: 'rolled',
     })
+  const history = (await savedCharacter()).history?.entries ?? []
+  expect(history.map(({ kind }) => kind)).toEqual([
+    'class-progression',
+    'hit-point-die',
+    'class-progression',
+    'hit-point-die',
+  ])
+  expect(history[1].operationId).toBe(history[0].operationId)
+  expect(history[3].operationId).toBe(history[2].operationId)
+  expect(history[2].operationId).not.toBe(history[0].operationId)
+  expect(history[1]).toMatchObject({ entry: 'gain', level: 2, after: { dieResult: 7 } })
+  expect(history[3]).toMatchObject({ entry: 'gain', level: 3, after: { dieResult: roll } })
 })
 
 test('Guided Level Up previews and requires a subclass before continuing', async ({
@@ -819,7 +836,22 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
 
   await wizard.getByRole('button', { name: 'Review level' }).click()
   await wizard.getByRole('button', { name: 'Apply level', exact: true }).click()
-  await header.getByRole('button', { name: 'Save character' }).click()
+  expect(await saved()).toEqual(before)
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'character-storage') {
+        IDBObjectStore.prototype.put = put
+        throw new DOMException('Injected write failure', 'QuotaExceededError')
+      }
+      return put.call(this, value, key)
+    }
+  })
+  const save = header.getByRole('button', { name: 'Save character' })
+  await save.click()
+  await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
+  expect(await saved()).toEqual(before)
+  await save.click()
   await expect.poll(async () => (await saved()).classProgression[0].levels).toBe(4)
   const applied = await saved()
   expect(
@@ -827,12 +859,121 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
       ?.filter(({ slot }) => slot[3] === 4)
       .map(({ target }) => target),
   ).toEqual([{ name: 'Shield', source: 'XPHB' }])
+  const history = applied.history?.entries
+  expect(history?.[0]).toMatchObject({
+    kind: 'class-progression',
+    before: { name: 'Fighter', source: 'XPHB', levels: 3 },
+    after: { name: 'Fighter', source: 'XPHB', levels: 4 },
+  })
+  expect(
+    history
+      ?.filter((entry) => entry.kind === 'managed-spell')
+      .map((entry) => [entry.before?.name, entry.after?.name]),
+  ).toEqual([
+    [undefined, 'Thunderwave'],
+    ['Thunderwave', undefined],
+    [undefined, 'Shield'],
+  ])
+  expect(history?.map(({ kind }) => kind)).toEqual([
+    'class-progression',
+    'feat-selection',
+    'feat-selection',
+    'ability-improvement',
+    'managed-spell',
+    'managed-spell',
+    'managed-spell',
+    'class-choice',
+    'class-choice',
+    'class-choice',
+  ])
+  const slot = { name: 'Fighter', source: 'XPHB', level: 4 }
+  const owner = { type: 'class-slot', slot }
+  const fieldScholar = { name: 'Field Scholar', source: 'XPHB' }
+  expect(
+    history?.filter(({ kind }) => kind === 'feat-selection' || kind === 'ability-improvement'),
+  ).toMatchObject([
+    { owner, before: [], after: [fieldScholar] },
+    { owner, before: [fieldScholar], after: [] },
+    { slot, before: null, after: { strength: 2 } },
+  ])
+  const masteryHistory = history?.filter((entry) => entry.kind === 'class-choice') ?? []
+  const picked = masteryHistory[0].after?.selected.find(({ name }) => name === 'Longsword')
+  expect(masteryHistory[0]).toMatchObject({
+    owner: { className: 'Fighter', classSource: 'XPHB' },
+    before: null,
+    after: {
+      selected: expect.arrayContaining([
+        expect.objectContaining({
+          name: 'Longsword',
+          source: 'XPHB',
+          slotLevel: expect.any(Number),
+        }),
+      ]),
+    },
+  })
+  expect(masteryHistory[1].before).toEqual(masteryHistory[0].after)
+  expect(masteryHistory[1].after?.selected.some(({ name }) => name === 'Longsword')).toBe(false)
+  expect(masteryHistory[2].before).toEqual(masteryHistory[1].after)
+  expect(masteryHistory[2].after?.selected.find(({ name }) => name === 'Dagger')).toMatchObject({
+    source: 'XPHB',
+    slotLevel: picked?.slotLevel,
+  })
+  expect(new Set(history?.map(({ operationId }) => operationId)).size).toBe(1)
   expect(
     applied.classChoiceSelections
       ?.find(({ label }) => label === 'Weapon Mastery')
       ?.selected.map(({ name }) => name)
       .sort(),
   ).toEqual(['Battleaxe', 'Dagger', 'Greataxe', 'Longbow'])
+
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  const controls = page.getByRole('group', { name: 'Class level controls' })
+  await controls.getByRole('button', { name: 'Remove a level from Fighter' }).click()
+  const remove = page.getByRole('alertdialog', { name: 'Remove Level' })
+  await remove.getByRole('button', { name: 'Remove', exact: true }).click()
+  expect(await saved()).toEqual(applied)
+  await header.getByRole('button', { name: 'Save character' }).click()
+  await expect.poll(async () => (await saved()).classProgression[0].levels).toBe(3)
+  await page.reload()
+  const lowered = await saved()
+  expect(lowered.managedClassSpellChoices?.some(({ slot }) => slot[3] === 4) ?? false).toBe(false)
+  const removal = lowered.history?.entries.slice(history!.length)
+  expect(removal).toEqual([
+    expect.objectContaining({
+      kind: 'class-progression',
+      before: expect.objectContaining({ name: 'Fighter', levels: 4 }),
+      after: expect.objectContaining({ name: 'Fighter', levels: 3 }),
+    }),
+    expect.objectContaining({
+      kind: 'managed-spell',
+      before: expect.objectContaining({ name: 'Shield', source: 'XPHB' }),
+      after: null,
+    }),
+    expect.objectContaining({
+      kind: 'class-choice',
+      owner: expect.objectContaining({ className: 'Fighter', classSource: 'XPHB' }),
+      before: masteryHistory[2].after,
+      after: {
+        selected: expect.arrayContaining([
+          expect.objectContaining({ slotLevel: 1, source: 'XPHB' }),
+        ]),
+      },
+    }),
+    expect.objectContaining({
+      kind: 'ability-improvement',
+      slot,
+      before: { strength: 2 },
+      after: null,
+    }),
+  ])
+  expect(new Set(removal?.map(({ operationId }) => operationId)).size).toBe(1)
+  for (const file of [prepareCharacterDownload(lowered), prepareLibraryDownload([lowered])]) {
+    const transferred = prepareCharacterImport(file.text, file.filename, (data) =>
+      characterPersistenceSchema.safeParse(data).success ? null : 'Invalid character',
+    )
+    expect(transferred.failures).toEqual([])
+    expect(transferred.characters[0].character.history).toEqual(lowered.history)
+  }
 })
 
 test('Creator hides the Wizard spell picker when full and reopens a choice from a pill', async ({
@@ -908,6 +1049,22 @@ test('Creator hides the Wizard spell picker when full and reopens a choice from 
   await expect(row.getByRole('button', { name: 'Remove Ray of Frost', exact: true })).toBeVisible()
   await expect(edit).toHaveCount(0)
   await expect(row.getByText('Complete', { exact: true })).toBeVisible()
+
+  await next.click()
+  await creator.getByRole('button', { name: /^Criminal\s+PHB/ }).click()
+  await next.click()
+  await creator.getByRole('tab', { name: 'Standard Array' }).click()
+  await next.click()
+  await creator.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(creator).toBeHidden()
+  const [created] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  const history = created.history?.entries.filter((entry) => entry.kind === 'managed-spell')
+  expect(history?.slice(0, 9).map(({ after }) => after?.name)).toEqual([...cantrips, ...book])
+  expect(history?.slice(9).map(({ before, after }) => [before?.name, after?.name])).toEqual([
+    ['Fire Bolt', undefined],
+    [undefined, 'Ray of Frost'],
+  ])
+  expect(new Set(history?.map(({ operationId }) => operationId)).size).toBe(1)
 })
 
 test('@golden 2014 Variant Human Arcane Trickster progresses from creation through level 20', async ({

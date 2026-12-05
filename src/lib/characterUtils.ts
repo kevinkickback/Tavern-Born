@@ -15,6 +15,7 @@ import {
 } from './calculations/characterEffects'
 import { resolveNumericEffect } from './calculations/effects'
 import { getAbilityModifier, getHitDiceFromClass } from './calculations/gameRules'
+import { getHitDiePoolId } from './calculations/hitDice'
 
 export interface HitPointCalculationOptions {
   averageHp?: boolean
@@ -77,7 +78,7 @@ export function getHitPointLevelLog(
     const knownDie =
       typeof catalogDie === 'number' && Number.isInteger(catalogDie) && catalogDie > 0
     const ambiguous =
-      classes.filter((row) => row.name === entry.name && row.source === entry.source).length > 1
+      classes.filter((row) => getHitDiePoolId(row) === getHitDiePoolId(entry)).length > 1
     return Array.from({ length: entry.levels }, (_, index) => {
       const owner = { className: entry.name, classSource: entry.source, classLevel: index + 1 }
       const key = getHitPointLevelKey(owner)

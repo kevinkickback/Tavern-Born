@@ -10,6 +10,7 @@ import {
   getCreatorFeatSetupStatus,
   hasReachableFeatSetup,
 } from '@/components/character/wizard/creatorChoiceGroups'
+import { ManagedSpellConfirmationDialog } from '@/components/modals/ManagedSpellConfirmationDialog'
 import { Button } from '@/components/ui/button'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useClassChoiceFeatureCatalogs } from '@/hooks/character/useClassChoiceFeatureCatalogs'
@@ -210,8 +211,7 @@ export function GuidedLevelChoices({
       .map(({ id }) => id),
   )
   const spellStatus = useMemo(() => {
-    if (!spellGain || !calculation)
-      return { available: !!spellGain, pending: false, complete: false }
+    if (!calculation) return { available: !!spellGain, pending: false, complete: false }
     return getCreatorClassSpellStatus(character, entry, calculation)
   }, [calculation, spellGain, entry, character])
   const hasSeparateSpellEdits =
@@ -230,22 +230,23 @@ export function GuidedLevelChoices({
             featRules,
             feats,
           ).complete)))
-  const showSpells = creator ? spellStatus.available : !!spellGain
+  const showSpells = spellStatus.available || (!creator && !!spellGain)
   const available = actionable.length > 0 || hasAsi || showSpells
   useLayoutEffect(() => onAvailabilityChange?.(available), [available, onAvailabilityChange])
-  const spellsChosen = (calculation?.managedClassSpellStatuses ?? []).flatMap(
-    ({ active, choice }) =>
-      active && choice.slot[3] === level && getManagedClassSpellOwnerEntry(choice.slot, [entry])
-        ? [choice]
-        : [],
+  const spellsChosen = (calculation?.managedClassSpellStatuses ?? []).filter(
+    ({ choice }) =>
+      choice.slot[3] === level && getManagedClassSpellOwnerEntry(choice.slot, [entry]),
   )
-  const spellPills = spellsChosen.map((choice) => {
+  const spellPills = spellsChosen.map(({ active, choice, reason }) => {
     const { slot, target } = choice
-    const spellLabel = spellsChosen.some(
-      (other) => other.target.name === target.name && other.target.source !== target.source,
-    )
-      ? `${target.name} (${target.source})`
-      : target.name
+    const spellLabel =
+      !active ||
+      spellsChosen.some(
+        ({ choice: other }) =>
+          other.target.name === target.name && other.target.source !== target.source,
+      )
+        ? `${target.name} (${target.source})`
+        : target.name
     const specialty = slot[1] === 'class-spellbook-specialty'
     const label = specialty
       ? `${spellLabel} · ${getManagedClassSpellFeatureLabel(slot) ?? 'Spellbook specialty'}`
@@ -253,7 +254,11 @@ export function GuidedLevelChoices({
     return (
       <CreatorChoicePill
         key={managedClassSpellId(slot)}
-        description={`Source ${target.source}`}
+        description={
+          active
+            ? `Source ${target.source}`
+            : (reason ?? 'This saved spell is currently unavailable.')
+        }
         remove={
           specialty
             ? undefined
@@ -269,7 +274,7 @@ export function GuidedLevelChoices({
               }
         }
       >
-        {label}
+        {active ? label : `${label} · Unavailable`}
       </CreatorChoicePill>
     )
   })
@@ -669,8 +674,8 @@ export function GuidedLevelChoices({
           optionTarget={pendingFeat}
           proficientSkillNames={character.proficiencies.skills}
           onFinish={(selections) => {
-            asi.commitFeatWithOptions(pendingFeat, selections, spells)
-            asi.setOptionsPendingFeat(null)
+            if (asi.commitFeatWithOptions(pendingFeat, selections, spells))
+              asi.setOptionsPendingFeat(null)
           }}
           onDismiss={() => asi.setOptionsPendingFeat(null)}
         />
@@ -687,6 +692,9 @@ export function GuidedLevelChoices({
             if (!open) casting.setPickerLevel(null)
           }}
         />
+      )}
+      {casting.spellConfirmation && (
+        <ManagedSpellConfirmationDialog confirmation={casting.spellConfirmation} />
       )}
     </div>
   )

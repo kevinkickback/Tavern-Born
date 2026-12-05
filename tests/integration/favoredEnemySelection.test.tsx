@@ -24,11 +24,15 @@ afterEach(() => {
   useGameDataStore.setState({ gameData: null })
 })
 const active = () => useCharacterStore.getState().activeCharacter!
-function mount(f: ReturnType<typeof makeFavoredEnemyFixture>, c = f.character) {
+function mount(
+  f: ReturnType<typeof makeFavoredEnemyFixture>,
+  c = f.character,
+  initialPath = '/build/overview',
+) {
   useGameDataStore.setState({ gameData: f.data })
   setActiveCharacter(c)
   return render(
-    <MemoryRouter initialEntries={['/build/overview']}>
+    <MemoryRouter initialEntries={[initialPath]}>
       <Routes>
         <Route path="/build/overview" element={<BuildOverviewPage />} />
         <Route path="/build/choices" element={<BuildChoicesPage />} />
@@ -48,7 +52,7 @@ async function confirm() {
 async function open() {
   await openBuildChoice('Favored Enemy')
 }
-test('Overview routes to shared compound setup; save partial, confirm pair/language, Cancel, strict reopen and Clear', async () => {
+test('Overview opens the shared Favored Enemy editor for partial setup, Cancel and pair confirmation', async () => {
   const f = makeFavoredEnemyFixture(1)
   mount(f)
   await openOverviewSetupLink(/^Finish Favored Enemy/)
@@ -83,6 +87,17 @@ test('Overview routes to shared compound setup; save partial, confirm pair/langu
   expect(
     screen.getByRole('button', { name: 'Change Favored Enemy' }).closest('li')?.textContent,
   ).toContain('Complete')
+})
+
+test('replaces a confirmed Favored Enemy pair and clears the resulting partial setup', async () => {
+  const f = makeFavoredEnemyFixture(1)
+  const saved = selectFavoredEnemy(f, 1, ['Gnoll', 'Orc'], {
+    mode: 'humanoid-races',
+    humanoidsConfirmed: true,
+    language: { kind: 'spoken', name: 'orc' },
+  })
+  mount(f, saved, '/build/choices')
+  expect(active().proficiencies.languages).toContain('orc')
   await open()
   fireEvent.mouseDown(dialog().getByRole('tab', { name: 'One creature type' }), {
     button: 0,

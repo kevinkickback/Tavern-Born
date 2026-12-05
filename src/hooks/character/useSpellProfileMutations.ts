@@ -27,6 +27,7 @@ import {
   setRacialSpellChoice as setRacialSpellChoiceCommand,
   setRacialSpellSuite as setRacialSpellSuiteCommand,
 } from '@/lib/character/commands/spellCommands'
+import { captureIndependentSpellHistory } from '@/lib/character/independentSpellHistory'
 import {
   isManagedClassSpellProfile,
   managedClassSpellId,
@@ -43,7 +44,7 @@ export function useSpellProfileMutations(spellProfiles: SpellProfile[]) {
   const character = useStore(editingStore, (state) => state.activeCharacter)
   const sourceData = useGameDataStore((state) => state.gameData)
   const calculation = useCharacterCalculationContext(character)
-  const { finishClassSpellChoices } = useSpellProvenanceMutations()
+  const { finishClassSpellChoices, spellConfirmation } = useSpellProvenanceMutations()
   const run = useCallback(
     (
       command: (base: Character, current?: CharacterCalculationContext) => SpellCommandResult,
@@ -96,10 +97,13 @@ export function useSpellProfileMutations(spellProfiles: SpellProfile[]) {
           }
         const result = command(base, current)
         if (Object.keys(result.characterPatch).length)
-          editingStore.getState().updateCharacter(latest.id, {
-            ...result.characterPatch,
-            provenance: result.provenanceUpdate,
-          })
+          editingStore
+            .getState()
+            .updateCharacter(
+              latest.id,
+              { ...result.characterPatch, provenance: result.provenanceUpdate },
+              captureIndependentSpellHistory(result.spellHistoryChanges),
+            )
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'The spell change could not be saved.')
       }
@@ -204,6 +208,7 @@ export function useSpellProfileMutations(spellProfiles: SpellProfile[]) {
     })
   }
   return {
+    spellConfirmation,
     clearClassSpellChoice,
     setProfileSpells: (profileId: string, cantrips: string[], known: string[]) =>
       run((base, current) =>

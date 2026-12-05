@@ -1,14 +1,27 @@
 import { create } from 'zustand'
 import { type PersistStorage, persist } from 'zustand/middleware'
 import { resolveRaceReference } from '@/lib/5etools/entityResolvers'
+import { settleOnAbort } from '@/lib/abortable'
 import { MAX_CHARACTER_SIZE, MAX_PORTRAIT_SIZE } from '@/lib/calculations/gameRules'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
+import {
+  captureAbilityAssignment,
+  readAbilityAssignment,
+} from '@/lib/character/abilityAssignmentHistory'
+import {
+  captureCatalogCharacterHistory,
+  catalogWorkCheckpoint,
+} from '@/lib/character/catalogCharacterHistory'
+import { withFeatChoiceHistory } from '@/lib/character/characterFeatHistory'
+import { withProficiencyChoiceHistory } from '@/lib/character/characterProficiencyHistory'
+import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
 import {
   duplicateCharacter,
   getDuplicateCharacterName,
   getImportedCharacterName,
 } from '@/lib/character/characterTransfer'
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
+import { withOriginChoiceHistory } from '@/lib/character/originChoiceHistory'
 import { refreshRaceAbilityState } from '@/lib/character/raceAbilityState'
 import { refreshRacialDefenseState } from '@/lib/character/racialDefenseState'
 import { refreshSpecialSpellKinds } from '@/lib/character/specialSpellState'
@@ -17,12 +30,27 @@ import {
   CURRENT_CHARACTER_SCHEMA_VERSION,
   UNSUPPORTED_CHARACTER_SCHEMA_VERSION_MESSAGE,
 } from '@/lib/schema/characterSchemaVersion'
+import {
+  CHARACTER_LIBRARY_KEY,
+  type CharacterLibrary,
+} from '@/lib/storage/characterLibrarySnapshot'
 import { createIdbStorage } from '@/lib/storage/idb-storage'
 import type { Character } from '@/types/character'
+import type { PendingPlayerHistoryEntry } from '@/types/characterHistory'
 import { characterPersistenceSchema } from '@/types/characterSchema'
+import { registerCatalogCharacterActivation } from './catalogCharacterActivation'
 import { useGameDataStore } from './gameDataStore'
 
 export { emptyProvenance } from '@/lib/character/createCharacter'
+
+export class CharacterSaveConflictError extends Error {
+  constructor() {
+    super('The saved character changed. Your draft is still open.')
+    this.name = 'CharacterSaveConflictError'
+  }
+}
+
+export class CharacterSaveValidationError extends Error {}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value)
@@ -71,6 +99,7 @@ interface CharacterState {
   characters: Character[]
   activeCharacterId: string | null
   activeCharacter: Character | null
+  editSession: symbol
   isActiveCharacterDirty: boolean
   unsupportedCharacters: unknown[]
   finishCharacterHydration: () => void
@@ -78,10 +107,20 @@ interface CharacterState {
   hasUnsavedChanges: () => boolean
 
   setCharacters: (characters: Character[]) => Promise<void>
-  addCharacter: (character: Character) => Promise<Character>
+  addCharacter: (
+    character: Character,
+    pendingHistory?: readonly PendingPlayerHistoryEntry[],
+  ) => Promise<Character>
   duplicateCharacter: (id: string) => Promise<Character>
-  importCharacters: (characters: readonly Character[]) => Promise<Character[]>
-  updateCharacter: (id: string, updates: Partial<Character>) => void | Promise<void>
+  importCharacters: (
+    characters: readonly Character[],
+    onRejected?: (index: number, reason: string) => void,
+  ) => Promise<Character[]>
+  updateCharacter: (
+    id: string,
+    updates: Partial<Character>,
+    pendingHistory?: readonly PendingPlayerHistoryEntry[],
+  ) => void | Promise<void>
   /** Silent system correction. Clean drafts receive the patch in both snapshots;
    * dirty drafts receive it only in-memory so unrelated user edits are never persisted. */
   reconcileCharacter: (id: string, updates: Partial<Character>) => void | Promise<void>
@@ -94,12 +133,12 @@ interface CharacterState {
   saveActiveCharacter: () => Promise<void>
 }
 
-interface CharacterLibrary {
-  characters: Character[]
-  unsupportedCharacters: unknown[]
+interface DraftRevision {
+  lineage: { acknowledged: Character | undefined }
+  pendingHistory: readonly PendingPlayerHistoryEntry[]
 }
 
-const CHARACTER_STORAGE_NAME = 'character-storage'
+const CHARACTER_STORAGE_NAME = CHARACTER_LIBRARY_KEY
 const characterStorage = createIdbStorage<CharacterLibrary>()
 let pendingLibraryOperation: Promise<void> | null = null
 let runningLibraryOperation = Promise.resolve()
@@ -108,6 +147,7 @@ let readLibrary: () => CharacterLibrary
 let characterHydration = Promise.resolve()
 let characterHydrationError: unknown = null
 let finishCharacterRead: () => void = () => undefined
+let publishingCatalog = false
 
 function enqueueLibraryOperation<T>(operation: () => Promise<T>): Promise<T> {
   const result = (pendingLibraryOperation ?? Promise.resolve()).then(async () => {
@@ -253,10 +293,33 @@ export function validateCharacterData(character: unknown): string | null {
   return null
 }
 
+function parseDraftCharacter(snapshot: Character, history: Character['history']) {
+  const { history: _incomingHistory, ...editable } = snapshot
+  const result = parseCharacterData(editable)
+  if (result.data && history) result.data.history = history
+  return result
+}
+
 export function parseCharacterUpdate(character: Character, updates: Partial<Character>) {
   const next = { ...character, ...updates, lastModified: new Date().toISOString() }
   if (updates.asiChoices) next.provenance = applyAsiChoices(next.provenance, updates.asiChoices)
-  return parseCharacterData(next)
+  return parseDraftCharacter(next, character.history)
+}
+
+function acceptedChoiceHistory(
+  previous: Character,
+  next: Character,
+  updates: Partial<Character>,
+  events: readonly PendingPlayerHistoryEntry[],
+) {
+  const featHistory = withFeatChoiceHistory(previous, next, updates, events)
+  const proficiencyHistory = withProficiencyChoiceHistory(previous, next, updates, featHistory)
+  const originHistory = withOriginChoiceHistory(previous, next, updates, proficiencyHistory)
+  const abilityHistory =
+    'abilityScores' in updates || 'variantRules' in updates
+      ? captureAbilityAssignment(readAbilityAssignment(previous), readAbilityAssignment(next))
+      : []
+  return abilityHistory.length ? [...originHistory, ...abilityHistory] : originHistory
 }
 
 export const useCharacterStore = create<CharacterState>()(
@@ -264,6 +327,8 @@ export const useCharacterStore = create<CharacterState>()(
     (set, get) => {
       let pendingReconciliation: Character | null = null
       const pendingDraftSaves = new Map<Character, Promise<void>>()
+      // Successive snapshots in one editing session share their last acknowledged row.
+      const draftRevisions = new WeakMap<Character, DraftRevision>()
       readLibrary = () => ({
         characters: get().characters,
         unsupportedCharacters: get().unsupportedCharacters,
@@ -277,23 +342,73 @@ export const useCharacterStore = create<CharacterState>()(
         set((state) => ({ characters, ...afterWrite?.(state) }))
       }
 
+      const getDraftRevision = (draft: Character) => {
+        const current = draftRevisions.get(draft)
+        if (current) return current
+        const revision: DraftRevision = {
+          lineage: { acknowledged: get().characters.find(({ id }) => id === draft.id) },
+          pendingHistory: [],
+        }
+        draftRevisions.set(draft, revision)
+        return revision
+      }
+
+      const editedDraft = (
+        previous: Character,
+        next: Character,
+        events: readonly PendingPlayerHistoryEntry[] = [],
+      ) => {
+        const revision = getDraftRevision(previous)
+        draftRevisions.set(next, {
+          lineage: revision.lineage,
+          pendingHistory: events.length
+            ? [...revision.pendingHistory, ...events]
+            : revision.pendingHistory,
+        })
+        return { activeCharacter: next, isActiveCharacterDirty: true }
+      }
+
       const saveDraft = (draft: Character): Promise<void> => {
         const pending = pendingDraftSaves.get(draft)
         if (pending) return pending
+        const revision = getDraftRevision(draft)
+        const session = get().editSession
         const saving = enqueueLibraryOperation(async () => {
-          if (!get().characters.some((character) => character.id === draft.id))
-            throw new Error('Character is no longer in the library')
-          const parsed = parseCharacterData({ ...draft, lastModified: new Date().toISOString() })
-          if (!parsed.data) throw new Error(parsed.error ?? 'Character could not be saved')
+          const durable = get().characters.find((character) => character.id === draft.id)
+          if (!durable) throw new Error('Character is no longer in the library')
+          const { acknowledged } = revision.lineage
+          if (acknowledged !== durable && JSON.stringify(acknowledged) !== JSON.stringify(durable))
+            throw new CharacterSaveConflictError()
+          const parsed = parseCharacterData({
+            ...draft,
+            history: appendCharacterHistory(durable.history, revision.pendingHistory),
+            lastModified: new Date().toISOString(),
+          })
+          if (!parsed.data)
+            throw new CharacterSaveValidationError(parsed.error ?? 'Character could not be saved')
           const saved = parsed.data
-          if (get().activeCharacterId === draft.id) set({ isActiveCharacterDirty: true })
+          if (get().activeCharacterId === draft.id && get().editSession === session)
+            set({ isActiveCharacterDirty: true })
           await commitCharacters(
             get().characters.map((character) => (character.id === draft.id ? saved : character)),
             (state) => {
+              revision.lineage.acknowledged = saved
               if (state.activeCharacterId !== draft.id) return {}
-              return state.activeCharacter === draft
-                ? { activeCharacter: saved, isActiveCharacterDirty: false }
-                : { isActiveCharacterDirty: true }
+              if (
+                state.activeCharacter === draft ||
+                (state.activeCharacter === durable && !state.isActiveCharacterDirty)
+              )
+                return { activeCharacter: saved, isActiveCharacterDirty: false }
+              const currentDraft =
+                state.activeCharacter && draftRevisions.get(state.activeCharacter)
+              if (state.activeCharacter && currentDraft?.lineage === revision.lineage) {
+                const savedIds = new Set(revision.pendingHistory.map(({ id }) => id))
+                draftRevisions.set(state.activeCharacter, {
+                  ...currentDraft,
+                  pendingHistory: currentDraft.pendingHistory.filter(({ id }) => !savedIds.has(id)),
+                })
+              }
+              return { isActiveCharacterDirty: true }
             },
           )
         })
@@ -305,10 +420,89 @@ export const useCharacterStore = create<CharacterState>()(
         return saving
       }
 
+      registerCatalogCharacterActivation(({ signal, readPrior, next, commit, publish }) =>
+        enqueueLibraryOperation(async () => {
+          signal.throwIfAborted()
+          const priorLibrary = readLibrary()
+          const prior = priorLibrary.characters.length
+            ? await settleOnAbort(readPrior(), signal)
+            : null
+          const checkpoint = catalogWorkCheckpoint(signal)
+          const affected = prior
+            ? await captureCatalogCharacterHistory(prior, next, priorLibrary.characters, checkpoint)
+            : null
+          signal.throwIfAborted()
+          if (!affected?.size) {
+            const entry = await commit()
+            publish(entry)
+            return entry
+          }
+
+          const changes = new Map<Character, Character>()
+          for (const [character, events] of affected) {
+            await checkpoint()
+            const saved = parseCharacterData({
+              ...character,
+              history: appendCharacterHistory(character.history, events),
+            })
+            if (!saved.data)
+              throw new Error(
+                `Could not record catalog history for ${character.name}. ${saved.error}`,
+              )
+            changes.set(character, saved.data)
+          }
+          const stored = await settleOnAbort(
+            Promise.resolve(characterStorage.getItem(CHARACTER_STORAGE_NAME)),
+            signal,
+          )
+          const expected = JSON.stringify(stored)
+          if (!stored || expected !== JSON.stringify({ ...stored, state: priorLibrary }))
+            throw new Error(
+              'The saved character library changed. Restart and check the catalog again.',
+            )
+          const nextLibrary = {
+            ...priorLibrary,
+            characters: priorLibrary.characters.map(
+              (character) => changes.get(character) ?? character,
+            ),
+          }
+          const entry = await commit({
+            expected,
+            next: { ...stored, state: nextLibrary },
+          })
+
+          durableLibrary = nextLibrary
+          publishingCatalog = true
+          try {
+            set((state) => {
+              const active = state.activeCharacter
+              for (const draft of [...pendingDraftSaves.keys(), ...(active ? [active] : [])]) {
+                const revision = draftRevisions.get(draft)
+                const acknowledged = revision?.lineage.acknowledged
+                const updated = acknowledged && changes.get(acknowledged)
+                if (revision && updated) revision.lineage.acknowledged = updated
+              }
+              const saved = priorLibrary.characters.find(({ id }) => id === active?.id)
+              const updated = saved && changes.get(saved)
+              return {
+                characters: nextLibrary.characters,
+                ...(active === saved && updated ? { activeCharacter: updated } : {}),
+              }
+            })
+            publish(entry)
+          } finally {
+            publishingCatalog = false
+          }
+          reconcileActiveRuleState()
+          return entry
+        }),
+      )
+
       return {
         characters: [],
         activeCharacterId: null,
         activeCharacter: null,
+        editSession: Symbol(),
         isActiveCharacterDirty: false,
         unsupportedCharacters: [],
 
@@ -324,6 +518,7 @@ export const useCharacterStore = create<CharacterState>()(
               ),
               activeCharacterId: null,
               activeCharacter: null,
+              editSession: Symbol(),
               isActiveCharacterDirty: false,
               unsupportedCharacters: [
                 ...state.unsupportedCharacters,
@@ -365,14 +560,18 @@ export const useCharacterStore = create<CharacterState>()(
               return {
                 activeCharacterId: activeCharacter?.id ?? null,
                 activeCharacter,
+                editSession: Symbol(),
                 isActiveCharacterDirty: false,
               }
             })
           }),
 
-        addCharacter: (character) =>
+        addCharacter: (character, events = []) =>
           enqueueLibraryOperation(async () => {
-            const parsed = parseCharacterData(character)
+            const parsed = parseCharacterData({
+              ...character,
+              history: appendCharacterHistory(character.history, events),
+            })
             if (!parsed.data) {
               throw new Error(parsed.error ?? 'Character could not be added')
             }
@@ -404,27 +603,43 @@ export const useCharacterStore = create<CharacterState>()(
             return unique
           }),
 
-        importCharacters: (candidates) =>
+        importCharacters: (candidates, onRejected) =>
           enqueueLibraryOperation(async () => {
             if (candidates.length === 0) return []
 
             const existingIds = new Set(get().characters.map((character) => character.id))
             const existingNames = get().characters.map((character) => character.name)
-            const imported = candidates.map((candidate) => {
+            const imported: Character[] = []
+            const rejected = new Map<number, string>()
+            for (const [index, candidate] of candidates.entries()) {
               const parsed = parseCharacterData(candidate)
-              if (!parsed.data) throw new Error(parsed.error ?? 'Character could not be imported')
+              if (!parsed.data) {
+                const reason = parsed.error ?? 'Character could not be imported'
+                if (!onRejected) throw new Error(reason)
+                rejected.set(index, reason)
+                continue
+              }
               const name = getImportedCharacterName(parsed.data.name, existingNames)
-              existingNames.push(name)
-              return ensureUniqueCharacterId(
+              const character = ensureUniqueCharacterId(
                 name === parsed.data.name ? parsed.data : { ...parsed.data, name },
                 existingIds,
               )
-            })
-            await commitCharacters([...get().characters, ...imported])
+              const sizeError = character !== parsed.data && validateCharacterSize(character)
+              if (sizeError) {
+                if (!onRejected) throw new Error(sizeError)
+                existingIds.delete(character.id)
+                rejected.set(index, sizeError)
+                continue
+              }
+              existingNames.push(name)
+              imported.push(character)
+            }
+            if (imported.length) await commitCharacters([...get().characters, ...imported])
+            for (const [index, reason] of rejected) onRejected?.(index, reason)
             return imported
           }),
 
-        updateCharacter: (id, updates) => {
+        updateCharacter: (id, updates, events = []) => {
           const state = get()
 
           // Active character updates are treated as in-memory draft changes.
@@ -437,15 +652,29 @@ export const useCharacterStore = create<CharacterState>()(
               })
               return
             }
-            set({ activeCharacter: parsed.data, isActiveCharacterDirty: true })
+            set(
+              editedDraft(
+                state.activeCharacter,
+                parsed.data,
+                acceptedChoiceHistory(state.activeCharacter, parsed.data, updates, events),
+              ),
+            )
             return
           }
 
           return enqueueLibraryOperation(async () => {
             const previous = get().characters.find((character) => character.id === id)
             if (!previous) throw new Error('Character is no longer in the library')
-            const parsed = parseCharacterUpdate(previous, updates)
+            let parsed = parseCharacterUpdate(previous, updates)
             if (!parsed.data) throw new Error(parsed.error ?? 'Character could not be updated')
+            const accepted = acceptedChoiceHistory(previous, parsed.data, updates, events)
+            if (previous.history || accepted.length) {
+              parsed = parseCharacterData({
+                ...parsed.data,
+                history: appendCharacterHistory(previous.history, accepted),
+              })
+              if (!parsed.data) throw new Error(parsed.error ?? 'Character could not be updated')
+            }
             const saved = parsed.data
             await commitCharacters(
               get().characters.map((character) => (character.id === id ? saved : character)),
@@ -465,11 +694,14 @@ export const useCharacterStore = create<CharacterState>()(
           const state = get()
           if (state.activeCharacterId !== id || !state.activeCharacter) return
           const now = new Date().toISOString()
-          const nextActive = parseCharacterData({
-            ...state.activeCharacter,
-            ...updates,
-            lastModified: now,
-          })
+          const nextActive = parseDraftCharacter(
+            {
+              ...state.activeCharacter,
+              ...updates,
+              lastModified: now,
+            },
+            state.activeCharacter.history,
+          )
           if (!nextActive.data) {
             console.error('reconcileCharacter validation failed:', { id, error: nextActive.error })
             return
@@ -482,12 +714,12 @@ export const useCharacterStore = create<CharacterState>()(
               !persistedCharacter ||
               state.activeCharacter.lastModified !== persistedCharacter.lastModified)
           if (hadUnsavedChanges) {
-            set({ activeCharacter: nextActive.data, isActiveCharacterDirty: true })
+            set(editedDraft(state.activeCharacter, nextActive.data))
             return
           }
           const corrected = nextActive.data
           pendingReconciliation = corrected
-          set({ activeCharacter: nextActive.data, isActiveCharacterDirty: true })
+          set(editedDraft(state.activeCharacter, corrected))
           const saved = saveDraft(corrected)
           const finish = () => {
             if (pendingReconciliation === corrected) pendingReconciliation = null
@@ -502,14 +734,17 @@ export const useCharacterStore = create<CharacterState>()(
               return {}
             }
 
-            const parsed = parseCharacterData({
-              ...state.activeCharacter,
-              ...updates,
-              lastModified: new Date().toISOString(),
-            })
+            const parsed = parseDraftCharacter(
+              {
+                ...state.activeCharacter,
+                ...updates,
+                lastModified: new Date().toISOString(),
+              },
+              state.activeCharacter.history,
+            )
             if (!parsed.data) return {}
 
-            return { activeCharacter: parsed.data, isActiveCharacterDirty: true }
+            return editedDraft(state.activeCharacter, parsed.data)
           }),
 
         updateActiveCharacterDetails: (updates) =>
@@ -518,17 +753,20 @@ export const useCharacterStore = create<CharacterState>()(
               return {}
             }
 
-            const parsed = parseCharacterData({
-              ...state.activeCharacter,
-              details: {
-                ...state.activeCharacter.details,
-                ...updates,
+            const parsed = parseDraftCharacter(
+              {
+                ...state.activeCharacter,
+                details: {
+                  ...state.activeCharacter.details,
+                  ...updates,
+                },
+                lastModified: new Date().toISOString(),
               },
-              lastModified: new Date().toISOString(),
-            })
+              state.activeCharacter.history,
+            )
             if (!parsed.data) return {}
 
-            return { activeCharacter: parsed.data, isActiveCharacterDirty: true }
+            return editedDraft(state.activeCharacter, parsed.data)
           }),
 
         deleteCharacter: (id) => get().deleteCharacters([id]),
@@ -540,7 +778,12 @@ export const useCharacterStore = create<CharacterState>()(
             if (characters.length === get().characters.length) return
             await commitCharacters(characters, (state) =>
               state.activeCharacterId && deletedIds.has(state.activeCharacterId)
-                ? { activeCharacterId: null, activeCharacter: null, isActiveCharacterDirty: false }
+                ? {
+                    activeCharacterId: null,
+                    activeCharacter: null,
+                    editSession: Symbol(),
+                    isActiveCharacterDirty: false,
+                  }
                 : {},
             )
           }),
@@ -548,9 +791,12 @@ export const useCharacterStore = create<CharacterState>()(
         setActiveCharacter: (id) =>
           set((state) => {
             const found = id ? state.characters.find((c) => c.id === id) || null : null
+            if (found)
+              draftRevisions.set(found, { lineage: { acknowledged: found }, pendingHistory: [] })
             return {
               activeCharacterId: id,
               activeCharacter: found,
+              editSession: Symbol(),
               isActiveCharacterDirty: false,
             }
           }),
@@ -604,6 +850,7 @@ export const useCharacterStore = create<CharacterState>()(
 // Publish synchronously so an immediate Save captures the coherent relation; the
 // existing reconciliation queue preserves later edits and acknowledges durable writes.
 function reconcileActiveRuleState() {
+  if (publishingCatalog) return
   // A session fallback can contain a reduced SRD version of an exact printing.
   if (useGameDataStore.getState().sessionBundledSource) return
   const { activeCharacter, reconcileCharacter } = useCharacterStore.getState()

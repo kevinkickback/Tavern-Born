@@ -1,6 +1,7 @@
 import type {
   Background5e,
   Creature5e,
+  Feat5e,
   Item5e,
   ItemMastery5e,
   ItemProperty5e,
@@ -45,11 +46,10 @@ export function parseBackgroundFluff(
   })
 }
 
-export function parseFeats(data: unknown): unknown[] {
+export function parseFeats(data: unknown): Feat5e[] {
   const obj = asObject(data)
-  if (obj.feat) return asArray(obj.feat)
-  if (Array.isArray(data)) return data
-  return []
+  const feats = obj.feat ? asArray(obj.feat) : asArray(data)
+  return auditFixedLayerMultiplicity(feats as Feat5e[], 'named')
 }
 
 export function parseCreatures(data: unknown): Creature5e[] {

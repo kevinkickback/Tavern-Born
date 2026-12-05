@@ -9,6 +9,10 @@ import { getAbilityModifier, getHitDiceFromClass } from '@/lib/calculations/game
 import { getHitDiePoolId } from '@/lib/calculations/hitDice'
 import { type HitPointSettings, resolveHitPointSettings } from '@/lib/calculations/statSettings'
 import {
+  captureHitPointSettingsHistory,
+  changeRuntimePools,
+} from '@/lib/character/characterRuntimeHistory'
+import {
   calculateHitPointAdjustmentTotal,
   getCharacterClassEntries,
   getHitPointLevelLog,
@@ -16,20 +20,44 @@ import {
   getTotalCharacterLevel,
 } from '@/lib/characterUtils'
 import { useCharacterStore } from '@/store/characterStore'
-import type { HitPointLevelOverride, HitPoints } from '@/types/character'
+import { useGameDataStore } from '@/store/gameDataStore'
+import type {
+  Character,
+  CharacterClassEntry,
+  HitPointLevelOverride,
+  HitPoints,
+} from '@/types/character'
+
+interface HitDicePool {
+  id: string
+  key: string
+  label: string
+  owner: Pick<CharacterClassEntry, 'name' | 'source'>
+  die?: number
+  canEdit: boolean
+  max: number
+  used: number
+}
 
 export interface HitPointsState {
   hitPoints: HitPoints
   calculatedMaxHP: number
   effectiveMaxHP: number
-  hitDicePools: Array<{ id: string; label: string; die: number; max: number; used: number }>
+  hitDicePools: HitDicePool[]
+  updateHitDiceUsed: (id: string, used: number) => void
+  resetHitDiceUsed: () => void
   getLevelLog: (overrides?: HitPointLevelOverride[]) => ReturnType<typeof getHitPointLevelLog>
   previewHitPointSettings: (settings: HitPointSettings) => ResolvedNumericEffect
-  saveHitPointSettings: (settings: HitPointSettings) => boolean
+  saveHitPointSettings: (
+    settings: HitPointSettings,
+    options?: { currentEdited: boolean },
+  ) => boolean
 }
 
 export function useHitPoints(): HitPointsState {
   const character = useCharacterStore((s) => s.activeCharacter)
+  const editSession = useCharacterStore((s) => s.editSession)
+  const sourceData = useGameDataStore((state) => state.gameData)
   const updateCharacter = useCharacterStore((s) => s.updateCharacter)
   const calculationContext = useCharacterCalculationContext(character)
   const { classes } = useFilteredGameData()
@@ -54,17 +82,26 @@ export function useHitPoints(): HitPointsState {
 
   const hitDicePools = useMemo(
     () =>
-      resolvedProgression.map((entry) => {
+      resolvedProgression.map((entry, index) => {
         const classData = resolveClassReference(
           entry,
           { classesByKey: filteredClassLookup },
           { classesByKey: rawClassLookup },
         )
         const id = getHitDiePoolId(entry)
+        const sameName = resolvedProgression.filter(
+          ({ name }) => name.trim().toLowerCase() === entry.name.trim().toLowerCase(),
+        )
+        const unique = sameName.filter((row) => getHitDiePoolId(row) === id).length === 1
+        const faces = classData?.hd?.faces
+        const die = !classData?.sourceIdentityConflict && faces && faces > 0 ? faces : undefined
         return {
           id,
-          label: entry.name,
-          die: getHitDiceFromClass(classData),
+          key: unique ? id : JSON.stringify([id, index]),
+          label: sameName.length > 1 ? `${entry.name} (${entry.source})` : entry.name,
+          owner: { name: entry.name, source: entry.source },
+          die,
+          canEdit: unique && die !== undefined,
           max: entry.levels,
           used: Math.min(entry.levels, Math.max(0, character?.hitDiceUsed?.[id] ?? 0)),
         }
@@ -130,11 +167,40 @@ export function useHitPoints(): HitPointsState {
 
   const hitPoints = character?.hitPoints ?? { current: 0, temporary: 0 }
 
+  const currentDraft = () => {
+    const state = useCharacterStore.getState()
+    return character &&
+      state.activeCharacter === character &&
+      state.activeCharacterId === character.id &&
+      state.editSession === editSession &&
+      useGameDataStore.getState().gameData === sourceData
+      ? character
+      : null
+  }
+  const updateDice = (pools: HitDicePool[], selectedUsed: (pool: HitDicePool) => number) => {
+    const current = currentDraft()
+    if (!current) return
+    const result = changeRuntimePools(
+      current,
+      'hit-dice-used',
+      pools
+        .filter(({ canEdit }) => canEdit)
+        .map((pool) => ({ ...pool, value: selectedUsed(pool) })),
+    )
+    if (result.events.length) updateCharacter(current.id, result.patch, result.events)
+  }
+
   return {
     hitPoints,
     calculatedMaxHP,
     effectiveMaxHP,
     hitDicePools,
+    updateHitDiceUsed: (id, used) =>
+      updateDice(
+        hitDicePools.filter((pool) => pool.id === id),
+        () => used,
+      ),
+    resetHitDiceUsed: () => updateDice(hitDicePools, () => 0),
     getLevelLog,
     previewHitPointSettings: (settings) =>
       character
@@ -145,34 +211,50 @@ export function useHitPoints(): HitPointsState {
             calculationContext?.effects.sourceDeclarations,
           )
         : resolution,
-    saveHitPointSettings: (settings) => {
-      if (!character || useCharacterStore.getState().activeCharacter !== character) return false
+    saveHitPointSettings: (settings, { currentEdited } = { currentEdited: true }) => {
+      const current = currentDraft()
+      if (!current) return false
       const nextOverride =
         typeof settings.maxOverride === 'number' && settings.maxOverride > 0
           ? Math.trunc(settings.maxOverride)
           : undefined
       const nextResolution = resolveHitPointSettings(
-        character,
+        current,
         draftBase(settings),
         { ...settings, maxOverride: nextOverride },
         calculationContext?.effects.sourceDeclarations,
       )
       const nextEffectiveMaxHP = Math.max(1, Math.trunc(nextResolution.value))
-      updateCharacter(character.id, {
+      const originalCurrent = current.hitPoints.current
+      const uninitialized = !current.hitPointsInitialized && originalCurrent === 0
+      const acceptedCurrentEdit =
+        currentEdited && (settings.current !== originalCurrent || uninitialized)
+      const preserveCurrent =
+        !acceptedCurrentEdit && (uninitialized || nextEffectiveMaxHP === effectiveMaxHP)
+      const nextCurrent = preserveCurrent
+        ? originalCurrent
+        : Math.max(0, Math.min(Math.trunc(settings.current), nextEffectiveMaxHP))
+      const patch: Partial<Character> = {
         ...(settings.levelOverrides && {
           hitPointLevelOverrides: settings.levelOverrides.length
             ? settings.levelOverrides
             : undefined,
         }),
         hitPointAdjustments: settings.adjustments,
-        hitPointsInitialized: true,
+        hitPointsInitialized:
+          acceptedCurrentEdit || nextCurrent !== originalCurrent
+            ? true
+            : current.hitPointsInitialized,
         maxHitPointsOverride: nextOverride,
         hitPoints: {
-          current: Math.max(0, Math.min(Math.trunc(settings.current), nextEffectiveMaxHP)),
+          current: nextCurrent,
           temporary: Math.max(0, Math.trunc(settings.temporary)),
         },
-      })
-      return useCharacterStore.getState().activeCharacter !== character
+      }
+      const events = captureHitPointSettingsHistory(current, patch)
+      if (!events.length) return true
+      updateCharacter(current.id, patch, events)
+      return useCharacterStore.getState().activeCharacter !== current
     },
   }
 }

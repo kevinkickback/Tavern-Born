@@ -175,6 +175,7 @@ interface BuildProficienciesTabsPanelProps {
   availableArmor: string[]
   availableWeapons: string[]
   availableLanguages: string[]
+  languageChoiceOptions?: ReadonlyMap<string, string[]>
   currentProficiencies: CurrentProficiencies
   ledger: ProficiencyLedger
   toolChoiceSlots: ToolChoiceSlot[]
@@ -206,6 +207,7 @@ export function BuildProficienciesTabsPanel({
   availableArmor,
   availableWeapons,
   availableLanguages,
+  languageChoiceOptions,
   currentProficiencies,
   ledger,
   toolChoiceSlots,
@@ -491,6 +493,7 @@ export function BuildProficienciesTabsPanel({
           <LanguagesPanel
             groups={langGroups}
             availableLanguages={availableLanguages}
+            choiceOptions={languageChoiceOptions}
             currentLanguages={currentProficiencies.languages}
             ledger={ledger}
             sort={langSort}

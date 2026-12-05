@@ -3,13 +3,16 @@ import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import { createStore, delMany, get, getMany, set } from 'idb-keyval'
 import type { CatalogRefreshCheck } from '@/lib/5etools/catalogRefreshPolicy'
 import { settleOnAbort } from '@/lib/abortable'
+import {
+  type CatalogCharacterLibraryWrite,
+  CHARACTER_LIBRARY_KEY,
+} from '@/lib/storage/characterLibrarySnapshot'
 import type { DataSourceConfig, GameData, GameDataSourceStack } from '@/types/5etools'
 
 const CACHE_KEY = 'tb:game-data-cache'
 const CACHE_GENERATION_KEY = 'tb:game-data-cache-generation'
 const REFRESH_CHECK_KEY = 'tb:game-data-refresh-check'
 const RETIRED_RESTORE_KEYS = ['tb:game-data-previous-cache', 'tb:game-data-previous-info']
-const CHARACTER_LIBRARY_KEY = 'character-storage'
 export const GAME_DATA_SETTINGS_KEY = 'game-data-storage'
 export const GAME_DATA_STORE_VERSION = 1
 export const GAME_DATA_CACHE_SCHEMA_VERSION = 109
@@ -159,6 +162,26 @@ export async function readCatalogExpectation(): Promise<GameDataCacheMetadata | 
   return catalogExpectation(value, stamp)
 }
 
+/** Read only the accepted catalog revision this activation is replacing. */
+export async function readCatalogActivationBasis(expected: GameDataCacheMetadata | null) {
+  if (!expected) return null
+  const [value, stamp] = await getMany([CACHE_KEY, CACHE_GENERATION_KEY])
+  const current = catalogExpectation(value, stamp)
+  if (!current || current.generation !== expected.generation || !sameLegacyCache(current, expected))
+    throw new Error('The saved game data changed. Restart to load the current catalog.')
+  // Old cache representations require the existing manual or verified rebuild flow.
+  const prior = usableCache(value)
+  if (!prior) return null
+  const { contentFingerprint } = prior
+  return {
+    ...prior,
+    contentFingerprint:
+      contentFingerprint && /^[a-f\d]{64}$/i.test(contentFingerprint)
+        ? contentFingerprint
+        : computeGameDataFingerprint(prior.data),
+  }
+}
+
 /** Read rejected cache data as comparison evidence only. It cannot become the active catalog. */
 export async function readAcceptedCatalogForComparison(expected: GameDataCacheMetadata) {
   const [entry, stamp, library] = await getMany([
@@ -184,7 +207,11 @@ export async function readAcceptedCatalogForComparison(expected: GameDataCacheMe
   }
 }
 
-export class CatalogRestoreLibraryChanged extends Error {}
+export class CatalogRestoreLibraryChanged extends Error {
+  constructor() {
+    super('The saved character library changed. Check the source again.')
+  }
+}
 
 function catalogExpectation(value?: GameDataCacheEntry, stamp?: string | LegacyCacheStamp) {
   if (!value) return null
@@ -416,6 +443,7 @@ export async function writeGameDataCache(
     contentFingerprint?: string
     expectedCache?: GameDataCacheMetadata | null
     characterLibrary?: string
+    characterHistory?: CatalogCharacterLibraryWrite
   },
 ): Promise<GameDataCacheEntry> {
   options?.signal?.throwIfAborted()
@@ -466,11 +494,18 @@ export async function writeGameDataCache(
 
   // A timed-out or superseded startup must fail before starting the atomic write.
   options?.signal?.throwIfAborted()
+  if (
+    options?.characterHistory &&
+    options.characterLibrary !== undefined &&
+    options.characterHistory.expected !== options.characterLibrary
+  )
+    throw new CatalogRestoreLibraryChanged()
   let libraryChanged = false
   const written = await writeBeforeAbort(
     options?.signal ?? new AbortController().signal,
     (store, done) => {
       const config = options?.config
+      const libraryExpected = options?.characterHistory?.expected ?? options?.characterLibrary
       const activate = () => {
         store.put(entry, CACHE_KEY)
         store.put(entry.generation, CACHE_GENERATION_KEY)
@@ -479,24 +514,25 @@ export async function writeGameDataCache(
           for (const key of RETIRED_RESTORE_KEYS) store.delete(key)
           putSettings(store, config, entry)
         }
+        if (options?.characterHistory)
+          store.put(options.characterHistory.next, CHARACTER_LIBRARY_KEY)
         done(true)
       }
-      if (config && options.expectedCache !== undefined) {
-        withExpectedCatalog(store, options.expectedCache, () => {
-          if (options.characterLibrary === undefined) {
-            activate()
-          } else {
-            const library = store.get(CHARACTER_LIBRARY_KEY)
-            library.onsuccess = () => {
-              libraryChanged = JSON.stringify(library.result ?? null) !== options.characterLibrary
-              if (libraryChanged) done(false)
-              else activate()
-            }
+      const compareLibrary = () => {
+        if (libraryExpected === undefined) {
+          activate()
+        } else {
+          const library = store.get(CHARACTER_LIBRARY_KEY)
+          library.onsuccess = () => {
+            libraryChanged = JSON.stringify(library.result ?? null) !== libraryExpected
+            if (libraryChanged) done(false)
+            else activate()
           }
-        })
-        return
+        }
       }
-      activate()
+      if (config && options.expectedCache !== undefined)
+        withExpectedCatalog(store, options.expectedCache, compareLibrary)
+      else compareLibrary()
     },
   )
   if (libraryChanged) throw new CatalogRestoreLibraryChanged()

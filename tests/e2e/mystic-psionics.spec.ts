@@ -122,6 +122,19 @@ test('Mystic replaces a bonus discipline in Level Up and restores it on level re
   expect((await saved()).features.map((row) => row.name)).toContain(incoming.name)
   expect((await saved()).features.map((row) => row.name)).not.toContain(initial[0].name)
   const beforeEdit = await saved()
+  const replacement = beforeEdit.mysticDisciplineReplacements?.[0]
+  const recorded = beforeEdit.history?.entries.find(
+    (entry) => entry.kind === 'mystic-discipline-replacement',
+  )
+  expect(recorded).toMatchObject({
+    owner: { className: 'Mystic', classSource: prepared.classProgression[0].source },
+    choiceId: replacement?.choiceId,
+    slotLevel: replacement?.slotLevel,
+    level: 2,
+    before: null,
+    after: { from: replacement?.from, to: replacement?.to },
+  })
+  expect(recorded?.operationId).toBe(beforeEdit.history?.entries[0].operationId)
   const absent = { ...data, psionics: psionics.filter((row) => row !== incoming) }
   absent.lookups = buildGameDataLookups(absent)
   for (const gameData of [absent, data]) {
@@ -180,8 +193,15 @@ test('Mystic replaces a bonus discipline in Level Up and restores it on level re
   await page.getByRole('alertdialog').getByRole('button', { name: 'Remove', exact: true }).click()
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect.poll(async () => (await saved()).classProgression[0].levels).toBe(1)
-  expect((await saved()).mysticDisciplineReplacements).toBeUndefined()
-  expect((await saved()).features.map((row) => row.name)).toContain(initial[0].name)
+  const lowered = await saved()
+  expect(lowered.mysticDisciplineReplacements).toBeUndefined()
+  expect(lowered.features.map((row) => row.name)).toContain(initial[0].name)
+  const retirement = lowered.history?.entries
+  expect(retirement?.[retirement.length - 1]).toMatchObject({
+    kind: 'mystic-discipline-replacement',
+    before: { from: replacement?.from, to: replacement?.to },
+    after: null,
+  })
 })
 for (const edition of ['2014', '2024'] as const)
   test(`@focused configured Mystic ${edition} setup chooses, strictly reopens, cancels, recovers sources and clears owned choices`, async ({

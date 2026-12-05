@@ -12,10 +12,13 @@ import { getItemRulesEntries } from '@/lib/5etools/itemTypeEntries'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { getNativeWarlockPatronFeatureOwner } from '@/lib/5etools/warlockPatronFeatureSource'
 import { type AbilityName, formatModifier } from '@/lib/calculations/abilityScores'
-import { deriveCharacterActions } from '@/lib/calculations/actions'
 import { computeEffectiveCharacterArmorClass } from '@/lib/calculations/armorClass'
 import { getEffectiveCarryCapacity } from '@/lib/calculations/carryingCapacity'
-import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import { projectCharacterActions } from '@/lib/calculations/characterActionProjection'
+import {
+  type CharacterCalculationContext,
+  createCharacterCalculationContext,
+} from '@/lib/calculations/characterCalculationContext'
 import { getCharacterClassResources } from '@/lib/calculations/classResources'
 import { getEffectiveDefensiveTraits } from '@/lib/calculations/defensiveTraits'
 import type { EffectResolutionContext } from '@/lib/calculations/effects'
@@ -809,11 +812,17 @@ export function createCharacterSheetViewModel(
   rawLookups: CharacterSheetLookupSet,
   primaryLookups: EntityLookupSet,
 ): CharacterSheetViewModel {
-  const calculationContext = createCharacterCalculationContext(
-    savedCharacter,
-    primaryLookups,
+  return projectCharacterSheetViewModel(
+    createCharacterCalculationContext(savedCharacter, primaryLookups, rawLookups),
     rawLookups,
   )
+}
+
+export function projectCharacterSheetViewModel(
+  calculationContext: CharacterCalculationContext,
+  rawLookups: CharacterSheetLookupSet,
+): CharacterSheetViewModel {
+  const primaryLookups = calculationContext.lookups.primary
   const character = calculationContext.character
   const unlimitedWildShape = getClassicArchdruidWildShapeRule(
     getCharacterClassEntries(character),
@@ -958,28 +967,15 @@ export function createCharacterSheetViewModel(
       row.actionNotesSource === 'subclass' && row.actionId ? [row.actionId] : [],
     ),
   )
-  const derivedActions = deriveCharacterActions(character, {
-    abilityModifiers,
-    abilityScores: effectiveAbilityScores,
-    proficiencyBonus,
-    itemLookup: rawLookups.itemLookup,
-    propertyLookup: rawLookups.itemPropertyByAbbr,
-    effects: calculationContext.effects.declarations,
-    effectContext: calculationContext.effects.resolutionContext,
-    spellsByKey: rawLookups.spellsByKey,
-    effectiveSpellProfiles: character.spells.spellProfiles,
-    managedClassSpellStatuses: calculationContext.managedClassSpellStatuses,
-    fixedClassSpellStatuses: calculationContext.fixedClassSpellStatuses,
-    classChoicePrerequisites: calculationContext.classChoices.prerequisites,
-    race: raceResolution.mergedRace,
-    raceResolution,
-    classes: resolvedClasses,
-    availableClasses: calculationContext.classChoices.classes,
-    classChoiceFeatureCatalogs: primaryLookups.classChoiceFeatureCatalogs,
-    feats: calculationContext.feats,
-    classFeaturesByKey: rawLookups.classFeaturesByKey,
-    optionalFeaturesByKey: rawLookups.optionalFeaturesByKey,
-    allowDeclaredFeatureAction: (target, id, owner) => {
+  const derivedActions = projectCharacterActions(
+    calculationContext,
+    {
+      itemLookup: rawLookups.itemLookup,
+      propertyLookup: rawLookups.itemPropertyByAbbr,
+      spellsByKey: rawLookups.spellsByKey,
+      optionalFeaturesByKey: rawLookups.optionalFeaturesByKey,
+    },
+    (target, id, owner) => {
       const patron = getNativeWarlockPatronFeatureOwner(target)
       return (
         !patron ||
@@ -988,7 +984,7 @@ export function createCharacterSheetViewModel(
         patronActionIds.has(id)
       )
     },
-  })
+  )
   const actions = withPactOfTheBladeSheetActions(derivedActions, pactBladeRules)
 
   const optionStates = getFeatureOptionSelectionStates(

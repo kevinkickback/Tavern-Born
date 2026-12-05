@@ -1,3 +1,4 @@
+import { MAX_CHARACTER_SIZE } from '@/lib/calculations/gameRules'
 import type { Character } from '@/types/character'
 import { MAX_CHARACTER_NAME_LENGTH } from '@/types/characterSchema'
 
@@ -37,9 +38,10 @@ function safeFilenameBase(name: string): string {
 }
 
 export function prepareCharacterDownload(character: Character): PreparedCharacterDownload {
+  const text = JSON.stringify(character, null, 2)
   return {
     filename: `${safeFilenameBase(character.name)}.tbc`,
-    text: JSON.stringify(character, null, 2),
+    text: new Blob([text]).size > MAX_CHARACTER_SIZE ? JSON.stringify(character) : text,
   }
 }
 
@@ -207,7 +209,8 @@ export function duplicateCharacter(
   options: { id?: string; name?: string; now?: string } = {},
 ): Character {
   const now = options.now ?? new Date().toISOString()
-  const copy = cloneCharacter(character)
+  const { history: _history, ...record } = character
+  const copy = cloneCharacter(record)
   return {
     ...copy,
     id: options.id ?? crypto.randomUUID(),

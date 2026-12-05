@@ -606,6 +606,19 @@ test.each([
   expect(characterPersistenceSchema.parse(durable)).toEqual({
     ...configured,
     lastModified: durable?.lastModified,
+    history: {
+      version: 1,
+      entries: [
+        expect.objectContaining({
+          actor: 'player',
+          kind: 'feat-setup',
+          feat: { name: feat.name, source: feat.source },
+          owner: `selection:${selectionKind}`,
+          before: {},
+          after: { spells: ['Ray|TEST', 'Spark|TEST'] },
+        }),
+      ],
+    },
   })
   await act(async () => {
     await useCharacterStore.persist.rehydrate()
@@ -708,6 +721,23 @@ test.each([
   expect(characterPersistenceSchema.parse(durable)).toEqual({
     ...cleared,
     lastModified: durable?.lastModified,
+    history: {
+      version: 1,
+      entries: [
+        expect.objectContaining({
+          actor: 'player',
+          kind: 'feat-setup',
+          feat: { name: feat.name, source: feat.source },
+          owner: bonus ? 'selection:bonus' : 'selection:ordinary',
+          before: bonus
+            ? { skills: ['history'], spells: ['Spark|TEST'] }
+            : {
+                spells: ['Ray|TEST', 'spark|test'],
+              },
+          after: {},
+        }),
+      ],
+    },
   })
   await act(async () => {
     await useCharacterStore.persist.rehydrate()

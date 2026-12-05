@@ -9,6 +9,7 @@ import {
   type BackgroundStartingPackage,
   formatEquipmentOptionEntries,
   getEquipmentBlockSelection,
+  isStartingEquipmentPackageAvailable,
   needsStartingEquipmentPackageSelection,
   type ResolvedEquipmentBlock,
 } from '@/lib/5etools/startingEquipment'
@@ -182,6 +183,7 @@ export function StartingEquipmentBlocks({
                       <TabsTrigger
                         key={key}
                         value={key}
+                        disabled={!isStartingEquipmentPackageAvailable(block.options[key])}
                         className="text-xs text-teal-900/65 hover:text-teal-950 focus-visible:border-teal-500/50 focus-visible:ring-teal-500/35 data-[state=active]:border-teal-600/35 data-[state=active]:bg-teal-500/20 data-[state=active]:text-teal-950 dark:text-teal-100/60 dark:hover:text-teal-50 dark:data-[state=active]:border-teal-400/35 dark:data-[state=active]:text-teal-50"
                       >
                         Package {key.toUpperCase()}

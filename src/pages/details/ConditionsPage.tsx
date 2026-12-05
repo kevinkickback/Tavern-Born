@@ -188,7 +188,7 @@ export function ConditionsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const character = useCharacterStore((s) => s.activeCharacter)
   const updateCharacter = useCharacterStore((s) => s.updateCharacter)
-  const { hitDicePools = [] } = useHitPoints()
+  const { hitDicePools = [], updateHitDiceUsed, resetHitDiceUsed } = useHitPoints()
   const ritualCasting = useRitualCasting()
   const { resources, unlimitedWildShape, updateCurrent, resetResource, resetAll } =
     useClassResources()
@@ -256,8 +256,7 @@ export function ConditionsPage() {
   const deathSaves = character.deathSaves ?? { successes: 0, failures: 0 }
   const conditions = character.conditions ?? []
   const exhaustion = character.exhaustion ?? 0
-  const hitDiceUsed = character.hitDiceUsed ?? {}
-  const totalHitDiceUsed = hitDicePools.reduce((total, pool) => total + pool.used, 0)
+  const canRestoreHitDice = hitDicePools.some((pool) => pool.canEdit && pool.used > 0)
 
   const toggleCondition = (name: string) => {
     const next = conditions.includes(name)
@@ -403,16 +402,14 @@ export function ConditionsPage() {
                   </div>
                   <div className="space-y-2">
                     {hitDicePools.map((pool) => (
-                      <div key={pool.id} className="flex items-center gap-2">
+                      <div key={pool.key} className="flex items-center gap-2">
                         <Button
                           variant="outline"
                           size="sm"
                           className="size-8 p-0"
                           aria-label={`Spend one ${pool.label} hit die`}
-                          disabled={pool.used >= pool.max}
-                          onClick={() =>
-                            update('hitDiceUsed', { ...hitDiceUsed, [pool.id]: pool.used + 1 })
-                          }
+                          disabled={!pool.canEdit || pool.used >= pool.max}
+                          onClick={() => updateHitDiceUsed(pool.id, pool.used + 1)}
                         >
                           <Minus size={14} />
                         </Button>
@@ -420,7 +417,8 @@ export function ConditionsPage() {
                           <span className="font-bold tabular-nums">{pool.max - pool.used}</span>
                           <span className="text-sm text-muted-foreground">/{pool.max}</span>
                           <div className="text-xs text-muted-foreground">
-                            {pool.label} d{pool.die}
+                            {pool.label}
+                            {pool.die && ` d${pool.die}`}
                           </div>
                         </div>
                         <Button
@@ -428,10 +426,8 @@ export function ConditionsPage() {
                           size="sm"
                           className="size-8 p-0"
                           aria-label={`Restore one ${pool.label} hit die`}
-                          disabled={pool.used === 0}
-                          onClick={() =>
-                            update('hitDiceUsed', { ...hitDiceUsed, [pool.id]: pool.used - 1 })
-                          }
+                          disabled={!pool.canEdit || pool.used === 0}
+                          onClick={() => updateHitDiceUsed(pool.id, pool.used - 1)}
                         >
                           <Plus size={14} />
                         </Button>
@@ -442,8 +438,8 @@ export function ConditionsPage() {
                     variant="ghost"
                     size="sm"
                     className="h-7 text-xs text-muted-foreground"
-                    disabled={totalHitDiceUsed === 0}
-                    onClick={() => update('hitDiceUsed', {})}
+                    disabled={!canRestoreHitDice}
+                    onClick={resetHitDiceUsed}
                   >
                     Restore All
                   </Button>
@@ -732,6 +728,7 @@ export function ConditionsPage() {
                       variant="ghost"
                       size="sm"
                       className="h-7 px-2 text-xs text-muted-foreground"
+                      disabled={!resources.some(({ canEdit }) => canEdit)}
                       onClick={resetAll}
                     >
                       Restore All
@@ -762,7 +759,11 @@ export function ConditionsPage() {
                   <div className="divide-y divide-border-subtle">
                     {resources.map((resource) => (
                       <div
-                        key={resource.id}
+                        key={JSON.stringify([
+                          resource.className,
+                          resource.classSource,
+                          resource.id,
+                        ])}
                         className="flex items-center gap-4 py-3 first:pt-0 last:pb-0"
                       >
                         <div className="min-w-0 flex-1">
@@ -771,6 +772,11 @@ export function ConditionsPage() {
                             {resource.className} · {resource.recoveryText}
                             {resource.usageText && ` · ${resource.usageText}`}
                           </p>
+                          {!resource.canEdit && (
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              This counter needs a single available class printing.
+                            </p>
+                          )}
                         </div>
                         <div className="flex shrink-0 items-center gap-1.5">
                           <Button
@@ -778,7 +784,7 @@ export function ConditionsPage() {
                             size="sm"
                             className="size-8 p-0"
                             aria-label={`Spend one ${resource.label}`}
-                            disabled={resource.current <= 0}
+                            disabled={!resource.canEdit || resource.current <= 0}
                             onClick={() => updateCurrent(resource.id, resource.current - 1)}
                           >
                             <Minus size={12} />
@@ -794,7 +800,7 @@ export function ConditionsPage() {
                             size="sm"
                             className="size-8 p-0"
                             aria-label={`Restore one ${resource.label}`}
-                            disabled={resource.current >= resource.max}
+                            disabled={!resource.canEdit || resource.current >= resource.max}
                             onClick={() => updateCurrent(resource.id, resource.current + 1)}
                           >
                             <Plus size={12} />
@@ -803,6 +809,7 @@ export function ConditionsPage() {
                             variant="ghost"
                             size="sm"
                             className="h-8 px-2 text-xs text-muted-foreground"
+                            disabled={!resource.canEdit}
                             onClick={() => resetResource(resource.id)}
                           >
                             Restore

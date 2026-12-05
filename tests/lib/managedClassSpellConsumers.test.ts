@@ -32,9 +32,13 @@ import {
   makeBundledClassCastingLayer,
   makeClassCastingLayer,
 } from '../fixtures/classCastingFixtures'
-import { makeManagedClassSpellFixtures } from '../fixtures/managedClassSpellFixtures'
+import {
+  authorManagedClassSpellFixture,
+  makeManagedClassSpellFixtures,
+} from '../fixtures/managedClassSpellFixtures'
 
-const { data, context, lookups } = makeManagedClassSpellFixtures()
+const fixture = makeManagedClassSpellFixtures()
+const { data, context, lookups } = fixture
 const slot: ManagedClassSpellSlot = [
   ['class', 'bard', 'phb'],
   'class-cantrip',
@@ -59,6 +63,86 @@ const add = (character: Character, target = { name: 'Light', source: 'PHB' }) =>
 }
 
 describe('shared current numeric spell consumers', () => {
+  test('2014 Wizard and Sorcerer retain independently earned overlapping printings through replacement and reopen', () => {
+    const wizard = { name: 'Wizard', source: 'PHB', levels: 1 }
+    const sorcerer = { name: 'Sorcerer', source: 'PHB', levels: 1 }
+    const initial = makeCharacterFixture({
+      originSystem: '2014',
+      allowedSources: ['PHB'],
+      initialClass: { name: 'Wizard', source: 'PHB' },
+      classProgression: [wizard, sorcerer],
+      abilityScores: { ...makeCharacterFixture().abilityScores, intelligence: 16, charisma: 14 },
+    })
+    const fireBolt = { name: 'Fire Bolt', source: 'PHB' }
+    const missile = { name: 'Magic Missile', source: 'PHB' }
+    const ray = { name: 'Ray of Frost', source: 'PHB' }
+    const saved = authorManagedClassSpellFixture(initial, fixture, [
+      { owner: wizard, domain: 'class-cantrip', gain: 1, targets: [fireBolt] },
+      { owner: wizard, domain: 'class-spellbook', gain: 1, targets: [missile] },
+      { owner: sorcerer, domain: 'class-cantrip', gain: 1, targets: [fireBolt] },
+      { owner: sorcerer, domain: 'class-known', gain: 1, targets: [missile] },
+    ])
+    function editWizardCantrip(character: Character, target: typeof fireBolt) {
+      const expected = character.managedClassSpellChoices?.find(
+        (choice) => choice.slot[0][1] === 'wizard' && choice.slot[1] === 'class-cantrip',
+      )
+      if (!expected) throw new Error('Expected the exact saved Wizard cantrip')
+      const result = setManagedClassSpellChoiceCommand(
+        character,
+        character.provenance,
+        { slot: expected.slot, expected, target, policy: 'default' },
+        context,
+      )
+      return characterPersistenceSchema.parse(
+        JSON.parse(
+          JSON.stringify({
+            ...character,
+            ...result.characterPatch,
+            provenance: result.provenanceUpdate,
+          }),
+        ),
+      )
+    }
+    const replaced = editWizardCantrip(saved, ray)
+    for (const [character, wizardCantrip] of [
+      [saved, 'Fire Bolt|PHB'],
+      [replaced, 'Ray of Frost|PHB'],
+      [editWizardCantrip(replaced, fireBolt), 'Fire Bolt|PHB'],
+    ] as const) {
+      const calculation = createCharacterCalculationContext(character, lookups, lookups)
+      const profiles = calculation.character.spells.spellProfiles
+      expect(profiles.find((profile) => profile.className === 'Wizard')?.cantrips).toEqual([
+        wizardCantrip,
+      ])
+      expect(profiles.find((profile) => profile.className === 'Sorcerer')?.cantrips).toEqual([
+        'Fire Bolt|PHB',
+      ])
+      expect(
+        profiles
+          .filter((profile) => profile.spellsKnown.includes('Magic Missile|PHB'))
+          .map((profile) => profile.className),
+      ).toEqual(['Wizard', 'Sorcerer'])
+      const actions = deriveCharacterActions(calculation.character, {
+        abilityModifiers: calculation.abilityScores.modifiers,
+        proficiencyBonus: 2,
+        spellsByKey: lookups.spellsByKey,
+        effectiveSpellProfiles: profiles,
+        classChoiceFeatureCatalogs: lookups.classChoiceFeatureCatalogs,
+      })
+      expect(actions.some((action) => action.name === 'Fire Bolt')).toBe(true)
+      const sheet = createCharacterSheetViewModel(character, lookups, lookups)
+      expect(
+        sheet.spellcastingPages.map(({ spellRows }) => spellRows.map(({ name }) => name)),
+      ).toEqual([
+        [wizardCantrip.split('|')[0], 'Magic Missile'],
+        ['Fire Bolt', 'Magic Missile'],
+      ])
+    }
+    expect(
+      replaced.managedClassSpellChoices?.find((choice) => choice.slot[0][1] === 'sorcerer'),
+    ).toEqual(saved.managedClassSpellChoices?.find((choice) => choice.slot[0][1] === 'sorcerer'))
+  })
+
   test('a current differing full and short subclass name retains its parser default without accepting conflicts', () => {
     const current = composeGameDataLayers([
       data,
@@ -278,8 +362,18 @@ describe('shared current numeric spell consumers', () => {
     const saved = add(initial())
     const before = JSON.stringify(saved)
     for (const available of [true, false, true]) {
-      const primary = { ...lookups, spellsByKey: available ? lookups.spellsByKey : {} }
-      const calculation = createCharacterCalculationContext(saved, primary, lookups)
+      const primary = {
+        ...lookups,
+        spellsByKey: available
+          ? lookups.spellsByKey
+          : Object.fromEntries(
+              Object.entries(lookups.spellsByKey).filter(
+                ([, spell]) => getSpellReferenceKey(spell.name, spell.source) !== 'light|phb',
+              ),
+            ),
+      }
+      expect(primary.spellsByKey['Light|XPHB']).toBeDefined()
+      const calculation = createCharacterCalculationContext(saved, primary, primary)
       const profiles = calculation.character.spells.spellProfiles
       expect(profiles.find((row) => row.className === 'Bard')?.cantrips).toEqual(
         available ? ['Light|PHB'] : [],

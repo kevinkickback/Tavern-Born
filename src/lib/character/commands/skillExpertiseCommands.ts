@@ -1,4 +1,5 @@
 import { decodeProficiencyOption } from '@/lib/5etools/classProficiencyIdentity'
+import { describeFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
 import { getClassChoiceOptionKey } from '@/lib/character/classChoiceOptions'
 import { refreshClassProficiencyState } from '@/lib/character/classProficiencySelections'
 import { stripFeatExpertiseGrants } from '@/lib/character/featExpertiseSelections'
@@ -15,6 +16,7 @@ import {
 import type { CharacterCommandResult } from './commandResult'
 import { removeManualExpertiseCommand } from './expertiseCommands'
 import { getFeatOptionSourceTag } from './featCommandIdentity'
+import { applyCharacterCommandResult } from './featCommandSupport'
 import { storeFeatOptionSelections } from './featOptionState'
 import { projectProficiencyCommandResult } from './proficiencyProjection'
 
@@ -91,7 +93,7 @@ export function applySkillExpertiseActionCommand(
     authority.classes,
     { ...authority.catalogs, featExpertiseFeats: authority.feats },
   )
-  return projectProficiencyCommandResult(
+  const finalized = projectProficiencyCommandResult(
     character,
     {
       ...result,
@@ -100,4 +102,11 @@ export function applySkillExpertiseActionCommand(
     },
     { ...authority.catalogs, featExpertiseFeats: authority.feats },
   )
+  const featSetupChange = describeFeatSetupHistory(
+    character,
+    applyCharacterCommandResult(character, finalized),
+    owner.target,
+    authority.feats,
+  )
+  return { ...finalized, featSetupChange }
 }

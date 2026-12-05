@@ -253,6 +253,17 @@ describe('BuildAbilityScoresPage', () => {
     const updated = useCharacterStore.getState().activeCharacter
     expect(updated?.variantRules?.abilityScoreMethod).toBe('standard-array')
     expect(updated?.abilityScores).toEqual(legacy.abilityScores)
+    expect(updated?.history).toBeUndefined()
+    await user.keyboard('{Enter}')
+    await act(async () => useCharacterStore.getState().saveActiveCharacter())
+    const saved = useCharacterStore.getState().characters[0]
+    expect(saved.history?.entries).toMatchObject([
+      {
+        kind: 'base-ability-assignment',
+        before: { method: null, scores: legacy.abilityScores },
+        after: { method: 'standard-array', scores: legacy.abilityScores },
+      },
+    ])
   })
 
   test('edits revised background bonuses in the canonical ability-score section', async () => {

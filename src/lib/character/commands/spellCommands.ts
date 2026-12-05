@@ -25,14 +25,41 @@ import {
   isSourceQualifiedSpellReference,
 } from '@/lib/calculations/spellIdentity'
 import { isFixedProfileSpell, isSpecialSpellGrant } from '@/lib/calculations/spellOwnership'
+import { describeRacialSpellChange } from '@/lib/character/characterRacialSpellHistory'
+import { describeBonusSpellChanges } from '@/lib/character/independentSpellHistory'
 import { getSpecialSpellKind, refreshSpecialSpellKinds } from '@/lib/character/specialSpellState'
 import { addSpellGrant, makeSourceTag } from '@/lib/provenance'
 import type { ProvenanceLedger } from '@/lib/provenance/types'
 import type { Spell5e } from '@/types/5etools'
 import type { Character, SpellProfile } from '@/types/character'
+import type {
+  IndependentSpellHistoryChange,
+  RacialSpellHistoryChange,
+} from '@/types/characterHistory'
 import type { CharacterCommandResult } from './commandResult'
 
-export interface SpellCommandResult extends CharacterCommandResult {}
+export interface SpellCommandResult extends CharacterCommandResult {
+  spellHistoryChanges?: Array<IndependentSpellHistoryChange | RacialSpellHistoryChange>
+}
+
+function bonusSpellResult(
+  character: Character,
+  previousLedger: ProvenanceLedger,
+  spellProfiles: SpellProfile[],
+  provenanceUpdate: ProvenanceLedger,
+): SpellCommandResult {
+  const changes = describeBonusSpellChanges(
+    character.spells.spellProfiles,
+    previousLedger,
+    spellProfiles,
+    provenanceUpdate,
+  )
+  return {
+    characterPatch: createSpellProfilePatch(character, spellProfiles),
+    provenanceUpdate,
+    ...(changes.length && { spellHistoryChanges: changes }),
+  }
+}
 
 function createSpellProfilePatch(
   character: Character,
@@ -43,6 +70,22 @@ function createSpellProfilePatch(
       ...character.spells,
       spellProfiles,
     },
+  }
+}
+
+function nativeSpellResult(
+  character: Character,
+  profiles: SpellProfile[],
+  provenanceUpdate: ProvenanceLedger,
+  previous: SpellProfile,
+  address: Parameters<typeof describeRacialSpellChange>[2],
+): SpellCommandResult {
+  const next = profiles.find(({ id }) => id === previous.id)
+  const changes = describeRacialSpellChange(previous, next, address)
+  return {
+    characterPatch: createSpellProfilePatch(character, profiles),
+    provenanceUpdate,
+    ...(changes.length && { spellHistoryChanges: changes }),
   }
 }
 
@@ -115,10 +158,12 @@ export function removeSpellFromCharacter(
         : {}),
     }
   })
-  return {
-    characterPatch: createSpellProfilePatch(character, updatedProfiles),
-    provenanceUpdate: reconcileNativeRacialSpellLedger({ ...ledger, spells }, updatedProfiles),
-  }
+  return bonusSpellResult(
+    character,
+    ledger,
+    updatedProfiles,
+    reconcileNativeRacialSpellLedger({ ...ledger, spells }, updatedProfiles),
+  )
 }
 
 /**
@@ -214,16 +259,15 @@ export function setProfileSpells(
         reference,
         makeSourceTag('manual', 'User Choice', 'choice'),
       )
-  return {
-    characterPatch: createSpellProfilePatch(
-      character,
-      refreshSpecialSpellKinds(
-        { ...character, spells: { ...character.spells, spellProfiles: updatedProfiles } },
-        spellsByKey,
-      ).spells.spellProfiles,
-    ),
+  return bonusSpellResult(
+    character,
+    ledger,
+    refreshSpecialSpellKinds(
+      { ...character, spells: { ...character.spells, spellProfiles: updatedProfiles } },
+      spellsByKey,
+    ).spells.spellProfiles,
     provenanceUpdate,
-  }
+  )
 }
 
 export function selectRacialSpell(
@@ -341,7 +385,7 @@ export function setRacialSpellChoice(
       return unchanged
   }
   // A removed/unassociated old descriptor is already gone. Never clear a new one by position.
-  if (!descriptor)
+  if (!descriptor || !live)
     return { characterPatch: { spells: current.spells }, provenanceUpdate: current.provenance }
   const retained = new Set(descriptor.selected.map((reference) => getSpellReferenceKey(reference)))
   const selected = selectedSpells.filter((reference) => {
@@ -363,10 +407,13 @@ export function setRacialSpellChoice(
         })
       : entry,
   )
-  return {
-    characterPatch: createSpellProfilePatch(character, profiles),
-    provenanceUpdate: reconcileNativeRacialSpellLedger(current.provenance, profiles),
-  }
+  return nativeSpellResult(
+    character,
+    profiles,
+    reconcileNativeRacialSpellLedger(current.provenance, profiles),
+    live,
+    { kind: 'choice', choiceId: descriptor.id },
+  )
 }
 
 /** Activate a whole live suite, or clear an established alternative using its saved mode. */
@@ -425,10 +472,13 @@ export function setRacialSpellSuite(
     ...character.spells.spellProfiles.filter((entry) => entry.type !== 'racial'),
     ...native,
   ]
-  return {
-    characterPatch: createSpellProfilePatch(character, profiles),
-    provenanceUpdate: reconcileNativeRacialSpellLedger(ledger, profiles),
-  }
+  return nativeSpellResult(
+    character,
+    profiles,
+    reconcileNativeRacialSpellLedger(ledger, profiles),
+    profile,
+    { kind: 'suite' },
+  )
 }
 
 export function setRacialCastingAbility(
@@ -462,8 +512,5 @@ export function setRacialCastingAbility(
   const profiles = current.spells.spellProfiles.map((entry) =>
     entry.id === profileId ? { ...entry, castingAbility: normalized || undefined } : entry,
   )
-  return {
-    characterPatch: createSpellProfilePatch(current, profiles),
-    provenanceUpdate: current.provenance,
-  }
+  return nativeSpellResult(current, profiles, current.provenance, live, { kind: 'ability' })
 }

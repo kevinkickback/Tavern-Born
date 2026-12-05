@@ -266,6 +266,34 @@ describe('SpellSelectionModal identity', () => {
     ).toEqual(['mage hand|xphb'])
   })
 
+  test('a withdrawn selection explains availability before a class-list blocker', () => {
+    const options = {
+      open: true,
+      onOpenChange: vi.fn(),
+      onConfirm: vi.fn(),
+      allowClassListBypass: false,
+      initialSelectedNames: ['Mage Hand|PHB'],
+    }
+    const { rerender } = render(
+      <SpellSelectionModal
+        {...options}
+        spells={[makeSpell('Mage Hand', 'PHB')]}
+        classListReferences={new Set(['mage hand|phb'])}
+      />,
+    )
+    rerender(
+      <SpellSelectionModal
+        {...options}
+        spells={[makeSpell('Mage Hand', 'XPHB')]}
+        classListReferences={new Set(['mage hand|xphb'])}
+      />,
+    )
+    expect(screen.getByText(/Restore the unavailable spells in Game Data/)).toBeTruthy()
+    expect(screen.queryByText(/enable Ignore class restrictions/)).toBeNull()
+    expect(screen.getByRole('button', { name: 'Confirm' }).hasAttribute('disabled')).toBe(true)
+    expect(options.onConfirm).not.toHaveBeenCalled()
+  })
+
   test('unchanged Confirm retains an unavailable qualified target', async () => {
     const onConfirm = vi.fn()
     render(

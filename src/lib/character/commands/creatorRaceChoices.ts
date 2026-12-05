@@ -1,26 +1,31 @@
 import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
-import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
-import { canChangeSkilledSkills } from '@/lib/character/featSkillSelections'
+import {
+  type LanguageChoiceCatalog,
+  matchLanguageChoice,
+  sameLanguageSelection,
+} from '@/lib/character/languageChoices'
 import { hasResolvedRaceAbilitySelection } from '@/lib/character/raceAbilityState'
 import type { ToolProficiencyPools } from '@/lib/character/toolProficiencyChoices'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
+import { getFixedFeatOptionKey } from '@/lib/featGrants'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import { normalizeKey } from '@/lib/provenance/normalization'
 import { isSelectedRaceOwner } from '@/lib/provenance/raceOwnership'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
+import { confirmFeatOptionsCommand } from './confirmFeatOptions'
+import { confirmLanguageChoice } from './confirmLanguageChoice'
 import { type FeatOptionTarget, isSameGrantSource } from './featCommandIdentity'
 import { applyCharacterCommandResult, getFeatChoiceSelectedRefs } from './featCommandSupport'
 import {
-  commitFeatOptionsCommand,
   removeFeatChoiceCommand,
   resolveConcreteToolChoiceCommand,
   resolveFeatChoiceCommand,
   resolveProficiencyChoiceCommand,
 } from './featCommands'
 import type { InitialCharacterLookups } from './originSelectionCommand'
-import { projectProficiencyCommandResult } from './proficiencyProjection'
 import { applyRaceAsiChoicesCommand, applyRaceAsiDistributionCommand } from './raceCommands'
 
 export function applyCreatorRaceAsi(
@@ -61,12 +66,14 @@ export function synchronizeCreatorRaceChoices(
     feats,
     spells,
     lookups,
+    languageRules,
     toolPools,
     effectiveCharacter,
   }: {
     feats: Feat5e[]
     spells: Spell5e[]
     lookups: InitialCharacterLookups
+    languageRules: LanguageChoiceCatalog
     toolPools: ToolProficiencyPools
     effectiveCharacter: (character: Character) => Character
   },
@@ -89,17 +96,25 @@ export function synchronizeCreatorRaceChoices(
   const apply = (result: ReturnType<typeof resolveFeatChoiceCommand>) => {
     current = applyCharacterCommandResult(current, result)
   }
-  const applyFeatOptions = (target: FeatOptionTarget, options: FeatOptionSelections) => {
-    const effective = effectiveCharacter(current)
-    if (
-      !canChangeSkilledSkills(current, effective, target, options, feats) ||
-      !canChangeFeatExpertise(current, effective, target, options, feats)
-    )
+  const applyFeatOptions = (
+    target: FeatOptionTarget,
+    previous: FeatOptionSelections | undefined,
+    options: FeatOptionSelections,
+  ) => {
+    try {
+      apply(
+        confirmFeatOptionsCommand(current, target, previous ?? {}, options, {
+          effectiveCharacter: effectiveCharacter(current),
+          feats,
+          spells,
+          catalogs: lookups.classChoiceFeatureCatalogs,
+        }),
+      )
+    } catch {
       throw new RangeError(
         `Review ${target.name} on the Race step. Its options conflict with your other choices.`,
       )
-    const result = commitFeatOptionsCommand(current, current.provenance, target, options, spells)
-    apply(projectProficiencyCommandResult(current, result, lookups.classChoiceFeatureCatalogs))
+    }
   }
   for (const choice of raceDraft.provenance.choices) {
     const { id, domain, sourceTag, selected } = choice
@@ -113,12 +128,15 @@ export function synchronizeCreatorRaceChoices(
       const [oldFeat] = getFeatChoiceSelectedRefs(previous)
       const [newFeat] = getFeatChoiceSelectedRefs(choice)
       if (JSON.stringify(oldFeat) === JSON.stringify(newFeat)) continue
-      if (oldFeat && !newFeat)
+      const sameTarget =
+        oldFeat && newFeat && getFeatSelectionKey(oldFeat) === getFeatSelectionKey(newFeat)
+      const resetSetup = sameTarget && oldFeat.options && !newFeat?.options
+      if (oldFeat && (!newFeat || resetSetup))
         apply(
           removeFeatChoiceCommand(current, current.provenance, id, oldFeat.name, oldFeat.source),
         )
       if (newFeat) {
-        if (!oldFeat || getFeatSelectionKey(oldFeat) !== getFeatSelectionKey(newFeat))
+        if (!sameTarget || resetSetup)
           apply(
             resolveFeatChoiceCommand(current, current.provenance, id, {
               name: newFeat.name,
@@ -126,11 +144,30 @@ export function synchronizeCreatorRaceChoices(
             }),
           )
         if (newFeat.options)
-          applyFeatOptions({ ...newFeat, provenanceChoiceId: id }, newFeat.options)
+          applyFeatOptions(
+            { ...newFeat, provenanceChoiceId: id },
+            sameTarget ? oldFeat.options : undefined,
+            newFeat.options,
+          )
       }
+    } else if (domain === 'languages') {
+      if (sameLanguageSelection(previous.selected, selected)) continue
+      const opening = matchLanguageChoice(current, choice)
+      // Race already accepted these picks. Other grants are retained for Creator overlap review.
+      const approved = new Set(selected.map(normalizeKey))
+      const result =
+        opening &&
+        confirmLanguageChoice(current, choice, previous.selected, selected, {
+          rules: languageRules,
+          catalogs: lookups.classChoiceFeatureCatalogs,
+          currentLanguages: effectiveCharacter(current).proficiencies.languages.filter(
+            (name) => !approved.has(normalizeKey(name)),
+          ),
+        })
+      if (!result) throw new RangeError('Review the languages for your selected race.')
+      apply(result)
     } else if (
       domain === 'skills' ||
-      domain === 'languages' ||
       domain === 'tools' ||
       domain === 'armor' ||
       domain === 'weapons'
@@ -176,15 +213,20 @@ export function synchronizeCreatorRaceChoices(
     }
   }
   const previousFeatOptions = getFeatSetupOwners(before, feats)
+  const replayedFixedOptions = new Set<string>()
   for (const { target, provider, options, focusKey } of getFeatSetupOwners(raceDraft, feats)) {
-    if (!target.fixedGrant || !provider || !isSelectedRaceOwner(provider, raceDraft) || !options)
-      continue
-    if (
-      JSON.stringify(previousFeatOptions.find((row) => row.focusKey === focusKey)?.options) ===
-      JSON.stringify(options)
-    )
-      continue
-    applyFeatOptions(target, options)
+    if (!target.fixedGrant || !provider || !isSelectedRaceOwner(provider, raceDraft)) continue
+    const key = getFixedFeatOptionKey(target.name, target.source, target.grantVariant)
+    if (replayedFixedOptions.has(key)) continue
+    replayedFixedOptions.add(key)
+    const previous = previousFeatOptions.find((row) => row.focusKey === focusKey)?.options
+    if (JSON.stringify(previous) === JSON.stringify(options)) continue
+    applyFeatOptions(target, previous, options ?? {})
+    if (!options) {
+      const fixedFeatOptions = { ...current.fixedFeatOptions }
+      delete fixedFeatOptions[key]
+      current = { ...current, fixedFeatOptions }
+    }
   }
   current = applyCreatorRaceAsi(
     current,

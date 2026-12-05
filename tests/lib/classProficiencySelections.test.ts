@@ -11,6 +11,11 @@ import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { calculateSkillModifier } from '@/lib/calculations/skills'
 import {
+  captureCatalogCharacterHistory,
+  catalogWorkCheckpoint,
+} from '@/lib/character/catalogCharacterHistory'
+import { captureClassChoiceHistory } from '@/lib/character/characterClassChoiceHistory'
+import {
   createClassChoiceCatalogs,
   getClassChoiceCandidates,
   getClassChoiceDiagnosticCandidates,
@@ -146,7 +151,29 @@ test('Creator replaces a guided Canny language while preserving the later fixed 
     { tool: [], 'musical instrument': [], "artisan's tools": [], 'gaming set': [] },
     f.data.spells,
     authority(f),
+    { feats: f.data.feats, languageRules: f.data, effectiveCharacter: (draft) => draft },
   )
+  const history = captureClassChoiceHistory(character, { ...character, ...result.characterPatch })
+  expect(history).toMatchObject([
+    {
+      kind: 'class-choice',
+      owner: { className: 'Ranger', classSource: 'PHB' },
+      before: {
+        selected: expect.arrayContaining([
+          expect.objectContaining({
+            ref: JSON.stringify(['proficiency', 'languages', 'elvish']),
+          }),
+        ]),
+      },
+      after: {
+        selected: expect.arrayContaining([
+          expect.objectContaining({
+            ref: JSON.stringify(['proficiency', 'languages', 'giant']),
+          }),
+        ]),
+      },
+    },
+  ])
   expect(result.provenanceUpdate.proficiencies.languages.elvish).toEqual([
     expect.objectContaining({ sourceType: 'background', grantType: 'fixed' }),
   ])
@@ -200,6 +227,72 @@ test('source and vocabulary loss suspends only owned benefits, preserves exact b
   expect(
     effective(saved, { ...f, catalogs: { ...f.catalogs, skills: [] } }).proficiencies.expertise,
   ).toEqual([])
+})
+
+test('catalog history records effective Canny loss without losing a language from an independent grant', async () => {
+  const fixture = makeCannyFixture()
+  const configuredCharacter = configured(fixture)
+  const character = {
+    ...configuredCharacter,
+    provenance: addGrant(
+      configuredCharacter.provenance,
+      'languages',
+      'Elvish',
+      makeSourceTag(
+        'background',
+        configuredCharacter.background,
+        'fixed',
+        configuredCharacter.backgroundSource,
+      ),
+    ),
+  }
+  const original = JSON.stringify(character)
+  const withdrawn = makeCannyFixture(1, (document) => {
+    document.classFeature = document.classFeature.filter(({ name }) => name !== 'Deft Explorer')
+  })
+  const active = { data: fixture.data, contentFingerprint: 'a'.repeat(64) }
+  const missing = { data: withdrawn.data, contentFingerprint: 'b'.repeat(64) }
+  const compare = (before: typeof active, after: typeof missing) =>
+    captureCatalogCharacterHistory(
+      before,
+      after,
+      [character],
+      catalogWorkCheckpoint(new AbortController().signal),
+    )
+  const dropped = (await compare(active, missing)).get(character)
+  expect(dropped).toMatchObject([
+    {
+      kind: 'catalog-proficiency',
+      domain: 'expertise',
+      name: 'survival',
+      before: true,
+      after: false,
+    },
+    {
+      kind: 'catalog-proficiency',
+      domain: 'languages',
+      name: 'dwarvish',
+      before: true,
+      after: false,
+    },
+  ])
+  expect((await compare(missing, active)).get(character)).toMatchObject([
+    {
+      kind: 'catalog-proficiency',
+      domain: 'expertise',
+      name: 'survival',
+      before: false,
+      after: true,
+    },
+    {
+      kind: 'catalog-proficiency',
+      domain: 'languages',
+      name: 'dwarvish',
+      before: false,
+      after: true,
+    },
+  ])
+  expect(JSON.stringify(character)).toBe(original)
 })
 
 test('underlying skill loss retains intent and restores only Canny expertise from explicit selection', () => {

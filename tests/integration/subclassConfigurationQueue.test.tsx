@@ -274,7 +274,7 @@ function SharedQueue({ fixture }: { fixture: ReturnType<typeof queueFixture> }) 
   const [pendingFeat, setPendingFeat] = useState<(Feat5e & { classFeatChoiceId: string }) | null>(
     null,
   )
-  const { commitFeatWithOptions } = useFeatProvenanceMutations()
+  const { editFeatWithOptions } = useFeatProvenanceMutations()
   const controller = useClassChoiceController({
     character,
     viewingClassData: fixture.classData,
@@ -318,8 +318,7 @@ function SharedQueue({ fixture }: { fixture: ReturnType<typeof queueFixture> }) 
             setPendingFeat(null)
           }}
           onFinish={(selections) => {
-            commitFeatWithOptions(pendingFeat, selections, [])
-            setPendingFeat(null)
+            if (editFeatWithOptions(pendingFeat, {}, selections, [])) setPendingFeat(null)
           }}
         />
       )}

@@ -1,11 +1,16 @@
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { isCommonLanguage } from '@/lib/calculations/languageOrigin'
 import { normalizeKey } from '@/lib/provenance/normalization'
 import { cn } from '@/lib/utils'
 import { hasProfInArray } from '@/pages/build/proficiencies/model/data'
@@ -28,6 +33,7 @@ import type {
 interface LanguagesPanelProps {
   groups: ItemGroup[]
   availableLanguages: string[]
+  choiceOptions?: ReadonlyMap<string, string[]>
   currentLanguages: CurrentProficiencies['languages']
   ledger: ProficiencyLedger
   sort: LanguageSort
@@ -40,6 +46,7 @@ interface LanguagesPanelProps {
 export function LanguagesPanel({
   groups,
   availableLanguages,
+  choiceOptions,
   currentLanguages,
   ledger,
   sort,
@@ -48,8 +55,9 @@ export function LanguagesPanel({
   onExpandDetails,
   onResolveChoiceSelection,
 }: LanguagesPanelProps) {
-  const hasPendingChoices = ledger.choices.some(
-    (choice) => choice.domain === 'languages' && choice.selected.length < choice.chooseCount,
+  const choices = ledger.choices.filter(({ domain }) => domain === 'languages')
+  const hasPendingChoices = choices.some(
+    ({ selected, chooseCount }) => selected.length < chooseCount,
   )
   return (
     <div className="space-y-4">
@@ -91,25 +99,20 @@ export function LanguagesPanel({
                 const sourceTags = ledger.proficiencies.languages[normLang] ?? []
                 const hasLedgerGrant = sourceTags.length > 0
                 const isSelected = hasProfInArray(currentLanguages, languageName) || hasLedgerGrant
-                const isChoiceSelected = ledger.choices.some(
-                  (choice) =>
-                    choice.domain === 'languages' &&
-                    choice.selected.some((selected) => normalizeKey(selected) === normLang),
+                const removedFrom = choices.filter(({ selected }) =>
+                  selected.some((name) => normalizeKey(name) === normLang),
                 )
-                const canSelect =
-                  !isSelected &&
-                  !isCommonLanguage(normLang) &&
-                  ledger.choices.some(
-                    (choice) =>
-                      choice.domain === 'languages' &&
-                      choice.selected.length < choice.chooseCount &&
-                      (choice.optionPool.length === 0 ||
-                        choice.optionPool.some(
-                          (poolEntry) => normalizeKey(poolEntry) === normLang,
-                        )),
-                  )
-                const canDeselect = isChoiceSelected
-                const rowState: ProficiencyRowState = isChoiceSelected
+                const offeredBy = isSelected
+                  ? []
+                  : choices.filter(
+                      ({ id, selected, chooseCount }) =>
+                        selected.length < chooseCount &&
+                        choiceOptions?.get(id)?.some((name) => normalizeKey(name) === normLang),
+                    )
+                const addressed = removedFrom.length ? removedFrom : offeredBy
+                const canSelect = offeredBy.length > 0
+                const canDeselect = removedFrom.length > 0
+                const rowState: ProficiencyRowState = canDeselect
                   ? 'chosen'
                   : isSelected
                     ? 'granted'
@@ -126,13 +129,13 @@ export function LanguagesPanel({
                   onExpandDetails()
                 }
 
-                return (
+                const apply = (id: string) =>
+                  onResolveChoiceSelection('languages', languageName, canSelect, id)
+                const row = (
                   <button
-                    key={languageName}
                     type="button"
                     onClick={() => {
-                      if (canDeselect) onResolveChoiceSelection('languages', languageName, false)
-                      else if (canSelect) onResolveChoiceSelection('languages', languageName, true)
+                      if (addressed.length === 1) apply(addressed[0].id)
                     }}
                     onMouseEnter={focusLanguage}
                     onFocus={focusLanguage}
@@ -157,6 +160,31 @@ export function LanguagesPanel({
                       <ProficiencyStatus state={rowState} />
                     </span>
                   </button>
+                )
+                if (addressed.length < 2)
+                  return (
+                    <div key={languageName} className="contents">
+                      {row}
+                    </div>
+                  )
+                return (
+                  <DropdownMenu key={languageName}>
+                    <DropdownMenuTrigger asChild>{row}</DropdownMenuTrigger>
+                    <DropdownMenuContent>
+                      {addressed.map(({ id, sourceTag }, index) => (
+                        <DropdownMenuItem key={id} onSelect={() => apply(id)}>
+                          {canSelect ? 'Choose for' : 'Remove from'} {sourceTag.sourceName}
+                          {sourceTag.sourceRef && ` (${sourceTag.sourceRef})`}
+                          {addressed.some(
+                            (choice, other) =>
+                              index !== other &&
+                              choice.sourceTag.sourceName === sourceTag.sourceName &&
+                              choice.sourceTag.sourceRef === sourceTag.sourceRef,
+                          ) && ` · Choice ${index + 1}`}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 )
               })}
             </div>

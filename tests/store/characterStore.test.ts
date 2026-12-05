@@ -783,6 +783,55 @@ describe('characterStore', () => {
       expect(useCharacterStore.getState().activeCharacterId).toBeNull()
     })
 
+    test('a queued Save cannot overwrite a different edit acknowledged after opening', async () => {
+      const original = makeCharacterFixture({ name: 'Saved name' })
+      await useCharacterStore.getState().setCharacters([original])
+      const store = useCharacterStore.getState()
+      const external = store.updateCharacter(original.id, { name: 'Acknowledged name' })
+      store.setActiveCharacter(original.id)
+      store.updateActiveCharacterDetails({ alignment: 'Neutral' })
+      const stale = expect(store.saveActiveCharacter()).rejects.toThrow(
+        'The saved character changed',
+      )
+      await external
+      await stale
+      const state = useCharacterStore.getState()
+      expect(state.characters[0].name).toBe('Acknowledged name')
+      expect(state.characters[0].details.alignment).toBe(original.details.alignment)
+      expect(state.activeCharacter?.details.alignment).toBe('Neutral')
+      expect(state.hasUnsavedChanges()).toBe(true)
+    })
+
+    test('successive queued draft saves publish each draft against its acknowledged predecessor', async () => {
+      const original = makeCharacterFixture({ name: 'Saved name' })
+      await useCharacterStore.getState().setCharacters([original])
+      const store = useCharacterStore.getState()
+      store.setActiveCharacter(original.id)
+      storageMocks.setItem.mockClear()
+      let acknowledge = () => {}
+      storageMocks.setItem.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            acknowledge = resolve
+          }),
+      )
+      store.updateActiveCharacter({ name: 'First draft' })
+      const first = store.saveActiveCharacter()
+      await vi.waitFor(() => expect(storageMocks.setItem).toHaveBeenCalledTimes(1))
+      store.updateActiveCharacterDetails({ alignment: 'Neutral' })
+      const second = store.saveActiveCharacter()
+      acknowledge()
+      await first
+      await second
+      const state = useCharacterStore.getState()
+      expect(state.characters[0]).toMatchObject({
+        name: 'First draft',
+        details: { alignment: 'Neutral' },
+      })
+      expect(state.activeCharacter).toBe(state.characters[0])
+      expect(state.hasUnsavedChanges()).toBe(false)
+    })
+
     test('does not write the saved library for draft edits or active selection', async () => {
       const first = makeCharacterFixture({ id: 'first' })
       await useCharacterStore.setState({ characters: [first] })

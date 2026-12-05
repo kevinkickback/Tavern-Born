@@ -1,72 +1,99 @@
-import { useCallback } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { useStore } from 'zustand'
-import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
-import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
+import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
-import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
-import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
+import { captureSpellHistory } from '@/lib/character/characterSpellHistory'
 import {
+  getManagedSpellEditConsequences,
   type ManagedClassSpellRequest,
   setManagedClassSpellChoicesCommand,
 } from '@/lib/character/commands/managedClassSpellCommands'
-import { managedClassSpellId } from '@/lib/character/managedClassSpellIdentity'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
 
+export interface ManagedSpellConfirmation {
+  consequences: string[]
+  confirm: () => void
+  cancel: () => void
+}
+
 export function useSpellProvenanceMutations() {
   const editingStore = useCharacterEditingStore()
-  const character = useStore(editingStore, (s) => s.activeCharacter)
-  const sourceData = useGameDataStore((state) => state.gameData)
-  const calculationContext = useCharacterCalculationContext(character)
+  const mountedStore = useRef(editingStore)
+  useLayoutEffect(() => {
+    mountedStore.current = editingStore
+  }, [editingStore])
+  const characterId = useStore(editingStore, (state) => state.activeCharacter?.id)
+  const editSession = useStore(editingStore, (state) => state.editSession)
+  const [spellConfirmation, setSpellConfirmation] = useState<ManagedSpellConfirmation>()
 
   const finishClassSpellChoices = useCallback(
-    (requests: readonly ManagedClassSpellRequest[]) => {
-      const latest = editingStore.getState().activeCharacter
-      if (!latest || !character || latest.id !== character.id)
-        throw new RangeError('The character changed. Reopen the spell choices.')
-      const grants = requests.some((request) => {
-        if (!request.target) return false
-        const old = latest.managedClassSpellChoices?.find(
-          (choice) => managedClassSpellId(choice.slot) === managedClassSpellId(request.slot),
-        )
-        const same =
-          old &&
-          getSpellReferenceKey(old.target.name, old.target.source) ===
-            getSpellReferenceKey(request.target.name, request.target.source) &&
-          old.policy === request.policy
-        const prepare = request.prepare === undefined ? old?.prepare : request.prepare || undefined
-        return !same || (prepare !== old?.prepare && !(old?.prepare && !prepare))
-      })
-      const sourceCurrent =
-        calculationContext &&
-        hasCurrentCharacterSourceContext(
-          latest,
-          character,
-          useGameDataStore.getState().gameData,
-          sourceData,
-        )
-      if (grants && !sourceCurrent)
-        throw new RangeError('The spell sources changed. Reopen the choices before confirming.')
-      const restoresBonusSpell = requests.some(
-        (request) =>
-          request.slot[1] === 'subclass-spell-replacement' && request.expected && !request.target,
+    function finish(
+      requests: readonly ManagedClassSpellRequest[],
+      reviewedConsequences?: readonly string[],
+    ) {
+      const { activeCharacter: latest, editSession: currentSession } = editingStore.getState()
+      if (
+        mountedStore.current !== editingStore ||
+        !latest ||
+        latest.id !== characterId ||
+        editSession !== currentSession
       )
+        throw new RangeError('The character changed. Reopen the spell choices.')
+      const { gameData } = useGameDataStore.getState()
+      const { allowedSources, originSystem, variantRules } = latest
       const current =
-        (grants || restoresBonusSpell) && sourceCurrent && calculationContext
-          ? createCharacterCalculationContext(
-              latest,
-              calculationContext.lookups.primary,
-              calculationContext.lookups.raw,
-            )
-          : undefined
+        gameData &&
+        getCachedCharacterCalculationContext(
+          latest,
+          filterCharacterGameData(gameData, {
+            allowedSources,
+            originSystem,
+            preferNewerPrintings: variantRules?.preferNewerPrintings,
+          }),
+          gameData.lookups,
+        )
+      const context = current?.classChoices.spellContext
       const result = setManagedClassSpellChoicesCommand(
         latest,
         latest.provenance,
         requests,
-        current
-          ? { ...current.classChoices.spellContext, abilityScores: current.abilityScores.total }
-          : undefined,
+        context,
       )
+      const consequences = getManagedSpellEditConsequences(
+        latest,
+        requests,
+        current?.managedClassSpellStatuses ?? [],
+        context,
+        result,
+      )
+      if (
+        reviewedConsequences &&
+        JSON.stringify(consequences) !== JSON.stringify(reviewedConsequences)
+      )
+        throw new RangeError(
+          'The effects of this change have changed. Review them before confirming.',
+        )
+      if (!reviewedConsequences && consequences.length) {
+        const cancel = () => setSpellConfirmation(undefined)
+        setSpellConfirmation({
+          consequences,
+          cancel,
+          confirm: () => {
+            cancel()
+            try {
+              finish(requests, consequences)
+            } catch (error) {
+              toast.error(
+                error instanceof Error ? error.message : 'The spell change could not be saved.',
+              )
+            }
+          },
+        })
+        return
+      }
       if (!Object.keys(result.characterPatch).length) return
       const next = current
         ? refreshNativeRacialSpellState(
@@ -78,14 +105,22 @@ export function useSpellProvenanceMutations() {
             },
           )
         : undefined
-      editingStore.getState().updateCharacter(latest.id, {
+      const updates = {
         ...result.characterPatch,
         ...(next ? { spells: next.spells } : {}),
         provenance: next?.provenance ?? result.provenanceUpdate,
-      })
+      }
+      const events = captureSpellHistory(
+        latest,
+        { ...latest, ...updates },
+        requests.map(({ slot }) => slot),
+      )
+      editingStore.getState().updateCharacter(latest.id, updates, events)
+      if (editingStore.getState().activeCharacter === latest)
+        throw new RangeError('The spell choices could not be applied to the draft.')
     },
-    [editingStore, character, sourceData, calculationContext],
+    [editingStore, characterId, editSession],
   )
 
-  return { finishClassSpellChoices }
+  return { finishClassSpellChoices, spellConfirmation }
 }

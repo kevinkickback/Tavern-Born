@@ -35,10 +35,12 @@ import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
 import { getSkilledSkillPool } from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
+import { getLanguageChoiceOptions } from '@/lib/character/languageChoices'
 import {
   canChooseConcreteTool,
   type ToolProficiencyPools,
 } from '@/lib/character/toolProficiencyChoices'
+import { getFixedFeatOptionKey } from '@/lib/featGrants'
 import type { ProficiencyBlockDomain } from '@/lib/provenance/applyProficiencyBlocks'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
@@ -53,7 +55,15 @@ import type { Character, RaceSpellChoice } from '@/types/character'
 
 export type CreatorChoiceCatalog = Pick<
   GameData,
-  'classes' | 'feats' | 'items' | 'itemsBase' | 'languages' | 'optionalfeatures' | 'spells'
+  | 'backgrounds'
+  | 'classes'
+  | 'feats'
+  | 'items'
+  | 'itemsBase'
+  | 'languages'
+  | 'optionalfeatures'
+  | 'races'
+  | 'spells'
 >
 export type CreatorChoiceScope = 'race' | 'class' | 'background'
 
@@ -277,9 +287,15 @@ function getCreatorFeatOverlaps(
   scope: CreatorChoiceScope,
   currentProficiencies: (domain: ProficiencyBlockDomain) => string[],
 ): CreatorProficiencyOverlap[] {
+  const fixedOptions = new Set<string>()
   return owners.flatMap((owner) => {
     const { data, options, target, focusKey } = owner
     if (!data || !options || !isCreatorFeatOwner(owner, character, scope)) return []
+    if (target.fixedGrant) {
+      const key = getFixedFeatOptionKey(target.name, target.source, target.grantVariant)
+      if (fixedOptions.has(key)) return []
+      fixedOptions.add(key)
+    }
     const tag = getFeatOptionSourceTag(target)
     const steps = deriveFeatOptionSteps(data)
     return (['skills', 'languages', 'tools'] as const).flatMap((domain) => {
@@ -454,6 +470,32 @@ export function getCreatorRacialSpellOptions(choice: RaceSpellChoice, spells: Sp
     .map((spell) => formatSpellReference(spell.name, spell.source))
 }
 
+export function getCreatorRaceProficiencyReader(
+  character: Character,
+  laterOrigin: Character,
+  feats: readonly Feat5e[],
+) {
+  if (laterOrigin === character)
+    return (domain: ProficiencyBlockDomain) => character.proficiencies[domain]
+  const previousRaceFeatTags = getFeatSetupOwners(laterOrigin, feats)
+    .filter((owner) => isCreatorFeatOwner(owner, laterOrigin, 'race'))
+    .map(({ target }) => getFeatOptionSourceTag(target))
+  return (domain: ProficiencyBlockDomain) => {
+    const otherGrants = laterOrigin.proficiencies[domain].filter((name) => {
+      const owners = laterOrigin.provenance.proficiencies[domain]?.[normalizeKey(name)]
+      return (
+        !owners?.length ||
+        owners.some(
+          (tag) =>
+            !isSelectedRaceOwner(tag, character) &&
+            !previousRaceFeatTags.some((feat) => isSameGrantSource(tag, feat)),
+        )
+      )
+    })
+    return [...character.proficiencies[domain], ...otherGrants]
+  }
+}
+
 export function getCreatorChoiceGroups(
   character: Character,
   rules: CreatorChoiceCatalog,
@@ -472,27 +514,9 @@ export function getCreatorChoiceGroups(
       ['feats', 'skills', 'languages', 'tools', 'armor', 'weapons'].includes(choice.domain),
   )
   const toolPools = buildToolSubtypeOptionsByKind(rules)
-  const previousRaceFeatTags =
-    isRace && effective !== character
-      ? getFeatSetupOwners(effective, rules.feats)
-          .filter((owner) => isCreatorFeatOwner(owner, effective, 'race'))
-          .map(({ target }) => getFeatOptionSourceTag(target))
-      : []
-  const currentProficiencies = (domain: ProficiencyBlockDomain) => {
-    if (!isRace || effective === character) return effective.proficiencies[domain]
-    const otherGrants = effective.proficiencies[domain].filter((name) => {
-      const owners = effective.provenance.proficiencies[domain]?.[normalizeKey(name)]
-      return (
-        !owners?.length ||
-        owners.some(
-          (tag) =>
-            !isSelectedRaceOwner(tag, character) &&
-            !previousRaceFeatTags.some((feat) => isSameGrantSource(tag, feat)),
-        )
-      )
-    })
-    return [...character.proficiencies[domain], ...otherGrants]
-  }
+  const currentProficiencies = isRace
+    ? getCreatorRaceProficiencyReader(character, effective, rules.feats)
+    : (domain: ProficiencyBlockDomain) => effective.proficiencies[domain]
   const tools = buildToolChoiceSlots({
     choices: scopedChoices,
     selectedTools: currentProficiencies('tools'),
@@ -543,9 +567,7 @@ export function getCreatorChoiceGroups(
           ? choice.optionPool
           : domain === 'skills'
             ? ALL_SKILLS
-            : domain === 'languages'
-              ? rules.languages.map(({ name }) => name)
-              : []
+            : []
     const current = currentProficiencies(domain)
     const owned = new Set([...current, ...choice.selected].map(normalizeKey))
     const covers = (proficiencies: string[], name: string) => {
@@ -564,12 +586,12 @@ export function getCreatorChoiceGroups(
         }) ?? false
       )
     }
-    const options = [...new Set(pool)].filter(
-      (name) =>
-        !owned.has(normalizeKey(name)) &&
-        !covers(current, name) &&
-        (domain !== 'languages' || !isCommonLanguage(name)),
-    )
+    const options =
+      domain === 'languages'
+        ? getLanguageChoiceOptions(character, choice, rules, current)
+        : [...new Set(pool)].filter(
+            (name) => !owned.has(normalizeKey(name)) && !covers(current, name),
+          )
     proficiencyOptions.set(id, options)
     const grants = new Map<string, SourceTag>()
     const ledger = effective.provenance.proficiencies[domain]

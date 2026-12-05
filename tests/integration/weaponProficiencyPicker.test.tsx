@@ -12,6 +12,7 @@ import { BuildProficienciesPage } from '@/pages/build/proficiencies/Proficiencie
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Class5e, Item5e, Race5e } from '@/types/5etools'
+import { characterPersistenceSchema } from '@/types/characterSchema'
 import { resetCharacterStore, setActiveCharacter } from '../fixtures/characterStoreFixtures'
 import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
@@ -123,4 +124,27 @@ test('Weapons requires a verified printing before treating a category-covered ch
       .getState()
       .activeCharacter?.provenance.choices.find(({ id }) => id === choice.id)?.selected,
   ).toEqual([])
+  expect(useCharacterStore.getState().activeCharacter?.history).toBeUndefined()
+  await act(async () => useCharacterStore.getState().saveActiveCharacter())
+  const saved = characterPersistenceSchema.parse(useCharacterStore.getState().characters[0])
+  const owner = { type: 'race', name: 'Hobgoblin', source: 'VGM' }
+  const choiceId = JSON.stringify(['race', 'hobgoblin', 'vgm', null, 'weapons', 'choose:0'])
+  expect(saved.history?.entries).toMatchObject([
+    {
+      kind: 'proficiency-choice',
+      owner,
+      choiceId,
+      domain: 'weapons',
+      before: [],
+      after: ['shortsword'],
+    },
+    {
+      kind: 'proficiency-choice',
+      owner,
+      choiceId,
+      domain: 'weapons',
+      before: ['shortsword'],
+      after: [],
+    },
+  ])
 })

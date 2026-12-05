@@ -4,17 +4,16 @@ import {
   WorkbenchEquipmentApplication,
   WorkbenchEquipmentChoices,
 } from '@/components/character/WorkbenchEquipmentChoices'
+import { useBackgroundProvenanceMutations } from '@/hooks/character/useBackgroundProvenanceMutations'
 import { useClassProvenanceMutations } from '@/hooks/character/useClassProvenanceMutations'
 import { useItemLookup } from '@/hooks/data/useGameData'
 import { useStartingEquipmentPolicy } from '@/hooks/data/useStartingEquipment'
 import { resolveClassEquipmentBlocks } from '@/lib/5etools/startingEquipment'
-import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { useBackgroundStartingEquipment } from '@/pages/build/background/model/useBackgroundStartingEquipment'
 import {
   BuildClassEquipmentOptions,
   getClassEquipmentOptions,
 } from '@/pages/build/class/components/EquipmentSection'
-import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import type { Background5e, Class5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 
@@ -29,31 +28,15 @@ export function CreatorStartingEquipment({
   background?: Background5e
   onAvailabilityChange?: (available: boolean) => void
 }) {
-  const editing = useCharacterEditingStore()
   const lookup = useItemLookup()
   const focusRef = useRef<HTMLDivElement>(null)
   const { applyClassEquipmentChoice } = useClassProvenanceMutations()
   const classPolicy = useStartingEquipmentPolicy('class', rules)
-  const { picker, policy, ownerAvailable } = useBackgroundStartingEquipment(
+  const backgroundMutations = useBackgroundProvenanceMutations()
+  const { picker, ownerAvailable } = useBackgroundStartingEquipment(
     character,
     background,
-    (_owner, selected, items) => {
-      if (!background || !policy || editing.getState().activeCharacter !== character) return
-      const result = applyBackgroundSelectionCommand(
-        character,
-        character.provenance,
-        background,
-        selected ?? [],
-        lookup,
-        items ?? {},
-        policy,
-        true,
-      )
-      editing.getState().updateCharacter(character.id, {
-        ...result.characterPatch,
-        provenance: result.provenanceUpdate,
-      })
-    },
+    backgroundMutations,
   )
   const entry = character.classProgression[0]
   const key = entry ? `${entry.name}|${entry.source}` : ''

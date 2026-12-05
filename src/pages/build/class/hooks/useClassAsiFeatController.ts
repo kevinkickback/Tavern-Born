@@ -665,9 +665,9 @@ export function useClassAsiFeatController({
         JSON.stringify(currentOptions(feat) ?? {}) !== JSON.stringify(feat.initialOptions ?? {})
       ) {
         toast.info('This feat changed while setup was open. Reopen it to use the current choices.')
-        return
+        return false
       }
-      editFeatWithOptions(feat, feat.initialOptions ?? {}, selections, allSpells)
+      return editFeatWithOptions(feat, feat.initialOptions ?? {}, selections, allSpells)
     },
   }
 }

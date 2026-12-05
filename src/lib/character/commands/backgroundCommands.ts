@@ -210,9 +210,6 @@ export function applyBackgroundSelectionCommand(
     tools: [...new Set([...proficiencies.tools, ...tools])],
   }
 
-  const blocks = getBackgroundEquipmentBlocks(background.startingEquipment)
-  if (hasInvalidStartingEquipmentPackage(blocks, blockChoices))
-    throw new RangeError('Choose a current Background starting equipment package.')
   const policy =
     policyOverride ??
     createStartingEquipmentPolicy(
@@ -221,8 +218,90 @@ export function applyBackgroundSelectionCommand(
       background.startingEquipment,
       [...itemLookup.values()],
     )
+  const equipment = resolveBackgroundEquipmentEdit(
+    character,
+    provenanceUpdate,
+    background,
+    blockChoices,
+    itemLookup,
+    genericSelections,
+    policy,
+    validateSelections
+      ? isBackgroundChanged
+        ? {}
+        : (character.backgroundEquipmentItemChoices ?? {})
+      : undefined,
+  )
+
+  return reconcileFixedFeatOptionsCommand(character, ledger, {
+    characterPatch: {
+      background: background.name,
+      backgroundSource: background.source || undefined,
+      spells: workingCharacter.spells,
+      abilityScores: workingCharacter.abilityScores,
+      proficiencies: reconcileSkillExpertise(proficiencies),
+      ...equipment.characterPatch,
+      backgroundAsiBlockIndex:
+        character.originSystem === '2024'
+          ? isBackgroundChanged
+            ? 0
+            : character.backgroundAsiBlockIndex
+          : undefined,
+      backgroundAsiChoices:
+        character.originSystem === '2024'
+          ? isBackgroundChanged
+            ? []
+            : character.backgroundAsiChoices
+          : undefined,
+    },
+    provenanceUpdate: equipment.provenanceUpdate,
+  })
+}
+
+/** Change an existing owner's package without reapplying its non-equipment grants. */
+export function applyBackgroundEquipmentChoiceCommand(
+  character: Character,
+  background: Background5e,
+  blockChoices: string[],
+  itemLookup: Map<string, Item5e>,
+  itemChoices: Readonly<StartingEquipmentItemChoices>,
+  policy: StartingEquipmentPolicy,
+): CharacterCommandResult {
+  if (
+    !sameStartingReference(
+      { name: character.background, source: character.backgroundSource ?? '' },
+      background,
+    )
+  )
+    throw new RangeError('Only the current Background can change starting equipment.')
+  return resolveBackgroundEquipmentEdit(
+    character,
+    character.provenance,
+    background,
+    blockChoices,
+    itemLookup,
+    itemChoices,
+    policy,
+    character.backgroundEquipmentItemChoices ?? {},
+  )
+}
+
+function resolveBackgroundEquipmentEdit(
+  character: Character,
+  ledger: ProvenanceLedger,
+  background: Background5e,
+  blockChoices: string[],
+  itemLookup: Map<string, Item5e>,
+  genericSelections: Readonly<StartingEquipmentItemChoices>,
+  policy: StartingEquipmentPolicy,
+  previousSelections?: Readonly<StartingEquipmentItemChoices>,
+): CharacterCommandResult {
+  const blocks = getBackgroundEquipmentBlocks(background.startingEquipment)
+  if (hasInvalidStartingEquipmentPackage(blocks, blockChoices))
+    throw new RangeError('Choose a current Background starting equipment package.')
   if (
     !policy.ownerAvailable ||
+    policy.owner.kind !== 'background' ||
     !sameStartingReference(policy.owner, background) ||
     JSON.stringify(policy.startingEquipment) !== JSON.stringify(background.startingEquipment)
   )
@@ -234,22 +313,15 @@ export function applyBackgroundSelectionCommand(
     genericSelections,
     policy,
   )
-  if (validateSelections) {
-    assertStartingEquipmentSelections(
-      resolvedPackage,
-      genericSelections,
-      isBackgroundChanged ? {} : character.backgroundEquipmentItemChoices,
-    )
+  if (previousSelections) {
+    assertStartingEquipmentSelections(resolvedPackage, genericSelections, previousSelections)
     const activeKeys = new Set(resolvedPackage.genericChoices?.map((slot) => slot.key))
     for (const [key, refs] of Object.entries(genericSelections))
-      if (
-        !activeKeys.has(key) &&
-        JSON.stringify(refs) !== JSON.stringify(character.backgroundEquipmentItemChoices?.[key])
-      )
+      if (!activeKeys.has(key) && JSON.stringify(refs) !== JSON.stringify(previousSelections[key]))
         throw new RangeError('This starting item slot is no longer active.')
   }
   const equipmentTags = Object.fromEntries(
-    Object.entries(provenanceUpdate.equipment).flatMap(([name, tags]) => {
+    Object.entries(ledger.equipment).flatMap(([name, tags]) => {
       const retained = tags.filter(
         (tag) =>
           !(
@@ -260,7 +332,7 @@ export function applyBackgroundSelectionCommand(
       return retained.length ? [[name, retained]] : []
     }),
   )
-  provenanceUpdate = { ...provenanceUpdate, equipment: equipmentTags }
+  let provenanceUpdate = { ...ledger, equipment: equipmentTags }
   const equipmentPatch = reconcileStartingEquipmentGrant(
     character,
     'background',
@@ -276,31 +348,14 @@ export function applyBackgroundSelectionCommand(
       makeSourceTag('background', background.name, 'fixed', background.source),
     )
 
-  return reconcileFixedFeatOptionsCommand(character, ledger, {
+  return {
     characterPatch: {
-      background: background.name,
-      backgroundSource: background.source || undefined,
-      spells: workingCharacter.spells,
-      abilityScores: workingCharacter.abilityScores,
-      proficiencies: reconcileSkillExpertise(proficiencies),
       ...equipmentPatch,
       backgroundEquipmentChoices: blockChoices,
       backgroundEquipmentItemChoices: { ...genericSelections },
-      backgroundAsiBlockIndex:
-        character.originSystem === '2024'
-          ? isBackgroundChanged
-            ? 0
-            : character.backgroundAsiBlockIndex
-          : undefined,
-      backgroundAsiChoices:
-        character.originSystem === '2024'
-          ? isBackgroundChanged
-            ? []
-            : character.backgroundAsiChoices
-          : undefined,
     },
     provenanceUpdate,
-  })
+  }
 }
 
 export function applyBackgroundAbilityChoicesCommand(

@@ -93,10 +93,12 @@ export function AsiFeatPicker({
               useGameDataStore.getState().gameData !== target.catalog
             ) {
               toast.info('This feat or its rules changed. Reopen setup to use the current choices.')
-            } else {
+              setOptionsPendingFeat(null)
+            } else if (
               controller.commitFeatWithOptions(optionsPendingFeat, selections, spells as Spell5e[])
+            ) {
+              setOptionsPendingFeat(null)
             }
-            setOptionsPendingFeat(null)
           }}
           onDismiss={() => setOptionsPendingFeat(null)}
         />

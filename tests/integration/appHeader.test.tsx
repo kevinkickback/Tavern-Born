@@ -1,11 +1,12 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { toast } from 'sonner'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { AppHeader } from '@/components/layout/AppHeader'
 import { AppSidebar } from '@/components/layout/AppSidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { useCharacterStore } from '@/store/characterStore'
+import { CharacterSaveConflictError, useCharacterStore } from '@/store/characterStore'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 describe('app header character summary', () => {
@@ -26,7 +27,30 @@ describe('app header character summary', () => {
     })
   })
 
-  afterEach(cleanup)
+  afterEach(() => {
+    cleanup()
+    vi.restoreAllMocks()
+  })
+
+  test('a conflicting Save directs the user to reopen while retaining the draft', async () => {
+    useCharacterStore.getState().updateActiveCharacter({ name: 'Unsaved edit' })
+    const store = useCharacterStore.getState()
+    vi.spyOn(store, 'saveActiveCharacter').mockRejectedValueOnce(new CharacterSaveConflictError())
+    const notice = vi.spyOn(toast, 'error')
+    render(
+      <MemoryRouter>
+        <AppHeader />
+      </MemoryRouter>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Save character' }))
+    expect(notice).toHaveBeenCalledWith(
+      'The saved character changed',
+      expect.objectContaining({
+        description: expect.stringContaining('reload the app and reopen the saved character'),
+      }),
+    )
+    expect(useCharacterStore.getState().activeCharacter?.name).toBe('Unsaved edit')
+  })
 
   test.each([
     ['/build/background', 'Background'],

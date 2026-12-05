@@ -2,6 +2,12 @@ import { existsSync, readFileSync } from 'node:fs'
 import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { _electron as electron, expect, type Page, test } from '@playwright/test'
+import { readPersistedCharacters } from '../e2e/helpers/startup'
+import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import {
+  authorManagedClassSpellFixture,
+  makeManagedClassSpellFixtures,
+} from '../fixtures/managedClassSpellFixtures'
 
 const source = 'https://catalog-refresh.example.test/rules'
 const unreachable = 'https://catalog-offline.example.test/rules'
@@ -56,6 +62,35 @@ function catalogStamp(page: Page, damage = false) {
   )
 }
 
+async function holdCatalogDatabase(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('keyval-store')
+        open.onerror = () => reject(open.error)
+        open.onsuccess = () => {
+          const db = open.result
+          const tx = db.transaction('keyval', 'readwrite')
+          const store = tx.objectStore('keyval')
+          let held = true
+          Reflect.set(window, 'releaseCatalogDatabase', () => {
+            held = false
+          })
+          tx.oncomplete = () => db.close()
+          const hold = () => {
+            const request = store.get('tb:game-data-cache-generation')
+            request.onsuccess = () => {
+              if (held) hold()
+              resolve()
+            }
+          }
+          hold()
+        }
+      }),
+  )
+  return () => page.evaluate(() => Reflect.get(window, 'releaseCatalogDatabase')())
+}
+
 test.skip(!existsSync(resolve('resources/srd/manifest.json')), 'requires the Included SRD')
 
 function launchCatalogApp(userDataDirectory: string) {
@@ -106,6 +141,159 @@ test('reports a moved local folder and keeps the accepted catalog', async ({
     ).toBeVisible()
     await expect(page.getByRole('button', { name: 'Apply game data update' })).toHaveCount(0)
     expect(await catalogStamp(page)).toEqual(accepted)
+  } finally {
+    await app.close()
+  }
+})
+
+test('records exact spell withdrawal and restoration only on approved catalog activation', async ({
+  browserName: _browserName,
+}, testInfo) => {
+  test.setTimeout(75_000)
+  const spell = JSON.parse(readFileSync('tests/fixtures/managedClassSourceSpell.json', 'utf8'))
+  const app = await launchCatalogApp(testInfo.outputPath('user-data'))
+  try {
+    await app.evaluate(
+      ({ session }, { source, spell }) => {
+        let included = true
+        Reflect.set(globalThis, 'setMindSliverAvailable', (available: boolean) => {
+          included = available
+        })
+        session.defaultSession.protocol.handle('https', (request) => {
+          const root = `${source}/data/`
+          const headers = { 'access-control-allow-origin': '*' }
+          if (request.url === `${root}spells/index.json`)
+            return Response.json({ TCE: 'spells-tce.json' }, { headers })
+          if (request.url === `${root}spells/spells-tce.json`)
+            return Response.json({ spell: included ? [spell] : [] }, { headers })
+          if (request.url === `${root}feats.json`)
+            return Response.json(
+              { feat: [{ name: 'Persistent Catalog Feat', source: 'TEST' }] },
+              { headers },
+            )
+          return new Response(null, { headers, status: 404 })
+        })
+      },
+      { source, spell },
+    )
+    const page = await app.firstWindow()
+    page.setDefaultTimeout(10_000)
+    await page.getByRole('button', { name: 'Get Started' }).click({ timeout: 30_000 })
+    const openSettings = async () => {
+      await page.getByRole('button', { name: 'Settings' }).click()
+      await page.getByRole('link', { name: 'Game Data', exact: true }).click()
+    }
+    await openSettings()
+    await page.getByRole('button', { name: 'Add Additional Content' }).click()
+    await page.getByLabel('Web Address').fill(source)
+    await expect(page.getByText(/Found .*1 spell/)).toBeVisible()
+    await page.getByRole('button', { name: 'Add Additional Content' }).click()
+    await expect(page.getByTestId('game-data-status')).toHaveText('Additional Content Loaded')
+
+    const wizard = { name: 'Wizard', source: 'PHB', levels: 1 }
+    const character = authorManagedClassSpellFixture(
+      makeCharacterFixture({
+        name: 'Sage of the Catalog',
+        background: 'Acolyte',
+        classProgression: [wizard],
+        allowedSources: ['PHB', 'TCE'],
+      }),
+      makeManagedClassSpellFixtures(),
+      [
+        {
+          owner: wizard,
+          domain: 'class-cantrip',
+          gain: 1,
+          policy: 'ignore-class-list',
+          targets: [{ name: 'Mind Sliver', source: 'TCE' }],
+        },
+      ],
+    )
+    await page.getByRole('button', { name: 'Characters', exact: true }).click()
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Import' }).first().click()
+    await (await chooser).setFiles({
+      name: 'catalog-sage.tbc',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(character)),
+    })
+    await page.getByRole('heading', { level: 3, name: character.name }).click()
+    const limited = page.getByRole('dialog', { name: 'Additional content unavailable' })
+    const activeName = page.getByRole('banner').getByText(character.name, { exact: true })
+    await expect(activeName.or(limited).first()).toBeVisible()
+    if (await limited.isVisible())
+      await limited.getByRole('button', { name: 'Open with limited access' }).click()
+    await expect(activeName).toBeVisible()
+    await openSettings()
+    const apply = page.getByRole('button', { name: 'Apply game data update' })
+    const save = page.getByRole('button', { name: 'Save character' })
+    const editor = page.getByRole('button', { name: 'Editor', exact: true })
+    const editName = async (name: string) => {
+      await editor.click()
+      await page.getByRole('link', { name: 'Characteristics', exact: true }).click()
+      await page.getByPlaceholder('Character name').fill(name)
+    }
+    for (const [available, order] of [
+      [false, 1],
+      [true, 2],
+    ] as const) {
+      const before = await catalogStamp(page)
+      await app.evaluate(
+        (_electron, available) => Reflect.get(globalThis, 'setMindSliverAvailable')(available),
+        available,
+      )
+      await page.getByRole('button', { name: 'Check for Updates' }).click()
+      await expect(apply).toBeVisible()
+      expect(await catalogStamp(page)).toEqual(before)
+      const [staged] = (await readPersistedCharacters(page)) as Array<typeof character>
+      expect(staged.history?.entries.length ?? 0).toBe(order - 1)
+      if (!available) {
+        await editName('Sage before withdrawal')
+        await openSettings()
+        await expect(apply).toBeDisabled()
+        const release = await holdCatalogDatabase(page)
+        try {
+          await save.click()
+          await expect(apply).toBeDisabled()
+        } finally {
+          await release()
+        }
+        await expect(apply).toBeEnabled()
+        await apply.click()
+      } else {
+        const release = await holdCatalogDatabase(page)
+        try {
+          await apply.click()
+          await page.evaluate(() => {
+            window.location.hash = '/details/characteristics'
+          })
+          await expect(
+            page
+              .locator('#app-interactive-content')
+              .getByText('Applying game data…', { exact: true }),
+          ).toBeAttached()
+          await expect(page.getByPlaceholder('Character name')).toHaveCount(0)
+        } finally {
+          await release()
+        }
+        await page.getByPlaceholder('Character name').fill('Sage after restoration')
+        await save.click()
+        await expect(save).toBeDisabled()
+      }
+      await expect
+        .poll(async () => (await catalogStamp(page)).generation)
+        .not.toBe(before.generation)
+      const [saved] = (await readPersistedCharacters(page)) as Array<typeof character>
+      expect(saved.name).toBe(available ? 'Sage after restoration' : 'Sage before withdrawal')
+      expect(saved.managedClassSpellChoices).toEqual(character.managedClassSpellChoices)
+      expect(saved.history?.entries).toHaveLength(order)
+      expect(saved.history?.entries[order - 1]).toMatchObject({
+        actor: 'catalog',
+        order,
+        before: { name: 'Mind Sliver', source: 'TCE', available: !available },
+        after: { name: 'Mind Sliver', source: 'TCE', available },
+      })
+    }
   } finally {
     await app.close()
   }

@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 vi.mock('@/hooks/data/useGameData', () => ({
   useClassLookup: () => ({
     'Rogue|PHB': { name: 'Rogue', source: 'PHB', hd: { faces: 8 } },
+    'Rogue|XPHB': { name: 'Rogue', source: 'XPHB', hd: { faces: 8 } },
     'Wizard|PHB': { name: 'Wizard', source: 'PHB', hd: { faces: 6 } },
   }),
 }))
@@ -93,6 +94,56 @@ describe('useHitPoints hook', () => {
     expect(result.current.effectiveMaxHP).toBe(16)
   })
 
+  test('qualifies hit dice for same-name classes and leaves a missing printing read-only', () => {
+    const character = makeCharacterFixture({
+      classProgression: [
+        { name: 'Rogue', source: 'PHB', levels: 1 },
+        { name: 'Rogue', source: 'XPHB', levels: 1 },
+        { name: 'Rogue', source: 'OFFLINE', levels: 1 },
+      ],
+      hitDiceUsed: { 'rogue|offline': 1 },
+    })
+    useCharacterStore.setState({
+      characters: [character],
+      activeCharacterId: character.id,
+      activeCharacter: character,
+    })
+    const { result } = renderHook(() => useHitPoints())
+    expect(result.current.hitDicePools).toMatchObject([
+      { label: 'Rogue (PHB)', die: 8, canEdit: true },
+      { label: 'Rogue (XPHB)', die: 8, canEdit: true },
+      { label: 'Rogue (OFFLINE)', die: undefined, canEdit: false },
+    ])
+    act(() => result.current.updateHitDiceUsed('rogue|offline', 0))
+    expect(useCharacterStore.getState().activeCharacter).toBe(character)
+    act(() => result.current.updateHitDiceUsed('rogue|xphb', 1))
+    expect(useCharacterStore.getState().activeCharacter?.hitDiceUsed).toEqual({
+      'rogue|offline': 1,
+      'rogue|xphb': 1,
+    })
+    act(() => result.current.resetHitDiceUsed())
+    expect(useCharacterStore.getState().activeCharacter?.hitDiceUsed).toEqual({
+      'rogue|offline': 1,
+    })
+  })
+
+  test('does not permit HP die edits for spelling variants of the same printing', () => {
+    const character = makeCharacterFixture({
+      classProgression: [
+        { name: 'Rogue', source: 'PHB', levels: 1 },
+        { name: 'rogue', source: 'phb', levels: 1 },
+      ],
+    })
+    useCharacterStore.setState({
+      characters: [character],
+      activeCharacterId: character.id,
+      activeCharacter: character,
+    })
+    const { result } = renderHook(() => useHitPoints())
+    expect(result.current.hitDicePools.map(({ canEdit }) => canEdit)).toEqual([false, false])
+    expect(result.current.getLevelLog().map(({ canEdit }) => canEdit)).toEqual([false, false])
+  })
+
   test('saves an exact override and clamps current HP to the effective maximum', () => {
     const character = makeCharacterFixture({
       id: 'hp-hook-override',
@@ -152,5 +203,25 @@ describe('useHitPoints hook', () => {
     })
 
     expect(useCharacterStore.getState().activeCharacter?.hitPoints.current).toBe(11)
+  })
+
+  test('keeps above-cap current HP when edited back to its displayed opening value', () => {
+    const character = makeCharacterFixture({
+      classProgression: [{ name: 'Rogue', source: 'PHB', levels: 1 }],
+      hitPoints: { current: 12, temporary: 0 },
+      hitPointsInitialized: true,
+    })
+    useCharacterStore.setState({
+      characters: [character],
+      activeCharacterId: character.id,
+      activeCharacter: character,
+    })
+    const { result } = renderHook(() => useHitPoints())
+    const settings = { current: 12, temporary: 0, adjustments: [] }
+    expect(result.current.effectiveMaxHP).toBe(8)
+    act(() => result.current.saveHitPointSettings(settings, { currentEdited: true }))
+    expect(useCharacterStore.getState().activeCharacter).toBe(character)
+    act(() => result.current.saveHitPointSettings({ ...settings, current: 8 }))
+    expect(useCharacterStore.getState().activeCharacter?.hitPoints.current).toBe(8)
   })
 })

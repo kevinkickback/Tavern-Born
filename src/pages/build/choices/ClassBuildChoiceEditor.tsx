@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/select'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useClassChoiceFeatureCatalogs } from '@/hooks/character/useClassChoiceFeatureCatalogs'
+import { useCommitClassChoice } from '@/hooks/character/useCommitClassChoice'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useClassLookup } from '@/hooks/data/useGameData'
 import { getSelectedSubclassData } from '@/lib/5etools/classData'
@@ -123,6 +124,7 @@ function SkillChoiceEditor({
   onDone,
 }: DraftEditorProps & { id: string }) {
   const editingStore = useCharacterEditingStore()
+  const commitClassChoice = useCommitClassChoice()
   const rules = useFilteredGameData()
   const sourceData = useGameDataStore((state) => state.gameData)
   const catalogs = useClassChoiceFeatureCatalogs()
@@ -152,11 +154,7 @@ function SkillChoiceEditor({
     )
       ? applySkillProficiencyActionCommand(latest, latest.provenance, skill, action.id, authority)
       : removeSavedSkillProficiencyCommand(latest, latest.provenance, skill, action.id)
-    if (Object.keys(result.characterPatch).length || result.provenanceUpdate !== latest.provenance)
-      state.updateCharacter(latest.id, {
-        ...result.characterPatch,
-        provenance: result.provenanceUpdate,
-      })
+    commitClassChoice(latest, result)
   }
   return (
     <ChoiceDialog choice={choice} onClose={onClose} onDone={onDone}>
@@ -353,8 +351,7 @@ function ClassFeatOptions({
         if (!open) onCancel()
       }}
       onFinish={(selections) => {
-        commit(feat, selections, spells)
-        clear()
+        if (commit(feat, selections, spells)) clear()
       }}
     />
   )

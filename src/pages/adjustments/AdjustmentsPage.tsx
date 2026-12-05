@@ -28,7 +28,7 @@ type AdjustmentSection = 'actions' | 'effects'
 export function AdjustmentsPage() {
   const character = useCharacterStore((state) => state.activeCharacter)
   const calculation = useCharacterCalculationContext(character)
-  const actions = useCharacterActions(character)
+  const actions = useCharacterActions(character, calculation)
   const [searchParams, setSearchParams] = useSearchParams()
   const [workbenchCollapsed, setWorkbenchCollapsed] = useState(false)
   const [detailCollapsed, setDetailCollapsed] = useState(false)

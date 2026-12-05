@@ -1,8 +1,10 @@
+import type { LanguageChoiceCatalog } from '@/lib/character/languageChoices'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import type { ProficiencyBlockDomain } from '@/lib/provenance/applyProficiencyBlocks'
 import { normalizeKey } from '@/lib/provenance/normalization'
-import type { Spell5e } from '@/types/5etools'
+import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
+import type { FeatSetupHistoryChange, SkilledSkillChange } from '@/types/characterHistory'
 import type { NormalizedCharacterChoice, NormalizedChoiceOptionReference } from '@/types/classRules'
 import type { ToolProficiencyPools } from '../toolProficiencyChoices'
 import {
@@ -10,13 +12,11 @@ import {
   type ClassChoiceAuthority,
 } from './classChoiceCommands'
 import type { CharacterCommandResult } from './commandResult'
+import { confirmFeatOptionsCommand } from './confirmFeatOptions'
+import { confirmLanguageChoice } from './confirmLanguageChoice'
 import type { FeatOptionTarget } from './featCommandIdentity'
 import { applyCharacterCommandResult } from './featCommandSupport'
-import {
-  commitFeatOptionsCommand,
-  resolveConcreteToolChoiceCommand,
-  resolveProficiencyChoiceCommand,
-} from './featCommands'
+import { resolveConcreteToolChoiceCommand, resolveProficiencyChoiceCommand } from './featCommands'
 
 export interface CreatorProficiencyReplacement {
   choiceId: string
@@ -38,7 +38,15 @@ export function replaceCreatorProficiencyChoices(
   toolPools: ToolProficiencyPools,
   spells: Spell5e[],
   classAuthority: ClassChoiceAuthority,
-): CharacterCommandResult {
+  authority: {
+    feats: readonly Feat5e[]
+    languageRules: LanguageChoiceCatalog
+    effectiveCharacter: (draft: Character) => Character
+  },
+): CharacterCommandResult & {
+  skilledChanges: SkilledSkillChange[]
+  featSetupChanges: FeatSetupHistoryChange[]
+} {
   const catalogs = classAuthority.catalogs
   let current = character
   let patch: Partial<Character> = {}
@@ -50,7 +58,9 @@ export function replaceCreatorProficiencyChoices(
   }
 
   const originReplacements = replacements.filter(({ feat, guided }) => !feat && !guided)
+  const languageReplacements = new Map<string, CreatorProficiencyReplacement[]>()
   for (const { choiceId, domain, previous } of originReplacements) {
+    if (domain === 'languages') continue
     if (
       !apply(
         resolveProficiencyChoiceCommand(
@@ -67,7 +77,14 @@ export function replaceCreatorProficiencyChoices(
       throw new RangeError('The overlapping choices changed. Review your selections again.')
   }
 
-  for (const { choiceId, domain, replacement } of originReplacements) {
+  for (const request of originReplacements) {
+    const { choiceId, domain, replacement } = request
+    if (domain === 'languages') {
+      const group = languageReplacements.get(choiceId) ?? []
+      group.push(request)
+      languageReplacements.set(choiceId, group)
+      continue
+    }
     const choice = current.provenance.choices.find(
       (row) => row.id === choiceId && row.domain === domain,
     )
@@ -103,14 +120,42 @@ export function replaceCreatorProficiencyChoices(
       )
   }
 
+  for (const [id, requests] of languageReplacements) {
+    const choice = current.provenance.choices.find(
+      (row) => row.id === id && row.domain === 'languages',
+    )
+    const replacementsByName = new Map(
+      requests.map(({ previous, replacement }) => [normalizeKey(previous), replacement]),
+    )
+    const selected = choice?.selected.map(
+      (name) => replacementsByName.get(normalizeKey(name)) ?? name,
+    )
+    const result =
+      choice &&
+      selected &&
+      requests.every(({ previous }) =>
+        choice.selected.some((name) => normalizeKey(name) === normalizeKey(previous)),
+      ) &&
+      confirmLanguageChoice(current, choice, choice.selected, selected, {
+        rules: authority.languageRules,
+        currentLanguages: authority.effectiveCharacter(current).proficiencies.languages,
+        catalogs,
+      })
+    if (!result || !apply(result))
+      throw new RangeError(
+        'The overlapping language choices changed. Review your selections again.',
+      )
+  }
+
   const featReplacements = new Map<
     string,
-    { target: FeatOptionTarget; options: FeatOptionSelections }
+    { target: FeatOptionTarget; expected: FeatOptionSelections; options: FeatOptionSelections }
   >()
   for (const { choiceId, domain, previous, replacement, feat } of replacements) {
     if (!feat || domain === 'armor' || domain === 'weapons') continue
     const next = featReplacements.get(choiceId) ?? {
       target: feat.target,
+      expected: feat.options,
       options: { ...feat.options },
     }
     const picked = next.options[domain]
@@ -119,9 +164,19 @@ export function replaceCreatorProficiencyChoices(
     next.options[domain] = picked.map((name) => (name === previous ? replacement : name))
     featReplacements.set(choiceId, next)
   }
-  for (const { target, options } of featReplacements.values()) {
-    if (!apply(commitFeatOptionsCommand(current, current.provenance, target, options, spells)))
+  const skilledChanges: SkilledSkillChange[] = []
+  const featSetupChanges: FeatSetupHistoryChange[] = []
+  for (const { target, expected, options } of featReplacements.values()) {
+    const result = confirmFeatOptionsCommand(current, target, expected, options, {
+      effectiveCharacter: authority.effectiveCharacter(current),
+      feats: authority.feats,
+      spells,
+      catalogs,
+    })
+    if (!apply(result))
       throw new RangeError('The overlapping feat choices changed. Review your selections again.')
+    if (result.skilledChange) skilledChanges.push(result.skilledChange)
+    if (result.featSetupChange) featSetupChanges.push(result.featSetupChange)
   }
 
   const guidedReplacements = new Map<
@@ -158,5 +213,10 @@ export function replaceCreatorProficiencyChoices(
     )
       throw new RangeError('The overlapping class choices changed. Review your selections again.')
   }
-  return { characterPatch: patch, provenanceUpdate: current.provenance }
+  return {
+    characterPatch: patch,
+    provenanceUpdate: current.provenance,
+    skilledChanges,
+    featSetupChanges,
+  }
 }

@@ -945,8 +945,22 @@ export function useClassChoiceController({
             onConfirm: (alreadyProficient: boolean) => {
               if (!resolvedActiveChoice) return
               try {
-                setHistoricalProficiencySetup(resolvedActiveChoice, alreadyProficient)
-                if (!alreadyProficient) close()
+                setHistoricalProficiencySetup(
+                  resolvedActiveChoice,
+                  alreadyProficient,
+                  request?.savedHandle,
+                )
+                if (alreadyProficient) {
+                  const savedHandle = getOptionalPoolSelectionHandleForChoice(
+                    resolvedActiveChoice.id,
+                    editingStore.getState().activeCharacter,
+                  )
+                  setRequest((opening) =>
+                    opening?.id === resolvedActiveChoice.id && opening.contextKey === contextKey
+                      ? { ...opening, savedHandle }
+                      : opening,
+                  )
+                } else close()
               } catch (error) {
                 toast.error(
                   error instanceof Error ? error.message : 'This setup could not be verified.',
@@ -984,6 +998,7 @@ export function useClassChoiceController({
                       isRevisedAffinityChoiceId(choice.id) ||
                       getClassOrderById(choice.id) ||
                       getSubclassFeatureConfigurationRule(choice.id) ||
+                      getHistoricalProficiencyRule(choice.id) ||
                       decodeFavoredEnemyChoiceId(choice.id) ||
                       decodeLegacySubclassChoice(choice.id)
                     ? saved

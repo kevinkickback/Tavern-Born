@@ -1,19 +1,58 @@
 import { z } from 'zod'
+import { isManagedClassSpellSlot, isSavedDailyCastingTarget } from '@/lib/5etools/classCastingRules'
 import { findClassReference } from '@/lib/5etools/classReference'
 import { EPIC_BOON_LEVEL, isEpicBoonTarget } from '@/lib/5etools/epicBoonAdvancement'
+import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
+import { claimsKenseiChoice } from '@/lib/5etools/legacySubclassChoiceIdentity'
+import { decodePsionicChoiceId } from '@/lib/5etools/psionicIdentity'
+import { startingItemSelectionKey } from '@/lib/5etools/startingEquipmentIdentity'
 import { isStormAuraChoiceId } from '@/lib/5etools/stormAuraIdentity'
 import { isEarnedWeaponInscription } from '@/lib/5etools/weaponInscriptionIdentity'
+import { ABILITY_NAMES } from '@/lib/calculations/abilityScores'
 import {
   ABILITY_SCORE_EXTENDED_MAX,
   ABILITY_SCORE_MIN,
   MAX_CHARACTER_LEVEL,
 } from '@/lib/calculations/gameRules'
+import { getHitDiePoolId } from '@/lib/calculations/hitDice'
+import { ALL_SKILLS } from '@/lib/calculations/skillNames'
+import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
+import { sameAbilityAssignment } from '@/lib/character/abilityAssignmentHistory'
+import { sameClassChoiceHistoryValue } from '@/lib/character/characterClassChoiceHistory'
+import { matchesHistoryEpicBoonSlot } from '@/lib/character/characterFeatHistory'
+import {
+  matchesClassFeatSetupSlot,
+  sameFeatHistoryOptions,
+} from '@/lib/character/characterFeatSetupHistory'
+import { matchesProficiencyChoiceAddress } from '@/lib/character/characterProficiencyHistory'
+import {
+  matchesRacialSpellHistoryAbility,
+  matchesRacialSpellHistoryChoice,
+  matchesRacialSpellHistorySuite,
+} from '@/lib/character/characterRacialSpellHistory'
 import { getFighterStylePair } from '@/lib/character/fighterStyleChoices'
-import { isPlainSpellIdentityPart } from '@/lib/character/managedClassSpellIdentity'
-import { getInvalidOptionalClassAdoptionIndexes } from '@/lib/character/optionalClassFeatureIdentity'
+import {
+  allowsManagedSpellListBypass,
+  isPlainSpellIdentityPart,
+  isPlainSpellReference,
+} from '@/lib/character/managedClassSpellIdentity'
+import {
+  getInvalidOptionalClassAdoptionIndexes,
+  getOptionalClassAdoptionRule,
+} from '@/lib/character/optionalClassFeatureIdentity'
+import { raceHistoryAddress } from '@/lib/character/originChoiceHistory'
 import { isReservedProficiencyCheckNoteId } from '@/lib/provenance/conditionalProficiencyIdentity'
+import {
+  getFeatSelectionKey,
+  isFeatSetupHistoryOwner,
+  isOriginFeatHistoryOwner,
+} from '@/lib/provenance/featSelectionIdentity'
 import { getInvalidFeatSelectionPaths } from '@/lib/provenance/featSelectionValidation'
-import { getInvalidNativeRacialSpellPaths } from '@/lib/provenance/nativeRacialSpellValidation'
+import {
+  getInvalidNativeRacialSpellPaths,
+  validateNativeRacialSpellDescriptor,
+} from '@/lib/provenance/nativeRacialSpellValidation'
+import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { getInvalidRaceAbilityChoicePaths } from '@/lib/provenance/raceAbilityChoiceIdentity'
 import {
   getUnselectedRaceOwnerPaths,
@@ -26,12 +65,23 @@ import {
 import { resolveRaceAsiChoicesInLedger } from '@/lib/provenance/resolveRaceAsiChoices'
 import { getInvalidSpecialSpellPaths } from '@/lib/provenance/specialSpellValidation'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
-import { getInvalidClassProficiencyPaths } from '@/lib/schema/classProficiencyValidation'
+import {
+  getInvalidClassProficiencyPaths,
+  getInvalidClassProficiencySelectionIds,
+} from '@/lib/schema/classProficiencyValidation'
 import { getInvalidFeatureOptionSelectionPaths } from '@/lib/schema/featureOptionValidation'
 import { getInvalidFixedProficiencyPaths } from '@/lib/schema/fixedProficiencyValidation'
-import { getInvalidLegacySubclassChoicePaths } from '@/lib/schema/legacySubclassChoiceValidation'
+import {
+  claimsLegacyStyleSelection,
+  getInvalidLegacySubclassChoicePaths,
+  isValidKenseiSelection,
+  isValidLegacyStyleSelection,
+} from '@/lib/schema/legacySubclassChoiceValidation'
 import { getInvalidManagedClassSpellPaths } from '@/lib/schema/managedClassSpellValidation'
-import { getInvalidPsionicPaths } from '@/lib/schema/psionicValidation'
+import {
+  getInvalidPsionicPaths,
+  getInvalidPsionicSelectionIds,
+} from '@/lib/schema/psionicValidation'
 import { getInvalidStartingEquipmentPaths } from '@/lib/schema/startingEquipmentValidation'
 import { isValidStormAuraSelection } from '@/lib/schema/stormAuraValidation'
 import type { Character } from './character'
@@ -106,6 +156,995 @@ const managedClassSpellChoiceSchema = z
   })
   .strict()
 
+const managedHistoryValue = managedClassSpellChoiceSchema.shape.target.extend({
+  policy: managedClassSpellChoiceSchema.shape.policy,
+  prepared: z.boolean(),
+})
+
+const characterClassEntrySchema = z.object({
+  name: z.string().min(1),
+  source: z.string().min(1),
+  levels: z.number().int().min(1).max(MAX_CHARACTER_LEVEL),
+  subclass: z.string().optional(),
+  subclassSource: z.string().optional(),
+})
+
+const nonBlankHistoryText = z.string().refine((value) => Boolean(value.trim()), {
+  message: 'History identity text cannot be blank.',
+})
+
+const characterHistoryBase = z.object({
+  id: z.uuid(),
+  operationId: z.uuid(),
+  order: z.number().int().positive(),
+  at: z.iso.datetime(),
+  ownerLabel: nonBlankHistoryText,
+})
+
+const spellHistoryBase = characterHistoryBase.extend({
+  slot: managedClassSpellChoiceSchema.shape.slot,
+})
+
+const managedSpellHistoryEntry = spellHistoryBase
+  .extend({
+    actor: z.literal('player'),
+    kind: z.literal('managed-spell'),
+    before: managedHistoryValue.nullable(),
+    after: managedHistoryValue.nullable(),
+  })
+  .strict()
+  .refine(
+    ({ slot, before, after }) =>
+      [before, after].every(
+        (value) =>
+          !value ||
+          ((!value.prepared || slot[1] === 'class-spellbook') &&
+            (value.policy === 'default' || allowsManagedSpellListBypass(slot))),
+      ),
+    { message: 'Spell history preparation and list policy must match the slot.' },
+  )
+  .refine(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after), {
+    message: 'Spell history entries must record a change.',
+  })
+
+const catalogSpellStatus = managedHistoryValue.extend({ available: z.boolean() })
+const catalogFingerprint = z.string().regex(/^[a-f\d]{64}$/i)
+const catalogHistoryBase = characterHistoryBase.extend({
+  actor: z.literal('catalog'),
+  catalogBefore: catalogFingerprint,
+  catalogAfter: catalogFingerprint,
+})
+function hasCatalogChange<T>({
+  before,
+  after,
+  catalogBefore,
+  catalogAfter,
+}: {
+  before: T
+  after: T
+  catalogBefore: string
+  catalogAfter: string
+}) {
+  return before !== after && catalogBefore.toLowerCase() !== catalogAfter.toLowerCase()
+}
+const catalogReferenceIdentity = z.object({
+  name: nonBlankHistoryText,
+  source: nonBlankHistoryText,
+})
+const catalogReferenceHistoryEntry = catalogHistoryBase
+  .extend({
+    kind: z.literal('catalog-reference-status'),
+    reference: z.union([
+      catalogReferenceIdentity
+        .extend({
+          kind: z.enum(['race', 'background', 'class', 'feat']),
+        })
+        .strict(),
+      catalogReferenceIdentity
+        .extend({
+          kind: z.enum(['subrace', 'subclass']),
+          parent: catalogReferenceIdentity.strict(),
+        })
+        .strict(),
+    ]),
+    before: z.boolean(),
+    after: z.boolean(),
+  })
+  .strict()
+  .refine(hasCatalogChange)
+const catalogAbilityHistoryEntry = catalogHistoryBase
+  .extend({
+    kind: z.literal('catalog-ability'),
+    ability: z.enum(ABILITY_NAMES),
+    before: finiteInteger().positive(),
+    after: finiteInteger().positive(),
+  })
+  .strict()
+  .refine(hasCatalogChange)
+const catalogProficiencyHistoryEntry = catalogHistoryBase
+  .extend({
+    kind: z.literal('catalog-proficiency'),
+    domain: z.enum([
+      'armor',
+      'weapons',
+      'tools',
+      'skills',
+      'expertise',
+      'languages',
+      'savingThrows',
+    ]),
+    name: nonBlankHistoryText.refine((name) => normalizeKey(name) === name),
+    before: z.boolean(),
+    after: z.boolean(),
+  })
+  .strict()
+  .refine(hasCatalogChange)
+const catalogInitiativeHistoryEntry = catalogHistoryBase
+  .extend({
+    kind: z.literal('catalog-initiative'),
+    before: finiteInteger(),
+    after: finiteInteger(),
+  })
+  .strict()
+  .refine(hasCatalogChange)
+const catalogMovementHistoryEntry = catalogHistoryBase
+  .extend({
+    kind: z.literal('catalog-movement'),
+    mode: nonBlankHistoryText,
+    before: finiteInteger().nonnegative().nullable(),
+    after: finiteInteger().nonnegative().nullable(),
+  })
+  .strict()
+  .refine(hasCatalogChange)
+const catalogSenseValue = z.union([z.literal(true), finiteInteger().nonnegative()]).nullable()
+const catalogSenseHistoryEntry = catalogHistoryBase
+  .extend({
+    kind: z.literal('catalog-sense'),
+    sense: nonBlankHistoryText.refine((name) => normalizeOwnerIdentity(name) === name),
+    before: catalogSenseValue,
+    after: catalogSenseValue,
+  })
+  .strict()
+  .refine(hasCatalogChange)
+const catalogSpellHistoryEntry = spellHistoryBase
+  .extend({
+    actor: z.literal('catalog'),
+    kind: z.literal('catalog-spell-status'),
+    catalogBefore: catalogFingerprint,
+    catalogAfter: catalogFingerprint,
+    before: catalogSpellStatus,
+    after: catalogSpellStatus,
+  })
+  .strict()
+  .refine(
+    ({ slot, before, after, catalogBefore, catalogAfter }) =>
+      catalogBefore !== catalogAfter &&
+      before.name === after.name &&
+      before.source === after.source &&
+      before.policy === after.policy &&
+      (before.policy === 'default' || allowsManagedSpellListBypass(slot)) &&
+      (before.available || !before.prepared) &&
+      (after.available || !after.prepared) &&
+      (before.available !== after.available || before.prepared !== after.prepared),
+    { message: 'Catalog history must change the status of the same saved spell printing.' },
+  )
+
+const classProgressionValue = characterClassEntrySchema
+  .extend({
+    name: nonBlankHistoryText,
+    source: nonBlankHistoryText,
+    subclass: nonBlankHistoryText.optional(),
+    subclassSource: nonBlankHistoryText.optional(),
+  })
+  .strict()
+  .refine(({ subclass, subclassSource }) => !!subclass === !!subclassSource, {
+    message: 'Class progression history requires an exact subclass printing.',
+  })
+  .nullable()
+
+const classProgressionHistoryEntry = characterHistoryBase
+  .extend({
+    actor: z.literal('player'),
+    kind: z.literal('class-progression'),
+    before: classProgressionValue,
+    after: classProgressionValue,
+  })
+  .strict()
+  .refine(
+    ({ before, after }) => {
+      if (!before || !after) return !!(before || after)
+      return (
+        normalizeOwnerIdentity(before.name) === normalizeOwnerIdentity(after.name) &&
+        normalizeOwnerIdentity(before.source) === normalizeOwnerIdentity(after.source) &&
+        (before.levels !== after.levels ||
+          normalizeOwnerIdentity(before.subclass) !== normalizeOwnerIdentity(after.subclass) ||
+          normalizeOwnerIdentity(before.subclassSource) !==
+            normalizeOwnerIdentity(after.subclassSource))
+      )
+    },
+    { message: 'Class progression history requires a change to the same exact class.' },
+  )
+
+const skilledSkillSet = z
+  .array(z.string().refine((skill) => ALL_SKILLS.includes(skill)))
+  .max(3)
+  .refine((skills) => skills.every((skill, index) => !index || skills[index - 1] < skill), {
+    message: 'Skilled history requires unique skills in canonical order.',
+  })
+
+const orderedChoiceHistorySelection = z
+  .array(nonBlankHistoryText)
+  .refine((names) =>
+    names.every(
+      (name, index) => name === normalizeKey(name) && (!index || names[index - 1] < name),
+    ),
+  )
+
+const proficiencyChoiceHistoryEntry = characterHistoryBase
+  .extend({
+    actor: z.literal('player'),
+    kind: z.literal('proficiency-choice'),
+    choiceId: nonBlankHistoryText,
+    domain: z.enum(['skills', 'tools', 'armor', 'weapons']),
+    owner: z.union([
+      catalogReferenceIdentity.extend({ type: z.enum(['race', 'background', 'class']) }).strict(),
+      catalogReferenceIdentity
+        .extend({
+          type: z.literal('subrace'),
+          parent: catalogReferenceIdentity.strict(),
+        })
+        .strict(),
+    ]),
+    before: orderedChoiceHistorySelection,
+    after: orderedChoiceHistorySelection,
+  })
+  .strict()
+  .refine(
+    (entry) =>
+      matchesProficiencyChoiceAddress(entry) &&
+      JSON.stringify(entry.before) !== JSON.stringify(entry.after),
+  )
+
+const languageChoiceHistoryEntry = characterHistoryBase
+  .extend({
+    actor: z.literal('player'),
+    kind: z.literal('language-choice'),
+    choiceId: nonBlankHistoryText,
+    owner: z.union([
+      z.object({ type: z.literal('origin-2024') }).strict(),
+      z
+        .object({
+          type: z.enum(['race', 'subrace', 'background']),
+          name: nonBlankHistoryText,
+          source: nonBlankHistoryText,
+        })
+        .strict(),
+    ]),
+    before: orderedChoiceHistorySelection,
+    after: orderedChoiceHistorySelection,
+  })
+  .strict()
+  .refine(
+    ({ choiceId, owner, before, after }) => {
+      const addressed =
+        owner.type === 'origin-2024'
+          ? choiceId === 'origin:2024:languages'
+          : choiceId.startsWith(`${owner.type}:${normalizeKey(owner.name)}:languages:`)
+      return addressed && JSON.stringify(before) !== JSON.stringify(after)
+    },
+    { message: 'Language history requires a change to the addressed choice.' },
+  )
+
+const skilledSkillHistoryEntry = characterHistoryBase
+  .extend({
+    actor: z.literal('player'),
+    kind: z.literal('skilled-skills'),
+    feat: z.object({ name: z.literal('Skilled'), source: z.enum(['PHB', 'XPHB']) }).strict(),
+    owner: z.string().refine(isFeatSetupHistoryOwner),
+    origin: z
+      .object({
+        type: z.enum(['race', 'subrace', 'background']),
+        name: nonBlankHistoryText,
+        source: nonBlankHistoryText,
+      })
+      .strict()
+      .optional(),
+    before: skilledSkillSet,
+    after: skilledSkillSet,
+  })
+  .strict()
+  .refine(
+    ({ owner, origin }) =>
+      origin ? isOriginFeatHistoryOwner(owner, origin) : !owner.startsWith('choice:'),
+    {
+      message: 'An origin choice requires its exact provider in Skilled history.',
+    },
+  )
+  .refine(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after), {
+    message: 'Skilled history requires a change to the saved skill set.',
+  })
+
+const historyEquipmentReference = z
+  .object({ name: nonBlankHistoryText, source: nonBlankHistoryText })
+  .strict()
+
+const historyEquipmentOwner = historyEquipmentReference
+  .extend({ role: z.enum(['class', 'background']) })
+  .strict()
+
+const playerHistoryBase = characterHistoryBase.extend({ actor: z.literal('player') })
+const packageValue = nonBlankHistoryText
+  .refine((value) => value === normalizeOwnerIdentity(value) && value !== '_')
+  .nullable()
+const startingPackageHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('starting-package'),
+    owner: historyEquipmentOwner,
+    block: z.number().int().nonnegative(),
+    before: packageValue,
+    after: packageValue,
+  })
+  .strict()
+  .refine(({ before, after }) => before !== after, { message: 'The package must change.' })
+
+const startingItemHistoryValue = z.array(historyEquipmentReference)
+const startingItemHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('starting-items'),
+    owner: historyEquipmentOwner,
+    slot: z.string().regex(/^\d+:.+:\d+$/),
+    before: startingItemHistoryValue,
+    after: startingItemHistoryValue,
+  })
+  .strict()
+  .refine(
+    ({ before, after }) => startingItemSelectionKey(before) !== startingItemSelectionKey(after),
+    {
+      message: 'The starting item selection must change.',
+    },
+  )
+
+const equipmentItemHistoryValue = z
+  .object({
+    quantity: finiteInteger().nonnegative(),
+    equipped: z.boolean(),
+    attuned: z.boolean(),
+  })
+  .strict()
+  .nullable()
+const equipmentItemHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('equipment-item'),
+    owner: historyEquipmentOwner.optional(),
+    equipmentId: z.string().min(1),
+    item: z.object({ name: z.string().min(1), source: nonBlankHistoryText.optional() }).strict(),
+    before: equipmentItemHistoryValue,
+    after: equipmentItemHistoryValue,
+  })
+  .strict()
+  .refine(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after), {
+    message: 'The inventory row must change.',
+  })
+
+const equipmentCurrencyHistoryValue = z.number().int().safe().nonnegative()
+const equipmentCurrencyHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('equipment-currency'),
+    owner: historyEquipmentOwner.optional(),
+    denomination: z.enum(['cp', 'sp', 'ep', 'gp', 'pp']),
+    before: equipmentCurrencyHistoryValue,
+    after: equipmentCurrencyHistoryValue,
+  })
+  .strict()
+  .refine(({ before, after }) => before !== after, { message: 'The coin balance must change.' })
+
+const historyClassOwner = z
+  .object({ name: nonBlankHistoryText, source: nonBlankHistoryText })
+  .strict()
+const hitPointHistoryValue = z
+  .object({
+    current: finiteInteger().nonnegative(),
+    temporary: finiteInteger().nonnegative(),
+    initialized: z.boolean(),
+  })
+  .strict()
+const hitPointHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('hit-points'),
+    before: hitPointHistoryValue,
+    after: hitPointHistoryValue,
+  })
+  .strict()
+  .refine(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after), {
+    message: 'Hit points must change.',
+  })
+
+const hitPointLimitHistoryValue = finiteInteger().positive().nullable()
+const hitPointLimitHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('hit-point-limit'),
+    before: hitPointLimitHistoryValue,
+    after: hitPointLimitHistoryValue,
+  })
+  .strict()
+  .refine(({ before, after }) => before !== after, { message: 'The fixed maximum must change.' })
+
+const adjustmentHistoryValue = z
+  .object({
+    label: z.string().min(1),
+    amount: finiteInteger(),
+    mode: z.enum(['flat', 'per-level']),
+    sourceType: z.enum(['manual', 'item', 'feat', 'other']),
+    sourceRef: z.string().optional(),
+  })
+  .strict()
+  .nullable()
+const hitPointAdjustmentHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('hit-point-adjustment'),
+    adjustmentId: z.string().min(1),
+    before: adjustmentHistoryValue,
+    after: adjustmentHistoryValue,
+  })
+  .strict()
+  .refine(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after), {
+    message: 'The hit point adjustment must change.',
+  })
+
+const hitPointDieHistoryValue = z
+  .object({
+    hitDie: finiteInteger().positive(),
+    dieResult: finiteInteger().positive(),
+    method: z.enum(['average', 'rolled', 'manual']),
+  })
+  .strict()
+  .refine((value) => value.dieResult <= value.hitDie)
+  .nullable()
+const hitPointDieHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('hit-point-die'),
+    owner: historyClassOwner,
+    level: z.number().int().min(1).max(MAX_CHARACTER_LEVEL),
+    entry: z.enum(['override', 'gain']),
+    before: hitPointDieHistoryValue,
+    after: hitPointDieHistoryValue,
+  })
+  .strict()
+  .refine(
+    ({ entry, before, after }) =>
+      JSON.stringify(before) !== JSON.stringify(after) &&
+      (entry !== 'override' || (before?.method !== 'average' && after?.method !== 'average')),
+    { message: 'The saved hit die result must change and match its entry type.' },
+  )
+
+const runtimePoolHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.enum(['hit-dice-used', 'class-resource']),
+    owner: historyClassOwner,
+    poolId: nonBlankHistoryText,
+    declarationTarget: nonBlankHistoryText.optional(),
+    before: finiteInteger().nonnegative(),
+    after: finiteInteger().nonnegative(),
+  })
+  .strict()
+  .refine(
+    ({ kind, owner, poolId, declarationTarget, before, after }) =>
+      before !== after &&
+      (kind === 'class-resource' || (!declarationTarget && poolId === getHitDiePoolId(owner))),
+    { message: 'Resource history requires a change to the addressed pool.' },
+  )
+
+const choiceHistoryOwner = z
+  .object({
+    className: nonBlankHistoryText,
+    classSource: nonBlankHistoryText,
+    subclassName: nonBlankHistoryText.optional(),
+    subclassSource: nonBlankHistoryText.optional(),
+  })
+  .strict()
+  .refine(({ subclassName, subclassSource }) => !!subclassName === !!subclassSource)
+const historyClassLevel = z.number().int().min(1).max(MAX_CHARACTER_LEVEL)
+
+const abilityAssignmentHistoryValue = z.lazy(() =>
+  z
+    .object({
+      method: abilityScoreMethodSchema.nullable(),
+      scores: abilityScoresSchema.strict(),
+    })
+    .strict(),
+)
+const baseAbilityAssignmentHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('base-ability-assignment'),
+    before: abilityAssignmentHistoryValue.nullable(),
+    after: abilityAssignmentHistoryValue,
+  })
+  .strict()
+  .refine(({ before, after }) => !sameAbilityAssignment(before, after))
+
+const originRaceContext = z
+  .object({
+    parent: historyClassOwner,
+    child: historyClassOwner.optional(),
+  })
+  .strict()
+const originRaceHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('origin-race'),
+    before: originRaceContext.nullable(),
+    after: originRaceContext.nullable(),
+  })
+  .strict()
+  .refine(({ before, after }) => raceHistoryAddress(before) !== raceHistoryAddress(after))
+const originBackgroundHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('origin-background'),
+    before: historyClassOwner.nullable(),
+    after: historyClassOwner.nullable(),
+  })
+  .strict()
+  .refine(
+    ({ before, after }) =>
+      normalizeOwnerIdentity(before?.name) !== normalizeOwnerIdentity(after?.name) ||
+      normalizeOwnerIdentity(before?.source) !== normalizeOwnerIdentity(after?.source),
+  )
+const historyRaceSize = z.enum(['T', 'S', 'M', 'L', 'H', 'G']).nullable()
+const originSizeHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('origin-size'),
+    race: originRaceContext,
+    before: historyRaceSize,
+    after: historyRaceSize,
+  })
+  .strict()
+  .refine(({ before, after }) => before !== after)
+const originAbilitySlots = z
+  .array(z.enum(ABILITY_NAMES).nullable())
+  .refine((slots) => !slots.length || slots[slots.length - 1] !== null)
+const originRacialAbilityHistoryValue = z
+  .object({
+    distribution: z.union([z.literal(0), z.literal(1)]),
+    choices: z
+      .array(originAbilitySlots)
+      .refine((choices) => !choices.length || !!choices[choices.length - 1].length),
+  })
+  .strict()
+const originRacialAbilityHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('origin-racial-abilities'),
+    race: originRaceContext,
+    before: originRacialAbilityHistoryValue,
+    after: originRacialAbilityHistoryValue,
+  })
+  .strict()
+  .refine(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after))
+const originBackgroundAbilityHistoryValue = z
+  .object({
+    distribution: z.number().int().nonnegative(),
+    choices: originAbilitySlots,
+  })
+  .strict()
+const originBackgroundAbilityHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('origin-background-abilities'),
+    background: historyClassOwner,
+    before: originBackgroundAbilityHistoryValue,
+    after: originBackgroundAbilityHistoryValue,
+  })
+  .strict()
+  .refine(({ before, after }) => JSON.stringify(before) !== JSON.stringify(after))
+
+const racialSpellHistoryBase = playerHistoryBase.extend({
+  ownerType: z.enum(['race', 'subrace']),
+  context: originRaceContext,
+})
+const racialSpellSuiteHistoryEntry = racialSpellHistoryBase
+  .extend({
+    kind: z.literal('racial-spell-suite'),
+    before: nonBlankHistoryText.nullable(),
+    after: nonBlankHistoryText.nullable(),
+  })
+  .strict()
+  .refine(
+    (entry) =>
+      entry.before !== entry.after &&
+      [entry.before, entry.after].every(
+        (suiteId) => !suiteId || matchesRacialSpellHistorySuite(entry, suiteId),
+      ),
+  )
+const nativeHistorySpellSelection = z.array(z.string().refine(isPlainSpellReference))
+const racialSpellChoiceHistoryEntry = racialSpellHistoryBase
+  .extend({
+    kind: z.literal('racial-spell-choice'),
+    suiteId: nonBlankHistoryText,
+    choiceId: nonBlankHistoryText,
+    descriptor: z.lazy(() => raceSpellChoiceSchema.omit({ id: true, selected: true })),
+    before: nativeHistorySpellSelection,
+    after: nativeHistorySpellSelection,
+  })
+  .strict()
+  .refine((entry) => {
+    const { before, after, descriptor, suiteId } = entry
+    const { fields, pool } = validateNativeRacialSpellDescriptor(descriptor)
+    const validSelection = (refs: string[]) =>
+      refs.length <= descriptor.count &&
+      new Set(refs.map(getSpellNameKey)).size === refs.length &&
+      (!pool || refs.every((ref) => pool.has(getSpellReferenceKey(ref))))
+    return (
+      matchesRacialSpellHistorySuite(entry, suiteId) &&
+      matchesRacialSpellHistoryChoice(entry) &&
+      !fields.length &&
+      validSelection(before) &&
+      validSelection(after) &&
+      JSON.stringify(before.map((ref) => getSpellReferenceKey(ref)).sort()) !==
+        JSON.stringify(after.map((ref) => getSpellReferenceKey(ref)).sort())
+    )
+  })
+const nativeHistoryCastingAbility = z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha']).nullable()
+const racialSpellAbilityHistoryEntry = racialSpellHistoryBase
+  .extend({
+    kind: z.literal('racial-spell-ability'),
+    suiteId: nonBlankHistoryText,
+    before: nativeHistoryCastingAbility,
+    after: nativeHistoryCastingAbility,
+  })
+  .strict()
+  .refine(
+    (entry) =>
+      entry.before !== entry.after &&
+      matchesRacialSpellHistorySuite(entry, entry.suiteId) &&
+      matchesRacialSpellHistoryAbility(entry),
+  )
+
+const historySpellPrinting = z
+  .object({
+    name: nonBlankHistoryText.refine(isPlainSpellIdentityPart),
+    source: nonBlankHistoryText.refine(isPlainSpellIdentityPart),
+  })
+  .strict()
+const dailyHistoryAddress = {
+  owner: historyClassOwner,
+  declaration: nonBlankHistoryText,
+}
+const changedDailyHistory = ({
+  owner,
+  declaration,
+  before,
+  after,
+}: {
+  owner: { name: string; source: string }
+  declaration: string
+  before: boolean
+  after: boolean
+}) => before !== after && isSavedDailyCastingTarget(owner, declaration)
+const independentSpellHistoryBase = playerHistoryBase.extend({
+  spell: historySpellPrinting,
+  before: z.boolean(),
+  after: z.boolean(),
+})
+const dailySpellPreparationHistoryEntry = independentSpellHistoryBase
+  .extend({
+    kind: z.literal('daily-spell-preparation'),
+    ...dailyHistoryAddress,
+  })
+  .strict()
+  .refine(changedDailyHistory, {
+    message:
+      'Daily preparation history requires a change under an exact class casting declaration.',
+  })
+const catalogDailyPreparationHistoryEntry = catalogHistoryBase
+  .extend({
+    kind: z.literal('catalog-daily-preparation-status'),
+    spell: historySpellPrinting,
+    ...dailyHistoryAddress,
+    before: z.boolean(),
+    after: z.boolean(),
+  })
+  .strict()
+  .refine(changedDailyHistory)
+const bonusSpellHistoryEntry = independentSpellHistoryBase
+  .extend({ kind: z.literal('bonus-spell'), spellKind: z.enum(['cantrip', 'spell']) })
+  .strict()
+  .refine(({ before, after }) => before !== after, {
+    message: 'Bonus spell ownership must change.',
+  })
+
+const classAdvancementHistorySlot = historyClassOwner
+  .extend({
+    level: historyClassLevel,
+    epicBoonTarget: nonBlankHistoryText.optional(),
+  })
+  .strict()
+  .refine(matchesHistoryEpicBoonSlot)
+
+const featSetupHistoryName = nonBlankHistoryText.refine(
+  (value) => normalizeOwnerIdentity(value) === value,
+)
+const featSetupHistorySpellRefs = nativeHistorySpellSelection.min(1).refine((refs) => {
+  const keys = refs.map((ref) => getSpellReferenceKey(ref))
+  return keys.every((key, index) => !index || keys[index - 1] < key)
+})
+const featSetupHistoryValue = z
+  .object({
+    spellcastingClass: featSetupHistoryName.optional(),
+    spells: featSetupHistorySpellRefs.optional(),
+    skills: orderedChoiceHistorySelection.min(1).optional(),
+    languages: orderedChoiceHistorySelection.min(1).optional(),
+    tools: orderedChoiceHistorySelection.min(1).optional(),
+    abilityScore: z.enum(ABILITY_NAMES).optional(),
+    optionalFeature: featSetupHistoryName.optional(),
+    expertiseSkill: nonBlankHistoryText.refine((value) => normalizeKey(value) === value).optional(),
+  })
+  .strict()
+const featSetupHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('feat-setup'),
+    feat: historyClassOwner,
+    owner: z.string().refine(isFeatSetupHistoryOwner),
+    origin: z
+      .union([
+        historyClassOwner.extend({ type: z.enum(['race', 'background']) }).strict(),
+        historyClassOwner
+          .extend({ type: z.literal('subrace'), parent: historyClassOwner })
+          .strict(),
+      ])
+      .optional(),
+    slot: classAdvancementHistorySlot.optional(),
+    before: featSetupHistoryValue,
+    after: featSetupHistoryValue,
+  })
+  .strict()
+  .refine(({ feat, owner, origin, slot, before, after }) => {
+    const originMatches = owner.startsWith('choice:')
+      ? !!origin && isOriginFeatHistoryOwner(owner, origin)
+      : origin === undefined
+    const slotMatches = owner.startsWith('class:')
+      ? matchesClassFeatSetupSlot(owner, slot)
+      : !slot || owner === 'selection:ordinary'
+    return (
+      originMatches &&
+      slotMatches &&
+      !isSkilledFeatTarget(feat) &&
+      !sameFeatHistoryOptions(before, after)
+    )
+  })
+
+const orderedFeatReferences = z.array(historyClassOwner).refine((refs) => {
+  const keys = refs.map(getFeatSelectionKey)
+  return keys.every((key, index) => !index || keys[index - 1] < key)
+})
+
+const featSelectionHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('feat-selection'),
+    owner: z.union([
+      z.object({ type: z.literal('class-slot'), slot: classAdvancementHistorySlot }).strict(),
+      z.object({ type: z.enum(['ordinary', 'bonus']), feat: historyClassOwner }).strict(),
+      z
+        .object({
+          type: z.literal('origin'),
+          origin: historyClassOwner
+            .extend({ type: z.enum(['race', 'subrace', 'background']) })
+            .strict(),
+          choiceId: nonBlankHistoryText,
+        })
+        .strict(),
+    ]),
+    before: orderedFeatReferences,
+    after: orderedFeatReferences,
+  })
+  .strict()
+  .refine(
+    ({ owner, before, after }) => {
+      if (
+        JSON.stringify(before.map(getFeatSelectionKey)) ===
+        JSON.stringify(after.map(getFeatSelectionKey))
+      )
+        return false
+      switch (owner.type) {
+        case 'class-slot':
+          return before.length <= 1 && after.length <= 1
+        case 'origin':
+          return isOriginFeatHistoryOwner(`choice:${owner.choiceId}`, owner.origin)
+        default:
+          return [...before, ...after].every(
+            (feat) => getFeatSelectionKey(feat) === getFeatSelectionKey(owner.feat),
+          )
+      }
+    },
+    { message: 'Feat history requires a change to the exact feat owner.' },
+  )
+
+const abilityImprovementHistoryValue = z
+  .partialRecord(z.enum(ABILITY_NAMES), z.union([z.literal(1), z.literal(2)]))
+  .refine((changes) => {
+    const total = Object.values(changes).reduce<number>((sum, value) => sum + (value ?? 0), 0)
+    return total > 0 && total <= 2
+  })
+const abilityImprovementHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('ability-improvement'),
+    slot: classAdvancementHistorySlot,
+    before: abilityImprovementHistoryValue.nullable(),
+    after: abilityImprovementHistoryValue.nullable(),
+  })
+  .strict()
+  .refine(
+    ({ before, after }) => ABILITY_NAMES.some((ability) => before?.[ability] !== after?.[ability]),
+    {
+      message: 'Ability improvement history requires a change to the addressed class slot.',
+    },
+  )
+
+const classChoiceHistoryValue = z.lazy(() =>
+  characterClassChoiceSelectionSchema
+    .pick({ favoredEnemy: true, proficiencyAtGain: true })
+    .extend({ selected: z.array(characterClassChoiceOptionSchema.strict()) })
+    .strict()
+    .refine(({ selected, favoredEnemy, proficiencyAtGain }) =>
+      Boolean(selected.length || favoredEnemy || proficiencyAtGain),
+    ),
+)
+const classChoiceHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('class-choice'),
+    owner: choiceHistoryOwner,
+    choiceId: nonBlankHistoryText,
+    choiceLabel: nonBlankHistoryText,
+    choiceKind: z.lazy(() => characterClassChoiceSelectionSchema.shape.kind),
+    level: historyClassLevel,
+    before: classChoiceHistoryValue.nullable(),
+    after: classChoiceHistoryValue.nullable(),
+  })
+  .strict()
+  .refine(
+    ({ choiceId, choiceKind, choiceLabel, level, owner, before, after }) =>
+      !sameClassChoiceHistoryValue(before, after) &&
+      [before, after].every((value) => {
+        if (!value) return true
+        const row = {
+          ...owner,
+          ...value,
+          choiceId,
+          kind: choiceKind,
+          label: choiceLabel,
+          classLevel: level,
+        }
+        return (
+          row.selected.every(({ slotLevel }) => slotLevel >= level) &&
+          !getInvalidFeatureOptionSelectionPaths({ classChoiceSelections: [row] }).length &&
+          !getInvalidClassProficiencySelectionIds([row]).size &&
+          !getInvalidPsionicSelectionIds([row]).size &&
+          (!isStormAuraChoiceId(choiceId) || isValidStormAuraSelection(row)) &&
+          (!claimsKenseiChoice(row) || isValidKenseiSelection(row)) &&
+          (!claimsLegacyStyleSelection(row) || isValidLegacyStyleSelection(row))
+        )
+      }),
+    { message: 'Class choice history requires a valid change to the addressed choice.' },
+  )
+
+const classAdoptionHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('class-feature-adoption'),
+    owner: optionalClassAdoptionSchema.shape.owner,
+    target: optionalClassAdoptionSchema.shape.target,
+    level: historyClassLevel,
+    before: z.boolean(),
+    after: z.boolean(),
+  })
+  .strict()
+  .refine(
+    ({ owner, target, level, before, after }) =>
+      before !== after && !!getOptionalClassAdoptionRule({ owner, target, earnedLevel: level }),
+    { message: 'Class feature history requires the exact adoption owner and earned level.' },
+  )
+
+const mysticReplacementHistoryValue = z
+  .object({ from: historyClassOwner, to: historyClassOwner })
+  .strict()
+  .refine(
+    ({ from, to }) =>
+      normalizeOwnerIdentity(from.name) !== normalizeOwnerIdentity(to.name) ||
+      normalizeOwnerIdentity(from.source) !== normalizeOwnerIdentity(to.source),
+  )
+const mysticReplacementHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('mystic-discipline-replacement'),
+    owner: choiceHistoryOwner,
+    choiceId: nonBlankHistoryText,
+    slotLevel: historyClassLevel,
+    level: historyClassLevel,
+    before: mysticReplacementHistoryValue.nullable(),
+    after: mysticReplacementHistoryValue.nullable(),
+  })
+  .strict()
+  .refine(
+    ({ owner, choiceId, slotLevel, level, before, after }) => {
+      const decoded = decodePsionicChoiceId(choiceId)
+      const address = [
+        owner.className,
+        owner.classSource,
+        owner.subclassName,
+        owner.subclassSource,
+      ].map(normalizeOwnerIdentity)
+      return (
+        !!decoded &&
+        decoded.pool !== 'talent' &&
+        decoded.owner.every((part, index) => part === address[index]) &&
+        slotLevel < level &&
+        JSON.stringify(before) !== JSON.stringify(after)
+      )
+    },
+    { message: 'Mystic history requires a change to an exact discipline allocation.' },
+  )
+
+const characterHistorySchema = z
+  .object({
+    version: z.literal(1),
+    entries: z
+      .array(
+        z
+          .discriminatedUnion('kind', [
+            managedSpellHistoryEntry,
+            dailySpellPreparationHistoryEntry,
+            bonusSpellHistoryEntry,
+            racialSpellSuiteHistoryEntry,
+            racialSpellChoiceHistoryEntry,
+            racialSpellAbilityHistoryEntry,
+            catalogSpellHistoryEntry,
+            catalogDailyPreparationHistoryEntry,
+            catalogReferenceHistoryEntry,
+            catalogAbilityHistoryEntry,
+            catalogProficiencyHistoryEntry,
+            catalogInitiativeHistoryEntry,
+            catalogMovementHistoryEntry,
+            catalogSenseHistoryEntry,
+            classProgressionHistoryEntry,
+            baseAbilityAssignmentHistoryEntry,
+            originRaceHistoryEntry,
+            originBackgroundHistoryEntry,
+            originSizeHistoryEntry,
+            originRacialAbilityHistoryEntry,
+            originBackgroundAbilityHistoryEntry,
+            featSelectionHistoryEntry,
+            featSetupHistoryEntry,
+            abilityImprovementHistoryEntry,
+            skilledSkillHistoryEntry,
+            languageChoiceHistoryEntry,
+            proficiencyChoiceHistoryEntry,
+            startingPackageHistoryEntry,
+            startingItemHistoryEntry,
+            equipmentItemHistoryEntry,
+            equipmentCurrencyHistoryEntry,
+            hitPointHistoryEntry,
+            hitPointLimitHistoryEntry,
+            hitPointAdjustmentHistoryEntry,
+            hitPointDieHistoryEntry,
+            runtimePoolHistoryEntry,
+            classChoiceHistoryEntry,
+            classAdoptionHistoryEntry,
+            mysticReplacementHistoryEntry,
+          ])
+          .refine(
+            (entry) =>
+              (entry.kind !== 'managed-spell' && entry.kind !== 'catalog-spell-status') ||
+              isManagedClassSpellSlot(entry.slot),
+            {
+              path: ['slot'],
+              message: 'Spell history requires a valid managed spell slot.',
+            },
+          ),
+      )
+      .min(1),
+  })
+  .strict()
+  .refine(
+    ({ entries }) =>
+      entries.every(({ order }, index) => order === index + 1) &&
+      new Set(entries.map(({ id }) => id.toLowerCase())).size === entries.length,
+    { message: 'Character history requires unique event IDs and consecutive order.' },
+  )
+
 /** Any legal ability score, including magical boosted maximums. */
 // Keep format 15 integer admission for fields without an explicit safe-integer limit.
 function finiteInteger() {
@@ -138,14 +1177,6 @@ const variantRulesSchema = z
     allowAbilityScoresAbove20: z.boolean().optional(),
   })
   .strict()
-
-const characterClassEntrySchema = z.object({
-  name: z.string().min(1),
-  source: z.string().min(1),
-  levels: z.number().int().min(1).max(MAX_CHARACTER_LEVEL),
-  subclass: z.string().optional(),
-  subclassSource: z.string().optional(),
-})
 
 const hitPointGainSchema = z
   .object({
@@ -400,6 +1431,25 @@ const classChoiceIdSchema = z
   .min(1)
   .refine((id) => !isEpicBoonMirrorId(id), 'Epic Boons require the level-19 advancement slot.')
 
+const characterClassChoiceOptionSchema = z.object({
+  entityType: z.enum([
+    'classFeature',
+    'subclassFeature',
+    'feat',
+    'item',
+    'optionalFeature',
+    'psionic',
+    'creature',
+    'featureOption',
+    'proficiency',
+  ]),
+  name: z.string().min(1),
+  source: z.string().optional(),
+  ref: z.string().min(1).optional(),
+  invocationCantrip: managedClassSpellChoiceSchema.shape.target.optional(),
+  slotLevel: historyClassLevel,
+})
+
 const characterClassChoiceSelectionSchema = z.object({
   choiceId: classChoiceIdSchema,
   label: z.string().min(1),
@@ -419,7 +1469,7 @@ const characterClassChoiceSelectionSchema = z.object({
   classSource: z.string().min(1),
   subclassName: z.string().min(1).optional(),
   subclassSource: z.string().min(1).optional(),
-  classLevel: z.number().int().min(1).max(MAX_CHARACTER_LEVEL),
+  classLevel: historyClassLevel,
   favoredEnemy: z
     .object({
       mode: z.enum(['type', 'humanoid-races']),
@@ -437,26 +1487,7 @@ const characterClassChoiceSelectionSchema = z.object({
     .object({ name: z.string().min(1), alreadyProficient: z.boolean() })
     .strict()
     .optional(),
-  selected: z.array(
-    z.object({
-      entityType: z.enum([
-        'classFeature',
-        'subclassFeature',
-        'feat',
-        'item',
-        'optionalFeature',
-        'psionic',
-        'creature',
-        'featureOption',
-        'proficiency',
-      ]),
-      name: z.string().min(1),
-      source: z.string().optional(),
-      ref: z.string().min(1).optional(),
-      invocationCantrip: managedClassSpellChoiceSchema.shape.target.optional(),
-      slotLevel: z.number().int().min(1).max(MAX_CHARACTER_LEVEL),
-    }),
-  ),
+  selected: z.array(characterClassChoiceOptionSchema),
 })
 
 const featureSchema = z.object({
@@ -1094,6 +2125,7 @@ export const characterSchema = z
       .optional(),
     optionalClassFeatureAdoptions: z.array(optionalClassAdoptionSchema).optional(),
     managedClassSpellChoices: z.array(managedClassSpellChoiceSchema).optional(),
+    history: characterHistorySchema.optional(),
     managedClassSpellRevision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
     fixedFeatOptions: z.record(z.string(), featOptionSelectionsSchema).optional(),
     provenance: provenanceLedgerSchema,

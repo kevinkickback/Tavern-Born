@@ -90,7 +90,7 @@ export function BuildRacePage() {
   const { races, feats, spells, sources } = rules
   const { applyRaceSelection, applySubraceChange, applyRaceAsiChoices, applyRaceAsiDistribution } =
     useRaceProvenanceMutations()
-  const { resolveFeatChoiceSelection, commitFeatWithOptions } = useFeatProvenanceMutations()
+  const { resolveFeatChoiceSelection, editFeatWithOptions } = useFeatProvenanceMutations()
   const { ledger } = useProvenanceLedger()
   const [raceSearch, setRaceSearch] = useState('')
   const [leftCollapsed, setLeftCollapsed] = useState(false)
@@ -732,8 +732,15 @@ export function BuildRacePage() {
           initialSelections={optionsPendingFeat.options}
           proficientSkillNames={character?.proficiencies?.skills ?? []}
           onFinish={(selections) => {
-            commitFeatWithOptions(optionsPendingFeat.target, selections, spells as Spell5e[])
-            setOptionsPendingFeat(null)
+            if (
+              editFeatWithOptions(
+                optionsPendingFeat.target,
+                optionsPendingFeat.options ?? {},
+                selections,
+                spells as Spell5e[],
+              )
+            )
+              setOptionsPendingFeat(null)
           }}
           onDismiss={() => setOptionsPendingFeat(null)}
         />

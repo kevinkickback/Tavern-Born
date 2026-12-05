@@ -600,7 +600,10 @@ export function composeGameDataLayers(layers: readonly GameData[]): GameData {
                 )
               : key === 'spells'
                 ? auditSpellRouteMultiplicity(layerValues as GameData['spells'], 'spell-layer')
-                : key === 'languages' || key === 'creatures' || key === 'itemMasteries'
+                : key === 'languages' ||
+                    key === 'creatures' ||
+                    key === 'itemMasteries' ||
+                    key === 'feats'
                   ? auditFixedLayerMultiplicity(layerValues as object[], 'named')
                   : key === 'itemProperties'
                     ? markItemPropertyConflicts(layerValues as ItemProperty5e[])

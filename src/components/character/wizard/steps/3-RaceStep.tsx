@@ -417,7 +417,11 @@ export function RaceStep({
                 !subracePending &&
                 raceDraft?.store && (
                   <CharacterEditingContext.Provider value={raceDraft.store}>
-                    <CreatorChoices scope="race" groups={groups || undefined} />
+                    <CreatorChoices
+                      scope="race"
+                      groups={groups || undefined}
+                      laterOriginDraft={laterOriginDraft}
+                    />
                   </CharacterEditingContext.Provider>
                 )
               )}

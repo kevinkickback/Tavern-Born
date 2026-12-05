@@ -5,10 +5,12 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
 import { useCharacterActions } from '@/hooks/character/useCharacterActions'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
+import { useClassChoiceFeatureCatalogs } from '@/hooks/character/useClassChoiceFeatureCatalogs'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { mapCharacterSheet2014 } from '@/lib/pdf/characterSheetMapping2014'
 import { mapCharacterSheet2014Official } from '@/lib/pdf/characterSheetMapping2014Official'
 import { mapCharacterSheet2024 } from '@/lib/pdf/characterSheetMapping2024'
+import { projectCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { getPdfExportPreflight } from '@/lib/pdf/exportPreflight'
 import { SourceDerivedEffects } from '@/pages/adjustments/components/DerivedMechanicsOverview'
 import { BuildOverviewPage } from '@/pages/build/overview/OverviewPage'
@@ -47,9 +49,17 @@ test('weapon totals and exact Overview rules follow catalog replacement', async 
     activeCharacter: character,
   })
   const before = JSON.stringify(character)
-  const hook = renderHook(() => useCharacterActions(character))
-  expect(hook.result.current.find((action) => action.id === 'weapon:owned-0')?.attackBonus).toBe(6)
-  const pdf = createCurrentCharacterSheetViewModel(character, data.lookups!)
+  const hook = renderHook(() => {
+    const calculation = useCharacterCalculationContext(character)
+    const catalogs = useClassChoiceFeatureCatalogs()
+    const actions = useCharacterActions(character, calculation)
+    return { calculation, catalogs, actions }
+  })
+  const initial = hook.result.current
+  expect(initial.catalogs).toBe(initial.calculation?.classChoices.catalogs)
+  expect(initial.actions.find((action) => action.id === 'weapon:owned-0')?.attackBonus).toBe(6)
+  if (!initial.calculation || !data.lookups) throw new Error('Missing shared calculation')
+  const pdf = projectCharacterSheetViewModel(initial.calculation, data.lookups)
   expect(pdf.weaponRows[0]).toMatchObject({ attackBonus: '+6', damage: '1d4 + 4' })
   expect(mapCharacterSheet2014(pdf).textFields['Attack.1.To Hit']).toBe('+6')
   expect(mapCharacterSheet2014(pdf).textFields['Attack.1.Damage']).toBe('1d4 + 4')
@@ -80,10 +90,16 @@ test('weapon totals and exact Overview rules follow catalog replacement', async 
   await act(() =>
     publish([{ ...venom, source: 'XDMG', bonusWeapon: '+3', entries: [competingRules] }]),
   )
-  expect(hook.result.current.find((action) => action.id === 'weapon:owned-0')?.attackBonus).toBe(5)
+  expect(hook.result.current.catalogs).not.toBe(initial.catalogs)
+  expect(hook.result.current.catalogs).toBe(hook.result.current.calculation?.classChoices.catalogs)
+  expect(
+    hook.result.current.actions.find((action) => action.id === 'weapon:owned-0')?.attackBonus,
+  ).toBe(5)
   expect(await readAttackPreview()).toBe(false)
   await act(() => publish([exactPrinting]))
-  expect(hook.result.current.find((action) => action.id === 'weapon:owned-0')?.attackBonus).toBe(6)
+  expect(
+    hook.result.current.actions.find((action) => action.id === 'weapon:owned-0')?.attackBonus,
+  ).toBe(6)
   expect(await readAttackPreview()).toBe(true)
   expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(before)
 })

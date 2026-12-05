@@ -1,9 +1,17 @@
 import { readFileSync } from 'node:fs'
+import { PDFDocument } from '@cantoo/pdf-lib'
 import { expect, test } from '@playwright/test'
 import { parseBackgrounds, parseFeats, parseItems } from '@/lib/5etools/parsers/basic'
 import { parseRaces } from '@/lib/5etools/parsers/races'
 import { prepareToolProficiencySources } from '@/lib/5etools/toolProficiencySource'
+import { ALL_SKILLS } from '@/lib/calculations/skills'
+import {
+  prepareCharacterDownload,
+  prepareCharacterImport,
+  prepareLibraryDownload,
+} from '@/lib/character/characterTransfer'
 import type { GameData, Race5e } from '@/types/5etools'
+import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeSpellFixture } from '../fixtures/gameDataFixtures'
 import {
   ensureStartupPromptResolved,
@@ -65,6 +73,355 @@ const CHARACTER_CREATION_GAME_DATA: GameData = {
 }
 
 test.use({ viewport: { width: 1280, height: 720 } })
+
+test('an exact Skilled origin feat survives Creator, Editor, Save retry and official PDF', async ({
+  page,
+}) => {
+  const gameData: GameData = {
+    ...CHARACTER_CREATION_GAME_DATA,
+    races: CHARACTER_CREATION_GAME_DATA.races.map((race) => ({
+      ...race,
+      source: 'XPHB',
+      edition: 'one',
+    })),
+    classes: CHARACTER_CREATION_GAME_DATA.classes.map((entry) => ({
+      ...entry,
+      source: 'XPHB',
+      edition: 'one',
+    })),
+    skills: ALL_SKILLS.map((name) => ({ name, source: 'XPHB' })),
+    feats: parseFeats(
+      JSON.parse(readFileSync('tests/fixtures/skilledFeatSources.json', 'utf8')),
+    ) as GameData['feats'],
+    backgrounds: parseBackgrounds([
+      {
+        name: 'Sage',
+        source: 'XPHB',
+        edition: 'one',
+        entries: ['A lifetime of study.'],
+        skillProficiencies: [{ history: true, investigation: true }],
+        feats: [{ 'skilled|xphb': true }],
+      },
+    ]) as GameData['backgrounds'],
+    sources: [
+      { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+    ],
+  }
+  const name = 'Skilled Origin Journey'
+  await page.goto('/')
+  await ensureStartupPromptResolved(page, 'e2e-skilled-origin-history', gameData)
+  await page.getByRole('button', { name: 'New Character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create New Character' })
+  const next = creator.getByRole('button', { name: 'Next', exact: true })
+  await creator.getByLabel('Character Name').fill(name)
+  await next.click()
+  await creator.getByRole('button', { name: /5.5e Revised/ }).click()
+  for (const heading of [
+    'Choose sourcebooks',
+    'Choose a race',
+    'Choose a class',
+    'Choose a background',
+  ]) {
+    await next.click()
+    await expect(creator.getByRole('heading', { name: heading, exact: true })).toBeVisible()
+  }
+  await creator.getByRole('button', { name: 'Configure feat', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Configure: Skilled', exact: true })
+  for (const skill of ['Arcana', 'Medicine', 'Stealth']) {
+    await setup.getByRole('checkbox', { name: skill, exact: true }).check()
+  }
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await next.click()
+  await creator.getByRole('tab', { name: 'Standard Array' }).click()
+  await next.click()
+  await creator.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(creator).toBeHidden()
+  const read = async () =>
+    characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
+  await expect.poll(async () => (await read())?.name).toBe(name)
+  const created = await read()
+  expect(created.fixedFeatOptions?.['skilled|xphb|']?.skills).toEqual([
+    'arcana',
+    'medicine',
+    'stealth',
+  ])
+  const address = {
+    actor: 'player',
+    kind: 'skilled-skills',
+    feat: { name: 'Skilled', source: 'XPHB' },
+    owner: 'fixed:',
+    ownerLabel: 'background: Sage',
+  }
+  const createdSkilled = created.history?.entries.filter(({ kind }) => kind === 'skilled-skills')
+  expect(createdSkilled).toEqual([
+    expect.objectContaining({
+      ...address,
+      before: [],
+      after: ['arcana', 'medicine', 'stealth'],
+    }),
+  ])
+
+  await page.reload()
+  await selectCharacterFromHome(page, name)
+  await page.goto('/#/feats')
+  await page.getByRole('button', { name: 'Edit Setup', exact: true }).click()
+  await page
+    .getByRole('alertdialog', { name: 'Edit feat setup?' })
+    .getByRole('button', { name: 'Continue', exact: true })
+    .click()
+  await setup.getByRole('checkbox', { name: 'Arcana', exact: true }).uncheck()
+  await setup.getByRole('checkbox', { name: 'Survival', exact: true }).check()
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'character-storage') {
+        IDBObjectStore.prototype.put = put
+        throw new DOMException('Injected write failure', 'QuotaExceededError')
+      }
+      return put.call(this, value, key)
+    }
+  })
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
+  expect(await read()).toEqual(created)
+  await save.click()
+  await expect(save).toBeDisabled()
+  const edited = await read()
+  const editedSkilled = edited.history?.entries.filter(({ kind }) => kind === 'skilled-skills')
+  expect(editedSkilled).toEqual([
+    createdSkilled?.[0],
+    expect.objectContaining({
+      ...address,
+      before: ['arcana', 'medicine', 'stealth'],
+      after: ['medicine', 'stealth', 'survival'],
+    }),
+  ])
+  expect(new Set(editedSkilled?.map(({ id }) => id)).size).toBe(2)
+  expect(edited.fixedFeatOptions?.['skilled|xphb|']?.skills).toEqual([
+    'medicine',
+    'stealth',
+    'survival',
+  ])
+  expect(edited.proficiencies.skills).toEqual(
+    expect.arrayContaining(['history', 'investigation', 'medicine', 'stealth', 'survival']),
+  )
+  expect(edited.proficiencies.skills).not.toContain('arcana')
+  expect(edited.provenance.proficiencies.skills.history).toEqual(
+    created.provenance.proficiencies.skills.history,
+  )
+
+  await page.reload()
+  await selectCharacterFromHome(page, name)
+  expect((await read()).history).toEqual(edited.history)
+  const validateTransfer = (value: unknown) =>
+    characterPersistenceSchema.safeParse(value).error?.message ?? null
+  for (const file of [prepareCharacterDownload(edited), prepareLibraryDownload([edited])]) {
+    const imported = prepareCharacterImport(file.text, file.filename, validateTransfer)
+    expect(imported.failures).toEqual([])
+    expect(imported.characters[0].character.history).toEqual(edited.history)
+  }
+  const malformed = structuredClone(edited)
+  const modified = malformed.history?.entries.find(
+    (entry) => entry.kind === 'skilled-skills' && entry.before.includes('arcana'),
+  )
+  if (modified?.kind !== 'skilled-skills') throw new Error('Expected saved Skilled edit')
+  modified.after = ['medicine', 'medicine']
+  const rejected = prepareCharacterImport(
+    JSON.stringify(malformed),
+    'invalid.tbc',
+    validateTransfer,
+  )
+  expect(rejected.characters).toEqual([])
+  expect(rejected.failures[0]?.reason).toContain('unique skills in canonical order')
+  await page.getByRole('tab', { name: 'Skills', exact: true }).click()
+  const skills = page.getByRole('tabpanel', { name: 'Skills', exact: true })
+  await expect(skills).toContainText('● Survival +2')
+  await expect(skills).toContainText('● History +3')
+  await expect(skills).toContainText('○ Arcana +1')
+  await page.goto('/#/character-sheet/2024/official')
+  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
+  const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
+  if (await preflight.isVisible())
+    await preflight.getByRole('button', { name: 'Download PDF' }).click()
+  const output = await PDFDocument.load(readFileSync(await (await download).path()))
+  expect(output.getForm().getCheckBox('Checkbox_18').isChecked()).toBe(true)
+  expect(output.getForm().getCheckBox('Checkbox_20').isChecked()).toBe(true)
+  expect(output.getForm().getCheckBox('Checkbox_19').isChecked()).toBe(false)
+})
+
+test('Creator keeps Skilled history in order through Race replay and mirrored overlap replacement', async ({
+  page,
+}) => {
+  const gameData: GameData = {
+    ...CHARACTER_CREATION_GAME_DATA,
+    races: parseRaces({
+      race: [
+        {
+          name: 'Human',
+          source: 'PHB',
+          size: ['M'],
+          speed: 30,
+          feats: [{ any: 1 }, { 'Field Scholar|PHB': true }],
+        },
+        { name: 'Wayfarer', source: 'PHB', size: ['M'], speed: 30 },
+      ],
+    }) as Race5e[],
+    skills: ALL_SKILLS.map((name) => ({ name, source: 'PHB' })),
+    feats: parseFeats([
+      ...JSON.parse(readFileSync('tests/fixtures/skilledFeatSources.json', 'utf8')),
+      { name: 'Alert', source: 'PHB', entries: ['You are always on the lookout for danger.'] },
+      {
+        name: 'Field Scholar',
+        source: 'PHB',
+        skillProficiencies: [{ choose: { from: ['animal handling', 'perception'], count: 1 } }],
+      },
+    ]) as GameData['feats'],
+    backgrounds: parseBackgrounds([
+      { name: 'Sage', source: 'PHB' },
+      {
+        name: 'Scholar',
+        source: 'PHB',
+        skillProficiencies: [{ stealth: true, 'animal handling': true }],
+      },
+    ]) as GameData['backgrounds'],
+  }
+  await page.goto('/')
+  await ensureStartupPromptResolved(page, 'e2e-skilled-race-history', gameData)
+  await page.getByRole('button', { name: 'New Character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create New Character' })
+  const next = creator.getByRole('button', { name: 'Next', exact: true })
+  const setup = page.getByRole('dialog', { name: 'Configure: Skilled', exact: true })
+  const finish = setup.getByRole('button', { name: 'Finish', exact: true })
+  await creator.getByLabel('Character Name').fill('Racial Skilled Timeline')
+  await next.click()
+  await creator.getByRole('button', { name: /5e Legacy/ }).click()
+  await next.click()
+  await next.click()
+  const picker = page.getByRole('dialog', { name: 'Select Feats' })
+  const chooseFeat = async (name: string, action = 'Choose feat') => {
+    await creator.getByRole('button', { name: action, exact: true }).click()
+    await picker
+      .getByRole('button')
+      .filter({ has: page.getByText(name, { exact: true }) })
+      .click()
+    await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
+  }
+  const chooseSkills = async (skills: string[], action?: string) => {
+    await chooseFeat('Skilled', action)
+    await configureSkills(skills)
+  }
+  const configureSkills = async (skills: string[]) => {
+    for (const skill of skills)
+      await setup.getByRole('checkbox', { name: skill, exact: true }).check()
+    await finish.click()
+  }
+  await chooseSkills(['Acrobatics', 'Athletics', 'Deception'])
+  await next.click()
+  await expect(creator.getByRole('heading', { name: 'Choose a class' })).toBeVisible()
+  await creator.getByRole('button', { name: 'Race, completed' }).click()
+  await creator.getByRole('button', { name: /^Wayfarer\s+PHB/ }).click()
+  await expect(creator.getByRole('heading', { name: 'Wayfarer', exact: true })).toBeVisible()
+  await creator.getByRole('button', { name: /^Human\s+PHB/ }).click()
+  const fieldScholar = creator
+    .getByRole('heading', { name: 'Field Scholar', exact: true })
+    .locator('xpath=ancestor::section[1]')
+  await fieldScholar.getByRole('button', { name: 'Configure feat', exact: true }).click()
+  const scholarSetup = page.getByRole('dialog', { name: 'Configure: Field Scholar' })
+  await scholarSetup.getByRole('checkbox', { name: /^animal handling$/i }).check()
+  await scholarSetup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await chooseSkills(['Athletics', 'Deception', 'Nature'])
+  await chooseFeat('Alert', 'Change feat')
+  await chooseFeat('Skilled', 'Change feat')
+  await setup.getByRole('button', { name: 'Close', exact: true }).click()
+  await next.click()
+  await expect(creator.getByRole('heading', { name: 'Choose a class' })).toBeVisible()
+  await creator.getByRole('button', { name: 'Race, completed' }).click()
+  const skilledRow = creator
+    .getByRole('heading', { name: 'Skilled', exact: true })
+    .locator('xpath=ancestor::section[1]')
+  await skilledRow.getByRole('button', { name: 'Edit feat options', exact: true }).click()
+  await configureSkills(['Arcana', 'Medicine', 'Stealth'])
+  await next.click()
+  await next.click()
+  await creator.getByRole('button', { name: /^Sage\s+PHB/ }).click()
+  await creator.getByRole('button', { name: 'Race, completed' }).click()
+  await skilledRow.getByRole('button', { name: 'Edit feat options', exact: true }).click()
+  await setup.getByRole('checkbox', { name: 'Arcana', exact: true }).uncheck()
+  await setup.getByRole('checkbox', { name: 'Survival', exact: true }).check()
+  await finish.click()
+  await next.click()
+  await next.click()
+  await creator.getByRole('button', { name: /^Scholar\s+PHB/ }).click()
+  await next.click()
+  const overlap = page.getByRole('alertdialog', { name: 'Replace overlapping proficiencies' })
+  await overlap.getByRole('combobox', { name: /Replace Stealth.*Skilled/ }).click()
+  await page.getByRole('option', { name: 'History', exact: true }).click()
+  await overlap.getByRole('combobox', { name: /Replace Animal Handling.*Field Scholar/i }).click()
+  await page.getByRole('option', { name: 'Perception', exact: true }).click()
+  await overlap.getByRole('button', { name: 'Save & Continue' }).click()
+  await expect(creator.getByRole('heading', { name: 'Set ability scores' })).toBeVisible()
+  await creator.getByRole('button', { name: 'Race, completed' }).click()
+  await next.click()
+  await next.click()
+  await next.click()
+  await creator.getByRole('tab', { name: 'Standard Array' }).click()
+  await next.click()
+  await creator.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(creator).toBeHidden()
+  const [created] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  const entries = created.history?.entries.filter((entry) => entry.kind === 'skilled-skills')
+  expect(entries).toHaveLength(3)
+  expect(new Set(entries?.map(({ id }) => id)).size).toBe(3)
+  const general = created.history?.entries.filter(({ kind }) => kind === 'feat-setup') ?? []
+  const fieldScholarRef = { name: 'Field Scholar', source: 'PHB' }
+  expect(general).toMatchObject([
+    { feat: fieldScholarRef, owner: 'fixed:', before: {}, after: { skills: ['animal handling'] } },
+    {
+      feat: fieldScholarRef,
+      owner: 'fixed:',
+      before: { skills: ['animal handling'] },
+      after: { skills: ['perception'] },
+    },
+  ])
+  expect(general[1].operationId).toBe(entries?.[2].operationId)
+  const origin = { type: 'race', name: 'Human', source: 'PHB' }
+  const owner = { type: 'origin', origin, choiceId: 'race:human:feats:any:0' }
+  const skilled = { name: 'Skilled', source: 'PHB' }
+  const alert = { name: 'Alert', source: 'PHB' }
+  expect(created.history?.entries.filter((entry) => entry.kind === 'feat-selection')).toMatchObject(
+    [
+      { owner, before: [], after: [skilled] },
+      { owner, before: [skilled], after: [alert] },
+      { owner, before: [alert], after: [skilled] },
+    ],
+  )
+  expect(entries).toEqual([
+    expect.objectContaining({
+      origin,
+      before: [],
+      after: ['arcana', 'medicine', 'stealth'],
+    }),
+    expect.objectContaining({
+      origin,
+      before: ['arcana', 'medicine', 'stealth'],
+      after: ['medicine', 'stealth', 'survival'],
+    }),
+    expect.objectContaining({
+      origin,
+      before: ['medicine', 'stealth', 'survival'],
+      after: ['history', 'medicine', 'survival'],
+    }),
+  ])
+  const mixed = structuredClone(created)
+  const mixedEvent = mixed.history?.entries.find((entry) => entry.kind === 'skilled-skills')
+  if (mixedEvent?.kind !== 'skilled-skills') throw new Error('Expected saved Skilled origin edit')
+  mixedEvent.origin = { type: 'background', name: 'Scholar', source: 'PHB' }
+  expect(characterPersistenceSchema.safeParse(mixed).success).toBe(false)
+})
 
 test('Creator starting equipment gives independent offers room beside included gear', async ({
   page,
@@ -909,6 +1266,127 @@ test('creates a complete character and persists it across a full reload', async 
   }
   await expect(page.getByPlaceholder('Player name', { exact: true })).toHaveValue('')
 
+  await test.step('edit both starting grants and retry acknowledged Save', async () => {
+    const read = async () =>
+      characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
+    const created = await read()
+    const starterHistory = created.history?.entries ?? []
+    expect(starterHistory.filter((entry) => entry.kind === 'starting-package')).toEqual([
+      expect.objectContaining({
+        owner: { role: 'class', name: 'Fighter', source: 'PHB' },
+        block: 0,
+        before: null,
+        after: 'b',
+      }),
+      expect.objectContaining({
+        owner: { role: 'background', name: 'Acolyte', source: 'PHB' },
+        block: 1,
+        before: null,
+        after: 'b',
+      }),
+    ])
+    expect(starterHistory.filter((entry) => entry.kind === 'starting-items')).toEqual([
+      expect.objectContaining({
+        owner: { role: 'background', name: 'Acolyte', source: 'PHB' },
+        slot: '0:_:0',
+        before: [],
+        after: [{ name: 'Amulet', source: 'PHB' }],
+      }),
+    ])
+    const starterChoices = starterHistory.filter(
+      (entry) => entry.kind === 'starting-package' || entry.kind === 'starting-items',
+    )
+    expect(new Set(starterChoices.map(({ operationId }) => operationId)).size).toBe(3)
+
+    await page.getByRole('link', { name: 'Background', exact: true }).click()
+    const background = page.getByRole('region', { name: 'Background Options' })
+    await background.getByRole('button', { name: 'Change Amulet for holy symbol' }).click()
+    await background.getByRole('combobox', { name: /Choose holy symbol/ }).press('Enter')
+    await page.getByRole('option', { name: 'Emblem', exact: true }).click()
+    await expect(
+      background.getByRole('button', { name: 'Change Emblem for holy symbol' }),
+    ).toBeVisible()
+
+    await page.getByRole('link', { name: 'Class', exact: true }).click()
+    const classOptions = page.getByRole('region', { name: 'Class Options' })
+    await classOptions.getByRole('button', { name: 'Change 3 gp for starting equipment' }).click()
+    await classOptions
+      .getByRole('combobox', { name: 'Class starting equipment choice 1' })
+      .press('Enter')
+    await page.getByRole('option', { name: '2 gp', exact: true }).click()
+    await expect(
+      classOptions.getByRole('button', { name: 'Change 2 gp for starting equipment' }),
+    ).toBeVisible()
+    expect(await read()).toEqual(created)
+
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put = function (value, key) {
+        if (key === 'character-storage') {
+          IDBObjectStore.prototype.put = put
+          throw new DOMException('Injected write failure', 'QuotaExceededError')
+        }
+        return put.call(this, value, key)
+      }
+    })
+    const save = page.getByRole('button', { name: 'Save character', exact: true })
+    await save.click()
+    await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
+    expect(await read()).toEqual(created)
+    await save.click()
+    await expect(save).toBeDisabled()
+    const saved = await read()
+    expect(saved.currency?.gp).toBe(12)
+    expect(saved.classEquipmentChoices?.['Fighter|PHB']).toEqual(['a'])
+    expect(saved.startingEquipmentGrants?.background?.items).toEqual([
+      expect.objectContaining({ reference: { kind: 'item', name: 'Emblem', source: 'PHB' } }),
+    ])
+    expect(saved.proficiencies).toEqual(created.proficiencies)
+    expect(saved.history?.entries.slice(0, starterHistory.length)).toEqual(starterHistory)
+    const edits = saved.history?.entries.slice(starterHistory.length) ?? []
+    expect(edits.filter((entry) => entry.kind === 'starting-items')).toEqual([
+      expect.objectContaining({
+        owner: { role: 'background', name: 'Acolyte', source: 'PHB' },
+        before: [{ name: 'Amulet', source: 'PHB' }],
+        after: [{ name: 'Emblem', source: 'PHB' }],
+      }),
+    ])
+    expect(edits.filter((entry) => entry.kind === 'starting-package')).toEqual([
+      expect.objectContaining({
+        owner: { role: 'class', name: 'Fighter', source: 'PHB' },
+        before: 'b',
+        after: 'a',
+      }),
+    ])
+    expect(new Set(edits.map(({ operationId }) => operationId)).size).toBe(2)
+    expect(new Set(saved.history?.entries.map(({ id }) => id)).size).toBe(
+      saved.history?.entries.length,
+    )
+
+    await page.reload()
+    await selectCharacterFromHome(page, 'E2E Created Hero')
+    expect(await read()).toEqual(saved)
+    for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
+      const restored = prepareCharacterImport(
+        file.text,
+        file.filename,
+        (value) => characterPersistenceSchema.safeParse(value).error?.message ?? null,
+      )
+      expect(restored.failures).toEqual([])
+      expect(restored.characters[0].character.history).toEqual(saved.history)
+    }
+    await page.goto('/#/character-sheet/2014/official')
+    await page.getByRole('button', { name: 'Generate Preview' }).click()
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
+    const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
+    if (await preflight.isVisible())
+      await preflight.getByRole('button', { name: 'Download PDF' }).click()
+    const output = await PDFDocument.load(readFileSync(await (await download).path()))
+    expect(output.getForm().getTextField('Equipment').getText()).toContain('Emblem')
+    expect(output.getForm().getTextField('GP').getText()).toBe('12')
+  })
+
   await page.goto('/#/build/ability-scores')
   await expect(page.getByRole('tab', { name: 'Point Buy' })).toHaveAttribute(
     'aria-selected',
@@ -1017,6 +1495,23 @@ test('creates a character with unfinished Race, Class, and Background options', 
       languages: expect.arrayContaining(['elvish']),
       skills: [],
     })
+  await page.goto('/#/build/race')
+  await page.getByRole('combobox', { name: 'Draconic Ancestry' }).click()
+  await page.getByRole('option', { name: /^Blue\b/ }).click()
+  await page.getByRole('button', { name: 'Save character' }).click()
+  const parent = { name: 'Dragonborn', source: 'PHB' }
+  await expect
+    .poll(async () => {
+      const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+      return saved.history?.entries.filter(({ kind }) => kind === 'origin-race')
+    })
+    .toMatchObject([
+      { before: null, after: { parent } },
+      {
+        before: { parent },
+        after: { parent, child: { name: 'Dragonborn (Blue)', source: 'PHB' } },
+      },
+    ])
 })
 
 test('edits race options in the responsive Race step and saves the latest draft', async ({
@@ -1065,6 +1560,7 @@ test('edits race options in the responsive Race step and saves the latest draft'
       ],
       languages: [
         ...CHARACTER_CREATION_GAME_DATA.languages,
+        { name: 'Dwarvish', source: 'PHB', type: 'standard' },
         { name: 'Gnomish', source: 'PHB', type: 'standard' },
         { name: 'Halfling', source: 'PHB', type: 'standard' },
       ],
@@ -1250,7 +1746,12 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await choose(/^Racial ability bonus/, 'STR')
   await next.click()
   await expect(dialog.getByText('Small', { exact: true })).toBeVisible()
-  await dialog.getByRole('button', { name: 'Race, completed' }).click()
+  await dialog.getByRole('button', { name: 'Rules, completed' }).click()
+  await dialog.getByRole('button', { name: /5.5e Revised/ }).click()
+  await dialog.getByRole('button', { name: /5e Legacy/ }).click()
+  await next.click()
+  await next.click()
+  await expect(dialog.getByRole('heading', { name: 'Choose a race' })).toBeVisible()
 
   await choices.getByRole('button', { name: /^Remove Elvish/ }).click()
   await expect(next).toBeEnabled()
@@ -1300,6 +1801,152 @@ test('edits race options in the responsive Race step and saves the latest draft'
       skills: ['perception'],
       racialSpells: [{ cantrips: ['Light|PHB'], castingAbility: 'int' }],
     })
+
+  const read = async () =>
+    characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
+  const created = await read()
+  const trailbornOwner = { parent: { name: 'Trailborn', source: 'PHB' } }
+  const acolyteOwner = { name: 'Acolyte', source: 'PHB' }
+  expect(created.history?.entries.filter(({ kind }) => kind.startsWith('origin-'))).toMatchObject([
+    { kind: 'origin-race', before: null, after: trailbornOwner },
+    { kind: 'origin-background', before: null, after: acolyteOwner },
+    { kind: 'origin-size', race: trailbornOwner, before: null, after: 'S' },
+    {
+      kind: 'origin-racial-abilities',
+      race: trailbornOwner,
+      before: { choices: [] },
+      after: { choices: [['dexterity']] },
+    },
+    {
+      kind: 'origin-racial-abilities',
+      race: trailbornOwner,
+      before: { choices: [['dexterity']] },
+      after: { choices: [['strength']] },
+    },
+    {
+      kind: 'origin-racial-abilities',
+      race: trailbornOwner,
+      before: { choices: [['strength']] },
+      after: { choices: [['dexterity']] },
+    },
+  ])
+  expect(
+    created.history?.entries.filter(({ kind }) => kind === 'racial-spell-choice'),
+  ).toMatchObject([
+    { context: trailbornOwner, ownerType: 'race', before: [], after: ['Light|PHB'] },
+    { context: trailbornOwner, ownerType: 'race', before: ['Light|PHB'], after: [] },
+    { context: trailbornOwner, ownerType: 'race', before: [], after: ['Light|PHB'] },
+  ])
+  expect(
+    created.history?.entries.filter(({ kind }) => kind === 'racial-spell-ability'),
+  ).toMatchObject([
+    { context: trailbornOwner, ownerType: 'race', before: null, after: 'int' },
+    { context: trailbornOwner, ownerType: 'race', before: 'int', after: null },
+    { context: trailbornOwner, ownerType: 'race', before: null, after: 'int' },
+  ])
+  const events = created.history?.entries.filter((entry) => entry.kind === 'language-choice') ?? []
+  expect(events.filter(({ owner }) => owner.type === 'race')).toMatchObject([
+    { owner: { type: 'race', name: 'Trailborn', source: 'PHB' }, before: [], after: ['elvish'] },
+    { before: ['elvish'], after: [] },
+    { before: [], after: ['dwarvish'] },
+  ])
+  expect(events.filter(({ owner }) => owner.type === 'background')).toMatchObject([
+    {
+      owner: { type: 'background', name: 'Acolyte', source: 'PHB' },
+      before: [],
+      after: ['halfling'],
+    },
+    { before: ['halfling'], after: ['gnomish', 'halfling'] },
+  ])
+  expect(new Set(events.map(({ operationId }) => operationId)).size).toBe(5)
+
+  await page.setViewportSize({ width: 1366, height: 900 })
+  const attention = encodeURIComponent('choice:background:acolyte:languages:any:0')
+  await page.goto(`/#/build/choices?attention=${attention}`)
+  const change = page
+    .getByRole('button', { name: 'Change Languages', exact: true })
+    .and(page.locator('button:focus'))
+  await expect(change).toHaveAccessibleDescription('Acolyte (PHB)')
+  await page.keyboard.press('Enter')
+  const languagesDialog = page.getByRole('dialog', { name: 'Languages', exact: true })
+  const options = languagesDialog.getByRole('combobox', { name: /Language Proficiency · Acolyte/ })
+  const selectLanguage = async (name: string) => {
+    await options.click()
+    await page.getByRole('option', { name, exact: true }).click()
+  }
+  await selectLanguage('Elvish')
+  await languagesDialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await expect(save).toBeDisabled()
+  expect(await read()).toEqual(created)
+  await page.keyboard.press('Enter')
+  await selectLanguage('Halfling')
+  await selectLanguage('Elvish')
+  await languagesDialog.getByRole('button', { name: 'Done', exact: true }).click()
+
+  await page.goto('/#/build/overview/proficiencies')
+  await page.getByRole('tab', { name: /^Languages/ }).click()
+  await page.getByRole('button', { name: /^Halfling/ }).click()
+  await page.getByRole('button', { name: /^Dwarvish/ }).click()
+  await page.getByRole('button', { name: /^Dwarvish/ }).click()
+  await page.getByRole('menuitem', { name: 'Choose for Trailborn (PHB)' }).click()
+  expect(await read()).toEqual(created)
+
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'character-storage') {
+        IDBObjectStore.prototype.put = put
+        throw new DOMException('Injected write failure', 'QuotaExceededError')
+      }
+      return put.call(this, value, key)
+    }
+  })
+  await save.click()
+  await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
+  expect(await read()).toEqual(created)
+  await save.click()
+  await expect(save).toBeDisabled()
+  const saved = await read()
+  const edits = saved.history?.entries.slice(created.history?.entries.length) ?? []
+  expect(edits).toMatchObject([
+    {
+      kind: 'language-choice',
+      owner: { type: 'background', name: 'Acolyte', source: 'PHB' },
+      before: ['gnomish', 'halfling'],
+      after: ['elvish', 'halfling'],
+    },
+    { owner: { name: 'Acolyte' }, before: ['elvish', 'halfling'], after: ['elvish'] },
+    { owner: { name: 'Trailborn' }, before: ['dwarvish'], after: [] },
+    { owner: { name: 'Trailborn' }, before: [], after: ['dwarvish'] },
+  ])
+  expect(new Set(edits.map(({ operationId }) => operationId)).size).toBe(4)
+  await page.reload()
+  await selectCharacterFromHome(page, created.name)
+  expect(await read()).toEqual(saved)
+  for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
+    const restored = prepareCharacterImport(
+      file.text,
+      file.filename,
+      (value) => characterPersistenceSchema.safeParse(value).error?.message ?? null,
+    )
+    expect(restored.failures).toEqual([])
+    expect(restored.characters[0].character.history).toEqual(saved.history)
+  }
+  await page.goto('/#/character-sheet/2014/official')
+  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
+  const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
+  if (await preflight.isVisible())
+    await preflight.getByRole('button', { name: 'Download PDF' }).click()
+  const output = await PDFDocument.load(readFileSync(await (await download).path()))
+  const text = output.getForm().getTextField('ProficienciesLang').getText()
+  const printed = text
+    ?.match(/Languages: ([^\r\n]+)/)?.[1]
+    .split(', ')
+    .sort()
+  expect(printed).toEqual(['Common', 'Dwarvish', 'Elvish'])
 })
 
 test('Creator can replace one spell granted by a background feat without clearing its other pick', async ({
@@ -1376,6 +2023,39 @@ test('Creator can replace one spell granted by a background feat without clearin
   await expect(row.getByRole('button', { name: 'Remove Sacred Flame', exact: true })).toBeVisible()
   await expect(row.getByRole('button', { name: 'Remove Guidance', exact: true })).toBeVisible()
   await expect(row.getByText('Complete', { exact: true })).toBeVisible()
+  await next.click()
+  await creator.getByRole('tab', { name: 'Standard Array' }).click()
+  await next.click()
+  await creator.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(creator).toBeHidden()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  const feat = { name: 'Temple Magic', source: 'XPHB' }
+  const entries = saved.history?.entries.filter(({ kind }) => kind === 'feat-setup')
+  expect(entries).toMatchObject([
+    { feat, owner: 'fixed:', before: {}, after: { spells: ['Guidance|XPHB', 'Light|XPHB'] } },
+    {
+      feat,
+      owner: 'fixed:',
+      before: { spells: ['Guidance|XPHB', 'Light|XPHB'] },
+      after: { spells: ['Guidance|XPHB'] },
+    },
+    {
+      feat,
+      owner: 'fixed:',
+      before: { spells: ['Guidance|XPHB'] },
+      after: { spells: ['Guidance|XPHB', 'Sacred Flame|XPHB'] },
+    },
+  ])
+  expect(new Set(entries?.map(({ operationId }) => operationId)).size).toBe(3)
+  for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
+    const restored = prepareCharacterImport(
+      file.text,
+      file.filename,
+      (value) => characterPersistenceSchema.safeParse(value).error?.message ?? null,
+    )
+    expect(restored.failures).toEqual([])
+    expect(restored.characters[0].character.history).toEqual(saved.history)
+  }
 })
 
 test('Creator can continue when there are fewer legal replacements than overlaps', async ({
@@ -1587,6 +2267,56 @@ test('5.5e Creator replaces both race and class proficiencies in the Background 
         ]),
       },
     })
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  const choices = saved.history?.entries.filter(({ kind }) => kind === 'proficiency-choice') ?? []
+  const race = { type: 'race', name: 'Trailborn', source: 'XPHB' }
+  const rogue = { type: 'class', name: 'Rogue', source: 'XPHB' }
+  const raceSkills = {
+    owner: race,
+    domain: 'skills',
+    choiceId: JSON.stringify(['race', 'trailborn', 'xphb', null, 'skills', 'choose:0']),
+  }
+  const raceTools = {
+    owner: race,
+    domain: 'tools',
+    choiceId: JSON.stringify(['race', 'trailborn', 'xphb', null, 'tools', 'choose:0']),
+  }
+  const classSkills = {
+    owner: rogue,
+    domain: 'skills',
+    choiceId: JSON.stringify(['class', 'rogue', 'xphb', null, 'skills', 'choose']),
+  }
+  expect(choices).toMatchObject([
+    { ...raceSkills, before: [], after: ['history'] },
+    { ...raceTools, before: [], after: ["thieves' tools"] },
+    { ...classSkills, before: [], after: ['stealth'] },
+    { ...raceTools, before: ["thieves' tools"], after: ['disguise kit'] },
+    { ...raceSkills, before: ['history'], after: ['insight'] },
+    { ...classSkills, before: ['stealth'], after: ['perception'] },
+  ])
+  expect(choices[4].operationId).toBe(choices[5].operationId)
+  expect(new Set(choices.map(({ operationId }) => operationId)).size).toBe(5)
+  expect(new Set(choices.map(({ id }) => id)).size).toBe(6)
+  const file = prepareLibraryDownload([saved])
+  const restored = prepareCharacterImport(
+    file.text,
+    file.filename,
+    (value) => characterPersistenceSchema.safeParse(value).error?.message ?? null,
+  )
+  expect(restored.failures).toEqual([])
+  expect(restored.characters[0].character.history).toEqual(saved.history)
+  const malformed = structuredClone(saved)
+  const classChoice = malformed.history?.entries.find(
+    (event) => event.kind === 'proficiency-choice' && event.owner.type === 'class',
+  )
+  if (!classChoice || classChoice.kind !== 'proficiency-choice')
+    throw new Error('Expected saved Rogue proficiency')
+  classChoice.owner.source = 'XPHB|PHB'
+  expect(characterPersistenceSchema.safeParse(malformed).success).toBe(false)
+  classChoice.owner.source = 'XPHB'
+  classChoice.domain = 'weapons'
+  classChoice.choiceId = JSON.stringify(['class', 'rogue', 'xphb', null, 'weapons', 'choose:0'])
+  expect(characterPersistenceSchema.safeParse(malformed).success).toBe(false)
 })
 
 test('revised background bonuses update review, starting HP, and the saved character', async ({
@@ -1689,6 +2419,12 @@ test('revised background bonuses update review, starting HP, and the saved chara
   await expect(originFeat).toBeVisible()
   await originFeat.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(originFeat).toBeHidden()
+  await dialog.getByRole('button', { name: 'Rules, completed' }).click()
+  await dialog.getByRole('button', { name: /5e Legacy/ }).click()
+  await dialog.getByRole('button', { name: /5.5e Revised/ }).click()
+  for (let step = 0; step < 4; step++) await next.click()
+  await expect(dialog.getByRole('heading', { name: 'Choose a background' })).toBeVisible()
+  await expect(dialog.getByRole('combobox', { name: 'Background ability bonus +2' })).toBeVisible()
   await dialog.getByRole('button', { name: '+2 / +1', exact: true }).click()
   await dialog.getByRole('combobox', { name: 'Background ability bonus +2' }).click()
   await page.getByRole('option', { name: 'INT', exact: true }).click()
@@ -1746,6 +2482,28 @@ test('revised background bonuses update review, starting HP, and the saved chara
   await expect(dialog.getByRole('button', { name: 'Create', exact: true })).toBeInViewport()
   await dialog.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(dialog).toBeHidden()
+  const [created] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  const base =
+    created.history?.entries.filter((entry) => entry.kind === 'base-ability-assignment') ?? []
+  expect(
+    base.some(({ after }) => after.method === 'custom' && after.scores.constitution === 20),
+  ).toBe(true)
+  expect(base[base.length - 1]?.after).toMatchObject({
+    method: 'standard-array',
+    scores: { constitution: 13 },
+  })
+  expect(
+    created.history?.entries.filter(({ kind }) => kind === 'origin-background-abilities'),
+  ).toMatchObject([
+    {
+      before: { distribution: 0, choices: [] },
+      after: { distribution: 0, choices: ['intelligence'] },
+    },
+    {
+      before: { distribution: 0, choices: ['intelligence'] },
+      after: { distribution: 0, choices: ['intelligence', 'constitution'] },
+    },
+  ])
   await expect
     .poll(async () => {
       const characters = (await readPersistedCharacters(page)) as Array<{ name?: string }>
@@ -1754,6 +2512,15 @@ test('revised background bonuses update review, starting HP, and the saved chara
     .toMatchObject({
       allowedSources: expect.arrayContaining([extraBook.abbreviation]),
       backgroundAsiChoices: ['intelligence', 'constitution'],
+      history: {
+        entries: expect.arrayContaining([
+          expect.objectContaining({
+            kind: 'origin-background-abilities',
+            background: { name: 'Acolyte', source: 'XPHB' },
+            after: { distribution: 0, choices: ['intelligence', 'constitution'] },
+          }),
+        ]),
+      },
       abilityScores: { constitution: 13 },
       hitPoints: { current: 12 },
       provenance: {

@@ -1,6 +1,9 @@
-import { type FeatSelectionKind, getSelectedFeatOwnerKey } from './featSelectionIdentity'
+import {
+  type FeatSelectionKind,
+  getOriginFeatChoicePrefix,
+  getSelectedFeatOwnerKey,
+} from './featSelectionIdentity'
 import { addChoicePlaceholder, addGrant } from './ledger'
-import { normalizeKey } from './normalization'
 import { makeSourceTag } from './sourceLabels'
 import type { ChoiceRecord, ProvenanceLedger, SourceType } from './types'
 
@@ -116,7 +119,7 @@ export function applyFeatGrantBlocks(
       }
       case 'chooseAny': {
         const choice: ChoiceRecord = {
-          id: `${sourceType}:${normalizeKey(sourceName)}:feats:any:${i}`,
+          id: `${getOriginFeatChoicePrefix(sourceType, sourceName)}any:${i}`,
           domain: 'feats',
           sourceTag: { ...tag, grantType: 'placeholder' },
           chooseCount: entry.count,
@@ -129,7 +132,7 @@ export function applyFeatGrantBlocks(
       }
       case 'chooseFromCategory': {
         const choice: ChoiceRecord = {
-          id: `${sourceType}:${normalizeKey(sourceName)}:feats:category:${i}`,
+          id: `${getOriginFeatChoicePrefix(sourceType, sourceName)}category:${i}`,
           domain: 'feats',
           sourceTag: { ...tag, grantType: 'placeholder' },
           chooseCount: entry.count,

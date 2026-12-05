@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import type { Class5e, ClassFeature } from '@/types/5etools'
+import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCannyFixture } from '../fixtures/cannyFixtures'
 import { makeOptionalClassSourceData } from '../fixtures/optionalClassFeatureFixtures'
 import {
@@ -209,7 +210,27 @@ test('@focused Class header, level filter and replacement choices preserve indep
   await choose(enemy, 'Favored Foe')
   await choose(natural, 'Natural Explorer')
   await expect(level.getByRole('button', { name: /Change Favored Foe for/ })).toBeVisible()
-  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+  const read = async () =>
+    characterPersistenceSchema
+      .array()
+      .parse(await readPersistedCharacters(page))
+      .find(({ id }) => id === character.id)
+  const prior = await read()
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'character-storage') {
+        IDBObjectStore.prototype.put = put
+        throw new DOMException('Injected write failure', 'QuotaExceededError')
+      }
+      return put.call(this, value, key)
+    }
+  })
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
+  expect(await read()).toEqual(prior)
+  await save.click()
   await expect
     .poll(async () => {
       const stored = (await readPersistedCharacters(page)).find(
@@ -218,8 +239,24 @@ test('@focused Class header, level filter and replacement choices preserve indep
       return stored?.optionalClassFeatureAdoptions?.map((row) => row.target)
     })
     .toEqual(['class-feature|favored foe|ranger|phb|1|tce'])
+  const saved = await read()
+  const events = saved?.history?.entries ?? []
+  expect(events).toMatchObject([
+    {
+      kind: 'class-feature-adoption',
+      owner: ['class', 'ranger', 'phb'],
+      target: 'class-feature|deft explorer|ranger|phb|1|tce',
+      level: 1,
+      before: false,
+      after: true,
+    },
+    { target: 'class-feature|favored foe|ranger|phb|1|tce', before: false, after: true },
+    { target: 'class-feature|deft explorer|ranger|phb|1|tce', before: true, after: false },
+  ])
+  expect(new Set(events.map(({ operationId }) => operationId)).size).toBe(3)
   await page.reload()
   await selectCharacterFromHome(page, character.name)
+  expect(await read()).toEqual(saved)
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   await expect(level.getByRole('combobox', { name: natural })).toBeVisible()
   await expect(level.getByRole('button', { name: /Change Favored Foe for/ })).toBeVisible()

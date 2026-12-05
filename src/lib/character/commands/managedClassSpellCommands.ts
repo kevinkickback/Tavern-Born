@@ -11,6 +11,7 @@ import { isInvocationRitualTranscriptionSlot } from '@/lib/5etools/selectedFeatu
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { preserveDailyClassSpellIntent } from '@/lib/character/dailyClassSpells'
 import {
+  getManagedClassSpellFeatureLabel,
   getManagedClassSpellOwnerEntry,
   isManagedClassSpellProfile,
   isPlainSpellIdentityPart,
@@ -20,6 +21,7 @@ import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlot
 import { removeManagedClassSpellMaterialization } from '@/lib/character/managedClassSpellState'
 import {
   type ManagedClassSpellContext,
+  type ManagedClassSpellStatus,
   projectManagedClassSpellState,
 } from '@/lib/character/managedClassSpells'
 import { getOptionalClassFixedSpellNamesAtGain } from '@/lib/character/optionalClassFixedSpells'
@@ -46,6 +48,60 @@ export interface ManagedClassSpellRequest {
   target?: ManagedClassSpellChoice['target']
   policy?: ClassSpellSelectionPolicy
   prepare?: boolean
+}
+
+/** Explain losses caused by editing learned spellbook membership. */
+export function getManagedSpellEditConsequences(
+  character: Character,
+  requests: readonly ManagedClassSpellRequest[],
+  statuses: readonly ManagedClassSpellStatus[],
+  context: ManagedClassSpellContext | undefined,
+  result?: CharacterCommandResult,
+): string[] {
+  const choices = character.managedClassSpellChoices ?? []
+  const edited = new Set(
+    requests.flatMap(({ slot, target, expected }) =>
+      slot[1] === 'class-spellbook' &&
+      expected &&
+      (!target ||
+        getSpellReferenceKey(target.name, target.source) !==
+          getSpellReferenceKey(expected.target.name, expected.target.source))
+        ? [managedClassSpellId(slot)]
+        : [],
+    ),
+  )
+  if (!edited.size) return []
+  const spellLabel = ({ target }: ManagedClassSpellChoice) => `${target.name} (${target.source})`
+  const losses = choices.flatMap((choice) =>
+    edited.has(managedClassSpellId(choice.slot)) && choice.prepare
+      ? [`The preparation request for ${spellLabel(choice)} will be cleared.`]
+      : [],
+  )
+  const dependent = statuses.filter(
+    ({ active, choice }) => active && choice.slot[1] === 'class-spellbook-specialty',
+  )
+  if (dependent.length && context) {
+    const applied =
+      result ??
+      setManagedClassSpellChoicesCommand(character, character.provenance, requests, context)
+    const next = {
+      ...character,
+      ...applied.characterPatch,
+      provenance: applied.provenanceUpdate,
+    }
+    const active = new Set(
+      projectManagedClassSpellState(next, context).statuses.flatMap(({ active, choice }) =>
+        active ? [managedClassSpellId(choice.slot)] : [],
+      ),
+    )
+    for (const { choice } of dependent) {
+      if (!active.has(managedClassSpellId(choice.slot)))
+        losses.push(
+          `${spellLabel(choice)} will no longer be available through ${getManagedClassSpellFeatureLabel(choice.slot) ?? 'its spellbook specialty'}.`,
+        )
+    }
+  }
+  return losses.sort()
 }
 
 /** One addressed edit uses the same atomic protocol as a dialog's complete Finish. */

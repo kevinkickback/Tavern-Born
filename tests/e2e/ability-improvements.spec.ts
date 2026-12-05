@@ -2,8 +2,14 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import type { Class5e, ClassFeature } from '@/types/5etools'
+import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
-import { MINIMAL_GAME_DATA, seedAppState, selectCharacterFromHome } from './helpers/startup'
+import {
+  MINIMAL_GAME_DATA,
+  readPersistedCharacters,
+  seedAppState,
+  selectCharacterFromHome,
+} from './helpers/startup'
 
 test('Ability Scores applies class improvements to totals and keeps Class in sync', async ({
   page,
@@ -81,6 +87,37 @@ test('Ability Scores applies class improvements to totals and keeps Class in syn
   await classPage.click()
   await expect(classOptions.getByRole('button', { name: 'STR +2' })).toHaveCount(0)
   await expect(classOptions.getByRole('combobox', { name: 'Improvement type' })).toBeVisible()
+
+  await abilityScores.click()
+  await page.getByRole('tab', { name: 'Custom', exact: true }).click()
+  const charisma = page.getByRole('spinbutton', { name: 'charisma base score' })
+  await charisma.fill('12')
+  await charisma.fill(String(character.abilityScores.charisma))
+  const read = async () =>
+    characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
+  expect((await read()).history).toBeUndefined()
+  await page.getByRole('button', { name: 'Save character' }).click()
+  await expect.poll(async () => (await read()).history?.entries.length).toBe(6)
+  const slot = { name: 'Fighter', source: 'PHB', level: 4 }
+  const original = {
+    method: character.variantRules?.abilityScoreMethod ?? null,
+    scores: character.abilityScores,
+  }
+  const custom = { method: 'custom', scores: character.abilityScores }
+  const raised = { method: 'custom', scores: { ...character.abilityScores, charisma: 12 } }
+  expect((await read()).history?.entries).toMatchObject([
+    {
+      kind: 'origin-racial-abilities',
+      race: { parent: { name: 'Trailborn', source: 'PHB' } },
+      before: { distribution: 0, choices: [] },
+      after: { distribution: 0, choices: [['dexterity']] },
+    },
+    { kind: 'ability-improvement', slot, before: null, after: { strength: 2 } },
+    { kind: 'ability-improvement', slot, before: { strength: 2 }, after: null },
+    { kind: 'base-ability-assignment', before: original, after: custom },
+    { kind: 'base-ability-assignment', before: custom, after: raised },
+    { kind: 'base-ability-assignment', before: raised, after: custom },
+  ])
 
   const openOptions = async (name: string) => {
     await page.getByRole('link', { name, exact: true }).click()

@@ -6,17 +6,24 @@ import { getClassicArchdruidWildShapeRule } from '@/lib/5etools/archdruidSource'
 import { resolveClassReference } from '@/lib/5etools/entityResolvers'
 import { buildClassLookup } from '@/lib/5etools/lookups'
 import { getCharacterClassResources } from '@/lib/calculations/classResources'
+import { getHitDiePoolId } from '@/lib/calculations/hitDice'
+import { changeRuntimePools } from '@/lib/character/characterRuntimeHistory'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
 import { useCharacterStore } from '@/store/characterStore'
+import { useGameDataStore } from '@/store/gameDataStore'
+
+type EditableResource = ReturnType<typeof getCharacterClassResources>[number] & { canEdit: boolean }
 
 export function useClassResources(): {
-  resources: ReturnType<typeof getCharacterClassResources>
+  resources: EditableResource[]
   unlimitedWildShape: boolean
   updateCurrent: (id: string, value: number) => void
   resetResource: (id: string) => void
   resetAll: () => void
 } {
   const character = useCharacterStore((s) => s.activeCharacter)
+  const editSession = useCharacterStore((s) => s.editSession)
+  const sourceData = useGameDataStore((state) => state.gameData)
   const updateCharacter = useCharacterStore((s) => s.updateCharacter)
   const calculationContext = useCharacterCalculationContext(character)
   const { classes } = useFilteredGameData()
@@ -31,58 +38,84 @@ export function useClassResources(): {
 
   const resources = useMemo(() => {
     if (!character) return []
-    return getCharacterClassResources(
-      character,
-      (entry) =>
-        resolveClassReference(
-          entry,
-          { classesByKey: filteredClassLookup },
-          { classesByKey: rawClassLookup },
-        ),
-      {
-        catalogs: calculationContext?.lookups.primary.classChoiceFeatureCatalogs,
-        charismaModifier: calculationContext?.abilityScores.modifiers.charisma ?? 0,
-        abilityModifiers: calculationContext?.abilityScores.modifiers,
-        effects: calculationContext?.effects.declarations,
-        effectContext: calculationContext?.effects.resolutionContext,
-        unlimitedWildShape,
-      },
-    )
+    const resolveClass = (entry: { name: string; source: string }) =>
+      resolveClassReference(
+        entry,
+        { classesByKey: filteredClassLookup },
+        { classesByKey: rawClassLookup },
+      )
+    const resolved = getCharacterClassResources(character, resolveClass, {
+      catalogs: calculationContext?.lookups.primary.classChoiceFeatureCatalogs,
+      charismaModifier: calculationContext?.abilityScores.modifiers.charisma ?? 0,
+      abilityModifiers: calculationContext?.abilityScores.modifiers,
+      effects: calculationContext?.effects.declarations,
+      effectContext: calculationContext?.effects.resolutionContext,
+      unlimitedWildShape,
+    })
+    const counts = new Map<string, number>()
+    for (const { id } of resolved) counts.set(id, (counts.get(id) ?? 0) + 1)
+    const owners = new Map<string, number>()
+    for (const entry of character.classProgression) {
+      const id = getHitDiePoolId(entry)
+      owners.set(id, (owners.get(id) ?? 0) + 1)
+    }
+    return resolved.map((resource) => {
+      const owner = { name: resource.className, source: resource.classSource }
+      const cls = resolveClass(owner)
+      return {
+        ...resource,
+        canEdit:
+          counts.get(resource.id) === 1 &&
+          owners.get(getHitDiePoolId(owner)) === 1 &&
+          !!cls &&
+          !cls.sourceIdentityConflict,
+      }
+    })
   }, [character, calculationContext, filteredClassLookup, rawClassLookup, unlimitedWildShape])
 
-  const updateCurrent = useCallback(
-    (id: string, value: number) => {
-      if (!character) return
-      const res = resources.find((r) => r.id === id)
-      if (!res) return
-      const clamped = Math.max(0, Math.min(res.max, value))
-      updateCharacter(character.id, {
-        classResources: { ...(character.classResources ?? {}), [id]: clamped },
-      })
+  const apply = useCallback(
+    (targets: EditableResource[], value: (resource: EditableResource) => number) => {
+      const state = useCharacterStore.getState()
+      if (
+        !character ||
+        state.activeCharacter !== character ||
+        state.activeCharacterId !== character.id ||
+        state.editSession !== editSession ||
+        useGameDataStore.getState().gameData !== sourceData
+      )
+        return
+      const result = changeRuntimePools(
+        character,
+        'class-resource',
+        targets
+          .filter(({ canEdit }) => canEdit)
+          .map((resource) => ({
+            id: resource.id,
+            owner: { name: resource.className, source: resource.classSource },
+            label: resource.label,
+            declarationTarget: resource.declarationTarget,
+            max: resource.max,
+            value: value(resource),
+          })),
+      )
+      if (result.events.length) updateCharacter(character.id, result.patch, result.events)
     },
-    [character, resources, updateCharacter],
+    [character, editSession, sourceData, updateCharacter],
   )
 
-  const resetResource = useCallback(
-    (id: string) => {
-      if (!character) return
-      const res = resources.find((r) => r.id === id)
-      if (!res) return
-      updateCharacter(character.id, {
-        classResources: { ...(character.classResources ?? {}), [id]: res.max },
-      })
-    },
-    [character, resources, updateCharacter],
-  )
-
-  const resetAll = useCallback(() => {
-    if (!character) return
-    const next = { ...character.classResources }
-    for (const res of resources) {
-      next[res.id] = res.max
-    }
-    updateCharacter(character.id, { classResources: next })
-  }, [character, resources, updateCharacter])
-
-  return { resources, unlimitedWildShape, updateCurrent, resetResource, resetAll }
+  return {
+    resources,
+    unlimitedWildShape,
+    updateCurrent: (id, value) =>
+      apply(
+        resources.filter((resource) => resource.id === id),
+        () => value,
+      ),
+    resetResource: (id) =>
+      apply(
+        resources.filter((resource) => resource.id === id),
+        ({ max }) => max,
+      ),
+    resetAll: () => apply(resources, ({ max }) => max),
+  }
 }

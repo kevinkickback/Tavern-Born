@@ -1,6 +1,7 @@
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import {
+  getManagedClassSpellOwnerEntry,
   managedClassSpellId,
   managedClassSpellUniquenessGroup,
 } from '@/lib/character/managedClassSpellIdentity'
@@ -16,6 +17,10 @@ export function getCreatorClassSpellStatus(
   const level = entry.levels
   const { spellContext, catalogs, prerequisites } = calculation.classChoices
   const statuses = calculation.managedClassSpellStatuses
+  const owned = statuses.filter(
+    ({ choice }) =>
+      choice.slot[3] === level && getManagedClassSpellOwnerEntry(choice.slot, [entry]),
+  )
   const active = new Set(
     statuses.filter((row) => row.active).map(({ choice }) => managedClassSpellId(choice.slot)),
   )
@@ -54,10 +59,13 @@ export function getCreatorClassSpellStatus(
       return { available: true, pending: true, complete: false }
   }
   const required = slots.filter((slot) => slot[1] !== 'subclass-spell-replacement')
+  const unavailable = owned.some(({ active }) => !active)
   return {
-    available: slots.some((slot) => active.has(managedClassSpellId(slot))),
-    pending: false,
+    available: owned.length > 0,
+    pending: unavailable,
     complete:
-      required.length > 0 && required.every((slot) => active.has(managedClassSpellId(slot))),
+      !unavailable &&
+      required.length > 0 &&
+      required.every((slot) => active.has(managedClassSpellId(slot))),
   }
 }

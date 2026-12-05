@@ -3,8 +3,8 @@ import { act, renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, test } from 'vitest'
 import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceMutations'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
-import { deriveEffectiveAbilityScores } from '@/lib/calculations/characterCalculationContext'
 import { replaceBonusFeatSelectionsCommand } from '@/lib/character/commands/featCommands'
+import { applyFeatGrantBlocks } from '@/lib/provenance'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Feat5e, Spell5e } from '@/types/5etools'
@@ -39,23 +39,18 @@ describe('useFeatProvenanceMutations bonus feats', () => {
     const { result } = renderHook(() => useFeatProvenanceMutations())
 
     act(() => {
-      result.current.commitFeatWithOptions(
+      result.current.editFeatWithOptions(
         { name: 'Skilled', source: 'PHB', selectionKind: 'bonus' },
-        { skills: ['Arcana'], abilityScore: 'int' },
+        {},
+        { skills: ['Arcana'] },
       )
     })
 
     let updated = useCharacterStore.getState().activeCharacter
     expect(updated?.specialFeats?.[0].options).toEqual({
       skills: ['Arcana'],
-      abilityScore: 'int',
     })
     expect(updated?.proficiencies.skills).toEqual(['arcana'])
-    expect(updated?.abilityScores.intelligence).toBe(10)
-    expect(updated && deriveEffectiveAbilityScores(updated).total.intelligence).toBe(11)
-    expect(updated?.provenance?.abilityBonuses).toEqual([
-      expect.objectContaining({ ability: 'intelligence', value: 1 }),
-    ])
     expect(updated?.provenance?.proficiencies.skills.arcana).toHaveLength(1)
 
     act(() => {
@@ -65,7 +60,6 @@ describe('useFeatProvenanceMutations bonus feats', () => {
     updated = useCharacterStore.getState().activeCharacter
     expect(updated?.specialFeats?.[0].options).toEqual({
       skills: ['Arcana'],
-      abilityScore: 'int',
     })
 
     act(() => {
@@ -76,18 +70,35 @@ describe('useFeatProvenanceMutations bonus feats', () => {
     expect(updated?.specialFeats).toEqual([])
     expect(updated?.proficiencies.skills).toEqual([])
     expect(updated?.proficiencies.expertise).toEqual([])
-    expect(updated?.abilityScores.intelligence).toBe(10)
-    expect(updated && deriveEffectiveAbilityScores(updated).total.intelligence).toBe(10)
-    expect(updated?.provenance?.abilityBonuses).toEqual([])
     expect(updated?.provenance?.proficiencies.skills.arcana).toBeUndefined()
   })
 
   test('persists fixed feat options without adding a normal or bonus feat', () => {
     const { result } = renderHook(() => useFeatProvenanceMutations())
-
+    const initial = useCharacterStore.getState().activeCharacter!
+    const target = { name: 'Magic Initiate', source: 'XPHB', grantVariant: 'cleric' }
+    act(() =>
+      result.current.editFeatWithOptions(target, {}, { spellcastingClass: 'Cleric Spells' }),
+    )
+    expect(useCharacterStore.getState().activeCharacter).toBe(initial)
     act(() => {
-      result.current.commitFeatWithOptions(
-        { name: 'Magic Initiate', source: 'XPHB', grantVariant: 'cleric' },
+      useCharacterStore.setState({
+        activeCharacter: {
+          ...initial,
+          provenance: applyFeatGrantBlocks(
+            initial.provenance,
+            [{ 'Magic Initiate; cleric|XPHB': true }],
+            'background',
+            initial.background,
+            initial.backgroundSource,
+          ),
+        },
+      })
+    })
+    act(() => {
+      result.current.editFeatWithOptions(
+        target,
+        {},
         {
           spellcastingClass: 'Cleric Spells',
           spells: ['Guidance|XPHB'],

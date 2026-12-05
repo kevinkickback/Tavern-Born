@@ -50,7 +50,10 @@ export {
   getCharacterSheetTemplate,
 } from '@/lib/pdf/characterSheetTemplates'
 export type { CharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
-export { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
+export {
+  createCharacterSheetViewModel,
+  projectCharacterSheetViewModel,
+} from '@/lib/pdf/characterSheetViewModel'
 export type { CharacterSheetFieldMap, CharacterSheetTemplateId } from '@/lib/pdf/types'
 
 // Fitting can insert hard line breaks into otherwise complete text. Compare words, retaining all

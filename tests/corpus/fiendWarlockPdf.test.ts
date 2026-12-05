@@ -102,21 +102,44 @@ function actor(
   )
 }
 
+const filteredCatalogs = new WeakMap<GameData, Map<string, GameData>>()
+
 function current(data: GameData, source: string, ...suppressed: string[]) {
+  const key = JSON.stringify([source, ...suppressed.sort()])
+  let filters = filteredCatalogs.get(data)
+  if (!filters) {
+    filters = new Map()
+    filteredCatalogs.set(data, filters)
+  }
+  const cached = filters.get(key)
+  if (cached) return cached
   const filter = { sources: [source], suppressedKeys: new Set(suppressed) }
-  return {
+  const filtered = {
     ...data,
     classes: DataFilter.filterClasses(data.classes, filter),
     classFeatures: DataFilter.filterClassFeatures(data.classFeatures, filter),
   }
+  filters.set(key, filtered)
+  return filtered
 }
 
-function lookups(data: GameData) {
+function buildLookups(data: GameData) {
   return {
     ...buildGameDataLookups(data),
     classChoiceClasses: data.classes,
     classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(data),
   }
+}
+
+// Source-removal fixtures create new catalog objects and receive fresh indexes.
+const fixtureLookups = new WeakMap<GameData, ReturnType<typeof buildLookups>>()
+
+function lookups(data: GameData) {
+  const cached = fixtureLookups.get(data)
+  if (cached) return cached
+  const lookup = buildLookups(data)
+  fixtureLookups.set(data, lookup)
+  return lookup
 }
 
 const bladeName = 'Pact of the Blade'

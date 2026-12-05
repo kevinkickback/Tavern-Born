@@ -38,6 +38,27 @@ import { isFixedBackgroundAbilityBlock } from '@/lib/calculations/originAbilityC
 import { normalizeBackgroundForOriginSystem } from '@/lib/calculations/originSystem'
 import { getVariantRuleContentAvailability } from '@/lib/calculations/variantRuleAvailability'
 import {
+  captureAbilityAssignment,
+  readAbilityAssignment,
+} from '@/lib/character/abilityAssignmentHistory'
+import {
+  captureLanguageChoiceHistory,
+  languageHistoryAddressKey,
+  retainActiveChoiceHistory,
+} from '@/lib/character/characterChoiceHistory'
+import { captureClassChoiceHistory } from '@/lib/character/characterClassChoiceHistory'
+import { retainCreatorEquipmentHistory } from '@/lib/character/characterEquipmentHistory'
+import {
+  captureFeatSetupHistory,
+  featSetupHistoryAddress,
+} from '@/lib/character/characterFeatSetupHistory'
+import { captureProficiencyChoiceHistory } from '@/lib/character/characterProficiencyHistory'
+import {
+  captureSkilledSkillHistory,
+  skilledHistoryAddressKey,
+} from '@/lib/character/characterSkilledHistory'
+import { captureSpellHistory, groupPlayerHistory } from '@/lib/character/characterSpellHistory'
+import {
   applyBackgroundAbilityChoicesCommand,
   applyBackgroundSelectionCommand,
 } from '@/lib/character/commands/backgroundCommands'
@@ -55,6 +76,10 @@ import {
   buildInitialCharacter,
   getInitialEquipmentPolicy,
 } from '@/lib/character/commands/originSelectionCommand'
+import {
+  captureOriginChoiceHistory,
+  retainCreatorOriginHistory,
+} from '@/lib/character/originChoiceHistory'
 import { getEffectiveMaxHP } from '@/lib/characterUtils'
 import { resolveRaceGrantFilterOptions } from '@/lib/provenance/raceGrantFilterOptions'
 import { getEffectiveSources, normalizeSelectableAllowedSources } from '@/lib/sourceCompatibility'
@@ -65,6 +90,10 @@ import { createCharacterEditingDraft } from '@/store/characterEditingContext'
 import { parseCharacterUpdate, useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { AbilityScores, Character } from '@/types/character'
+import type {
+  PendingAbilityAssignmentHistoryEntry,
+  PendingOriginChoiceHistoryEntry,
+} from '@/types/characterHistory'
 import {
   CreatorProficiencyOverlapDialog,
   type CreatorProficiencyOverlapDraft,
@@ -152,6 +181,14 @@ function sameWizardValue(left: unknown, right: unknown, sourceSelection = false)
   )
 }
 
+function originForm(data: CharacterWizardData) {
+  return {
+    ...data,
+    backgroundAsiBlockIndex: data.backgroundAsi?.blockIndex,
+    backgroundAsiChoices: data.backgroundAsi?.choices,
+  }
+}
+
 export function CharacterCreationWizard({
   open: requestedOpen,
   onOpenChange,
@@ -175,16 +212,24 @@ export function CharacterCreationWizard({
   const stepId = activeStep?.id
   const StepIcon = activeStep?.icon
   const [characterData, setCharacterData] = useState<CharacterWizardData>(INITIAL_CHARACTER_DATA)
+  const originHistory = useRef<PendingOriginChoiceHistoryEntry[]>([])
+  const abilityHistory = useRef<PendingAbilityAssignmentHistoryEntry[]>([])
   const [choicesDraft, setChoicesDraft] = useState<{
     rulesKey: string
     raceSnapshot: Character
+    raceHistoryIds: ReadonlySet<string>
     store: ReturnType<typeof createCharacterEditingDraft>
   }>()
   const [originDraftError, setOriginDraftError] = useState<string>()
   const originalValues = useRef<Record<string, unknown>>({})
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [confirmResetChoices, setConfirmResetChoices] = useState(false)
-  const [overlapDraft, setOverlapDraft] = useState<CreatorProficiencyOverlapDraft>()
+  const [overlapDraft, setOverlapDraft] = useState<
+    CreatorProficiencyOverlapDraft & {
+      store: ReturnType<typeof createCharacterEditingDraft>
+      editSession?: symbol
+    }
+  >()
   const overlapOrigin = useRef<HTMLElement | null>(null)
   const continueAfterOverlap = useRef(false)
   const acknowledgedOverlaps = useRef(new Set<string>())
@@ -281,6 +326,8 @@ export function CharacterCreationWizard({
     acknowledgedOverlaps.current.clear()
     resetChoicesOrigin.current = null
     originalValues.current = {}
+    originHistory.current = []
+    abilityHistory.current = []
     setCurrentStep(1)
     setCompletedThrough(0)
     setCharacterData(INITIAL_CHARACTER_DATA)
@@ -330,7 +377,8 @@ export function CharacterCreationWizard({
     [...characterData.allowedSources].sort(),
     characterData.variantRules,
   ])
-  const raceSnapshot = raceDraft.store?.getState().activeCharacter
+  const raceStore = raceDraft.store
+  const raceSnapshot = raceStore?.getState().activeCharacter
   const previousRace = choicesDraft?.raceSnapshot
   const canRetainOriginDraft =
     !!previousRace &&
@@ -342,10 +390,17 @@ export function CharacterCreationWizard({
     previousRace.subraceSource === raceSnapshot.subraceSource
 
   useLayoutEffect(() => {
-    if (!open || (stepId !== 'class' && stepId !== 'background') || !raceSnapshot || !classEntity)
+    if (
+      !open ||
+      (stepId !== 'class' && stepId !== 'background') ||
+      !raceStore ||
+      !raceSnapshot ||
+      !classEntity
+    )
       return
     const old = canRetainOriginDraft ? choicesDraft?.store.getState().activeCharacter : undefined
     const creating = !old
+    let pendingHistory = old ? (choicesDraft?.store.getState().pendingHistory ?? []) : []
     try {
       let character =
         old ??
@@ -380,16 +435,31 @@ export function CharacterCreationWizard({
             feats: wizardData.feats,
             spells: wizardData.spells,
             lookups: wizardData.creationLookups,
+            languageRules: wizardData,
             toolPools: buildToolSubtypeOptionsByKind(wizardData),
             effectiveCharacter: (draft) =>
               getCachedCharacterCalculationContext(draft, wizardData, gameData?.lookups).character,
           },
         )
       }
+      // Replay has applied the saved Race choices. Carry their original events into this draft.
+      const raceHistory = retainActiveChoiceHistory(
+        raceStore.getState().pendingHistory,
+        raceSnapshot,
+      )
+      const raceHistoryIds = new Set(raceHistory.map(({ id }) => id))
+      const priorRaceHistoryIds = choicesDraft?.raceHistoryIds
+      if (old && priorRaceHistoryIds)
+        pendingHistory = pendingHistory.filter(
+          ({ id }) => !priorRaceHistoryIds.has(id) || raceHistoryIds.has(id),
+        )
+      const capturedIds = new Set(pendingHistory.map(({ id }) => id))
+      pendingHistory = [...pendingHistory, ...raceHistory.filter(({ id }) => !capturedIds.has(id))]
       if (!sameWizardValue(character.abilityScores, characterData.abilityScores))
         character = { ...character, abilityScores: characterData.abilityScores }
       const primary = character.classProgression[0]
       if (primary?.name !== classEntity.name || primary.source !== classEntity.source) {
+        const beforeClassChange = character
         character = applyCharacterCommandResult(
           character,
           applyClassSelectionCommand(
@@ -410,6 +480,16 @@ export function CharacterCreationWizard({
             },
           ),
         )
+        if (beforeClassChange.managedClassSpellChoices?.length) {
+          pendingHistory = groupPlayerHistory(
+            pendingHistory,
+            captureSpellHistory(
+              beforeClassChange,
+              character,
+              beforeClassChange.managedClassSpellChoices.map(({ slot }) => slot),
+            ),
+          )
+        }
       }
       if (stepId === 'background' && background) {
         if (
@@ -459,7 +539,14 @@ export function CharacterCreationWizard({
         setChoicesDraft({
           rulesKey,
           raceSnapshot,
-          store: createCharacterEditingDraft(character),
+          raceHistoryIds,
+          store: createCharacterEditingDraft(character, {
+            creating: true,
+            initialHistory: retainCreatorEquipmentHistory(
+              retainActiveChoiceHistory(pendingHistory, character),
+              character,
+            ),
+          }),
         })
       }
       setOriginDraftError(undefined)
@@ -472,6 +559,7 @@ export function CharacterCreationWizard({
     open,
     stepId,
     raceSnapshot,
+    raceStore,
     previousRace,
     classEntity,
     choicesDraft,
@@ -516,7 +604,8 @@ export function CharacterCreationWizard({
           throw new RangeError(
             'Content changed. Review the current selections before creating the character.',
           )
-        const draft = originDraftStore?.getState().activeCharacter
+        const editing = originDraftStore?.getState()
+        const draft = editing?.activeCharacter
         if (
           !draft ||
           draft.background !== background?.name ||
@@ -561,12 +650,28 @@ export function CharacterCreationWizard({
           context.abilityScores.total,
           context.effects.sourceDeclarations,
         )
-        const saved = await addCharacter({
-          ...character,
-          ...(character.hitPointsInitialized && {
-            hitPoints: { ...character.hitPoints, current: maximum },
-          }),
-        })
+        const baseAbilityHistory = abilityHistory.current.length
+          ? abilityHistory.current
+          : captureAbilityAssignment(null, readAbilityAssignment(character))
+        const saved = await addCharacter(
+          {
+            ...character,
+            ...(character.hitPointsInitialized && {
+              hitPoints: { ...character.hitPoints, current: maximum },
+            }),
+          },
+          [
+            ...captureOriginChoiceHistory({}, character, 'identities'),
+            ...[
+              ...baseAbilityHistory,
+              ...retainCreatorOriginHistory(originHistory.current, character).filter(
+                ({ kind }) =>
+                  kind !== 'origin-racial-abilities' || character.originSystem !== '2024',
+              ),
+              ...retainActiveChoiceHistory(editing?.pendingHistory ?? [], character),
+            ].sort((left, right) => left.at.localeCompare(right.at)),
+          ],
+        )
         setActiveCharacter(saved.id)
         resetAndClose()
         toast.success('Character created')
@@ -620,7 +725,13 @@ export function CharacterCreationWizard({
       if (
         !current ||
         current.scope !== overlapDraft.scope ||
-        current.overlaps.length !== overlapDraft.overlaps.length
+        current.store !== overlapDraft.store ||
+        current.store.getState().editSession !== overlapDraft.editSession ||
+        current.overlaps.length !== overlapDraft.overlaps.length ||
+        current.overlaps.some((overlap) => {
+          const opening = overlapDraft.overlaps.find(({ id }) => id === overlap.id)
+          return !opening || JSON.stringify(opening.feat) !== JSON.stringify(overlap.feat)
+        })
       )
         throw new RangeError('The overlapping choices changed. Return to the step and try again.')
 
@@ -641,23 +752,90 @@ export function CharacterCreationWizard({
           toolPools,
           wizardData.spells,
           current.calculation.classChoices,
+          {
+            feats: wizardData.feats,
+            languageRules: wizardData,
+            effectiveCharacter: (draft) =>
+              getCachedCharacterCalculationContext(draft, wizardData, gameData?.lookups).character,
+          },
         )
         const { data } = parseCharacterUpdate(character, {
           ...result.characterPatch,
           provenance: result.provenanceUpdate,
         })
         if (!data) throw new Error('Could not save the replacement choices. Try again.')
-        return data
+        const languageIds = new Set(
+          picks.flatMap(({ domain, choiceId, feat, guided }) =>
+            domain === 'languages' && !feat && !guided ? [choiceId] : [],
+          ),
+        )
+        const proficiencyIds = new Set(
+          picks.flatMap(({ domain, choiceId, feat, guided }) =>
+            domain !== 'languages' && !feat && !guided ? [choiceId] : [],
+          ),
+        )
+        return {
+          data,
+          changes: result.skilledChanges,
+          featSetupChanges: result.featSetupChanges.flatMap(captureFeatSetupHistory),
+          classChanges: captureClassChoiceHistory(character, data),
+          languageChanges: captureLanguageChoiceHistory(
+            character,
+            data,
+            character.provenance.choices.filter(({ id }) => languageIds.has(id)),
+          ),
+          proficiencyChanges: captureProficiencyChoiceHistory(character, data, proficiencyIds),
+        }
       }
       if (replacements.length) {
         const next = prepareDraft(current.character, replacements)
+        const changes = [
+          ...captureSkilledSkillHistory(next.changes),
+          ...next.featSetupChanges,
+          ...next.languageChanges,
+          ...next.classChanges,
+          ...next.proficiencyChanges,
+        ]
+        const operationId = changes[0]?.operationId
+        const events = operationId ? changes.map((entry) => ({ ...entry, operationId })) : []
         const raceReplacements = replacements.filter(({ scope }) => scope === 'race')
         if (current.store !== current.raceStore && raceReplacements.length) {
           const race = prepareDraft(current.race, raceReplacements)
-          current.raceStore.setState({ activeCharacter: race })
-          setChoicesDraft((draft) => draft && { ...draft, raceSnapshot: race })
+          const raceAddresses = new Set(race.changes.map(skilledHistoryAddressKey))
+          const raceFeatSetups = new Set(race.featSetupChanges.map(featSetupHistoryAddress))
+          const raceLanguages = new Set(race.languageChanges.map(languageHistoryAddressKey))
+          const raceProficiencies = new Set(race.proficiencyChanges.map(({ choiceId }) => choiceId))
+          const raceHistory = [
+            ...current.raceStore.getState().pendingHistory,
+            ...events.filter((event) => {
+              if (event.kind === 'language-choice')
+                return raceLanguages.has(languageHistoryAddressKey(event))
+              if (event.kind === 'proficiency-choice') return raceProficiencies.has(event.choiceId)
+              if (event.kind === 'feat-setup')
+                return raceFeatSetups.has(featSetupHistoryAddress(event))
+              return (
+                event.kind === 'skilled-skills' &&
+                raceAddresses.has(skilledHistoryAddressKey(event))
+              )
+            }),
+          ]
+          current.raceStore.setState({
+            activeCharacter: race.data,
+            pendingHistory: raceHistory,
+          })
+          setChoicesDraft(
+            (draft) =>
+              draft && {
+                ...draft,
+                raceSnapshot: race.data,
+                raceHistoryIds: new Set(raceHistory.map(({ id }) => id)),
+              },
+          )
         }
-        current.store.setState({ activeCharacter: next })
+        current.store.setState(({ pendingHistory }) => ({
+          activeCharacter: next.data,
+          pendingHistory: [...pendingHistory, ...events],
+        }))
       }
       for (const overlap of current.overlaps) {
         if (!overlapDraft.picks[overlap.id])
@@ -682,6 +860,8 @@ export function CharacterCreationWizard({
         document.activeElement instanceof HTMLElement ? document.activeElement : null
       setValidationError(null)
       setOverlapDraft({
+        store: current.store,
+        editSession: current.store.getState().editSession,
         scope: current.scope,
         overlaps,
         replacementCount: getCreatorReplacementCount(overlaps),
@@ -771,6 +951,22 @@ export function CharacterCreationWizard({
       ) {
         originalValues.current[key] = characterData[key as keyof CharacterWizardData]
       }
+    }
+    if (changed) {
+      const opening = originForm(characterData)
+      const closing = originForm({ ...characterData, ...normalizedUpdates })
+      if ('abilityScores' in normalizedUpdates || 'abilityScoreMethod' in normalizedUpdates) {
+        abilityHistory.current.push(
+          ...captureAbilityAssignment(
+            { method: opening.abilityScoreMethod, scores: opening.abilityScores },
+            { method: closing.abilityScoreMethod, scores: closing.abilityScores },
+          ),
+        )
+      }
+      originHistory.current = [
+        ...retainCreatorOriginHistory(originHistory.current, closing, opening),
+        ...captureOriginChoiceHistory(opening, closing, 'options'),
+      ]
     }
     setCharacterData((previous) => ({ ...previous, ...normalizedUpdates }))
     setValidationError(null)

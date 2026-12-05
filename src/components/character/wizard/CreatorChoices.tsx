@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { FeatOptionsModal } from '@/components/modals/FeatOptionsModal'
@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/select'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceMutations'
+import { useLanguageChoiceMutations } from '@/hooks/character/useLanguageChoiceMutations'
 import { useSpellProfileMutations } from '@/hooks/character/useSpellProfileMutations'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
@@ -33,12 +34,13 @@ import { NativeRacialSpellControls } from '@/pages/spells/components/NativeRacia
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Feat5e } from '@/types/5etools'
-import type { FeatOptionSelections } from '@/types/character'
+import type { Character, FeatOptionSelections } from '@/types/character'
 import { CreatorChoicePill, CreatorSpellPills, RaceChoiceRow } from '../RaceChoiceRow'
 import {
   type CreatorChoiceScope,
   getCreatorChoiceGroups,
   getCreatorFeatSetupStatus,
+  getCreatorRaceProficiencyReader,
   getCreatorRacialSpellOptions,
 } from './creatorChoiceGroups'
 
@@ -51,6 +53,7 @@ const workbenchProficiencyCopy = {
 export function CreatorChoices({
   scope,
   groups,
+  laterOriginDraft,
   editFeatsHere = true,
   focusedChoiceId,
   exactChoiceId,
@@ -61,6 +64,7 @@ export function CreatorChoices({
 }: {
   scope: CreatorChoiceScope
   groups?: ReturnType<typeof getCreatorChoiceGroups>
+  laterOriginDraft?: Character
   editFeatsHere?: boolean
   focusedChoiceId?: string
   exactChoiceId?: string
@@ -75,7 +79,15 @@ export function CreatorChoices({
   const gameData = useGameDataStore((state) => state.gameData)
   const pickerOpening = useRef({ character, gameData })
   const rules = useFilteredGameData()
-  const featActions = useFeatProvenanceMutations()
+  const readAdditionalSkills = useCallback(
+    (draft: Character, feats: readonly Feat5e[]) =>
+      laterOriginDraft
+        ? getCreatorRaceProficiencyReader(draft, laterOriginDraft, feats)('skills')
+        : [],
+    [laterOriginDraft],
+  )
+  const featActions = useFeatProvenanceMutations(readAdditionalSkills)
+  const confirmLanguage = useLanguageChoiceMutations()
   const profiles = context?.character.spells.spellProfiles ?? []
   const spellActions = useSpellProfileMutations(profiles)
   const [featChoiceId, setFeatChoiceId] = useState(initialFeatChoiceId)
@@ -283,7 +295,23 @@ export function CreatorChoices({
         const conflicts = conflictingProficiencies.get(choice.id)?.grants
         const update = (name: string, adding: boolean) => {
           if (store.getState().activeCharacter !== character) return
-          if (domain !== 'tools') {
+          if (domain === 'languages') {
+            const next = adding
+              ? [...selected, name]
+              : selected.filter((item) => normalizeKey(item) !== normalizeKey(name))
+            const accepted = confirmLanguage(choice, selected, next, {
+              capture: initialLanguagePicks === undefined,
+              additionalLanguages: laterOriginDraft
+                ? getCreatorRaceProficiencyReader(
+                    character,
+                    laterOriginDraft,
+                    rules.feats,
+                  )('languages')
+                : [],
+            })
+            if (!accepted)
+              toast.info('That language choice has changed. Review the available options.')
+          } else if (domain !== 'tools') {
             featActions.resolveChoiceSelection(domain, name, adding, choice.id)
           } else {
             const result = resolveConcreteToolChoiceCommand(
@@ -468,10 +496,20 @@ export function CreatorChoices({
             featOptions.target.grantVariant,
           )}
           proficientSkillNames={context.character.proficiencies.skills}
+          additionalProficientSkillNames={
+            laterOriginDraft ? readAdditionalSkills(character, rules.feats) : undefined
+          }
           onDismiss={() => setFeatOptions(undefined)}
           onFinish={(values) => {
-            featActions.commitFeatWithOptions(featOptions.target, values, rules.spells)
-            setFeatOptions(undefined)
+            if (
+              featActions.editFeatWithOptions(
+                featOptions.target,
+                featOptions.options ?? {},
+                values,
+                rules.spells,
+              )
+            )
+              setFeatOptions(undefined)
           }}
         />
       )}

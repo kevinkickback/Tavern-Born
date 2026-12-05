@@ -1,13 +1,14 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
 import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
-import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
+import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
+import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
+import { captureFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
+import { captureSkilledSkillHistory } from '@/lib/character/characterSkilledHistory'
 import type { CharacterCommandResult } from '@/lib/character/commands/commandResult'
+import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
 import {
-  clearFeatOptionsCommand,
-  commitFeatOptionsCommand,
-  editFeatOptionsCommand,
   type FeatOptionTarget,
   removeFeatChoiceCommand,
   replaceBonusFeatSelectionsCommand,
@@ -17,19 +18,29 @@ import {
   type SelectedFeat,
 } from '@/lib/character/commands/featCommands'
 import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
-import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
-import { canChangeSkilledSkills } from '@/lib/character/featSkillSelections'
+import { withAdditionalFeatSkillProficiencies } from '@/lib/character/featSkillSelections'
 import type { ChoiceDomain, ProvenanceLedger } from '@/lib/provenance/types'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { emptyProvenance } from '@/store/characterStore'
-import type { Spell5e } from '@/types/5etools'
-import type { FeatOptionSelections } from '@/types/character'
+import { useGameDataStore } from '@/store/gameDataStore'
+import type { Feat5e, Spell5e } from '@/types/5etools'
+import type { Character, FeatOptionSelections } from '@/types/character'
 
-export function useFeatProvenanceMutations() {
+export function useFeatProvenanceMutations(
+  readAdditionalSkills?: (character: Character, feats: readonly Feat5e[]) => readonly string[],
+) {
   const editingStore = useCharacterEditingStore()
+  const mountedStore = useRef<typeof editingStore | null>(editingStore)
+  useLayoutEffect(() => {
+    mountedStore.current = editingStore
+    return () => {
+      mountedStore.current = null
+    }
+  }, [editingStore])
   const character = useStore(editingStore, (state) => state.activeCharacter)
+  const characterId = character?.id
+  const editSession = useStore(editingStore, (state) => state.editSession)
   const updateCharacter = useStore(editingStore, (state) => state.updateCharacter)
-  const { feats } = useFilteredGameData()
   const calculation = useCharacterCalculationContext(character)
   const ledger = useMemo<ProvenanceLedger>(
     () => character?.provenance ?? emptyProvenance(),
@@ -103,38 +114,6 @@ export function useFeatProvenanceMutations() {
     [character, ledger, applyCommand],
   )
 
-  const commitFeatWithOptions = useCallback(
-    (feat: FeatOptionTarget, selections: FeatOptionSelections, allSpells?: Spell5e[]) => {
-      if (!character) return
-      if (
-        !canChangeSkilledSkills(
-          character,
-          calculation?.character ?? character,
-          feat,
-          selections,
-          feats,
-        )
-      ) {
-        toast.info('Choose skills you are not already proficient in.')
-        return
-      }
-      if (
-        !canChangeFeatExpertise(
-          character,
-          calculation?.character ?? character,
-          feat,
-          selections,
-          feats,
-        )
-      ) {
-        toast.info('Expertise needs a current proficient skill without another Expertise grant.')
-        return
-      }
-      applyCommand(commitFeatOptionsCommand(character, ledger, feat, selections, allSpells))
-    },
-    [character, ledger, applyCommand, calculation, feats],
-  )
-
   const editFeatWithOptions = useCallback(
     (
       feat: FeatOptionTarget,
@@ -142,44 +121,57 @@ export function useFeatProvenanceMutations() {
       newSelections: FeatOptionSelections,
       allSpells?: Spell5e[],
     ) => {
-      if (!character) return
-      if (
-        !canChangeSkilledSkills(
-          character,
-          calculation?.character ?? character,
-          feat,
-          newSelections,
-          feats,
+      try {
+        const {
+          activeCharacter: latest,
+          editSession: currentSession,
+          updateCharacter,
+        } = editingStore.getState()
+        if (
+          mountedStore.current !== editingStore ||
+          !latest ||
+          latest.id !== characterId ||
+          currentSession !== editSession
         )
-      ) {
-        toast.info('Choose skills you are not already proficient in.')
-        return
-      }
-      if (
-        !canChangeFeatExpertise(
-          character,
-          calculation?.character ?? character,
-          feat,
-          newSelections,
-          feats,
+          throw new RangeError('The character changed. Reopen the feat choices.')
+        const { gameData } = useGameDataStore.getState()
+        const rules = filterCharacterGameData(gameData, {
+          allowedSources: latest.allowedSources,
+          originSystem: latest.originSystem,
+          preferNewerPrintings: latest.variantRules?.preferNewerPrintings,
+        })
+        const current = getCachedCharacterCalculationContext(latest, rules, gameData?.lookups)
+        const result = confirmFeatOptionsCommand(latest, feat, oldOptions, newSelections, {
+          effectiveCharacter: withAdditionalFeatSkillProficiencies(
+            current.character,
+            readAdditionalSkills?.(latest, rules.feats),
+          ),
+          feats: rules.feats,
+          spells: allSpells,
+          catalogs: current.classChoices.catalogs,
+        })
+        updateCharacter(
+          latest.id,
+          { ...result.characterPatch, provenance: result.provenanceUpdate },
+          result.skilledChange
+            ? captureSkilledSkillHistory([result.skilledChange])
+            : captureFeatSetupHistory(result.featSetupChange),
         )
-      ) {
-        toast.info('Expertise needs a current proficient skill without another Expertise grant.')
-        return
+        if (editingStore.getState().activeCharacter === latest)
+          throw new RangeError('The feat choices could not be applied to the draft.')
+        return true
+      } catch (error) {
+        toast.info(error instanceof Error ? error.message : 'The feat choices could not be saved.')
+        return false
       }
-      applyCommand(
-        editFeatOptionsCommand(character, ledger, feat, oldOptions, newSelections, allSpells),
-      )
     },
-    [character, ledger, applyCommand, calculation, feats],
+    [editingStore, characterId, editSession, readAdditionalSkills],
   )
 
   const clearFeatWithOptions = useCallback(
-    (feat: FeatOptionTarget, oldOptions: FeatOptionSelections) => {
-      if (!character) return
-      applyCommand(clearFeatOptionsCommand(character, ledger, feat, oldOptions))
-    },
-    [character, ledger, applyCommand],
+    (feat: FeatOptionTarget, oldOptions: FeatOptionSelections) =>
+      editFeatWithOptions(feat, oldOptions, {}),
+    [editFeatWithOptions],
   )
 
   return {
@@ -188,7 +180,6 @@ export function useFeatProvenanceMutations() {
     resolveFeatChoiceSelection,
     removeFeatChoiceSelection,
     resolveChoiceSelection,
-    commitFeatWithOptions,
     editFeatWithOptions,
     clearFeatWithOptions,
   }

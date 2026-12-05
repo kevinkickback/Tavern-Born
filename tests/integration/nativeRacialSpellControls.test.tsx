@@ -228,6 +228,8 @@ test('actual revised Tiefling selects all four native members, replaces the suit
   await user.click(setup.getByRole('combobox', { name: 'Tiefling spell suite' }))
   await user.click(screen.getByRole('option', { name: 'Abyssal' }))
   let character = reopened()
+  const firstSuite = character.spells.spellProfiles.find((profile) => profile.type === 'racial')
+    ?.racial?.suite?.id
   expect(screen.getByText('Racial Spellcasting')).toBeTruthy()
   expect(character.spells.spellProfiles.find((profile) => profile.type === 'racial')).toMatchObject(
     {
@@ -244,6 +246,8 @@ test('actual revised Tiefling selects all four native members, replaces the suit
   await user.click(setup.getByRole('combobox', { name: 'Tiefling spell suite' }))
   await user.click(screen.getByRole('option', { name: 'Chthonic' }))
   character = reopened()
+  const secondSuite = character.spells.spellProfiles.find((profile) => profile.type === 'racial')
+    ?.racial?.suite?.id
   expect(Object.keys(character.provenance.spells)).toEqual([
     'thaumaturgy',
     'chill touch',
@@ -259,6 +263,15 @@ test('actual revised Tiefling selects all four native members, replaces the suit
   character = reopened()
   expect(character.provenance.spells).toEqual({})
   expect(screen.queryByText('Racial Spellcasting')).toBeNull()
+  expect(character.history).toBeUndefined()
+  await act(async () => useCharacterStore.getState().saveActiveCharacter())
+  character = reopened()
+  const context = { parent: { name: 'Tiefling', source: 'XPHB' } }
+  expect(character.history?.entries).toMatchObject([
+    { kind: 'racial-spell-suite', context, before: null, after: firstSuite },
+    { kind: 'racial-spell-suite', context, before: firstSuite, after: secondSuite },
+    { kind: 'racial-spell-suite', context, before: secondSuite, after: null },
+  ])
   act(() => {
     setActiveCharacter(character)
     install([race])

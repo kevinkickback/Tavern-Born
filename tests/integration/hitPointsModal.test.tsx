@@ -139,7 +139,7 @@ describe('HitPointsModal', () => {
     expect(updated?.hitPointsInitialized).toBe(true)
   })
 
-  test('opens an older uninitialized character at full health', async () => {
+  test('shows default full health without persisting it unless Current HP is edited', async () => {
     const character = makeCharacterFixture({
       classProgression: [{ name: 'Fighter', source: 'PHB', levels: 1 }],
       hitPoints: { current: 0, temporary: 0 },
@@ -155,9 +155,13 @@ describe('HitPointsModal', () => {
 
     expect((screen.getByLabelText('Current HP') as HTMLInputElement).value).toBe('10')
     await user.click(screen.getByRole('button', { name: 'Save' }))
+    expect(useCharacterStore.getState().activeCharacter).toBe(character)
 
+    await user.clear(screen.getByLabelText('Current HP'))
+    await user.type(screen.getByLabelText('Current HP'), '0')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
     const updated = useCharacterStore.getState().activeCharacter
-    expect(updated?.hitPoints.current).toBe(10)
+    expect(updated?.hitPoints.current).toBe(0)
     expect(updated?.hitPointsInitialized).toBe(true)
   })
 

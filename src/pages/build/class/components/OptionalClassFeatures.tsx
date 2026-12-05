@@ -5,6 +5,7 @@ import { CreatorChoicePill, RaceChoiceRow } from '@/components/character/RaceCho
 import { WorkbenchChoiceSelect } from '@/components/character/WorkbenchChoiceSelect'
 import { Button } from '@/components/ui/button'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
+import { useCommitClassChoice } from '@/hooks/character/useCommitClassChoice'
 import { decodeClassProficiencyChoiceId } from '@/lib/5etools/classProficiencyIdentity'
 import { decodeNaturalExplorerChoiceId } from '@/lib/5etools/naturalExplorerIdentity'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
@@ -149,6 +150,7 @@ export function optionalClassFeaturesOwnDiagnostic(
 
 export function OptionalClassFeatures(props: OptionalClassFeaturesProps) {
   const editingStore = useCharacterEditingStore()
+  const commitClassChoice = useCommitClassChoice()
   const { character, activity, renderContent, onSelectFeature, exactAdoption } = props
   const calculation = useCharacterCalculationContext(character)
   const sourceData = useGameDataStore((state) => state.gameData)
@@ -185,11 +187,7 @@ export function OptionalClassFeatures(props: OptionalClassFeaturesProps) {
         getOptionalClassFamilyKeys(character, request),
         calculation?.classChoices.spellContext,
       )
-      if (Object.keys(result.characterPatch).length)
-        editingStore.getState().updateCharacter(latest.id, {
-          ...result.characterPatch,
-          provenance: result.provenanceUpdate,
-        })
+      commitClassChoice(latest, result)
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'The optional feature could not be changed.',

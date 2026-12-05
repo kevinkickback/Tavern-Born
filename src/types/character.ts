@@ -2,6 +2,7 @@ import type { ProvenanceLedger } from '@/lib/provenance/types'
 import type { FeatOptionSelections } from '@/types/feat'
 import type { ItemPropertyReference } from './5etools'
 import type { CharacterAction } from './actions'
+import type { CharacterHistory } from './characterHistory'
 import type { ManagedClassSpellChoice } from './classCasting'
 import type { CharacterEffect } from './effects'
 
@@ -280,6 +281,7 @@ export interface Character {
 
   /** Exact level-earned class spell choices; source loss retains occupied reservations. */
   managedClassSpellChoices?: ManagedClassSpellChoice[]
+  history?: CharacterHistory
   /** Monotonic allocation/earned-slot lifetime watermark; Clear retains it and slot removal advances it. */
   managedClassSpellRevision?: number
 

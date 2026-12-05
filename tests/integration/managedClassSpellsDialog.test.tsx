@@ -35,6 +35,10 @@ import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { ManagedClassSpellsDialog } from '@/pages/build/class/components/ManagedClassSpellsDialog'
 import { useClassSpellChoiceController } from '@/pages/build/class/hooks/useClassSpellChoiceController'
 import { SpellsPage } from '@/pages/spells/SpellsPage'
+import {
+  CharacterEditingContext,
+  createCharacterEditingDraft,
+} from '@/store/characterEditingContext'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Class5e, ClassFeature, Spell5e } from '@/types/5etools'
@@ -670,6 +674,9 @@ describe('Class spell Finish and current-state adapter', () => {
     clearLearned()
     await choose(1, 'Shield', 'Spell')
     expect(screen.getByText('Shield (XPHB)')).toBeTruthy()
+    expect(
+      screen.getByText('The preparation request for Magic Missile (XPHB) will be cleared.'),
+    ).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
     const replaced = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
     expect(wizardProfile(replaced)?.spellsKnown).toContain('Shield|XPHB')
@@ -762,6 +769,43 @@ describe('Class spell Finish and current-state adapter', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reopen spell choices' }))
     expect(mastery().getByText('Chosen')).toBeTruthy()
+  })
+
+  test('changing a learned spell warns about a dependent mastery from a different level', () => {
+    const character = classicWizard()
+    installWizard(character)
+    const saved = seedWizardBook(character, [
+      [
+        [
+          ['class', 'wizard', 'phb'],
+          'class-spellbook',
+          'class-feature|spellcasting|wizard|phb|1|phb',
+          1,
+          0,
+        ],
+        'Shield',
+      ],
+      [
+        [
+          ['class', 'wizard', 'phb'],
+          'class-spellbook-specialty',
+          'class-feature|spell mastery|wizard|phb|18|phb',
+          18,
+          0,
+        ],
+        'Shield',
+      ],
+    ])
+    render(<Flow />)
+    clearLearned()
+    expect(
+      screen.getByText('Shield (PHB) will no longer be available through Spell Mastery.'),
+    ).toBeTruthy()
+    expect(useCharacterStore.getState().activeCharacter).toBe(saved)
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    expect(useCharacterStore.getState().activeCharacter?.managedClassSpellChoices).toEqual([
+      saved.managedClassSpellChoices![1],
+    ])
   })
 
   test('Spells Sources shows a current fixed subclass grant once', async () => {
@@ -946,12 +990,62 @@ describe('Class spell Finish and current-state adapter', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reopen spell choices' }))
     await choose(1, 'Light')
+    const withdrawn = {
+      ...gameData,
+      spells: gameData.spells.filter(({ name, source }) => name !== 'Light' || source !== 'PHB'),
+    }
+    withdrawn.lookups = buildGameDataLookups(withdrawn)
+    await act(async () => {
+      await useGameDataStore.setState({ gameData: withdrawn })
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    expect(errors).toHaveBeenCalledTimes(2)
+    expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(newer)
     await act(async () => {
       await useGameDataStore.setState({ gameData: { ...gameData } })
     })
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
-    expect(errors).toHaveBeenLastCalledWith(expect.stringContaining('sources changed'))
-    expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(newer)
+    expect(
+      useCharacterStore
+        .getState()
+        .activeCharacter?.managedClassSpellChoices?.map(({ target }) => target.name),
+    ).toEqual(['Message', 'Light'])
+  })
+
+  test('an opening picker cannot commit after reopening the same saved character', async () => {
+    const errors = vi.spyOn(toast, 'error')
+    const saved = initial()
+    install(saved)
+    render(<Flow />)
+    await choose(1, 'Light')
+    act(() => {
+      useCharacterStore.getState().setActiveCharacter(null)
+      useCharacterStore.getState().setActiveCharacter(saved.id)
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('character changed'))
+    expect(useCharacterStore.getState().activeCharacter).toBe(saved)
+    expect(useCharacterStore.getState().hasUnsavedChanges()).toBe(false)
+  })
+
+  test('a picker cannot finish into an abandoned scoped draft', async () => {
+    const errors = vi.spyOn(toast, 'error')
+    const saved = initial()
+    install(saved)
+    const openingDraft = createCharacterEditingDraft(saved)
+    const replacementDraft = createCharacterEditingDraft(saved)
+    const flow = (store: typeof openingDraft) => (
+      <CharacterEditingContext.Provider value={store}>
+        <Flow />
+      </CharacterEditingContext.Provider>
+    )
+    const { rerender } = render(flow(openingDraft))
+    await choose(1, 'Light')
+    rerender(flow(replacementDraft))
+    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    expect(errors).toHaveBeenCalledWith(expect.stringContaining('character changed'))
+    expect(openingDraft.getState().activeCharacter).toBe(saved)
+    expect(replacementDraft.getState().activeCharacter).toBe(saved)
   })
 
   test('a valid same-spell policy change replaces the old unavailable status', async () => {
@@ -1037,6 +1131,38 @@ describe('Class spell Finish and current-state adapter', () => {
     expect(cleared.managedClassSpellChoices).toEqual([])
     expect(cleared.managedClassSpellRevision).toBe(1)
     expect(characterPersistenceSchema.safeParse(cleared).success).toBe(true)
+  })
+
+  test('Creator keeps the last unavailable saved spell reachable for exact recovery', () => {
+    const character = initial()
+    const [owner] = character.classProgression
+    const saved = authorManagedClassSpellFixture(character, fixture, [
+      {
+        owner,
+        domain: 'class-cantrip',
+        gain: 1,
+        targets: [{ name: 'Light', source: 'PHB' }],
+      },
+    ])
+    install(saved)
+    const withdrawn = { ...gameData, spells: [] }
+    withdrawn.lookups = buildGameDataLookups(withdrawn)
+    useGameDataStore.setState({ gameData: withdrawn })
+    const onAvailabilityChange = vi.fn()
+    render(
+      <GuidedLevelChoices
+        character={saved}
+        entry={owner}
+        onAvailabilityChange={onAvailabilityChange}
+      />,
+    )
+    expect(onAvailabilityChange).toHaveBeenLastCalledWith(true)
+    expect(screen.getByText('Light (PHB) · Unavailable')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /^Edit spells$/ }))
+    expect(screen.getByRole('dialog', { name: 'Bard spells at level 1' })).toBeTruthy()
+    expect(
+      within(screen.getByRole('group', { name: 'Cantrip 1' })).getByText('Light (PHB)'),
+    ).toBeTruthy()
   })
 
   test('Finish rejects an empty draft from a removed class lifetime and reopening captures the new one', async () => {

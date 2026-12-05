@@ -9,6 +9,7 @@ import {
 } from '@/lib/character/commands/featCommandIdentity'
 import { getFixedFeatOptionKey, resolveFixedFeatGrant } from '@/lib/featGrants'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { SourceTag } from '@/lib/provenance/types'
 import type { Feat5e } from '@/types/5etools'
 import type { Character, Feat, FeatOptionSelections } from '@/types/character'
@@ -35,7 +36,8 @@ export function getFeatSetupFocusKey(
   ])
 }
 
-type FeatSetupTarget = FeatOptionTarget & Pick<Feat, 'className' | 'classSource' | 'classLevel'>
+type FeatSetupTarget = FeatOptionTarget &
+  Pick<Feat, 'className' | 'classSource' | 'classLevel' | 'epicBoonTarget'>
 
 interface FeatSetupOwner {
   provider?: SourceTag
@@ -134,4 +136,30 @@ export function getFeatSetupOwners(
 
 export function featSetupOwnerTarget(owner: FeatSetupOwner): string {
   return `/feats?${new URLSearchParams({ feat: owner.target.name, source: owner.target.source, view: owner.view, focus: 'feat', featOwner: owner.focusKey }).toString()}`
+}
+
+/** Fixed providers with the same variant use one persisted setup. */
+export function resolveFeatSetupOwner(
+  character: Character,
+  feats: readonly Feat5e[],
+  target: FeatOptionTarget,
+) {
+  const ownerKinds = [
+    target.selectionKind,
+    target.provenanceChoiceId,
+    target.classFeatChoiceId,
+    target.fixedGrant || target.grantVariant !== undefined,
+  ].filter(Boolean)
+  const wanted = getFeatOptionOwnerKey(target)
+  if (ownerKinds.length !== 1 || !wanted || !target.source?.trim()) return undefined
+  const printing = getFeatSelectionKey(target)
+  return getFeatSetupOwners(character, feats).find((row) => {
+    const key = getFeatOptionOwnerKey(row.target)
+    return (
+      getFeatSelectionKey(row.target) === printing &&
+      (wanted.startsWith('fixed:')
+        ? normalizeOwnerIdentity(key) === normalizeOwnerIdentity(wanted)
+        : key === wanted)
+    )
+  })
 }
