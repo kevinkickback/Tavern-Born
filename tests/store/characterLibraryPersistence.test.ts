@@ -796,11 +796,12 @@ describe('acknowledged character library in IndexedDB', () => {
       policy: 'default' as const,
       prepared: false,
     }))
+    const entryCount = 256
     const entries = Array.from(
-      { length: 13000 },
+      { length: entryCount },
       (_, index): CharacterHistory['entries'][number] => ({
         id: uuid(index + 1),
-        operationId: uuid(index + 15000),
+        operationId: uuid(index + entryCount + 1),
         at: '2026-12-03T00:00:00.000Z',
         actor: 'player',
         kind: 'managed-spell',
@@ -820,12 +821,15 @@ describe('acknowledged character library in IndexedDB', () => {
     const character = characterPersistenceSchema.parse(
       makeCharacterFixture({
         name: 'Long-running Wizard',
-        portrait: 'data:image/png;base64,',
+        details: { backstory: '' },
         history: { version: 1, entries },
       }),
     )
-    character.portrait += 'A'.repeat(
-      MAX_CHARACTER_SIZE - new Blob([JSON.stringify(character)]).size,
+    const paddingSize = MAX_CHARACTER_SIZE - new Blob([JSON.stringify(character)]).size
+    character.details = { ...character.details, backstory: 'A'.repeat(paddingSize) }
+    const withoutHistory = { ...character, history: undefined }
+    expect(new Blob([JSON.stringify(withoutHistory, null, 2)]).size).toBeLessThan(
+      MAX_CHARACTER_SIZE,
     )
     expect(new Blob([JSON.stringify(character, null, 2)]).size).toBeGreaterThan(MAX_CHARACTER_SIZE)
     const { text, filename } = prepareCharacterDownload(character)
