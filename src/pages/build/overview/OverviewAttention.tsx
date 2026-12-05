@@ -10,6 +10,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import { buildChoiceDestination, needsBuildAttention } from '@/lib/character/buildChoices'
 import { addReadinessFocus } from '@/lib/navigation/readinessFocus'
 import type { CharacterReadinessResult } from '@/lib/readiness/types'
 import { cn } from '@/lib/utils'
@@ -84,7 +85,16 @@ export function OverviewAttention({ readiness }: { readiness: CharacterReadiness
     <ul aria-label="Setup items" className={cn('grid min-w-0', !preview && 'gap-1.5')}>
       {items.map((issue, index) => {
         const required = issue.severity === 'blocking'
-        const destination = addReadinessFocus(issue.navigationTarget, issue.id)
+        const classChoice = readiness.buildChoices?.find(
+          (choice) =>
+            choice.editor?.kind === 'class-choice' &&
+            needsBuildAttention(choice) &&
+            choice.destination === issue.navigationTarget &&
+            choice.issueIds?.includes(issue.id),
+        )
+        const destination = classChoice
+          ? buildChoiceDestination(classChoice)
+          : addReadinessFocus(issue.navigationTarget, issue.id)
         const outsidePreview = preview && index >= previewCount
         const description = (
           <span className="min-w-0 flex-1 wrap-anywhere">

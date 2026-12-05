@@ -133,9 +133,10 @@ test('2014 Sorcerer previews and unlocks the two Tasha Metamagic options', async
   const adoption = section.getByRole('button', { name: 'Add Metamagic Options' })
   const openPicker = async () => {
     const group = within(screen.getByRole('group', { name: 'Metamagic' }))
-    expect(group.getByText('0 / 2 chosen')).toBeDefined()
     fireEvent.click(group.getByRole('button', { name: 'Choose' }))
-    return within(await screen.findByRole('dialog', { name: 'Choose Metamagic' }))
+    const picker = within(await screen.findByRole('dialog', { name: 'Choose Metamagic' }))
+    expect(picker.getByText(/^0\/2\b/)).toBeDefined()
+    return picker
   }
   const search = (picker: ReturnType<typeof within>, value: string) =>
     fireEvent.change(picker.getByPlaceholderText('Search available options'), {

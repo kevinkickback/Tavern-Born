@@ -385,7 +385,7 @@ test('configured reselect does not reopen ancestry; changing only ancestry prese
   const features = structuredClone(active().features)
   fireEvent.click(
     within(screen.getByRole('group', { name: 'Sorcerous Origin' })).getByRole('button', {
-      name: 'Change',
+      name: /^Edit$/,
     }),
   )
   await confirm()

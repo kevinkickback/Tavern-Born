@@ -27,7 +27,7 @@ export function OverviewSections({
   hitDicePools: HitPointsState['hitDicePools']
   skillChecks: SkillsState
 }) {
-  const readiness = useCharacterReadiness(character)
+  const readiness = useCharacterReadiness(character, true)
   const gameData = useGameDataStore((state) => state.gameData)
   const usingIncludedSrd = useGameDataStore(
     (state) => !!state.sessionBundledSource || state.dataSourceConfig?.type === 'bundled',
