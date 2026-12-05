@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { ManualEffectsEditor } from '@/components/character/ManualEffectsEditor'
+import { ManualEffectsForm, ManualEffectsList } from '@/components/character/ManualEffectsEditor'
 import { useCharacterStore } from '@/store/characterStore'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
@@ -14,7 +14,7 @@ function resetCharacter() {
   })
 }
 
-describe('ManualEffectsEditor', () => {
+describe('Manual effects controls', () => {
   beforeEach(resetCharacter)
 
   afterEach(() => {
@@ -24,7 +24,12 @@ describe('ManualEffectsEditor', () => {
 
   test('adds, suppresses, re-enables, and removes a typed manual adjustment', async () => {
     const user = userEvent.setup()
-    render(<ManualEffectsEditor />)
+    render(
+      <>
+        <ManualEffectsForm />
+        <ManualEffectsList />
+      </>,
+    )
 
     await user.type(screen.getByLabelText('What caused it?'), 'Table ruling')
     await user.type(screen.getByLabelText('Value'), '2')

@@ -34,12 +34,12 @@ import { CreatorChoices } from '../CreatorChoices'
 import { type CreatorChoiceCatalog, getCreatorChoiceGroups } from '../creatorChoiceGroups'
 import { sortCreatorOptions } from '../sortCreatorOptions'
 import type { StepProps } from '../types'
-import type { useCreatorRaceDraft } from '../useCreatorRaceDraft'
+import type { CreatorRaceView } from '../useCreatorDraftSession'
 
 interface RaceStepProps extends StepProps {
   races: Race5e[]
   recursiveLookup: RecursiveLookup
-  raceDraft?: ReturnType<typeof useCreatorRaceDraft>
+  raceDraft?: CreatorRaceView
   choiceCatalog?: CreatorChoiceCatalog
   laterOriginDraft?: Character
 }

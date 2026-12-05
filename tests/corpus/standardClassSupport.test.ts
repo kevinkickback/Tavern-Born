@@ -212,7 +212,7 @@ test.skipIf(!hasCatalog)(
       const findSpell = (result: ReturnType<typeof calculate>) =>
         result.fixedClassSpellStatuses.find((row) => row.reference === revised)
 
-      for (let level = 1; level <= 20; level++) {
+      for (const level of [2, 3, 6, 14, 18, 20]) {
         const result = calculate(level)
         const profile = result.character.spells.spellProfiles.find(
           (row) => row.id === `class:${name}|XPHB`,

@@ -2,7 +2,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, expectTypeOf, test } from 'vitest'
 import { getEffectiveCharacterMovement } from '@/lib/calculations/movement'
+import { resolveProficiencyChoiceCommand } from '@/lib/character/commands/featCommands'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
+import { applyRaceGrants } from '@/lib/provenance'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
 import type { Race5e } from '@/types/5etools'
 import {
@@ -26,7 +28,7 @@ describe('characterPersistenceSchema', () => {
     expect(result.success ? [] : result.error.issues).toEqual([])
   })
 
-  test('preserves sparse format 15 records and existing spell-slot normalization', () => {
+  test('preserves sparse current-format records and existing spell-slot normalization', () => {
     const character = makeCharacterFixture()
     const largeInteger = Number.MAX_SAFE_INTEGER + 1
     const stored = JSON.parse(
@@ -357,13 +359,50 @@ describe('characterPersistenceSchema', () => {
     const character = abilityCharacter()
     const record = character.provenance!.choices[0]
     const unrelated = [
-      { ...record, domain: 'skills' as const },
+      { ...record, domain: 'languages' as const },
       { ...record, sourceTag: { ...record.sourceTag, sourceType: 'manual' as const } },
       { ...record, sourceTag: { ...record.sourceTag, sourceType: 'class' as const } },
     ]
     character.provenance!.choices.unshift(...unrelated)
     const saved = characterPersistenceSchema.parse(character)
     expect(saved.provenance.choices.slice(0, 3)).toEqual(unrelated)
+  })
+
+  test('qualifies a subrace proficiency by parent printing and requires a unique live address', () => {
+    const parent = { name: 'Parent', source: 'TB|one' }
+    const child = {
+      name: 'Child',
+      source: 'TB',
+      skillProficiencies: [{ choose: { from: ['arcana'], count: 1 } }],
+    }
+    const character = makeCharacterFixture({
+      race: parent.name,
+      raceSource: parent.source,
+      subrace: child.name,
+      subraceSource: child.source,
+    })
+    character.provenance = applyRaceGrants(parent, child, character.provenance)
+    const choice = character.provenance.choices[0]
+    expect(characterPersistenceSchema.safeParse(character).success).toBe(true)
+    expect(choice.id).toBe(
+      JSON.stringify(['subrace', 'child', 'tb', ['parent', 'tb|one'], 'skills', 'choose:0']),
+    )
+    expect(
+      characterPersistenceSchema.safeParse({ ...character, raceSource: 'TB|two' }).success,
+    ).toBe(false)
+
+    character.provenance.choices.push({ ...choice, domain: 'languages' })
+    expect(characterPersistenceSchema.safeParse(character).success).toBe(false)
+    expect(
+      resolveProficiencyChoiceCommand(
+        character,
+        character.provenance,
+        'skills',
+        'arcana',
+        true,
+        choice.id,
+      ).provenanceUpdate,
+    ).toBe(character.provenance)
   })
 
   test.each([

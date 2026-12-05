@@ -132,6 +132,7 @@ test('skips GitHub resource reads for the same verified SHA and stages a changed
 test.each([
   'warning',
   'legacy',
+  'inventory',
   'schema',
   'generation',
 ])('handles a %s cache without silently acknowledging a stale or incomplete check', async (condition) => {
@@ -144,6 +145,10 @@ test.each([
   if (condition === 'legacy' && state.dataSourceConfig?.type === 'remote')
     useGameDataStore.setState({
       dataSourceConfig: { ...state.dataSourceConfig, verifiedRevision: undefined },
+    })
+  if (condition === 'inventory' && state.dataSourceConfig?.type === 'remote')
+    useGameDataStore.setState({
+      dataSourceConfig: { ...state.dataSourceConfig, catalogInventoryVersion: undefined },
     })
   if (condition === 'schema')
     useGameDataStore.setState({
@@ -166,5 +171,16 @@ test.each([
     expect(github.fetch.mock.calls.some(([url]) => url.includes('raw.githubusercontent.com'))).toBe(
       true,
     )
+    if (condition === 'inventory') {
+      expect(
+        github.fetch.mock.calls.some(([url]) => url.endsWith('/gendata-variantrules.json')),
+      ).toBe(true)
+      github.fetch.mockClear()
+      expect(await loadCatalog(useGameDataStore.getState().dataSourceConfig!, true)).toEqual({
+        kind: 'applied',
+        changed: false,
+      })
+      expect(github.fetch).toHaveBeenCalledTimes(2)
+    }
   }
 })

@@ -29,6 +29,7 @@ export function projectProficiencyCommandResult(
       (result.characterPatch.managedClassSpellRevision ?? before.managedClassSpellRevision)
   )
     result = {
+      ...result,
       characterPatch: {
         ...result.characterPatch,
         managedClassSpellChoices: retained.managedClassSpellChoices,
@@ -55,6 +56,7 @@ export function projectProficiencyCommandResult(
     }
   next = projectOwnedProficiencies({ ...next, provenance: ledger }, catalogs).effective
   return {
+    ...result,
     characterPatch: { ...result.characterPatch, proficiencies: next.proficiencies },
     provenanceUpdate: next.provenance,
   }

@@ -823,7 +823,7 @@ export const useGameDataStore = create<GameDataState>()(
               ) !== false,
           )
           let prepared: Awaited<ReturnType<typeof materializeCatalogCandidate>> | undefined
-          let verifiedLibrary: string | undefined
+          let verifiedLibraryRevision: string | null | undefined
           if (
             !verifiedRestore &&
             !request?.confirmed &&
@@ -863,13 +863,13 @@ export const useGameDataStore = create<GameDataState>()(
                   computeGameDataFingerprint(accepted.data) === cached.contentFingerprint &&
                   savedCharactersSurviveRebuild(accepted.data, prepared.data, accepted.characters)
                 )
-                  verifiedLibrary = accepted.characterLibrary
+                  verifiedLibraryRevision = accepted.libraryRevision
               } catch {
                 // An unrecognized legacy payload can still be replaced through manual review.
               }
             }
           }
-          const compatibleRebuild = verifiedLibrary !== undefined
+          const compatibleRebuild = verifiedLibraryRevision !== undefined
           const restoring = verifiedRestore || (request?.confirmed && pending?.restoreWhenIdle)
           const stageCatalog = async (review: NonNullable<GameDataState['pendingCatalog']>) => {
             const recorded = rememberCheck(true, true, expectedCache)
@@ -1067,7 +1067,7 @@ export const useGameDataStore = create<GameDataState>()(
                     ? Promise.resolve(null)
                     : readCatalogActivationBasis(expectedCache ?? null),
                 next: { data: acceptedData, contentFingerprint: fingerprint },
-                commit: (characterHistory) => {
+                commit: (characterLibrary) => {
                   signal.throwIfAborted()
                   if (requestId !== activeLoadRequestId)
                     throw new Error('The catalog check was superseded.')
@@ -1081,8 +1081,8 @@ export const useGameDataStore = create<GameDataState>()(
                     config: acceptedConfig,
                     externalKeys: prepared?.keys,
                     expectedCache,
-                    characterLibrary: verifiedLibrary,
-                    ...(characterHistory && { characterHistory }),
+                    expectedLibraryRevision: verifiedLibraryRevision,
+                    characterLibrary,
                     ...(expectedCache !== undefined && { contentFingerprint: fingerprint }),
                   })
                 },
@@ -1097,7 +1097,7 @@ export const useGameDataStore = create<GameDataState>()(
               if (
                 error instanceof CatalogRestoreLibraryChanged &&
                 candidate &&
-                verifiedLibrary !== undefined
+                verifiedLibraryRevision !== undefined
               )
                 return stageRebuild(candidate)
               throw error

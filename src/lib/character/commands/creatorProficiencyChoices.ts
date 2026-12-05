@@ -4,7 +4,11 @@ import type { ProficiencyBlockDomain } from '@/lib/provenance/applyProficiencyBl
 import { normalizeKey } from '@/lib/provenance/normalization'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
-import type { FeatSetupHistoryChange, SkilledSkillChange } from '@/types/characterHistory'
+import type {
+  FeatSetupHistoryChange,
+  ProficiencyChoiceChange,
+  SkilledSkillChange,
+} from '@/types/characterHistory'
 import type { NormalizedCharacterChoice, NormalizedChoiceOptionReference } from '@/types/classRules'
 import type { ToolProficiencyPools } from '../toolProficiencyChoices'
 import {
@@ -46,14 +50,17 @@ export function replaceCreatorProficiencyChoices(
 ): CharacterCommandResult & {
   skilledChanges: SkilledSkillChange[]
   featSetupChanges: FeatSetupHistoryChange[]
+  proficiencyChoiceChanges: ProficiencyChoiceChange[]
 } {
   const catalogs = classAuthority.catalogs
   let current = character
   let patch: Partial<Character> = {}
+  const proficiencyChoiceChanges: ProficiencyChoiceChange[] = []
   const apply = (result: CharacterCommandResult) => {
     if (result.provenanceUpdate === current.provenance) return false
     patch = { ...patch, ...result.characterPatch }
     current = applyCharacterCommandResult(current, result)
+    if (result.proficiencyEdit) proficiencyChoiceChanges.push(...result.proficiencyEdit.changes)
     return true
   }
 
@@ -218,5 +225,6 @@ export function replaceCreatorProficiencyChoices(
     provenanceUpdate: current.provenance,
     skilledChanges,
     featSetupChanges,
+    proficiencyChoiceChanges,
   }
 }

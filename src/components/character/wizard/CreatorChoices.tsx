@@ -322,10 +322,14 @@ export function CreatorChoices({
               toolPools,
               context.classChoices.catalogs,
             )
-            store.getState().updateCharacter(character.id, {
-              ...result.characterPatch,
-              provenance: result.provenanceUpdate,
-            })
+            store
+              .getState()
+              .updateCharacter(
+                character.id,
+                { ...result.characterPatch, provenance: result.provenanceUpdate },
+                undefined,
+                result.proficiencyEdit,
+              )
           }
         }
         const copy =

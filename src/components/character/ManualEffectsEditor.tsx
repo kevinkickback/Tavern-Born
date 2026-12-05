@@ -355,12 +355,3 @@ export function ManualEffectsList() {
     </MechanicsList>
   )
 }
-
-export function ManualEffectsEditor() {
-  return (
-    <div className="space-y-5">
-      <ManualEffectsForm />
-      <ManualEffectsList />
-    </div>
-  )
-}

@@ -109,11 +109,11 @@ describe('provenance/applyClassGrants', () => {
       emptyProvenance(),
     )
 
-    const musicChoice = ledger.choices.find((choice) => choice.id.includes(':tools:generic:'))
+    const musicChoice = ledger.choices.find((choice) => choice.domain === 'tools')
     expect(musicChoice).toBeTruthy()
     expect(musicChoice?.chooseCount).toBe(3)
 
-    const skillsChoice = ledger.choices.find((choice) => choice.id.includes(':skills:choose'))
+    const skillsChoice = ledger.choices.find((choice) => choice.domain === 'skills')
     expect(skillsChoice).toBeTruthy()
     expect(skillsChoice?.chooseCount).toBe(2)
     expect(skillsChoice?.optionPool).toEqual(expect.arrayContaining(['arcana', 'history']))

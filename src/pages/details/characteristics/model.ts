@@ -13,34 +13,7 @@ export const CUSTOM_GRADIENT_PRESETS = [
 
 export const DEFAULT_CUSTOM_GRADIENT = CUSTOM_GRADIENT_PRESETS[0].key
 
-export interface CharacteristicsDraft {
-  playerName: string
-  gender: string
-  faith: string
-  alignment: string
-  lifestyle: string
-  age: string
-  height: string
-  weight: string
-  eyes: string
-  hair: string
-  skin: string
-  personalityTraits: string
-  ideals: string
-  bonds: string
-  flaws: string
-  goals: string
-  fears: string
-  backstory: string
-  appearance: string
-  organizationSelectionKey: string
-  organizationCustomName: string
-  organizationCustomDescription: string
-  organizationCustomImage: string
-  organizationCustomGradient: string
-}
-
-export function createCharacteristicsDraft(character?: Character | null): CharacteristicsDraft {
+export function getCharacteristicsFields(character?: Character | null) {
   const details = character?.details
 
   return {

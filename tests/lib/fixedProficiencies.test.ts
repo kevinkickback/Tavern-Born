@@ -19,7 +19,7 @@ import { resolveProficiencyChoiceCommand } from '@/lib/character/commands/featCo
 import { setHistoricalProficiencySetupCommand } from '@/lib/character/commands/historicalProficiencyCommands'
 import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
 import { getSkillExpertiseChoices } from '@/lib/character/skillExpertiseChoices'
-import { addGrant, makeSourceTag } from '@/lib/provenance'
+import { addGrant, applyBackgroundGrants, makeSourceTag } from '@/lib/provenance'
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -341,23 +341,17 @@ test('current mundane tool names outside offline admission remain ordinary and s
 })
 test('ordinary tool choice edits update automatic Expertise in the same command and strict reopen', () => {
   const f = fixture('Artificer', 'TCE')
-  const before = {
-    ...f.character,
-    provenance: {
-      ...f.character.provenance,
-      choices: [
-        {
-          id: 'test-tool-choice',
-          domain: 'tools' as const,
-          sourceTag: makeSourceTag('background', 'Independent', 'choice', 'PHB'),
-          chooseCount: 1,
-          optionPool: ['Dice Set'],
-          selected: [],
-          status: 'pending' as const,
-        },
-      ],
+  const background = 'Independent'
+  const provenance = applyBackgroundGrants(
+    {
+      name: background,
+      source: 'PHB',
+      toolProficiencies: [{ choose: { from: ['Dice Set'], count: 1 } }],
     },
-  }
+    f.character.provenance,
+  )
+  const before = { ...f.character, background, backgroundSource: 'PHB', provenance }
+  const choiceId = provenance.choices.find(({ domain }) => domain === 'tools')!.id
   const picked = f.apply(
     resolveProficiencyChoiceCommand(
       before,
@@ -365,7 +359,7 @@ test('ordinary tool choice edits update automatic Expertise in the same command 
       'tools',
       'Dice Set',
       true,
-      'test-tool-choice',
+      choiceId,
       f.catalogs,
     ),
     before,
@@ -378,7 +372,7 @@ test('ordinary tool choice edits update automatic Expertise in the same command 
       'tools',
       'Dice Set',
       false,
-      'test-tool-choice',
+      choiceId,
       f.catalogs,
     ),
     picked,

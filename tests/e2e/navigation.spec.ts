@@ -18,13 +18,15 @@ function seedBundledCache(page: Page) {
   })
 }
 
-async function holdCharacterLibrary(page: Page) {
+const compendiumModule = /\/src\/pages\/compendium\/CompendiumPage\.tsx(?:\?|$)/
+
+async function holdWorkspaceModule(page: Page, module: RegExp) {
   let requested = false
   let release = () => {}
   const gate = new Promise<void>((resolve) => {
     release = resolve
   })
-  await page.route(/\/src\/pages\/HomePage\.tsx(?:\?|$)/, async (route) => {
+  await page.route(module, async (route) => {
     requested = true
     await gate
     await route.continue()
@@ -32,7 +34,11 @@ async function holdCharacterLibrary(page: Page) {
   return { requested: () => requested, release }
 }
 
-test('shows the Compendium skeleton only while entering its cold route', async ({
+function holdCharacterLibrary(page: Page) {
+  return holdWorkspaceModule(page, /\/src\/pages\/HomePage\.tsx(?:\?|$)/)
+}
+
+test('shows the Compendium skeleton while startup warmup is pending and reuses the loaded route', async ({
   page,
 }, testInfo) => {
   const character = makeCharacterFixture({ name: 'Compendium Scout' })
@@ -42,19 +48,8 @@ test('shows the Compendium skeleton only while entering its cold route', async (
     characters: [character],
     gameData: MINIMAL_GAME_DATA,
   })
-  await page.reload()
-  await selectCharacterFromHome(page, character.name)
   const summary = page.getByRole('region', { name: 'Character overview' })
-  await expect(summary).toBeVisible()
-
-  let releaseCompendium = () => {}
-  const gate = new Promise<void>((resolve) => {
-    releaseCompendium = resolve
-  })
-  await page.route('**/src/pages/compendium/CompendiumPage.tsx*', async (route) => {
-    await gate
-    await route.continue()
-  })
+  const heldModule = await holdWorkspaceModule(page, compendiumModule)
 
   const rail = page.getByRole('navigation', { name: 'Primary workspaces' })
   const builder = rail.getByRole('button', { name: 'Editor', exact: true })
@@ -63,6 +58,10 @@ test('shows the Compendium skeleton only while entering its cold route', async (
   const search = page.getByRole('searchbox', { name: 'Search compendium' })
 
   try {
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await selectCharacterFromHome(page, character.name)
+    await expect(summary).toBeVisible()
+    await expect.poll(heldModule.requested).toBe(true)
     await compendium.click()
     await expect(skeleton).toBeVisible()
     await expect(skeleton).toHaveAttribute('aria-hidden', 'true')
@@ -79,7 +78,7 @@ test('shows the Compendium skeleton only while entering its cold route', async (
     await compendium.click()
     await expect(skeleton).toBeVisible()
   } finally {
-    releaseCompendium()
+    heldModule.release()
   }
 
   await expect(search).toBeVisible()
@@ -100,6 +99,72 @@ test('shows the Compendium skeleton only while entering its cold route', async (
     'data-compendium-skeleton-reappeared',
     'true',
   )
+})
+
+test('waits for the Compendium page before completing startup on its route', async ({ page }) => {
+  await page.goto('/')
+  await seedBundledCache(page)
+  await page.evaluate(() => {
+    localStorage.setItem('tb:bundled-srd-intro:v1', '1')
+    history.replaceState(null, '', '#/compendium')
+  })
+  const heldModule = await holdWorkspaceModule(page, compendiumModule)
+  const overlay = page.getByTestId('app-loading-overlay')
+
+  try {
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect.poll(heldModule.requested).toBe(true)
+    await expect(page.getByTestId('game-data-status')).toHaveText('SRD Content Only')
+    await expect(overlay).toContainText('Opening your workspace…')
+    await expect(page.locator('#app-interactive-content')).toHaveAttribute('inert', '')
+    await expect(page.locator('input[aria-label="Search compendium"]')).toHaveCount(0)
+  } finally {
+    heldModule.release()
+  }
+
+  await expect(overlay).toBeHidden()
+  await expect(page.getByRole('searchbox', { name: 'Search compendium' })).toBeVisible()
+})
+
+test('recovers a failed Compendium module without reloading unsaved edits', async ({ page }) => {
+  const character = makeCharacterFixture({ name: 'Compendium Recovery' })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-compendium-recovery',
+    characters: [character],
+    gameData: MINIMAL_GAME_DATA,
+  })
+  await page.evaluate(() => history.replaceState(null, '', '#/compendium'))
+  let requests = 0
+  await page.route(compendiumModule, async (route) => {
+    requests += 1
+    if (requests === 1) await route.fulfill({ status: 503, body: 'Temporarily unavailable' })
+    else await route.continue()
+  })
+
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  const failure = page.getByRole('alert').filter({ hasText: 'Compendium couldn’t load' })
+  const reload = page.getByRole('button', { name: 'Reload app', exact: true })
+  const rail = page.getByRole('navigation', { name: 'Primary workspaces' })
+  await expect(failure).toBeVisible()
+  await expect(page.getByTestId('app-loading-overlay')).toBeHidden()
+  await expect(reload).toBeEnabled()
+  await rail.getByRole('button', { name: 'Characters', exact: true }).click()
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('link', { name: 'Equipment', exact: true }).click()
+  await page.getByRole('spinbutton', { name: 'GP', exact: true }).fill('7')
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await expect(save).toBeEnabled()
+
+  await rail.getByRole('button', { name: 'Compendium', exact: true }).click()
+  await expect(failure).toContainText('Save your character before reloading.')
+  await expect(reload).toBeDisabled()
+  expect(requests).toBe(1)
+  await save.click()
+  await expect(reload).toBeEnabled()
+  await reload.click()
+  await expect(page.getByRole('searchbox', { name: 'Search compendium' })).toBeVisible()
+  expect(requests).toBe(2)
 })
 
 const startupThemes = [

@@ -71,6 +71,16 @@ export function createGameDataAvailabilityIndex(gameData: GameData): GameDataAva
   }
 }
 
+const availabilityByCatalog = new WeakMap<GameData, GameDataAvailabilityIndex>()
+
+export function getCachedGameDataAvailabilityIndex(gameData: GameData): GameDataAvailabilityIndex {
+  const cached = availabilityByCatalog.get(gameData)
+  if (cached) return cached
+  const index = createGameDataAvailabilityIndex(gameData)
+  availabilityByCatalog.set(gameData, index)
+  return index
+}
+
 function referenceIsMissing(
   name: string | undefined,
   source: string | undefined,

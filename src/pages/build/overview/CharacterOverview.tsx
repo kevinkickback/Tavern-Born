@@ -10,7 +10,7 @@ import {
   Star,
   Sword,
 } from '@phosphor-icons/react'
-import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { RulesPreviewButton } from '@/components/editor/RulesPreviewButton'
 import { getSpellPreviewDescriptor } from '@/components/editor/rulesPreviewReferences'
@@ -18,6 +18,7 @@ import { SourcesAccordion } from '@/components/provenance/SourcesAccordion'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useCharacterActions } from '@/hooks/character/useCharacterActions'
 import { useClassResources } from '@/hooks/character/useClassResources'
 import type { HitPointsState } from '@/hooks/character/useHitPoints'
 import { useSavingThrows } from '@/hooks/character/useSavingThrows'
@@ -305,172 +306,19 @@ function OverviewDetails({
   )
 }
 
-export function CharacterOverviewDetails({
+function OverviewSkillsPanel({
   calculation,
-  actions,
-  hitDicePools,
-  skillChecks,
-  sources,
+  skills,
+  proficiencyHeading,
 }: {
   calculation: CharacterCalculationContext
-  actions: CharacterAction[]
-  hitDicePools: HitPointsState['hitDicePools']
-  skillChecks: SkillsState
-  sources: readonly { id: string; name: string; unavailable: boolean }[]
+  skills: SkillsState['skills']
+  proficiencyHeading: RefObject<HTMLHeadingElement | null>
 }) {
   const { character } = calculation
-  const [searchParams] = useSearchParams()
-  const proficiencyReference = searchParams.get('proficiencies') === '1'
   const proficiencyHeadingId = useId()
-  const proficiencyHeading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => {
-    if (!proficiencyReference) return
-    proficiencyHeading.current?.focus({ preventScroll: true })
-    proficiencyHeading.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [proficiencyReference])
-  const { savingThrows } = useSavingThrows()
-  const { skills, passivePerception, passiveInvestigation, passiveInsight } = skillChecks
-  const passiveHeadingId = useId()
   const toolsHeadingId = useId()
-  const { resources, unlimitedWildShape } = useClassResources()
-  const spellcasting = useSpellSlots()
-  const spellLookup = useSpellLookup()
-  const itemLookup = useItemLookup()
-  const equipmentRules = resolveItemReferences(calculation.equipment.all, itemLookup)
-  const equipmentRulesById = new Map(
-    calculation.equipment.all.map((item, index) => [item.id, equipmentRules[index]]),
-  )
-  const nonSpellActions = actions.filter(({ source }) => source.kind !== 'spell')
-  const filteredData = useFilteredGameData()
-  const previewLookup = useRecursiveLookup()
-  const { featureEntriesByKey, choiceDetailsById, effectiveClassChoiceSelections } =
-    useRetainedCharacterDetails(character, calculation.raceResolution.mergedRace)
-  const availableSpellKeys = useMemo(
-    () =>
-      new Set(filteredData.spells.map((spell) => getSpellReferenceKey(spell.name, spell.source))),
-    [filteredData.spells],
-  )
-  const availableItemKeys = useMemo(
-    () =>
-      new Set(
-        [...filteredData.items, ...filteredData.itemsBase].map((item) =>
-          getEntityLookupKey(item.name, item.source),
-        ),
-      ),
-    [filteredData.items, filteredData.itemsBase],
-  )
-  const availableFeatKeys = useMemo(
-    () => new Set(filteredData.feats.map((feat) => getEntityLookupKey(feat.name, feat.source))),
-    [filteredData.feats],
-  )
-  const racialFeatureNames = new Set(
-    Object.entries(character.provenance.features ?? {})
-      .filter(([, tags]) =>
-        tags.some((tag) => tag.sourceType === 'race' || tag.sourceType === 'subrace'),
-      )
-      .map(([name]) => name),
-  )
-  const resolvedRaceTraits = getRaceTraits(calculation.raceResolution.mergedRace)
-  const racialFeatures = character.features.filter(
-    (feature) =>
-      racialFeatureNames.has(feature.name) ||
-      (feature.source === calculation.raceResolution.mergedRace?.source &&
-        resolvedRaceTraits.some((trait) => trait.name === feature.name)),
-  )
-  const otherFeatures = character.features.filter((feature) => !racialFeatures.includes(feature))
-  const optionalActivity = createOptionalClassFeatureActivity(
-    character,
-    calculation.classChoices.catalogs,
-  )
-  const adoptedFeatures = getActiveOptionalClassFeatureDeclarations(optionalActivity)
-  const raceTraits = resolvedRaceTraits.filter(
-    (trait) => !racialFeatures.some((feature) => feature.name === trait.name),
-  )
-  const selectedFeats: Feat[] = [
-    ...character.feats,
-    ...(character.specialFeats ?? []),
-    ...(character.classFeatChoices ?? []).flatMap((choice) => choice.feats),
-  ]
-  const conditionalNotes = calculation.effects.declarations.filter(
-    (effect) =>
-      effect.operation.kind === 'conditional-note' &&
-      isCharacterEffectActive(effect, calculation.effects.resolutionContext),
-  )
-  const defenses = getEffectiveDefensiveTraits(
-    calculation.effects.declarations,
-    calculation.effects.resolutionContext,
-  )
-  const spells = useMemo(() => {
-    const seen = new Set<string>()
-    return spellcasting.spellProfiles.flatMap((profile) => {
-      const references = [
-        ...profile.cantrips,
-        ...profile.spellsKnown,
-        ...profile.preparedSpells,
-        ...(profile.fixedSpells ?? []),
-        ...(profile.alwaysPreparedSpells ?? []),
-      ]
-      return references.flatMap((reference) => {
-        const key = `${profile.id}|${getSpellReferenceKey(reference)}`
-        if (seen.has(key)) return []
-        seen.add(key)
-        const resolved = resolveSpellReference(reference, spellLookup)
-        const separator = reference.lastIndexOf('|')
-        const source =
-          resolved?.source ?? (separator < 0 ? undefined : reference.slice(separator + 1))
-        const sourceLabel = [
-          getSpellProfileDisplayLabel(profile),
-          profile.classSource !== source ? profile.classSource : undefined,
-          source,
-        ]
-          .filter(Boolean)
-          .join(' · ')
-        return [
-          {
-            key,
-            name: resolved?.name ?? (separator < 0 ? reference : reference.slice(0, separator)),
-            sourceLabel,
-            resolved,
-            status: profile.cantrips.includes(reference)
-              ? 'Cantrip'
-              : profile.preparedSpells.includes(reference) ||
-                  (profile.alwaysPreparedSpells ?? []).includes(reference) ||
-                  profile.alwaysPrepared
-                ? 'Prepared'
-                : 'Known',
-            unresolved: !resolved,
-            sourceUnavailable: resolved
-              ? !availableSpellKeys.has(getSpellReferenceKey(resolved.name, resolved.source))
-              : false,
-          },
-        ]
-      })
-    })
-  }, [spellcasting.spellProfiles, spellLookup, availableSpellKeys])
-
-  const repeatedRaceFeatures = duplicateNames(racialFeatures)
-  const repeatedClassFeatures = duplicateNames([
-    ...otherFeatures,
-    ...adoptedFeatures.map(({ feature }) => feature),
-  ])
-  const repeatedSpells = duplicateNames(spells)
-  const repeatedItems = duplicateNames(calculation.equipment.all)
-  const repeatedFeats = duplicateNames(selectedFeats)
-  const repeatedResources = duplicateNames([
-    ...resources.map(({ label }) => ({ name: label })),
-    ...(unlimitedWildShape ? [{ name: 'Wild Shape' }] : []),
-  ])
-  const repeatedChoices = duplicateNames(
-    effectiveClassChoiceSelections.map(({ label }) => ({ name: label })),
-  )
-
-  const spellcastingProfiles = [
-    ...spellcasting.spellcastingDetails.map((detail) => ({
-      ...detail,
-      sourceName: detail.className,
-    })),
-    ...spellcasting.racialSpellcastingDetails,
-  ]
+  const { savingThrows } = useSavingThrows()
   const weaponProficiencies = getCurrentWeaponProficiencies(character, calculation.classes)
   const proficiencyRows = Object.values(getAllProficiencyRows(character.provenance, character))
     .flat()
@@ -487,7 +335,8 @@ export function CharacterOverviewDetails({
       isPending: false,
     })
   }
-  const skillsSection = (
+
+  return (
     <section aria-labelledby={proficiencyHeadingId}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
         <h3
@@ -571,8 +420,20 @@ export function CharacterOverviewDetails({
       </div>
     </section>
   )
+}
 
-  const actionsSection = (
+function OverviewActionsPanel({ calculation }: { calculation: CharacterCalculationContext }) {
+  const { character } = calculation
+  const actions = useCharacterActions(character, calculation)
+  const previewLookup = useRecursiveLookup()
+  const itemLookup = useItemLookup()
+  const equipmentRules = resolveItemReferences(calculation.equipment.all, itemLookup)
+  const equipmentRulesById = new Map(
+    calculation.equipment.all.map((item, index) => [item.id, equipmentRules[index]]),
+  )
+  const nonSpellActions = actions.filter(({ source }) => source.kind !== 'spell')
+
+  return (
     <>
       {nonSpellActions.length ? (
         <div className="overview-action-groups">
@@ -627,8 +488,51 @@ export function CharacterOverviewDetails({
       )}
     </>
   )
+}
 
-  const traitsSection = (
+function OverviewTraitsPanel({ calculation }: { calculation: CharacterCalculationContext }) {
+  const { character } = calculation
+  const previewLookup = useRecursiveLookup()
+  const { featureEntriesByKey, choiceDetailsById, effectiveClassChoiceSelections } =
+    useRetainedCharacterDetails(character, calculation.raceResolution.mergedRace)
+  const racialFeatureNames = new Set(
+    Object.entries(character.provenance.features ?? {})
+      .filter(([, tags]) =>
+        tags.some((tag) => tag.sourceType === 'race' || tag.sourceType === 'subrace'),
+      )
+      .map(([name]) => name),
+  )
+  const resolvedRaceTraits = getRaceTraits(calculation.raceResolution.mergedRace)
+  const racialFeatures = character.features.filter(
+    (feature) =>
+      racialFeatureNames.has(feature.name) ||
+      (feature.source === calculation.raceResolution.mergedRace?.source &&
+        resolvedRaceTraits.some((trait) => trait.name === feature.name)),
+  )
+  const otherFeatures = character.features.filter((feature) => !racialFeatures.includes(feature))
+  const optionalActivity = createOptionalClassFeatureActivity(
+    character,
+    calculation.classChoices.catalogs,
+  )
+  const adoptedFeatures = getActiveOptionalClassFeatureDeclarations(optionalActivity)
+  const raceTraits = resolvedRaceTraits.filter(
+    (trait) => !racialFeatures.some((feature) => feature.name === trait.name),
+  )
+  const conditionalNotes = calculation.effects.declarations.filter(
+    (effect) =>
+      effect.operation.kind === 'conditional-note' &&
+      isCharacterEffectActive(effect, calculation.effects.resolutionContext),
+  )
+  const repeatedRaceFeatures = duplicateNames(racialFeatures)
+  const repeatedClassFeatures = duplicateNames([
+    ...otherFeatures,
+    ...adoptedFeatures.map(({ feature }) => feature),
+  ])
+  const repeatedChoices = duplicateNames(
+    effectiveClassChoiceSelections.map(({ label }) => ({ name: label })),
+  )
+
+  return (
     <>
       <div className="overview-trait-groups">
         <section>
@@ -757,8 +661,24 @@ export function CharacterOverviewDetails({
       </div>
     </>
   )
+}
 
-  const featsSection = (
+function OverviewFeatsPanel({ calculation }: { calculation: CharacterCalculationContext }) {
+  const { character } = calculation
+  const previewLookup = useRecursiveLookup()
+  const { feats } = useFilteredGameData()
+  const availableFeatKeys = useMemo(
+    () => new Set(feats.map((feat) => getEntityLookupKey(feat.name, feat.source))),
+    [feats],
+  )
+  const selectedFeats: Feat[] = [
+    ...character.feats,
+    ...(character.specialFeats ?? []),
+    ...(character.classFeatChoices ?? []).flatMap((choice) => choice.feats),
+  ]
+  const repeatedFeats = duplicateNames(selectedFeats)
+
+  return (
     <>
       <h3 className="mb-2 overview-detail-heading">Optional Features</h3>
       {selectedFeats.length ? (
@@ -794,8 +714,74 @@ export function CharacterOverviewDetails({
       )}
     </>
   )
+}
 
-  const spellsSection = (
+function OverviewSpellsPanel() {
+  const spellcasting = useSpellSlots()
+  const spellLookup = useSpellLookup()
+  const { spells: availableSpells } = useFilteredGameData()
+  const previewLookup = useRecursiveLookup()
+  const availableSpellKeys = useMemo(
+    () => new Set(availableSpells.map((spell) => getSpellReferenceKey(spell.name, spell.source))),
+    [availableSpells],
+  )
+  const spells = useMemo(() => {
+    const seen = new Set<string>()
+    return spellcasting.spellProfiles.flatMap((profile) => {
+      const references = [
+        ...profile.cantrips,
+        ...profile.spellsKnown,
+        ...profile.preparedSpells,
+        ...(profile.fixedSpells ?? []),
+        ...(profile.alwaysPreparedSpells ?? []),
+      ]
+      return references.flatMap((reference) => {
+        const key = `${profile.id}|${getSpellReferenceKey(reference)}`
+        if (seen.has(key)) return []
+        seen.add(key)
+        const resolved = resolveSpellReference(reference, spellLookup)
+        const separator = reference.lastIndexOf('|')
+        const source =
+          resolved?.source ?? (separator < 0 ? undefined : reference.slice(separator + 1))
+        const sourceLabel = [
+          getSpellProfileDisplayLabel(profile),
+          profile.classSource !== source ? profile.classSource : undefined,
+          source,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+        return [
+          {
+            key,
+            name: resolved?.name ?? (separator < 0 ? reference : reference.slice(0, separator)),
+            sourceLabel,
+            resolved,
+            status: profile.cantrips.includes(reference)
+              ? 'Cantrip'
+              : profile.preparedSpells.includes(reference) ||
+                  (profile.alwaysPreparedSpells ?? []).includes(reference) ||
+                  profile.alwaysPrepared
+                ? 'Prepared'
+                : 'Known',
+            unresolved: !resolved,
+            sourceUnavailable: resolved
+              ? !availableSpellKeys.has(getSpellReferenceKey(resolved.name, resolved.source))
+              : false,
+          },
+        ]
+      })
+    })
+  }, [spellcasting.spellProfiles, spellLookup, availableSpellKeys])
+  const repeatedSpells = duplicateNames(spells)
+  const spellcastingProfiles = [
+    ...spellcasting.spellcastingDetails.map((detail) => ({
+      ...detail,
+      sourceName: detail.className,
+    })),
+    ...spellcasting.racialSpellcastingDetails,
+  ]
+
+  return (
     <>
       <div className="overview-spells-layout divide-y divide-border">
         {(spellcastingProfiles.length > 0 || spellcasting.slots.length > 0) && (
@@ -860,8 +846,26 @@ export function CharacterOverviewDetails({
       </div>
     </>
   )
+}
 
-  const equipmentSection = (
+function OverviewEquipmentPanel({ calculation }: { calculation: CharacterCalculationContext }) {
+  const { character } = calculation
+  const itemLookup = useItemLookup()
+  const equipmentRules = resolveItemReferences(calculation.equipment.all, itemLookup)
+  const filteredData = useFilteredGameData()
+  const previewLookup = useRecursiveLookup()
+  const availableItemKeys = useMemo(
+    () =>
+      new Set(
+        [...filteredData.items, ...filteredData.itemsBase].map((item) =>
+          getEntityLookupKey(item.name, item.source),
+        ),
+      ),
+    [filteredData.items, filteredData.itemsBase],
+  )
+  const repeatedItems = duplicateNames(calculation.equipment.all)
+
+  return (
     <div className="overview-inventory-layout">
       <section className="min-w-0">
         <h3 className="mb-2 overview-detail-heading">Inventory</h3>
@@ -929,14 +933,37 @@ export function CharacterOverviewDetails({
       )}
     </div>
   )
+}
 
+function OverviewResourcesPanel({
+  calculation,
+  hitDicePools,
+  skillChecks,
+}: {
+  calculation: CharacterCalculationContext
+  hitDicePools: HitPointsState['hitDicePools']
+  skillChecks: SkillsState
+}) {
+  const { character } = calculation
+  const previewLookup = useRecursiveLookup()
+  const { passivePerception, passiveInvestigation, passiveInsight } = skillChecks
+  const passiveHeadingId = useId()
+  const { resources, unlimitedWildShape } = useClassResources()
+  const defenses = getEffectiveDefensiveTraits(
+    calculation.effects.declarations,
+    calculation.effects.resolutionContext,
+  )
+  const repeatedResources = duplicateNames([
+    ...resources.map(({ label }) => ({ name: label })),
+    ...(unlimitedWildShape ? [{ name: 'Wild Shape' }] : []),
+  ])
   const defensiveLists = [
     { label: 'Damage resistances', values: defenses.damageResistances },
     { label: 'Damage immunities', values: defenses.damageImmunities },
     { label: 'Condition immunities', values: defenses.conditionImmunities },
   ].filter(({ values }) => values.length > 0)
 
-  const resourcesSection = (
+  return (
     <div className="overview-resource-groups text-sm">
       <div className="overview-detail-stack min-w-0">
         <section>
@@ -1090,7 +1117,27 @@ export function CharacterOverviewDetails({
       )}
     </div>
   )
+}
 
+export function CharacterOverviewDetails({
+  calculation,
+  hitDicePools,
+  skillChecks,
+  sources,
+}: {
+  calculation: CharacterCalculationContext
+  hitDicePools: HitPointsState['hitDicePools']
+  skillChecks: SkillsState
+  sources: readonly { id: string; name: string; unavailable: boolean }[]
+}) {
+  const [searchParams] = useSearchParams()
+  const proficiencyReference = searchParams.get('proficiencies') === '1'
+  const proficiencyHeading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (!proficiencyReference) return
+    proficiencyHeading.current?.focus({ preventScroll: true })
+    proficiencyHeading.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [proficiencyReference])
   const sourcesSection = (
     <>
       <h3 className="mb-2 overview-detail-heading">Content</h3>
@@ -1111,13 +1158,55 @@ export function CharacterOverviewDetails({
   )
 
   const detailTabs = [
-    { id: 'skills', label: 'Skills', icon: Certificate, panel: skillsSection },
-    { id: 'spells', label: 'Spells', icon: MagicWand, panel: spellsSection },
-    { id: 'equipment', label: 'Equipment', icon: Backpack, panel: equipmentSection },
-    { id: 'traits', label: 'Traits', icon: Sparkle, panel: traitsSection },
-    { id: 'actions', label: 'Attacks & actions', icon: Sword, panel: actionsSection },
-    { id: 'resources', label: 'Resources', icon: Heartbeat, panel: resourcesSection },
-    { id: 'feats', label: 'Feats', icon: Star, panel: featsSection },
+    {
+      id: 'skills',
+      label: 'Skills',
+      icon: Certificate,
+      panel: (
+        <OverviewSkillsPanel
+          calculation={calculation}
+          skills={skillChecks.skills}
+          proficiencyHeading={proficiencyHeading}
+        />
+      ),
+    },
+    { id: 'spells', label: 'Spells', icon: MagicWand, panel: <OverviewSpellsPanel /> },
+    {
+      id: 'equipment',
+      label: 'Equipment',
+      icon: Backpack,
+      panel: <OverviewEquipmentPanel calculation={calculation} />,
+    },
+    {
+      id: 'traits',
+      label: 'Traits',
+      icon: Sparkle,
+      panel: <OverviewTraitsPanel calculation={calculation} />,
+    },
+    {
+      id: 'actions',
+      label: 'Attacks & actions',
+      icon: Sword,
+      panel: <OverviewActionsPanel calculation={calculation} />,
+    },
+    {
+      id: 'resources',
+      label: 'Resources',
+      icon: Heartbeat,
+      panel: (
+        <OverviewResourcesPanel
+          calculation={calculation}
+          hitDicePools={hitDicePools}
+          skillChecks={skillChecks}
+        />
+      ),
+    },
+    {
+      id: 'feats',
+      label: 'Feats',
+      icon: Star,
+      panel: <OverviewFeatsPanel calculation={calculation} />,
+    },
     { id: 'sources', label: 'Sources', icon: Books, panel: sourcesSection },
   ]
 

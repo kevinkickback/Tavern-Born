@@ -18,9 +18,14 @@ export interface PreparedLibraryRecoveryDownload {
   blob: Blob
 }
 
-export interface PreparedCharacterImport {
-  characters: Array<{ label: string; character: Character }>
-  failures: Array<{ label: string; reason: string; kind: 'parse' | 'validation' | 'format' }>
+export interface DecodedCharacterImport {
+  characters: Array<{
+    label: string
+    character: unknown
+    originalName: string
+    originalId?: string
+  }>
+  failures: Array<{ label: string; reason: string; kind: 'parse' | 'format' }>
   isLibraryBackup: boolean
 }
 
@@ -104,12 +109,8 @@ export function prepareLibraryDownload(
   }
 }
 
-/** Parse one single-character file or versioned library backup, retaining valid entries. */
-export function prepareCharacterImport(
-  text: string,
-  filename: string,
-  validate: (value: unknown) => string | null,
-): PreparedCharacterImport {
+/** Decode the file envelope. The library admits individual characters at import. */
+export function decodeCharacterImport(text: string, filename: string): DecodedCharacterImport {
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
@@ -154,16 +155,20 @@ export function prepareCharacterImport(
     }
   }
 
-  const characters: PreparedCharacterImport['characters'] = []
-  const failures: PreparedCharacterImport['failures'] = []
-  values.forEach((value, index) => {
-    const name = isRecord(value) && typeof value.name === 'string' ? value.name.trim() : ''
-    const label = isLibraryBackup ? `${filename} · ${name || `Character ${index + 1}`}` : filename
-    const error = validate(value)
-    if (error) failures.push({ label, reason: error, kind: 'validation' })
-    else characters.push({ label, character: value as Character })
+  const characters = values.map((character, index) => {
+    const record = isRecord(character) ? character : undefined
+    const originalName = typeof record?.name === 'string' ? record.name : ''
+    const label = isLibraryBackup
+      ? `${filename} · ${originalName.trim() || `Character ${index + 1}`}`
+      : filename
+    return {
+      label,
+      character,
+      originalName,
+      originalId: typeof record?.id === 'string' ? record.id : undefined,
+    }
   })
-  return { characters, failures, isLibraryBackup }
+  return { characters, failures: [], isLibraryBackup }
 }
 
 /** Keep the imported character's name unless it would collide in the destination library. */

@@ -382,12 +382,3 @@ export function ManualActionsList() {
     </MechanicsList>
   )
 }
-
-export function ManualActionsEditor() {
-  return (
-    <div className="space-y-5">
-      <ManualActionsForm />
-      <ManualActionsList />
-    </div>
-  )
-}

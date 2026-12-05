@@ -22,6 +22,7 @@ import { HomePage } from '@/pages/HomePage'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeClassFixture, makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
@@ -806,9 +807,15 @@ describe('home page integration workflows', () => {
       get: () => [file],
     })
 
-    await fileInput.onchange?.({ target: fileInput } as unknown as Event)
+    const validate = vi.spyOn(characterPersistenceSchema, 'safeParse')
+    try {
+      await fileInput.onchange?.({ target: fileInput } as unknown as Event)
 
-    expect(useCharacterStore.getState().characters).toHaveLength(2)
+      expect(useCharacterStore.getState().characters).toHaveLength(2)
+      expect(validate).toHaveBeenCalledTimes(1)
+    } finally {
+      validate.mockRestore()
+    }
   })
 
   test('confirms a character export only after desktop save, with cancel and failure paths', async () => {
@@ -1029,8 +1036,11 @@ describe('home page integration workflows', () => {
       [JSON.stringify({ kind: 'tavern-born-library', version: 1, characters: [valid] })],
       'party.tbclib',
     )
-    vi.spyOn(useCharacterStore.getState(), 'importCharacters').mockRejectedValueOnce(
-      new DOMException('Storage full', 'QuotaExceededError'),
+    vi.spyOn(useCharacterStore.getState(), 'importCharacters').mockImplementationOnce(
+      async (candidates) => {
+        for await (const candidate of candidates) expect(candidate).toEqual(valid)
+        throw new DOMException('Storage full', 'QuotaExceededError')
+      },
     )
     const fileInput = mockDynamicFileInput()
     render(<HomePage />)

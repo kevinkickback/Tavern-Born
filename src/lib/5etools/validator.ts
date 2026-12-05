@@ -9,6 +9,7 @@ import {
   BookDataSchema,
   ConditionDataSchema,
   FeatDataSchema,
+  GeneratedVariantRuleDataSchema,
   GenericDataSchema,
   IndexSchema,
   ItemDataSchema,
@@ -26,6 +27,8 @@ interface FileValidationConfig {
   optionalSupport?: boolean
   collections?: string[]
 }
+
+export const CATALOG_INVENTORY_VERSION = 1
 
 const CANDIDATE_FILES: FileValidationConfig[] = [
   {
@@ -76,6 +79,7 @@ const CANDIDATE_FILES: FileValidationConfig[] = [
   { name: 'optionalfeatures.json', schema: OptionalFeatureDataSchema },
   { name: 'psionics.json', schema: PsionicDataSchema },
   { name: 'variantrules.json', schema: GenericDataSchema, collections: ['variantrule'] },
+  { name: 'generated/gendata-variantrules.json', schema: GeneratedVariantRuleDataSchema },
   { name: 'trapshazards.json', schema: TrapHazardDataSchema },
   { name: 'rewards.json', schema: GenericDataSchema, collections: ['reward'] },
   { name: 'cultsboons.json', schema: GenericDataSchema, collections: ['cult', 'boon'] },

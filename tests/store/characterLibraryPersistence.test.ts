@@ -1,3 +1,4 @@
+import { del } from 'idb-keyval'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { composeGameDataLayers } from '@/lib/5etools/contentLayers'
 import { filterCharacterGameData, filterGameData } from '@/lib/5etools/filterGameData'
@@ -13,7 +14,6 @@ import {
 import { appendCharacterHistory, captureSpellHistory } from '@/lib/character/characterSpellHistory'
 import {
   prepareCharacterDownload,
-  prepareCharacterImport,
   prepareLibraryDownload,
   prepareUnsupportedCharacterDownload,
 } from '@/lib/character/characterTransfer'
@@ -22,14 +22,18 @@ import {
   commitFeatOptionsCommand,
   editFeatOptionsCommand,
   replaceBonusFeatSelectionsCommand,
+  resolveProficiencyChoiceCommand,
 } from '@/lib/character/commands/featCommands'
 import { setManagedClassSpellChoiceCommand } from '@/lib/character/commands/managedClassSpellCommands'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
 import { setRacialSpellChoice } from '@/lib/character/commands/spellCommands'
+import { applyRaceGrants } from '@/lib/provenance'
 import { applyFeatGrantBlocks } from '@/lib/provenance/applyFeatAndOptionalFeatureGrants'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
 import { pruneSpellsForDisabledSources } from '@/lib/sourceConflicts'
+import { CHARACTER_LIBRARY_REVISION_KEY } from '@/lib/storage/characterLibrarySnapshot'
 import {
+  CatalogRestoreLibraryChanged,
   cacheMetadata,
   clearGameDataCache,
   computeGameDataFingerprint,
@@ -37,7 +41,7 @@ import {
   readGameDataCachePair,
   writeGameDataCache,
 } from '@/lib/storage/dataCache'
-import { createIdbStorage } from '@/lib/storage/idb-storage'
+import { characterLibraryStorage, createIdbStorage } from '@/lib/storage/idb-storage'
 import { activateWithCharacterHistory } from '@/store/catalogCharacterActivation'
 import { createCharacterEditingDraft } from '@/store/characterEditingContext'
 import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
@@ -61,6 +65,7 @@ import { makeNonracialSourceCharacter } from '../fixtures/nonracialSourceCharact
 import { selectRace } from '../fixtures/racialAbilityCharacter'
 import { makeRacialSourceCharacter } from '../fixtures/racialSourceCharacter'
 import { makeRacialRefreshCharacter, racialRefreshRace } from '../fixtures/racialSpellRefresh'
+import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
 
 vi.unmock('@/lib/storage/idb-storage')
 
@@ -77,6 +82,126 @@ function readBackupText(blob: Blob): Promise<string> {
 }
 
 describe('acknowledged character library in IndexedDB', () => {
+  test('stamps an unstamped library without rewriting the stored original', async () => {
+    const original = { state: { characters: [], unsupportedCharacters: [{ schemaVersion: 2 }] } }
+    await reader.setItem('character-storage', original)
+    await del(CHARACTER_LIBRARY_REVISION_KEY)
+
+    const observed = await characterLibraryStorage.read()
+    expect(observed.snapshot).toEqual(original)
+    expect(observed.revision).toEqual(expect.any(String))
+    expect(await characterLibraryStorage.read()).toEqual(observed)
+
+    await useCharacterStore.persist.rehydrate()
+    expect(await characterLibraryStorage.read()).toEqual(observed)
+  })
+
+  test('a sibling write defeats catalog activation without history and a stale Save', async () => {
+    const library = useCharacterStore.getState()
+    await library.setCharacters([makeCharacterFixture({ id: 'sibling-race', name: 'Opening' })])
+    const acknowledged = await characterLibraryStorage.read()
+    await useCharacterStore.persist.rehydrate()
+    expect(await characterLibraryStorage.read()).toEqual(acknowledged)
+    library.setActiveCharacter('sibling-race')
+    library.updateCharacter('sibling-race', { name: 'Local draft' })
+    const opening = await characterLibraryStorage.read()
+    const data = makeGameDataFixture()
+    const config = { type: 'remote', path: 'https://catalog.example/', isValid: true } as const
+    await clearGameDataCache(true)
+    const start = await writeGameDataCache(data, config, { config })
+    const expectedCache = cacheMetadata(start)
+    const publish = vi.fn()
+    try {
+      await expect(
+        activateWithCharacterHistory({
+          signal: new AbortController().signal,
+          readPrior: async () => null,
+          next: { data, contentFingerprint: computeGameDataFingerprint(data) },
+          commit: async (characterLibrary) => {
+            expect(characterLibrary).toEqual({ expected: opening.revision })
+            await characterLibraryStorage.write(opening.revision, {
+              ...opening.snapshot,
+              state: {
+                ...opening.snapshot!.state,
+                characters: [{ ...opening.snapshot!.state.characters[0], name: 'Sibling save' }],
+              },
+            })
+            return writeGameDataCache(data, config, { config, expectedCache, characterLibrary })
+          },
+          publish,
+        }),
+      ).rejects.toBeInstanceOf(CatalogRestoreLibraryChanged)
+      expect(publish).not.toHaveBeenCalled()
+      expect((await readGameDataCachePair()).cache?.generation).toBe(start.generation)
+
+      await expect(library.saveActiveCharacter()).rejects.toThrow('saved character library changed')
+      expect(useCharacterStore.getState().activeCharacter?.name).toBe('Local draft')
+      expect(library.hasUnsavedChanges()).toBe(true)
+      expect((await readCharacters())?.[0].name).toBe('Sibling save')
+    } finally {
+      await useCharacterStore.persist.rehydrate()
+      await clearGameDataCache(true)
+    }
+  })
+
+  test('queued proficiency edits cannot overwrite a different accepted choice or repeat its history', async () => {
+    const character = makeCharacterFixture({
+      name: 'Choice opening',
+      race: 'Learner',
+      raceSource: 'TB',
+    })
+    character.provenance = applyRaceGrants(
+      {
+        name: character.race,
+        source: character.raceSource,
+        skillProficiencies: [
+          { choose: { from: ['arcana'], count: 1 } },
+          { choose: { from: ['nature'], count: 1 } },
+        ],
+      },
+      undefined,
+      character.provenance,
+    )
+    const store = useCharacterStore.getState()
+    await store.setCharacters([character])
+    const opening = useCharacterStore.getState().characters[0]
+    const command = (name: string) => {
+      const choice = opening.provenance.choices.find(({ optionPool }) => optionPool.includes(name))!
+      return resolveProficiencyChoiceCommand(
+        opening,
+        opening.provenance,
+        'skills',
+        name,
+        true,
+        choice.id,
+      )
+    }
+    const submit = ({
+      characterPatch,
+      provenanceUpdate,
+      proficiencyEdit,
+    }: ReturnType<typeof command>) =>
+      store.updateCharacter(
+        opening.id,
+        { ...characterPatch, provenance: provenanceUpdate },
+        [],
+        proficiencyEdit,
+      )
+
+    const nature = command('nature')
+    const savedFirst = submit(nature)
+    const stale = submit(command('arcana'))
+    await expect(stale).rejects.toThrow('The proficiency choice changed')
+    await savedFirst
+    await expect(submit(nature)).rejects.toThrow('The proficiency choice changed')
+
+    const saved = (await readCharacters())?.[0]
+    expect(saved?.proficiencies.skills).toEqual(['nature'])
+    expect(saved?.history?.entries).toEqual([
+      expect.objectContaining({ kind: 'proficiency-choice', before: [], after: ['nature'] }),
+    ])
+  })
+
   test('native refresh without a mounted page survives immediate Save, absence and actual durable reopen', async () => {
     useGameDataStore.setState({ gameData: null })
     const [original] = await useCharacterStore
@@ -361,12 +486,12 @@ describe('acknowledged character library in IndexedDB', () => {
         signal: new AbortController().signal,
         readPrior: () => readCatalogActivationBasis(expected),
         next: { data: next, contentFingerprint: computeGameDataFingerprint(next) },
-        commit: async (characterHistory) => {
+        commit: async (characterLibrary) => {
           await beforeCommit?.()
           return writeGameDataCache(next, config, {
             config,
             expectedCache: expected,
-            characterHistory,
+            characterLibrary,
           })
         },
         publish,
@@ -1467,6 +1592,65 @@ describe('acknowledged character library in IndexedDB', () => {
       expect((await reader.getItem('character-storage'))?.state).toEqual(persisted)
     }
     expect(malformed).toEqual(original)
+  })
+
+  test('admits streamed imports before a failed library read blocks the durable write', async () => {
+    const state = useCharacterStore.getState()
+    const saved = await state.addCharacter(makeCharacterFixture({ name: 'Existing' }))
+    const read = vi.spyOn(IDBObjectStore.prototype, 'get').mockImplementationOnce(() => {
+      throw new DOMException('Could not read the library', 'UnknownError')
+    })
+    try {
+      await useCharacterStore.persist.rehydrate()
+    } finally {
+      read.mockRestore()
+    }
+
+    const rejected = vi.fn()
+    async function* candidates() {
+      yield { name: 'Broken' }
+      expect(rejected).toHaveBeenCalledExactlyOnceWith(0, expect.any(String))
+      expect(await readCharacters()).toEqual([saved])
+      yield makeCharacterFixture({ id: 'new-character', name: 'Valid' })
+    }
+
+    try {
+      await expect(state.importCharacters(candidates(), rejected)).rejects.toThrow(
+        'Character library could not be loaded',
+      )
+      expect(await readCharacters()).toEqual([saved])
+    } finally {
+      await useCharacterStore.persist.rehydrate()
+    }
+  })
+
+  test('a pending import file read leaves library writes free and checks collisions at commit', async () => {
+    const state = useCharacterStore.getState()
+    let resumeRead!: () => void
+    const fileRead = new Promise<void>((resolve) => {
+      resumeRead = resolve
+    })
+    async function* candidates() {
+      await fileRead
+      yield makeCharacterFixture({ id: 'imported', name: 'Shared name' })
+    }
+
+    const importing = state.importCharacters(candidates())
+    const creating = state.addCharacter(
+      makeCharacterFixture({ id: 'created', name: 'Shared name' }),
+    )
+    try {
+      await vi.waitFor(async () => {
+        expect(await readCharacters()).toEqual(
+          expect.arrayContaining([expect.objectContaining({ id: 'created' })]),
+        )
+      })
+    } finally {
+      resumeRead()
+    }
+    await creating
+    const [imported] = await importing
+    expect(imported.name).toBe('Shared name (Imported)')
   })
 
   test('overlapping duplicates receive independent identities and collision-free names', async () => {

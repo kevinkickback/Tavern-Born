@@ -1,9 +1,10 @@
-import { type ComponentProps, startTransition, useEffect, useState } from 'react'
+import type { ComponentProps } from 'react'
 import { AnchoredHint, WorkspaceBody, WorkspacePage } from '@/components/workspace'
 import { useArmorClass } from '@/hooks/character/useArmorClass'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useHitPoints } from '@/hooks/character/useHitPoints'
 import { useSkills } from '@/hooks/character/useSkills'
+import { createProgressiveChunk } from '@/hooks/ui/createProgressiveChunk'
 import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { useCharacterStore } from '@/store/characterStore'
 import { OverviewSectionsPlaceholder } from './OverviewSkeleton'
@@ -11,43 +12,19 @@ import { OverviewSummary } from './OverviewSummary'
 import './overview.css'
 
 type OverviewSectionsModule = typeof import('./OverviewSections')
-let loadedSections: OverviewSectionsModule | undefined
+const useOverviewSections = createProgressiveChunk(() => import('./OverviewSections'))
 
-function DeferredOverviewSections(
-  props: ComponentProps<OverviewSectionsModule['OverviewSections']>,
-) {
-  const [sections, setSections] = useState<OverviewSectionsModule | 'unavailable' | undefined>(
-    loadedSections,
-  )
-
-  useEffect(() => {
-    if (sections) return
-    let detached = false
-    // Keep the summary visible while the lower sections load, without a route-level fallback.
-    void import('./OverviewSections').then(
-      (module) => {
-        loadedSections = module
-        if (!detached) startTransition(() => setSections(module))
-      },
-      () => {
-        if (!detached) setSections('unavailable')
-      },
-    )
-    return () => {
-      detached = true
-    }
-  }, [sections])
-
-  if (sections === 'unavailable') {
+function OverviewDetails(props: ComponentProps<OverviewSectionsModule['OverviewSections']>) {
+  const sections = useOverviewSections()
+  if (!sections) return <OverviewSectionsPlaceholder />
+  if ('error' in sections) {
     return (
       <p role="alert" className="border-l-2 border-border px-3 py-3 text-muted-foreground">
         Character details couldn’t load.
       </p>
     )
   }
-  if (!sections) return <OverviewSectionsPlaceholder />
-  const { OverviewSections } = sections
-  return <OverviewSections {...props} />
+  return <sections.module.OverviewSections {...props} />
 }
 
 export function BuildOverviewPage() {
@@ -84,7 +61,7 @@ export function BuildOverviewPage() {
               effectiveMaxHP={effectiveMaxHP}
               passivePerception={skillChecks.passivePerception}
             />
-            <DeferredOverviewSections
+            <OverviewDetails
               character={character}
               calculation={calculation}
               hitDicePools={hitDicePools}

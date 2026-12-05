@@ -1,17 +1,14 @@
 import { expect, type Page, test } from '@playwright/test'
 import { normalizeClassRules } from '@/lib/5etools/classRuleNormalization'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
-import {
-  prepareCharacterDownload,
-  prepareCharacterImport,
-  prepareLibraryDownload,
-} from '@/lib/character/characterTransfer'
+import { prepareCharacterDownload, prepareLibraryDownload } from '@/lib/character/characterTransfer'
 import type { Class5e, ClassFeatureReference, GameData } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeBundledClassCastingLayer } from '../fixtures/classCastingFixtures'
 import { makeClassFixture } from '../fixtures/gameDataFixtures'
 import { makeManagedClassSpellBrowserFixtures } from '../fixtures/managedClassSpellBrowserFixtures'
+import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
 import {
   MINIMAL_GAME_DATA,
   readPersistedCharacters,

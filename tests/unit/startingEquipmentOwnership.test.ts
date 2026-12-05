@@ -16,7 +16,7 @@ import {
 } from '@/lib/5etools/startingEquipment'
 import { createStartingEquipmentPolicy } from '@/lib/5etools/startingEquipmentPolicy'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
-import { duplicateCharacter, prepareCharacterImport } from '@/lib/character/characterTransfer'
+import { duplicateCharacter } from '@/lib/character/characterTransfer'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import {
   applyClassEquipmentChoiceCommand,
@@ -42,6 +42,7 @@ import type { Character, Currency } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeConfiguredStartingEquipmentScenario } from '../fixtures/configuredStartingEquipmentFixtures'
+import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
 
 const gp = (value: number): Currency => ({ ...emptyStartingCurrency(), gp: value })
 const apply = (character: Character, result: CharacterCommandResult): Character =>

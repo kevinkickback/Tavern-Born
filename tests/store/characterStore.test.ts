@@ -1,12 +1,20 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 const storageMocks = vi.hoisted(() => ({
-  getItem: vi.fn(async () => null),
+  getItem: vi.fn<() => Promise<unknown>>(async () => null),
   setItem: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
   removeItem: vi.fn(async () => undefined),
 }))
 
 vi.mock('@/lib/storage/idb-storage', () => ({
+  characterLibraryStorage: {
+    read: async () => ({ snapshot: await storageMocks.getItem(), revision: null }),
+    write: async (_revision: unknown, snapshot: unknown) => {
+      if (snapshot) await storageMocks.setItem('character-storage', snapshot)
+      else await storageMocks.removeItem()
+      return null
+    },
+  },
   createIdbStorage: () => ({
     ...storageMocks,
     // Catalog-setting persistence is a different transaction from character saves.
@@ -1310,40 +1318,35 @@ describe('characterStore', () => {
       schemaVersion: 0,
     }
 
-    const storeWithPersist = useCharacterStore as unknown as {
-      persist: {
-        getOptions: () => {
-          onRehydrateStorage?: () => (state?: ReturnType<typeof useCharacterStore.getState>) => void
-        }
-      }
-    }
-
-    await useCharacterStore.setState({
-      characters: [persisted as ReturnType<typeof makeCharacterFixture>],
-      activeCharacterId: persisted.id,
-      activeCharacter: persisted as ReturnType<typeof makeCharacterFixture>,
+    storageMocks.getItem.mockResolvedValueOnce({
+      state: { characters: [persisted], unsupportedCharacters: [] },
+      version: 0,
     })
     storageMocks.setItem.mockClear()
     const subscriber = vi.fn()
     const unsubscribe = useCharacterStore.subscribe(subscriber)
-    const onRehydrate = storeWithPersist.persist.getOptions().onRehydrateStorage?.()
-    onRehydrate?.(useCharacterStore.getState())
+    await useCharacterStore.persist.rehydrate()
 
     const state = useCharacterStore.getState()
     expect(state.characters).toEqual([])
     expect(state.activeCharacterId).toBeNull()
     expect(state.activeCharacter).toBeNull()
     expect(state.unsupportedCharacters).toEqual([persisted])
-    onRehydrate?.(useCharacterStore.getState())
-    expect(useCharacterStore.getState().unsupportedCharacters).toEqual([persisted])
     expect(subscriber).toHaveBeenCalled()
-    await vi.waitFor(() => expect(storageMocks.setItem).toHaveBeenCalled())
-    expect(storageMocks.setItem).toHaveBeenLastCalledWith(
-      'character-storage',
-      expect.objectContaining({
-        state: { characters: [], unsupportedCharacters: [persisted] },
-      }),
+    const quarantined = {
+      state: { characters: [], unsupportedCharacters: [persisted] },
+      version: 0,
+    }
+    await vi.waitFor(() =>
+      expect(storageMocks.setItem).toHaveBeenCalledExactlyOnceWith(
+        'character-storage',
+        quarantined,
+      ),
     )
+    storageMocks.getItem.mockResolvedValueOnce(quarantined)
+    await useCharacterStore.persist.rehydrate()
+    expect(useCharacterStore.getState().unsupportedCharacters).toEqual([persisted])
+    expect(storageMocks.setItem).toHaveBeenCalledTimes(1)
     storageMocks.setItem.mockClear()
     await state.dismissUnsupportedCharacters()
     expect(useCharacterStore.getState().unsupportedCharacters).toEqual([])

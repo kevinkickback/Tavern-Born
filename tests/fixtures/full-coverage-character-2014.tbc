@@ -4133,7 +4133,7 @@
       "source": "PHB"
     }
   },
-  "schemaVersion": 15,
+  "schemaVersion": 16,
   "hitPoints": {
     "current": 121,
     "temporary": 17

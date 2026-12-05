@@ -13,7 +13,11 @@ import {
   catalogWorkCheckpoint,
 } from '@/lib/character/catalogCharacterHistory'
 import { withFeatChoiceHistory } from '@/lib/character/characterFeatHistory'
-import { withProficiencyChoiceHistory } from '@/lib/character/characterProficiencyHistory'
+import {
+  type ConfirmedProficiencyEdit,
+  confirmProficiencyChanges,
+  withProficiencyChoiceHistory,
+} from '@/lib/character/characterProficiencyHistory'
 import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
 import {
   duplicateCharacter,
@@ -33,8 +37,9 @@ import {
 import {
   CHARACTER_LIBRARY_KEY,
   type CharacterLibrary,
+  type CharacterLibraryRevision,
 } from '@/lib/storage/characterLibrarySnapshot'
-import { createIdbStorage } from '@/lib/storage/idb-storage'
+import { characterLibraryStorage } from '@/lib/storage/idb-storage'
 import type { Character } from '@/types/character'
 import type { PendingPlayerHistoryEntry } from '@/types/characterHistory'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -113,13 +118,14 @@ interface CharacterState {
   ) => Promise<Character>
   duplicateCharacter: (id: string) => Promise<Character>
   importCharacters: (
-    characters: readonly Character[],
+    characters: readonly unknown[] | AsyncIterable<unknown>,
     onRejected?: (index: number, reason: string) => void,
   ) => Promise<Character[]>
   updateCharacter: (
     id: string,
     updates: Partial<Character>,
     pendingHistory?: readonly PendingPlayerHistoryEntry[],
+    proficiencyEdit?: ConfirmedProficiencyEdit,
   ) => void | Promise<void>
   /** Silent system correction. Clean drafts receive the patch in both snapshots;
    * dirty drafts receive it only in-memory so unrelated user edits are never persisted. */
@@ -139,10 +145,10 @@ interface DraftRevision {
 }
 
 const CHARACTER_STORAGE_NAME = CHARACTER_LIBRARY_KEY
-const characterStorage = createIdbStorage<CharacterLibrary>()
 let pendingLibraryOperation: Promise<void> | null = null
 let runningLibraryOperation = Promise.resolve()
 let durableLibrary: CharacterLibrary | null = null
+let libraryRevision: CharacterLibraryRevision = null
 let readLibrary: () => CharacterLibrary
 let characterHydration = Promise.resolve()
 let characterHydrationError: unknown = null
@@ -187,21 +193,27 @@ function isDurableLibrary(library: CharacterLibrary): boolean {
 }
 
 async function writeLibrary(library: CharacterLibrary): Promise<void> {
-  await characterStorage.setItem(CHARACTER_STORAGE_NAME, { state: library, version: 0 })
+  libraryRevision = await characterLibraryStorage.write(libraryRevision, {
+    state: library,
+    version: 0,
+  })
   durableLibrary = library
 }
 
 // Persist handles hydration and quarantine changes. Explicit library transactions write before
 // publishing; draft-only changes and the publication of an acknowledged snapshot need no write.
 const libraryStorage: PersistStorage<CharacterLibrary> = {
-  getItem: async (name) => {
+  getItem: async () => {
     // Queued operations can await hydration; only an executing transaction may delay this read.
+    const hydration = characterHydration
     await runningLibraryOperation
-    return characterStorage.getItem(name)
+    const { snapshot, revision } = await characterLibraryStorage.read()
+    if (hydration === characterHydration) libraryRevision = revision
+    return snapshot ?? { state: { characters: [], unsupportedCharacters: [] }, version: 0 }
   },
-  removeItem: (name) =>
+  removeItem: () =>
     enqueueLibraryOperation(async () => {
-      await characterStorage.removeItem(name)
+      libraryRevision = await characterLibraryStorage.write(libraryRevision, null)
       durableLibrary = null
     }),
   setItem: (_name, value) => {
@@ -271,7 +283,6 @@ function parseCharacterData(character: unknown): {
 
   const parsedCharacter = result.data as Character
 
-  // Validate character size before returning
   const sizeError = validateCharacterSize(parsedCharacter)
   if (sizeError) {
     return {
@@ -306,20 +317,34 @@ export function parseCharacterUpdate(character: Character, updates: Partial<Char
   return parseDraftCharacter(next, character.history)
 }
 
-function acceptedChoiceHistory(
+export function acceptCharacterEdit(
   previous: Character,
-  next: Character,
   updates: Partial<Character>,
   events: readonly PendingPlayerHistoryEntry[],
+  proficiencyEdit?: ConfirmedProficiencyEdit,
+  includeOrigin = false,
 ) {
+  if (proficiencyEdit && proficiencyEdit.opening !== previous)
+    return { data: null, error: 'The proficiency choice changed. Review the current selections.' }
+  const parsed = parseCharacterUpdate(previous, updates)
+  const next = parsed.data
+  if (!next) return { data: null, error: parsed.error }
+  const confirmed =
+    proficiencyEdit && confirmProficiencyChanges(previous, next, proficiencyEdit.changes)
+  if (confirmed === null)
+    return { data: null, error: 'The proficiency choice changed. Review the current selections.' }
   const featHistory = withFeatChoiceHistory(previous, next, updates, events)
-  const proficiencyHistory = withProficiencyChoiceHistory(previous, next, updates, featHistory)
-  const originHistory = withOriginChoiceHistory(previous, next, updates, proficiencyHistory)
+  const choices = withProficiencyChoiceHistory(previous, next, updates, featHistory, confirmed)
+  if (!includeOrigin) return { data: next, events: choices }
+  const originHistory = withOriginChoiceHistory(previous, next, updates, choices)
   const abilityHistory =
     'abilityScores' in updates || 'variantRules' in updates
       ? captureAbilityAssignment(readAbilityAssignment(previous), readAbilityAssignment(next))
       : []
-  return abilityHistory.length ? [...originHistory, ...abilityHistory] : originHistory
+  return {
+    data: next,
+    events: abilityHistory.length ? [...originHistory, ...abilityHistory] : originHistory,
+  }
 }
 
 export const useCharacterStore = create<CharacterState>()(
@@ -424,6 +449,7 @@ export const useCharacterStore = create<CharacterState>()(
         enqueueLibraryOperation(async () => {
           signal.throwIfAborted()
           const priorLibrary = readLibrary()
+          const expected = libraryRevision
           const prior = priorLibrary.characters.length
             ? await settleOnAbort(readPrior(), signal)
             : null
@@ -433,7 +459,7 @@ export const useCharacterStore = create<CharacterState>()(
             : null
           signal.throwIfAborted()
           if (!affected?.size) {
-            const entry = await commit()
+            const entry = await commit({ expected })
             publish(entry)
             return entry
           }
@@ -451,26 +477,19 @@ export const useCharacterStore = create<CharacterState>()(
               )
             changes.set(character, saved.data)
           }
-          const stored = await settleOnAbort(
-            Promise.resolve(characterStorage.getItem(CHARACTER_STORAGE_NAME)),
-            signal,
-          )
-          const expected = JSON.stringify(stored)
-          if (!stored || expected !== JSON.stringify({ ...stored, state: priorLibrary }))
-            throw new Error(
-              'The saved character library changed. Restart and check the catalog again.',
-            )
           const nextLibrary = {
             ...priorLibrary,
             characters: priorLibrary.characters.map(
               (character) => changes.get(character) ?? character,
             ),
           }
+          const revision = crypto.randomUUID()
           const entry = await commit({
             expected,
-            next: { ...stored, state: nextLibrary },
+            write: { snapshot: { state: nextLibrary, version: 0 }, revision },
           })
 
+          libraryRevision = revision
           durableLibrary = nextLibrary
           publishingCatalog = true
           try {
@@ -512,18 +531,28 @@ export const useCharacterStore = create<CharacterState>()(
             const newlyUnsupportedCharacters = state.characters.filter(
               (_character, index) => !results[index]?.data,
             )
-            return {
-              characters: ensureUniqueCharacterIds(
-                results.filter((result) => result.data).map((result) => result.data as Character),
-              ),
-              activeCharacterId: null,
-              activeCharacter: null,
-              editSession: Symbol(),
-              isActiveCharacterDirty: false,
+            const validated = results.flatMap(({ data }) => (data ? [data] : []))
+            const characters = ensureUniqueCharacterIds(validated)
+            const library = {
+              characters,
               unsupportedCharacters: [
                 ...state.unsupportedCharacters,
                 ...newlyUnsupportedCharacters,
               ],
+            }
+            // Opening a valid library acknowledges the read. Only id repairs and quarantine
+            // change its saved rows, and field defaults can be written on the next Save.
+            if (
+              !newlyUnsupportedCharacters.length &&
+              characters.every((character, index) => character === validated[index])
+            )
+              durableLibrary = library
+            return {
+              ...library,
+              activeCharacterId: null,
+              activeCharacter: null,
+              editSession: Symbol(),
+              isActiveCharacterDirty: false,
             }
           }),
 
@@ -603,48 +632,63 @@ export const useCharacterStore = create<CharacterState>()(
             return unique
           }),
 
-        importCharacters: (candidates, onRejected) =>
-          enqueueLibraryOperation(async () => {
-            if (candidates.length === 0) return []
+        importCharacters: async (candidates, onRejected) => {
+          const admitted: Array<{ index: number; character: Character }> = []
+          const admit = (candidate: unknown, index: number) => {
+            const parsed = parseCharacterData(candidate)
+            if (parsed.data) {
+              admitted.push({ index, character: parsed.data })
+            } else {
+              const reason = parsed.error ?? 'Character could not be imported'
+              if (!onRejected) throw new Error(reason)
+              onRejected(index, reason)
+            }
+          }
+          if (Symbol.asyncIterator in candidates) {
+            let index = 0
+            for await (const candidate of candidates) admit(candidate, index++)
+          } else {
+            for (const [index, candidate] of candidates.entries()) admit(candidate, index)
+          }
+          if (!admitted.length) return []
 
-            const existingIds = new Set(get().characters.map((character) => character.id))
-            const existingNames = get().characters.map((character) => character.name)
+          return enqueueLibraryOperation(async () => {
+            const existingIds = new Set(get().characters.map(({ id }) => id))
+            const existingNames = get().characters.map(({ name }) => name)
             const imported: Character[] = []
-            const rejected = new Map<number, string>()
-            for (const [index, candidate] of candidates.entries()) {
-              const parsed = parseCharacterData(candidate)
-              if (!parsed.data) {
-                const reason = parsed.error ?? 'Character could not be imported'
-                if (!onRejected) throw new Error(reason)
-                rejected.set(index, reason)
-                continue
-              }
-              const name = getImportedCharacterName(parsed.data.name, existingNames)
+            for (const { index, character: candidate } of admitted) {
+              const name = getImportedCharacterName(candidate.name, existingNames)
               const character = ensureUniqueCharacterId(
-                name === parsed.data.name ? parsed.data : { ...parsed.data, name },
+                name === candidate.name ? candidate : { ...candidate, name },
                 existingIds,
               )
-              const sizeError = character !== parsed.data && validateCharacterSize(character)
+              const sizeError = character !== candidate && validateCharacterSize(character)
               if (sizeError) {
                 if (!onRejected) throw new Error(sizeError)
                 existingIds.delete(character.id)
-                rejected.set(index, sizeError)
+                onRejected(index, sizeError)
                 continue
               }
               existingNames.push(name)
               imported.push(character)
             }
             if (imported.length) await commitCharacters([...get().characters, ...imported])
-            for (const [index, reason] of rejected) onRejected?.(index, reason)
             return imported
-          }),
+          })
+        },
 
-        updateCharacter: (id, updates, events = []) => {
+        updateCharacter: (id, updates, events = [], proficiencyEdit) => {
           const state = get()
 
           // Active character updates are treated as in-memory draft changes.
           if (state.activeCharacterId === id && state.activeCharacter) {
-            const parsed = parseCharacterUpdate(state.activeCharacter, updates)
+            const parsed = acceptCharacterEdit(
+              state.activeCharacter,
+              updates,
+              events,
+              proficiencyEdit,
+              true,
+            )
             if (!parsed.data) {
               console.error('updateCharacter validation failed:', {
                 id,
@@ -652,29 +696,23 @@ export const useCharacterStore = create<CharacterState>()(
               })
               return
             }
-            set(
-              editedDraft(
-                state.activeCharacter,
-                parsed.data,
-                acceptedChoiceHistory(state.activeCharacter, parsed.data, updates, events),
-              ),
-            )
+            set(editedDraft(state.activeCharacter, parsed.data, parsed.events))
             return
           }
 
           return enqueueLibraryOperation(async () => {
             const previous = get().characters.find((character) => character.id === id)
             if (!previous) throw new Error('Character is no longer in the library')
-            let parsed = parseCharacterUpdate(previous, updates)
+            const accepted = acceptCharacterEdit(previous, updates, events, proficiencyEdit, true)
+            if (!accepted.data) throw new Error(accepted.error ?? 'Character could not be updated')
+            const parsed =
+              previous.history || accepted.events.length
+                ? parseCharacterData({
+                    ...accepted.data,
+                    history: appendCharacterHistory(previous.history, accepted.events),
+                  })
+                : accepted
             if (!parsed.data) throw new Error(parsed.error ?? 'Character could not be updated')
-            const accepted = acceptedChoiceHistory(previous, parsed.data, updates, events)
-            if (previous.history || accepted.length) {
-              parsed = parseCharacterData({
-                ...parsed.data,
-                history: appendCharacterHistory(previous.history, accepted),
-              })
-              if (!parsed.data) throw new Error(parsed.error ?? 'Character could not be updated')
-            }
             const saved = parsed.data
             await commitCharacters(
               get().characters.map((character) => (character.id === id ? saved : character)),

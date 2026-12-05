@@ -69,12 +69,12 @@ import {
   createGameDataAvailabilityIndex,
 } from '@/lib/character/additionalContentAvailability'
 import {
+  decodeCharacterImport,
   LIBRARY_BACKUP_EXTENSION,
   MAX_LIBRARY_BACKUP_SIZE,
   type PreparedCharacterDownload,
   type PreparedLibraryRecoveryDownload,
   prepareCharacterDownload,
-  prepareCharacterImport,
   prepareLibraryDownload,
   prepareUnsupportedCharacterDownload,
 } from '@/lib/character/characterTransfer'
@@ -84,7 +84,7 @@ import { resolvePortraitSrc } from '@/lib/portraitConstants'
 import { dismissConfirmation, isConfirmationDismissed } from '@/lib/storage/hints'
 import { cn } from '@/lib/utils'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
-import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
+import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Character } from '@/types/character'
 
@@ -535,87 +535,74 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
           failures: [],
         }
         let isBulkImport = files.length > 1
-        const pendingImports: Array<{
-          label: string
-          originalName: string
-          character: Character
-        }> = []
-        for (const file of files) {
-          const filename = file.name || 'character.tbc'
-          const isBackupFile = filename.toLowerCase().endsWith(LIBRARY_BACKUP_EXTENSION)
-          const limit = isBackupFile ? MAX_LIBRARY_BACKUP_SIZE : MAX_CHARACTER_SIZE
-          if (file.size > limit) {
-            const maxMB = (limit / (1024 * 1024)).toFixed(0)
-            report.failures.push({
-              label: filename,
-              reason: `${isBackupFile ? 'Library backup' : 'Character file'} exceeds the ${maxMB}MB safety limit.`,
-              kind: 'size',
-            })
-            continue
-          }
-          try {
-            const prepared = prepareCharacterImport(
-              await file.text(),
-              filename,
-              validateCharacterData,
-            )
-            isBulkImport ||= prepared.isLibraryBackup
-            report.failures.push(...prepared.failures)
-            for (const entry of prepared.characters) {
-              pendingImports.push({
-                label: entry.label,
-                originalName: entry.character.name,
-                character: entry.character,
+        type ImportEntry = ReturnType<typeof decodeCharacterImport>['characters'][number]
+        const pendingImports: Omit<ImportEntry, 'character'>[] = []
+        async function* readImportCandidates() {
+          for (const file of files) {
+            const filename = file.name || 'character.tbc'
+            const isBackupFile = filename.toLowerCase().endsWith(LIBRARY_BACKUP_EXTENSION)
+            const limit = isBackupFile ? MAX_LIBRARY_BACKUP_SIZE : MAX_CHARACTER_SIZE
+            if (file.size > limit) {
+              const maxMB = (limit / (1024 * 1024)).toFixed(0)
+              report.failures.push({
+                label: filename,
+                reason: `${isBackupFile ? 'Library backup' : 'Character file'} exceeds the ${maxMB}MB safety limit.`,
+                kind: 'size',
               })
+              continue
             }
-          } catch (error) {
-            report.failures.push({
-              label: filename,
-              reason: error instanceof Error ? error.message : 'Unknown error',
-              kind: 'storage',
-            })
+            let decoded: ReturnType<typeof decodeCharacterImport>
+            try {
+              decoded = decodeCharacterImport(await file.text(), filename)
+            } catch (error) {
+              report.failures.push({
+                label: filename,
+                reason: error instanceof Error ? error.message : 'Unknown error',
+                kind: 'storage',
+              })
+              continue
+            }
+            isBulkImport ||= decoded.isLibraryBackup
+            report.failures.push(...decoded.failures)
+            for (const { character, ...entry } of decoded.characters) {
+              pendingImports.push(entry)
+              yield character
+            }
           }
         }
-        if (pendingImports.length > 0) {
-          try {
-            const rejected = new Map<number, string>()
-            const added = await useCharacterStore.getState().importCharacters(
-              pendingImports.map((entry) => entry.character),
-              (index, reason) => rejected.set(index, reason),
-            )
-            for (const [index, reason] of rejected) {
+        const rejected = new Set<number>()
+        try {
+          const added = await useCharacterStore
+            .getState()
+            .importCharacters(readImportCandidates(), (index, reason) => {
+              rejected.add(index)
               report.failures.push({
                 label: pendingImports[index].label,
-                reason,
+                reason: `Invalid character structure: ${reason}`,
                 kind: 'validation',
               })
-            }
-            const accepted = pendingImports.filter((_, index) => !rejected.has(index))
-            added.forEach((character, index) => {
-              const entry = accepted[index]
-              if (!entry) return
-              report.imported.push({
-                label: entry.label,
-                name: character.name,
-                originalName: entry.originalName,
-                idChanged: character.id !== entry.character.id,
-              })
             })
-          } catch (error) {
-            const reason =
-              error &&
-              typeof error === 'object' &&
-              'message' in error &&
-              typeof error.message === 'string'
-                ? error.message
-                : 'Unknown storage error'
-            report.failures.push(
-              ...pendingImports.map((entry) => ({
-                label: entry.label,
-                reason,
-                kind: 'storage' as const,
-              })),
-            )
+          const accepted = pendingImports.filter((_, index) => !rejected.has(index))
+          added.forEach((character, index) => {
+            const entry = accepted[index]
+            if (!entry) return
+            report.imported.push({
+              label: entry.label,
+              name: character.name,
+              originalName: entry.originalName,
+              idChanged: character.id !== entry.originalId,
+            })
+          })
+        } catch (error) {
+          const reason =
+            error &&
+            typeof error === 'object' &&
+            'message' in error &&
+            typeof error.message === 'string'
+              ? error.message
+              : 'Unknown storage error'
+          for (const [index, { label }] of pendingImports.entries()) {
+            if (!rejected.has(index)) report.failures.push({ label, reason, kind: 'storage' })
           }
         }
         if (isBulkImport) {

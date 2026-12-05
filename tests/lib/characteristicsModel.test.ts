@@ -1,14 +1,14 @@
 import { describe, expect, test } from 'vitest'
 import {
-  createCharacteristicsDraft,
   DEFAULT_CUSTOM_GRADIENT,
+  getCharacteristicsFields,
   getInitials,
 } from '@/pages/details/characteristics/model'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 describe('characteristics model', () => {
   test('creates a draft from the current structured organization fields', () => {
-    const draft = createCharacteristicsDraft(
+    const draft = getCharacteristicsFields(
       makeCharacterFixture({
         details: {
           organizationSelectionKey: '__custom__',

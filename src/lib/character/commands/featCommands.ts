@@ -11,6 +11,7 @@ import {
 } from '@/lib/calculations/spellIdentity'
 import { isSpecialSpellGrant } from '@/lib/calculations/spellOwnership'
 import { SPECIAL_SPELL_PROFILE_ID } from '@/lib/calculations/spellProfiles.constants'
+import { proficiencyChoiceChange } from '@/lib/character/characterProficiencyHistory'
 import {
   type ClassFeatChoiceOwner,
   getClassFeatChoiceId,
@@ -304,14 +305,17 @@ function resolveProficiencyChoice(
             choice.domain === domain &&
             choice.selected.some((selected) => normalizeKey(selected) === normalized),
         )
-  if (!matchingChoice) return { characterPatch: {}, provenanceUpdate: ledger }
+  if (!matchingChoice || ledger.choices.filter(({ id }) => id === matchingChoice.id).length !== 1)
+    return { characterPatch: {}, provenanceUpdate: ledger }
 
+  const selected = adding
+    ? [...matchingChoice.selected, itemName]
+    : matchingChoice.selected.filter((entry) => normalizeKey(entry) !== normalized)
+  const change = proficiencyChoiceChange(character, matchingChoice, selected)
+  const proficiencyEdit = { opening: character, changes: change ? [change] : [] }
+  const resolvedLedger = resolveChoice(ledger, matchingChoice.id, selected)
   if (adding) {
-    let provenanceUpdate = resolveChoice(ledger, matchingChoice.id, [
-      ...matchingChoice.selected,
-      itemName,
-    ])
-    provenanceUpdate = addGrant(provenanceUpdate, domain, itemName, {
+    const provenanceUpdate = addGrant(resolvedLedger, domain, itemName, {
       ...matchingChoice.sourceTag,
       grantType: 'choice',
     })
@@ -322,6 +326,7 @@ function resolveProficiencyChoice(
           proficiencies: { ...character.proficiencies, skills },
         },
         provenanceUpdate,
+        proficiencyEdit,
       }
     }
     return {
@@ -332,11 +337,10 @@ function resolveProficiencyChoice(
         },
       },
       provenanceUpdate,
+      proficiencyEdit,
     }
   }
 
-  const selected = matchingChoice.selected.filter((entry) => normalizeKey(entry) !== normalized)
-  const resolvedLedger = resolveChoice(ledger, matchingChoice.id, selected)
   const hasOtherOwnedChoice =
     (domain === 'tools' || domain === 'languages') &&
     resolvedLedger.choices.some(
@@ -359,6 +363,7 @@ function resolveProficiencyChoice(
         proficiencies: reconcileSkillExpertise({ ...character.proficiencies, skills }),
       },
       provenanceUpdate,
+      proficiencyEdit,
     })
   }
   return {
@@ -371,6 +376,7 @@ function resolveProficiencyChoice(
       },
     },
     provenanceUpdate,
+    proficiencyEdit,
   }
 }
 

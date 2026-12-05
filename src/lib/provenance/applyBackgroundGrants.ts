@@ -1,6 +1,5 @@
 import { applyFeatGrantBlocks } from './applyFeatAndOptionalFeatureGrants'
 import { applyProficiencyBlocks, toProficiencyBlocks } from './applyProficiencyBlocks'
-import { normalizeKey } from './normalization'
 import { makeSourceTag } from './sourceLabels'
 import type { ProvenanceLedger } from './types'
 
@@ -23,14 +22,12 @@ export function applyBackgroundGrants(
 ): ProvenanceLedger {
   let result = ledger
   const bgTag = makeSourceTag('background', bg.name, 'fixed', bg.source)
-  const prefix = `background:${normalizeKey(bg.name)}`
 
   result = applyProficiencyBlocks(
     result,
     'skills',
     toProficiencyBlocks(bg.skillProficiencies),
     bgTag,
-    prefix,
   )
   if (!options?.suppressLanguageGrants) {
     result = applyProficiencyBlocks(
@@ -38,16 +35,9 @@ export function applyBackgroundGrants(
       'languages',
       toProficiencyBlocks(bg.languageProficiencies),
       bgTag,
-      prefix,
     )
   }
-  result = applyProficiencyBlocks(
-    result,
-    'tools',
-    toProficiencyBlocks(bg.toolProficiencies),
-    bgTag,
-    prefix,
-  )
+  result = applyProficiencyBlocks(result, 'tools', toProficiencyBlocks(bg.toolProficiencies), bgTag)
 
   // Selected equipment/currency and their source summary are applied atomically by the command.
 

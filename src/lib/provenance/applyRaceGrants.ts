@@ -11,7 +11,6 @@ import {
   toProficiencyBlocks,
 } from './applyProficiencyBlocks'
 import { addAbilityBonus } from './ledger'
-import { normalizeKey } from './normalization'
 import { makeRaceAbilityChoiceId } from './raceAbilityChoiceIdentity'
 import type { RaceFilterDomain } from './raceGrantFilterOptions'
 import { getSelectedRaceAbilityChoices, isSelectedRaceOwner } from './raceOwnership'
@@ -73,7 +72,6 @@ export function applyRaceGrants(
       'skills',
       toProficiencyBlocks(race.skillProficiencies),
       raceTag,
-      `race:${normalizeKey(race.name)}`,
     )
   }
 
@@ -83,8 +81,7 @@ export function applyRaceGrants(
       'languages',
       deriveEffectiveRaceLanguageBlocks(race) as ProficiencyBlock[],
       raceTag,
-      `race:${normalizeKey(race.name)}`,
-      resolveFilterOptions,
+      { resolveFilterOptions },
     )
   }
 
@@ -93,8 +90,7 @@ export function applyRaceGrants(
     'tools',
     toProficiencyBlocks(race.toolProficiencies),
     raceTag,
-    `race:${normalizeKey(race.name)}`,
-    resolveFilterOptions,
+    { resolveFilterOptions },
   )
 
   result = applyProficiencyBlocks(
@@ -102,8 +98,7 @@ export function applyRaceGrants(
     'weapons',
     toProficiencyBlocks(race.weaponProficiencies),
     raceTag,
-    `race:${normalizeKey(race.name)}`,
-    resolveFilterOptions,
+    { resolveFilterOptions },
   )
 
   result = applyProficiencyBlocks(
@@ -111,8 +106,7 @@ export function applyRaceGrants(
     'armor',
     toProficiencyBlocks(race.armorProficiencies),
     raceTag,
-    `race:${normalizeKey(race.name)}`,
-    resolveFilterOptions,
+    { resolveFilterOptions },
   )
 
   // Apply race feat grants (e.g. Variant Human bonus feat, XPHB Human origin feat).
@@ -129,8 +123,7 @@ export function applyRaceGrants(
       'skills',
       toProficiencyBlocks(subrace.skillProficiencies),
       subraceTag,
-      `subrace:${normalizeKey(subrace.name)}`,
-      resolveFilterOptions,
+      { parent: race, resolveFilterOptions },
     )
     if (!options?.suppressLanguageGrants) {
       result = applyProficiencyBlocks(
@@ -138,8 +131,7 @@ export function applyRaceGrants(
         'languages',
         toProficiencyBlocks(deriveEffectiveSubraceLanguageBlocks(subrace)),
         subraceTag,
-        `subrace:${normalizeKey(subrace.name)}`,
-        resolveFilterOptions,
+        { parent: race, resolveFilterOptions },
       )
     }
     result = applyProficiencyBlocks(
@@ -147,24 +139,21 @@ export function applyRaceGrants(
       'tools',
       toProficiencyBlocks(subrace.toolProficiencies),
       subraceTag,
-      `subrace:${normalizeKey(subrace.name)}`,
-      resolveFilterOptions,
+      { parent: race, resolveFilterOptions },
     )
     result = applyProficiencyBlocks(
       result,
       'weapons',
       toProficiencyBlocks(subrace.weaponProficiencies),
       subraceTag,
-      `subrace:${normalizeKey(subrace.name)}`,
-      resolveFilterOptions,
+      { parent: race, resolveFilterOptions },
     )
     result = applyProficiencyBlocks(
       result,
       'armor',
       toProficiencyBlocks(subrace.armorProficiencies),
       subraceTag,
-      `subrace:${normalizeKey(subrace.name)}`,
-      resolveFilterOptions,
+      { parent: race, resolveFilterOptions },
     )
   }
 

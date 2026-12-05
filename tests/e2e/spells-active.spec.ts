@@ -1,10 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
-import {
-  prepareCharacterDownload,
-  prepareCharacterImport,
-  prepareLibraryDownload,
-} from '@/lib/character/characterTransfer'
+import { prepareCharacterDownload, prepareLibraryDownload } from '@/lib/character/characterTransfer'
 import type { Race5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -12,6 +8,7 @@ import { selectBonusSpellFixture } from '../fixtures/bonusSpellSelection'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeManagedClassSpellBrowserFixtures } from '../fixtures/managedClassSpellBrowserFixtures'
 import { authorManagedClassSpellFixture } from '../fixtures/managedClassSpellFixtures'
+import { prepareCharacterImport } from '../fixtures/validatedCharacterTransfer'
 import {
   ensureStartupPromptResolved,
   readPersistedCharacters,

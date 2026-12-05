@@ -3,12 +3,11 @@ import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { retainActiveChoiceHistory } from '@/lib/character/characterChoiceHistory'
-import { withFeatChoiceHistory } from '@/lib/character/characterFeatHistory'
-import { withProficiencyChoiceHistory } from '@/lib/character/characterProficiencyHistory'
+import type { ConfirmedProficiencyEdit } from '@/lib/character/characterProficiencyHistory'
 import { groupPlayerHistory } from '@/lib/character/characterSpellHistory'
 import type { Character } from '@/types/character'
 import type { PendingPlayerHistoryEntry } from '@/types/characterHistory'
-import { parseCharacterUpdate, useCharacterStore } from './characterStore'
+import { acceptCharacterEdit, useCharacterStore } from './characterStore'
 
 interface CharacterEditingState {
   activeCharacter: Character | null
@@ -17,6 +16,7 @@ interface CharacterEditingState {
     id: string,
     updates: Partial<Character>,
     pendingHistory?: readonly PendingPlayerHistoryEntry[],
+    proficiencyEdit?: ConfirmedProficiencyEdit,
   ) => void | Promise<void>
 }
 
@@ -48,23 +48,15 @@ export function createCharacterEditingDraft(
     activeCharacter: character,
     editSession: Symbol(),
     pendingHistory: initialHistory,
-    updateCharacter: (id, updates, events = []) => {
+    updateCharacter: (id, updates, events = [], proficiencyEdit) => {
       const { activeCharacter: current, pendingHistory } = get()
       if (current?.id !== id) return
-      const parsed = parseCharacterUpdate(current, updates)
+      const parsed = acceptCharacterEdit(current, updates, events, proficiencyEdit)
       if (!parsed.data) {
         toast.error('The choice could not be applied to this draft.')
         return
       }
-      const accepted = groupPlayerHistory(
-        pendingHistory,
-        withProficiencyChoiceHistory(
-          current,
-          parsed.data,
-          updates,
-          withFeatChoiceHistory(current, parsed.data, updates, events),
-        ),
-      )
+      const accepted = groupPlayerHistory(pendingHistory, parsed.events)
       set({
         activeCharacter: parsed.data,
         pendingHistory: creating ? retainActiveChoiceHistory(accepted, parsed.data) : accepted,

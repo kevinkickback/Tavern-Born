@@ -1,4 +1,4 @@
-import type { CatalogCharacterLibraryWrite } from '@/lib/storage/characterLibrarySnapshot'
+import type { CatalogCharacterLibraryUpdate } from '@/lib/storage/characterLibrarySnapshot'
 import type { GameDataCacheEntry } from '@/lib/storage/dataCache'
 import type { GameData } from '@/types/5etools'
 
@@ -6,7 +6,7 @@ interface CatalogCharacterActivation {
   signal: AbortSignal
   readPrior: () => Promise<(GameDataCacheEntry & { contentFingerprint: string }) | null>
   next: { data: GameData; contentFingerprint: string }
-  commit: (history?: CatalogCharacterLibraryWrite) => Promise<GameDataCacheEntry>
+  commit: (library?: CatalogCharacterLibraryUpdate) => Promise<GameDataCacheEntry>
   publish: (entry: GameDataCacheEntry) => void
 }
 

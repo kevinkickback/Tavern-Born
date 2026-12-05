@@ -15,10 +15,10 @@ import {
   WorkspaceToolbar,
 } from '@/components/workspace'
 import {
-  buildCompendiumEntries,
   type CompendiumEditionFilter,
   type CompendiumEntry,
   filterCompendiumEntries,
+  getCachedCompendiumEntries,
 } from '@/lib/compendiumEntries'
 import { cn } from '@/lib/utils'
 import { CompendiumEntryDetails } from '@/pages/compendium/CompendiumEntryDetails'
@@ -53,6 +53,8 @@ const ENTRY_TYPES = [
 
 const MAX_DISPLAY = 200
 
+export { getCachedCompendiumEntries }
+
 export function CompendiumPage() {
   const editionLabelId = useId()
   const sourceFilterId = useId()
@@ -83,7 +85,7 @@ export function CompendiumPage() {
     return map
   }, [gameData?.sources])
 
-  const allEntries = useMemo(() => buildCompendiumEntries(gameData), [gameData])
+  const allEntries = getCachedCompendiumEntries(gameData)
 
   const allSources = useMemo(
     () =>

@@ -179,14 +179,22 @@ export type LanguageChoiceHistoryOwner = OriginHistoryOwner | { type: 'origin-20
 export type ProficiencyHistoryOwner = PrintedEntity &
   ({ type: 'race' | 'background' | 'class' } | { type: 'subrace'; parent: PrintedEntity })
 
-export interface PendingProficiencyHistoryEntry extends CharacterHistoryEvent {
-  actor: 'player'
-  kind: 'proficiency-choice'
+export interface ProficiencyChoiceAddress {
   choiceId: string
   domain: 'skills' | 'tools' | 'armor' | 'weapons'
   owner: ProficiencyHistoryOwner
+}
+
+export interface ProficiencyChoiceChange extends ProficiencyChoiceAddress {
   before: string[]
   after: string[]
+}
+
+export interface PendingProficiencyHistoryEntry
+  extends CharacterHistoryEvent,
+    ProficiencyChoiceChange {
+  actor: 'player'
+  kind: 'proficiency-choice'
 }
 
 export type OriginChoiceHistoryChange = { ownerLabel: string } & (

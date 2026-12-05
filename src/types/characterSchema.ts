@@ -24,7 +24,6 @@ import {
   matchesClassFeatSetupSlot,
   sameFeatHistoryOptions,
 } from '@/lib/character/characterFeatSetupHistory'
-import { matchesProficiencyChoiceAddress } from '@/lib/character/characterProficiencyHistory'
 import {
   matchesRacialSpellHistoryAbility,
   matchesRacialSpellHistoryChoice,
@@ -53,6 +52,11 @@ import {
   validateNativeRacialSpellDescriptor,
 } from '@/lib/provenance/nativeRacialSpellValidation'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import {
+  getProficiencyChoiceOwner,
+  isOrdinaryProficiencyDomain,
+  matchesProficiencyChoiceAddress,
+} from '@/lib/provenance/proficiencyChoiceIdentity'
 import { getInvalidRaceAbilityChoicePaths } from '@/lib/provenance/raceAbilityChoiceIdentity'
 import {
   getUnselectedRaceOwnerPaths,
@@ -1146,7 +1150,7 @@ const characterHistorySchema = z
   )
 
 /** Any legal ability score, including magical boosted maximums. */
-// Keep format 15 integer admission for fields without an explicit safe-integer limit.
+// Keep integer admission for fields without an explicit safe-integer limit.
 function finiteInteger() {
   return z.number().refine(Number.isInteger, 'Expected an integer')
 }
@@ -2251,6 +2255,29 @@ export const characterSchema = z
         path,
         message: 'Invalid source-owned psionic selection relation.',
       })
+    const seenChoiceIds = new Set<string>()
+    const duplicateChoiceIds = new Set<string>()
+    for (const { id } of char.provenance.choices) {
+      if (seenChoiceIds.has(id)) duplicateChoiceIds.add(id)
+      seenChoiceIds.add(id)
+    }
+    for (const [index, { domain, id, sourceTag }] of char.provenance.choices.entries()) {
+      if (!isOrdinaryProficiencyDomain(domain)) continue
+      const owner = getProficiencyChoiceOwner(sourceTag, {
+        name: char.race,
+        source: char.raceSource,
+      })
+      if (!owner) continue
+      if (
+        duplicateChoiceIds.has(id) ||
+        !matchesProficiencyChoiceAddress({ domain, owner, choiceId: id })
+      )
+        ctx.addIssue({
+          code: 'custom',
+          path: ['provenance', 'choices', index, 'id'],
+          message: 'A proficiency choice must uniquely identify its printing and declaration.',
+        })
+    }
     for (const path of getInvalidClassProficiencyPaths(char as Character))
       ctx.addIssue({
         code: 'custom',

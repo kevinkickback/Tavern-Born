@@ -265,3 +265,13 @@ export const GenericDataSchema = z
     variantrule: z.array(GenericSchema).optional(),
   })
   .passthrough()
+
+export const GeneratedVariantRuleDataSchema = z.object({
+  variantrule: z.array(
+    z.object({
+      name: z.string().trim().min(1),
+      source: z.string().trim().min(1),
+      entries: z.array(z.unknown()),
+    }),
+  ),
+})

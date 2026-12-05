@@ -35,8 +35,6 @@
 :root {
   --radius: 0.625rem;
   --workspace-titlebar-height: 2rem;
-  --workspace-rail-width: 3.5rem;
-  --workspace-context-width: 14rem;
   --workspace-master-width: clamp(24rem, 34%, 42rem);
   --workspace-form-max-width: 80rem;
   --workspace-collection-max-width: 90rem;

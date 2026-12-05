@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { ManualActionsEditor } from '@/components/character/ManualActionsEditor'
+import { ManualActionsForm, ManualActionsList } from '@/components/character/ManualActionsEditor'
 import { useCharacterStore } from '@/store/characterStore'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
@@ -19,7 +19,7 @@ function resetCharacter() {
   })
 }
 
-describe('ManualActionsEditor', () => {
+describe('Manual actions controls', () => {
   beforeEach(resetCharacter)
 
   afterEach(() => {
@@ -29,7 +29,12 @@ describe('ManualActionsEditor', () => {
 
   test('creates, disables, re-enables, and removes a fully described action', async () => {
     const user = userEvent.setup()
-    render(<ManualActionsEditor />)
+    render(
+      <>
+        <ManualActionsForm />
+        <ManualActionsList />
+      </>,
+    )
 
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Test maneuver' } })
     await user.click(screen.getByRole('combobox', { name: 'Attack or save behavior' }))

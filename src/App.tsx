@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { HashRouter, Link, Navigate, Outlet, Route, Routes, useMatch } from 'react-router-dom'
+import { HashRouter, Link, Navigate, Outlet, Route, Routes } from 'react-router-dom'
 import { Toaster, toast } from 'sonner'
 import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
 import { AppLayout } from '@/components/layout/AppLayout'
@@ -24,7 +24,7 @@ import { useInstallAppUpdate } from '@/hooks/useInstallAppUpdate'
 import { BUILD_CHOICES_PATH, PROFICIENCY_MANAGEMENT_PATH } from '@/lib/character/buildChoices'
 import { setAccentTheme, setAppearanceTheme } from '@/lib/themeManager'
 import { OverviewRoute } from '@/pages/build/overview/OverviewRoute'
-import { CompendiumSkeleton } from '@/pages/compendium/CompendiumSkeleton'
+import { CompendiumRoute, preloadCompendium } from '@/pages/compendium/CompendiumRoute'
 import { applyUiScale, useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 
@@ -77,11 +77,6 @@ const CharacterSheetRoutes = lazy(() =>
     default: module.CharacterSheetRoutes,
   })),
 )
-const CompendiumPage = lazy(() =>
-  import('@/pages/compendium/CompendiumPage').then((module) => ({
-    default: module.CompendiumPage,
-  })),
-)
 const CharacteristicsPage = lazy(() =>
   import('@/pages/details/CharacteristicsPage').then((module) => ({
     default: module.CharacteristicsPage,
@@ -118,9 +113,6 @@ const SpellsPage = lazy(() =>
 )
 
 function RouteLoadingFallback() {
-  const isCompendium = useMatch('/compendium')
-  if (isCompendium) return <CompendiumSkeleton />
-
   return (
     <div
       className="flex min-h-48 items-center justify-center text-sm text-muted-foreground"
@@ -198,6 +190,29 @@ function App() {
   )
   const canOpenStartupDialogs = initialRouteReady && startupComplete
   const finishStartup = useCallback(() => setStartupComplete(true), [])
+
+  useEffect(() => {
+    if (startupComplete) return
+
+    let cancelled = false
+    const warm = (catalog: ReturnType<typeof useGameDataStore.getState>['gameData']) => {
+      if (!catalog) return
+      void preloadCompendium(() => {
+        const current = useGameDataStore.getState().gameData
+        return !cancelled && current === catalog ? catalog : null
+      }).catch(() => {
+        // A failed warmup must not interrupt startup. The Compendium route handles recovery.
+      })
+    }
+    warm(useGameDataStore.getState().gameData)
+    const unsubscribe = useGameDataStore.subscribe((state, previous) => {
+      if (state.gameData !== previous.gameData) warm(state.gameData)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [startupComplete])
   const openAppUpdate = useCallback(() => {
     const active = document.activeElement
     updateReturnFocus.current = active instanceof HTMLElement ? active : null
@@ -326,9 +341,12 @@ function App() {
                   <Route path="/character-sheet/*" element={<CharacterSheetRoutes />} />
                 </Route>
               </Route>
+              <Route
+                path="/compendium"
+                element={<CompendiumRoute onReady={setInitialRouteReady} />}
+              />
               <Route element={workspaceRoute}>
                 <Route path="/" element={<HomePage showCompatibilityDialog={startupComplete} />} />
-                <Route path="/compendium" element={<CompendiumPage />} />
                 <Route
                   path="/settings"
                   element={

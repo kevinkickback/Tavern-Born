@@ -42,7 +42,7 @@ import {
 } from './resourceReader'
 import { resolveSourceRevision } from './sourceRevision'
 import { hasUniqueSpellRouteSource } from './spellRouteSources'
-import { inspectCatalogResources } from './validator'
+import { CATALOG_INVENTORY_VERSION, inspectCatalogResources } from './validator'
 
 export interface PreparedCatalog {
   config: Exclude<DataSourceConfig, { type: 'bundled' }>
@@ -134,14 +134,20 @@ export async function checkCatalogRevision(
   onProgress?.(0, 0, 'Checking source')
   const source = await resolveSourceRevision(config, signal, read)
   signal.throwIfAborted()
-  if (typeof verifiedRevision === 'string' && source.revision === verifiedRevision) return null
+  const verifiedInventory = config.catalogInventoryVersion === CATALOG_INVENTORY_VERSION
+  if (
+    verifiedInventory &&
+    typeof verifiedRevision === 'string' &&
+    source.revision === verifiedRevision
+  )
+    return null
   return prepareResolvedCatalog(
     source,
     base,
     signal,
     onProgress,
     read,
-    typeof verifiedRevision === 'object' ? verifiedRevision : undefined,
+    verifiedInventory && typeof verifiedRevision === 'object' ? verifiedRevision : undefined,
   )
 }
 
@@ -169,7 +175,12 @@ async function prepareResolvedCatalog(
     ),
     signal,
   )
-  const admitted = { ...source.config, isValid: true, availableResources: scan.resources }
+  const admitted = {
+    ...source.config,
+    isValid: true,
+    availableResources: scan.resources,
+    catalogInventoryVersion: CATALOG_INVENTORY_VERSION,
+  }
   const partial =
     allowPartial && !config.lastLoaded && !config.availableResources && !scan.warnings.length
       ? createPartialCatalogReader(scan.reader)

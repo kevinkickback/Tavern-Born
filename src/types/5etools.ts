@@ -625,6 +625,8 @@ type ExternalDataSourceConfig = DataSourceConfigBase & {
   type: 'local' | 'remote'
   /** Top-level resources confirmed during source validation. Missing unlisted families are absent. */
   availableResources?: string[]
+  /** Inventory version used to check the source, including absent optional resources. */
+  catalogInventoryVersion?: number
   acceptedRevision?: string
   /** GitHub revision whose accepted catalog passed a complete check without warnings. */
   verifiedRevision?: string

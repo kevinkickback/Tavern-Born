@@ -4,8 +4,12 @@ import { createStore, delMany, get, getMany, set } from 'idb-keyval'
 import type { CatalogRefreshCheck } from '@/lib/5etools/catalogRefreshPolicy'
 import { settleOnAbort } from '@/lib/abortable'
 import {
-  type CatalogCharacterLibraryWrite,
+  type CatalogCharacterLibraryUpdate,
   CHARACTER_LIBRARY_KEY,
+  CHARACTER_LIBRARY_REVISION_KEY,
+  type CharacterLibraryRevision,
+  putCharacterLibrary,
+  withCharacterLibraryRevision,
 } from '@/lib/storage/characterLibrarySnapshot'
 import type { DataSourceConfig, GameData, GameDataSourceStack } from '@/types/5etools'
 
@@ -184,10 +188,11 @@ export async function readCatalogActivationBasis(expected: GameDataCacheMetadata
 
 /** Read rejected cache data as comparison evidence only. It cannot become the active catalog. */
 export async function readAcceptedCatalogForComparison(expected: GameDataCacheMetadata) {
-  const [entry, stamp, library] = await getMany([
+  const [entry, stamp, library, revision] = await getMany([
     CACHE_KEY,
     CACHE_GENERATION_KEY,
     CHARACTER_LIBRARY_KEY,
+    CHARACTER_LIBRARY_REVISION_KEY,
   ])
   const current = catalogExpectation(entry, stamp)
   const generation = typeof stamp === 'string' ? stamp : stamp?.generation
@@ -197,13 +202,15 @@ export async function readAcceptedCatalogForComparison(expected: GameDataCacheMe
     current?.generation !== expected.generation ||
     !sameLegacyCache(current, expected) ||
     (library &&
-      (!Array.isArray(library.state?.characters) || library.state.unsupportedCharacters?.length))
+      (typeof revision !== 'string' ||
+        !Array.isArray(library.state?.characters) ||
+        library.state.unsupportedCharacters?.length))
   )
     return
   return {
     data: (entry as GameDataCacheEntry).data,
     characters: library?.state?.characters ?? [],
-    characterLibrary: JSON.stringify(library ?? null),
+    libraryRevision: typeof revision === 'string' ? revision : null,
   }
 }
 
@@ -442,8 +449,8 @@ export async function writeGameDataCache(
     externalKeys?: string[]
     contentFingerprint?: string
     expectedCache?: GameDataCacheMetadata | null
-    characterLibrary?: string
-    characterHistory?: CatalogCharacterLibraryWrite
+    expectedLibraryRevision?: CharacterLibraryRevision
+    characterLibrary?: CatalogCharacterLibraryUpdate
   },
 ): Promise<GameDataCacheEntry> {
   options?.signal?.throwIfAborted()
@@ -495,9 +502,9 @@ export async function writeGameDataCache(
   // A timed-out or superseded startup must fail before starting the atomic write.
   options?.signal?.throwIfAborted()
   if (
-    options?.characterHistory &&
-    options.characterLibrary !== undefined &&
-    options.characterHistory.expected !== options.characterLibrary
+    options?.characterLibrary &&
+    options.expectedLibraryRevision !== undefined &&
+    options.characterLibrary.expected !== options.expectedLibraryRevision
   )
     throw new CatalogRestoreLibraryChanged()
   let libraryChanged = false
@@ -505,7 +512,8 @@ export async function writeGameDataCache(
     options?.signal ?? new AbortController().signal,
     (store, done) => {
       const config = options?.config
-      const libraryExpected = options?.characterHistory?.expected ?? options?.characterLibrary
+      const library = options?.characterLibrary
+      const expectedLibrary = library ? library.expected : options?.expectedLibraryRevision
       const activate = () => {
         store.put(entry, CACHE_KEY)
         store.put(entry.generation, CACHE_GENERATION_KEY)
@@ -514,21 +522,18 @@ export async function writeGameDataCache(
           for (const key of RETIRED_RESTORE_KEYS) store.delete(key)
           putSettings(store, config, entry)
         }
-        if (options?.characterHistory)
-          store.put(options.characterHistory.next, CHARACTER_LIBRARY_KEY)
+        if (library?.write)
+          putCharacterLibrary(store, library.write.snapshot, library.write.revision)
         done(true)
       }
       const compareLibrary = () => {
-        if (libraryExpected === undefined) {
-          activate()
-        } else {
-          const library = store.get(CHARACTER_LIBRARY_KEY)
-          library.onsuccess = () => {
-            libraryChanged = JSON.stringify(library.result ?? null) !== libraryExpected
-            if (libraryChanged) done(false)
-            else activate()
-          }
-        }
+        if (expectedLibrary === undefined) activate()
+        else
+          withCharacterLibraryRevision(store, expectedLibrary, (matches) => {
+            libraryChanged = !matches
+            if (matches) activate()
+            else done(false)
+          })
       }
       if (config && options.expectedCache !== undefined)
         withExpectedCatalog(store, options.expectedCache, compareLibrary)

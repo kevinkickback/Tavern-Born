@@ -369,7 +369,7 @@ test.each([
   }
   const requested = character.provenance.choices.find((row) => row.domain === 'tools')!
   expect(requested).toMatchObject({
-    id: 'race:warforged:tools:generic:0',
+    id: JSON.stringify(['race', 'warforged', source.toLowerCase(), null, 'tools', 'generic:0']),
     chooseCount: 1,
     optionPool: ['tool'],
   })
@@ -382,6 +382,15 @@ test.each([
   ).toBe(character.provenance)
   const tool = "Thieves' Tools"
   const result = resolveConcreteToolChoiceCommand(character, requested, tool, true, toolPools)
+  expect(result.proficiencyEdit?.changes).toEqual([
+    {
+      choiceId: requested.id,
+      domain: 'tools',
+      owner: { type: 'race', name: race.name, source },
+      before: [],
+      after: [tool.toLowerCase()],
+    },
+  ])
   const saved = characterPersistenceSchema.parse({
     ...character,
     ...result.characterPatch,
@@ -416,7 +425,7 @@ test.each([
 test('an explicit mixed tool pool spends each declared category only once', () => {
   const original = makeCharacterFixture()
   const choice = {
-    id: 'background:urban:tools:choose:0',
+    id: '["background","urban bounty hunter","scag",null,"tools","choose:0"]',
     domain: 'tools' as const,
     sourceTag: makeSourceTag('background', 'Urban Bounty Hunter', 'placeholder', 'SCAG'),
     chooseCount: 2,
@@ -437,7 +446,7 @@ test('an explicit mixed tool pool spends each declared category only once', () =
 test('retained item classification can fill a branch without widening new options', () => {
   const original = makeCharacterFixture()
   const choice = {
-    id: 'background:urban:tools:choose:0',
+    id: '["background","urban bounty hunter","scag",null,"tools","choose:0"]',
     domain: 'tools' as const,
     sourceTag: makeSourceTag('background', 'Urban Bounty Hunter', 'placeholder', 'SCAG'),
     chooseCount: 2,
@@ -478,7 +487,7 @@ test('retained item classification can fill a branch without widening new option
 test('an unresolved explicit tool filter cannot grant an unrestricted pick', () => {
   const original = makeCharacterFixture()
   const choice = {
-    id: 'background:test:tools:choose:0',
+    id: '["background","test","test",null,"tools","choose:0"]',
     domain: 'tools' as const,
     sourceTag: makeSourceTag('background', 'Test', 'placeholder', 'TEST'),
     chooseCount: 1,

@@ -1,9 +1,42 @@
 import { describe, expect, test } from 'vitest'
 import type { CompendiumEntry } from '@/lib/compendiumEntries'
-import { buildCompendiumEntries, filterCompendiumEntries } from '@/lib/compendiumEntries'
+import {
+  buildCompendiumEntries,
+  filterCompendiumEntries,
+  getCachedCompendiumEntries,
+} from '@/lib/compendiumEntries'
 import type { Spell5e } from '@/types/5etools'
 
 describe('compendiumEntries', () => {
+  test('reuses catalog entries across visits without mutating them or retaining a replaced catalog', () => {
+    const original = {
+      races: [
+        { name: 'Tiefling', source: 'PHB' },
+        { name: 'Elf', source: 'XPHB' },
+        { name: 'Elf', source: 'PHB' },
+      ],
+    }
+    const entries = getCachedCompendiumEntries(original)
+
+    expect(
+      filterCompendiumEntries(entries, '', new Set(), new Set()).map((entry) => entry.id),
+    ).toEqual(['race|xphb|elf', 'race|phb|elf', 'race|phb|tiefling'])
+    expect(
+      filterCompendiumEntries(entries, 'Elf', new Set(), new Set()).map((entry) => entry.id),
+    ).toEqual(['race|xphb|elf', 'race|phb|elf'])
+    expect(getCachedCompendiumEntries(original)).toBe(entries)
+    expect(entries.map((entry) => entry.id)).toEqual([
+      'race|phb|tiefling',
+      'race|xphb|elf',
+      'race|phb|elf',
+    ])
+
+    const replacement = { races: [original.races[2]!] }
+    expect(getCachedCompendiumEntries(replacement).map((entry) => entry.id)).toEqual([
+      'race|phb|elf',
+    ])
+  })
+
   test('buildCompendiumEntries flattens multiple game data families', () => {
     const entries = buildCompendiumEntries({
       races: { elf: { name: 'Elf', source: 'PHB', entries: ['race text'] } },
