@@ -674,6 +674,9 @@ describe('Class spell Finish and current-state adapter', () => {
     clearLearned()
     await choose(1, 'Shield', 'Spell')
     expect(screen.getByText('Shield (XPHB)')).toBeTruthy()
+    expect(
+      screen.getByText('The preparation request for Magic Missile (XPHB) will be cleared.'),
+    ).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
     const replaced = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
     expect(wizardProfile(replaced)?.spellsKnown).toContain('Shield|XPHB')

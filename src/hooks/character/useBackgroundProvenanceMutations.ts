@@ -63,19 +63,23 @@ export function useBackgroundProvenanceMutations() {
       blockChoices: string[] = [],
       genericSelections?: Readonly<StartingEquipmentItemChoices>,
     ) => {
-      confirmEquipment('background', (current) => {
-        const sameOwner = current.background === bg.name && current.backgroundSource === bg.source
-        return applyBackgroundSelectionCommand(
-          current,
-          current.provenance,
-          bg as Background5e,
-          blockChoices,
-          itemLookup,
-          genericSelections ?? (sameOwner ? (current.backgroundEquipmentItemChoices ?? {}) : {}),
-          getEquipmentPolicy(current, 'background', bg),
-          true,
-        )
-      })
+      confirmEquipment(
+        'background',
+        (current) => {
+          const sameOwner = current.background === bg.name && current.backgroundSource === bg.source
+          return applyBackgroundSelectionCommand(
+            current,
+            current.provenance,
+            bg as Background5e,
+            blockChoices,
+            itemLookup,
+            genericSelections ?? (sameOwner ? (current.backgroundEquipmentItemChoices ?? {}) : {}),
+            getEquipmentPolicy(current, 'background', bg),
+            true,
+          )
+        },
+        { packages: 'all', items: true },
+      )
     },
     [confirmEquipment, itemLookup, getEquipmentPolicy],
   )

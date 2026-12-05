@@ -16,11 +16,13 @@ import {
 import { emptyProvenance } from '@/lib/character/createCharacter'
 import { addReadinessFocus, provenanceChoiceReadinessId } from '@/lib/navigation/readinessFocus'
 import { addGrant, makeSourceTag } from '@/lib/provenance'
+import { createIdbStorage } from '@/lib/storage/idb-storage'
 import { BuildBackgroundPage } from '@/pages/build/background/BackgroundPage'
 import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Background5e, Feat5e } from '@/types/5etools'
+import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
@@ -28,6 +30,9 @@ import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 vi.mock('@/components/modals/FeatOptionsModal', () => ({
   FeatOptionsModal: () => <div data-testid="feat-options-modal">Feat options</div>,
 }))
+vi.unmock('@/lib/storage/idb-storage')
+
+const library = createIdbStorage<{ characters: Character[] }>()
 
 Element.prototype.scrollIntoView = () => undefined
 Element.prototype.hasPointerCapture = () => false
@@ -77,9 +82,10 @@ describe('BackgroundPage', () => {
     })
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     cleanup()
     vi.clearAllMocks()
+    await library.removeItem('character-storage')
   })
 
   test('collects both replacement packages before applying a refreshed background', async () => {
@@ -161,7 +167,8 @@ describe('BackgroundPage', () => {
         { a: [{ special: 'lucky charm' }], b: [{ special: 'past trophy' }] },
       ],
     }
-    const data = makeGameDataFixture({ backgrounds: [revised], feats: [feat] })
+    const replacement = { ...revised, name: 'Replacement Background' }
+    const data = makeGameDataFixture({ backgrounds: [revised, replacement], feats: [feat] })
     useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
     render(
       <TooltipProvider>
@@ -222,6 +229,25 @@ describe('BackgroundPage', () => {
     expect(useCharacterStore.getState().activeCharacter?.currency?.gp).toBe(
       applied!.currency!.gp - 5,
     )
+
+    await user.click(screen.getByRole('button', { name: replacement.name }))
+    await act(async () => useCharacterStore.getState().saveActiveCharacter())
+    const stored = await library.getItem('character-storage')
+    const events = characterPersistenceSchema.parse(stored?.state.characters[0]).history?.entries
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        kind: 'starting-package',
+        owner: { role: 'background', name: revised.name, source: revised.source },
+        block: 1,
+        before: null,
+        after: 'b',
+      }),
+    )
+    expect(
+      events?.filter(
+        (entry) => entry.kind === 'starting-package' && entry.owner.name === replacement.name,
+      ),
+    ).toEqual([])
   })
 
   test('fixed equipment stays in Details and a confirmed classic item becomes a tag', async () => {
@@ -237,7 +263,11 @@ describe('BackgroundPage', () => {
       characters: [blank],
     })
     const backgrounds = parseBackgrounds([
-      { name: 'Fixed Gear', source: 'PHB', startingEquipment: [{ _: ['robe|phb'] }] },
+      {
+        name: 'Fixed Gear',
+        source: 'PHB',
+        startingEquipment: [{ _: ['robe|phb', 'candle|phb', { value: 200 }] }],
+      },
       {
         name: 'Acolyte',
         source: 'PHB',
@@ -255,7 +285,7 @@ describe('BackgroundPage', () => {
           },
         ],
         startingEquipment: [
-          { _: ['holy symbol|phb', 'robe|phb'] },
+          { _: ['holy symbol|phb', 'robe|phb', { value: 500 }] },
           { a: [{ special: 'Prayer book' }], b: [{ special: 'Prayer wheel' }] },
         ],
       },
@@ -264,6 +294,7 @@ describe('BackgroundPage', () => {
       backgrounds,
       items: [
         { name: 'Robe', source: 'PHB', type: 'G' },
+        { name: 'Candle', source: 'PHB', type: 'G' },
         {
           name: 'Holy Symbol',
           source: 'PHB',
@@ -352,6 +383,36 @@ describe('BackgroundPage', () => {
     await user.click(screen.getByRole('option', { name: 'Prayer wheel' }))
     expect(options.getByRole('button', { name: /Change Prayer wheel/i })).toBeTruthy()
     expect(equipmentDetails.textContent).toBe(offers)
+
+    await act(async () => useCharacterStore.getState().saveActiveCharacter())
+    const stored = await library.getItem('character-storage')
+    const events =
+      characterPersistenceSchema.parse(stored?.state.characters[0]).history?.entries ?? []
+    const oldGear = events.find(
+      (entry) => entry.kind === 'equipment-item' && entry.item.name === 'Candle',
+    )
+    const removedGear = events.find(
+      (entry) =>
+        entry.kind === 'equipment-item' && entry.item.name === 'Candle' && entry.after === null,
+    )
+    expect(oldGear).toMatchObject({
+      owner: { role: 'background', name: 'Fixed Gear', source: 'PHB' },
+      before: null,
+      after: { quantity: 1 },
+    })
+    expect(removedGear).toMatchObject({
+      owner: { role: 'background', name: 'Acolyte', source: 'PHB' },
+      before: { quantity: 1 },
+    })
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        kind: 'equipment-currency',
+        operationId: removedGear?.operationId,
+        denomination: 'gp',
+        before: (blank.currency?.gp ?? 0) + 2,
+        after: (blank.currency?.gp ?? 0) + 5,
+      }),
+    )
   })
 
   test('shows a fixed feat as a rule and keeps its configuration off the Background page', async () => {

@@ -122,11 +122,15 @@ export function captureWalletHistory(
 }
 
 function startingEquipmentSelections(character: Character, owner: StartingEquipmentHistoryOwner) {
-  if (owner.role === 'background')
-    return {
-      packages: character.backgroundEquipmentChoices ?? [],
-      items: character.backgroundEquipmentItemChoices ?? {},
-    }
+  if (owner.role === 'background') {
+    const background = { name: character.background, source: character.backgroundSource ?? '' }
+    return sameStartingReference(background, owner)
+      ? {
+          packages: character.backgroundEquipmentChoices ?? [],
+          items: character.backgroundEquipmentItemChoices ?? {},
+        }
+      : { packages: [], items: {} }
+  }
   const key = `${owner.name}|${owner.source}`
   return {
     packages: character.classEquipmentChoices?.[key] ?? [],
