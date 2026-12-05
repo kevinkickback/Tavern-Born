@@ -23,7 +23,7 @@ import {
 } from '@/lib/pdf/characterSheetMapping2014Official'
 import { buildCharacterSheetFieldMap } from '@/lib/pdf/characterSheetPdf'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
-import { getPdfDownloadPreflight, getPdfExportPreflight } from '@/lib/pdf/exportPreflight'
+import { getPdfExportPreflight, getPdfPreviewNotes } from '@/lib/pdf/exportPreflight'
 import { fillCharacterSheetPdf } from '@/lib/pdf/pdfFormAdapter'
 import { planSheetContent } from '@/lib/pdf/sheetContent'
 import type { Class5e, Race5e, Spell5e } from '@/types/5etools'
@@ -404,6 +404,32 @@ describe.runIf(hasCorpus)('PDF export review regressions', () => {
 
     const text = { spellLayout: 'combined', combinedSpellcastingAbility: 'charisma' } as const
     const pages = { notes: false }
+    await generateTestCharacterSheet(vm, '2024-official', {
+      pages,
+      onReport: (report) => {
+        expect(report.omitted).toContainEqual(
+          expect.objectContaining({ id: 'unsupported:pact-slots' }),
+        )
+        const preflight = getPdfExportPreflight(
+          '2024-official',
+          vm,
+          null,
+          [],
+          {},
+          [],
+          pages,
+          report,
+        )
+        expect(
+          getPdfPreviewNotes(preflight).filter(({ id }) => id === 'unsupported:pact-slots'),
+        ).toEqual([
+          expect.objectContaining({
+            title: 'Track Pact Magic slots separately',
+            detail: expect.stringContaining('2 total, 1 expended'),
+          }),
+        ])
+      },
+    })
     for (const template of [
       '2014-official',
       '2014-custom',
@@ -428,9 +454,9 @@ describe.runIf(hasCorpus)('PDF export review regressions', () => {
               report,
               planned,
             )
-            expect(
-              getPdfDownloadPreflight(preflight).issues.map((issue) => issue.id),
-            ).not.toContain('unsupported:pact-slots')
+            expect(getPdfPreviewNotes(preflight).map((issue) => issue.id)).not.toContain(
+              'unsupported:pact-slots',
+            )
           },
         }),
       )

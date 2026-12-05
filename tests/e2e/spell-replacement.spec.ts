@@ -276,9 +276,6 @@ test('a failed Save retains both spell owners, then a retry removes only the Sor
     await page.getByRole('button', { name: 'Generate Preview' }).click()
     const download = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
-    const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
-    if (await preflight.isVisible())
-      await preflight.getByRole('button', { name: 'Download PDF' }).click()
     return PDFDocument.load(readFileSync(await (await download).path()))
   }
   const fieldValues = (pdf: PDFDocument) =>

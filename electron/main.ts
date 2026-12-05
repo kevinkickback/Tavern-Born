@@ -131,6 +131,34 @@ async function approveLocalDataRoot(root: unknown): Promise<void> {
   localDataRoots = roots
 }
 
+async function saveExportFile(
+  ownerWindow: BrowserWindow,
+  filename: string,
+  filter: Electron.FileFilter,
+  contents: string | Uint8Array,
+): Promise<boolean> {
+  const { canceled, filePath } = await dialog.showSaveDialog(ownerWindow, {
+    defaultPath: join(app.getPath('downloads'), filename),
+    filters: [filter],
+  })
+  if (canceled || !filePath) return false
+
+  // Write beside the destination so a failed export cannot truncate a previous file.
+  const temporaryPath = join(dirname(filePath), `.tavern-born-${randomUUID()}.tmp`)
+  const temporary = await open(temporaryPath, 'wx')
+  try {
+    try {
+      await temporary.writeFile(contents)
+    } finally {
+      await temporary.close()
+    }
+    await rename(temporaryPath, filePath)
+  } finally {
+    await rm(temporaryPath, { force: true }).catch(() => undefined)
+  }
+  return true
+}
+
 function getBundledPackRoot(): string {
   return resolveBundledPackRoot({
     isPackaged: app.isPackaged,
@@ -395,7 +423,7 @@ async function initializeDesktop(): Promise<void> {
     }
   })
 
-  ipcMain.handle('character:save-file', async (event, filename: unknown, text: unknown) => {
+  ipcMain.handle('character:save-file', (event, filename: unknown, text: unknown) => {
     assertTrustedIpcSender(event)
     const ownerWindow = mainWindow
     if (!ownerWindow || event.sender !== ownerWindow.webContents) return false
@@ -409,30 +437,30 @@ async function initializeDesktop(): Promise<void> {
     ) {
       throw new TypeError('Invalid character export.')
     }
-    const { canceled, filePath } = await dialog.showSaveDialog(ownerWindow, {
-      defaultPath: join(app.getPath('downloads'), filename),
-      filters: [
-        libraryBackup
-          ? { name: 'Tavern Born Library Backup', extensions: ['tbclib'] }
-          : { name: 'Tavern Born Character', extensions: ['tbc'] },
-      ],
-    })
-    if (canceled || !filePath) return false
+    return saveExportFile(
+      ownerWindow,
+      filename,
+      libraryBackup
+        ? { name: 'Tavern Born Library Backup', extensions: ['tbclib'] }
+        : { name: 'Tavern Born Character', extensions: ['tbc'] },
+      text,
+    )
+  })
 
-    // Write beside the destination so a failed export cannot truncate a previous backup.
-    const temporaryPath = join(dirname(filePath), `.tavern-born-${randomUUID()}.tmp`)
-    const temporary = await open(temporaryPath, 'wx')
-    try {
-      try {
-        await temporary.writeFile(text, 'utf8')
-      } finally {
-        await temporary.close()
-      }
-      await rename(temporaryPath, filePath)
-    } finally {
-      await rm(temporaryPath, { force: true }).catch(() => undefined)
+  ipcMain.handle('pdf:save-file', (event, filename: unknown, bytes: unknown) => {
+    assertTrustedIpcSender(event)
+    const ownerWindow = mainWindow
+    if (!ownerWindow || event.sender !== ownerWindow.webContents) return false
+    if (
+      typeof filename !== 'string' ||
+      !filename.endsWith('.pdf') ||
+      /[<>:"/\\|?*\p{Cc}]/u.test(filename) ||
+      !(bytes instanceof Uint8Array) ||
+      Buffer.from(bytes.subarray(0, 5)).toString('latin1') !== '%PDF-'
+    ) {
+      throw new TypeError('Invalid PDF export.')
     }
-    return true
+    return saveExportFile(ownerWindow, filename, { name: 'PDF', extensions: ['pdf'] }, bytes)
   })
 
   ipcMain.on('fs:discardDataRoot', (event, root: unknown) => {

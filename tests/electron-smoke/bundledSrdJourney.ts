@@ -520,25 +520,46 @@ test('keeps configured origin choices from Creator through both official PDFs', 
     const spellPreview = page.getByRole('dialog', { name: 'Gust of Wind preview' })
     await expect(spellPreview.getByText(/^PHB p\. \d+$/)).toBeVisible()
 
-    const exportSheet = async (template: string, filename: string) => {
+    const choosePdfDestination = (path: string) =>
+      app.evaluate(({ dialog }, filePath) => {
+        dialog.showSaveDialog = async () => ({ canceled: !filePath, filePath })
+      }, path)
+    const exportSheet = async (template: string, filename: string, verifyRecovery = false) => {
       await page.getByRole('button', { name: 'Character Sheet' }).click()
       await page.getByRole('link', { name: template }).click()
       await page.getByRole('button', { name: 'Generate Preview' }).click()
       const pdfPath = testInfo.outputPath(filename)
-      await app.evaluate(({ session }, path) => {
-        session.defaultSession.once('will-download', (_event, item) => item.setSavePath(path))
-      }, pdfPath)
-      await page
-        .getByRole('button', { name: 'Download PDF', exact: true })
-        .click({ timeout: 60_000 })
-      const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
-      if (await preflight.isVisible()) {
-        await preflight.getByRole('button', { name: 'Download PDF' }).click()
+      const download = page.getByRole('button', { name: 'Download PDF', exact: true })
+      const saved = page.getByText('Character sheet PDF saved.', { exact: true }).last()
+      if (verifyRecovery) {
+        const invalidPayload = await page.evaluate(async () => {
+          try {
+            await window.electronAPI.savePdfFile('not-a-document.pdf', new Uint8Array([1, 2, 3]))
+            return null
+          } catch (error) {
+            return String(error)
+          }
+        })
+        expect(invalidPayload).toContain('Invalid PDF export')
+
+        await choosePdfDestination('')
+        await download.click({ timeout: 60_000 })
+        await expect(download).toBeEnabled()
+        await expect(saved).toHaveCount(0)
+
+        await choosePdfDestination(resolve(testInfo.outputDir, 'missing-pdf-directory', filename))
+        await download.click()
+        await expect(page.getByText('Could not save the PDF.', { exact: false })).toBeVisible()
+        await expect(saved).toHaveCount(0)
+        await expect(download).toBeEnabled()
       }
+      await choosePdfDestination(pdfPath)
+      await download.click({ timeout: 60_000 })
+      await expect(saved).toBeVisible()
       await expect.poll(() => existsSync(pdfPath)).toBe(true)
       return (await PDFDocument.load(await readFile(pdfPath))).getForm()
     }
-    const form = await exportSheet('5.5e (2024) Wizards of the Coast', 'aarakocra.pdf')
+    const form = await exportSheet('5.5e (2024) Wizards of the Coast', 'aarakocra.pdf', true)
     expect(form.getTextField('Text_2').getText()).toBe('Ruined')
     expect(form.getTextField('Text_3').getText()).toBe('Aarakocra')
     expect(form.getTextField('Text_60').getText()).toMatch(

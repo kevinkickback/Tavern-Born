@@ -109,18 +109,6 @@ describe('CharacterSheetPage', () => {
     vi.clearAllMocks()
   })
 
-  test('labels outstanding sheet choices as items to review', () => {
-    const character = makeCharacterFixture({ name: '' })
-    useCharacterStore.setState({
-      characters: [character],
-      activeCharacterId: character.id,
-      activeCharacter: character,
-    })
-
-    renderPage()
-    expect(screen.getByText(/^\d+ to review$/)).toBeTruthy()
-  })
-
   test('uses the flat workspace layout with full-width export controls', () => {
     const { container } = renderPage()
 
@@ -657,27 +645,26 @@ describe('CharacterSheetPage', () => {
     expect(exportedSavedActions(id)).toEqual(actions)
   })
 
-  test('runs an export preflight before downloading a sheet', async () => {
+  test('shows template notes beside a draft preview and saves on the first click', async () => {
     const user = userEvent.setup()
+    const savePdfFile = vi.fn().mockResolvedValue(true)
+    vi.stubGlobal('electronAPI', { savePdfFile })
     useCharacterStore.setState({
-      activeCharacter: makeCharacterFixture({ details: { faction: 'The Harpers' } }),
+      activeCharacter: makeCharacterFixture({ name: '', details: { faction: 'The Harpers' } }),
     })
     renderPage()
 
     await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
     await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
+    await user.click(screen.getByText('Organization emblem is missing'))
+    expect(screen.getByText(/A faction name alone/)).toBeTruthy()
+    expect(screen.queryByText(/^\d+ to review$/)).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Download PDF' }))
-
-    expect(screen.getByRole('alertdialog')).toBeTruthy()
-    expect(screen.getByText('Before you download')).toBeTruthy()
-    expect(screen.getByText('Organization emblem is missing')).toBeTruthy()
-    const summary = screen.getByText(/Character choices to review/)
-    expect(summary.closest('details')?.open).toBe(false)
-    await user.click(summary)
-    expect(summary.closest('details')?.open).toBe(true)
-
-    await user.click(screen.getByRole('button', { name: 'Go Back' }))
     expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(savePdfFile).toHaveBeenCalledExactlyOnceWith(
+      'Unnamed Character.pdf',
+      new Uint8Array([1, 2, 3]),
+    )
 
     await user.click(screen.getByRole('button', { name: 'Customize PDF' }))
     screen.getByRole('combobox', { name: 'Images' }).focus()
@@ -685,8 +672,6 @@ describe('CharacterSheetPage', () => {
     await user.click(screen.getByRole('button', { name: 'Done' }))
     await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
     await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
-    await user.click(screen.getByRole('button', { name: 'Download PDF' }))
-    expect(screen.getByText(/Character choices to review/)).toBeTruthy()
     expect(screen.queryByText('Organization emblem is missing')).toBeNull()
   })
 
@@ -724,7 +709,7 @@ describe('CharacterSheetPage', () => {
       warningCount: hasFitIssue ? 1 : 0,
       blockingCount: 0,
     }
-    vi.mocked(getPdfExportPreflight).mockReturnValueOnce(result).mockReturnValueOnce(result)
+    vi.mocked(getPdfExportPreflight).mockReturnValueOnce(result)
     // Object URLs are the browser download boundary; the generated Blob stays real.
     const objectUrl = 'blob:character-sheet-test'
     const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue(objectUrl)
@@ -784,11 +769,22 @@ describe('CharacterSheetPage', () => {
     })
   })
 
-  test('keeps readiness warnings but excludes fitting warnings from download confirmation', async () => {
+  test('shows measured omissions beside the preview and keeps ordinary text fitting separate', async () => {
     const user = userEvent.setup()
     vi.mocked(generateFilledCharacterSheetPdf).mockImplementationOnce(
       (_vm, _bytes, _id, options) => {
         options?.onTextTruncated?.('Text_89')
+        options?.onReport?.({
+          notesPageCount: 0,
+          preserved: [],
+          omitted: [
+            {
+              id: 'capacity:spellcasting-profiles',
+              title: 'Additional spellcasting abilities',
+              text: 'Wizard: Intelligence, DC 14, attack +6',
+            },
+          ],
+        })
         return Promise.resolve(new Uint8Array([1, 2, 3]))
       },
     )
@@ -800,16 +796,32 @@ describe('CharacterSheetPage', () => {
     expect(screen.getByRole('button', { name: 'Optional Pages' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
     await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
-    await user.click(screen.getByRole('button', { name: 'Download PDF' }))
-    expect(screen.getByRole('alertdialog')).toBeTruthy()
-    expect(screen.getByText(/Character choices to review/)).toBeTruthy()
-    expect(screen.queryByText('Content that may not fit')).toBeNull()
+    expect(screen.getByText('Additional spellcasting abilities left out of this PDF')).toBeTruthy()
     expect(screen.queryByText('Backstory was shortened on this sheet')).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Go Back' }))
-    await user.click(screen.getByRole('button', { name: 'Regenerate' }))
-    await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
-    await user.click(screen.getByRole('button', { name: 'Download PDF' }))
-    expect(screen.queryByText('Backstory was shortened on this sheet')).toBeNull()
+  })
+
+  test('retries a failed PDF generation before making the preview downloadable', async () => {
+    const user = userEvent.setup()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      vi.mocked(generateFilledCharacterSheetPdf).mockRejectedValueOnce(
+        new Error('Template unavailable'),
+      )
+      renderPage()
+      await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
+      await screen.findByText('Template unavailable')
+      expect(screen.queryByText('PDF preview')).toBeNull()
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Download PDF' }).disabled).toBe(
+        true,
+      )
+      await user.click(screen.getByRole('button', { name: 'Try Again' }))
+      await screen.findByText('PDF preview')
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Download PDF' }).disabled).toBe(
+        false,
+      )
+    } finally {
+      log.mockRestore()
+    }
   })
 
   test('does not enable notes for spell overflow when spell pages are excluded', async () => {

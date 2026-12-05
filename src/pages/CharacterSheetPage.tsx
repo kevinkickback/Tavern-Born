@@ -12,7 +12,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { PdfCanvasPreview } from '@/components/PdfCanvasPreview'
 import { CharacterSheetAttribution } from '@/components/pdf/CharacterSheetAttribution'
-import { ExportPreflightDialog } from '@/components/pdf/ExportPreflightDialog'
 import { SheetContentDialog } from '@/components/pdf/SheetContentDialog'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,7 +28,6 @@ import {
   WorkspacePaneHeader,
 } from '@/components/workspace'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
-import { useCharacterReadiness } from '@/hooks/character/useCharacterReadiness'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import {
   useBackgroundLookup,
@@ -43,6 +41,7 @@ import {
   useSpellLookup,
 } from '@/hooks/data/useGameData'
 import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
+import { useAsyncAction } from '@/hooks/ui/useAsyncAction'
 import { getBundledFileUrl } from '@/lib/assetUrls'
 import {
   type CharacterSheetSupplementBytes,
@@ -58,7 +57,7 @@ import {
   getCharacterSheetTemplate,
   projectCharacterSheetViewModel,
 } from '@/lib/pdf/characterSheetPdf'
-import { getPdfDownloadPreflight, getPdfExportPreflight } from '@/lib/pdf/exportPreflight'
+import { getPdfExportPreflight, getPdfPreviewNotes } from '@/lib/pdf/exportPreflight'
 import { isCombinedSpellOverflow, planSheetContent } from '@/lib/pdf/sheetContent'
 import {
   type CharacterSheetPageOptions,
@@ -133,10 +132,9 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
   const [isGenerating, setIsGenerating] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [zoom, setZoom] = useState(100)
-  const [exportPreflightOpen, setExportPreflightOpen] = useState(false)
+  const { isPending: isSaving, run: runPdfSave } = useAsyncAction()
   const cancelRef = useRef<{ canceled: boolean } | null>(null)
   const selectedTemplate = useMemo(() => getCharacterSheetTemplate(templateId), [templateId])
-  const readiness = useCharacterReadiness(character)
   const calculation = useCharacterCalculationContext(character)
   const viewModel = useMemo(
     () =>
@@ -192,12 +190,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
     : []
   const pageKey = JSON.stringify([pageChoices, contentChoices, textOptions])
   const pagesHintPosition = useAnchoredHintPosition({
-    enabled:
-      showPagesHint &&
-      baseOptionalPages.length > 0 &&
-      !isGenerating &&
-      !exportPreflightOpen &&
-      !contentOpen,
+    enabled: showPagesHint && baseOptionalPages.length > 0 && !isGenerating && !contentOpen,
     selector: '[data-pdf-pages-menu]',
     horizontalAlign: 'end',
   })
@@ -231,14 +224,14 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
 
   const characterName = character?.name?.trim() || 'Unnamed Character'
   const downloadName = `${getSafeFileName(characterName)}.pdf`
-  const exportPreflight = useMemo(
+  const exportNotes = useMemo(
     () =>
-      viewModel
-        ? getPdfDownloadPreflight(
+      currentPreview && viewModel
+        ? getPdfPreviewNotes(
             getPdfExportPreflight(
               templateId,
               viewModel,
-              readiness,
+              undefined,
               calculation?.effects.declarations ?? [],
               calculation?.effects.resolutionContext,
               truncatedFields,
@@ -248,21 +241,21 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
             ),
             textOptions.images,
           )
-        : { issues: [], blockingCount: 0, warningCount: 0 },
+        : [],
     [
       calculation?.effects.declarations,
       calculation?.effects.resolutionContext,
-      readiness,
       templateId,
       truncatedFields,
       viewModel,
       pageChoices,
-      currentPreview?.report,
+      currentPreview,
       contentPlan,
       textOptions.images,
       textOptions.spellLayout,
     ],
   )
+  const [firstExportNote, ...otherExportNotes] = exportNotes
 
   const handleGenerate = useCallback(async () => {
     if (!character || !viewModel) return
@@ -325,9 +318,17 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
     }
   }, [character, templateId, viewModel, pageChoices, pageKey, contentChoices, textOptions])
 
-  const downloadPdf = () => {
-    if (!pdfBytes) {
-      toast.error('Generate a preview before downloading the sheet.')
+  const handleDownload = () => {
+    if (!pdfBytes || isGenerating) return
+    if (window.electronAPI?.savePdfFile) {
+      void runPdfSave(
+        async () => {
+          if (await window.electronAPI.savePdfFile(downloadName, pdfBytes)) {
+            toast.success('Character sheet PDF saved.')
+          }
+        },
+        () => toast.error('Could not save the PDF. Try again or choose a different location.'),
+      )
       return
     }
 
@@ -341,16 +342,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
     link.remove()
     URL.revokeObjectURL(url)
 
-    toast.success('Character sheet PDF downloaded.')
-  }
-
-  const handleDownload = () => {
-    if (!pdfBytes) {
-      toast.error('Generate a preview before downloading the sheet.')
-      return
-    }
-    if (exportPreflight.issues.length > 0) setExportPreflightOpen(true)
-    else downloadPdf()
+    toast.info('Character sheet PDF download started.')
   }
 
   if (!character) {
@@ -373,13 +365,6 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
           <Badge variant="outline" className="ml-2 h-6 shrink-0 gap-1.5 text-warning-foreground">
             <Warning className="size-3.5" />
             Different from character ruleset
-          </Badge>
-        )}
-
-        {readiness?.status === 'incomplete' && (
-          <Badge variant="outline" className="ml-2 h-6 shrink-0 gap-1.5 text-warning-foreground">
-            <Warning className="size-3.5" />
-            {readiness.blockingIssues.length} to review
           </Badge>
         )}
 
@@ -431,7 +416,6 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
                           pages: { ...pageChoices, [page.id]: checked === true },
                         },
                       }))
-                      setExportPreflightOpen(false)
                       setErrorMessage(null)
                     }}
                     className="cursor-pointer"
@@ -460,11 +444,11 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
             type="button"
             size="sm"
             onClick={handleDownload}
-            disabled={isGenerating || !pdfBytes}
+            disabled={isSaving || isGenerating || !pdfBytes}
             className="h-8 gap-1.5"
           >
             <DownloadSimple className="size-4" weight="bold" />
-            Download PDF
+            {isSaving ? 'Saving PDF…' : 'Download PDF'}
           </Button>
         </div>
       </WorkspacePaneHeader>
@@ -479,6 +463,23 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
       </AnchoredHint>
 
       <WorkspaceBody>
+        {!isGenerating && firstExportNote && (
+          <details className="mx-4 mt-3 rounded-md border border-border px-3 py-2 text-sm">
+            <summary className="cursor-pointer font-medium text-warning-foreground">
+              {firstExportNote.title}
+              {otherExportNotes.length > 0 && ` (+${otherExportNotes.length} more)`}
+            </summary>
+            <ul className="mt-2 space-y-2 text-xs">
+              <li className="text-muted-foreground">{firstExportNote.detail}</li>
+              {otherExportNotes.map(({ id, title, detail }) => (
+                <li key={id}>
+                  <p className="font-medium">{title}</p>
+                  <p className="text-muted-foreground">{detail}</p>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
         {currentPreview?.report && currentPreview.report.preserved.length > 0 && (
           <p className="px-4 py-2 text-xs text-muted-foreground" role="status">
             Additional content preserved on {currentPreview.report.notesPageCount} notes{' '}
@@ -551,7 +552,6 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
             ...current,
             [selectionContext]: { pages: pageChoices, content: contentChoices, text },
           }))
-          setExportPreflightOpen(false)
           setErrorMessage(null)
         }}
         onChange={(content) => {
@@ -559,17 +559,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
             ...current,
             [selectionContext]: { pages: pageChoices, content, text: textOptions },
           }))
-          setExportPreflightOpen(false)
           setErrorMessage(null)
-        }}
-      />
-      <ExportPreflightDialog
-        open={exportPreflightOpen}
-        onOpenChange={setExportPreflightOpen}
-        result={exportPreflight}
-        onConfirm={() => {
-          setExportPreflightOpen(false)
-          downloadPdf()
         }}
       />
       <CharacterSheetAttribution template={selectedTemplate}>

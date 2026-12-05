@@ -25,7 +25,12 @@ import type {
   SheetImageMode,
 } from './types'
 
-type ExportPreflightCategory = 'readiness' | 'dependency' | 'unsupported' | 'truncation'
+type ExportPreflightCategory =
+  | 'readiness'
+  | 'dependency'
+  | 'unsupported'
+  | 'omission'
+  | 'truncation'
 
 interface ExportPreflightIssue {
   groupId?: string
@@ -42,20 +47,17 @@ export interface ExportPreflightResult {
   warningCount: number
 }
 
-/** Content fitting is handled by Customize PDF, not the download confirmation. */
-export function getPdfDownloadPreflight(
+/** Keep template limitations separate from the fitting controls in Customize PDF. */
+export function getPdfPreviewNotes(
   result: ExportPreflightResult,
   images?: SheetImageMode,
-): ExportPreflightResult {
-  const issues = result.issues.filter(
+): ExportPreflightIssue[] {
+  return result.issues.filter(
     (issue) =>
-      issue.category !== 'truncation' && !(images === 'none' && issue.id === 'organization-image'),
+      !issue.id.startsWith('readiness:') &&
+      issue.category !== 'truncation' &&
+      !(images === 'none' && issue.id === 'organization-image'),
   )
-  return {
-    issues,
-    blockingCount: issues.filter((issue) => issue.severity === 'blocking').length,
-    warningCount: issues.filter((issue) => issue.severity === 'warning').length,
-  }
 }
 
 function capacityIssue(
@@ -382,7 +384,8 @@ export function getPdfExportPreflight(
     })
   }
   for (const section of report?.omitted ?? []) {
-    if (section.id.startsWith('text-limit:')) continue
+    if (section.id.startsWith('text-limit:') || issues.some((issue) => issue.id === section.id))
+      continue
     if (section.id.startsWith('weapon-notes:')) {
       issues.push({
         id: section.id,
@@ -396,7 +399,7 @@ export function getPdfExportPreflight(
     }
     issues.push({
       id: section.id,
-      category: 'truncation',
+      category: 'omission',
       severity: 'warning',
       title: `${section.title} left out of this PDF`,
       detail:
