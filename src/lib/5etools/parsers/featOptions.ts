@@ -1,5 +1,6 @@
 import type { Feat5e } from '@/types/5etools'
 import { getFeatSkillChoiceBlocks, hasExpertiseChoice } from '../featExpertiseRules'
+import { asArray, asObject } from './shared'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -68,35 +69,19 @@ function collectChooseEntries(
   entry: FeatAdditionalSpellEntry,
 ): Array<{ count: number; chooseFilter: string }> {
   const picks: Array<{ count: number; chooseFilter: string }> = []
-
-  // "known": { "_": [{ "choose": "...", "count": N }] }
-  if (entry.known && typeof entry.known === 'object') {
-    for (const val of Object.values(entry.known as Record<string, unknown>)) {
-      if (!Array.isArray(val)) continue
-      for (const item of val) {
-        if (typeof item !== 'object' || item === null) continue
-        const obj = item as Record<string, unknown>
-        if (typeof obj.choose === 'string') {
-          picks.push({ count: (obj.count as number | undefined) ?? 1, chooseFilter: obj.choose })
-        }
-      }
+  const collect = (list: unknown) => {
+    for (const item of asArray(list)) {
+      const { choose, count } = asObject(item)
+      if (typeof choose === 'string')
+        picks.push({ count: typeof count === 'number' ? count : 1, chooseFilter: choose })
     }
   }
-
-  // "innate": { "_": { "daily": { "1e": [{ "choose": "..." }] } } }
-  if (entry.innate && typeof entry.innate === 'object') {
-    for (const freqGroup of Object.values(entry.innate as Record<string, unknown>)) {
-      if (typeof freqGroup !== 'object' || freqGroup === null) continue
-      for (const slotArr of Object.values(freqGroup as Record<string, unknown>)) {
-        if (!Array.isArray(slotArr)) continue
-        for (const item of slotArr) {
-          if (typeof item !== 'object' || item === null) continue
-          const obj = item as Record<string, unknown>
-          if (typeof obj.choose === 'string') {
-            picks.push({ count: (obj.count as number | undefined) ?? 1, chooseFilter: obj.choose })
-          }
-        }
-      }
+  for (const list of Object.values(asObject(entry.known))) collect(list)
+  for (const schedule of Object.values(asObject(entry.innate))) {
+    for (const [frequency, group] of Object.entries(asObject(schedule))) {
+      if (frequency === 'daily' || frequency === 'rest') {
+        for (const list of Object.values(asObject(group))) collect(list)
+      } else collect(group)
     }
   }
 

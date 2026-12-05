@@ -148,12 +148,8 @@ describe('deriveSpellStepsForClass', () => {
     additionalSpells: [
       {
         name: 'Bard',
-        known: {
-          _: [
-            { choose: 'level=0', count: 2 },
-            { choose: 'level=1', count: 1 },
-          ],
-        },
+        known: { _: [{ choose: 'level=0', count: 2 }] },
+        innate: { _: { daily: { '1': [{ choose: 'level=1' }] } } },
       },
       {
         name: 'Wizard',

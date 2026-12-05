@@ -1,8 +1,18 @@
+import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
+import {
+  isAstralDrifterSpellTarget,
+  validateAstralDrifterSpellSetup,
+} from '@/lib/character/astralDrifterSpells'
 import { describeFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
 import { describeSkilledSkillChange } from '@/lib/character/characterSkilledHistory'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
+import {
+  isAstralDrifterFeatGrant,
+  projectCurrentClassicBackgroundFeat,
+  resolveCurrentClassicBackgroundFeat,
+} from '@/lib/character/classicBackgroundFeatAuthority'
 import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
 import { resolveFeatSetupOwner } from '@/lib/character/featSetupOwners'
 import {
@@ -21,6 +31,7 @@ interface FeatOptionAuthority {
   feats: readonly Feat5e[]
   spells?: Spell5e[]
   catalogs?: ClassChoiceFeatureCatalogs
+  lookups?: EntityLookupSet
 }
 
 /** Confirm a single current setup before the existing atomic option and grant write. */
@@ -29,18 +40,17 @@ export function confirmFeatOptionsCommand(
   requested: FeatOptionTarget,
   expected: FeatOptionSelections,
   selections: FeatOptionSelections,
-  { effectiveCharacter, feats, spells, catalogs }: FeatOptionAuthority,
+  { effectiveCharacter, feats, spells, catalogs, lookups }: FeatOptionAuthority,
 ) {
+  const astral = isAstralDrifterSpellTarget(character, requested)
+  if (astral && lookups) character = projectCurrentClassicBackgroundFeat(character, feats, lookups)
   const skilled = isSkilledFeatTarget(requested)
   const fixed = requested.fixedGrant || requested.grantVariant !== undefined
+  const owner = fixed ? resolveFeatSetupOwner(character, feats, requested) : undefined
   const authority = skilled
     ? getSkilledSkillAuthority(character, effectiveCharacter, requested, feats)
     : undefined
-  const setupTarget = skilled
-    ? authority?.target
-    : fixed
-      ? resolveFeatSetupOwner(character, feats, requested)?.target
-      : requested
+  const setupTarget = skilled ? authority?.target : fixed ? owner?.target : requested
   const target = fixed && setupTarget ? { ...setupTarget, name: requested.name } : setupTarget
   const current = skilled
     ? authority?.options
@@ -49,6 +59,22 @@ export function confirmFeatOptionsCommand(
     throw new RangeError(
       'This feat changed while setup was open. Reopen it to use the current choices.',
     )
+  if (
+    Object.keys(selections).length &&
+    (astral ||
+      (owner?.provider && isAstralDrifterFeatGrant(character, target.name, owner.provider)))
+  ) {
+    const feat =
+      owner?.provider &&
+      lookups &&
+      resolveCurrentClassicBackgroundFeat(character, target.name, owner.provider, feats, lookups)
+    if (
+      !validateAstralDrifterSpellSetup(character, feat, selections, lookups?.spellsByKey, current)
+    )
+      throw new RangeError(
+        'Choose two Cleric cantrips and one 1st-level Cleric spell from the current sources.',
+      )
+  }
   if (authority && !canChooseSkilledSkills(authority.pool, selections))
     throw new RangeError('Choose skills you are not already proficient in.')
   if (

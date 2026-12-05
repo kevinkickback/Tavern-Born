@@ -1,8 +1,9 @@
-import { readFileSync } from 'node:fs'
-import { PDFDocument } from '@cantoo/pdf-lib'
+import { existsSync, readFileSync } from 'node:fs'
+import { PDFDocument, PDFTextField } from '@cantoo/pdf-lib'
 import { expect, test } from '@playwright/test'
 import { parseBackgrounds, parseFeats, parseItems } from '@/lib/5etools/parsers/basic'
 import { parseRaces } from '@/lib/5etools/parsers/races'
+import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { prepareToolProficiencySources } from '@/lib/5etools/toolProficiencySource'
 import { ALL_SKILLS } from '@/lib/calculations/skills'
 import { prepareCharacterDownload, prepareLibraryDownload } from '@/lib/character/characterTransfer'
@@ -2053,6 +2054,134 @@ test('Creator can replace one spell granted by a background feat without clearin
     expect(restored.failures).toEqual([])
     expect(restored.characters[0].character.history).toEqual(saved.history)
   }
+})
+
+test('configured Astral Drifter keeps its locked Cleric setup on a spell sheet for a Fighter', async ({
+  page,
+}, info) => {
+  test.skip(!existsSync('data/spells/spells-xge.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const backgrounds = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).filter(
+    ({ name, source }) => name === 'Astral Drifter' && source === 'AAG',
+  )
+  const feats = (parseFeats(read('feats')) as GameData['feats']).filter(
+    ({ name, source }) => name === 'Magic Initiate' && source === 'PHB',
+  )
+  const spells = parseSpells(
+    [...read('spells/spells-phb').spell, ...read('spells/spells-xge').spell].filter(
+      ({ name }: { name: string }) =>
+        ['Guidance', 'Toll the Dead', 'Bless', 'Fire Bolt', 'Aid'].includes(name),
+    ),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const name = 'Divine Contact Probe'
+  const sourcePath = 'astral-drifter-configured'
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath,
+    gameData: {
+      ...CHARACTER_CREATION_GAME_DATA,
+      backgrounds,
+      feats,
+      spells,
+      sources: [
+        ...CHARACTER_CREATION_GAME_DATA.sources,
+        {
+          abbreviation: 'AAG',
+          name: 'Astral Adventurer’s Guide',
+          year: 2022,
+          group: 'setting',
+          hasCharacterOptions: true,
+        },
+        {
+          abbreviation: 'XGE',
+          name: 'Xanathar’s Guide to Everything',
+          year: 2017,
+          group: 'supplement',
+          hasCharacterOptions: true,
+        },
+      ],
+    },
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, sourcePath)
+  await page.getByRole('button', { name: 'New Character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create New Character' })
+  const next = creator.getByRole('button', { name: 'Next', exact: true })
+  await creator.getByLabel('Character Name').fill(name)
+  await next.click()
+  await next.click()
+  await creator.getByRole('button', { name: /Astral Adventurer’s Guide.*AAG/ }).click()
+  for (let step = 0; step < 3; step++) await next.click()
+  await expect(creator.getByRole('heading', { name: 'Choose a background' })).toBeVisible()
+  await expect(creator.getByRole('button', { name: /Astral Drifter/ })).toBeVisible()
+  await creator.getByRole('button', { name: 'Configure feat', exact: true }).click()
+  const picker = page.getByRole('dialog', { name: 'Configure: Magic Initiate' })
+  await expect(picker.getByText('Choose 2 Cleric cantrips', { exact: true }).first()).toBeVisible()
+  await expect(picker.getByText('Fire Bolt', { exact: true })).toHaveCount(0)
+  await picker.getByText('Guidance', { exact: true }).click()
+  await picker.getByText('Toll the Dead', { exact: true }).click()
+  await picker.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(picker.getByText('Aid', { exact: true })).toHaveCount(0)
+  await picker.getByText('Bless', { exact: true }).click()
+  await picker.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(picker).toBeHidden()
+  await next.click()
+  await creator.getByRole('tab', { name: 'Standard Array' }).click()
+  await next.click()
+  await creator.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(creator).toBeHidden()
+  await page.reload()
+  await selectCharacterFromHome(page, name)
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.fixedFeatOptions?.['magic initiate|phb|cleric']).toMatchObject({
+    spellcastingClass: 'Cleric Spells',
+    spells: ['Guidance|PHB', 'Toll the Dead|XGE', 'Bless|PHB'],
+  })
+  await page.goto('/#/spells')
+  await expect(page.getByText('Wisdom', { exact: true })).toBeVisible()
+  await expect(page.getByText('Toll the Dead', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Cast at level 1 once per long rest through the feat/)).toBeVisible()
+  const astralSource = page.getByRole('button', { name: /Astral Adventurer’s Guide.*AAG/ })
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await page.goto('/#/sources')
+  await expect(astralSource).toHaveAttribute('aria-pressed', 'true')
+  await astralSource.click()
+  await save.click()
+  await expect(save).toBeDisabled()
+  await page.reload()
+  await selectCharacterFromHome(page, name)
+  await page.goto('/#/spells')
+  await expect(page.getByText('Wisdom', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('Toll the Dead', { exact: true })).toHaveCount(0)
+  const [dormant] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(dormant.fixedFeatOptions).toEqual(saved.fixedFeatOptions)
+  await page.goto('/#/sources')
+  await expect(astralSource).toHaveAttribute('aria-pressed', 'false')
+  await astralSource.click()
+  await save.click()
+  await expect(save).toBeDisabled()
+  await page.goto('/#/spells')
+  await expect(page.getByText('Toll the Dead', { exact: true })).toBeVisible()
+  await page.goto('/#/character-sheet/2014/official')
+  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
+  const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
+  if (await preflight.isVisible())
+    await preflight.getByRole('button', { name: 'Download PDF' }).click()
+  const pdfPath = info.outputPath('astral-drifter.pdf')
+  await (await download).saveAs(pdfPath)
+  const output = await PDFDocument.load(readFileSync(pdfPath))
+  const form = output.getForm()
+  expect(form.getTextField('Spellcasting Class 2').getText()).toBe('Magic Initiate (Cleric)')
+  expect(form.getTextField('SpellcastingAbility 2').getText()).toBe('Wisdom')
+  expect(form.getTextField('SlotsTotal 19').getText() ?? '').toBe('')
+  const printed = form
+    .getFields()
+    .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+  expect(printed).toEqual(expect.arrayContaining(['Guidance', 'Toll the Dead', 'Bless']))
+  expect(printed.join(' ')).toMatch(/once per long rest through the feat/)
 })
 
 test('Creator can continue when there are fewer legal replacements than overlaps', async ({

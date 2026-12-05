@@ -29,6 +29,7 @@ import {
   getCurrentWeaponProficiencies,
   isProficientWithWeapon,
 } from '@/lib/calculations/weaponProficiency'
+import type { AstralDrifterCasting } from '@/lib/character/astralDrifterSpells'
 import {
   getClassChoiceFeatureId,
   getClassChoiceFeatureTarget,
@@ -128,6 +129,7 @@ export interface WeaponActionProjectionContext {
 }
 
 export interface CharacterActionProjectionContext extends WeaponActionProjectionContext {
+  featCasting?: AstralDrifterCasting
   effectiveSpellProfiles?: readonly SpellProfile[]
   managedClassSpellStatuses?: readonly ManagedClassSpellStatus[]
   fixedClassSpellStatuses?: readonly ClassFixedSpellStatus[]
@@ -201,6 +203,7 @@ export function deriveSpellActions(
     | 'effectiveSpellProfiles'
     | 'managedClassSpellStatuses'
     | 'fixedClassSpellStatuses'
+    | 'featCasting'
   > = {},
 ): CharacterAction[] {
   const classesById = new Map<string, Class5e>()
@@ -229,6 +232,7 @@ export function deriveSpellActions(
     string,
     { reference: string; active: boolean; featureKind?: CharacterAction['kind'] }
   >()
+  const featSpell = options.featCasting?.limitedSpell
   const spellKey = (reference: string) => {
     const spell = resolveSpellReference(reference, spellsByKey)
     return spell ? getSpellReferenceKey(spell.name, spell.source) : getSpellReferenceKey(reference)
@@ -250,6 +254,9 @@ export function deriveSpellActions(
       addSpell(
         reference,
         !!profile.alwaysPrepared ||
+          (featSpell &&
+            profile.id === options.featCasting?.profile.id &&
+            spellKey(featSpell.reference) === spellKey(reference)) === true ||
           !requiresPreparation ||
           preparedKeys.has(spellKey(reference)) ||
           hasActiveMysticArcanum(options.managedClassSpellStatuses ?? [], reference, profile),
@@ -278,6 +285,9 @@ export function deriveSpellActions(
         description: [
           ...getManagedSpellCastingNotes(options.managedClassSpellStatuses ?? [], reference),
           ...getFixedClassSpellCastingNotes(options.fixedClassSpellStatuses ?? [], reference),
+          ...(featSpell && spellKey(featSpell.reference) === spellKey(reference)
+            ? [`${options.featCasting?.profile.label}: ${featSpell.note}`]
+            : []),
           renderEntriesToText([...(spell.entries ?? []), ...(spell.entriesHigherLevel ?? [])]),
         ]
           .filter(Boolean)

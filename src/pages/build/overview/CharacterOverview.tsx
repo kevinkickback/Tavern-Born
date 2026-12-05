@@ -724,6 +724,7 @@ function OverviewFeatsPanel({ calculation }: { calculation: CharacterCalculation
 
 function OverviewSpellsPanel() {
   const spellcasting = useSpellSlots()
+  const { featCasting } = spellcasting
   const spellLookup = useSpellLookup()
   const { spells: availableSpells } = useFilteredGameData()
   const previewLookup = useRecursiveLookup()
@@ -756,6 +757,7 @@ function OverviewSpellsPanel() {
         ]
           .filter(Boolean)
           .join(' · ')
+        const featUse = profile.id === featCasting?.profile.id && featCasting.limitedSpell
         return [
           {
             key,
@@ -764,11 +766,13 @@ function OverviewSpellsPanel() {
             resolved,
             status: profile.cantrips.includes(reference)
               ? 'Cantrip'
-              : profile.preparedSpells.includes(reference) ||
-                  (profile.alwaysPreparedSpells ?? []).includes(reference) ||
-                  profile.alwaysPrepared
-                ? 'Prepared'
-                : 'Known',
+              : featUse
+                ? 'Once per long rest'
+                : profile.preparedSpells.includes(reference) ||
+                    (profile.alwaysPreparedSpells ?? []).includes(reference) ||
+                    profile.alwaysPrepared
+                  ? 'Prepared'
+                  : 'Known',
             unresolved: !resolved,
             sourceUnavailable: resolved
               ? !availableSpellKeys.has(getSpellReferenceKey(resolved.name, resolved.source))
@@ -777,7 +781,7 @@ function OverviewSpellsPanel() {
         ]
       })
     })
-  }, [spellcasting.spellProfiles, spellLookup, availableSpellKeys])
+  }, [spellcasting.spellProfiles, spellLookup, availableSpellKeys, featCasting])
   const repeatedSpells = duplicateNames(spells)
   const spellcastingProfiles = [
     ...spellcasting.spellcastingDetails.map((detail) => ({
@@ -785,6 +789,7 @@ function OverviewSpellsPanel() {
       sourceName: detail.className,
     })),
     ...spellcasting.racialSpellcastingDetails,
+    ...(featCasting ? [featCasting.detail] : []),
   ]
 
   return (

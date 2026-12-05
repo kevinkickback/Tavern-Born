@@ -1,5 +1,10 @@
 import {
+  getAstralDrifterSpellRule,
+  isClassicMagicInitiate,
+} from '@/lib/5etools/astralDrifterSpellRules'
+import {
   getClassicFixedBackgroundFeat,
+  isAstralDrifterBackground,
   isSupportedClassicFixedBackgroundFeat,
 } from '@/lib/5etools/classicBackgroundFeatRules'
 import { type EntityLookupSet, resolveBackgroundReference } from '@/lib/5etools/entityResolvers'
@@ -43,6 +48,8 @@ export function resolveCurrentClassicBackgroundFeat(
   )
   const [feat] = matches
   if (matches.length !== 1 || feat.sourceIdentityConflict) return undefined
+  if (isClassicMagicInitiate(name, tag.grantSource) && !getAstralDrifterSpellRule(feat))
+    return undefined
   if (
     target === 'tough' &&
     source === 'phb' &&
@@ -60,7 +67,7 @@ export function resolveCurrentClassicBackgroundFeat(
     : undefined
 }
 
-/** Earlier v16 producers could select the background before registering its fixed grant. */
+/** Earlier producers could select the background before registering its fixed grant. */
 export function projectCurrentClassicBackgroundFeat(
   character: Character,
   feats: readonly Feat5e[],
@@ -87,4 +94,12 @@ export function projectCurrentClassicBackgroundFeat(
       return { ...character, provenance: addGrant(character.provenance, 'feats', name, grant) }
   }
   return character
+}
+
+export function isAstralDrifterFeatGrant(character: Character, name: string, tag: SourceTag) {
+  return (
+    isClassicBackgroundFeatGrant(character, tag) &&
+    normalizeOwnerIdentity(name) === 'magic initiate' &&
+    isAstralDrifterBackground(tag.sourceName, tag.sourceRef)
+  )
 }

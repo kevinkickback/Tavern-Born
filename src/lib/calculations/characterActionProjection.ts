@@ -14,7 +14,7 @@ export function projectCharacterActions(
   raw: ActionLookupInputs,
   allowDeclaredFeatureAction?: CharacterActionProjectionContext['allowDeclaredFeatureAction'],
 ) {
-  const { character, classChoices, raceResolution } = calculation
+  const { character, classChoices, raceResolution, featCasting } = calculation
   return deriveCharacterActions(character, {
     ...raw,
     abilityModifiers: calculation.abilityScores.modifiers,
@@ -22,7 +22,10 @@ export function projectCharacterActions(
     proficiencyBonus: getProficiencyBonus(getTotalCharacterLevel(character)),
     effects: calculation.effects.declarations,
     effectContext: calculation.effects.resolutionContext,
-    effectiveSpellProfiles: character.spells.spellProfiles,
+    effectiveSpellProfiles: featCasting
+      ? [...character.spells.spellProfiles, featCasting.profile]
+      : character.spells.spellProfiles,
+    featCasting,
     managedClassSpellStatuses: calculation.managedClassSpellStatuses,
     fixedClassSpellStatuses: calculation.fixedClassSpellStatuses,
     classChoicePrerequisites: classChoices.prerequisites,

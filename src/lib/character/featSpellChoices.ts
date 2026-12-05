@@ -4,12 +4,15 @@ import { getSpellReferenceKey, parseSpellReference } from '@/lib/calculations/sp
 import { isSpellOnClassList } from '@/lib/calculations/spellProfiles'
 import type { Spell5e } from '@/types/5etools'
 
-export function createFeatSpellMatcher(filter: string): (spell: Spell5e) => boolean {
+export function createFeatSpellMatcher(
+  filter: string,
+  matchesClass: (spell: Spell5e, className: string) => boolean = isSpellOnClassList,
+): (spell: Spell5e) => boolean {
   const parsed = parseFeatSpellFilter(filter)
   return (spell) =>
     (!parsed.level || parsed.level.includes(spell.level)) &&
     (!parsed.school || parsed.school.includes(spell.school)) &&
-    (!parsed.className || isSpellOnClassList(spell, parsed.className))
+    (!parsed.className || matchesClass(spell, parsed.className))
 }
 
 /** Saved aggregate references carry no step identity. Match exact rules to bounded slots. */
@@ -17,6 +20,7 @@ export function assignSavedFeatSpells(
   steps: readonly FeatOptionStep[],
   references: readonly string[],
   spellLookup: Readonly<Record<string, Spell5e>>,
+  matchesClass?: (spell: Spell5e, className: string) => boolean,
 ): { selections: Record<number, string[]>; unassigned: string[] } {
   const unique = new Map<string, string>()
   for (const reference of references) {
@@ -31,7 +35,10 @@ export function assignSavedFeatSpells(
     Array.from({ length: Math.min(Math.max(0, step.count), saved.length) }, () => index),
   )
   const matchers = new Map(
-    spellSteps.map(({ step, index }) => [index, createFeatSpellMatcher(step.chooseFilter)]),
+    spellSteps.map(({ step, index }) => [
+      index,
+      createFeatSpellMatcher(step.chooseFilter, matchesClass),
+    ]),
   )
   const candidates = saved.map((reference) => {
     const spell = parseSpellReference(reference).source

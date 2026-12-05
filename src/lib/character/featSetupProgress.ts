@@ -1,4 +1,5 @@
 import { parseAdditionalSpellBlocks } from '@/lib/5etools/additionalSpells'
+import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { hasCurrentFeatureSpellSemantics } from '@/lib/5etools/featureSpellSemantics'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
@@ -8,8 +9,13 @@ import { normalizeKey } from '@/lib/provenance/normalization'
 import type { Feat5e } from '@/types/5etools'
 import type { AdditionalSpellBlock } from '@/types/additionalSpells'
 import type { Character, FeatOptionSelections } from '@/types/character'
+import { isAstralDrifterSpellTarget, validateAstralDrifterSpellSetup } from './astralDrifterSpells'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { hasClassFeatSpellSetup } from './classFeatChoices'
+import {
+  isAstralDrifterFeatGrant,
+  resolveCurrentClassicBackgroundFeat,
+} from './classicBackgroundFeatAuthority'
 import {
   type FeatOptionTarget,
   getFeatOptionOwnerKey,
@@ -60,13 +66,25 @@ export function getFeatSetupStatus(
   target: FeatOptionTarget,
   feats: readonly Feat5e[],
   catalogs?: ClassChoiceFeatureCatalogs,
+  lookups?: EntityLookupSet,
 ) {
-  const owner = getFeatSetupOwners(saved, feats).find(
+  const owner = getFeatSetupOwners(
+    isAstralDrifterSpellTarget(saved, target) ? effective : saved,
+    feats,
+  ).find(
     (row) =>
       getFeatSelectionKey(row.target) === getFeatSelectionKey(target) &&
       getFeatOptionOwnerKey(row.target) === getFeatOptionOwnerKey(target),
   )
   const options = owner?.options
+  if (owner?.provider && isAstralDrifterFeatGrant(saved, target.name, owner.provider)) {
+    const feat =
+      lookups &&
+      resolveCurrentClassicBackgroundFeat(saved, target.name, owner.provider, feats, lookups)
+    const complete =
+      !!options && validateAstralDrifterSpellSetup(saved, feat, options, lookups?.spellsByKey)
+    return { options, saved: !!options, sourceAvailable: !!feat, applied: complete, complete }
+  }
   if (
     target.classFeatChoiceId &&
     hasClassFeatSpellSetup(saved, target.classFeatChoiceId, target.name, target.source)

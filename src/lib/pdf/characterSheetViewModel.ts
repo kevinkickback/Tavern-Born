@@ -152,7 +152,7 @@ interface CharacterSheetWeaponRow {
 interface CharacterSheetSpellcastingSource extends SpellcastingNumbers {
   sourceName: string
   source: string
-  sourceType: 'class' | 'racial'
+  sourceType: 'class' | 'racial' | 'feat' | 'unassigned'
   classDetail?: SpellcastingClassDetail
 }
 
@@ -654,6 +654,7 @@ function buildSpellRows(
   statuses: readonly ManagedClassSpellStatus[],
   fixedStatuses: readonly ClassFixedSpellStatus[],
   invocationSpells: readonly AtWillInvocationSpellStatus[],
+  featCasting?: CharacterCalculationContext['featCasting'],
 ): CharacterSheetSpellRow[] {
   const prepared = new Set<string>()
   const cantrips = new Set<string>()
@@ -696,6 +697,9 @@ function buildSpellRows(
   const references = profiles.flatMap(spellProfileReferences)
   references.push(...invocationSpells.map((row) => row.reference))
   const ordinaryKeys = new Set(references.map((reference) => getSpellReferenceKey(reference)))
+  const featUse = profiles.some(({ id }) => id === featCasting?.profile.id)
+    ? featCasting?.limitedSpell
+    : undefined
   const castOnlyRules = new Map(
     fixedCasting.flatMap((row) =>
       row.active && row.castOnly ? [[getSpellReferenceKey(row.reference), row.castOnly]] : [],
@@ -716,6 +720,7 @@ function buildSpellRows(
         (row) => getSpellReferenceKey(row.reference) === key,
       )
       const spell = invocations[0]?.spell ?? resolveSpellReference(reference, spellsByKey)
+      const featCast = featUse && getSpellReferenceKey(featUse.reference) === key
       const castOnly = ordinaryKeys.has(key) ? undefined : castOnlyRules.get(key)
       const castingTime = castOnly?.castingTime ?? (spell ? formatCastingTime(spell.time) : '')
       const duration = castOnly?.duration ?? (spell ? formatDuration(spell.duration) : '')
@@ -730,6 +735,7 @@ function buildSpellRows(
       const castingNote = [
         ...getManagedSpellCastingNotes(statuses, reference),
         ...getFixedClassSpellCastingNotes(fixedCasting, reference),
+        ...(featCast ? [featUse.note] : []),
         ...invocations.map(({ featureName, rules }) => `${featureName}: ${rules}`),
       ].join(' ')
       return {
@@ -737,7 +743,7 @@ function buildSpellRows(
         name: spell?.name ?? fallbackName,
         // Keep a cast-only route distinct from an ordinary prepared or learned spell.
         prepared: prepared.has(key) || invocations.length > 0,
-        ...(castOnlyRules.has(key) && { castOnly: true as const }),
+        ...((castOnlyRules.has(key) || featCast) && { castOnly: true as const }),
         level: spell
           ? spell.level === 0
             ? 'C'
@@ -758,7 +764,13 @@ function buildSpellRows(
         concentration: spell?.duration.some((duration) => duration.concentration) ?? false,
         ritual: castOnly?.castingTime
           ? /^Ritual(?: only)?$/i.test(castOnly.castingTime)
-          : isRitualSpell(spell),
+          : (!featCast ||
+              profiles.some(
+                (profile) =>
+                  profile.id !== featCasting?.profile.id &&
+                  spellProfileReferences(profile).some((ref) => getSpellReferenceKey(ref) === key),
+              )) &&
+            isRitualSpell(spell),
         material:
           !castOnly?.ignoresComponents && !castOnly?.ignoresMaterial && !!spell?.components?.m,
       }
@@ -1031,6 +1043,10 @@ export function projectCharacterSheetViewModel(
   const raceResolution = calculationContext.raceResolution
   const background = calculationContext.background
   const spellcastingDetails = calculationContext.classCasting.details
+  const { featCasting } = calculationContext
+  const spellProfiles = featCasting
+    ? [...character.spells.spellProfiles, featCasting.profile]
+    : character.spells.spellProfiles
   const currentClasses =
     primaryLookups.classChoiceClasses ?? Object.values(primaryLookups.classesByKey ?? {})
   const noncastingClassSpellProfiles = character.classProgression.flatMap((entry) => {
@@ -1071,7 +1087,27 @@ export function projectCharacterSheetViewModel(
     )
       .filter((detail) => racialProfilesWithSpells.has(detail.profileId))
       .map((detail) => ({ ...detail, sourceType: 'racial' as const })),
+    ...(featCasting ? [{ ...featCasting.detail, sourceType: 'feat' as const }] : []),
   ]
+  const unassignedSpellProfiles = spellProfiles.filter(
+    (profile) => !spellcastingSources.some((caster) => caster.profileId === profile.id),
+  )
+  const separateUnassignedSpells =
+    spellcastingSources[0]?.sourceType === 'feat' &&
+    unassignedSpellProfiles.some((profile) => spellProfileReferences(profile).length > 0)
+  const spellPageSources = separateUnassignedSpells
+    ? [
+        ...spellcastingSources,
+        {
+          profileId: 'unassigned',
+          sourceName: 'Other Spells',
+          source: '',
+          sourceType: 'unassigned' as const,
+          spellSaveDC: null,
+          spellAttackBonus: null,
+        },
+      ]
+    : spellcastingSources
   const pactBladeRules = getPactOfTheBladeSheetRules(
     character,
     primaryLookups.classChoiceFeatureCatalogs,
@@ -1204,6 +1240,11 @@ export function projectCharacterSheetViewModel(
   )
   const fixedSpells = calculationContext.fixedClassSpellStatuses
   const managedSpellCastingSummaries = [
+    ...(featCasting?.limitedSpell
+      ? [
+          `${featCasting.limitedSpell.reference.replace('|', ' · ')} — ${featCasting.profile.label}: ${featCasting.limitedSpell.note}`,
+        ]
+      : []),
     ...calculationContext.managedClassSpellStatuses.flatMap((status) =>
       status.active && status.castingNote
         ? [`${status.choice.target.name} (${status.choice.target.source}): ${status.castingNote}`]
@@ -1322,19 +1363,18 @@ export function projectCharacterSheetViewModel(
     weaponRows: buildWeaponRows(actions),
     actions,
     spellRows: buildSpellRows(
-      character.spells.spellProfiles,
+      spellProfiles,
       rawLookups.spellsByKey ?? {},
       spellcastingDetails,
       calculationContext.managedClassSpellStatuses,
       fixedSpells,
       invocationSpells,
+      featCasting,
     ),
-    spellcastingPages: spellcastingSources.map((detail, index) => {
-      const profiles = character.spells.spellProfiles.filter(
-        (profile) =>
-          profile.id === detail.profileId ||
-          (index === 0 && !spellcastingSources.some((caster) => caster.profileId === profile.id)),
-      )
+    spellcastingPages: spellPageSources.map((detail, index) => {
+      const profiles = spellProfiles.filter((profile) => profile.id === detail.profileId)
+      if (detail.sourceType === 'unassigned' || (index === 0 && !separateUnassignedSpells))
+        profiles.push(...unassignedSpellProfiles)
       return {
         detail,
         spellRows: buildSpellRows(
@@ -1346,6 +1386,7 @@ export function projectCharacterSheetViewModel(
           ),
           fixedSpells,
           invocationSpells.filter((row) => row.profileId === detail.profileId),
+          featCasting,
         ),
       }
     }),

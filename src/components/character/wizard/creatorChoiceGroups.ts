@@ -1,5 +1,6 @@
 import { getFeatureTypes } from '@/lib/5etools/classData'
 import { decodeProficiencyOption } from '@/lib/5etools/classProficiencyIdentity'
+import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { buildBackgroundLookup, buildRaceLookup, buildSpellLookup } from '@/lib/5etools/lookups'
@@ -20,6 +21,10 @@ import {
   getCurrentWeaponProficiencies,
   isProficientWithWeapon,
 } from '@/lib/calculations/weaponProficiency'
+import {
+  isAstralDrifterSpellOption,
+  isAstralDrifterSpellTarget,
+} from '@/lib/character/astralDrifterSpells'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
 import { getClassProficiencyWorkflow } from '@/lib/character/classProficiencyWorkflow'
@@ -352,14 +357,16 @@ function getCreatorFeatOverlaps(
 function canChooseFeatSpells(
   steps: readonly Extract<FeatOptionStep, { kind: 'spells' }>[],
   spells: readonly Spell5e[],
+  matchesClass?: (spell: Spell5e) => boolean,
 ) {
   if (!steps.length) return true
-  const matches = steps.map((step) => createFeatSpellMatcher(step.chooseFilter))
+  const matches = steps.map((step) => createFeatSpellMatcher(step.chooseFilter, matchesClass))
   const candidates = spells.filter((spell) => matches.some((match) => match(spell)))
   const { selections } = assignSavedFeatSpells(
     steps,
     candidates.map(({ name, source }) => formatSpellReference(name, source)),
     buildSpellLookup(candidates),
+    matchesClass,
   )
   return steps.every((step, index) => (selections[index]?.length ?? 0) >= step.count)
 }
@@ -371,8 +378,9 @@ export function getCreatorFeatSetupStatus(
   feat: Feat5e,
   feats: readonly Feat5e[],
   catalogs?: ClassChoiceFeatureCatalogs,
+  lookups?: EntityLookupSet,
 ) {
-  const setup = getFeatSetupStatus(character, effective, target, feats, catalogs)
+  const setup = getFeatSetupStatus(character, effective, target, feats, catalogs, lookups)
   if (
     !setup.complete ||
     !setup.options ||
@@ -405,7 +413,18 @@ export function hasReachableFeatSetup(
       backgroundsByKey: buildBackgroundLookup(rules.backgrounds),
     },
   }
-  const setup = getCreatorFeatSetupStatus(character, effective, target, feat, rules.feats, catalogs)
+  const astral = isAstralDrifterSpellTarget(character, target)
+  const setup = getCreatorFeatSetupStatus(
+    character,
+    effective,
+    target,
+    feat,
+    rules.feats,
+    catalogs,
+    astral
+      ? { ...catalogs.featOriginLookups, spellsByKey: buildSpellLookup(rules.spells) }
+      : undefined,
+  )
   if (!setup.sourceAvailable || setup.complete) return false
   const steps = deriveFeatOptionSteps(feat)
   const skillPool = isSkilledFeatTarget(target)
@@ -432,11 +451,14 @@ export function hasReachableFeatSetup(
     steps.every((step) => {
       switch (step.kind) {
         case 'spellcastingClass':
-          return step.classOptions.some(({ name }) =>
-            canChooseFeatSpells(
-              deriveSpellStepsForClass(feat, name).map((pick) => ({ ...pick, kind: 'spells' })),
-              rules.spells,
-            ),
+          return step.classOptions.some(
+            ({ name }) =>
+              (!astral || name === 'Cleric Spells') &&
+              canChooseFeatSpells(
+                deriveSpellStepsForClass(feat, name).map((pick) => ({ ...pick, kind: 'spells' })),
+                rules.spells,
+                astral ? (spell) => isAstralDrifterSpellOption(character, spell) : undefined,
+              ),
           )
         case 'proficiency': {
           const pool =

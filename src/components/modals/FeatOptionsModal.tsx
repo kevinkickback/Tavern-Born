@@ -37,6 +37,10 @@ import { formatAbilityChoice } from '@/lib/calculations/abilityScoreDisplay'
 import { isCommonLanguage } from '@/lib/calculations/languageOrigin'
 import { getSpellReferenceKey, parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { getSchoolName } from '@/lib/calculations/spellUtils'
+import {
+  isAstralDrifterSpellOption,
+  isAstralDrifterSpellTarget,
+} from '@/lib/character/astralDrifterSpells'
 import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdentity'
 import { getFeatExpertiseSkillPool } from '@/lib/character/featExpertiseSelections'
 import {
@@ -123,6 +127,7 @@ const SpellPickStep = memo(function SpellPickStep({
   savedSpells,
   selectedElsewhere,
   spellLookup,
+  matchesClass,
 }: {
   step: Extract<FeatOptionStep, { kind: 'spells' }>
   selected: string[]
@@ -132,8 +137,12 @@ const SpellPickStep = memo(function SpellPickStep({
   savedSpells: Readonly<Record<string, Spell5e | undefined>>
   selectedElsewhere: ReadonlySet<string>
   spellLookup: Readonly<Record<string, Spell5e>>
+  matchesClass?: (spell: Spell5e) => boolean
 }) {
-  const matches = useMemo(() => createFeatSpellMatcher(step.chooseFilter), [step.chooseFilter])
+  const matches = useMemo(
+    () => createFeatSpellMatcher(step.chooseFilter, matchesClass),
+    [step.chooseFilter, matchesClass],
+  )
   const options = useMemo(() => {
     const priorReferences = new Set(Object.keys(savedSpells))
     const savedReferences = new Map<string, string>()
@@ -490,8 +499,9 @@ function seedStepSelections(
   steps: FeatOptionStep[],
   init: FeatOptionSelections,
   spellLookup: Readonly<Record<string, Spell5e>>,
+  matchesClass?: (spell: Spell5e) => boolean,
 ): { stepSels: StepSelections; unassignedSpells: string[] } {
-  const assigned = assignSavedFeatSpells(steps, init.spells ?? [], spellLookup)
+  const assigned = assignSavedFeatSpells(steps, init.spells ?? [], spellLookup, matchesClass)
   const result: StepSelections = { ...assigned.selections }
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i]
@@ -538,6 +548,7 @@ function initWizardState(
   initialSelections?: FeatOptionSelections,
   fixedSpellcastingClass?: string,
   spellLookup: Readonly<Record<string, Spell5e>> = {},
+  matchesClass?: (spell: Spell5e) => boolean,
 ): { steps: FeatOptionStep[]; stepSels: StepSelections; unassignedSpells: string[] } {
   let steps = deriveFeatOptionSteps(feat)
   const validatedFixedClass = validateFixedSpellcastingClass(feat, fixedSpellcastingClass)
@@ -579,7 +590,7 @@ function initWizardState(
 
   return {
     steps,
-    ...seedStepSelections(steps, seededSelections ?? {}, spellLookup),
+    ...seedStepSelections(steps, seededSelections ?? {}, spellLookup, matchesClass),
   }
 }
 
@@ -633,6 +644,13 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     if (canConfirmDraft()) onClear?.()
   }
   const activeCharacter = useStore(editingStore, (state) => state.activeCharacter)
+  const matchesClass = useMemo(
+    () =>
+      activeCharacter && optionTarget && isAstralDrifterSpellTarget(activeCharacter, optionTarget)
+        ? (spell: Spell5e) => isAstralDrifterSpellOption(activeCharacter, spell)
+        : undefined,
+    [activeCharacter, optionTarget],
+  )
   const calculation = useCharacterCalculationContext(activeCharacter)
   const ownedExpertise = hasExpertiseChoice(feat)
   const { spells, optionalfeatures, languages, feats } = useFilteredGameData()
@@ -657,7 +675,13 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
 
   const [stepIndex, setStepIndex] = useState(0)
   const [openingWizard] = useState(() =>
-    initWizardState(feat, initialSelections, validatedFixedSpellcastingClass, rawSpellLookup),
+    initWizardState(
+      feat,
+      initialSelections,
+      validatedFixedSpellcastingClass,
+      rawSpellLookup,
+      matchesClass,
+    ),
   )
   const [wizard, setWizard] = useState(openingWizard)
   const { steps: allSteps, stepSels, unassignedSpells } = wizard
@@ -1066,6 +1090,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
               savedSpells={savedSpells}
               selectedElsewhere={selectedElsewhere}
               spellLookup={rawSpellLookup}
+              matchesClass={matchesClass}
             />
           )}
           {currentStep.kind === 'proficiency' && (

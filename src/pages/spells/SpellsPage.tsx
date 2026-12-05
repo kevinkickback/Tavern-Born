@@ -335,6 +335,8 @@ export function SpellsPage() {
 
     for (const profile of spellProfiles) {
       const detail = detailsByProfileId.get(profile.id)
+      const featCasting = calculationContext?.featCasting
+      const featProfile = profile.id === featCasting?.profile.id
       const spellIdentity =
         profile.type === 'class'
           ? (reference: string) => getSpellReferenceKey(reference)
@@ -370,7 +372,7 @@ export function SpellsPage() {
         items.push({
           profileId: profile.id,
           profileLabel: getSpellProfileDisplayLabel(profile),
-          removable: profile.type !== 'racial',
+          removable: profile.type !== 'racial' && !featProfile,
           alwaysPrepared,
           name,
           level: spell?.level ?? 0,
@@ -388,16 +390,18 @@ export function SpellsPage() {
         const prepared =
           alwaysPrepared || profile.preparedSpells.some((item) => spellIdentity(item) === spellKey)
         const ordinarilyKnown = ordinaryChoices.has(spellKey)
-        const castOnly = !ordinarilyKnown && !alwaysPrepared && arcanumChoices.has(spellKey)
+        const limited = featProfile && featCasting.limitedSpell
+        const castOnly =
+          !!limited || (!ordinarilyKnown && !alwaysPrepared && arcanumChoices.has(spellKey))
         items.push({
           profileId: profile.id,
           profileLabel: getSpellProfileDisplayLabel(profile),
-          removable: profile.type !== 'racial',
+          removable: profile.type !== 'racial' && !featProfile,
           alwaysPrepared,
           name,
           level: spell?.level ?? 1,
           kind: 'spell',
-          castingNote: spellCastingNote(name),
+          castingNote: limited ? limited.note : spellCastingNote(name),
           prepared,
           levelUpPrepared: ordinarilyKnown && detail?.isLevelOnlyPreparedCaster,
           castOnly: castOnly || undefined,
@@ -504,11 +508,7 @@ export function SpellsPage() {
       const count =
         displayModels.find((model) => model.profile.id === profile.id)?.displayedTotal ?? 0
       const view =
-        profile.id === SPECIAL_SPELL_PROFILE_ID
-          ? 'bonus'
-          : profile.type === 'racial'
-            ? 'racial'
-            : profile.id
+        profile.type === 'special' ? 'bonus' : profile.type === 'racial' ? 'racial' : profile.id
 
       counts[view] = (counts[view] ?? 0) + count
       counts.all += count
@@ -544,7 +544,7 @@ export function SpellsPage() {
     () =>
       displayModels.filter(({ profile }) => {
         if (spellView === 'all') return true
-        if (spellView === 'bonus') return profile.id === SPECIAL_SPELL_PROFILE_ID
+        if (spellView === 'bonus') return profile.type === 'special'
         if (spellView === 'racial') return profile.type === 'racial'
         return profile.id === spellView
       }),
@@ -986,6 +986,7 @@ export function SpellsPage() {
                     spellcastingDetails={spellcastingDetails}
                     racialProfiles={racialProfiles.filter((profile) => profile.racial?.suite)}
                     racialSpellcastingDetails={racialSpellcastingDetails}
+                    featSpellcastingDetail={calculationContext?.featCasting?.detail}
                     hasMultipleSpellcastingClasses={hasMultipleSpellcastingClasses}
                     sharedSlots={sharedSlots}
                     pactSlots={pactSlots}

@@ -8,6 +8,7 @@ import { isPointBuyComplete } from '@/lib/calculations/abilityScoreMethods'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getRacialSourceDisplayName } from '@/lib/calculations/raceDisplay'
+import { isAstralDrifterSpellTarget } from '@/lib/character/astralDrifterSpells'
 import {
   buildChoiceKey,
   buildChoiceOwner,
@@ -17,6 +18,10 @@ import {
   PROFICIENCY_MANAGEMENT_PATH,
 } from '@/lib/character/buildChoices'
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
+import {
+  isAstralDrifterFeatGrant,
+  resolveCurrentClassicBackgroundFeat,
+} from '@/lib/character/classicBackgroundFeatAuthority'
 import {
   type FeatOptionTarget,
   getFeatOptionOwnerKey,
@@ -381,7 +386,18 @@ export function validateFeatSetup(
     for (const tag of tags) {
       if (tag.grantType !== 'fixed') continue
       const resolved = resolveFixedFeatGrant(featCatalog, ledgerName, tag)
-      if (!resolved.feat) {
+      const astral = isAstralDrifterFeatGrant(character, ledgerName, tag)
+      if (
+        !resolved.feat ||
+        (astral &&
+          !resolveCurrentClassicBackgroundFeat(
+            character,
+            ledgerName,
+            tag,
+            featCatalog,
+            originLookups ?? {},
+          ))
+      ) {
         unresolvedFixedIssues.push(
           readinessIssue(
             featSetupReadinessId(
@@ -393,9 +409,11 @@ export function validateFeatSetup(
             'blocking',
             'feats',
             `Resolve ${resolved.name}`,
-            resolved.source
-              ? `The requested feat data (${resolved.source}) is unavailable. Load that source to view its rules and configure it.`
-              : 'The granted feat does not identify its source. Reload its granting content before configuring it.',
+            astral
+              ? 'The background and the feat must both be available from current sources.'
+              : resolved.source
+                ? `The requested feat data (${resolved.source}) is unavailable. Load that source to view its rules and configure it.`
+                : 'The granted feat does not identify its source. Reload its granting content before configuring it.',
             '/feats?view=character',
           ),
         )
@@ -450,8 +468,15 @@ export function validateFeatSetup(
       }
       const data = findFeat(feat.name, feat.source)
       const complete =
-        data && hasExpertiseChoice(data)
-          ? getFeatSetupStatus(character, character, feat.target, featCatalog).complete
+        (data && hasExpertiseChoice(data)) || isAstralDrifterSpellTarget(character, feat.target)
+          ? getFeatSetupStatus(
+              character,
+              character,
+              feat.target,
+              featCatalog,
+              undefined,
+              originLookups,
+            ).complete
           : isFeatSetupComplete(data, feat.options)
       if (!data || !hasFeatOptions(data)) return []
       const featKey = getEntityLookupKey(data.name, data.source)

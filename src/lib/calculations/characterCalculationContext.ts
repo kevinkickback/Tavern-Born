@@ -50,6 +50,7 @@ import { getRetainedRankedExpansion } from '@/lib/5etools/retainedSubclassSpells
 import { deriveRevisedAffinityEffects } from '@/lib/5etools/revisedElementalAffinity'
 import { getScionResistance } from '@/lib/5etools/rogueScion'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
+import { projectAstralDrifterSpells } from '@/lib/character/astralDrifterSpells'
 import {
   type AtWillInvocationSpellStatus,
   getAtWillInvocationSpellStatuses,
@@ -154,6 +155,7 @@ import {
 import { deriveRangerPassiveEffects } from './rangerPassiveEffects'
 import { deriveRoguePassiveEffects } from './roguePassiveEffects'
 import { ALL_SKILLS } from './skills'
+import { calculateSpellcastingNumbers, type SpellcastingNumbers } from './spellProfiles.casting'
 
 type CoreRulesMetadata = (typeof CORE_RULES_METADATA)[keyof typeof CORE_RULES_METADATA] & {
   originSystem: Character['originSystem']
@@ -209,6 +211,9 @@ export interface CharacterCalculationContext {
   fixedClassSpellStatuses: readonly ClassFixedSpellStatus[]
   atWillInvocationSpellStatuses: readonly AtWillInvocationSpellStatus[]
   classCasting: ReturnType<typeof deriveCurrentClassCasting>
+  featCasting?: NonNullable<ReturnType<typeof projectAstralDrifterSpells>['casting']> & {
+    detail: SpellcastingNumbers & { sourceName: string; source: string }
+  }
   initiativeModifier: number
   senses: readonly EffectiveSense[]
   equipment: CharacterEquipmentCalculationState
@@ -550,6 +555,8 @@ export function createCharacterCalculationContext(
     primaryLookups.classChoiceFeatureCatalogs?.featExpertiseFeats ??
     Object.values(primaryLookups.featsByKey ?? {})
   character = projectCurrentClassicBackgroundFeat(character, currentFeats, primaryLookups)
+  const featSpells = projectAstralDrifterSpells(character, currentFeats, primaryLookups)
+  character = featSpells.character
   let epicBoonSlots = getEpicBoonSlots(
     character,
     primaryLookups.classChoiceFeatureCatalogs,
@@ -840,6 +847,21 @@ export function createCharacterCalculationContext(
       ...invocationSpells.statuses,
     ],
     atWillInvocationSpellStatuses,
+    featCasting: featSpells.casting && {
+      ...featSpells.casting,
+      detail: {
+        ...calculateSpellcastingNumbers(
+          featSpells.casting.profile.id,
+          featSpells.casting.profile.castingAbility,
+          abilityScores.total,
+          getTotalCharacterLevel(character),
+          effects,
+          effectResolutionContext,
+        ),
+        sourceName: featSpells.casting.profile.label,
+        source: featSpells.casting.source,
+      },
+    },
     classCasting: deriveCurrentClassCasting(
       character,
       choiceCatalogs,

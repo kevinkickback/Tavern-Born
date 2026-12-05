@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { PDFDocument } from '@cantoo/pdf-lib'
+import { PDFDocument, PDFTextField } from '@cantoo/pdf-lib'
 import { clear, get } from 'idb-keyval'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { createCorpusCapabilityReport } from '@/lib/5etools/capabilityReport'
@@ -21,6 +21,7 @@ import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import { filterCharacterItems } from '@/lib/5etools/playerItemAvailability'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
 import { buildItemLookup } from '@/lib/5etools/startingEquipment'
+import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import {
   getNormalizedItemTraits,
@@ -36,6 +37,7 @@ import { applyCharacterCommandResult } from '@/lib/character/commands/featComman
 import { resolveFeatChoiceCommand } from '@/lib/character/commands/featCommands'
 import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
 import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
+import { setProfileSpells } from '@/lib/character/commands/spellCommands'
 import { getEpicBoonSlots, replaceEpicBoonSelection } from '@/lib/character/epicBoonSlots'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
 import { getSkillExpertiseChoices } from '@/lib/character/skillExpertiseChoices'
@@ -46,7 +48,7 @@ import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel
 import { normalizeSelectableAllowedSources } from '@/lib/sourceCompatibility'
 import { useCharacterStore } from '@/store/characterStore'
 import type { GameData, Item5e, Race5e } from '@/types/5etools'
-import type { Character } from '@/types/character'
+import type { Character, FeatOptionSelections } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import {
@@ -1243,8 +1245,8 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     ).toBe(report.entities.races)
   })
 
-  it('qualifies classic fixed ownership and Wildspacer Tough through v16 reopen and export', async () => {
-    const allowedSources = ['PHB', 'AAG', 'DSotDQ']
+  it('qualifies classic fixed ownership and Wildspacer Tough through current reopen and export', async () => {
+    const allowedSources = ['PHB', 'AAG', 'DSotDQ', 'XGE']
     const current = (sources = allowedSources) =>
       filterCharacterGameData(gameData, { originSystem: '2014', allowedSources: sources })
     const catalog = current()
@@ -1300,12 +1302,12 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     )
     expect(view(wildspacer).maxHP - view(base).maxHP).toBe(2)
 
-    const earlierV16 = characterPersistenceSchema.parse({
+    const earlier = characterPersistenceSchema.parse({
       ...wildspacer,
       provenance: { ...wildspacer.provenance, feats: {} },
     })
-    expect(view(earlierV16).maxHP - view(base).maxHP).toBe(2)
-    expect(earlierV16.provenance.feats).toEqual({})
+    expect(view(earlier).maxHP - view(base).maxHP).toBe(2)
+    expect(earlier.provenance.feats).toEqual({})
     const conflicting = characterPersistenceSchema.parse({
       ...wildspacer,
       provenance: {
@@ -1378,5 +1380,173 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       await generateTestCharacterSheet(view(wildspacer), '2014-official'),
     )
     expect(document.getForm().getTextField('HPMax').getText()).toBe(String(view(base).maxHP + 2))
+
+    const astral = apply(
+      {
+        ...base,
+        classProgression: [{ name: 'Wizard', source: 'PHB', levels: 1 }],
+        initialClass: { name: 'Wizard', source: 'PHB' },
+        abilityScores: { ...base.abilityScores, wisdom: 16, intelligence: 12 },
+      },
+      'Astral Drifter',
+      'AAG',
+    )
+    const [grant] = astral.provenance.feats['magic initiate']
+    expect(grant).toMatchObject({
+      sourceType: 'background',
+      sourceName: 'Astral Drifter',
+      sourceRef: 'AAG',
+      grantType: 'fixed',
+      grantSource: 'phb',
+      grantVariant: 'cleric',
+    })
+    const target = {
+      name: 'Magic Initiate',
+      source: 'PHB',
+      fixedGrant: true,
+      grantVariant: 'cleric',
+    }
+    const options = {
+      spellcastingClass: 'Cleric Spells',
+      spells: ['Guidance|PHB', 'Toll the Dead|XGE', 'Bless|PHB'],
+    }
+    const lookups = buildGameDataLookups(catalog)
+    const calculate = (actor: Character, rules = catalog) =>
+      createCharacterCalculationContext(actor, buildGameDataLookups(rules), gameData.lookups)
+    const confirm = (
+      actor: Character,
+      selections: FeatOptionSelections = options,
+      previous: FeatOptionSelections = {},
+      rules = catalog,
+    ) =>
+      confirmFeatOptionsCommand(actor, target, previous, selections, {
+        effectiveCharacter: calculate(actor, rules).character,
+        feats: rules.feats,
+        spells: rules.spells,
+        lookups: buildGameDataLookups(rules),
+      })
+    for (const invalid of [
+      { ...options, spellcastingClass: 'Wizard Spells' },
+      { ...options, spells: ['Fire Bolt|PHB', 'Toll the Dead|XGE', 'Bless|PHB'] },
+      { ...options, spells: ['Guidance|PHB', 'Toll the Dead|XGE', 'Aid|PHB'] },
+      { ...options, spells: ['Guidance|PHB', 'Guidance|PHB', 'Bless|PHB'] },
+      { ...options, spells: ['Guidance|PHB', 'Bless|PHB'] },
+      { ...options, abilityScore: 'wis' },
+    ])
+      expect(() => confirm(astral, invalid)).toThrow(/Choose two Cleric cantrips/)
+    expect(() => confirm(astral, options, {}, current(['PHB', 'XGE']))).toThrow(/current sources/)
+    // A character made by the prior v17 Creator has the background but no grant tag.
+    const unconfigured = { ...astral, provenance: { ...astral.provenance, feats: {} } }
+    const setup = applyCharacterCommandResult(unconfigured, confirm(unconfigured))
+    const reopened = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(setup)))
+    expect(reopened.provenance.feats['magic initiate']).toEqual([grant])
+    expect(reopened.fixedFeatOptions?.['magic initiate|phb|cleric']).toEqual(options)
+    expect(calculate(reopened).featCasting).toMatchObject({
+      detail: { spellcastingAbility: 'wisdom', spellSaveDC: 13, spellAttackBonus: 5 },
+      profile: {
+        cantrips: ['Guidance|PHB', 'Toll the Dead|XGE'],
+        spellsKnown: ['Bless|PHB'],
+        preparedSpells: [],
+      },
+      limitedSpell: {
+        reference: 'Bless|PHB',
+        note: expect.stringMatching(/once per long rest.*without expending a spell slot/),
+      },
+    })
+    const missingSpell = calculate(reopened, current(['AAG', 'PHB']))
+    expect(missingSpell.featCasting?.profile.cantrips).toEqual(['Guidance|PHB'])
+    const missingBackground = calculate(reopened, current(['PHB', 'XGE']))
+    expect(missingBackground.featCasting).toBeUndefined()
+    expect(
+      missingBackground.character.spells.spellProfiles.flatMap(({ spellsKnown }) => spellsKnown),
+    ).not.toContain('Bless|PHB')
+    expect(
+      calculate(reopened, {
+        ...catalog,
+        feats: catalog.feats.filter(({ name }) => name !== 'Magic Initiate'),
+      }).featCasting,
+    ).toBeUndefined()
+    expect(calculate(reopened).featCasting?.profile.cantrips).toContain('Toll the Dead|XGE')
+    const replacement = {
+      ...options,
+      spells: ['Guidance|PHB', 'Toll the Dead|XGE', 'Cure Wounds|PHB'],
+    }
+    const edited = applyCharacterCommandResult(reopened, confirm(reopened, replacement, options))
+    expect(calculate(edited).featCasting?.limitedSpell?.reference).toBe('Cure Wounds|PHB')
+    expect(edited.provenance.spells.bless).toBeUndefined()
+    const clearedWhileUnavailable = applyCharacterCommandResult(
+      reopened,
+      confirm(reopened, {}, options, current(['PHB', 'XGE'])),
+    )
+    expect(calculate(clearedWhileUnavailable).featCasting).toBeUndefined()
+
+    const withIndependentSpell = applyCharacterCommandResult(
+      astral,
+      setProfileSpells(
+        astral,
+        astral.provenance,
+        'special:unrestricted',
+        [],
+        ['Bless|PHB'],
+        lookups.spellsByKey,
+      ),
+    )
+    const both = applyCharacterCommandResult(withIndependentSpell, confirm(withIndependentSpell))
+    const fighterWithBoth = view({
+      ...both,
+      classProgression: base.classProgression,
+      initialClass: base.initialClass,
+    })
+    expect(fighterWithBoth.spellcastingPages).toMatchObject([
+      {
+        detail: { sourceName: 'Magic Initiate (Cleric)' },
+        spellRows: expect.arrayContaining([
+          expect.objectContaining({ name: 'Bless', castOnly: true, prepared: false }),
+        ]),
+      },
+      {
+        detail: { sourceName: 'Other Spells' },
+        spellRows: [expect.objectContaining({ name: 'Bless', prepared: true })],
+      },
+    ])
+    expect(
+      calculate(both, current(['PHB', 'XGE'])).character.spells.spellProfiles.flatMap(
+        ({ spellsKnown }) => spellsKnown,
+      ),
+    ).toContain('Bless|PHB')
+    const replaced = apply(both, 'Wildspacer', 'AAG')
+    expect(replaced.fixedFeatOptions?.['magic initiate|phb|cleric']).toBeUndefined()
+    expect(replaced.provenance.feats['magic initiate']).toBeUndefined()
+    expect(calculate(replaced).featCasting).toBeUndefined()
+    expect(replaced.spells.spellProfiles.flatMap(({ spellsKnown }) => spellsKnown)).toContain(
+      'Bless|PHB',
+    )
+
+    const astralView = createCharacterSheetViewModel(reopened, gameData.lookups!, {
+      ...lookups,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(catalog),
+    })
+    const astralPdf = await PDFDocument.load(
+      await generateTestCharacterSheet(astralView, '2014-official'),
+    )
+    const form = astralPdf.getForm()
+    expect(form.getTextField('SpellcastingAbility 2').getText()).toBe('Intelligence')
+    expect(form.getTextField('SpellPage2__Spellcasting Class 2').getText()).toBe(
+      'Magic Initiate (Cleric)',
+    )
+    expect(form.getTextField('SpellPage2__SpellcastingAbility 2').getText()).toBe('Wisdom')
+    expect(form.getTextField('SpellPage2__SlotsTotal 19').getText() ?? '').toBe('')
+    const featFields = form
+      .getFields()
+      .filter((field) => field.getName().startsWith('SpellPage2__'))
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+    expect(featFields).toEqual(expect.arrayContaining(['Guidance', 'Toll the Dead', 'Bless']))
+    expect(view(reopened).actions).toContainEqual(
+      expect.objectContaining({
+        name: 'Bless',
+        active: true,
+        description: expect.stringContaining('once per long rest through the feat'),
+      }),
+    )
   })
 })

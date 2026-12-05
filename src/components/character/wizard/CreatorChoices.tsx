@@ -441,6 +441,8 @@ export function CreatorChoices({
                 owner.target,
                 feat,
                 rules.feats,
+                undefined,
+                context.lookups.primary,
               ).complete
             }
           >

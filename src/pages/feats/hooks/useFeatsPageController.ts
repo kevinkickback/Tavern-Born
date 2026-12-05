@@ -20,6 +20,7 @@ import {
   type PrereqCharacterSnapshot,
 } from '@/lib/calculations/prerequisites'
 import { getRacialSourceDisplayName } from '@/lib/calculations/raceDisplay'
+import { isAstralDrifterSpellTarget } from '@/lib/character/astralDrifterSpells'
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
 import {
   isClassicBackgroundFeatGrant,
@@ -232,6 +233,7 @@ export function useFeatsPageController() {
       if (
         character &&
         (options?.expertiseSkill !== undefined ||
+          isAstralDrifterSpellTarget(character, { ...ref, ...owner }) ||
           (data && hasExpertiseChoice(data)) ||
           hasClassFeatSpellSetup(character, owner.classFeatChoiceId, ref.name, ref.source))
       )
@@ -241,6 +243,7 @@ export function useFeatsPageController() {
           { name: ref.name, source: ref.source, ...owner },
           feats as Feat5e[],
           calculationContext?.classChoices.catalogs,
+          calculationContext?.lookups.primary,
         ).complete
       return isFeatSetupComplete(data, options)
     },

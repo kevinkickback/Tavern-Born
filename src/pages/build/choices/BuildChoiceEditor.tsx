@@ -219,11 +219,11 @@ function FeatSetupChoiceEditor({
   const featKey = getFeatSelectionKey(target)
   const owner = useMemo(
     () =>
-      getFeatSetupOwners(character, rules.feats).find(
+      getFeatSetupOwners(calculation?.character ?? character, rules.feats).find(
         ({ target }) =>
           getFeatOptionOwnerKey(target) === ownerKey && getFeatSelectionKey(target) === featKey,
       ),
-    [character, rules.feats, ownerKey, featKey],
+    [character, calculation, rules.feats, ownerKey, featKey],
   )
   const openingContext = opening.current
   useEffect(() => {
