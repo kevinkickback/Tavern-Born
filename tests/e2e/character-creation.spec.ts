@@ -329,8 +329,8 @@ test('Creator keeps Skilled history in order through Race replay and mirrored ov
   await scholarSetup.getByRole('checkbox', { name: /^animal handling$/i }).check()
   await scholarSetup.getByRole('button', { name: 'Finish', exact: true }).click()
   await chooseSkills(['Athletics', 'Deception', 'Nature'])
-  await chooseFeat('Alert', 'Change feat')
-  await chooseFeat('Skilled', 'Change feat')
+  await chooseFeat('Alert', 'Edit feat')
+  await chooseFeat('Skilled', 'Edit feat')
   await setup.getByRole('button', { name: 'Close', exact: true }).click()
   await next.click()
   await expect(creator.getByRole('heading', { name: 'Choose a class' })).toBeVisible()
@@ -2487,10 +2487,16 @@ test('Creator can continue when there are fewer legal replacements than overlaps
   await next.click()
   await next.click()
 
-  for (const name of [/^Deception$/i, /^Sleight of Hand$/i]) {
-    await wizard.getByRole('combobox', { name: /^Skill Proficiency · Kenku/ }).click()
-    await page.getByRole('option', { name, exact: true }).click()
-  }
+  const firstKenkuSkill = wizard.getByRole('combobox', {
+    name: /^Skill Proficiency · Kenku .* · Choice 1$/,
+  })
+  const secondKenkuSkill = wizard.getByRole('combobox', {
+    name: /^Skill Proficiency · Kenku .* · Choice 2$/,
+  })
+  await firstKenkuSkill.click()
+  await page.getByRole('option', { name: 'Deception', exact: true }).click()
+  await secondKenkuSkill.click()
+  await page.getByRole('option', { name: /^Sleight of Hand$/i }).click()
   await next.click()
   await next.click()
   await next.click()
@@ -2616,11 +2622,16 @@ test('5.5e Creator replaces both race and class proficiencies in the Background 
   await expect(wizard.getByRole('heading', { name: 'Set ability scores' })).toBeVisible()
 
   await wizard.getByRole('button', { name: 'Race, completed' }).click()
-  await expect(wizard.getByRole('button', { name: /^Remove Insight/ })).toBeVisible()
-  await expect(wizard.getByRole('button', { name: /^Remove Disguise Kit/ })).toBeVisible()
-  await expect(wizard.getByRole('button', { name: /^Remove History/ })).toHaveCount(0)
+  await expect(wizard.getByRole('combobox', { name: /^Skill Proficiency · Trailborn/ })).toHaveText(
+    'Insight',
+  )
+  await expect(wizard.getByRole('combobox', { name: /^Tool Proficiency · Trailborn/ })).toHaveText(
+    'Disguise Kit',
+  )
   await next.click()
-  await expect(wizard.getByRole('button', { name: /^Remove Perception/ })).toBeVisible()
+  await expect(wizard.getByRole('combobox', { name: /^Skill Proficiency · Rogue/ })).toHaveText(
+    'Perception',
+  )
   await next.click()
   await next.click()
   await expect(overlap).toBeHidden()

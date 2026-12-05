@@ -271,7 +271,8 @@ export function FeatsPage() {
                   Add Feat
                 </Button>
               </WorkspacePaneHeader>
-              <ScrollArea className="flex-1 overflow-hidden">
+              {/* Keep the grid sized to the viewport when the set of visible tiles changes. */}
+              <ScrollArea className="flex-1 overflow-hidden [&_[data-slot=scroll-area-viewport]>div]:block!">
                 <div className="w-full space-y-4 p-4">
                   <AnchoredHint
                     position={showEditHint ? hintPosition : null}

@@ -69,7 +69,7 @@ async function exportTemplate(page: Page, template: TemplateCase, outputDirector
   })
   await expect(
     templateNavigation.getByText('Different from character ruleset', { exact: true }),
-  ).toBeVisible()
+  ).toHaveCount(0)
   await page.getByRole('link', { name: template.accessibleName }).click()
   await expect(page).toHaveURL(new RegExp(`/character-sheet/${template.id.replace('-', '/')}$`))
   const creatorLabel = page
@@ -582,5 +582,14 @@ test('@focused exports every official and custom character-sheet template', asyn
     }
   }
 
+  await page.goto('/#/character-sheet/2014/official')
+  const warning = page.getByText('Different from character ruleset', { exact: true })
+  const pdfControls = page.locator('header').filter({
+    has: page.getByRole('button', { name: 'Customize PDF', exact: true }),
+  })
+  await expect(
+    pdfControls.getByText('Different from character ruleset', { exact: true }),
+  ).toBeVisible()
+  await expect(warning).toHaveCount(1)
   expect(pdfWarnings).toEqual([])
 })

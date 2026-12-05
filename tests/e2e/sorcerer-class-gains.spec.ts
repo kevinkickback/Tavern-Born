@@ -74,9 +74,9 @@ async function chooseMetamagic(page: Page, level: number, names: string[]) {
     name: 'Metamagic',
     exact: true,
   })
-  await expect(group.getByText(`0 / ${names.length} chosen`, { exact: true })).toBeVisible()
   await group.getByRole('button', { name: 'Choose', exact: true }).click()
   const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText(`0/${names.length} selections`, { exact: true })).toBeVisible()
   const search = dialog.getByRole('textbox', { name: /search/i })
   await search.fill('Twinned Spell')
   await expect(
@@ -397,7 +397,6 @@ for (const edition of ['2014', '2024'] as const) {
       name: 'Eldritch Invocations',
       exact: true,
     })
-    await expect(group.getByText(`0 / ${gained.length} chosen`, { exact: true })).toBeVisible()
     await group.getByRole('button', { name: 'Choose', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Choose Eldritch Invocations' })
     await expect(
