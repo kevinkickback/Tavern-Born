@@ -13,6 +13,6 @@ export interface FeatOptionSelections {
   abilityScore?: string
   /** Optional feature name chosen (e.g. a Fighting Style name). */
   optionalFeature?: string
-  /** Skill name chosen for expertise. */
-  expertiseSkill?: string
+  /** Chosen skill, or null when its authored Expertise choice is empty but sibling skills remain. */
+  expertiseSkill?: string | null
 }

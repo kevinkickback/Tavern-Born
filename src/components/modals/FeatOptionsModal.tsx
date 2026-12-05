@@ -24,7 +24,7 @@ import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCa
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useSkillList, useSpellLookup } from '@/hooks/data/useGameData'
 import { getFeatureTypes } from '@/lib/5etools/classData'
-import { isKnownFeatExpertiseTarget } from '@/lib/5etools/featExpertiseRules'
+import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import {
   deriveFeatOptionSteps,
@@ -634,7 +634,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   }
   const activeCharacter = useStore(editingStore, (state) => state.activeCharacter)
   const calculation = useCharacterCalculationContext(activeCharacter)
-  const ownedExpertise = isKnownFeatExpertiseTarget(feat)
+  const ownedExpertise = hasExpertiseChoice(feat)
   const { spells, optionalfeatures, languages, feats } = useFilteredGameData()
   const rawSpellLookup = useSpellLookup()
   const savedSpells = useMemo(
@@ -683,6 +683,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           optionTarget,
           { ...initialSelections, skills: newSkills },
           feats as Feat5e[],
+          calculation?.classChoices.catalogs,
           skillNames,
         )
       : localExpertisePool

@@ -1,3 +1,4 @@
+import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { describeFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
 import { describeSkilledSkillChange } from '@/lib/character/characterSkilledHistory'
@@ -63,10 +64,14 @@ export function confirmFeatOptionsCommand(
     })
   )
     throw new RangeError('Only the skill choices can be changed in this Skilled setup.')
-  if (!canChangeFeatExpertise(character, effectiveCharacter, target, selections, feats))
+  if (!canChangeFeatExpertise(character, effectiveCharacter, target, selections, feats, catalogs))
     throw new RangeError(
       'Expertise needs a current proficient skill without another Expertise grant.',
     )
+  if (selections.skills?.length && selections.expertiseSkill === undefined) {
+    const data = resolveFeatSetupOwner(character, feats, target)?.data
+    if (data && hasExpertiseChoice(data)) selections = { ...selections, expertiseSkill: null }
+  }
   const result = commitFeatOptionsCommand(
     character,
     character.provenance,

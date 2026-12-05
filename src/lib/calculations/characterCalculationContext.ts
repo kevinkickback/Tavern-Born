@@ -590,6 +590,7 @@ export function createCharacterCalculationContext(
   }
   const proficiencyState = resolveClassProficiencyState(character, {
     ...(primaryLookups.classChoiceFeatureCatalogs ?? { classFeatures: [], subclassFeatures: [] }),
+    featOriginLookups: primaryLookups,
     featExpertiseFeats:
       primaryLookups.featExpertiseFeats ?? Object.values(primaryLookups.featsByKey ?? {}),
   })

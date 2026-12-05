@@ -4,10 +4,13 @@ import {
 } from '@/lib/5etools/classFeatureIdentity'
 import { getConcreteToolProficiencyName } from '@/lib/5etools/concreteToolProficiencies'
 import { getConditionalOptionalIdentity } from '@/lib/5etools/conditionalProficiencySource'
+import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import {
+  buildBackgroundLookup,
   buildClassFeatureLookup,
   buildItemPropertyLookup,
   buildItemTypeLookup,
+  buildRaceLookup,
 } from '@/lib/5etools/lookups'
 import { getItemTypeCodes, isSelectableEquipmentItem } from '@/lib/calculations/itemClassification'
 import type {
@@ -46,6 +49,7 @@ export interface ClassChoiceFeatureCatalogs {
   itemPropertyByAbbr?: Readonly<Record<string, string>>
   itemTypeByAbbr?: Readonly<Record<string, string>>
   featExpertiseFeats?: readonly Feat5e[]
+  featOriginLookups?: Pick<EntityLookupSet, 'racesByKey' | 'backgroundsByKey'>
   optionalFeatures?: readonly OptionalFeatureLike[]
   optionalFeatureCandidates?: ReadonlyMap<string, readonly OptionalFeatureLike[]>
   classFeatures: readonly ClassFeature[]
@@ -73,6 +77,7 @@ export type ScopedClassChoiceFeatureCatalogs = Pick<
   | 'proficiencyTools'
   | 'allConcreteTools'
   | 'featExpertiseFeats'
+  | 'featOriginLookups'
   | 'classes'
   | 'creatures'
   | 'optionalFeatures'
@@ -121,6 +126,7 @@ export function scopeClassChoiceFeatureCatalogs(
     proficiencyTools: catalogs.proficiencyTools,
     allConcreteTools: catalogs.allConcreteTools,
     featExpertiseFeats: catalogs.featExpertiseFeats,
+    featOriginLookups: catalogs.featOriginLookups,
     optionalFeatures: catalogs.optionalFeatures,
     optionalFeatureCandidates: catalogs.optionalFeatureCandidates,
     classFeatureCandidates: catalogs.classFeatureCandidates,
@@ -160,6 +166,8 @@ export function buildClassChoiceFeatureCatalogs(
         | 'itemProperties'
         | 'itemTypes'
         | 'feats'
+        | 'races'
+        | 'backgrounds'
         | 'optionalfeatures'
         | 'optionalClassFeatureSources'
         | 'classCastingSources'
@@ -216,6 +224,10 @@ export function buildClassChoiceFeatureCatalogs(
       (item) => !!getConcreteToolProficiencyName(item),
     ),
     featExpertiseFeats: data.feats ?? [],
+    featOriginLookups: {
+      racesByKey: buildRaceLookup(data.races ?? []),
+      backgroundsByKey: buildBackgroundLookup(data.backgrounds ?? []),
+    },
     optionalFeatures,
     optionalFeatureCandidates,
     classFeatureCandidates,

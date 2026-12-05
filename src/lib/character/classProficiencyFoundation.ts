@@ -21,7 +21,7 @@ import {
 } from './classProficiencyOwnership'
 import { hasProficiencyCatalogTarget } from './classProficiencyVocabulary'
 import { getFavoredEnemyAuthority } from './favoredEnemyAuthority'
-import { refreshFeatExpertiseState, stripFeatExpertiseGrants } from './featExpertiseSelections'
+import { createFeatSkillProjection } from './featExpertiseSelections'
 import { getCurrentFixedProficiencies } from './fixedProficiencyAuthority'
 import { grantFixedProficiencies, stripFixedProficiencyGrants } from './fixedProficiencyOwnership'
 import { grantKenseiProficiencies } from './kenseiProficiencies'
@@ -36,7 +36,9 @@ export function projectOwnedProficiencies(
   character: Character,
   catalogs?: ClassChoiceFeatureCatalogs,
 ) {
-  const independent = stripFeatExpertiseGrants(
+  const feats = catalogs?.featExpertiseFeats ?? []
+  const featSkills = createFeatSkillProjection(character, feats, catalogs)
+  const independent = featSkills.strip(
     stripClassProficiencyGrants(stripFixedProficiencyGrants(character)),
   )
   const fixed = getCurrentFixedProficiencies(character, catalogs)
@@ -124,8 +126,9 @@ export function projectOwnedProficiencies(
     'foundations',
     catalogs,
   )
+  foundations = featSkills.grantFoundations(foundations)
   let effective = grantFixedProficiencies(
-    refreshFeatExpertiseState(foundations, catalogs?.featExpertiseFeats ?? []),
+    featSkills.grantExpertise(foundations),
     fixed,
     'expertise',
     catalogs,

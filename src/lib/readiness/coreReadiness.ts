@@ -1,5 +1,5 @@
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
-import { isKnownFeatExpertiseTarget } from '@/lib/5etools/featExpertiseRules'
+import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
@@ -449,9 +449,10 @@ export function validateFeatSetup(
         ]
       }
       const data = findFeat(feat.name, feat.source)
-      const complete = isKnownFeatExpertiseTarget(feat.target)
-        ? getFeatSetupStatus(character, character, feat.target, featCatalog).complete
-        : isFeatSetupComplete(data, feat.options)
+      const complete =
+        data && hasExpertiseChoice(data)
+          ? getFeatSetupStatus(character, character, feat.target, featCatalog).complete
+          : isFeatSetupComplete(data, feat.options)
       if (!data || !hasFeatOptions(data)) return []
       const featKey = getEntityLookupKey(data.name, data.source)
       const issueId = featSetupReadinessId(featKey, feat.className, feat.classLevel, feat.ownerKey)

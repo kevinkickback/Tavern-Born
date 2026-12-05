@@ -136,7 +136,11 @@ test('feat inline clear preserves ability, separately granted skills and other o
   expect(isFeatSetupComplete(feat, current.specialFeats![0].options)).toBe(true)
   expect(current.provenance.proficiencies.skills.stealth).toBeUndefined()
   current = choose(f, current, 'stealth', bonus.id, false)
-  expect(current.specialFeats![0].options).toEqual({ abilityScore: 'dex', skills: ['nature'] })
+  expect(current.specialFeats![0].options).toEqual({
+    abilityScore: 'dex',
+    skills: ['nature'],
+    expertiseSkill: null,
+  })
   expect(current.proficiencies.skills).toContain('stealth')
   expect(current.provenance.abilityBonuses).toHaveLength(1)
   expect(current.provenance.proficiencies.skills.nature).toHaveLength(2)
@@ -196,7 +200,7 @@ test('duplicate or changed feat source fails closed and revised new picks cannot
     false,
   )
   const changed = structuredClone(feat)
-  changed.entries = ['Changed rules']
+  changed.expertise = [{ anyProficientSkill: 2 }]
   expect(
     getSkillExpertiseChoices(f.character, { ...authority(f), feats: [changed] }).featOwners,
   ).toEqual([])
@@ -229,7 +233,7 @@ test('revised Rogue can use a suspended feat skill without losing retained inten
   expect(current.proficiencies.skills).toContain('stealth')
 })
 
-test('audited Expertise cannot supply an implicit skill proficiency in the current format', () => {
+test('chosen Expertise cannot supply an implicit skill proficiency in the current format', () => {
   const f = fixture()
   const owner = { name: feat.name, source: feat.source, selectionKind: 'bonus' as const }
   f.character.specialFeats![0].options = { expertiseSkill: 'stealth' }
@@ -248,14 +252,14 @@ test('fixed providers share one actual feat option allowance and retain it when 
   f.character.feats = []
   f.character.specialFeats = []
   f.character.provenance.feats = {}
-  const human = (
-    JSON.parse(readFileSync('resources/srd/data/races.json', 'utf8')).race as Race5e[]
-  ).find((race) => race.name === 'Human' && race.source === 'PHB')!
+  const human = { name: 'Human', source: 'PHB', feats: [{ 'skill expert|tce': true }] } as Race5e
+  const variant = { ...human, name: 'Scholar' }
+  f.data.races = [human, variant]
   const raceResult = applyRaceSelectionCommand(
     f.character,
     f.character.provenance,
     human,
-    undefined,
+    variant,
     0,
     () => [],
   )
@@ -264,16 +268,7 @@ test('fixed providers share one actual feat option allowance and retain it when 
     ...raceResult.characterPatch,
     provenance: raceResult.provenanceUpdate,
   }
-  f.character.background = 'Scholar'
-  f.character.backgroundSource = 'PHB'
-  f.character.provenance.feats['skill expert'] = ['Human', 'Scholar'].map((name, index) => ({
-    sourceType: index ? ('background' as const) : ('race' as const),
-    sourceName: name,
-    sourceRef: 'PHB',
-    grantType: 'fixed' as const,
-    grantSource: 'TCE',
-    label: name,
-  }))
+  expect(f.character.provenance.feats['skill expert']).toHaveLength(2)
   const before = model(f)
   expect(before.featOwners).toHaveLength(1)
   expect(before.remaining).toBe(3)
@@ -482,34 +477,30 @@ test('exact supported setup status follows applied, suspended and restored inten
   expect(status(ordinary).complete).toBe(true)
 })
 
-test('held nonadapted feat Expertise stays effective and informational without new owned controls', () => {
+test('automatic Expertise is attributed to the feat and supplies no editable choice', () => {
   const f = fixture()
+  f.character.proficiencies.skills = f.character.proficiencies.skills.filter(
+    (name) => name !== 'perception',
+  )
   const literal = sources.find((row) => row.name === 'Aberrant Anatomy')!
   const select = replaceBonusFeatSelectionsCommand(f.character, f.character.provenance, [literal])
-  let current = { ...f.character, ...select.characterPatch, provenance: select.provenanceUpdate }
-  const commit = commitFeatOptionsCommand(
-    current,
-    current.provenance,
-    { ...literal, selectionKind: 'bonus' },
-    { expertiseSkill: 'nature' },
-  )
-  current = characterPersistenceSchema.parse({
-    ...current,
-    ...commit.characterPatch,
-    provenance: commit.provenanceUpdate,
-  })
+  const current = { ...f.character, ...select.characterPatch, provenance: select.provenanceUpdate }
   const choices = model(f, current)
-  expect(choices.effective.proficiencies.expertise).toEqual(['nature'])
+  expect(choices.effective.proficiencies.skills).toContain('perception')
+  expect(choices.effective.proficiencies.expertise).toEqual(['perception'])
+  expect(characterPersistenceSchema.safeParse(choices.effective).success).toBe(true)
   expect(choices.featOwners.some((row) => row.target.name === 'Aberrant Anatomy')).toBe(false)
-  expect(choices.actions.nature?.some((row) => row.kind === 'feat' && !row.adding) ?? false).toBe(
-    false,
+  expect(choices.actions.perception?.some((row) => !row.adding) ?? false).toBe(false)
+  expect(choices.rows).toContainEqual(
+    expect.objectContaining({
+      category: 'Expertise',
+      attribution: 'Aberrant Anatomy (RHW)',
+      itemName: 'perception',
+    }),
   )
-  expect(
-    choices.rows.some(
-      (row) =>
-        row.category === 'Expertise' && row.attribution === 'feat' && row.itemName === 'nature',
-    ),
-  ).toBe(true)
+  const absent = getSkillExpertiseChoices(choices.effective, { ...authority(f), feats: [feat] })
+  expect(absent.effective.proficiencies.skills).not.toContain('perception')
+  expect(absent.effective.proficiencies.expertise).not.toContain('perception')
 })
 
 test('normal PDF projections use the same exact feat source suspension and restored modifier without modifying saved intent', () => {

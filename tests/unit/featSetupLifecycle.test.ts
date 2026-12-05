@@ -12,7 +12,7 @@ import {
   retractFeatOptionsCommand,
 } from '@/lib/character/commands/featCommands'
 import { getFixedFeatOptionKey } from '@/lib/featGrants'
-import { makeSourceTag } from '@/lib/provenance'
+import { addGrant, makeSourceTag } from '@/lib/provenance'
 import type { Spell5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -56,6 +56,12 @@ function choiceFixture(): Character {
 function ownerFixture(owner: 'fixed' | 'class' | 'choice') {
   let character = choiceFixture()
   let target = { ...reference, fixedGrant: true } as Parameters<typeof commitFeatOptionsCommand>[2]
+  for (const grantSource of [reference.source, 'Other']) {
+    character.provenance = addGrant(character.provenance, 'feats', reference.name, {
+      ...makeSourceTag('race', character.race, 'fixed', character.raceSource),
+      grantSource,
+    })
+  }
   if (owner === 'choice') {
     character = apply(
       character,

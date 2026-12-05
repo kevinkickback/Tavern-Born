@@ -1,8 +1,8 @@
 import { getFeatureTypes } from '@/lib/5etools/classData'
 import { decodeProficiencyOption } from '@/lib/5etools/classProficiencyIdentity'
-import { isKnownFeatExpertiseTarget } from '@/lib/5etools/featExpertiseRules'
+import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
-import { buildSpellLookup } from '@/lib/5etools/lookups'
+import { buildBackgroundLookup, buildRaceLookup, buildSpellLookup } from '@/lib/5etools/lookups'
 import {
   deriveFeatOptionSteps,
   deriveSpellStepsForClass,
@@ -20,6 +20,7 @@ import {
   getCurrentWeaponProficiencies,
   isProficientWithWeapon,
 } from '@/lib/calculations/weaponProficiency'
+import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
 import { getClassProficiencyWorkflow } from '@/lib/character/classProficiencyWorkflow'
 import type { ClassChoiceAuthority } from '@/lib/character/commands/classChoiceCommands'
@@ -369,8 +370,9 @@ export function getCreatorFeatSetupStatus(
   target: FeatOptionTarget,
   feat: Feat5e,
   feats: readonly Feat5e[],
+  catalogs?: ClassChoiceFeatureCatalogs,
 ) {
-  const setup = getFeatSetupStatus(character, effective, target, feats)
+  const setup = getFeatSetupStatus(character, effective, target, feats, catalogs)
   if (
     !setup.complete ||
     !setup.options ||
@@ -395,15 +397,30 @@ export function hasReachableFeatSetup(
   feat: Feat5e,
   rules: CreatorChoiceCatalog,
 ) {
-  const setup = getCreatorFeatSetupStatus(character, effective, target, feat, rules.feats)
+  const catalogs = {
+    classFeatures: [],
+    subclassFeatures: [],
+    featOriginLookups: {
+      racesByKey: buildRaceLookup(rules.races),
+      backgroundsByKey: buildBackgroundLookup(rules.backgrounds),
+    },
+  }
+  const setup = getCreatorFeatSetupStatus(character, effective, target, feat, rules.feats, catalogs)
   if (!setup.sourceAvailable || setup.complete) return false
   const steps = deriveFeatOptionSteps(feat)
   const skillPool = isSkilledFeatTarget(target)
     ? getSkilledSkillPool(character, effective, target, rules.feats)
     : ALL_SKILLS
-  const expertiseSkills = isKnownFeatExpertiseTarget(target)
-    ? getFeatExpertiseSkillPool(character, effective, target, setup.options ?? {}, rules.feats)
-    : effective.proficiencies.skills
+  const expertiseSkills = hasExpertiseChoice(feat)
+    ? getFeatExpertiseSkillPool(
+        character,
+        effective,
+        target,
+        setup.options ?? {},
+        rules.feats,
+        catalogs,
+      )
+    : []
   const canGainExpertiseSkill = steps.some(
     (step) => step.kind === 'proficiency' && step.domain === 'skills' && step.count > 0,
   )

@@ -103,7 +103,7 @@ describe('independent selected feat copies', () => {
       grantSource: 'XPHB',
     })
     const options = {
-      skills: ['Arcana'],
+      skills: ['Arcana', 'History'],
       tools: ['Herbalism Kit'],
       languages: ['Elvish'],
       expertiseSkill: 'History',

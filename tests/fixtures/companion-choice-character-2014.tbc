@@ -808,7 +808,7 @@
       "source": "PHB"
     }
   },
-  "schemaVersion": 16,
+  "schemaVersion": 17,
   "hitPoints": {
     "current": 28,
     "temporary": 0

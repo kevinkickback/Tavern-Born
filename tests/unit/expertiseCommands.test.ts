@@ -76,6 +76,7 @@ describe('expertise commands', () => {
   })
   test('manual removal cannot remove a separate feat owner', () => {
     const character = makeCharacterFixture()
+    character.proficiencies.skills = ['arcana']
     const feat = { name: 'Training', source: 'PHB', fixedGrant: true }
     const configured = applyCharacterCommandResult(
       character,
@@ -137,11 +138,11 @@ describe('expertise commands', () => {
     ).toEqual({})
   })
 
-  test('retains unknown saved expertise while retracting owned expertise from a different skill', () => {
+  test('retains independent expertise and proficiency while retracting a feat Expertise choice', () => {
     const character = makeCharacterFixture({
       proficiencies: {
         ...makeCharacterFixture().proficiencies,
-        skills: ['history'],
+        skills: ['history', 'arcana'],
         expertise: ['history'],
       },
     })
@@ -152,7 +153,7 @@ describe('expertise commands', () => {
       commitFeatOptionsCommand(character, character.provenance, feat, options),
     )
     const removed = retractFeatOptionsCommand(configured, configured.provenance, feat, options)
-    expect(removed.characterPatch.proficiencies?.skills).toEqual(['history'])
+    expect(removed.characterPatch.proficiencies?.skills).toEqual(['history', 'arcana'])
     expect(removed.characterPatch.proficiencies?.expertise).toEqual(['history'])
     expect(removed.provenanceUpdate.proficiencies.expertise).toEqual({})
   })

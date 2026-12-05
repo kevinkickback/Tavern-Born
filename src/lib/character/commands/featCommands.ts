@@ -1,6 +1,6 @@
-import { isKnownFeatExpertiseTarget } from '@/lib/5etools/featExpertiseRules'
 import { buildSpellLookup } from '@/lib/5etools/lookups'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
+import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { reconcileSkillExpertise } from '@/lib/calculations/skills'
 import {
   formatSpellReference,
@@ -102,7 +102,6 @@ export function retractFeatChoiceOptionsForSources(
     if (!matches) continue
     const selectedRefs = getFeatChoiceSelectedRefs(choice)
     for (const selection of selectedRefs) {
-      if (!selection.options) continue
       const result = retractFeatOptionsCommand(
         workingCharacter,
         provenanceUpdate,
@@ -112,6 +111,7 @@ export function retractFeatChoiceOptionsForSources(
           provenanceChoiceId: choice.id,
         },
         selection.options,
+        true,
       )
       workingCharacter = applyResult(workingCharacter, result)
       provenanceUpdate = result.provenanceUpdate
@@ -156,20 +156,19 @@ export function resolveFeatChoiceCommand(
   const previousRefs = getFeatChoiceSelectedRefs(choice)
   if (choice.selected.length > 0) {
     for (const previous of previousRefs) {
-      if (previous.options) {
-        const retracted = retractFeatOptionsCommand(
-          workingCharacter,
-          provenanceUpdate,
-          {
-            name: previous.name,
-            source: previous.source,
-            provenanceChoiceId: choiceId,
-          },
-          previous.options,
-        )
-        workingCharacter = applyResult(workingCharacter, retracted)
-        provenanceUpdate = retracted.provenanceUpdate
-      }
+      const retracted = retractFeatOptionsCommand(
+        workingCharacter,
+        provenanceUpdate,
+        {
+          name: previous.name,
+          source: previous.source,
+          provenanceChoiceId: choiceId,
+        },
+        previous.options,
+        true,
+      )
+      workingCharacter = applyResult(workingCharacter, retracted)
+      provenanceUpdate = retracted.provenanceUpdate
     }
   } else if (choice.selected.length >= choice.chooseCount) {
     return { characterPatch: {}, provenanceUpdate: ledger }
@@ -237,12 +236,13 @@ export function removeFeatChoiceCommand(
   const removed = matches[0]
   let workingCharacter = character
   let provenanceUpdate = ledger
-  if (removed?.options) {
+  if (removed) {
     const retracted = retractFeatOptionsCommand(
       workingCharacter,
       provenanceUpdate,
       { name: removed.name, source: removed.source, provenanceChoiceId: choiceId },
       removed.options,
+      true,
     )
     workingCharacter = applyResult(workingCharacter, retracted)
     provenanceUpdate = retracted.provenanceUpdate
@@ -461,14 +461,15 @@ export function retractFeatOptionsCommand(
   character: Character,
   ledger: ProvenanceLedger,
   feat: FeatOptionTarget,
-  _selections: FeatOptionSelections,
+  _selections: FeatOptionSelections | undefined,
+  removeOwner = false,
 ): CharacterCommandResult {
   const ownerKey = getFeatOptionOwnerKey(feat)
   if (!isFeatOptionTargetActive(character, feat) || !hasActiveFeatChoiceSetupTarget(ledger, feat))
     return { characterPatch: {}, provenanceUpdate: ledger }
   const selections = getSavedFeatOptions(character, ledger, feat) ?? {}
   const isFixedOwner = ownerKey?.startsWith('fixed:') === true
-  const provenanceUpdate = removeGrantsBySourceRef(
+  let provenanceUpdate = removeGrantsBySourceRef(
     ledger,
     'feat',
     getFeatOptionSourceName(feat),
@@ -480,6 +481,16 @@ export function retractFeatOptionsCommand(
       normalizeFixedVariant: isFixedOwner,
     },
   )
+  if (removeOwner) {
+    provenanceUpdate = removeGrantsBySourceRef(
+      provenanceUpdate,
+      'feat',
+      getFeatOptionSourceName(feat),
+      feat.source,
+      `expertise:${ownerKey}`,
+      { exactVariant: true, normalizeIdentity: true, normalizeFixedVariant: isFixedOwner },
+    )
+  }
   const removedSpells = new Set(
     Object.entries(ledger.spells).flatMap(([name, tags]) =>
       tags
@@ -513,22 +524,14 @@ export function retractFeatOptionsCommand(
   })
   let proficiencies = { ...character.proficiencies }
 
-  for (const skillName of selections.skills ?? []) {
-    const normalized = normalizeKey(skillName)
-    if (
-      !ledger.proficiencies.skills[normalized]?.some((tag) =>
-        isSameGrantSource(tag, getFeatOptionSourceTag(feat)),
+  for (const domain of ['skills', 'expertise'] as const) {
+    proficiencies[domain] = proficiencies[domain].filter((value) => {
+      const key = normalizeKey(value)
+      return (
+        !ledger.proficiencies[domain]?.[key]?.length ||
+        !!provenanceUpdate.proficiencies[domain]?.[key]?.length
       )
-    )
-      continue
-    if (provenanceUpdate.proficiencies.skills[normalized]) continue
-    proficiencies = {
-      ...proficiencies,
-      skills: proficiencies.skills.filter((name) => normalizeKey(name) !== normalized),
-    }
-    proficiencies.expertise = proficiencies.expertise.filter(
-      (name) => normalizeKey(name) !== normalized,
-    )
+    })
   }
   for (const language of selections.languages ?? []) {
     if (provenanceUpdate.proficiencies.languages[normalizeKey(language)]) continue
@@ -544,26 +547,6 @@ export function retractFeatOptionsCommand(
     proficiencies = {
       ...proficiencies,
       tools: proficiencies.tools.filter((entry) => normalizeKey(entry) !== normalizeKey(tool)),
-    }
-  }
-
-  if (selections.expertiseSkill) {
-    const normalized = normalizeKey(selections.expertiseSkill)
-    if (
-      ledger.proficiencies.expertise?.[normalized]?.length &&
-      !provenanceUpdate.proficiencies.expertise?.[normalized]?.length
-    ) {
-      proficiencies.expertise = proficiencies.expertise.filter(
-        (name) => normalizeKey(name) !== normalized,
-      )
-    }
-    if (
-      ledger.proficiencies.skills[normalized]?.length &&
-      !provenanceUpdate.proficiencies.skills[normalized]?.length
-    ) {
-      proficiencies.skills = proficiencies.skills.filter(
-        (name) => normalizeKey(name) !== normalized,
-      )
     }
   }
 
@@ -630,6 +613,12 @@ export function commitFeatOptionsCommand(
   selections: FeatOptionSelections,
   allSpells?: Spell5e[],
 ): CharacterCommandResult {
+  const expertiseSkill = normalizeKey(selections.expertiseSkill)
+  if (typeof selections.expertiseSkill === 'string') {
+    if (!ALL_SKILLS.includes(expertiseSkill))
+      return { characterPatch: {}, provenanceUpdate: ledger }
+    selections = { ...selections, expertiseSkill }
+  }
   if (
     feat.classFeatChoiceId &&
     hasClassFeatSpellSetup(character, feat.classFeatChoiceId, feat.name, feat.source) &&
@@ -798,36 +787,25 @@ function commitResolvedFeatOptions(
   if (selections.optionalFeature) {
     provenanceUpdate = addGrant(provenanceUpdate, 'features', selections.optionalFeature, sourceTag)
   }
-  if (selections.expertiseSkill) {
-    const normalized = normalizeKey(selections.expertiseSkill)
-    const expertiseOnly = isKnownFeatExpertiseTarget(feat)
-    // Keep independently selected proficiencies when a feat adds the same benefit.
-    for (const domain of expertiseOnly
-      ? (['expertise'] as const)
-      : (['skills', 'expertise'] as const)) {
-      if (
-        proficiencies[domain].some((name) => normalizeKey(name) === normalized) &&
-        !provenanceUpdate.proficiencies[domain]?.[normalized]?.length
-      ) {
-        provenanceUpdate = addGrant(
-          provenanceUpdate,
-          domain,
-          normalized,
-          makeSourceTag('manual', 'User Choice', 'choice'),
-        )
-      }
-      if (!expertiseOnly || proficiencies.skills.some((name) => normalizeKey(name) === normalized))
-        provenanceUpdate = addGrant(provenanceUpdate, domain, normalized, sourceTag)
-    }
+  const expertiseSkill = selections.expertiseSkill
+  if (
+    expertiseSkill &&
+    proficiencies.skills.some((name) => normalizeKey(name) === expertiseSkill)
+  ) {
+    if (
+      proficiencies.expertise.some((name) => normalizeKey(name) === expertiseSkill) &&
+      !provenanceUpdate.proficiencies.expertise?.[expertiseSkill]?.length
+    )
+      provenanceUpdate = addGrant(
+        provenanceUpdate,
+        'expertise',
+        expertiseSkill,
+        makeSourceTag('manual', 'User Choice', 'choice'),
+      )
+    provenanceUpdate = addGrant(provenanceUpdate, 'expertise', expertiseSkill, sourceTag)
     proficiencies = {
       ...proficiencies,
-      skills: expertiseOnly
-        ? proficiencies.skills
-        : [...new Set([...proficiencies.skills, normalized])],
-      expertise:
-        !expertiseOnly || proficiencies.skills.some((name) => normalizeKey(name) === normalized)
-          ? [...new Set([...proficiencies.expertise, normalized])]
-          : proficiencies.expertise,
+      expertise: [...new Set([...proficiencies.expertise, expertiseSkill])],
     }
   }
   provenanceUpdate = {
@@ -863,26 +841,11 @@ export function editFeatOptionsCommand(
   character: Character,
   ledger: ProvenanceLedger,
   feat: FeatOptionTarget,
-  oldOptions: FeatOptionSelections,
+  _oldOptions: FeatOptionSelections,
   newSelections: FeatOptionSelections,
   allSpells?: Spell5e[],
 ): CharacterCommandResult {
-  if (
-    !isFeatOptionTargetActive(character, feat) ||
-    !hasActiveFeatChoiceSetupTarget(ledger, feat) ||
-    (feat.selectionKind && getRepeatedFeatOptionDomains(newSelections).length > 0)
-  )
-    return { characterPatch: {}, provenanceUpdate: ledger }
-  const resolved = resolveFeatOptionSpells(character, ledger, feat, newSelections, allSpells)
-  if (!resolved) return { characterPatch: {}, provenanceUpdate: ledger }
-  const retracted = retractFeatOptionsCommand(character, ledger, feat, oldOptions)
-  return commitResolvedFeatOptions(
-    applyResult(character, retracted),
-    retracted.provenanceUpdate,
-    feat,
-    newSelections,
-    resolved,
-  )
+  return commitFeatOptionsCommand(character, ledger, feat, newSelections, allSpells)
 }
 
 /** Clear one explicitly addressed setup, even when its rules metadata is unavailable. */
@@ -906,13 +869,14 @@ export function replaceFeatSelectionsCommand(
   let workingCharacter = character
   let provenanceUpdate = ledger
   for (const feat of character.feats.filter(
-    (entry) => !selectedKeys.has(getFeatSelectionKey(entry)) && entry.options != null,
+    (entry) => !selectedKeys.has(getFeatSelectionKey(entry)),
   )) {
     const result = retractFeatOptionsCommand(
       workingCharacter,
       provenanceUpdate,
       { ...feat, selectionKind: 'ordinary' },
-      feat.options as FeatOptionSelections,
+      feat.options,
+      true,
     )
     workingCharacter = applyResult(workingCharacter, result)
     provenanceUpdate = result.provenanceUpdate
@@ -985,8 +949,8 @@ export function replaceClassFeatSelectionsCommand(
 
   for (const feat of (existingChoice?.feats ?? []).filter(
     (entry) =>
-      entry.options != null &&
-      (!selectedKeys.has(getFeatSelectionKey(entry)) ||
+      !selectedKeys.has(getFeatSelectionKey(entry)) ||
+      (entry.options != null &&
         selectedFeats.some(
           (feat) =>
             feat.classSpellSetup && getFeatSelectionKey(feat) === getFeatSelectionKey(entry),
@@ -996,7 +960,8 @@ export function replaceClassFeatSelectionsCommand(
       workingCharacter,
       provenanceUpdate,
       { name: feat.name, source: feat.source, classFeatChoiceId: choiceId },
-      feat.options as FeatOptionSelections,
+      feat.options,
+      !selectedKeys.has(getFeatSelectionKey(feat)),
     )
     workingCharacter = applyResult(workingCharacter, result)
     provenanceUpdate = result.provenanceUpdate
@@ -1092,13 +1057,14 @@ export function replaceBonusFeatSelectionsCommand(
   let workingCharacter = character
   let provenanceUpdate = ledger
   for (const feat of (character.specialFeats ?? []).filter(
-    (entry) => entry.options != null && !selectedKeys.has(getFeatSelectionKey(entry)),
+    (entry) => !selectedKeys.has(getFeatSelectionKey(entry)),
   )) {
     const result = retractFeatOptionsCommand(
       workingCharacter,
       provenanceUpdate,
       { ...feat, selectionKind: 'bonus' },
-      feat.options as FeatOptionSelections,
+      feat.options,
+      true,
     )
     workingCharacter = applyResult(workingCharacter, result)
     provenanceUpdate = result.provenanceUpdate

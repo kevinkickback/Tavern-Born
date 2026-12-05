@@ -578,16 +578,15 @@ export function applyClassProgressionUpdate(
     const retainedBuckets = new Set(retainedFeats.map((feat) => normalizeKey(feat.name)))
     for (const feat of choice.feats) {
       if (retainedKeys.has(getFeatSelectionKey(feat))) continue
-      if (feat.options) {
-        const result = retractFeatOptionsCommand(
-          workingCharacter,
-          provenanceUpdate,
-          { name: feat.name, source: feat.source, classFeatChoiceId: choice.id },
-          feat.options,
-        )
-        workingCharacter = applyCharacterCommandResult(workingCharacter, result)
-        provenanceUpdate = result.provenanceUpdate
-      }
+      const result = retractFeatOptionsCommand(
+        workingCharacter,
+        provenanceUpdate,
+        { name: feat.name, source: feat.source, classFeatChoiceId: choice.id },
+        feat.options,
+        true,
+      )
+      workingCharacter = applyCharacterCommandResult(workingCharacter, result)
+      provenanceUpdate = result.provenanceUpdate
       const key = normalizeKey(feat.name)
       if (retainedBuckets.has(key)) continue
       const retainedTags = (provenanceUpdate.feats[key] ?? []).filter(

@@ -211,9 +211,13 @@ test('inline bonus Expertise preserves its exact owner, completes partial setup 
   fireEvent.click(
     await screen.findByRole('menuitem', { name: /Remove from Skill Expert \(TCE\) — Bonus feat/ }),
   )
-  expect(active().specialFeats![0].options).toEqual({ abilityScore: 'dex', skills: ['acrobatics'] })
+  expect(active().specialFeats![0].options).toEqual({
+    abilityScore: 'dex',
+    skills: ['acrobatics'],
+    expertiseSkill: null,
+  })
   expect(active().proficiencies.skills).toContain('stealth')
-  expect(active().proficiencies.skills).toContain('acrobatics')
+  expect(active().proficiencies.skills).not.toContain('acrobatics')
   expect(active().feats[0].options).toBeUndefined()
   await act(async () => useCharacterStore.getState().saveActiveCharacter())
   const saved = characterPersistenceSchema.parse(useCharacterStore.getState().characters[0])

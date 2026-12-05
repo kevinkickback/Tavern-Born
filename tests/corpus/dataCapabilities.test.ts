@@ -17,6 +17,7 @@ import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { getItemRulesEntries } from '@/lib/5etools/itemTypeEntries'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseConditions, parseTrapHazards } from '@/lib/5etools/parsers'
+import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import { filterCharacterItems } from '@/lib/5etools/playerItemAvailability'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
 import { buildItemLookup } from '@/lib/5etools/startingEquipment'
@@ -25,11 +26,19 @@ import {
   getNormalizedItemTraits,
   isSelectableEquipmentItem,
 } from '@/lib/calculations/itemClassification'
+import { buildPrerequisiteSnapshot } from '@/lib/calculations/prerequisites'
+import { ALL_SKILLS } from '@/lib/calculations/skillNames'
+import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
+import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
 import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { resolveFeatChoiceCommand } from '@/lib/character/commands/featCommands'
+import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
 import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
+import { getEpicBoonSlots, replaceEpicBoonSelection } from '@/lib/character/epicBoonSlots'
+import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
+import { getSkillExpertiseChoices } from '@/lib/character/skillExpertiseChoices'
 import { buildCompendiumEntries, filterCompendiumEntries } from '@/lib/compendiumEntries'
 import { renderEntriesToText } from '@/lib/entryText'
 import { buildItemDetailFields } from '@/lib/itemDetailFields'
@@ -221,6 +230,75 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     ).toBe(haunted.provenance)
     const named = choose(haunted, 'Survivor')
     expect(slot(named).selectedRefs).toEqual([{ name: 'Survivor', source: 'RHW' }])
+    const anatomy = choose(start('Mutated Commuter', 'PL'), 'Aberrant Anatomy')
+    const anatomySkill = (character: Character, rules = catalog) =>
+      createCharacterSheetViewModel(
+        character,
+        gameData.lookups!,
+        buildGameDataLookups(rules),
+      ).skillByName.get('perception')
+    expect(anatomySkill(anatomy)).toMatchObject({ proficient: true, expertise: true })
+    expect(anatomySkill(anatomy, current(['XPHB', 'RHW']))).toMatchObject({
+      proficient: false,
+      expertise: false,
+    })
+    expect(anatomySkill(choose(anatomy, 'Touch of Death'))).toMatchObject({ expertise: false })
+    expect(anatomySkill(anatomy)).toMatchObject({ expertise: true })
+
+    const echoingSoul = choose(start('Fabricated Mind', 'PL'), 'Echoing Soul')
+    const echoingSoulData = catalog.feats.find(({ name }) => name === 'Echoing Soul')!
+    expect(deriveFeatOptionSteps(echoingSoulData)).toEqual([
+      expect.objectContaining({ kind: 'proficiency', domain: 'skills', count: 2 }),
+      expect.objectContaining({ kind: 'proficiency', domain: 'languages', count: 1 }),
+      expect.objectContaining({ kind: 'expertise' }),
+    ])
+    const echoCatalogs = buildClassChoiceFeatureCatalogs(catalog)
+    const echoAuthority = { feats: catalog.feats, classes: catalog.classes, catalogs: echoCatalogs }
+    const echoModel = getSkillExpertiseChoices(echoingSoul, echoAuthority)
+    const echoTarget = { ...echoingSoulData, provenanceChoiceId: slot(echoingSoul).id }
+    const echoSetup = confirmFeatOptionsCommand(
+      echoingSoul,
+      echoTarget,
+      {},
+      {
+        skills: ['nature', 'stealth'],
+        languages: ['Elvish'],
+        expertiseSkill: 'stealth',
+      },
+      { ...echoAuthority, effectiveCharacter: echoModel.effective },
+    )
+    const savedEcho = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(echoingSoul, echoSetup),
+    )
+    expect(savedEcho.proficiencies.skills).toEqual(expect.arrayContaining(['nature', 'stealth']))
+    expect(savedEcho.proficiencies.expertise).toContain('stealth')
+    const providerUnavailable = current(['XPHB', 'RHW'])
+    const withoutProvider = buildClassChoiceFeatureCatalogs(providerUnavailable)
+    const suspended = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        savedEcho,
+        projectProficiencyCommandResult(
+          savedEcho,
+          { characterPatch: {}, provenanceUpdate: savedEcho.provenance },
+          withoutProvider,
+        ),
+      ),
+    )
+    expect(suspended.proficiencies.skills).not.toContain('stealth')
+    expect(suspended.proficiencies.skills).not.toContain('nature')
+    expect(suspended.proficiencies.expertise).not.toContain('stealth')
+    expect(
+      getFeatSetupStatus(suspended, suspended, echoTarget, catalog.feats, withoutProvider),
+    ).toMatchObject({
+      sourceAvailable: false,
+      saved: true,
+      complete: false,
+    })
+    const restoredEcho = getSkillExpertiseChoices(suspended, echoAuthority)
+    expect(restoredEcho.effective.proficiencies.skills).toEqual(
+      expect.arrayContaining(['nature', 'stealth']),
+    )
+    expect(restoredEcho.effective.proficiencies.expertise).toContain('stealth')
     const replaced = choose(named, 'Touch of Death')
     expect(slot(replaced).selectedRefs).toEqual([{ name: 'Touch of Death', source: 'RHW' }])
     expect(replaced.provenance.feats.survivor).toBeUndefined()
@@ -247,6 +325,93 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       }),
     )
     expect(pdf.getForm().getTextField('Text_60').getText()).toContain('Touch of Death')
+  })
+
+  it('applies automatic and selected Expertise for earned Epic Boons and retracts the replaced boon', () => {
+    const allowedSources = ['XPHB', 'FRHoF']
+    const rules = filterCharacterGameData(gameData, { allowedSources, originSystem: '2024' })
+    const catalogs = buildClassChoiceFeatureCatalogs(rules)
+    const authority = { catalogs, feats: rules.feats, classes: rules.classes }
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources,
+      classProgression: [{ name: 'Ranger', source: 'XPHB', levels: 19 }],
+    })
+    const chooseBoon = (actor: Character, name: string) => {
+      const [slot] = getEpicBoonSlots(actor, catalogs, rules.feats)
+      const feat = rules.feats.find((row) => row.name === name)!
+      return replaceEpicBoonSelection(
+        actor,
+        slot,
+        { feat },
+        {
+          ...authority,
+          prerequisites: buildPrerequisiteSnapshot({ character: actor }),
+        },
+      )
+    }
+    const skills = chooseBoon(base, 'Boon of Skill')
+    const target = { name: 'Boon of Skill', source: 'XPHB', selectionKind: 'ordinary' as const }
+    const model = getSkillExpertiseChoices(skills, authority)
+    expect(model.effective.proficiencies.skills.slice().sort()).toEqual([...ALL_SKILLS].sort())
+    const commit = confirmFeatOptionsCommand(
+      skills,
+      target,
+      {},
+      {
+        abilityScore: 'wis',
+        expertiseSkill: 'arcana',
+      },
+      { ...authority, effectiveCharacter: model.effective },
+    )
+    const saved = characterPersistenceSchema.parse(applyCharacterCommandResult(skills, commit))
+    expect(saved.proficiencies.expertise).toEqual(['arcana'])
+
+    const terror = characterPersistenceSchema.parse(chooseBoon(saved, 'Boon of Terror'))
+    const current = getSkillExpertiseChoices(terror, authority)
+    expect(current.effective.proficiencies.expertise).toEqual(['intimidation'])
+    expect(current.effective.proficiencies.skills).toEqual(['intimidation'])
+    expect(current.featOwners).toEqual([])
+    expect(current.rows).toContainEqual(
+      expect.objectContaining({
+        attribution: 'Boon of Terror (FRHoF)',
+        itemName: 'intimidation',
+      }),
+    )
+    const withdrawn = getSkillExpertiseChoices(terror, { ...authority, feats: [] })
+    expect(withdrawn.effective.proficiencies.expertise).toEqual([])
+
+    const general = chooseBoon(terror, 'Skill Expert')
+    const generalTarget = { ...target, name: 'Skill Expert' }
+    const generalModel = getSkillExpertiseChoices(general, authority)
+    const generalSetup = confirmFeatOptionsCommand(
+      general,
+      generalTarget,
+      {},
+      {
+        abilityScore: 'wis',
+        skills: ['stealth'],
+        expertiseSkill: 'stealth',
+      },
+      { ...authority, effectiveCharacter: generalModel.effective },
+    )
+    const savedGeneral = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(general, generalSetup),
+    )
+    expect(savedGeneral.proficiencies.expertise).toContain('stealth')
+    const withoutDeclaration = { ...catalogs, classFeatureCandidates: new Map() }
+    expect(getEpicBoonSlots(savedGeneral, withoutDeclaration, rules.feats)[0].state).toBe(
+      'unavailable',
+    )
+    const dormant = getSkillExpertiseChoices(savedGeneral, {
+      ...authority,
+      catalogs: withoutDeclaration,
+    })
+    expect(dormant.effective.proficiencies.expertise).not.toContain('stealth')
+    expect(dormant.effective.proficiencies.skills).not.toContain('stealth')
+    expect(
+      getSkillExpertiseChoices(savedGeneral, authority).effective.proficiencies.expertise,
+    ).toContain('stealth')
   })
 
   it('materializes the pinned public resistance armor pairs as exact inventory items', () => {

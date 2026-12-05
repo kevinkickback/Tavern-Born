@@ -864,7 +864,7 @@ describe('feat commands', () => {
         options: {
           skills: ['Arcana'],
           abilityScore: 'intelligence',
-          expertiseSkill: 'Arcana',
+          expertiseSkill: 'arcana',
         },
       },
     ])

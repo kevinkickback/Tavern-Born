@@ -111,10 +111,11 @@ describe('deriveFeatOptionSteps', () => {
     expect((steps[0] as { count: number }).count).toBe(1)
   })
 
-  test('derives an expertise step', () => {
-    const feat = makeFeat({ expertise: [{ skills: ['anyProficientSkill'] }] })
+  test('derives an expertise step only when the source asks for a selection', () => {
+    const feat = makeFeat({ expertise: [{ anyProficientSkill: 1 }] })
     const steps = deriveFeatOptionSteps(feat)
     expect(steps[0].kind).toBe('expertise')
+    expect(deriveFeatOptionSteps(makeFeat({ expertise: [{ perception: true }] }))).toEqual([])
   })
 
   test('derives an optionalFeature step', () => {

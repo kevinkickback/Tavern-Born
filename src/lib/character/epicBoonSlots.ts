@@ -1,13 +1,9 @@
 import { getNormalizedClassChoiceId } from '@/lib/5etools/classChoiceId'
 import { isNormallySelectableFeat } from '@/lib/5etools/classData'
-import { getClassFeatureIdentity } from '@/lib/5etools/classFeatureIdentity'
 import { findClassReference } from '@/lib/5etools/classReference'
-import { getCurrentDirectClassFeature } from '@/lib/5etools/directClassFeatureSource'
 import {
   EPIC_BOON_LEVEL,
-  getEpicBoonAdvancementReference,
   hasEpicBoonAdvancementReference,
-  isEpicBoonAdvancement,
   isRevisedEpicBoonOwner,
 } from '@/lib/5etools/epicBoonAdvancement'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
@@ -27,6 +23,7 @@ import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { getClassChoiceDeclaration } from './classChoiceIdentity'
 import { applyCharacterCommandResult } from './commands/featCommandSupport'
 import { replaceFeatSelectionsCommand } from './commands/featCommands'
+import { getCurrentEpicBoonDeclaration, getEpicBoonClaims } from './epicBoonAuthority'
 import { getFeatPrerequisiteEvidence } from './featPrerequisiteEvidence'
 import { getFeatSetupOwners } from './featSetupOwners'
 import { getRevisedClassFeatSlot } from './revisedClassFeatSlot'
@@ -59,46 +56,8 @@ function choiceId(owner: Owner): string {
   return getNormalizedClassChoiceId({ type: 'class', ...owner }, LABEL, EPIC_BOON_LEVEL)
 }
 
-function owns(owner: Owner, row: { className?: string; classSource?: string }): boolean {
-  return !!findClassReference(owner, [{ name: row.className, source: row.classSource }])
-}
-
-function getClaims(character: Character, owner: Owner): Claims {
-  return {
-    ordinary: character.feats.filter(
-      (feat) => owns(owner, feat) && feat.classLevel === EPIC_BOON_LEVEL,
-    ),
-    increases: (character.asiChoices ?? []).filter(
-      (asi) => owns(owner, asi) && asi.level === EPIC_BOON_LEVEL,
-    ),
-  }
-}
-
 function claimSnapshot(character: Character, claims: Claims): string {
   return JSON.stringify([character.id, claims])
-}
-
-function currentDeclaration(
-  owner: Owner,
-  catalogs: ClassChoiceFeatureCatalogs | undefined,
-): string | undefined {
-  const matches = catalogs?.classes?.filter((row) => findClassReference(owner, [row])) ?? []
-  const cls = matches[0]
-  if (!catalogs || matches.length !== 1 || cls.sourceIdentityConflict) return undefined
-  const ref = getEpicBoonAdvancementReference(cls.classFeatureRefs ?? [], cls)
-  const id = ref && getClassFeatureIdentity(ref)
-  if (!id || catalogs.ambiguousClassFeatureTargets?.has(id)) return undefined
-  if (ref && !findClassReference({ name: ref.className, source: ref.classSource }, [cls])) {
-    return getCurrentDirectClassFeature(cls, catalogs, id, isEpicBoonAdvancement) ? id : undefined
-  }
-  const candidates = catalogs.classFeatureCandidates
-    ? (catalogs.classFeatureCandidates.get(id) ?? [])
-    : catalogs.classFeatures.filter((row) => getClassFeatureIdentity(row) === id)
-  return candidates.length === 1 &&
-    getClassFeatureIdentity(candidates[0]) === id &&
-    isEpicBoonAdvancement(candidates[0])
-    ? id
-    : undefined
 }
 
 export function isEpicBoonAdvancementChoice(
@@ -106,7 +65,7 @@ export function isEpicBoonAdvancementChoice(
   catalogs: ClassChoiceFeatureCatalogs | undefined,
 ): boolean {
   if (choice.owner.type !== 'class') return false
-  if (choice.id === choiceId(choice.owner) && currentDeclaration(choice.owner, catalogs))
+  if (choice.id === choiceId(choice.owner) && getCurrentEpicBoonDeclaration(choice.owner, catalogs))
     return true
   if (normalizeKey(choice.owner.source) !== 'xphb') return false
 
@@ -202,7 +161,7 @@ export function getEpicBoonSlots(
     const currentClasses =
       catalogs?.classes?.filter((cls) => findClassReference(owner, [cls])) ?? []
     const rawClass = findClassReference(owner, Object.values(rawClasses))
-    const claims = getClaims(character, owner)
+    const claims = getEpicBoonClaims(character, owner)
     const stored = [...claims.ordinary, ...claims.increases]
     const hasTarget = stored.some((row) => !!row.epicBoonTarget)
     if (
@@ -212,7 +171,7 @@ export function getEpicBoonSlots(
       !hasTarget
     )
       return []
-    const declarationTarget = currentDeclaration(owner, catalogs)
+    const declarationTarget = getCurrentEpicBoonDeclaration(owner, catalogs)
     const current =
       !!declarationTarget &&
       stored.every((row) => !row.epicBoonTarget || row.epicBoonTarget === declarationTarget)
@@ -259,7 +218,7 @@ export function getEpicBoonSlots(
 
 /** Clear this advancement's feat or ASI without touching other slots. */
 export function withoutEpicBoonSelection(character: Character, owner: Owner): Character {
-  const { ordinary, increases } = getClaims(character, owner)
+  const { ordinary, increases } = getEpicBoonClaims(character, owner)
   if (ordinary.length) {
     character = applyCharacterCommandResult(
       character,
@@ -322,7 +281,7 @@ export function replaceEpicBoonSelection(
   const { name: className, source: classSource } = slot.owner
   if (
     slot.choiceId !== choiceId(slot.owner) ||
-    slot.claimSnapshot !== claimSnapshot(character, getClaims(character, slot.owner))
+    slot.claimSnapshot !== claimSnapshot(character, getEpicBoonClaims(character, slot.owner))
   )
     return character
   if (
@@ -336,7 +295,7 @@ export function replaceEpicBoonSelection(
   )
     return character
   if (!replacement) return withoutEpicBoonSelection(character, slot.owner)
-  const currentTarget = currentDeclaration(slot.owner, authority?.catalogs)
+  const currentTarget = getCurrentEpicBoonDeclaration(slot.owner, authority?.catalogs)
   if (!authority || !currentTarget) return character
   const epicBoonTarget = normalizeKey(classSource) === 'xphb' ? undefined : currentTarget
   const earned = getRevisedClassFeatSlot(

@@ -877,7 +877,7 @@ const featSetupHistoryValue = z
     tools: orderedChoiceHistorySelection.min(1).optional(),
     abilityScore: z.enum(ABILITY_NAMES).optional(),
     optionalFeature: featSetupHistoryName.optional(),
-    expertiseSkill: nonBlankHistoryText.refine((value) => normalizeKey(value) === value).optional(),
+    expertiseSkill: nonBlankHistoryText.refine((value) => ALL_SKILLS.includes(value)).optional(),
   })
   .strict()
 const featSetupHistoryEntry = playerHistoryBase
@@ -1510,7 +1510,11 @@ const featOptionSelectionsSchema = z.object({
   tools: z.array(z.string()).optional(),
   abilityScore: z.string().optional(),
   optionalFeature: z.string().optional(),
-  expertiseSkill: z.string().optional(),
+  expertiseSkill: z
+    .string()
+    .refine((value) => ALL_SKILLS.includes(value))
+    .nullable()
+    .optional(),
 })
 
 const featSchema = z.object({

@@ -9,7 +9,7 @@ import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useClassLookup, useFeatLookup, useSpellLookup } from '@/hooks/data/useGameData'
 import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
 import { resolveFeatReference } from '@/lib/5etools/entityResolvers'
-import { isKnownFeatExpertiseTarget } from '@/lib/5etools/featExpertiseRules'
+import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import {
   buildFeatModalFeats,
@@ -225,9 +225,14 @@ export function useFeatsPageController() {
       options?: FeatOptionSelections,
       owner: Omit<FeatOptionTarget, 'name' | 'source'> = { selectionKind: 'ordinary' },
     ) => {
+      const matches = (feats as Feat5e[]).filter(
+        (feat) => getFeatSelectionKey(feat) === getFeatSelectionKey(ref),
+      )
+      const data = matches.length === 1 ? matches[0] : undefined
       if (
         character &&
-        (isKnownFeatExpertiseTarget(ref) ||
+        (options?.expertiseSkill !== undefined ||
+          (data && hasExpertiseChoice(data)) ||
           hasClassFeatSpellSetup(character, owner.classFeatChoiceId, ref.name, ref.source))
       )
         return getFeatSetupStatus(
@@ -235,11 +240,9 @@ export function useFeatsPageController() {
           calculationContext?.character ?? character,
           { name: ref.name, source: ref.source, ...owner },
           feats as Feat5e[],
+          calculationContext?.classChoices.catalogs,
         ).complete
-      const matches = (feats as Feat5e[]).filter(
-        (feat) => getFeatSelectionKey(feat) === getFeatSelectionKey(ref),
-      )
-      return isFeatSetupComplete(matches.length === 1 ? matches[0] : undefined, options)
+      return isFeatSetupComplete(data, options)
     },
     [feats, character, calculationContext],
   )

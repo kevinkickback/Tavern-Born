@@ -1,8 +1,5 @@
 import { parseAdditionalSpellBlocks } from '@/lib/5etools/additionalSpells'
-import {
-  isAuditedFeatExpertise,
-  isKnownFeatExpertiseTarget,
-} from '@/lib/5etools/featExpertiseRules'
+import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { hasCurrentFeatureSpellSemantics } from '@/lib/5etools/featureSpellSemantics'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import { decodeSelectedFeatureSpellAddress } from '@/lib/5etools/selectedFeatureSpellIdentity'
@@ -11,14 +8,16 @@ import { normalizeKey } from '@/lib/provenance/normalization'
 import type { Feat5e } from '@/types/5etools'
 import type { AdditionalSpellBlock } from '@/types/additionalSpells'
 import type { Character, FeatOptionSelections } from '@/types/character'
+import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { hasClassFeatSpellSetup } from './classFeatChoices'
 import {
   type FeatOptionTarget,
   getFeatOptionOwnerKey,
   getFeatOptionSourceTag,
   getFeatSelectionKey,
-  isSameGrantSource,
+  isSameFeatOptionSource,
 } from './commands/featCommandIdentity'
+import { getFeatExpertiseOwners } from './featExpertiseSelections'
 import { getFeatSetupOwners } from './featSetupOwners'
 import { managedClassSpellId } from './managedClassSpellIdentity'
 
@@ -29,7 +28,7 @@ export function isFeatSetupComplete(
   expertiseApplied = true,
 ): boolean {
   if (!options) return false
-  if (!feat || !isAuditedFeatExpertise(feat)) return true
+  if (!feat || !hasExpertiseChoice(feat)) return true
   const counts = { skills: 0, tools: 0, languages: 0, spells: 0 }
   return deriveFeatOptionSteps(feat).every((step) => {
     if (step.kind === 'proficiency') {
@@ -60,6 +59,7 @@ export function getFeatSetupStatus(
   effective: Character,
   target: FeatOptionTarget,
   feats: readonly Feat5e[],
+  catalogs?: ClassChoiceFeatureCatalogs,
 ) {
   const owner = getFeatSetupOwners(saved, feats).find(
     (row) =>
@@ -121,8 +121,19 @@ export function getFeatSetupStatus(
       complete: sourceAvailable && count > 0 && active.length === count,
     }
   }
-  const supported = isKnownFeatExpertiseTarget(target)
-  const sourceAvailable = !!owner?.data && (!supported || isAuditedFeatExpertise(owner.data))
+  const supportsChoice = !!owner?.data && hasExpertiseChoice(owner.data)
+  const requiresChoice = supportsChoice || options?.expertiseSkill !== undefined
+  const sourceAvailable =
+    !!owner?.data &&
+    (!requiresChoice ||
+      (supportsChoice &&
+        (!catalogs ||
+          getFeatExpertiseOwners(saved, feats, catalogs).some(
+            (row) =>
+              row.authorized &&
+              getFeatSelectionKey(row.target) === getFeatSelectionKey(target) &&
+              getFeatOptionOwnerKey(row.target) === getFeatOptionOwnerKey(target),
+          ))))
   const name = normalizeKey(options?.expertiseSkill ?? '')
   const applied =
     sourceAvailable &&
@@ -130,14 +141,14 @@ export function getFeatSetupStatus(
     effective.proficiencies.skills.some((skill) => normalizeKey(skill) === name) &&
     effective.proficiencies.expertise.some((skill) => normalizeKey(skill) === name) &&
     (effective.provenance.proficiencies.expertise?.[name] ?? []).some((tag) =>
-      isSameGrantSource(tag, getFeatOptionSourceTag(target)),
+      isSameFeatOptionSource(tag, getFeatOptionSourceTag(target)),
     )
   return {
     options,
     saved: options !== undefined,
     sourceAvailable,
     applied,
-    complete: supported
+    complete: requiresChoice
       ? sourceAvailable && isFeatSetupComplete(owner?.data, options, applied)
       : !!options,
   }

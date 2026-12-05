@@ -68,6 +68,40 @@ export function getFeatOptionSourceTag(feat: FeatOptionTarget): SourceTag {
   }
 }
 
+export function isFeatExpertiseOptionGrant(tag: SourceTag): boolean {
+  return (
+    tag.sourceType === 'feat' &&
+    tag.grantType === 'choice' &&
+    /^(selection:|class:|choice:|fixed:)/.test(tag.grantVariant ?? '')
+  )
+}
+
+export function getFixedFeatExpertiseSourceTag(target: FeatOptionTarget): SourceTag {
+  return {
+    ...getFeatOptionSourceTag(target),
+    grantType: 'fixed',
+    grantVariant: `expertise:${getFeatOptionOwnerKey(target)}`,
+  }
+}
+
+export function isFixedFeatExpertiseGrant(tag: SourceTag): boolean {
+  return (
+    tag.sourceType === 'feat' &&
+    tag.grantType === 'fixed' &&
+    !!tag.grantVariant?.startsWith('expertise:')
+  )
+}
+
+export function isSameFeatOptionSource(tag: SourceTag, expected: SourceTag): boolean {
+  if (isSameGrantSource(tag, expected)) return true
+  const variant = tag.grantVariant ?? ''
+  if (!/^(expertise:)?fixed:/.test(variant)) return false
+  return (
+    normalizeOwnerIdentity(variant) === normalizeOwnerIdentity(expected.grantVariant) &&
+    isSameGrantSource({ ...tag, grantVariant: expected.grantVariant }, expected)
+  )
+}
+
 export { getFeatSelectionKey }
 
 /** Selected and class owners must address exactly one active complete reference. */

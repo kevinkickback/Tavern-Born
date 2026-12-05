@@ -1315,7 +1315,7 @@ describe('characterStore', () => {
   test('persist rehydrate durably quarantines unsupported characters until acknowledgment', async () => {
     const persisted = {
       ...makeCharacterFixture({ id: 'c8', name: 'Persisted' }),
-      schemaVersion: 0,
+      schemaVersion: CURRENT_CHARACTER_SCHEMA_VERSION - 1,
     }
 
     storageMocks.getItem.mockResolvedValueOnce({

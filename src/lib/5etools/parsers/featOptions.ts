@@ -1,5 +1,5 @@
 import type { Feat5e } from '@/types/5etools'
-import { isAuditedFeatExpertise } from '../featExpertiseRules'
+import { getFeatSkillChoiceBlocks, hasExpertiseChoice } from '../featExpertiseRules'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -161,27 +161,14 @@ export function deriveFeatOptionSteps(feat: Feat5e): FeatOptionStep[] {
   }
 
   // skillProficiencies[].choose ─────────────────────────────────────────────
-  for (const block of (feat.skillProficiencies as Array<Record<string, unknown>> | undefined) ??
-    []) {
-    if (isAuditedFeatExpertise(feat) && typeof block.any === 'number' && block.any > 0) {
-      steps.push({
-        kind: 'proficiency',
-        label: `Choose ${block.any} skill`,
-        domain: 'skills',
-        count: block.any,
-      })
-    }
-    if (typeof block.choose === 'object' && block.choose !== null) {
-      const choose = block.choose as { from?: string[]; count?: number }
-      const pool = (Array.isArray(choose.from) ? choose.from : []).filter((s) => s !== 'anySkill')
-      steps.push({
-        kind: 'proficiency',
-        label: `Choose ${choose.count ?? 1} skill`,
-        domain: 'skills',
-        count: choose.count ?? 1,
-        optionPool: pool.length > 0 ? pool : undefined,
-      })
-    }
+  for (const { count, pool } of getFeatSkillChoiceBlocks(feat)) {
+    steps.push({
+      kind: 'proficiency',
+      label: `Choose ${count} skill${count === 1 ? '' : 's'}`,
+      domain: 'skills',
+      count,
+      optionPool: pool.length ? pool : undefined,
+    })
   }
 
   // skillToolLanguageProficiencies ──────────────────────────────────────────
@@ -233,7 +220,7 @@ export function deriveFeatOptionSteps(feat: Feat5e): FeatOptionStep[] {
   }
 
   // expertise ───────────────────────────────────────────────────────────────
-  if (Array.isArray(feat.expertise) && feat.expertise.length > 0) {
+  if (hasExpertiseChoice(feat)) {
     steps.push({ kind: 'expertise', label: 'Choose a skill to gain Expertise in' })
   }
 
