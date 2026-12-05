@@ -17,10 +17,11 @@ export function isAstralDrifterBackground(name?: string, source?: string) {
   )
 }
 
-export function isLoreholdStudentBackground(name?: string, source?: string) {
-  return (
-    normalizeOwnerIdentity(name) === 'lorehold student' && normalizeOwnerIdentity(source) === 'scc'
-  )
+const strixhavenColleges = ['lorehold', 'prismari', 'quandrix', 'silverquill', 'witherbloom']
+
+export function getStrixhavenStudentCollege(name?: string, source?: string) {
+  if (normalizeOwnerIdentity(source) !== 'scc') return undefined
+  return strixhavenColleges.find((college) => normalizeOwnerIdentity(name) === `${college} student`)
 }
 
 export const isSupportedClassicFixedBackgroundFeat = (name: string, source?: string) =>
@@ -45,13 +46,16 @@ export function getClassicFixedBackgroundFeat(background: Background5e) {
   if (!supportedFixedFeats.has(key)) return undefined
   // AAG encodes the printing in `feats` but puts the mandatory variant only in Divine Contact.
   const astral = key === 'magic initiate|phb'
-  const lorehold = key === 'strixhaven initiate|scc'
+  const strixhaven = key === 'strixhaven initiate|scc'
+  const college = strixhaven
+    ? getStrixhavenStudentCollege(background.name, background.source)
+    : undefined
   if (astral && !isAstralDrifterBackground(background.name, background.source)) return undefined
-  if (lorehold && !isLoreholdStudentBackground(background.name, background.source)) return undefined
+  if (strixhaven && !college) return undefined
   // SCC puts the mandatory college in the marked feature, alongside a separate spell list expansion.
   const statement = astral
     ? /^You gain the (\{@feat [^{}]+\}) from the \{@book Player's Handbook\|PHB\} and must choose (cleric) for the feat\.$/gi
-    : lorehold
+    : strixhaven
       ? /^You gain the (\{@feat [^{}]+\}) feat and must choose (\w+) within it\.$/gi
       : /(?:^|[.!?])\s*You gain the (\{@feat [^{}]+\})(?: feat)?(?: from the \{@book [^{}]+\})?(?=[.!?]|$)/gi
 
@@ -67,7 +71,7 @@ export function getClassicFixedBackgroundFeat(background: Background5e) {
     )
   if (declarations.length !== 1) return undefined
   const [, featTag, variant] = declarations[0]
-  if (lorehold && normalizeOwnerIdentity(variant) !== 'lorehold') return undefined
+  if (college && normalizeOwnerIdentity(variant) !== college) return undefined
   const tag = splitInlineTagSegments(featTag)[0]?.tag
   if (tag?.name.toLowerCase() !== 'feat' || tag.fields.length > 3) return undefined
   const [name, source] = tag.fields

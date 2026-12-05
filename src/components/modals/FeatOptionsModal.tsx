@@ -26,14 +26,14 @@ import { useSkillList, useSpellLookup } from '@/hooks/data/useGameData'
 import { getFeatureTypes } from '@/lib/5etools/classData'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
-import { isStrixhavenInitiate } from '@/lib/5etools/loreholdSpellRules'
 import {
   deriveFeatOptionSteps,
-  deriveLoreholdFeatSteps,
   deriveSpellStepsForClass,
+  deriveStrixhavenFeatSteps,
   type FeatOptionStep,
 } from '@/lib/5etools/parsers/featOptions'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
+import { isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
 import { ABILITY_ABBREV_TO_TITLE } from '@/lib/calculations/abilityNames'
 import { formatAbilityChoice } from '@/lib/calculations/abilityScoreDisplay'
 import { isCommonLanguage } from '@/lib/calculations/languageOrigin'
@@ -558,9 +558,11 @@ function initWizardState(
   fixedSpellcastingClass?: string,
   spellLookup: Readonly<Record<string, Spell5e>> = {},
   matchesClass?: (spell: Spell5e, name: string) => boolean,
-  lorehold = false,
+  strixhavenCollege?: string,
 ): { steps: FeatOptionStep[]; stepSels: StepSelections; unassignedSpells: string[] } {
-  let steps = lorehold ? deriveLoreholdFeatSteps(feat) : deriveFeatOptionSteps(feat)
+  let steps = strixhavenCollege
+    ? deriveStrixhavenFeatSteps(feat, strixhavenCollege)
+    : deriveFeatOptionSteps(feat)
   const validatedFixedClass = validateFixedSpellcastingClass(feat, fixedSpellcastingClass)
   const seededSelections = validatedFixedClass
     ? {
@@ -696,7 +698,9 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       validatedFixedSpellcastingClass,
       rawSpellLookup,
       matchesClass,
-      fixedBackgroundSpells && isStrixhavenInitiate(feat.name, feat.source),
+      fixedBackgroundSpells && isStrixhavenInitiate(feat.name, feat.source)
+        ? optionTarget?.grantVariant
+        : undefined,
     ),
   )
   const [wizard, setWizard] = useState(openingWizard)

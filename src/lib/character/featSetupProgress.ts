@@ -87,7 +87,15 @@ export function getFeatSetupStatus(
       lookups &&
       resolveCurrentClassicBackgroundFeat(saved, target.name, owner.provider, feats, lookups)
     const complete =
-      !!options && validateClassicBackgroundSpellSetup(saved, feat, options, lookups?.spellsByKey)
+      !!options &&
+      validateClassicBackgroundSpellSetup(
+        saved,
+        feat,
+        options,
+        lookups?.spellsByKey,
+        undefined,
+        target.grantVariant,
+      )
     return { options, saved: !!options, sourceAvailable: !!feat, applied: complete, complete }
   }
   if (

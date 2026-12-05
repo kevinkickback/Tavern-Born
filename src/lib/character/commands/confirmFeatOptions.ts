@@ -1,7 +1,7 @@
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
-import { isStrixhavenInitiate } from '@/lib/5etools/loreholdSpellRules'
+import { getStrixhavenSpellRule, isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
 import { describeFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
 import { describeSkilledSkillChange } from '@/lib/character/characterSkilledHistory'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
@@ -78,13 +78,20 @@ export function confirmFeatOptionsCommand(
         selections,
         lookups?.spellsByKey,
         current,
+        target.grantVariant,
       )
-    )
+    ) {
+      if (isStrixhavenInitiate(target.name, target.source)) {
+        const rule = feat && getStrixhavenSpellRule(feat, target.grantVariant)
+        const college = rule?.variantLabel ?? 'college'
+        throw new RangeError(
+          `Choose two ${college} cantrips, an eligible 1st-level spell, and a spellcasting ability from the current rules.`,
+        )
+      }
       throw new RangeError(
-        isStrixhavenInitiate(target.name, target.source)
-          ? 'Choose two Lorehold cantrips, a 1st-level Cleric or Wizard spell, and a spellcasting ability from the current rules.'
-          : 'Choose two Cleric cantrips and one 1st-level Cleric spell from the current sources.',
+        'Choose two Cleric cantrips and one 1st-level Cleric spell from the current sources.',
       )
+    }
   }
   if (authority && !canChooseSkilledSkills(authority.pool, selections))
     throw new RangeError('Choose skills you are not already proficient in.')

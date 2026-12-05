@@ -4,14 +4,14 @@ import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { buildBackgroundLookup, buildRaceLookup, buildSpellLookup } from '@/lib/5etools/lookups'
-import { isStrixhavenInitiate } from '@/lib/5etools/loreholdSpellRules'
 import {
   deriveFeatOptionSteps,
-  deriveLoreholdFeatSteps,
   deriveSpellStepsForClass,
+  deriveStrixhavenFeatSteps,
   type FeatOptionStep,
   hasFeatOptions,
 } from '@/lib/5etools/parsers/featOptions'
+import { isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getNormalizedItemTraits } from '@/lib/calculations/itemClassification'
 import { hasArmorProficiency } from '@/lib/calculations/itemEquippable'
@@ -432,8 +432,8 @@ export function hasReachableFeatSetup(
   )
   if (!setup.sourceAvailable || setup.complete) return false
   const steps =
-    fixedBackgroundSpells && isStrixhavenInitiate(feat.name, feat.source)
-      ? deriveLoreholdFeatSteps(feat)
+    fixedBackgroundSpells && target.grantVariant && isStrixhavenInitiate(feat.name, feat.source)
+      ? deriveStrixhavenFeatSteps(feat, target.grantVariant)
       : deriveFeatOptionSteps(feat)
   const matchesClass = fixedBackgroundSpells
     ? (spell: Spell5e, name: string) => isClassicBackgroundSpellOption(character, spell, name)

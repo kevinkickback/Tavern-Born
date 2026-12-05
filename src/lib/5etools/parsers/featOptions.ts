@@ -1,6 +1,6 @@
 import type { Feat5e } from '@/types/5etools'
 import { getFeatSkillChoiceBlocks, hasExpertiseChoice } from '../featExpertiseRules'
-import { getLoreholdSpellRule } from '../loreholdSpellRules'
+import { getStrixhavenSpellRule } from '../strixhavenSpellRules'
 import { asArray, asObject } from './shared'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -215,8 +215,8 @@ export function deriveFeatOptionSteps(feat: Feat5e): FeatOptionStep[] {
   return steps
 }
 
-export function deriveLoreholdFeatSteps(feat: Feat5e): FeatOptionStep[] {
-  const rule = getLoreholdSpellRule(feat)
+export function deriveStrixhavenFeatSteps(feat: Feat5e, college: string): FeatOptionStep[] {
+  const rule = getStrixhavenSpellRule(feat, college)
   if (!rule?.limited.filter) return []
   const classes = rule.limited.filter.classes.map((name) => name[0].toUpperCase() + name.slice(1))
   return [

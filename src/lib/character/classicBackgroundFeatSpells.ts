@@ -3,12 +3,12 @@ import {
   isClassicMagicInitiate,
 } from '@/lib/5etools/astralDrifterSpellRules'
 import {
+  getStrixhavenStudentCollege,
   isAstralDrifterBackground,
-  isLoreholdStudentBackground,
 } from '@/lib/5etools/classicBackgroundFeatRules'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
-import { getLoreholdSpellRule, isStrixhavenInitiate } from '@/lib/5etools/loreholdSpellRules'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
+import { getStrixhavenSpellRule, isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Feat5e, Spell5e } from '@/types/5etools'
@@ -34,9 +34,9 @@ export function isClassicBackgroundSpellTarget(character: Character, target: Fea
     (variant === 'cleric' &&
       isClassicMagicInitiate(target.name, target.source) &&
       isAstralDrifterBackground(character.background, character.backgroundSource)) ||
-    (variant === 'lorehold' &&
+    (!!variant &&
       isStrixhavenInitiate(target.name, target.source) &&
-      isLoreholdStudentBackground(character.background, character.backgroundSource))
+      getStrixhavenStudentCollege(character.background, character.backgroundSource) === variant)
   )
 }
 
@@ -61,9 +61,9 @@ export function isClassicBackgroundSpellOption(
   )
 }
 
-function getSpellRule(feat: Feat5e) {
+function getSpellRule(feat: Feat5e, variant?: string) {
   if (isStrixhavenInitiate(feat.name, feat.source)) {
-    const rule = getLoreholdSpellRule(feat)
+    const rule = getStrixhavenSpellRule(feat, variant)
     return (
       rule && {
         ...rule,
@@ -135,8 +135,9 @@ export function validateClassicBackgroundSpellSetup(
   selections: FeatOptionSelections,
   spellsByKey: Readonly<Record<string, Spell5e>> = {},
   previous?: FeatOptionSelections,
+  variant?: string,
 ) {
-  const rule = feat && getSpellRule(feat)
+  const rule = feat && getSpellRule(feat, variant)
   if (!rule) return false
   const picks = getSpellPicks(character, rule, selections, spellsByKey)
   if (!picks || picks.cantrips.length + picks.limited.length !== selections.spells?.length)
@@ -185,7 +186,7 @@ export function projectClassicBackgroundFeatSpells(
         ),
       )
       const feat = resolveCurrentClassicBackgroundFeat(character, name, tag, feats, lookups)
-      const rule = feat && getSpellRule(feat)
+      const rule = feat && getSpellRule(feat, tag.grantVariant)
       const picks =
         rule &&
         getSpellPicks(character, rule, { ...options, spells: owned }, lookups.spellsByKey ?? {})

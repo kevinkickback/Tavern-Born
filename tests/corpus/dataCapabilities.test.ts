@@ -17,13 +17,13 @@ import { FiveEToolsDataLoader } from '@/lib/5etools/dataLoader'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { getItemRulesEntries } from '@/lib/5etools/itemTypeEntries'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
-import { getLoreholdSpellRule } from '@/lib/5etools/loreholdSpellRules'
 import { parseConditions, parseTrapHazards } from '@/lib/5etools/parsers'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import { filterCharacterItems } from '@/lib/5etools/playerItemAvailability'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
 import { auditSpellRouteMultiplicity } from '@/lib/5etools/spellRouteSources'
 import { buildItemLookup } from '@/lib/5etools/startingEquipment'
+import { getStrixhavenSpellRule } from '@/lib/5etools/strixhavenSpellRules'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import {
@@ -1655,7 +1655,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     const malformed = structuredClone(feat)
     const [row] = malformed.additionalSpells as Array<{ name: unknown }>
     row.name = [row.name]
-    expect(getLoreholdSpellRule(malformed)).toBeUndefined()
+    expect(getStrixhavenSpellRule(malformed, 'lorehold')).toBeUndefined()
     const conflicting = structuredClone(feat)
     for (const row of conflicting.additionalSpells as Array<{
       name: string
@@ -1665,7 +1665,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         row.known._ = row.known._.map((spell) => (spell === 'light#c' ? 'light|XPHB#c' : spell))
       }
     }
-    expect(getLoreholdSpellRule(conflicting)).toBeUndefined()
+    expect(getStrixhavenSpellRule(conflicting, 'lorehold')).toBeUndefined()
     const background = catalog.backgrounds.find((row) => row.name === 'Lorehold Student')!
     const extraDeclaration = {
       type: 'entries',
@@ -1767,5 +1767,60 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         description: expect.stringContaining('using any spell slots'),
       }),
     )
+
+    for (const [college, classes, cantrips, spell] of [
+      ['Prismari', 'bard|sorcerer', ['Fire Bolt', 'Prestidigitation', 'Ray of Frost'], 'Bane'],
+      ['Quandrix', 'druid|wizard', ['Druidcraft', 'Guidance', 'Mage Hand'], 'Entangle'],
+      ['Silverquill', 'bard|cleric', ['Sacred Flame', 'Thaumaturgy', 'Vicious Mockery'], 'Bless'],
+      [
+        'Witherbloom',
+        'druid|wizard',
+        ['Chill Touch', 'Druidcraft', 'Spare the Dying'],
+        'Magic Missile',
+      ],
+    ] as const) {
+      const variant = college.toLowerCase()
+      const selected = apply(base, `${college} Student`, 'SCC')
+      const currentTarget = { ...target, grantVariant: variant }
+      const refs = cantrips.map((cantrip) => `${cantrip}|PHB`)
+      const spellReference = `${spell}|PHB`
+      const rule = getStrixhavenSpellRule(feat, variant)
+      expect(rule?.cantrips.pool.slice().sort()).toEqual(
+        refs.map((ref) => ref.toLowerCase()).sort(),
+      )
+      expect(rule?.limited.filter?.classes.slice().sort().join('|')).toBe(classes)
+      const choices: FeatOptionSelections = {
+        spellcastingAbility: 'wis',
+        spells: [...refs.slice(0, 2), spellReference],
+      }
+      const authority = {
+        effectiveCharacter: calculate(selected).character,
+        feats: catalog.feats,
+        spells: catalog.spells,
+        lookups: lookups(),
+      }
+      expect(() =>
+        confirmFeatOptionsCommand(
+          selected,
+          currentTarget,
+          {},
+          {
+            ...choices,
+            spells: [refs[0], 'Light|PHB', spellReference],
+          },
+          authority,
+        ),
+      ).toThrow(/Choose two/)
+      const result = confirmFeatOptionsCommand(selected, currentTarget, {}, choices, authority)
+      const saved = characterPersistenceSchema.parse(applyCharacterCommandResult(selected, result))
+      expect(saved.fixedFeatOptions?.[`strixhaven initiate|scc|${variant}`]).toEqual(choices)
+      expect(calculate(saved).featCasting).toMatchObject({
+        detail: { sourceName: `Strixhaven Initiate (${college})`, spellcastingAbility: 'wisdom' },
+        limitedSpell: { reference: spellReference, allowsSpellSlots: true },
+      })
+    }
+    const switchedCollege = apply(reopened, 'Prismari Student', 'SCC')
+    expect(switchedCollege.fixedFeatOptions?.['strixhaven initiate|scc|lorehold']).toBeUndefined()
+    expect(calculate(switchedCollege).featCasting).toBeUndefined()
   })
 })

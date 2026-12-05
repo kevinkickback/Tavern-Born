@@ -2,7 +2,7 @@ import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Feat5e } from '@/types/5etools'
 import type { AdditionalSpellBlock } from '@/types/additionalSpells'
-import { parseAdditionalSpellBlocks } from './additionalSpells'
+import { parseAdditionalSpellBlocks, parseAdditionalSpellFilter } from './additionalSpells'
 import { splitInlineTagSegments } from './inlineTagSegments'
 import { asArray, asObject } from './parsers/shared'
 
@@ -13,8 +13,10 @@ export function isStrixhavenInitiate(name?: string, source?: string) {
   )
 }
 
-export function getLoreholdSpellRule(feat: Feat5e) {
-  if (!isStrixhavenInitiate(feat.name, feat.source) || feat.sourceIdentityConflict) return
+export function getStrixhavenSpellRule(feat: Feat5e, variant?: string) {
+  const college = normalizeOwnerIdentity(variant)
+  if (!college || !isStrixhavenInitiate(feat.name, feat.source) || feat.sourceIdentityConflict)
+    return
   if (
     !Array.isArray(feat.additionalSpells) ||
     !Array.isArray(feat.entries) ||
@@ -24,7 +26,8 @@ export function getLoreholdSpellRule(feat: Feat5e) {
   )
     return
   const rows = (feat.additionalSpells as AdditionalSpellBlock[]).filter(
-    (row) => typeof row?.name === 'string' && /^Lorehold\b/i.test(row.name),
+    (row) =>
+      typeof row?.name === 'string' && normalizeOwnerIdentity(row.name).split(' ')[0] === college,
   )
   if (
     rows.length !== 3 ||
@@ -33,6 +36,39 @@ export function getLoreholdSpellRule(feat: Feat5e) {
   )
     return
   try {
+    const tableRows = feat.entries
+      .map(asObject)
+      .filter((entry) => entry.type === 'table' && entry.caption === 'Strixhaven Spells')
+      .flatMap(({ rows }) => asArray(rows).map(asArray))
+      .filter(([label]) => typeof label === 'string' && normalizeOwnerIdentity(label) === college)
+    const [label, cantripCell, spellCell] = tableRows[0] ?? []
+    if (
+      tableRows.length !== 1 ||
+      typeof label !== 'string' ||
+      typeof cantripCell !== 'string' ||
+      !/^Choose two from \{@spell [^{}]+\}, \{@spell [^{}]+\}, and \{@spell [^{}]+\}\.$/i.test(
+        cantripCell,
+      ) ||
+      typeof spellCell !== 'string'
+    )
+      return
+    const filters = splitInlineTagSegments(spellCell).flatMap(({ tag }) =>
+      tag?.name === 'filter' && tag.fields[1] === 'spells' ? [tag.fields] : [],
+    )
+    if (filters.length !== 1) return
+    const [display, , ...filter] = filters[0]
+    const tableFilter = parseAdditionalSpellFilter(filter.join('|'))
+    const classKey = (classes: string[]) => classes.map(normalizeOwnerIdentity).sort().join('|')
+    const visible = /^(\w+) or (\w+) spell$/i.exec(display)
+    if (
+      tableFilter.level !== 1 ||
+      tableFilter.classes.length !== 2 ||
+      new Set(tableFilter.classes.map(normalizeOwnerIdentity)).size !== 2 ||
+      !/^Choose one 1st-level \{@filter [^{}]+\}\.$/i.test(spellCell) ||
+      !visible ||
+      classKey(visible.slice(1)) !== classKey(tableFilter.classes)
+    )
+      return
     const blocks = parseAdditionalSpellBlocks(rows)
     const referenceRows = blocks.map((block) => {
       const [limited] = block.choices
@@ -45,7 +81,7 @@ export function getLoreholdSpellRule(feat: Feat5e) {
         limited.count !== 1 ||
         limited.usage !== 'daily:1' ||
         limited.filter?.level !== 1 ||
-        limited.filter.classes.map(normalizeOwnerIdentity).sort().join('|') !== 'cleric|wizard' ||
+        classKey(limited.filter.classes) !== classKey(tableFilter.classes) ||
         block.abilityOptions?.slice().sort().join('|') !== 'cha|int|wis' ||
         block.grants.length !== 2 ||
         block.grants.some(
@@ -63,13 +99,6 @@ export function getLoreholdSpellRule(feat: Feat5e) {
     if (!referenceRows.every((row) => row !== undefined)) return
     const pool = [...new Set(referenceRows.flat())]
     // The SCC table names the cantrips directly. Unqualified spell tags default to PHB.
-    const tableRows = feat.entries
-      .map(asObject)
-      .filter((entry) => entry.type === 'table' && entry.caption === 'Strixhaven Spells')
-      .flatMap(({ rows }) => asArray(rows).map(asArray))
-      .filter(([college]) => college === 'Lorehold')
-    const cantripCell = tableRows[0]?.[1]
-    if (tableRows.length !== 1 || typeof cantripCell !== 'string') return
     const declaredPool = splitInlineTagSegments(cantripCell).flatMap(({ tag }) =>
       tag?.name === 'spell' ? [getSpellReferenceKey(tag.fields[0], tag.fields[1] || 'PHB')] : [],
     )
@@ -80,7 +109,7 @@ export function getLoreholdSpellRule(feat: Feat5e) {
     )
       return
     return {
-      variantLabel: 'Lorehold',
+      variantLabel: label,
       abilityOptions: blocks[0].abilityOptions ?? [],
       cantrips: { count: referenceRows[0].length, level: 0, pool },
       limited: blocks[0].choices[0],
