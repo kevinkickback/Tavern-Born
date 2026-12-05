@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { RacialAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
 import { RaceSizeOption, SubraceOption } from '@/components/character/RaceIdentityOptions'
 import { Input } from '@/components/ui/input'
+import { useRetainedToolProficiencyPools } from '@/hooks/data/useGameData'
 import { getAsiDisplay } from '@/lib/calculations/abilityScoreDisplay'
 import { getRaceAbilityData, hasFlexibleRaceOriginAsi } from '@/lib/calculations/abilityScores'
 import {
@@ -60,6 +61,7 @@ export function RaceStep({
   laterOriginDraft,
 }: RaceStepProps) {
   const [search, setSearch] = useState('')
+  const retainedToolPools = useRetainedToolProficiencyPools()
   const raceCharacter = useSyncExternalStore(
     raceDraft?.store?.subscribe ?? subscribeToEmptyDraft,
     () => raceDraft?.store?.getState().activeCharacter,
@@ -214,7 +216,10 @@ export function RaceStep({
   const groups =
     raceCharacter &&
     choiceCatalog &&
-    getCreatorChoiceGroups(raceCharacter, choiceCatalog, 'race', laterOriginDraft ?? raceCharacter)
+    getCreatorChoiceGroups(raceCharacter, choiceCatalog, 'race', {
+      effective: laterOriginDraft ?? raceCharacter,
+      retainedToolPools,
+    })
   const hasChoices =
     hasSubraceChoice ||
     hasSizeChoice ||

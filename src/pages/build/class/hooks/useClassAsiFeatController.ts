@@ -16,6 +16,7 @@ import {
   type FeatOptionTarget,
   replaceFeatSelectionsCommand,
 } from '@/lib/character/commands/featCommands'
+import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
 import {
   countReservedEpicBoonFeatSlots,
   EPIC_BOON_LEVEL,
@@ -38,7 +39,7 @@ import {
 import { countTotalAsiAcrossClasses } from '@/pages/build/class/model/pageUtils'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { Class5e, Feat5e, Spell5e } from '@/types/5etools'
+import type { Class5e, Feat5e, GameData, Spell5e } from '@/types/5etools'
 import type { AbilityName, Character, FeatOptionSelections } from '@/types/character'
 
 function epicBoonEditContext(character: Character, slot: EpicBoonSlot) {
@@ -48,6 +49,15 @@ function epicBoonEditContext(character: Character, slot: EpicBoonSlot) {
 type EpicBoonEditContext = ReturnType<typeof epicBoonEditContext>
 type PendingFeat = Feat5e &
   FeatOptionTarget & { initialOptions?: FeatOptionSelections; epicBoon?: EpicBoonEditContext }
+
+interface ImprovementReplacement {
+  type: 'asi' | 'feat'
+  level: number
+  name: string
+  source: string
+  character: Character
+  data: GameData | null
+}
 
 interface ClassAsiFeatControllerParams {
   character: Character | null
@@ -76,6 +86,7 @@ export function useClassAsiFeatController({
   const [featPickerLevel, setFeatLevel] = useState<number | null>(initialFeatPickerLevel ?? null)
   const [asiPickerLevel, setAsiLevel] = useState<number | null>(initialAsiPickerLevel ?? null)
   const [asiModeByLevel, setAsiModeByLevel] = useState<Record<string, 'asi' | 'feat'>>({})
+  const [replacement, setReplacement] = useState<ImprovementReplacement | null>(null)
   const [optionsPendingFeat, setPendingFeat] = useState<PendingFeat | null>(null)
   const featPickerOrigin = useRef<EpicBoonEditContext | null>(null)
   const asiPickerOrigin = useRef<EpicBoonEditContext | null>(null)
@@ -89,14 +100,36 @@ export function useClassAsiFeatController({
     edit.character === editingStore.getState().activeCharacter &&
     edit.choiceId === epicBoonSlot?.choiceId &&
     edit.data === useGameDataStore.getState().gameData
-  const setFeatPickerLevel = (level: number | null) => {
+  const rememberReplacement = (type: ImprovementReplacement['type'], level: number | null) => {
+    setReplacement(
+      level !== null && character && viewingClass && viewingClassSource
+        ? {
+            type,
+            level,
+            name: viewingClass,
+            source: viewingClassSource,
+            character,
+            data: useGameDataStore.getState().gameData,
+          }
+        : null,
+    )
+  }
+  const isCurrentReplacement = (edit: ImprovementReplacement, level: number) =>
+    edit.character === character &&
+    edit.name === viewingClass &&
+    edit.source === viewingClassSource &&
+    edit.level === level &&
+    edit.data === useGameDataStore.getState().gameData
+  const setFeatPickerLevel = (level: number | null, replace = false) => {
+    rememberReplacement('feat', replace ? level : null)
     featPickerOrigin.current =
       level === EPIC_BOON_LEVEL && epicBoonSlot && character
         ? epicBoonEditContext(character, epicBoonSlot)
         : null
     setFeatLevel(level)
   }
-  const setAsiPickerLevel = (level: number | null) => {
+  const setAsiPickerLevel = (level: number | null, replace = false) => {
+    rememberReplacement('asi', replace ? level : null)
     asiPickerOrigin.current =
       level === EPIC_BOON_LEVEL && epicBoonSlot && character
         ? epicBoonEditContext(character, epicBoonSlot)
@@ -209,6 +242,31 @@ export function useClassAsiFeatController({
   const epicBoonAsiBefore = epicAsiPicker
     ? epicReplacementContext?.abilityScores.intrinsic
     : undefined
+  const featPickerReplacesAsi = replacement?.type === 'feat'
+  const remainingAsiChoices = useMemo(
+    () =>
+      featPickerReplacesAsi &&
+      character &&
+      viewingClass &&
+      viewingClassSource &&
+      featPickerLevel !== null
+        ? resetClassAsiChoice({
+            currentAsiChoices: character.asiChoices ?? [],
+            className: viewingClass,
+            classSource: viewingClassSource,
+            level: featPickerLevel,
+          })
+        : null,
+    [featPickerReplacesAsi, character, viewingClass, viewingClassSource, featPickerLevel],
+  )
+  const remainingFeatSelections = useMemo(() => {
+    if (replacement?.type !== 'asi' || !character || !viewingClass || asiPickerLevel === null)
+      return undefined
+    const otherFeats = character.feats.filter(
+      (feat) => !isClassAsiFeatForSlot(feat, viewingClass, viewingClassSource, asiPickerLevel),
+    )
+    return otherFeats.length !== character.feats.length ? otherFeats : undefined
+  }, [replacement, character, viewingClass, viewingClassSource, asiPickerLevel])
   const asiBefore = useMemo(() => {
     if (epicAsiPicker) return epicBoonAsiBefore
     if (
@@ -225,9 +283,19 @@ export function useClassAsiFeatController({
       classSource: viewingClassSource,
       level: asiPickerLevel,
     })
-    return otherChoices
+    const withoutFeat = remainingFeatSelections
+      ? applyCharacterCommandResult(
+          character,
+          projectProficiencyCommandResult(
+            character,
+            replaceFeatSelectionsCommand(character, character.provenance, remainingFeatSelections),
+            calculationContext.classChoices.catalogs,
+          ),
+        )
+      : character
+    return otherChoices || withoutFeat !== character
       ? createCharacterCalculationContext(
-          { ...character, asiChoices: otherChoices },
+          otherChoices ? { ...withoutFeat, asiChoices: otherChoices } : withoutFeat,
           calculationContext.lookups.primary,
           calculationContext.lookups.raw,
         ).abilityScores.intrinsic
@@ -240,6 +308,7 @@ export function useClassAsiFeatController({
     epicBoonAsiBefore,
     viewingClass,
     viewingClassSource,
+    remainingFeatSelections,
   ])
   const slot = useMemo(() => {
     const catalogs = calculationContext?.classChoices.catalogs
@@ -258,11 +327,12 @@ export function useClassAsiFeatController({
       !viewingClassSource ||
       featPickerLevel == null ||
       !catalogs ||
-      appliedAsiChoicesForClass.some((choice) => choice.level === featPickerLevel)
+      (!remainingAsiChoices &&
+        appliedAsiChoicesForClass.some((choice) => choice.level === featPickerLevel))
     )
       return undefined
     return getRevisedClassFeatSlot(
-      character,
+      remainingAsiChoices ? { ...character, asiChoices: remainingAsiChoices } : character,
       { name: viewingClass, source: viewingClassSource, level: featPickerLevel },
       catalogs,
     )
@@ -276,9 +346,11 @@ export function useClassAsiFeatController({
     appliedAsiChoicesForClass,
     epicPicker,
     withoutEpicPick,
+    remainingAsiChoices,
   ])
   const featPickerSnapshot = useMemo(() => {
-    if (!slot || !character || !viewingClass || !calculationContext) return characterSnapshot
+    if ((!slot && !remainingAsiChoices) || !character || !viewingClass || !calculationContext)
+      return characterSnapshot
     const otherFeats = character.feats.filter(
       (feat) =>
         !isClassAsiFeatForSlot(
@@ -288,19 +360,26 @@ export function useClassAsiFeatController({
           featPickerLevel ?? undefined,
         ),
     )
+    const withoutFeat =
+      otherFeats.length === character.feats.length
+        ? character
+        : applyCharacterCommandResult(
+            character,
+            replaceFeatSelectionsCommand(character, character.provenance, otherFeats),
+          )
     const remaining =
       epicReplacementContext && epicPicker
         ? epicReplacementContext
-        : otherFeats.length === character.feats.length
+        : withoutFeat === character && !remainingAsiChoices
           ? calculationContext
           : createCharacterCalculationContext(
-              applyCharacterCommandResult(
-                character,
-                replaceFeatSelectionsCommand(character, character.provenance, otherFeats),
-              ),
+              remainingAsiChoices
+                ? { ...withoutFeat, asiChoices: remainingAsiChoices }
+                : withoutFeat,
               calculationContext.lookups.primary,
               calculationContext.lookups.raw,
             )
+    if (!slot) return { ...characterSnapshot, abilityScores: remaining.abilityScores.total }
     return {
       ...characterSnapshot,
       ...slot,
@@ -335,6 +414,7 @@ export function useClassAsiFeatController({
     epicPicker,
     epicReplacementContext,
     feats,
+    remainingAsiChoices,
   ])
   const featModalFeats = useMemo(() => {
     const counts = new Map<string, number>()
@@ -496,8 +576,18 @@ export function useClassAsiFeatController({
       setFeatPickerLevel(null)
       return
     }
+    if (
+      replacement?.type === 'feat' &&
+      (!isCurrentReplacement(replacement, featPickerLevel) ||
+        !remainingAsiChoices ||
+        selectedFeats.length !== 1)
+    ) {
+      toast.info('Choose a feat for the current improvement slot.')
+      return
+    }
     const selected = selectedFeats[0]
     if (
+      !featPickerReplacesAsi &&
       selectedFeats.length === 1 &&
       featPickerInitialSelectedIds.includes(getFeatSelectionKey(selected))
     ) {
@@ -527,7 +617,8 @@ export function useClassAsiFeatController({
       classSource: viewingClassSource,
       classLevel: featPickerLevel,
     }))
-    replaceFeatSelections([...otherFeats, ...scopedSelections])
+    replaceFeatSelections([...otherFeats, ...scopedSelections], remainingAsiChoices ?? undefined)
+    if (remainingAsiChoices && editingStore.getState().activeCharacter === character) return
     const newlyAdded = selectedFeats.find(
       (feat) => !previousKeys.has(getFeatSelectionKey(feat)) && hasFeatOptions(feat),
     )
@@ -576,18 +667,22 @@ export function useClassAsiFeatController({
     if (
       asiPickerLevel !== level ||
       !asiBefore ||
+      (replacement?.type === 'asi' &&
+        (!isCurrentReplacement(replacement, level) || !remainingFeatSelections)) ||
       !Object.keys(abilityChanges).every((ability) => asiBefore[ability as AbilityName] < cap)
     )
       return
-    updateCharacter(character.id, {
-      asiChoices: applyClassAsiChoice({
-        currentAsiChoices: character.asiChoices ?? [],
-        className: viewingClass,
-        classSource: viewingClassSource,
-        level,
-        abilityChanges,
-      }),
+    const asiChoices = applyClassAsiChoice({
+      currentAsiChoices: character.asiChoices ?? [],
+      className: viewingClass,
+      classSource: viewingClassSource,
+      level,
+      abilityChanges,
     })
+    if (remainingFeatSelections) {
+      replaceFeatSelections(remainingFeatSelections, asiChoices)
+      if (editingStore.getState().activeCharacter === character) return
+    } else updateCharacter(character.id, { asiChoices })
     setAsiPickerLevel(null)
   }
   const resetAsi = (level: number) => {
@@ -636,6 +731,7 @@ export function useClassAsiFeatController({
     appliedAsiChoicesForClass,
     classAsiFeats,
     featModalFeats,
+    featPickerReplacesAsi,
     featPickerInitialSelectedIds,
     featPickerOpen,
     setFeatPickerOpen,

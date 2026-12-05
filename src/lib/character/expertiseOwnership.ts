@@ -1,5 +1,16 @@
 import { normalizeKey } from '@/lib/provenance/normalization'
+import type { Character } from '@/types/character'
 import type { CharacterCommandResult } from './commands/commandResult'
+
+export function hasManualExpertise(character: Character, skill: string): boolean {
+  const key = normalizeKey(skill)
+  const owners = character.provenance.proficiencies.expertise?.[key] ?? []
+  return (
+    character.proficiencies.expertise.some((name) => normalizeKey(name) === key) &&
+    (!owners.length ||
+      owners.some((tag) => tag.sourceType === 'manual' && tag.sourceName === 'User Choice'))
+  )
+}
 
 /** Expertise owners expire with their materialized selection, including proficiency loss. */
 export function reconcileExpertiseOwnership<T extends CharacterCommandResult>(result: T): T {

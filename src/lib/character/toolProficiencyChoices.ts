@@ -130,7 +130,7 @@ interface BuildToolChoiceSlotsParams {
   selection?: RaceDisplaySelection | null
   selectedTools: string[]
   toolSubtypeOptionsByKind: Record<ToolGenericKind, string[]>
-  retainedToolSubtypeOptionsByKind?: Record<ToolGenericKind, string[]>
+  retainedToolSubtypeOptionsByKind?: ToolProficiencyPools
 }
 
 export function buildToolChoiceSlots({

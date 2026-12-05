@@ -38,7 +38,12 @@ import { useBackgroundProvenanceMutations } from '@/hooks/character/useBackgroun
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useProvenanceLedger } from '@/hooks/character/useProvenanceLedger'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
-import { useBackgroundLookup, useFeatLookup, useItemLookup } from '@/hooks/data/useGameData'
+import {
+  useBackgroundLookup,
+  useFeatLookup,
+  useItemLookup,
+  useRetainedToolProficiencyPools,
+} from '@/hooks/data/useGameData'
 import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { resolveBackgroundReference } from '@/lib/5etools/entityResolvers'
@@ -74,6 +79,7 @@ export function BuildBackgroundPage() {
   const character = useCharacterStore((state) => state.activeCharacter)
   const calculationContext = useCharacterCalculationContext(character)
   const rules = useFilteredGameData()
+  const retainedToolPools = useRetainedToolProficiencyPools()
   const { backgrounds, feats, sources } = rules
   const itemLookup = useItemLookup()
   const rawBackgroundLookup = useBackgroundLookup()
@@ -168,13 +174,15 @@ export function BuildBackgroundPage() {
 
   const choiceGroups = useMemo(() => {
     if (!selectedBg || !calculationContext) return undefined
-    const groups = getCreatorChoiceGroups(calculationContext.character, rules, 'background')
+    const groups = getCreatorChoiceGroups(calculationContext.character, rules, 'background', {
+      retainedToolPools,
+    })
     return {
       ...groups,
       choices: groups.choices.filter(({ sourceTag }) => sourceTag.sourceType === 'background'),
       fixedFeatOwners: [],
     }
-  }, [selectedBg, calculationContext, rules])
+  }, [selectedBg, calculationContext, rules, retainedToolPools])
   const readinessFocus = getReadinessFocus(searchParams)
   const focusedChoice = findFocusedProvenanceChoice(readinessFocus, ledger.choices)
   const focusedOptionId = choiceGroups?.choices.find(

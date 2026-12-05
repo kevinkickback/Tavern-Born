@@ -29,7 +29,7 @@ import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { emptyProvenance } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Feat5e, GameData, Spell5e } from '@/types/5etools'
-import type { Character, FeatOptionSelections } from '@/types/character'
+import type { AsiChoice, Character, FeatOptionSelections } from '@/types/character'
 
 function isCurrentFeatChoiceSelection(
   rules: Pick<GameData, 'feats' | 'backgrounds'>,
@@ -90,9 +90,14 @@ export function useFeatProvenanceMutations(
   )
 
   const replaceFeatSelections = useCallback(
-    (selectedFeats: SelectedFeat[]) => {
+    (selectedFeats: SelectedFeat[], asiChoices?: AsiChoice[]) => {
       if (!character) return
-      applyCommand(replaceFeatSelectionsCommand(character, ledger, selectedFeats))
+      const result = replaceFeatSelectionsCommand(character, ledger, selectedFeats)
+      applyCommand(
+        asiChoices
+          ? { ...result, characterPatch: { ...result.characterPatch, asiChoices } }
+          : result,
+      )
     },
     [character, ledger, applyCommand],
   )

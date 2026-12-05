@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useState, useSyncExternalStore } from 'react'
+import { useRetainedToolProficiencyPools } from '@/hooks/data/useGameData'
 import type { useWizardGameData } from '@/hooks/data/useWizardGameData'
 import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
 import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
@@ -88,6 +89,7 @@ export function useCreatorDraftSession({
   hasBackgroundAsi: boolean
 }) {
   const [session, setSession] = useState<DraftSession>({})
+  const retainedToolPools = useRetainedToolProficiencyPools()
   const { parentRace, subraceData, subraceIsNested } = resolution
   const sources = [...data.allowedSources].sort()
   const parentKey = JSON.stringify([
@@ -265,6 +267,7 @@ export function useCreatorDraftSession({
             lookups: rules.creationLookups,
             languageRules: rules,
             toolPools: buildToolSubtypeOptionsByKind(rules),
+            retainedToolPools,
             effectiveCharacter: (draft) =>
               getCachedCharacterCalculationContext(draft, rules, lookups).character,
           },
@@ -386,6 +389,7 @@ export function useCreatorDraftSession({
     data,
     resolution,
     rules,
+    retainedToolPools,
     lookups,
     resolveOptions,
     classEntity,

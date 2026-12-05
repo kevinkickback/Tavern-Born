@@ -402,6 +402,7 @@ function AdvancementEditor({
           open
           feats={controller.featModalFeats}
           maxSelections={1}
+          minSelections={controller.featPickerReplacesAsi ? 1 : 0}
           title={epicBoon ? 'Choose an Epic Boon or Feat' : 'Choose Feat'}
           initialSelectedIds={controller.featPickerInitialSelectedIds}
           characterSnapshot={controller.featPickerSnapshot}
@@ -459,8 +460,8 @@ function AdvancementEditor({
               )
             }
             onOpenAsiPicker={controller.setAsiPickerLevel}
-            onOpenFeatPicker={(level) => {
-              controller.setFeatPickerLevel(level)
+            onOpenFeatPicker={(level, replace) => {
+              controller.setFeatPickerLevel(level, replace)
               controller.setFeatPickerOpen(true)
             }}
             onSetAsiModeByLevel={controller.setAsiMode}

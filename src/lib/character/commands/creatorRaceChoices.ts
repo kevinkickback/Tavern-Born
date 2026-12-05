@@ -68,6 +68,7 @@ export function synchronizeCreatorRaceChoices(
     lookups,
     languageRules,
     toolPools,
+    retainedToolPools,
     effectiveCharacter,
   }: {
     feats: Feat5e[]
@@ -75,6 +76,7 @@ export function synchronizeCreatorRaceChoices(
     lookups: InitialCharacterLookups
     languageRules: LanguageChoiceCatalog
     toolPools: ToolProficiencyPools
+    retainedToolPools?: ToolProficiencyPools
     effectiveCharacter: (character: Character) => Character
   },
 ): Character {
@@ -194,6 +196,7 @@ export function synchronizeCreatorRaceChoices(
                 true,
                 toolPools,
                 lookups.classChoiceFeatureCatalogs,
+                retainedToolPools,
               )
             : resolveProficiencyChoiceCommand(
                 current,

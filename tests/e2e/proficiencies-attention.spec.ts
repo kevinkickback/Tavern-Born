@@ -1,9 +1,18 @@
 import { expect, test } from '@playwright/test'
-import { parseBackgrounds } from '@/lib/5etools/parsers/basic'
+import { parseBackgrounds, parseItems } from '@/lib/5etools/parsers/basic'
+import { prepareToolProficiencySources } from '@/lib/5etools/toolProficiencySource'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import { resolveConcreteToolChoiceCommand } from '@/lib/character/commands/featCommands'
+import { buildToolSubtypeOptionsByKind } from '@/lib/character/toolProficiencyChoices'
 import { applyBackgroundGrants } from '@/lib/provenance'
 import type { GameData } from '@/types/5etools'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
-import { MINIMAL_GAME_DATA, seedAppState, selectCharacterFromHome } from './helpers/startup'
+import {
+  MINIMAL_GAME_DATA,
+  readPersistedCharacters,
+  seedAppState,
+  selectCharacterFromHome,
+} from './helpers/startup'
 
 const acolyte = {
   name: 'Acolyte',
@@ -30,6 +39,93 @@ const GAME_DATA: GameData = {
 
 const attentionLink = (choiceId: string) =>
   `/#/build/proficiencies?attention=${encodeURIComponent(`choice:${choiceId}`)}`
+
+test('Background keeps a saved tool in its category after its source is filtered', async ({
+  page,
+}) => {
+  const background = {
+    name: 'Urban Bounty Hunter',
+    source: 'SCAG',
+    toolProficiencies: [
+      { choose: { from: ['gaming set', 'musical instrument', "thieves' tools"], count: 2 } },
+    ],
+  }
+  const backgrounds = parseBackgrounds([background]) as GameData['backgrounds']
+  const parsedItems = parseItems({
+    item: [
+      { name: 'Bandore', source: 'FRHoF', type: 'INS|XPHB', rarity: 'none', weight: 3 },
+      { name: 'Flute', source: 'XPHB', type: 'INS|XPHB', rarity: 'none', weight: 1 },
+      { name: 'Dice Set', source: 'XPHB', type: 'GS|XPHB', rarity: 'none', weight: 0.1 },
+    ],
+  }) as GameData['items']
+  const items = prepareToolProficiencySources(parsedItems, parsedItems)
+  const actor = makeCharacterFixture({
+    name: 'Retained Tool Pick',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'SCAG', 'FRHoF'],
+    background: background.name,
+    backgroundSource: background.source,
+  })
+  actor.provenance = applyBackgroundGrants(backgrounds[0], actor.provenance)
+  const choice = actor.provenance.choices.find(({ domain }) => domain === 'tools')!
+  const character = {
+    ...applyCharacterCommandResult(
+      actor,
+      resolveConcreteToolChoiceCommand(
+        actor,
+        choice,
+        'Bandore',
+        true,
+        buildToolSubtypeOptionsByKind({ items }),
+      ),
+    ),
+    allowedSources: ['XPHB', 'SCAG'],
+  }
+  expect(character.proficiencies.tools.map((name) => name.toLowerCase())).toContain('bandore')
+  await page.goto('/')
+  await seedAppState(page, {
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      backgrounds,
+      items,
+      sources: [
+        { abbreviation: 'XPHB', name: "Player's Handbook", group: 'core', year: 2024 },
+        {
+          abbreviation: 'SCAG',
+          name: "Sword Coast Adventurer's Guide",
+          group: 'supplement',
+          year: 2015,
+        },
+        { abbreviation: 'FRHoF', name: 'Heroes of Faerûn', group: 'supplement', year: 2025 },
+      ],
+    },
+    sourcePath: 'e2e-retained-tool-source',
+    characters: [character],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('link', { name: 'Background', exact: true }).click()
+  const first = page.getByRole('combobox', {
+    name: /^Tool Proficiency · Urban Bounty Hunter .* · Choice 1$/,
+  })
+  const second = page.getByRole('combobox', {
+    name: /^Tool Proficiency · Urban Bounty Hunter .* · Choice 2$/,
+  })
+  await expect(first).toHaveText('Bandore')
+  await second.click()
+  await expect(page.getByRole('option', { name: 'Flute', exact: true })).toHaveCount(0)
+  await page.getByRole('option', { name: 'Dice Set', exact: true }).click()
+  await expect(second).toHaveText('Dice Set')
+  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+  await expect
+    .poll(async () => {
+      const [saved] = await readPersistedCharacters(page)
+      return (saved as typeof character).provenance.choices
+        .find(({ id }) => id === choice.id)
+        ?.selected.map((name) => name.toLowerCase())
+    })
+    .toEqual(['bandore', 'dice set'])
+})
 
 test('legacy proficiency links open the exact Build decision or the Build page', async ({
   page,

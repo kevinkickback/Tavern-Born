@@ -83,7 +83,11 @@ export interface CreatorProficiencyOverlap
   owner: string
   grant: SourceTag
   options: string[]
-  tools?: { choice: ChoiceRecord; pools: ToolProficiencyPools }
+  tools?: {
+    choice: ChoiceRecord
+    pools: ToolProficiencyPools
+    retainedPools?: ToolProficiencyPools
+  }
 }
 
 export function getCreatorProficiencyOverlaps(
@@ -92,12 +96,13 @@ export function getCreatorProficiencyOverlaps(
   scope: CreatorChoiceScope,
   effective: Character,
   classAuthority?: ClassChoiceAuthority,
+  retainedToolPools?: ToolProficiencyPools,
 ): CreatorProficiencyOverlap[] {
   const { choices, conflictingProficiencies, toolPools, featOverlaps } = getCreatorChoiceGroups(
     character,
     rules,
     scope,
-    effective,
+    { effective, retainedToolPools },
   )
   return [
     ...choices.flatMap(({ id, sourceTag }) => {
@@ -112,7 +117,13 @@ export function getCreatorProficiencyOverlaps(
         previous,
         grant,
         options: conflict.options,
-        ...(conflict.toolChoice && { tools: { choice: conflict.toolChoice, pools: toolPools } }),
+        ...(conflict.toolChoice && {
+          tools: {
+            choice: conflict.toolChoice,
+            pools: toolPools,
+            retainedPools: retainedToolPools,
+          },
+        }),
       }))
     }),
     ...featOverlaps,
@@ -186,7 +197,9 @@ export function getAvailableCreatorReplacements(
   return overlap.options.filter(
     (name) =>
       !taken.has(normalizeKey(name)) &&
-      (!tools || !toolChoice || canChooseConcreteTool(toolChoice, name, tools.pools)),
+      (!tools ||
+        !toolChoice ||
+        canChooseConcreteTool(toolChoice, name, tools.pools, tools.retainedPools)),
   )
 }
 
@@ -570,8 +583,15 @@ export function getCreatorChoiceGroups(
   character: Character,
   rules: CreatorChoiceCatalog,
   scope: CreatorChoiceScope,
-  effective = character,
-  exactChoiceId?: string,
+  {
+    effective = character,
+    exactChoiceId,
+    retainedToolPools,
+  }: {
+    effective?: Character
+    exactChoiceId?: string
+    retainedToolPools?: ToolProficiencyPools
+  } = {},
 ) {
   const isRace = scope === 'race'
   const scopedChoices = character.provenance.choices.filter(
@@ -591,12 +611,14 @@ export function getCreatorChoiceGroups(
     choices: scopedChoices,
     selectedTools: currentProficiencies('tools'),
     toolSubtypeOptionsByKind: toolPools,
+    retainedToolSubtypeOptionsByKind: retainedToolPools,
   })
   const toolOptionsForReplacement = (choice: ChoiceRecord, previous: string) =>
     buildToolChoiceSlots({
       choices: [{ ...choice, selected: choice.selected.filter((name) => name !== previous) }],
       selectedTools: currentProficiencies('tools'),
       toolSubtypeOptionsByKind: toolPools,
+      retainedToolSubtypeOptionsByKind: retainedToolPools,
     })[0]?.options ?? []
   const proficiencyOptions = new Map<string, string[]>()
   const conflictingProficiencies = new Map<
@@ -692,6 +714,7 @@ export function getCreatorChoiceGroups(
             choices: [toolChoice],
             selectedTools: currentProficiencies('tools'),
             toolSubtypeOptionsByKind: toolPools,
+            retainedToolSubtypeOptionsByKind: retainedToolPools,
           })[0]?.options ?? [])
         : options
       conflictingProficiencies.set(id, { domain, grants, options: replacements, toolChoice })

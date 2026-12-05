@@ -17,6 +17,7 @@ import {
   isFixedFeatExpertiseGrant,
   isSameGrantSource,
 } from './commands/featCommandIdentity'
+import { hasManualExpertise } from './expertiseOwnership'
 import { getFeatExpertiseOwners, getFeatExpertiseSkillPool } from './featExpertiseSelections'
 
 export interface ExpertiseAuthority {
@@ -182,13 +183,9 @@ export function getSkillExpertiseChoices(saved: Character, authority: ExpertiseA
       }
     }
   }
-  const manualNames = effective.proficiencies.expertise.filter((name) => {
-    const tags = effective.provenance.proficiencies.expertise?.[normalizeKey(name)] ?? []
-    return (
-      !tags.length ||
-      tags.some((tag) => tag.sourceType === 'manual' && tag.sourceName === 'User Choice')
-    )
-  })
+  const manualNames = effective.proficiencies.expertise.filter((name) =>
+    hasManualExpertise(effective, name),
+  )
   for (const name of manualNames) {
     addAction(name, {
       id: 'manual:remove',

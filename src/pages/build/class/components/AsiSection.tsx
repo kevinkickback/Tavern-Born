@@ -38,8 +38,8 @@ interface BuildClassAsiSectionProps {
   detailCollapsed: boolean
   onExpandDetails: () => void
   onSelectFeature: (feature: SelectedFeatureState) => void
-  onOpenAsiPicker: (level: number) => void
-  onOpenFeatPicker: (level: number) => void
+  onOpenAsiPicker: (level: number, replace?: boolean) => void
+  onOpenFeatPicker: (level: number, replace?: boolean) => void
   onSetAsiModeByLevel: (levelKey: string, mode: 'asi' | 'feat') => void
   onClearFeatSelectionsForAsi: (level: number) => void
   highlighted?: boolean
@@ -116,13 +116,17 @@ export function BuildClassAsiSection({
       complete={isApplied && !needsRecovery}
       highlighted={routeFocusHighlighted}
     >
-      {!epicBoon && !isApplied && (
+      {!epicBoon && (
         <Select
           value={mode}
           onValueChange={(value) => {
             if (value !== 'asi' && value !== 'feat') return
+            if (isApplied) {
+              if (value === 'asi') onOpenAsiPicker(level, true)
+              else onOpenFeatPicker(level, true)
+              return
+            }
             onSetAsiModeByLevel(levelKey, value)
-            if (value === 'asi') onClearFeatSelectionsForAsi(level)
           }}
         >
           <SelectTrigger aria-label="Improvement type" size="sm" className="bg-background">

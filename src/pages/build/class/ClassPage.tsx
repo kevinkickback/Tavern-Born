@@ -239,6 +239,7 @@ export function BuildClassPage() {
     appliedAsiChoicesForClass,
     classAsiFeats,
     featModalFeats,
+    featPickerReplacesAsi,
     featPickerInitialSelectedIds,
     featPickerOpen,
     setFeatPickerOpen,
@@ -628,8 +629,8 @@ export function BuildClassPage() {
               onOpenClassPicker={() => setClassPickerOpen(true)}
               onOpenSubclassPicker={() => setSubclassPickerOpen(true)}
               onOpenSpellPicker={setSpellPickerLevel}
-              onOpenFeatPicker={(level) => {
-                setFeatPickerLevel(level)
+              onOpenFeatPicker={(level, replace) => {
+                setFeatPickerLevel(level, replace)
                 setFeatPickerOpen(true)
               }}
               onOpenAsiPicker={setAsiPickerLevel}
@@ -700,6 +701,7 @@ export function BuildClassPage() {
           if (!open) setFeatPickerLevel(null)
         }}
         featModalFeats={featModalFeats}
+        featPickerReplacesAsi={featPickerReplacesAsi}
         featPickerInitialSelectedIds={featPickerInitialSelectedIds}
         onFeatConfirm={handleFeatConfirm}
       />

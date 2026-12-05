@@ -125,8 +125,8 @@ interface BuildClassLevelsPanelProps {
   onOpenClassPicker: () => void
   onOpenSubclassPicker: () => void
   onOpenSpellPicker: (level: number) => void
-  onOpenFeatPicker: (level: number) => void
-  onOpenAsiPicker: (level: number) => void
+  onOpenFeatPicker: (level: number, replace?: boolean) => void
+  onOpenAsiPicker: (level: number, replace?: boolean) => void
   onOpenClassChoice: (choice: NormalizedCharacterChoice, progressionGainLevel?: number) => void
   onBlockChoiceChange: (blockIndex: number, choice: string) => void
   onItemChoiceChange?: (

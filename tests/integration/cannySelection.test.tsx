@@ -358,27 +358,12 @@ test('Bard uses owned Expertise while Canny preserves overlap through removal of
     classProgression: [...f.character.classProgression, { name: 'Bard', source: 'PHB', levels: 3 }],
   }
   const saved = selectCanny(f, 'expertise', ['Survival'], before)
-  useGameDataStore.setState({ gameData: f.data })
-  setActiveCharacter(saved)
+  mount(f, saved, '/build/overview')
   const { result } = renderHook(() => useSkills())
   const modifier = result.current.skills.find((skill) => skill.name === 'survival')!.modifier
-  await act(async () => {
-    const authority = {
-      classes: f.data.classes,
-      feats: f.data.feats,
-      catalogs: buildClassChoiceFeatureCatalogs(f.data),
-    }
-    const removed = applySkillExpertiseActionCommand(
-      active(),
-      'survival',
-      'manual:remove',
-      authority,
-    )
-    useCharacterStore.getState().updateCharacter(active().id, {
-      ...removed.characterPatch,
-      provenance: removed.provenanceUpdate,
-    })
-  })
+  const remove = { name: 'Remove manual Expertise from Survival' }
+  fireEvent.click(await screen.findByRole('button', remove))
+  expect(screen.queryByRole('button', remove)).toBeNull()
   expect(result.current.skills.find((skill) => skill.name === 'survival')!.modifier).toBe(modifier)
   expect(
     active().provenance!.proficiencies.expertise!.survival.map((tag) => tag.sourceType),

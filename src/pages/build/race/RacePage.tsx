@@ -46,6 +46,7 @@ import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceM
 import { useProvenanceLedger } from '@/hooks/character/useProvenanceLedger'
 import { useRaceProvenanceMutations } from '@/hooks/character/useRaceProvenanceMutations'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
+import { useRetainedToolProficiencyPools } from '@/hooks/data/useGameData'
 import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { featCategoryToFull } from '@/lib/5etools/classData'
@@ -92,6 +93,7 @@ export function BuildRacePage() {
   const character = useCharacterStore((s) => s.activeCharacter)
   const calculationContext = useCharacterCalculationContext(character)
   const rules = useFilteredGameData()
+  const retainedToolPools = useRetainedToolProficiencyPools()
   const { races, feats, spells, sources } = rules
   const { applyRaceSelection, applySubraceChange, applyRaceAsiChoices, applyRaceAsiDistribution } =
     useRaceProvenanceMutations()
@@ -183,7 +185,9 @@ export function BuildRacePage() {
     Boolean(raceAsiData?.choices.length)
   const supportingChoices = useMemo(() => {
     if (!calculationContext) return undefined
-    const groups = getCreatorChoiceGroups(calculationContext.character, rules, 'race')
+    const groups = getCreatorChoiceGroups(calculationContext.character, rules, 'race', {
+      retainedToolPools,
+    })
     const hasLoadedOwner = (sourceType: string | undefined) =>
       Boolean(sourceType === 'race' ? selectedRace : selectedSubrace)
     const choices = groups.choices.filter(
@@ -195,7 +199,7 @@ export function BuildRacePage() {
     if (!choices.length && !groups.racialProfiles.length && !fixedFeatOwners.length)
       return undefined
     return { ...groups, choices, fixedFeatOwners }
-  }, [calculationContext, rules, selectedRace, selectedSubrace])
+  }, [calculationContext, rules, retainedToolPools, selectedRace, selectedSubrace])
   const abilityOffers = (flexibleRaceAsi ? ([0, 1] as const) : ([0] as const))
     .map((index) =>
       getAsiDisplay(normalizedSelection.race, index, undefined, normalizedSelection.subrace).join(

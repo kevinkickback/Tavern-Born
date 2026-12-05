@@ -10,6 +10,7 @@ import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceM
 import { useLanguageChoiceMutations } from '@/hooks/character/useLanguageChoiceMutations'
 import { useSpellProfileMutations } from '@/hooks/character/useSpellProfileMutations'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
+import { useRetainedToolProficiencyPools } from '@/hooks/data/useGameData'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
@@ -81,6 +82,7 @@ export function CreatorChoices({
   const gameData = useGameDataStore((state) => state.gameData)
   const pickerOpening = useRef({ character, gameData })
   const rules = useFilteredGameData()
+  const retainedToolPools = useRetainedToolProficiencyPools()
   const readAdditionalSkills = useCallback(
     (draft: Character, feats: readonly Feat5e[]) =>
       laterOriginDraft
@@ -132,7 +134,12 @@ export function CreatorChoices({
     toolPools,
     pendingChoices,
     pendingFixedFeats,
-  } = groups ?? getCreatorChoiceGroups(character, rules, scope, context.character, exactChoiceId)
+  } = groups ??
+  getCreatorChoiceGroups(character, rules, scope, {
+    effective: context.character,
+    exactChoiceId,
+    retainedToolPools,
+  })
   const choices = exactRacialSpell ? [] : scopedChoices
   const fixedFeatOwners = exactRacialSpell ? [] : scopedFixedFeats
   const racialProfiles = exactRacialSpell
@@ -374,6 +381,7 @@ export function CreatorChoices({
               name,
               toolPools,
               context.classChoices.catalogs,
+              retainedToolPools,
             )
             if (result) {
               remember(index, name)

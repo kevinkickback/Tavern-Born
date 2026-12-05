@@ -30,6 +30,7 @@ export function updateOriginProficiencyChoice(
   next: string,
   toolPools: ToolProficiencyPools,
   catalogs: ClassChoiceAuthority['catalogs'],
+  retainedToolPools?: ToolProficiencyPools,
 ): CharacterCommandResult | undefined {
   const { domain, id } = choice
   const removal = previous
@@ -49,7 +50,15 @@ export function updateOriginProficiencyChoice(
   const current = removal ? applyCharacterCommandResult(character, removal) : character
   const addition =
     domain === 'tools'
-      ? resolveConcreteToolChoiceCommand(current, choice, next, true, toolPools, catalogs)
+      ? resolveConcreteToolChoiceCommand(
+          current,
+          choice,
+          next,
+          true,
+          toolPools,
+          catalogs,
+          retainedToolPools,
+        )
       : resolveProficiencyChoiceCommand(
           current,
           current.provenance,
@@ -107,6 +116,7 @@ export function replaceCreatorProficiencyChoices(
   authority: {
     feats: readonly Feat5e[]
     languageRules: LanguageChoiceCatalog
+    retainedToolPools?: ToolProficiencyPools
     effectiveCharacter: (draft: Character) => Character
   },
 ): CharacterCommandResult & {
@@ -172,6 +182,7 @@ export function replaceCreatorProficiencyChoices(
               true,
               toolPools,
               catalogs,
+              authority.retainedToolPools,
             )
           : resolveProficiencyChoiceCommand(
               current,

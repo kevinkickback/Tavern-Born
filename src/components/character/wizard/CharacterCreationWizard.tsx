@@ -22,6 +22,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { useRetainedToolProficiencyPools } from '@/hooks/data/useGameData'
 import { useWizardGameData } from '@/hooks/data/useWizardGameData'
 import { useAsyncAction } from '@/hooks/ui/useAsyncAction'
 import { hasAvailableReprintPair } from '@/lib/5etools/reprints'
@@ -169,6 +170,7 @@ export function CharacterCreationWizard({
     (state) => (state.sessionBundledSource ?? state.dataSourceConfig)?.type === 'bundled',
   )
   const gameData = useGameDataStore((state) => state.gameData)
+  const retainedToolPools = useRetainedToolProficiencyPools()
   const [currentStep, setCurrentStep] = useState(1)
   const [completedThrough, setCompletedThrough] = useState(0)
   const activeStep = WIZARD_STEPS[currentStep - 1]
@@ -442,6 +444,7 @@ export function CharacterCreationWizard({
           scope,
           effective,
           calculation.classChoices,
+          retainedToolPools,
         ),
       )
       .filter(
@@ -489,6 +492,7 @@ export function CharacterCreationWizard({
           {
             feats: wizardData.feats,
             languageRules: wizardData,
+            retainedToolPools,
             effectiveCharacter: (draft) =>
               getCachedCharacterCalculationContext(draft, wizardData, gameData?.lookups).character,
           },

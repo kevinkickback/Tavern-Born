@@ -2,7 +2,7 @@ import { type ReactNode, useMemo, useState } from 'react'
 import { StartingEquipmentOffers } from '@/components/character/StartingEquipmentOffers'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
-import { useItemLookup } from '@/hooks/data/useGameData'
+import { useItemLookup, useRetainedToolProficiencyPools } from '@/hooks/data/useGameData'
 import { useStartingEquipmentPolicy } from '@/hooks/data/useStartingEquipment'
 import {
   resolveBackgroundEquipmentBlocks,
@@ -53,10 +53,14 @@ function OriginChoiceDetails({ abilityChoices, ...details }: OriginChoiceDetails
   }, [scope, declaredEquipment, itemLookup, equipmentPolicy])
   const calculation = useCharacterCalculationContext(character)
   const rules = useFilteredGameData()
+  const retainedToolPools = useRetainedToolProficiencyPools()
   const [features, setFeatures] = useState(false)
   const [equipment, setEquipment] = useState(false)
   if (!character || !calculation) return <CreatorChoiceDetails {...details} />
-  const groups = getCreatorChoiceGroups(character, rules, scope, calculation.character)
+  const groups = getCreatorChoiceGroups(character, rules, scope, {
+    effective: calculation.character,
+    retainedToolPools,
+  })
   const initialClass = scope === 'class' ? character.classProgression[0] : undefined
   return (
     <CreatorChoiceDetails
