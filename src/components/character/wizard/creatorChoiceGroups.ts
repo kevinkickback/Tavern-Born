@@ -1,15 +1,20 @@
 import { getFeatureTypes } from '@/lib/5etools/classData'
+import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSetupRules'
 import { decodeProficiencyOption } from '@/lib/5etools/classProficiencyIdentity'
-import { isKnownFeatExpertiseTarget } from '@/lib/5etools/featExpertiseRules'
+import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
+import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
-import { buildSpellLookup } from '@/lib/5etools/lookups'
+import { buildBackgroundLookup, buildRaceLookup, buildSpellLookup } from '@/lib/5etools/lookups'
 import {
+  deriveClassicBackgroundSetupSteps,
   deriveFeatOptionSteps,
   deriveSpellStepsForClass,
+  deriveStrixhavenFeatSteps,
   type FeatOptionStep,
   hasFeatOptions,
 } from '@/lib/5etools/parsers/featOptions'
-import { resolveFeatChoicePool } from '@/lib/calculations/featChoices'
+import { isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
+import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getNormalizedItemTraits } from '@/lib/calculations/itemClassification'
 import { hasArmorProficiency } from '@/lib/calculations/itemEquippable'
 import { is2024OriginLanguageChoice, isCommonLanguage } from '@/lib/calculations/languageOrigin'
@@ -20,7 +25,13 @@ import {
   getCurrentWeaponProficiencies,
   isProficientWithWeapon,
 } from '@/lib/calculations/weaponProficiency'
+import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
+import {
+  getClassicRuneCount,
+  isClassicBackgroundSpellOption,
+  isClassicBackgroundSpellTarget,
+} from '@/lib/character/classicBackgroundFeatSpells'
 import { getClassProficiencyWorkflow } from '@/lib/character/classProficiencyWorkflow'
 import type { ClassChoiceAuthority } from '@/lib/character/commands/classChoiceCommands'
 import type { CreatorProficiencyReplacement } from '@/lib/character/commands/creatorProficiencyChoices'
@@ -351,14 +362,18 @@ function getCreatorFeatOverlaps(
 function canChooseFeatSpells(
   steps: readonly Extract<FeatOptionStep, { kind: 'spells' }>[],
   spells: readonly Spell5e[],
+  matchesClass?: (spell: Spell5e, name: string) => boolean,
 ) {
   if (!steps.length) return true
-  const matches = steps.map((step) => createFeatSpellMatcher(step.chooseFilter))
+  const matches = steps.map((step) =>
+    createFeatSpellMatcher(step.chooseFilter, matchesClass, step.pool),
+  )
   const candidates = spells.filter((spell) => matches.some((match) => match(spell)))
   const { selections } = assignSavedFeatSpells(
     steps,
     candidates.map(({ name, source }) => formatSpellReference(name, source)),
     buildSpellLookup(candidates),
+    matchesClass,
   )
   return steps.every((step, index) => (selections[index]?.length ?? 0) >= step.count)
 }
@@ -369,11 +384,14 @@ export function getCreatorFeatSetupStatus(
   target: FeatOptionTarget,
   feat: Feat5e,
   feats: readonly Feat5e[],
+  catalogs?: ClassChoiceFeatureCatalogs,
+  lookups?: EntityLookupSet,
 ) {
-  const setup = getFeatSetupStatus(character, effective, target, feats)
+  const setup = getFeatSetupStatus(character, effective, target, feats, catalogs, lookups)
   if (
     !setup.complete ||
     !setup.options ||
+    isClassicBackgroundSpellTarget(character, target) ||
     (target.classFeatChoiceId &&
       hasClassFeatSpellSetup(character, target.classFeatChoiceId, target.name, target.source))
   )
@@ -395,15 +413,53 @@ export function hasReachableFeatSetup(
   feat: Feat5e,
   rules: CreatorChoiceCatalog,
 ) {
-  const setup = getCreatorFeatSetupStatus(character, effective, target, feat, rules.feats)
+  const catalogs = {
+    classFeatures: [],
+    subclassFeatures: [],
+    featOriginLookups: {
+      racesByKey: buildRaceLookup(rules.races),
+      backgroundsByKey: buildBackgroundLookup(rules.backgrounds),
+    },
+  }
+  const fixedBackgroundSpells = isClassicBackgroundSpellTarget(character, target)
+  const setup = getCreatorFeatSetupStatus(
+    character,
+    effective,
+    target,
+    feat,
+    rules.feats,
+    catalogs,
+    fixedBackgroundSpells
+      ? { ...catalogs.featOriginLookups, spellsByKey: buildSpellLookup(rules.spells) }
+      : undefined,
+  )
   if (!setup.sourceAvailable || setup.complete) return false
-  const steps = deriveFeatOptionSteps(feat)
+  const additionalClassic = fixedBackgroundSpells && getClassicBackgroundSetupRule(feat)
+  const steps = additionalClassic
+    ? deriveClassicBackgroundSetupSteps(
+        feat,
+        getClassicRuneCount(character),
+        additionalClassic.kind === 'moon' ? undefined : setup.options?.featVariant,
+      )
+    : fixedBackgroundSpells && target.grantVariant && isStrixhavenInitiate(feat.name, feat.source)
+      ? deriveStrixhavenFeatSteps(feat, target.grantVariant)
+      : deriveFeatOptionSteps(feat)
+  const matchesClass = fixedBackgroundSpells
+    ? (spell: Spell5e, name: string) => isClassicBackgroundSpellOption(character, spell, name)
+    : undefined
   const skillPool = isSkilledFeatTarget(target)
     ? getSkilledSkillPool(character, effective, target, rules.feats)
     : ALL_SKILLS
-  const expertiseSkills = isKnownFeatExpertiseTarget(target)
-    ? getFeatExpertiseSkillPool(character, effective, target, setup.options ?? {}, rules.feats)
-    : effective.proficiencies.skills
+  const expertiseSkills = hasExpertiseChoice(feat)
+    ? getFeatExpertiseSkillPool(
+        character,
+        effective,
+        target,
+        setup.options ?? {},
+        rules.feats,
+        catalogs,
+      )
+    : []
   const canGainExpertiseSkill = steps.some(
     (step) => step.kind === 'proficiency' && step.domain === 'skills' && step.count > 0,
   )
@@ -411,15 +467,19 @@ export function hasReachableFeatSetup(
     canChooseFeatSpells(
       steps.filter((step) => step.kind === 'spells'),
       rules.spells,
+      matchesClass,
     ) &&
     steps.every((step) => {
       switch (step.kind) {
         case 'spellcastingClass':
-          return step.classOptions.some(({ name }) =>
-            canChooseFeatSpells(
-              deriveSpellStepsForClass(feat, name).map((pick) => ({ ...pick, kind: 'spells' })),
-              rules.spells,
-            ),
+          return step.classOptions.some(
+            ({ name }) =>
+              (!fixedBackgroundSpells || name === 'Cleric Spells') &&
+              canChooseFeatSpells(
+                deriveSpellStepsForClass(feat, name).map((pick) => ({ ...pick, kind: 'spells' })),
+                rules.spells,
+                matchesClass,
+              ),
           )
         case 'proficiency': {
           const pool =
@@ -444,6 +504,18 @@ export function hasReachableFeatSetup(
         case 'optionalFeature':
           return (rules.optionalfeatures as OptionalFeatureLike[]).some((feature) =>
             getFeatureTypes(feature).includes(step.featureType),
+          )
+        case 'featVariant':
+          return step.options.some((variant) =>
+            canChooseFeatSpells(
+              deriveClassicBackgroundSetupSteps(
+                feat,
+                getClassicRuneCount(character),
+                variant,
+              ).filter((row) => row.kind === 'spells'),
+              rules.spells,
+              matchesClass,
+            ),
           )
         case 'expertise':
           return expertiseSkills.length > 0 || canGainExpertiseSkill
@@ -549,7 +621,8 @@ export function getCreatorChoiceGroups(
     if (domain === 'feats') {
       return (
         choice.selected.length > 0 ||
-        resolveFeatChoicePool(rules.feats, choice.optionPool).eligibleFeats.length > 0
+        resolveCurrentOriginFeatChoicePool(rules.feats, choice, character, rules.backgrounds)
+          .eligibleFeats.length > 0
       )
     }
     if (
@@ -648,7 +721,7 @@ export function getCreatorChoiceGroups(
     ({ target, data, provider }) =>
       target.fixedGrant &&
       data &&
-      hasFeatOptions(data) &&
+      hasFeatOptions(data, isClassicBackgroundSpellTarget(character, target)) &&
       !!provider &&
       isCreatorChoiceOwner(provider, character, scope),
   )

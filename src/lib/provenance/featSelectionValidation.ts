@@ -1,5 +1,5 @@
-import { isKnownFeatExpertiseTarget } from '@/lib/5etools/featExpertiseRules'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
+import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import {
   getSpellNameKey,
   getSpellReferenceKey,
@@ -8,13 +8,16 @@ import {
 import { SPECIAL_SPELL_PROFILE_ID } from '@/lib/calculations/spellProfiles.constants'
 import {
   getFeatOptionSourceTag,
+  getFixedFeatExpertiseSourceTag,
+  isFeatExpertiseOptionGrant,
+  isFixedFeatExpertiseGrant,
+  isSameFeatOptionSource,
   isSameGrantSource,
 } from '@/lib/character/commands/featCommandIdentity'
-import { isFeatExpertiseOptionGrant } from '@/lib/character/featExpertiseSelections'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import type { Character, FeatOptionSelections } from '@/types/character'
 import { getFeatSelectionKey, getSelectedFeatOwnerKey } from './featSelectionIdentity'
-import { normalizeKey } from './normalization'
+import { normalizeKey, normalizeOwnerIdentity } from './normalization'
 import type { SourceTag } from './types'
 
 type Path = Array<string | number>
@@ -72,29 +75,30 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
       for (const domain of ['skills', 'languages', 'tools'] as const) {
         for (const name of feat.options?.[domain] ?? []) {
           const normalized = normalizeKey(name)
+          if (domain === 'skills' && feat.options?.expertiseSkill !== undefined) {
+            // An inactive Expertise feat retains its authored skill choices without grants.
+            const source = getFeatOptionSourceTag({ ...feat, selectionKind: kind })
+            if (
+              !character.provenance.proficiencies.skills[normalized]?.some(
+                (tag) => isFeatExpertiseOptionGrant(tag) && isSameFeatOptionSource(tag, source),
+              )
+            )
+              continue
+          }
           add(domain, normalized)
           if (!hasProficiency(domain, normalized)) invalid.push([...path, 'options', domain])
         }
       }
       if (feat.options?.expertiseSkill) {
-        const skill = normalizeKey(feat.options.expertiseSkill)
-        const expertiseOnly = isKnownFeatExpertiseTarget(feat)
-        for (const domain of expertiseOnly
-          ? (['expertise'] as const)
-          : (['skills', 'expertise'] as const)) {
-          // Current Expertise intent can remain saved while its benefit is suspended.
-          const applied = character.provenance.proficiencies[domain]?.[skill]?.some(
-            (tag) =>
-              tag.sourceType === 'feat' &&
-              tag.grantType === 'choice' &&
-              tag.grantVariant === getSelectedFeatOwnerKey(kind) &&
-              getFeatSelectionKey({ name: tag.sourceName, source: tag.sourceRef }) ===
-                getFeatSelectionKey(feat),
+        const skill = feat.options.expertiseSkill
+        const source = getFeatOptionSourceTag({ ...feat, selectionKind: kind })
+        // The intent can stay saved without a materialized benefit.
+        if (
+          character.provenance.proficiencies.expertise?.[skill]?.some(
+            (tag) => isFeatExpertiseOptionGrant(tag) && isSameGrantSource(tag, source),
           )
-          if (expertiseOnly && !applied) continue
-          add(domain, skill)
-          if (!hasProficiency(domain, skill)) invalid.push([...path, 'options', 'expertiseSkill'])
-        }
+        )
+          add('expertise', skill)
       }
       if (feat.options?.abilityScore) {
         const ability = normalizeAbilityName(feat.options.abilityScore)
@@ -128,9 +132,48 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
   }
 
   let setupOwners: ReturnType<typeof getFeatSetupOwners> | undefined
+  const seenExpertiseGrants = new Set<string>()
   const inspect = (tag: SourceTag, domain: string, key: string, path: Path) => {
     const kind = tag.grantVariant
     const selected = kind?.startsWith('selection:')
+    if (kind?.startsWith('expertise:') || (domain === 'expertise' && tag.sourceType === 'feat')) {
+      setupOwners ??= getFeatSetupOwners(character, [])
+      const variant = /^(expertise:)?fixed:/.test(kind ?? '') ? normalizeOwnerIdentity(kind) : kind
+      const grant = JSON.stringify([
+        domain,
+        key,
+        normalizeOwnerIdentity(tag.sourceName),
+        normalizeOwnerIdentity(tag.sourceRef),
+        variant,
+      ])
+      const fixed = isFixedFeatExpertiseGrant(tag)
+      const valid =
+        ALL_SKILLS.includes(key) &&
+        !seenExpertiseGrants.has(grant) &&
+        (domain === 'skills' || domain === 'expertise') &&
+        hasProficiency(domain, key) &&
+        hasProficiency('skills', key) &&
+        setupOwners.some((owner) =>
+          fixed
+            ? isSameFeatOptionSource(tag, getFixedFeatExpertiseSourceTag(owner.target)) &&
+              (domain === 'skills' ||
+                (character.provenance.proficiencies.skills[key] ?? []).some(
+                  (foundation) =>
+                    isFixedFeatExpertiseGrant(foundation) &&
+                    isSameFeatOptionSource(tag, foundation),
+                ))
+            : domain === 'expertise' &&
+              isFeatExpertiseOptionGrant(tag) &&
+              owner.options?.expertiseSkill === key &&
+              isSameFeatOptionSource(tag, getFeatOptionSourceTag(owner.target)),
+        )
+      if (!valid) {
+        invalid.push(path)
+        return
+      }
+      seenExpertiseGrants.add(grant)
+      if (fixed) return
+    }
     if (selected && (tag.sourceType !== 'feat' || tag.grantType !== 'choice')) {
       const owner = owners.get(
         ownerKey(kind ?? '', { name: tag.sourceName, source: tag.sourceRef }),
@@ -157,7 +200,7 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
       if (
         !setupOwners.some(
           (owner) =>
-            isSameGrantSource(tag, getFeatOptionSourceTag(owner.target)) &&
+            isSameFeatOptionSource(tag, getFeatOptionSourceTag(owner.target)) &&
             owner.options?.skills?.some((skill) => normalizeKey(skill) === key),
         )
       ) {
@@ -196,7 +239,12 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
   const inspectMapEntry = (tag: SourceTag, domain: string, key: string, path: Path) => {
     const normalized = domain === 'spells' ? getSpellNameKey(key) : normalizeKey(key)
     // Commands remove benefits by canonical map key; admission must not hide an alias there.
-    if (tag.grantVariant?.startsWith('selection:') && (!normalized || key !== normalized)) {
+    if (
+      (tag.grantVariant?.startsWith('selection:') ||
+        tag.grantVariant?.startsWith('expertise:') ||
+        (domain === 'expertise' && tag.sourceType === 'feat')) &&
+      (!normalized || key !== normalized)
+    ) {
       invalid.push(path)
       return
     }

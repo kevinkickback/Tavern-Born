@@ -1,45 +1,98 @@
-import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import { ALL_SKILLS } from '@/lib/calculations/skillNames'
+import { normalizeKey } from '@/lib/provenance/normalization'
 import type { Feat5e } from '@/types/5etools'
-import { getFeatureSourceDigest } from './featureSourceAudit'
+import { asArray, asObject } from './parsers/shared'
 
-const AUDITED = new Map([
-  ['["boon of skill","xphb"]', '3e2c29366925ebe97c08583119428e720d0115de7b7dba4658019c4b4e6f1c29'],
-  ['["echoing soul","rhw"]', '2326010c131e692ffa081bde74c15340342e6c359c06b6fe84eba278b63cf7d6'],
-  ['["prodigy","xge"]', '4bf7dd0e61830d35e939fb809a121782ba27be47a62f27e0adeb5ebad39013d5'],
-  ['["skill expert","tce"]', '20a03fd66a9b72855418c08e4759208b87afa041d81230e1b8f3c23ff64b0627'],
-  ['["skill expert","xphb"]', '6189148397584b48ded9f5d542b8de41fe77d819911423adff73b2de5e300c35'],
-])
-const cache = new WeakMap<Feat5e, boolean>()
-export const FEAT_EXPERTISE_TARGETS = [
-  { name: 'Boon of Skill', source: 'XPHB' },
-  { name: 'Echoing Soul', source: 'RHW' },
-  { name: 'Prodigy', source: 'XGE' },
-  { name: 'Skill Expert', source: 'TCE' },
-  { name: 'Skill Expert', source: 'XPHB' },
-] as const
-export const isKnownFeatExpertiseTarget = (feat: { name: string; source?: string }) =>
-  AUDITED.has(getFeatSelectionKey(feat))
+const twoSkillRule = 'You have proficiency in two skills of your choice.'
+const linkedExpertiseRule =
+  'In addition, choose one skill you have proficiency in. You gain {@variantrule Expertise|XPHB} in that skill. Whenever you finish a {@variantrule Long Rest|XPHB}, you can change your choice for this benefit.'
 
-/** Only the supported one-pick source shape requests a player Expertise decision. */
+function featRuleLines(feat: Feat5e) {
+  return asArray(feat.entries).flatMap((entry) => {
+    if (typeof entry === 'string') return [entry]
+    const section = asObject(entry)
+    if (section.type !== 'entries' && section.type !== 'list') return []
+    return asArray(section.type === 'entries' ? section.entries : section.items).filter(
+      (line): line is string => typeof line === 'string',
+    )
+  })
+}
+
+/** 5etools' one-pick form requests a player choice; a fixed skill key never does. */
 export function hasExpertiseChoice(feat: Feat5e): boolean {
+  const blocks = asArray(feat.expertise)
+  const rule = asObject(blocks[0])
   return (
-    Array.isArray(feat.expertise) &&
-    feat.expertise.length === 1 &&
-    !!feat.expertise[0] &&
-    typeof feat.expertise[0] === 'object' &&
-    Object.keys(feat.expertise[0]).length === 1 &&
-    feat.expertise[0].anyProficientSkill === 1
+    !feat.sourceIdentityConflict &&
+    blocks.length === 1 &&
+    Object.keys(rule).length === 1 &&
+    rule.anyProficientSkill === 1
   )
 }
 
-/** Audited complete printing, declaration, skill boundary and ordered rules body. */
-export function isAuditedFeatExpertise(feat: Feat5e): boolean {
-  const cached = cache.get(feat)
-  if (cached !== undefined) return cached
-  const valid =
+/** Share the same source-backed proficiency picks between the wizard and its validation. */
+export function getFeatSkillChoiceBlocks(feat: Feat5e) {
+  const blocks = asArray(feat.skillProficiencies).map(asObject)
+  const allowsExpertise = hasExpertiseChoice(feat)
+  return blocks.flatMap(({ choose, any }) => {
+    const rule = asObject(choose)
+    if (Array.isArray(rule.from)) {
+      const count = rule.count ?? 1
+      if (
+        typeof count === 'number' &&
+        Number.isSafeInteger(count) &&
+        count > 0 &&
+        rule.from.every((name) => typeof name === 'string')
+      )
+        return [{ count, pool: rule.from.includes('anySkill') ? [] : (rule.from as string[]) }]
+    }
+    if (allowsExpertise && typeof any === 'number' && Number.isSafeInteger(any) && any > 0) {
+      // The mirror stores one for Channeled Prowess. The adjacent authored clauses specify two.
+      const lines = any === 1 && blocks.length === 1 ? featRuleLines(feat) : []
+      const twoSkills = lines.some(
+        (line, index) => line === twoSkillRule && lines[index + 1] === linkedExpertiseRule,
+      )
+      return [{ count: twoSkills ? 2 : any, pool: [] }]
+    }
+    return []
+  })
+}
+
+export function getFixedFeatExpertise(feat: Feat5e) {
+  if (feat.sourceIdentityConflict) return undefined
+  const skillBlocks = asArray(feat.skillProficiencies)
+  if (skillBlocks.length !== 1) return undefined
+  const skills = Object.entries(asObject(skillBlocks[0]))
+  const lines = featRuleLines(feat)
+  if (
     hasExpertiseChoice(feat) &&
-    AUDITED.get(getFeatSelectionKey(feat)) ===
-      getFeatureSourceDigest([feat.expertise, feat.skillProficiencies, feat.entries], false)
-  cache.set(feat, valid)
-  return valid
+    skills.length === ALL_SKILLS.length &&
+    skills.every(([name, value]) => value === true && ALL_SKILLS.includes(name)) &&
+    lines.includes('You gain proficiency in all skills.')
+  )
+    return { skills: ALL_SKILLS }
+
+  const expertise = asArray(feat.expertise)
+  const [skill] = skills
+  if (
+    skills.length !== 1 ||
+    skill[1] !== true ||
+    !ALL_SKILLS.includes(skill[0]) ||
+    expertise.length !== 1 ||
+    Object.keys(asObject(expertise[0])).length !== 1 ||
+    asObject(expertise[0])[skill[0]] !== true
+  )
+    return undefined
+
+  const matchers = [
+    /^You have proficiency in the \{@skill ([^|{}]+)\|XPHB\} skill, if you lack it\. You also gain \{@variantrule Expertise\|XPHB\} in that skill\.$/i,
+    /^You gain \{@variantrule Proficiency\|XPHB\} in the \{@skill ([^|{}]+)\|XPHB\} skill if you don't already have it\. You also gain \{@variantrule Expertise\|XPHB\} in \{@skill \1\|XPHB\}\.$/i,
+  ]
+  if (
+    !lines.some((line) =>
+      matchers.some((regex) => normalizeKey(regex.exec(line)?.[1]) === skill[0]),
+    )
+  )
+    return undefined
+  return { skills: [skill[0]], expertise: skill[0] }
 }

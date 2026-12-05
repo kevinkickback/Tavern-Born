@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+import { PDFDocument } from '@cantoo/pdf-lib'
 import { expect, type Page, test } from '@playwright/test'
 import { normalizeClassRules } from '@/lib/5etools/classRuleNormalization'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
@@ -168,7 +170,7 @@ const PROGRESSION_GAME_DATA_BASE: GameData = {
     },
   ],
   feats: [
-    { name: 'Alert', source: 'PHB', entries: ['You are always on the lookout for danger.'] },
+    { name: 'Alert', source: 'PHB', entries: ['You gain a +5 bonus to initiative.'] },
     {
       name: 'Alert',
       source: 'XPHB',
@@ -1066,7 +1068,7 @@ test('Creator hides the Wizard spell picker when full and reopens a choice from 
 
 test('@golden 2014 Variant Human Arcane Trickster progresses from creation through level 20', async ({
   page,
-}) => {
+}, testInfo) => {
   test.setTimeout(180_000)
   page.setDefaultTimeout(10_000)
   await page.goto('/')
@@ -1077,8 +1079,9 @@ test('@golden 2014 Variant Human Arcane Trickster progresses from creation throu
   })
   await page.reload()
 
+  const name = 'Golden Arcane Trickster'
   await createCharacter(page, {
-    name: 'Golden Arcane Trickster',
+    name,
     rulesetButton: /5e Legacy/,
     raceSource: 'PHB',
     className: 'Rogue',
@@ -1088,7 +1091,25 @@ test('@golden 2014 Variant Human Arcane Trickster progresses from creation throu
     subrace: 'Variant',
     racialBonuses: ['DEX', 'INT'],
   })
-  await selectCharacterFromHome(page, 'Golden Arcane Trickster')
+  const assertOrigin = async () => {
+    const saved = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+    const character = saved.find((row) => row.name === name)
+    const owner = { sourceType: 'subrace', sourceName: 'Variant', sourceRef: 'PHB' }
+    expect(character).toMatchObject({ race: 'Human', raceSource: 'PHB', subrace: 'Variant' })
+    expect(character?.provenance.choices).toContainEqual(
+      expect.objectContaining({
+        domain: 'feats',
+        sourceTag: expect.objectContaining(owner),
+        selectedRefs: [{ name: 'Alert', source: 'PHB' }],
+        status: 'resolved',
+      }),
+    )
+    expect(character?.provenance.proficiencies.skills.acrobatics).toContainEqual(
+      expect.objectContaining({ ...owner, grantType: 'choice' }),
+    )
+  }
+  await assertOrigin()
+  await selectCharacterFromHome(page, name)
 
   await levelClassTo(page, 3, new Set([3]))
   await chooseSubclass(page, 3, 'Arcane Trickster', 'Choose Roguish Archetype')
@@ -1105,13 +1126,27 @@ test('@golden 2014 Variant Human Arcane Trickster progresses from creation throu
 
   await page.getByRole('link', { name: 'Spells', exact: true }).click()
   await expect(page.getByText('Rogue', { exact: true }).first()).toBeVisible()
-  await saveReloadAndAssertReady(
-    page,
-    'Golden Arcane Trickster',
-    TRICKSTER_SPELLS,
-    'Rogue',
-    'PHB',
-    'Arcane Trickster',
+  await saveReloadAndAssertReady(page, name, TRICKSTER_SPELLS, 'Rogue', 'PHB', 'Arcane Trickster')
+  await assertOrigin()
+  const summary = page.getByRole('region', { name: 'Character overview' })
+  await expect(summary.getByText('Initiative', { exact: true }).locator('..')).toContainText('+8')
+
+  await page.getByRole('button', { name: 'Character Sheet' }).click()
+  await page.getByRole('link', { name: '5e (2014) Wizards of the Coast' }).click()
+  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  const downloading = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
+  const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
+  if (await preflight.isVisible())
+    await preflight.getByRole('button', { name: 'Download PDF' }).click()
+
+  const pdfPath = testInfo.outputPath('variant-human-2014.pdf')
+  await (await downloading).saveAs(pdfPath)
+  const form = (await PDFDocument.load(await readFile(pdfPath))).getForm()
+  expect(form.getTextField('Initiative').getText()).toBe('+8')
+  expect(form.getCheckBox('Check Box 23').isChecked()).toBe(true)
+  expect(form.getTextField('Feat+Traits').getText()).toContain(
+    'Alert: You gain a +5 bonus to initiative.',
   )
 })
 

@@ -12,7 +12,11 @@ import {
 } from './classChoiceOptions'
 import { refreshClassProficiencyState } from './classProficiencySelections'
 import { getClassProficiencyWorkflow } from './classProficiencyWorkflow'
-import { getFeatOptionSourceTag, isSameGrantSource } from './commands/featCommandIdentity'
+import {
+  getFeatOptionSourceTag,
+  isFixedFeatExpertiseGrant,
+  isSameGrantSource,
+} from './commands/featCommandIdentity'
 import { getFeatExpertiseOwners, getFeatExpertiseSkillPool } from './featExpertiseSelections'
 
 export interface ExpertiseAuthority {
@@ -36,7 +40,7 @@ export function getSkillExpertiseChoices(saved: Character, authority: ExpertiseA
   const classOwners = getClassProficiencyWorkflow(effective, classes, catalogs).filter(
     (row) => row.domain === 'expertise',
   )
-  const featOwners = getFeatExpertiseOwners(saved, feats)
+  const featOwners = getFeatExpertiseOwners(saved, feats, catalogs)
   const actions: Record<string, SkillExpertiseAction[]> = {}
   const rows: SourceRow[] = []
   let remaining = 0
@@ -149,6 +153,7 @@ export function getSkillExpertiseChoices(saved: Character, authority: ExpertiseA
         owner.target,
         owner.options ?? {},
         feats,
+        catalogs,
         knownSkills,
       )) {
         if (
@@ -211,7 +216,9 @@ export function getSkillExpertiseChoices(saved: Character, authority: ExpertiseA
       rows.push({
         category: 'Expertise',
         itemName: name,
-        attribution: formatSourceType(tag.sourceType),
+        attribution: isFixedFeatExpertiseGrant(tag)
+          ? `${tag.sourceName} (${tag.sourceRef})`
+          : formatSourceType(tag.sourceType),
         sourceTypes: [tag.sourceType],
         isPending: false,
       })

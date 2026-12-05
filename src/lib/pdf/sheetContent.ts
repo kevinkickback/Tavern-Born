@@ -4,7 +4,11 @@ import { CHARACTER_SHEET_CAPACITIES } from './characterSheetCapacities'
 import { paginateOfficial2014SpellPages } from './characterSheetMapping2014Official'
 import { getOptionalCharacterSheetPages } from './characterSheetPages'
 import { getCharacterSheetTemplate } from './characterSheetTemplates'
-import type { CharacterSheetSpellRow, CharacterSheetViewModel } from './characterSheetViewModel'
+import {
+  type CharacterSheetSpellRow,
+  type CharacterSheetViewModel,
+  formatSheetFeatName,
+} from './characterSheetViewModel'
 import { formatSheetResource } from './classResourceSheetRules'
 import type {
   CharacterSheetPageOptions,
@@ -241,12 +245,10 @@ export function planSheetContent(
         ).map((action) => ({ ...action, active: true })),
       )
     }
-    feats = select('feats', 'Feat cards', vm.feats, 4, (feat) => ({
-      id: feat.id,
-      name: feat.name,
-      detail: feat.source,
-      text: `${feat.name}\n${feat.description}`,
-    }))
+    feats = select('feats', 'Feat cards', vm.feats, 4, (feat) => {
+      const name = formatSheetFeatName(feat)
+      return { id: feat.id, name, detail: feat.source, text: `${name}\n${feat.description}` }
+    })
     magicItems = select(
       'magic-items',
       'Magic item cards',

@@ -22,6 +22,7 @@ import {
 import { getCharacterClassResources } from '@/lib/calculations/classResources'
 import { getEffectiveDefensiveTraits } from '@/lib/calculations/defensiveTraits'
 import type { EffectResolutionContext } from '@/lib/calculations/effects'
+import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getProficiencyBonus } from '@/lib/calculations/gameRules'
 import { getHitDiceUsedTotal, getHitDiePoolId } from '@/lib/calculations/hitDice'
 import {
@@ -63,9 +64,15 @@ import type { AtWillInvocationSpellStatus } from '@/lib/character/atWillInvocati
 import { getClassChoiceFeatureId, getFeatureOwnerKey } from '@/lib/character/classChoiceIdentity'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceOptions'
 import { effectiveDeclaredEntries } from '@/lib/character/classFeatureActivityView'
+import {
+  isClassicBackgroundFeatGrant,
+  resolveCurrentClassicBackgroundFeat,
+} from '@/lib/character/classicBackgroundFeatAuthority'
+import { isSameGrantSource } from '@/lib/character/commands/featCommandIdentity'
 import { getCompanionSelectionStates } from '@/lib/character/companionSelections'
 import { isDeclaredRevisedInvocationOption } from '@/lib/character/declaredInvocationPrerequisites'
 import { getEffectiveClassChoiceFeatureRoutes } from '@/lib/character/effectiveClassChoiceFeatures'
+import { getCurrentOriginFeatGrants } from '@/lib/character/featPrerequisiteEvidence'
 import {
   getFeatureOptionSelectionStates,
   summarizeFeatureOptionSelectionGroups,
@@ -88,6 +95,12 @@ import {
 } from '@/lib/characterUtils'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { renderEntriesToText } from '@/lib/entryText'
+import { resolveFixedFeatGrant } from '@/lib/featGrants'
+import {
+  getFeatSelectionKey,
+  isExactOriginFeatChoice,
+} from '@/lib/provenance/featSelectionIdentity'
+import { toDisplayName } from '@/lib/provenance/normalization'
 import type {
   Background5e,
   Class5e,
@@ -139,7 +152,7 @@ interface CharacterSheetWeaponRow {
 interface CharacterSheetSpellcastingSource extends SpellcastingNumbers {
   sourceName: string
   source: string
-  sourceType: 'class' | 'racial'
+  sourceType: 'class' | 'racial' | 'feat' | 'unassigned'
   classDetail?: SpellcastingClassDetail
 }
 
@@ -185,7 +198,7 @@ export interface CharacterSheetViewModel {
   combinedSpellLayout?: boolean
   equipmentForSheet?: Equipment[]
   character: Character
-  feats: Feat[]
+  feats: Array<Feat & { selectedBenefit?: string }>
   level: number
   classSummary: string
   subclassSummary: string
@@ -458,7 +471,7 @@ export function withoutSheetDescriptions(vm: CharacterSheetViewModel): Character
     ...vm,
     racialTraitsSummary: buildRacialTraitsSummary(vm.character, vm.mergedRace, false),
     ...buildFeatureSummaries(vm, false),
-    featsSummary: vm.feats.map((feat) => feat.name).join('\n'),
+    featsSummary: vm.feats.map(formatSheetFeatName).join('\n'),
     feats: vm.feats.map((feat) => ({ ...feat, description: '' })),
     magicItems: vm.magicItems.map((item) => ({ ...item, description: '' })),
     equipmentForSheet: (vm.equipmentForSheet ?? vm.character.equipment).map((item) => ({
@@ -641,6 +654,7 @@ function buildSpellRows(
   statuses: readonly ManagedClassSpellStatus[],
   fixedStatuses: readonly ClassFixedSpellStatus[],
   invocationSpells: readonly AtWillInvocationSpellStatus[],
+  featCasting?: CharacterCalculationContext['featCasting'],
 ): CharacterSheetSpellRow[] {
   const prepared = new Set<string>()
   const cantrips = new Set<string>()
@@ -683,6 +697,9 @@ function buildSpellRows(
   const references = profiles.flatMap(spellProfileReferences)
   references.push(...invocationSpells.map((row) => row.reference))
   const ordinaryKeys = new Set(references.map((reference) => getSpellReferenceKey(reference)))
+  const featUse = profiles.some(({ id }) => id === featCasting?.profile.id)
+    ? (featCasting?.spellUses ?? [])
+    : []
   const castOnlyRules = new Map(
     fixedCasting.flatMap((row) =>
       row.active && row.castOnly ? [[getSpellReferenceKey(row.reference), row.castOnly]] : [],
@@ -703,13 +720,23 @@ function buildSpellRows(
         (row) => getSpellReferenceKey(row.reference) === key,
       )
       const spell = invocations[0]?.spell ?? resolveSpellReference(reference, spellsByKey)
+      const featCast = featUse.find((use) => getSpellReferenceKey(use.reference) === key)
+      const materialWaived =
+        !!featCast?.ignoresMaterial &&
+        !profiles.some(
+          (profile) =>
+            profile.id !== featCasting?.profile.id &&
+            spellProfileReferences(profile).some((ref) => getSpellReferenceKey(ref) === key),
+        )
       const castOnly = ordinaryKeys.has(key) ? undefined : castOnlyRules.get(key)
       const castingTime = castOnly?.castingTime ?? (spell ? formatCastingTime(spell.time) : '')
       const duration = castOnly?.duration ?? (spell ? formatDuration(spell.duration) : '')
       const components =
         spell && !castOnly?.ignoresComponents
           ? formatComponents(
-              castOnly?.ignoresMaterial ? { ...spell.components, m: undefined } : spell.components,
+              castOnly?.ignoresMaterial || materialWaived
+                ? { ...spell.components, m: undefined }
+                : spell.components,
             )
           : ''
       const separator = reference.lastIndexOf('|')
@@ -717,6 +744,7 @@ function buildSpellRows(
       const castingNote = [
         ...getManagedSpellCastingNotes(statuses, reference),
         ...getFixedClassSpellCastingNotes(fixedCasting, reference),
+        ...(featCast ? [featCast.note] : []),
         ...invocations.map(({ featureName, rules }) => `${featureName}: ${rules}`),
       ].join(' ')
       return {
@@ -724,7 +752,9 @@ function buildSpellRows(
         name: spell?.name ?? fallbackName,
         // Keep a cast-only route distinct from an ordinary prepared or learned spell.
         prepared: prepared.has(key) || invocations.length > 0,
-        ...(castOnlyRules.has(key) && { castOnly: true as const }),
+        ...((castOnlyRules.has(key) || (featCast && spell?.level !== 0)) && {
+          castOnly: true as const,
+        }),
         level: spell
           ? spell.level === 0
             ? 'C'
@@ -745,9 +775,18 @@ function buildSpellRows(
         concentration: spell?.duration.some((duration) => duration.concentration) ?? false,
         ritual: castOnly?.castingTime
           ? /^Ritual(?: only)?$/i.test(castOnly.castingTime)
-          : isRitualSpell(spell),
+          : (!featCast ||
+              profiles.some(
+                (profile) =>
+                  profile.id !== featCasting?.profile.id &&
+                  spellProfileReferences(profile).some((ref) => getSpellReferenceKey(ref) === key),
+              )) &&
+            isRitualSpell(spell),
         material:
-          !castOnly?.ignoresComponents && !castOnly?.ignoresMaterial && !!spell?.components?.m,
+          !castOnly?.ignoresComponents &&
+          !castOnly?.ignoresMaterial &&
+          !materialWaived &&
+          !!spell?.components?.m,
       }
     })
     .sort((left, right) => {
@@ -789,12 +828,158 @@ function buildDefensiveTraits(
   ]
 }
 
-function getSelectedFeats(character: Character): Feat[] {
-  return [
+const ORIGIN_FEAT_OWNERS = new Set(['race', 'subrace', 'background'])
+
+export function formatSheetFeatName(feat: CharacterSheetViewModel['feats'][number]) {
+  return feat.selectedBenefit ? `${feat.name} (${feat.selectedBenefit})` : feat.name
+}
+
+function getSheetFeats(
+  character: Character,
+  sheetLookups: EntityLookupSet,
+  currentLookups: EntityLookupSet,
+  {
+    giantStrike,
+    planarInfusion,
+  }: Pick<CharacterCalculationContext, 'giantStrike' | 'planarInfusion'>,
+): CharacterSheetViewModel['feats'] {
+  const selected: CharacterSheetViewModel['feats'] = [
     ...(character.feats ?? []),
     ...(character.specialFeats ?? []),
     ...(character.classFeatChoices ?? []).flatMap((choice) => choice.feats),
-  ]
+  ].map((feat) => ({
+    ...feat,
+    description:
+      feat.description?.trim() ||
+      renderEntriesToText(resolveFeatReference(feat, sheetLookups)?.entries),
+  }))
+  const seen = new Set(selected.map(getFeatSelectionKey))
+  const catalog = Object.values(sheetLookups.featsByKey ?? {})
+  const currentFeats = Object.values(currentLookups.featsByKey ?? {})
+  const liveStrikeKey =
+    giantStrike && getFeatSelectionKey({ name: giantStrike.feat, source: giantStrike.source })
+  const liveInfusionKey =
+    planarInfusion &&
+    getFeatSelectionKey({ name: planarInfusion.feat, source: planarInfusion.source })
+  const unavailableOriginFeats = new Map<string, number>()
+  let currentOriginGrants: ReturnType<typeof getCurrentOriginFeatGrants> | undefined
+  const addOriginFeat = (
+    key: string,
+    row: CharacterSheetViewModel['feats'][number],
+    available: boolean,
+  ) => {
+    if (seen.has(key)) {
+      if (row.selectedBenefit) {
+        const index = selected.findIndex((feat) => getFeatSelectionKey(feat) === key)
+        if (index >= 0) {
+          selected[index] = {
+            ...selected[index],
+            selectedBenefit: row.selectedBenefit,
+            description: row.description,
+          }
+        }
+      }
+      return
+    }
+    const previous = unavailableOriginFeats.get(key)
+    if (available) {
+      seen.add(key)
+      if (previous === undefined) selected.push(row)
+      else selected[previous] = row
+    } else if (previous === undefined) {
+      unavailableOriginFeats.set(key, selected.length)
+      selected.push(row)
+    }
+  }
+  // Origin feats live in provenance. Project them without creating saved feat selections.
+  for (const [name, tags] of Object.entries(character.provenance?.feats ?? {})) {
+    for (const tag of tags) {
+      const { sourceType, grantType, grantSource } = tag
+      if (grantType !== 'fixed' || !grantSource?.trim()) continue
+      if (!ORIGIN_FEAT_OWNERS.has(sourceType)) continue
+      const key = getFeatSelectionKey({ name, source: grantSource })
+      if (seen.has(key) && key !== liveStrikeKey && key !== liveInfusionKey) continue
+      const { feat, source } = resolveFixedFeatGrant(catalog, name, tag)
+      const scoped = isClassicBackgroundFeatGrant(character, tag)
+      const active = scoped
+        ? resolveCurrentClassicBackgroundFeat(
+            character,
+            name,
+            tag,
+            currentLookups.featExpertiseFeats ?? currentFeats,
+            currentLookups,
+          )
+        : feat
+      const strike =
+        active && giantStrike?.feat === active.name && giantStrike.source === active.source
+          ? giantStrike
+          : undefined
+      const plane =
+        active && planarInfusion?.feat === active.name && planarInfusion.source === active.source
+          ? planarInfusion
+          : undefined
+      addOriginFeat(
+        key,
+        {
+          id: `origin-feat:${key}`,
+          name: feat?.name ?? toDisplayName(name),
+          source,
+          selectedBenefit: strike?.name ?? plane?.name,
+          description: strike
+            ? renderEntriesToText(strike.entries)
+            : [
+                plane ? `You have ${plane.resistance} resistance.` : '',
+                renderEntriesToText(active?.entries),
+              ]
+                .filter(Boolean)
+                .join('\n\n'),
+        },
+        !scoped || !!active,
+      )
+    }
+  }
+  for (const choice of character.provenance?.choices ?? []) {
+    if (choice.domain !== 'feats' || !ORIGIN_FEAT_OWNERS.has(choice.sourceTag.sourceType)) continue
+    let currentChoice: typeof choice | undefined = choice
+    if (!isExactOriginFeatChoice(choice)) {
+      currentOriginGrants ??= getCurrentOriginFeatGrants(character, currentLookups)
+      const current = currentOriginGrants.choices.filter(
+        ({ domain, id, sourceTag }) =>
+          domain === 'feats' && id === choice.id && isSameGrantSource(sourceTag, choice.sourceTag),
+      )
+      currentChoice =
+        current.length === 1 && choice.chooseCount === current[0].chooseCount
+          ? current[0]
+          : undefined
+    }
+    const eligible = currentChoice
+      ? resolveCurrentOriginFeatChoicePool(
+          currentFeats,
+          currentChoice,
+          character,
+          Object.values(currentLookups.backgroundsByKey ?? {}),
+        ).eligibleFeats
+      : []
+    for (const reference of choice.selectedRefs ?? []) {
+      if (!reference.name.trim() || !reference.source?.trim()) continue
+      const key = getFeatSelectionKey(reference)
+      if (seen.has(key)) continue
+      const matches = eligible.filter((feat) => getFeatSelectionKey(feat) === key)
+      const feat =
+        matches.length === 1 && !matches[0].sourceIdentityConflict ? matches[0] : undefined
+      addOriginFeat(
+        key,
+        {
+          id: `origin-feat:${key}`,
+          name: feat?.name ?? reference.name.trim(),
+          source: feat?.source ?? reference.source.trim(),
+          description: renderEntriesToText(feat?.entries),
+        },
+        !!feat,
+      )
+    }
+  }
+  return selected
 }
 
 function isMagicItem(item: Equipment): boolean {
@@ -832,12 +1017,7 @@ export function projectCharacterSheetViewModel(
   const classResourceSummary = unlimitedWildShape
     ? 'Wild Shape (Archdruid): Unlimited uses.'
     : undefined
-  const feats = getSelectedFeats(character).map((feat) => ({
-    ...feat,
-    description:
-      feat.description?.trim() ||
-      renderEntriesToText(resolveFeatReference(feat, rawLookups)?.entries),
-  }))
+  const feats = getSheetFeats(character, rawLookups, primaryLookups, calculationContext)
   const magicEquipment = character.equipment.filter(isMagicItem)
   const needsDescription = magicEquipment.filter((item) => !item.description?.trim() && item.source)
   const itemRules = resolveItemReferences(needsDescription, rawLookups.itemLookup)
@@ -911,6 +1091,10 @@ export function projectCharacterSheetViewModel(
   const raceResolution = calculationContext.raceResolution
   const background = calculationContext.background
   const spellcastingDetails = calculationContext.classCasting.details
+  const { featCasting } = calculationContext
+  const spellProfiles = featCasting
+    ? [...character.spells.spellProfiles, featCasting.profile]
+    : character.spells.spellProfiles
   const currentClasses =
     primaryLookups.classChoiceClasses ?? Object.values(primaryLookups.classesByKey ?? {})
   const noncastingClassSpellProfiles = character.classProgression.flatMap((entry) => {
@@ -951,7 +1135,27 @@ export function projectCharacterSheetViewModel(
     )
       .filter((detail) => racialProfilesWithSpells.has(detail.profileId))
       .map((detail) => ({ ...detail, sourceType: 'racial' as const })),
+    ...(featCasting ? [{ ...featCasting.detail, sourceType: 'feat' as const }] : []),
   ]
+  const unassignedSpellProfiles = spellProfiles.filter(
+    (profile) => !spellcastingSources.some((caster) => caster.profileId === profile.id),
+  )
+  const separateUnassignedSpells =
+    spellcastingSources[0]?.sourceType === 'feat' &&
+    unassignedSpellProfiles.some((profile) => spellProfileReferences(profile).length > 0)
+  const spellPageSources = separateUnassignedSpells
+    ? [
+        ...spellcastingSources,
+        {
+          profileId: 'unassigned',
+          sourceName: 'Other Spells',
+          source: '',
+          sourceType: 'unassigned' as const,
+          spellSaveDC: null,
+          spellAttackBonus: null,
+        },
+      ]
+    : spellcastingSources
   const pactBladeRules = getPactOfTheBladeSheetRules(
     character,
     primaryLookups.classChoiceFeatureCatalogs,
@@ -1084,6 +1288,10 @@ export function projectCharacterSheetViewModel(
   )
   const fixedSpells = calculationContext.fixedClassSpellStatuses
   const managedSpellCastingSummaries = [
+    ...(featCasting?.spellUses.map(
+      ({ reference, note }) =>
+        `${reference.replace('|', ' · ')} — ${featCasting.profile.label}: ${note}`,
+    ) ?? []),
     ...calculationContext.managedClassSpellStatuses.flatMap((status) =>
       status.active && status.castingNote
         ? [`${status.choice.target.name} (${status.choice.target.source}): ${status.castingNote}`]
@@ -1202,19 +1410,18 @@ export function projectCharacterSheetViewModel(
     weaponRows: buildWeaponRows(actions),
     actions,
     spellRows: buildSpellRows(
-      character.spells.spellProfiles,
+      spellProfiles,
       rawLookups.spellsByKey ?? {},
       spellcastingDetails,
       calculationContext.managedClassSpellStatuses,
       fixedSpells,
       invocationSpells,
+      featCasting,
     ),
-    spellcastingPages: spellcastingSources.map((detail, index) => {
-      const profiles = character.spells.spellProfiles.filter(
-        (profile) =>
-          profile.id === detail.profileId ||
-          (index === 0 && !spellcastingSources.some((caster) => caster.profileId === profile.id)),
-      )
+    spellcastingPages: spellPageSources.map((detail, index) => {
+      const profiles = spellProfiles.filter((profile) => profile.id === detail.profileId)
+      if (detail.sourceType === 'unassigned' || (index === 0 && !separateUnassignedSpells))
+        profiles.push(...unassignedSpellProfiles)
       return {
         detail,
         spellRows: buildSpellRows(
@@ -1226,6 +1433,7 @@ export function projectCharacterSheetViewModel(
           ),
           fixedSpells,
           invocationSpells.filter((row) => row.profileId === detail.profileId),
+          featCasting,
         ),
       }
     }),
@@ -1261,7 +1469,8 @@ export function projectCharacterSheetViewModel(
     featsSummary: feats
       .map((feat) => {
         const body = feat.description?.trim()
-        return body ? `${feat.name}: ${body}` : feat.name
+        const name = formatSheetFeatName(feat)
+        return body ? `${name}: ${body}` : name
       })
       .join('\n\n'),
     customOrganizationSummary: [

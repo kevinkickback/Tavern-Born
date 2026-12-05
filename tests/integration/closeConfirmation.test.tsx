@@ -145,8 +145,8 @@ describe('close-confirmation preload and application lifecycle', () => {
     act(() => {
       announce('0.8.0')
     })
-    expect(screen.getByRole('heading', { name: 'Downloading v0.7.0...' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'App update available' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Downloading v0.7.0...' })).toBeTruthy()
+    expect(screen.getByText('Update v0.8.0 available')).toBeTruthy()
   })
 
   test('opens the download page through the preload bridge for a release-page update', async () => {
@@ -191,7 +191,7 @@ describe('close-confirmation preload and application lifecycle', () => {
     const open = () => user.click(action)
     await open()
     await user.click(await screen.findByRole('button', { name: 'Download 0.7.0' }))
-    expect(screen.getByRole('heading', { name: 'Downloading v0.7.0...' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Downloading v0.7.0...' })).toBeTruthy()
     act(() => ipcRenderer.emit('update-downloaded', {}, { version: '0.7.0' }))
 
     const dismissals = [
@@ -221,7 +221,7 @@ describe('close-confirmation preload and application lifecycle', () => {
     )
     render(<App />)
     await user.click(await screen.findByRole('button', { name: 'App update available' }))
-    expect(screen.getByRole('dialog', { name: 'Update Ready' })).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: 'Update Ready' })).toBeTruthy()
     expect(bridge.invoke).not.toHaveBeenCalledWith('update:download')
   })
 

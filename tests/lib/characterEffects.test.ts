@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { buildRaceLookup } from '@/lib/5etools/lookups'
+import { buildFeatLookup, buildRaceLookup } from '@/lib/5etools/lookups'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import {
   deriveStructuredFeatEffects,
@@ -8,7 +8,14 @@ import {
   getCharacterEffects,
 } from '@/lib/calculations/characterEffects'
 import { resolveGrantedTrait, resolveNumericEffect } from '@/lib/calculations/effects'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import {
+  removeFeatChoiceCommand,
+  replaceBonusFeatSelectionsCommand,
+  resolveFeatChoiceCommand,
+} from '@/lib/character/commands/featCommands'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
+import { applyFeatGrantBlocks } from '@/lib/provenance/applyFeatAndOptionalFeatureGrants'
 import type { Feat5e, Race5e } from '@/types/5etools'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
@@ -98,6 +105,83 @@ describe('character effect projection', () => {
       { kind: 'condition-immunity', condition: 'test condition' },
     ])
     expect(effects.every((effect) => effect.source.kind === 'feat')).toBe(true)
+  })
+
+  test('classic Alert initiative follows one or more valid elected owners and current rules', () => {
+    const target = { name: 'Alert', source: 'PHB' }
+    const alert: Feat5e = {
+      ...target,
+      entries: [{ type: 'list', items: ['You gain a +5 bonus to initiative.'] }],
+    }
+    const variant: Race5e = { name: 'Variant', source: 'PHB', feats: [{ any: 1 }] }
+    const human: Race5e = { name: 'Human', source: 'PHB', subraces: [variant] }
+    const initial = buildInitialCharacter(
+      { initial: { originSystem: '2014' }, race: human, subrace: variant },
+      new Map(),
+      () => [],
+    )
+    const choiceId = initial.provenance.choices.find(({ domain }) => domain === 'feats')!.id
+    const chosen = applyCharacterCommandResult(
+      initial,
+      resolveFeatChoiceCommand(initial, initial.provenance, choiceId, target),
+    )
+    const both = applyCharacterCommandResult(
+      chosen,
+      replaceBonusFeatSelectionsCommand(chosen, chosen.provenance, [target]),
+    )
+    const current = { racesByKey: buildRaceLookup([human]), featsByKey: buildFeatLookup([alert]) }
+    const initiative = (character: typeof initial, lookup = current) =>
+      createCharacterCalculationContext(character, lookup, current).initiativeModifier
+    const base = initiative(initial)
+    expect(initiative(chosen)).toBe(base + 5)
+    expect(initiative(both)).toBe(base + 5)
+    const origin = chosen.provenance.choices.find(({ id }) => id === choiceId)!
+    const ambiguous = {
+      ...chosen,
+      provenance: {
+        ...chosen.provenance,
+        choices: [
+          ...chosen.provenance.choices,
+          { ...origin, selected: ['Skilled'], selectedRefs: [{ name: 'Skilled', source: 'PHB' }] },
+        ],
+      },
+    }
+    expect(initiative(ambiguous)).toBe(base)
+    expect(initiative(chosen, { ...current, racesByKey: {} })).toBe(base)
+    expect(
+      initiative(chosen, {
+        ...current,
+        featsByKey: buildFeatLookup([{ ...alert, source: 'XPHB' }]),
+      }),
+    ).toBe(base)
+    expect(
+      initiative(chosen, {
+        ...current,
+        featsByKey: buildFeatLookup([{ ...alert, entries: {} as Feat5e['entries'] }]),
+      }),
+    ).toBe(base)
+    expect(initiative(chosen)).toBe(base + 5)
+
+    const removed = applyCharacterCommandResult(
+      both,
+      removeFeatChoiceCommand(both, both.provenance, choiceId, alert.name, alert.source),
+    )
+    expect(initiative(removed)).toBe(base + 5)
+    const cleared = applyCharacterCommandResult(
+      removed,
+      replaceBonusFeatSelectionsCommand(removed, removed.provenance, []),
+    )
+    expect(initiative(cleared)).toBe(base)
+
+    const unconfirmed = applyFeatGrantBlocks(
+      initial.provenance,
+      [{ 'alert|phb': true }, { 'skilled|phb': true }, { 'tough|phb': true }],
+      'background',
+      'Ruined',
+      'BMT',
+    )
+    expect(unconfirmed.feats.alert).toBeDefined()
+    expect(initiative({ ...initial, provenance: unconfirmed })).toBe(base)
   })
 
   test('projects structured item fields and gates every declaration by equipment state', () => {

@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { PDFDocument } from '@cantoo/pdf-lib'
+import { PDFDocument, PDFTextField } from '@cantoo/pdf-lib'
 import { clear, get } from 'idb-keyval'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { hasReachableFeatSetup } from '@/components/character/wizard/creatorChoiceGroups'
 import { createCorpusCapabilityReport } from '@/lib/5etools/capabilityReport'
 import {
   createClassChoiceCoverageMatrix,
@@ -11,24 +12,50 @@ import {
   getPrimaryClassSourceForEdition,
   getSrdClassCohort,
 } from '@/lib/5etools/classChoiceCoverage'
+import { getClassicFixedBackgroundFeat } from '@/lib/5etools/classicBackgroundFeatRules'
 import { findLayerDependencyIssues, loadGameDataSourceStack } from '@/lib/5etools/contentLayers'
 import { FiveEToolsDataLoader } from '@/lib/5etools/dataLoader'
+import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { getItemRulesEntries } from '@/lib/5etools/itemTypeEntries'
+import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseConditions, parseTrapHazards } from '@/lib/5etools/parsers'
+import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import { filterCharacterItems } from '@/lib/5etools/playerItemAvailability'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
+import { auditSpellRouteMultiplicity } from '@/lib/5etools/spellRouteSources'
+import { buildItemLookup } from '@/lib/5etools/startingEquipment'
+import { getStrixhavenSpellRule } from '@/lib/5etools/strixhavenSpellRules'
+import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import {
   getNormalizedItemTraits,
   isSelectableEquipmentItem,
 } from '@/lib/calculations/itemClassification'
+import { buildPrerequisiteSnapshot } from '@/lib/calculations/prerequisites'
+import { ALL_SKILLS } from '@/lib/calculations/skillNames'
+import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
+import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
+import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
 import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import {
+  replaceBonusFeatSelectionsCommand,
+  resolveFeatChoiceCommand,
+} from '@/lib/character/commands/featCommands'
+import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
+import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
+import { setProfileSpells } from '@/lib/character/commands/spellCommands'
+import { getEpicBoonSlots, replaceEpicBoonSelection } from '@/lib/character/epicBoonSlots'
+import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
+import { getSkillExpertiseChoices } from '@/lib/character/skillExpertiseChoices'
 import { buildCompendiumEntries, filterCompendiumEntries } from '@/lib/compendiumEntries'
 import { renderEntriesToText } from '@/lib/entryText'
 import { buildItemDetailFields } from '@/lib/itemDetailFields'
+import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { normalizeSelectableAllowedSources } from '@/lib/sourceCompatibility'
 import { useCharacterStore } from '@/store/characterStore'
-import type { GameData, Item5e } from '@/types/5etools'
-import type { Character } from '@/types/character'
+import type { GameData, Item5e, Race5e } from '@/types/5etools'
+import type { Character, FeatOptionSelections } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import {
@@ -123,6 +150,279 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       },
     )
   })
+
+  it('offers one sourced feat or Dark Gift per revised background and projects the saved choice', async () => {
+    const owners = [
+      ['Haunted One', 'RHW', 'Survivor'],
+      ['Investigator', 'RHW', 'Sharp Eye'],
+      ['Discredited Neural Tuner', 'PL', 'Gathered Whispers'],
+      ['Fabricated Mind', 'PL', 'Echoing Soul'],
+      ['Mutated Commuter', 'PL', 'Aberrant Anatomy'],
+      ['Reconstructed Runaway', 'PL', 'Symbiotic Being'],
+    ] as const
+    const allowedSources = ['XPHB', 'RHW', 'PL']
+    const current = (sources = allowedSources) =>
+      filterCharacterGameData(gameData, { allowedSources: sources, originSystem: '2024' })
+    const catalog = current()
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      background: '',
+      backgroundSource: undefined,
+      allowedSources,
+    })
+    const start = (name: string, source: string) => {
+      const background = catalog.backgrounds.find(
+        (row) => row.name === name && row.source === source,
+      )!
+      return applyCharacterCommandResult(
+        base,
+        applyBackgroundSelectionCommand(base, base.provenance, background, ['b'], new Map()),
+      )
+    }
+    const slot = (character: Character) => {
+      const choices = character.provenance.choices.filter(
+        (row) => row.domain === 'feats' && row.sourceTag.sourceType === 'background',
+      )
+      expect(choices).toHaveLength(1)
+      return choices[0]
+    }
+    const pool = (character: Character, rules = catalog) =>
+      resolveCurrentOriginFeatChoicePool(rules.feats, slot(character), character, rules.backgrounds)
+    const darkGifts = catalog.feats.filter((feat) => feat.category === 'DG').map(({ name }) => name)
+    expect(darkGifts).toHaveLength(9)
+    for (const [name, source, exact] of owners) {
+      const character = start(name, source)
+      expect(slot(character)).toMatchObject({
+        chooseCount: 1,
+        selected: [],
+        sourceTag: { sourceName: name, sourceRef: source },
+        optionPool: expect.arrayContaining(['category:DG']),
+      })
+      expect(
+        Object.values(character.provenance.feats)
+          .flat()
+          .some((grant) => grant.sourceType === 'background'),
+      ).toBe(false)
+      expect(
+        pool(character)
+          .eligibleFeats.map((feat) => feat.name)
+          .sort(),
+      ).toEqual([...new Set([exact, ...darkGifts])].sort())
+    }
+
+    const categoryOnly = start('Spirit Medium', 'RHW')
+    expect(slot(categoryOnly).optionPool).toEqual(['category:DG'])
+    expect(
+      pool(categoryOnly)
+        .eligibleFeats.map(({ name }) => name)
+        .sort(),
+    ).toEqual(darkGifts.sort())
+
+    const haunted = start('Haunted One', 'RHW')
+    const choose = (character: Character, name: string) => {
+      const result = resolveFeatChoiceCommand(
+        character,
+        character.provenance,
+        slot(character).id,
+        { name, source: 'RHW' },
+        pool(character).exactOptionPool,
+      )
+      return characterPersistenceSchema.parse(
+        JSON.parse(JSON.stringify(applyCharacterCommandResult(character, result))),
+      )
+    }
+    expect(
+      resolveFeatChoiceCommand(haunted, haunted.provenance, slot(haunted).id, {
+        name: 'Survivor',
+        source: 'RHW',
+      }).provenanceUpdate,
+    ).toBe(haunted.provenance)
+    const named = choose(haunted, 'Survivor')
+    expect(slot(named).selectedRefs).toEqual([{ name: 'Survivor', source: 'RHW' }])
+    const anatomy = choose(start('Mutated Commuter', 'PL'), 'Aberrant Anatomy')
+    const anatomySkill = (character: Character, rules = catalog) =>
+      createCharacterSheetViewModel(
+        character,
+        gameData.lookups!,
+        buildGameDataLookups(rules),
+      ).skillByName.get('perception')
+    expect(anatomySkill(anatomy)).toMatchObject({ proficient: true, expertise: true })
+    expect(anatomySkill(anatomy, current(['XPHB', 'RHW']))).toMatchObject({
+      proficient: false,
+      expertise: false,
+    })
+    expect(anatomySkill(choose(anatomy, 'Touch of Death'))).toMatchObject({ expertise: false })
+    expect(anatomySkill(anatomy)).toMatchObject({ expertise: true })
+
+    const echoingSoul = choose(start('Fabricated Mind', 'PL'), 'Echoing Soul')
+    const echoingSoulData = catalog.feats.find(({ name }) => name === 'Echoing Soul')!
+    expect(deriveFeatOptionSteps(echoingSoulData)).toEqual([
+      expect.objectContaining({ kind: 'proficiency', domain: 'skills', count: 2 }),
+      expect.objectContaining({ kind: 'proficiency', domain: 'languages', count: 1 }),
+      expect.objectContaining({ kind: 'expertise' }),
+    ])
+    const echoCatalogs = buildClassChoiceFeatureCatalogs(catalog)
+    const echoAuthority = { feats: catalog.feats, classes: catalog.classes, catalogs: echoCatalogs }
+    const echoModel = getSkillExpertiseChoices(echoingSoul, echoAuthority)
+    const echoTarget = { ...echoingSoulData, provenanceChoiceId: slot(echoingSoul).id }
+    const echoSetup = confirmFeatOptionsCommand(
+      echoingSoul,
+      echoTarget,
+      {},
+      {
+        skills: ['nature', 'stealth'],
+        languages: ['Elvish'],
+        expertiseSkill: 'stealth',
+      },
+      { ...echoAuthority, effectiveCharacter: echoModel.effective },
+    )
+    const savedEcho = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(echoingSoul, echoSetup),
+    )
+    expect(savedEcho.proficiencies.skills).toEqual(expect.arrayContaining(['nature', 'stealth']))
+    expect(savedEcho.proficiencies.expertise).toContain('stealth')
+    const providerUnavailable = current(['XPHB', 'RHW'])
+    const withoutProvider = buildClassChoiceFeatureCatalogs(providerUnavailable)
+    const suspended = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        savedEcho,
+        projectProficiencyCommandResult(
+          savedEcho,
+          { characterPatch: {}, provenanceUpdate: savedEcho.provenance },
+          withoutProvider,
+        ),
+      ),
+    )
+    expect(suspended.proficiencies.skills).not.toContain('stealth')
+    expect(suspended.proficiencies.skills).not.toContain('nature')
+    expect(suspended.proficiencies.expertise).not.toContain('stealth')
+    expect(
+      getFeatSetupStatus(suspended, suspended, echoTarget, catalog.feats, withoutProvider),
+    ).toMatchObject({
+      sourceAvailable: false,
+      saved: true,
+      complete: false,
+    })
+    const restoredEcho = getSkillExpertiseChoices(suspended, echoAuthority)
+    expect(restoredEcho.effective.proficiencies.skills).toEqual(
+      expect.arrayContaining(['nature', 'stealth']),
+    )
+    expect(restoredEcho.effective.proficiencies.expertise).toContain('stealth')
+    const replaced = choose(named, 'Touch of Death')
+    expect(slot(replaced).selectedRefs).toEqual([{ name: 'Touch of Death', source: 'RHW' }])
+    expect(replaced.provenance.feats.survivor).toBeUndefined()
+
+    const view = (rules: GameData) =>
+      createCharacterSheetViewModel(replaced, gameData.lookups!, buildGameDataLookups(rules))
+    expect(view(catalog).feats).toContainEqual(
+      expect.objectContaining({
+        name: 'Touch of Death',
+        description: expect.stringContaining('Necrotic'),
+      }),
+    )
+    const withdrawn = current(['XPHB', 'PL'])
+    expect(pool(replaced, withdrawn).eligibleFeats).toEqual([])
+    expect(
+      view(withdrawn).feats.find(({ name }) => name === 'Touch of Death')?.description ?? '',
+    ).toBe('')
+    expect(
+      view(catalog).feats.find(({ name }) => name === 'Touch of Death')?.description,
+    ).toContain('Necrotic')
+    const pdf = await PDFDocument.load(
+      await generateTestCharacterSheet(view(catalog), '2024-official', {
+        pages: { notes: false, spells: false },
+      }),
+    )
+    expect(pdf.getForm().getTextField('Text_60').getText()).toContain('Touch of Death')
+  })
+
+  it('applies automatic and selected Expertise for earned Epic Boons and retracts the replaced boon', () => {
+    const allowedSources = ['XPHB', 'FRHoF']
+    const rules = filterCharacterGameData(gameData, { allowedSources, originSystem: '2024' })
+    const catalogs = buildClassChoiceFeatureCatalogs(rules)
+    const authority = { catalogs, feats: rules.feats, classes: rules.classes }
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources,
+      classProgression: [{ name: 'Ranger', source: 'XPHB', levels: 19 }],
+    })
+    const chooseBoon = (actor: Character, name: string) => {
+      const [slot] = getEpicBoonSlots(actor, catalogs, rules.feats)
+      const feat = rules.feats.find((row) => row.name === name)!
+      return replaceEpicBoonSelection(
+        actor,
+        slot,
+        { feat },
+        {
+          ...authority,
+          prerequisites: buildPrerequisiteSnapshot({ character: actor }),
+        },
+      )
+    }
+    const skills = chooseBoon(base, 'Boon of Skill')
+    const target = { name: 'Boon of Skill', source: 'XPHB', selectionKind: 'ordinary' as const }
+    const model = getSkillExpertiseChoices(skills, authority)
+    expect(model.effective.proficiencies.skills.slice().sort()).toEqual([...ALL_SKILLS].sort())
+    const commit = confirmFeatOptionsCommand(
+      skills,
+      target,
+      {},
+      {
+        abilityScore: 'wis',
+        expertiseSkill: 'arcana',
+      },
+      { ...authority, effectiveCharacter: model.effective },
+    )
+    const saved = characterPersistenceSchema.parse(applyCharacterCommandResult(skills, commit))
+    expect(saved.proficiencies.expertise).toEqual(['arcana'])
+
+    const terror = characterPersistenceSchema.parse(chooseBoon(saved, 'Boon of Terror'))
+    const current = getSkillExpertiseChoices(terror, authority)
+    expect(current.effective.proficiencies.expertise).toEqual(['intimidation'])
+    expect(current.effective.proficiencies.skills).toEqual(['intimidation'])
+    expect(current.featOwners).toEqual([])
+    expect(current.rows).toContainEqual(
+      expect.objectContaining({
+        attribution: 'Boon of Terror (FRHoF)',
+        itemName: 'intimidation',
+      }),
+    )
+    const withdrawn = getSkillExpertiseChoices(terror, { ...authority, feats: [] })
+    expect(withdrawn.effective.proficiencies.expertise).toEqual([])
+
+    const general = chooseBoon(terror, 'Skill Expert')
+    const generalTarget = { ...target, name: 'Skill Expert' }
+    const generalModel = getSkillExpertiseChoices(general, authority)
+    const generalSetup = confirmFeatOptionsCommand(
+      general,
+      generalTarget,
+      {},
+      {
+        abilityScore: 'wis',
+        skills: ['stealth'],
+        expertiseSkill: 'stealth',
+      },
+      { ...authority, effectiveCharacter: generalModel.effective },
+    )
+    const savedGeneral = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(general, generalSetup),
+    )
+    expect(savedGeneral.proficiencies.expertise).toContain('stealth')
+    const withoutDeclaration = { ...catalogs, classFeatureCandidates: new Map() }
+    expect(getEpicBoonSlots(savedGeneral, withoutDeclaration, rules.feats)[0].state).toBe(
+      'unavailable',
+    )
+    const dormant = getSkillExpertiseChoices(savedGeneral, {
+      ...authority,
+      catalogs: withoutDeclaration,
+    })
+    expect(dormant.effective.proficiencies.expertise).not.toContain('stealth')
+    expect(dormant.effective.proficiencies.skills).not.toContain('stealth')
+    expect(
+      getSkillExpertiseChoices(savedGeneral, authority).effective.proficiencies.expertise,
+    ).toContain('stealth')
+  })
+
   it('materializes the pinned public resistance armor pairs as exact inventory items', () => {
     const names = [
       'Breastplate',
@@ -950,5 +1250,808 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         report.movement.structured +
         report.movement.unsupported,
     ).toBe(report.entities.races)
+  })
+
+  it('qualifies classic fixed ownership and Wildspacer Tough through current reopen and export', async () => {
+    const allowedSources = ['PHB', 'AAG', 'DSotDQ', 'XGE']
+    const current = (sources = allowedSources) =>
+      filterCharacterGameData(gameData, { originSystem: '2014', allowedSources: sources })
+    const catalog = current()
+    const itemLookup = buildItemLookup([...catalog.itemsBase, ...catalog.items])
+    const view = (character: Character, rules = catalog) =>
+      createCharacterSheetViewModel(character, gameData.lookups!, buildGameDataLookups(rules))
+    const apply = (character: Character, name: string, source: string) => {
+      const background = catalog.backgrounds.find(
+        (row) => row.name === name && row.source === source,
+      )!
+      return characterPersistenceSchema.parse(
+        JSON.parse(
+          JSON.stringify(
+            applyCharacterCommandResult(
+              character,
+              applyBackgroundSelectionCommand(
+                character,
+                character.provenance,
+                background,
+                ['_'],
+                itemLookup,
+              ),
+            ),
+          ),
+        ),
+      )
+    }
+    const base = makeCharacterFixture({
+      background: '',
+      backgroundSource: undefined,
+      allowedSources,
+    })
+    const wildspacer = apply(base, 'Wildspacer', 'AAG')
+    expect(wildspacer.provenance.feats.tough).toMatchObject([
+      {
+        sourceType: 'background',
+        sourceName: 'Wildspacer',
+        sourceRef: 'AAG',
+        grantType: 'fixed',
+        grantSource: 'phb',
+      },
+    ])
+    expect(view(wildspacer).maxHP - view(base).maxHP).toBe(2)
+    const levelTwo = (character: Character) => ({
+      ...character,
+      classProgression: [{ name: 'Fighter', source: 'PHB', levels: 2 }],
+    })
+    expect(view(levelTwo(wildspacer)).maxHP - view(levelTwo(base)).maxHP).toBe(4)
+    expect(view({ ...wildspacer, maxHitPointsOverride: 15 }).maxHP).toBe(15)
+    expect(view(wildspacer, current(['PHB', 'DSotDQ'])).maxHP).toBe(view(base).maxHP)
+    expect(view(wildspacer, current(['PHB', 'DSotDQ'])).feats).toContainEqual(
+      expect.objectContaining({ name: 'Tough', source: 'PHB', description: '' }),
+    )
+    expect(view(wildspacer).maxHP - view(base).maxHP).toBe(2)
+
+    const earlier = characterPersistenceSchema.parse({
+      ...wildspacer,
+      provenance: { ...wildspacer.provenance, feats: {} },
+    })
+    expect(view(earlier).maxHP - view(base).maxHP).toBe(2)
+    expect(earlier.provenance.feats).toEqual({})
+    const conflicting = characterPersistenceSchema.parse({
+      ...wildspacer,
+      provenance: {
+        ...wildspacer.provenance,
+        feats: { tough: [{ ...wildspacer.provenance.feats.tough[0], sourceRef: 'PHB' }] },
+      },
+    })
+    expect(view(conflicting).maxHP).toBe(view(base).maxHP)
+    expect(view(conflicting).feats).toContainEqual(
+      expect.objectContaining({ name: 'Tough', description: '' }),
+    )
+    const wrongPrinting = characterPersistenceSchema.parse({
+      ...wildspacer,
+      provenance: {
+        ...wildspacer.provenance,
+        feats: { tough: [{ ...wildspacer.provenance.feats.tough[0], grantSource: 'xphb' }] },
+      },
+    })
+    expect(view(wrongPrinting).maxHP).toBe(view(base).maxHP)
+    expect(view(wrongPrinting).feats).toContainEqual(
+      expect.objectContaining({ name: 'Tough', source: 'XPHB', description: '' }),
+    )
+
+    const rawRaces = readJson(resolve(DATA_ROOT, 'races.json'))
+    const human = (collection(rawRaces, 'race') as Race5e[]).find(
+      (row) => row.name === 'Human' && row.source === 'PHB',
+    )!
+    const variant = (collection(rawRaces, 'subrace') as Race5e[]).find(
+      (row) => row.name === 'Variant' && row.source === 'PHB',
+    )!
+    const humanDraft = applyCharacterCommandResult(
+      base,
+      applyRaceSelectionCommand(base, base.provenance, human, variant, 0, () => []),
+    )
+    const raceSlot = humanDraft.provenance.choices.find(({ domain }) => domain === 'feats')!
+    const chosenRace = applyCharacterCommandResult(
+      humanDraft,
+      resolveFeatChoiceCommand(humanDraft, humanDraft.provenance, raceSlot.id, {
+        name: 'Tough',
+        source: 'PHB',
+      }),
+    )
+    const overlapping = apply(chosenRace, 'Wildspacer', 'AAG')
+    const independentlyAvailable = view(overlapping, current(['PHB', 'DSotDQ']))
+    expect(independentlyAvailable.maxHP).toBe(view(chosenRace).maxHP)
+    expect(independentlyAvailable.feats.filter(({ name }) => name === 'Tough')).toEqual([
+      expect.objectContaining({
+        source: 'PHB',
+        description: expect.stringContaining('twice your level'),
+      }),
+    ])
+    const noGrantingSources = { ...current(['PHB', 'DSotDQ']), races: [] }
+    expect(
+      view(overlapping, noGrantingSources).feats.filter(({ name }) => name === 'Tough'),
+    ).toEqual([expect.objectContaining({ source: 'PHB', description: '' })])
+
+    const knight = apply(wildspacer, 'Knight of Solamnia', 'DSotDQ')
+    expect(knight.provenance.feats.tough).toBeUndefined()
+    expect(view(knight).maxHP).toBe(view(base).maxHP)
+    expect(view(knight).feats).toContainEqual(
+      expect.objectContaining({
+        name: 'Squire of Solamnia',
+        description: expect.stringContaining('Precise Strike'),
+      }),
+    )
+    expect(view(knight, current(['PHB', 'AAG'])).feats).toContainEqual(
+      expect.objectContaining({ name: 'Squire of Solamnia', description: '' }),
+    )
+    const document = await PDFDocument.load(
+      await generateTestCharacterSheet(view(wildspacer), '2014-official'),
+    )
+    expect(document.getForm().getTextField('HPMax').getText()).toBe(String(view(base).maxHP + 2))
+
+    const astral = apply(
+      {
+        ...base,
+        classProgression: [{ name: 'Wizard', source: 'PHB', levels: 1 }],
+        initialClass: { name: 'Wizard', source: 'PHB' },
+        abilityScores: { ...base.abilityScores, wisdom: 16, intelligence: 12 },
+      },
+      'Astral Drifter',
+      'AAG',
+    )
+    const [grant] = astral.provenance.feats['magic initiate']
+    expect(grant).toMatchObject({
+      sourceType: 'background',
+      sourceName: 'Astral Drifter',
+      sourceRef: 'AAG',
+      grantType: 'fixed',
+      grantSource: 'phb',
+      grantVariant: 'cleric',
+    })
+    const target = {
+      name: 'Magic Initiate',
+      source: 'PHB',
+      fixedGrant: true,
+      grantVariant: 'cleric',
+    }
+    const options = {
+      spellcastingClass: 'Cleric Spells',
+      spells: ['Guidance|PHB', 'Toll the Dead|XGE', 'Bless|PHB'],
+    }
+    const lookups = buildGameDataLookups(catalog)
+    const calculate = (actor: Character, rules = catalog) =>
+      createCharacterCalculationContext(actor, buildGameDataLookups(rules), gameData.lookups)
+    const confirm = (
+      actor: Character,
+      selections: FeatOptionSelections = options,
+      previous: FeatOptionSelections = {},
+      rules = catalog,
+    ) =>
+      confirmFeatOptionsCommand(actor, target, previous, selections, {
+        effectiveCharacter: calculate(actor, rules).character,
+        feats: rules.feats,
+        spells: rules.spells,
+        lookups: buildGameDataLookups(rules),
+      })
+    for (const invalid of [
+      { ...options, spellcastingClass: 'Wizard Spells' },
+      { ...options, spells: ['Fire Bolt|PHB', 'Toll the Dead|XGE', 'Bless|PHB'] },
+      { ...options, spells: ['Guidance|PHB', 'Toll the Dead|XGE', 'Aid|PHB'] },
+      { ...options, spells: ['Guidance|PHB', 'Guidance|PHB', 'Bless|PHB'] },
+      { ...options, spells: ['Guidance|PHB', 'Bless|PHB'] },
+      { ...options, abilityScore: 'wis' },
+    ])
+      expect(() => confirm(astral, invalid)).toThrow(/Choose two Cleric cantrips/)
+    expect(() => confirm(astral, options, {}, current(['PHB', 'XGE']))).toThrow(/current sources/)
+    // A character made by the prior v17 Creator has the background but no grant tag.
+    const unconfigured = { ...astral, provenance: { ...astral.provenance, feats: {} } }
+    const setup = applyCharacterCommandResult(unconfigured, confirm(unconfigured))
+    const reopened = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(setup)))
+    expect(reopened.provenance.feats['magic initiate']).toEqual([grant])
+    expect(reopened.fixedFeatOptions?.['magic initiate|phb|cleric']).toEqual(options)
+    expect(calculate(reopened).featCasting).toMatchObject({
+      detail: { spellcastingAbility: 'wisdom', spellSaveDC: 13, spellAttackBonus: 5 },
+      profile: {
+        cantrips: ['Guidance|PHB', 'Toll the Dead|XGE'],
+        spellsKnown: ['Bless|PHB'],
+        preparedSpells: [],
+      },
+      spellUses: [
+        {
+          reference: 'Bless|PHB',
+          note: expect.stringMatching(/once per long rest.*without expending a spell slot/),
+        },
+      ],
+    })
+    const missingSpell = calculate(reopened, current(['AAG', 'PHB']))
+    expect(missingSpell.featCasting?.profile.cantrips).toEqual(['Guidance|PHB'])
+    const missingBackground = calculate(reopened, current(['PHB', 'XGE']))
+    expect(missingBackground.featCasting).toBeUndefined()
+    expect(
+      missingBackground.character.spells.spellProfiles.flatMap(({ spellsKnown }) => spellsKnown),
+    ).not.toContain('Bless|PHB')
+    expect(
+      calculate(reopened, {
+        ...catalog,
+        feats: catalog.feats.filter(({ name }) => name !== 'Magic Initiate'),
+      }).featCasting,
+    ).toBeUndefined()
+    expect(calculate(reopened).featCasting?.profile.cantrips).toContain('Toll the Dead|XGE')
+    const replacement = {
+      ...options,
+      spells: ['Guidance|PHB', 'Toll the Dead|XGE', 'Cure Wounds|PHB'],
+    }
+    const edited = applyCharacterCommandResult(reopened, confirm(reopened, replacement, options))
+    expect(calculate(edited).featCasting?.spellUses[0]?.reference).toBe('Cure Wounds|PHB')
+    expect(edited.provenance.spells.bless).toBeUndefined()
+    const clearedWhileUnavailable = applyCharacterCommandResult(
+      reopened,
+      confirm(reopened, {}, options, current(['PHB', 'XGE'])),
+    )
+    expect(calculate(clearedWhileUnavailable).featCasting).toBeUndefined()
+
+    const withIndependentSpell = applyCharacterCommandResult(
+      astral,
+      setProfileSpells(
+        astral,
+        astral.provenance,
+        'special:unrestricted',
+        [],
+        ['Bless|PHB'],
+        lookups.spellsByKey,
+      ),
+    )
+    const both = applyCharacterCommandResult(withIndependentSpell, confirm(withIndependentSpell))
+    const fighterWithBoth = view({
+      ...both,
+      classProgression: base.classProgression,
+      initialClass: base.initialClass,
+    })
+    expect(fighterWithBoth.spellcastingPages).toMatchObject([
+      {
+        detail: { sourceName: 'Magic Initiate (Cleric)' },
+        spellRows: expect.arrayContaining([
+          expect.objectContaining({ name: 'Bless', castOnly: true, prepared: false }),
+        ]),
+      },
+      {
+        detail: { sourceName: 'Other Spells' },
+        spellRows: [expect.objectContaining({ name: 'Bless', prepared: true })],
+      },
+    ])
+    expect(
+      calculate(both, current(['PHB', 'XGE'])).character.spells.spellProfiles.flatMap(
+        ({ spellsKnown }) => spellsKnown,
+      ),
+    ).toContain('Bless|PHB')
+    const replaced = apply(both, 'Wildspacer', 'AAG')
+    expect(replaced.fixedFeatOptions?.['magic initiate|phb|cleric']).toBeUndefined()
+    expect(replaced.provenance.feats['magic initiate']).toBeUndefined()
+    expect(calculate(replaced).featCasting).toBeUndefined()
+    expect(replaced.spells.spellProfiles.flatMap(({ spellsKnown }) => spellsKnown)).toContain(
+      'Bless|PHB',
+    )
+
+    const astralView = createCharacterSheetViewModel(reopened, gameData.lookups!, {
+      ...lookups,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(catalog),
+    })
+    const astralPdf = await PDFDocument.load(
+      await generateTestCharacterSheet(astralView, '2014-official'),
+    )
+    const form = astralPdf.getForm()
+    expect(form.getTextField('SpellcastingAbility 2').getText()).toBe('Intelligence')
+    expect(form.getTextField('SpellPage2__Spellcasting Class 2').getText()).toBe(
+      'Magic Initiate (Cleric)',
+    )
+    expect(form.getTextField('SpellPage2__SpellcastingAbility 2').getText()).toBe('Wisdom')
+    expect(form.getTextField('SpellPage2__SlotsTotal 19').getText() ?? '').toBe('')
+    const featFields = form
+      .getFields()
+      .filter((field) => field.getName().startsWith('SpellPage2__'))
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+    expect(featFields).toEqual(expect.arrayContaining(['Guidance', 'Toll the Dead', 'Bless']))
+    expect(view(reopened).actions).toContainEqual(
+      expect.objectContaining({
+        name: 'Bless',
+        active: true,
+        description: expect.stringContaining('once per long rest through the feat'),
+      }),
+    )
+  })
+
+  it('qualifies the five Strixhaven college pools and Lorehold’s full spell lifecycle', async () => {
+    const allowedSources = ['PHB', 'SCC', 'XGE']
+    const rules = (sources = allowedSources) =>
+      filterCharacterGameData(gameData, { originSystem: '2014', allowedSources: sources })
+    const catalog = rules()
+    const lookups = (current = catalog) => ({
+      ...buildGameDataLookups(current),
+      featExpertiseFeats: current.feats,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(current),
+    })
+    const calculate = (character: Character, current = catalog) =>
+      createCharacterCalculationContext(character, lookups(current), gameData.lookups)
+    const apply = (character: Character, name: string, source: string) => {
+      const background = catalog.backgrounds.find(
+        (row) => row.name === name && row.source === source,
+      )
+      if (!background) throw new Error(`Missing ${name}|${source}`)
+      const result = applyBackgroundSelectionCommand(
+        character,
+        character.provenance,
+        background,
+        ['_'],
+        buildItemLookup([...catalog.itemsBase, ...catalog.items]),
+      )
+      return characterPersistenceSchema.parse(applyCharacterCommandResult(character, result))
+    }
+    const base = makeCharacterFixture({
+      race: '',
+      background: '',
+      backgroundSource: undefined,
+      allowedSources,
+      classProgression: [{ name: 'Wizard', source: 'PHB', levels: 1 }],
+      abilityScores: {
+        strength: 10,
+        dexterity: 10,
+        constitution: 10,
+        intelligence: 12,
+        wisdom: 10,
+        charisma: 16,
+      },
+    })
+    const priorSave = apply(base, 'Lorehold Student', 'SCC')
+    const target = {
+      name: 'Strixhaven Initiate',
+      source: 'SCC',
+      fixedGrant: true,
+      grantVariant: 'lorehold',
+    }
+    const owner = priorSave.provenance.feats['strixhaven initiate']
+    expect(owner).toMatchObject([
+      {
+        sourceType: 'background',
+        sourceName: 'Lorehold Student',
+        sourceRef: 'SCC',
+        grantSource: 'scc',
+        grantType: 'fixed',
+        grantVariant: 'lorehold',
+      },
+    ])
+    const options: FeatOptionSelections = {
+      spellcastingAbility: 'cha',
+      spells: ['Light|PHB', 'Thaumaturgy|PHB', 'Magic Missile|PHB'],
+    }
+    const confirm = (
+      actor: Character,
+      selections: FeatOptionSelections,
+      previous: FeatOptionSelections = {},
+      current = catalog,
+    ) =>
+      confirmFeatOptionsCommand(actor, target, previous, selections, {
+        effectiveCharacter: calculate(actor, current).character,
+        feats: current.feats,
+        spells: current.spells,
+        lookups: lookups(current),
+      })
+    for (const spells of [
+      ['Light|PHB', 'Fire Bolt|PHB', 'Magic Missile|PHB'],
+      ['Light|PHB', 'Light|PHB', 'Magic Missile|PHB'],
+      ['Light|XPHB', 'Thaumaturgy|PHB', 'Magic Missile|PHB'],
+      ['Light|PHB', 'Thaumaturgy|PHB', 'Dissonant Whispers|PHB'],
+      ['Light|PHB', 'Thaumaturgy|PHB', 'Aid|PHB'],
+    ])
+      expect(() => confirm(priorSave, { ...options, spells })).toThrow(
+        /Choose two Lorehold cantrips/,
+      )
+    expect(() => confirm(priorSave, { ...options, spellcastingAbility: 'con' })).toThrow(
+      /Choose two Lorehold cantrips/,
+    )
+    expect(() => confirm(priorSave, { ...options, abilityScore: 'cha' })).toThrow(
+      /Choose two Lorehold cantrips/,
+    )
+    const light = catalog.spells.find((row) => row.name === 'Light' && row.source === 'PHB')!
+    const ambiguousSpells = auditSpellRouteMultiplicity([...catalog.spells, { ...light }])
+    expect(() => confirm(priorSave, options, {}, { ...catalog, spells: ambiguousSpells })).toThrow(
+      /Choose two Lorehold cantrips/,
+    )
+    const feat = catalog.feats.find(
+      (row) => row.name === target.name && row.source === target.source,
+    )!
+    const malformed = structuredClone(feat)
+    const [row] = malformed.additionalSpells as Array<{ name: unknown }>
+    row.name = [row.name]
+    expect(getStrixhavenSpellRule(malformed, 'lorehold')).toBeUndefined()
+    const conflicting = structuredClone(feat)
+    for (const row of conflicting.additionalSpells as Array<{
+      name: string
+      known: { _: string[] }
+    }>) {
+      if (row.name.startsWith('Lorehold')) {
+        row.known._ = row.known._.map((spell) => (spell === 'light#c' ? 'light|XPHB#c' : spell))
+      }
+    }
+    expect(getStrixhavenSpellRule(conflicting, 'lorehold')).toBeUndefined()
+    const background = catalog.backgrounds.find((row) => row.name === 'Lorehold Student')!
+    const extraDeclaration = {
+      type: 'entries',
+      data: { isFeature: true },
+      entries: [
+        'You gain the {@feat Strixhaven Initiate|SCC} feat and must choose Prismari within it.',
+      ],
+    }
+    expect(
+      getClassicFixedBackgroundFeat({
+        ...background,
+        entries: [...(background.entries ?? []), extraDeclaration],
+      }),
+    ).toBeUndefined()
+
+    const earlier = { ...priorSave, provenance: { ...priorSave.provenance, feats: {} } }
+    const setup = confirm(earlier, options)
+    const reopened = characterPersistenceSchema.parse(
+      JSON.parse(JSON.stringify(applyCharacterCommandResult(earlier, setup))),
+    )
+    expect(reopened.provenance.feats['strixhaven initiate']).toEqual(owner)
+    expect(reopened.fixedFeatOptions?.['strixhaven initiate|scc|lorehold']).toEqual(options)
+    const active = calculate(reopened)
+    expect(active.abilityScores.total.charisma).toBe(16)
+    expect(active.featCasting?.detail).toMatchObject({
+      sourceName: 'Strixhaven Initiate (Lorehold)',
+      spellcastingAbility: 'charisma',
+      spellSaveDC: 13,
+      spellAttackBonus: 5,
+    })
+    expect(active.classCasting.slots).toEqual(calculate(base).classCasting.slots)
+    expect(active.featCasting?.spellUses[0]?.note).toMatch(
+      /once per long rest.*any spell slots you have/,
+    )
+    expect(calculate(reopened, rules(['PHB', 'XGE'])).featCasting).toBeUndefined()
+    expect(() => confirm(priorSave, options, {}, rules(['PHB', 'XGE']))).toThrow(/current rules/)
+    const changedAbility = confirm(reopened, { ...options, spellcastingAbility: 'wis' }, options)
+    expect(changedAbility.featSetupChange).toMatchObject({
+      before: { spellcastingAbility: 'cha' },
+      after: { spellcastingAbility: 'wis' },
+    })
+    const expandedPick = {
+      spellcastingAbility: 'int',
+      spells: ['Light|PHB', 'Sacred Flame|PHB', 'Absorb Elements|XGE'],
+    } as const
+    const updated = applyCharacterCommandResult(
+      reopened,
+      confirm(reopened, { ...expandedPick, spells: [...expandedPick.spells] }, options),
+    )
+    expect(calculate(updated, rules(['PHB', 'SCC'])).featCasting?.spellUses[0]).toBeUndefined()
+    expect(calculate(updated).featCasting?.spellUses[0]?.reference).toBe('Absorb Elements|XGE')
+    const clericPick: FeatOptionSelections = {
+      spellcastingAbility: 'wis',
+      spells: ['Sacred Flame|PHB', 'Thaumaturgy|PHB', 'Bless|PHB'],
+    }
+    expect(
+      calculate(applyCharacterCommandResult(priorSave, confirm(priorSave, clericPick))).featCasting
+        ?.spellUses[0]?.reference,
+    ).toBe('Bless|PHB')
+
+    const manual = applyCharacterCommandResult(
+      priorSave,
+      setProfileSpells(
+        priorSave,
+        priorSave.provenance,
+        'special:unrestricted',
+        [],
+        ['Magic Missile|PHB'],
+        lookups().spellsByKey,
+      ),
+    )
+    const both = applyCharacterCommandResult(manual, confirm(manual, options))
+    const replaced = apply(both, 'Acolyte', 'PHB')
+    expect(replaced.provenance.feats['strixhaven initiate']).toBeUndefined()
+    expect(replaced.fixedFeatOptions?.['strixhaven initiate|scc|lorehold']).toBeUndefined()
+    expect(replaced.spells.spellProfiles.flatMap(({ spellsKnown }) => spellsKnown)).toContain(
+      'Magic Missile|PHB',
+    )
+
+    const view = createCharacterSheetViewModel(reopened, gameData.lookups!, lookups())
+    const pdf = await PDFDocument.load(await generateTestCharacterSheet(view, '2014-official'))
+    const form = pdf.getForm()
+    expect(form.getTextField('SpellcastingAbility 2').getText()).toBe('Intelligence')
+    expect(form.getTextField('SlotsTotal 19').getText()).toBe('2')
+    expect(form.getTextField('SpellPage2__Spellcasting Class 2').getText()).toBe(
+      'Strixhaven Initiate (Lorehold)',
+    )
+    expect(form.getTextField('SpellPage2__SpellcastingAbility 2').getText()).toBe('Charisma')
+    expect(form.getTextField('SpellPage2__SlotsTotal 19').getText() ?? '').toBe('')
+    const printed = form
+      .getFields()
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+    expect(printed).toEqual(expect.arrayContaining(['Light', 'Thaumaturgy', 'Magic Missile']))
+    expect(printed.join(' ')).toMatch(/any spell slots you have/)
+    expect(view.actions).toContainEqual(
+      expect.objectContaining({
+        name: 'Magic Missile',
+        active: true,
+        description: expect.stringContaining('using any spell slots'),
+      }),
+    )
+
+    for (const [college, classes, cantrips, spell] of [
+      ['Prismari', 'bard|sorcerer', ['Fire Bolt', 'Prestidigitation', 'Ray of Frost'], 'Bane'],
+      ['Quandrix', 'druid|wizard', ['Druidcraft', 'Guidance', 'Mage Hand'], 'Entangle'],
+      ['Silverquill', 'bard|cleric', ['Sacred Flame', 'Thaumaturgy', 'Vicious Mockery'], 'Bless'],
+      [
+        'Witherbloom',
+        'druid|wizard',
+        ['Chill Touch', 'Druidcraft', 'Spare the Dying'],
+        'Magic Missile',
+      ],
+    ] as const) {
+      const variant = college.toLowerCase()
+      const selected = apply(base, `${college} Student`, 'SCC')
+      const currentTarget = { ...target, grantVariant: variant }
+      const refs = cantrips.map((cantrip) => `${cantrip}|PHB`)
+      const spellReference = `${spell}|PHB`
+      const rule = getStrixhavenSpellRule(feat, variant)
+      expect(rule?.cantrips.pool.slice().sort()).toEqual(
+        refs.map((ref) => ref.toLowerCase()).sort(),
+      )
+      expect(rule?.limited.filter?.classes.slice().sort().join('|')).toBe(classes)
+      const choices: FeatOptionSelections = {
+        spellcastingAbility: 'wis',
+        spells: [...refs.slice(0, 2), spellReference],
+      }
+      const authority = {
+        effectiveCharacter: calculate(selected).character,
+        feats: catalog.feats,
+        spells: catalog.spells,
+        lookups: lookups(),
+      }
+      expect(() =>
+        confirmFeatOptionsCommand(
+          selected,
+          currentTarget,
+          {},
+          {
+            ...choices,
+            spells: [refs[0], 'Light|PHB', spellReference],
+          },
+          authority,
+        ),
+      ).toThrow(/Choose two/)
+      const result = confirmFeatOptionsCommand(selected, currentTarget, {}, choices, authority)
+      const saved = characterPersistenceSchema.parse(applyCharacterCommandResult(selected, result))
+      expect(saved.fixedFeatOptions?.[`strixhaven initiate|scc|${variant}`]).toEqual(choices)
+      expect(calculate(saved).featCasting).toMatchObject({
+        detail: { sourceName: `Strixhaven Initiate (${college})`, spellcastingAbility: 'wisdom' },
+        spellUses: [{ reference: spellReference, allowsSpellSlots: true }],
+      })
+    }
+    const switchedCollege = apply(reopened, 'Prismari Student', 'SCC')
+    expect(switchedCollege.fixedFeatOptions?.['strixhaven initiate|scc|lorehold']).toBeUndefined()
+    expect(calculate(switchedCollege).featCasting).toBeUndefined()
+  })
+
+  it('qualifies the fixed moon, plane, strike and rune choices on their exact background owners', async () => {
+    const allowedSources = ['PHB', 'DSotDQ', 'BGG', 'SatO']
+    const rules = (sources = allowedSources) =>
+      filterCharacterGameData(gameData, { originSystem: '2014', allowedSources: sources })
+    const catalog = rules()
+    const lookups = (current = catalog) => ({
+      ...buildGameDataLookups(current),
+      featExpertiseFeats: current.feats,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(current),
+    })
+    const view = (character: Character, sources = allowedSources) =>
+      createCharacterSheetViewModel(character, gameData.lookups!, lookups(rules(sources)))
+    const context = (character: Character, sources = allowedSources) =>
+      createCharacterCalculationContext(character, lookups(rules(sources)), gameData.lookups)
+    const background = (character: Character, name: string, source: string) => {
+      const row = catalog.backgrounds.find((item) => item.name === name && item.source === source)
+      if (!row) throw new Error(`Missing ${name}|${source}`)
+      return applyCharacterCommandResult(
+        character,
+        applyBackgroundSelectionCommand(
+          character,
+          character.provenance,
+          row,
+          ['_'],
+          buildItemLookup([...catalog.itemsBase, ...catalog.items]),
+        ),
+      )
+    }
+    const base = makeCharacterFixture({
+      race: '',
+      background: '',
+      backgroundSource: undefined,
+      allowedSources,
+      classProgression: [{ name: 'Wizard', source: 'PHB', levels: 1 }],
+    })
+    const confirm = (
+      actor: Character,
+      name: string,
+      source: string,
+      options: FeatOptionSelections,
+      previous: FeatOptionSelections = {},
+    ) =>
+      applyCharacterCommandResult(
+        actor,
+        confirmFeatOptionsCommand(actor, { name, source, fixedGrant: true }, previous, options, {
+          effectiveCharacter: context(actor).character,
+          feats: catalog.feats,
+          spells: catalog.spells,
+          lookups: lookups(),
+        }),
+      )
+    const reopen = (character: Character) =>
+      characterPersistenceSchema.parse(JSON.parse(JSON.stringify(character)))
+
+    const mage = background(base, 'Mage of High Sorcery', 'DSotDQ')
+    const moon = {
+      featVariant: 'Solinari',
+      spellcastingAbility: 'cha',
+      spells: ['Light|PHB', 'Shield|PHB', 'Bless|PHB'],
+    } satisfies FeatOptionSelections
+    expect(() => confirm(mage, 'Initiate of High Sorcery', 'DSotDQ', moon)).toThrow(
+      /required feat choices/,
+    )
+    const mageConfigured = reopen(
+      confirm(mage, 'Initiate of High Sorcery', 'DSotDQ', {
+        ...moon,
+        spells: ['Light|PHB', 'Shield|PHB', 'Detect Evil and Good|PHB'],
+      }),
+    )
+    expect(
+      context(mageConfigured).featCasting?.spellUses.map(({ reference }) => reference),
+    ).toEqual(['Shield|PHB', 'Detect Evil and Good|PHB'])
+    expect(context(mageConfigured).classCasting.slots).toEqual(context(base).classCasting.slots)
+    expect(view(mageConfigured).actions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'Shield',
+          active: true,
+          description: expect.stringContaining('once per long rest'),
+        }),
+        expect.objectContaining({ name: 'Detect Evil and Good', active: true }),
+      ]),
+    )
+    expect(context(mageConfigured, ['PHB']).featCasting).toBeUndefined()
+    const noSolinariSpells = {
+      ...catalog,
+      spells: catalog.spells.filter(
+        ({ name, source }) =>
+          source !== 'PHB' ||
+          ![
+            'Shield',
+            'Detect Evil and Good',
+            'Comprehend Languages',
+            'Protection from Evil and Good',
+          ].includes(name),
+      ),
+    }
+    expect(
+      hasReachableFeatSetup(
+        mageConfigured,
+        context(mageConfigured).character,
+        { name: 'Initiate of High Sorcery', source: 'DSotDQ', fixedGrant: true },
+        catalog.feats.find(
+          ({ name, source }) => name === 'Initiate of High Sorcery' && source === 'DSotDQ',
+        )!,
+        noSolinariSpells,
+      ),
+    ).toBe(true)
+
+    const gate = background(base, 'Gate Warden', 'SatO')
+    const planar = {
+      featVariant: 'Chaotic Outer Plane',
+      spellcastingAbility: 'wis',
+    } satisfies FeatOptionSelections
+    expect(() =>
+      confirm(gate, 'Scion of the Outer Planes', 'SatO', { ...planar, spells: ['Guidance|PHB'] }),
+    ).toThrow(/required feat choices/)
+    const scion = reopen(confirm(gate, 'Scion of the Outer Planes', 'SatO', planar))
+    const philosopher = background(scion, 'Planar Philosopher', 'SatO')
+    for (const character of [scion, philosopher]) {
+      expect(context(character).featCasting?.profile.cantrips).toEqual(['Minor Illusion|PHB'])
+      expect(context(character).effects.declarations).toContainEqual(
+        expect.objectContaining({
+          target: { kind: 'damage-resistance', damageType: 'poison' },
+        }),
+      )
+      expect(view(character).actions).toContainEqual(
+        expect.objectContaining({
+          name: 'Minor Illusion',
+          description: expect.stringContaining('without material components'),
+        }),
+      )
+    }
+    expect(context(background(philosopher, 'Acolyte', 'PHB')).featCasting).toBeUndefined()
+    expect(context(scion, ['PHB']).featCasting).toBeUndefined()
+
+    const giant = background(base, 'Giant Foundling', 'BGG')
+    expect(() =>
+      confirm(giant, 'Strike of the Giants', 'BGG', { featVariant: 'Rune Strike' }),
+    ).toThrow(/required feat choices/)
+    const strike = reopen(
+      confirm(giant, 'Strike of the Giants', 'BGG', { featVariant: 'Cloud Strike' }),
+    )
+    expect(view(strike).actions).toContainEqual(
+      expect.objectContaining({
+        name: 'Cloud Strike',
+        active: true,
+        description: expect.stringMatching(
+          /once per turn.*1d4.*Wisdom saving throw.*proficiency bonus.*long rest/i,
+        ),
+      }),
+    )
+    expect(view(strike, ['PHB']).actions.some(({ name }) => name === 'Cloud Strike')).toBe(false)
+
+    const carver = background(
+      { ...base, classProgression: [{ name: 'Wizard', source: 'PHB', levels: 9 }] },
+      'Rune Carver',
+      'BGG',
+    )
+    const runes = {
+      spellcastingAbility: 'int',
+      spells: ['Fog Cloud|PHB', 'Goodberry|PHB'],
+    } satisfies FeatOptionSelections
+    expect(() =>
+      confirm(carver, 'Rune Shaper', 'BGG', { ...runes, spells: [...runes.spells, 'Shield|PHB'] }),
+    ).toThrow(/required feat choices/)
+    const shaper = reopen(confirm(carver, 'Rune Shaper', 'BGG', runes))
+    expect(context(shaper).featCasting?.profile.spellsKnown).toEqual(['Comprehend Languages|PHB'])
+    expect(
+      context(shaper).featCasting?.spellUses.map(({ reference, conditional }) => [
+        reference,
+        conditional,
+      ]),
+    ).toEqual([
+      ['Comprehend Languages|PHB', undefined],
+      ['Fog Cloud|PHB', true],
+      ['Goodberry|PHB', true],
+    ])
+    expect(view(shaper).actions).toContainEqual(
+      expect.objectContaining({
+        name: 'Goodberry',
+        active: false,
+        inactiveReason: 'Requires an inscribed rune',
+      }),
+    )
+    const print = async (character: Character) => {
+      const pdf = await PDFDocument.load(
+        await generateTestCharacterSheet(view(character), '2014-official'),
+      )
+      return pdf
+        .getForm()
+        .getFields()
+        .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+    }
+    const [magePrint, planePrint, strikePrint, runePrint] = await Promise.all(
+      [mageConfigured, scion, strike, shaper].map(print),
+    )
+    expect(magePrint).toEqual(
+      expect.arrayContaining(['Shield', 'Detect Evil and Good', 'Charisma']),
+    )
+    expect(planePrint.join(' ')).toMatch(
+      /Scion of the Outer Planes \(Chaotic Outer Plane\).*poison resistance/is,
+    )
+    expect(strikePrint.join(' ')).toMatch(
+      /Strike of the Giants \(Cloud Strike\).*extra 1d4 thunder/is,
+    )
+    expect(strikePrint.join(' ')).not.toContain('Fire Strike')
+    const bonusStrike = applyCharacterCommandResult(
+      strike,
+      replaceBonusFeatSelectionsCommand(strike, strike.provenance, [
+        { name: 'Strike of the Giants', source: 'BGG' },
+      ]),
+    )
+    expect(
+      view(bonusStrike).feats.filter(({ name }) => name === 'Strike of the Giants'),
+    ).toMatchObject([{ selectedBenefit: 'Cloud Strike' }])
+    const bonusOnly = background(bonusStrike, 'Acolyte', 'PHB')
+    expect(
+      view(bonusOnly).feats.find(({ name }) => name === 'Strike of the Giants')?.selectedBenefit,
+    ).toBeUndefined()
+    expect(runePrint.join(' ').replace(/\s+/g, ' ')).toMatch(
+      /Inscribe the Hill rune on a nonmagical object/i,
+    )
   })
 })

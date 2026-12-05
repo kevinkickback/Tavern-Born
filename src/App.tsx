@@ -17,7 +17,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { UpdateProgressModal } from '@/components/updates/UpdateProgressModal'
 import { useDataInit } from '@/hooks/data/useDataInit'
 import { useAppUpdatePreference } from '@/hooks/useAppUpdatePreference'
 import { useInstallAppUpdate } from '@/hooks/useInstallAppUpdate'
@@ -33,6 +32,11 @@ const TOAST_VIEWPORT_OFFSET = { bottom: '3rem' }
 const ChangelogModal = lazy(() =>
   import('@/components/updates/ChangelogModal').then(({ ChangelogModal }) => ({
     default: ChangelogModal,
+  })),
+)
+const UpdateProgressModal = lazy(() =>
+  import('@/components/updates/UpdateProgressModal').then(({ UpdateProgressModal }) => ({
+    default: UpdateProgressModal,
   })),
 )
 
@@ -180,7 +184,12 @@ function App() {
   const [deferredUpdateNotice, setDeferredUpdateNotice] = useState<string | null>(null)
   const installAppUpdate = useInstallAppUpdate()
   const progressOpen = progressVersion !== null || (changelogOpen && downloadedVersion !== null)
+  const [progressOpened, setProgressOpened] = useState(false)
   const updateReturnFocus = useRef<HTMLElement | null>(null)
+
+  useEffect(() => {
+    if (progressOpen) setProgressOpened(true)
+  }, [progressOpen])
   const [initialRouteReady, setInitialRouteReady] = useState(false)
   const [startupComplete, setStartupComplete] = useState(false)
   const workspaceRoute = (
@@ -415,19 +424,23 @@ function App() {
               />
             </Suspense>
           )}
-          <UpdateProgressModal
-            open={progressOpen && canOpenStartupDialogs}
-            version={downloadedVersion ?? progressVersion ?? ''}
-            downloaded={downloadedVersion !== null}
-            install={installAppUpdate}
-            onCloseAutoFocus={() => updateReturnFocus.current?.focus()}
-            onOpenChange={(open) => {
-              if (!open) {
-                setChangelogOpen(false)
-                setProgressVersion(null)
-              }
-            }}
-          />
+          {(progressOpen || progressOpened) && (
+            <Suspense fallback={null}>
+              <UpdateProgressModal
+                open={progressOpen && canOpenStartupDialogs}
+                version={downloadedVersion ?? progressVersion ?? ''}
+                downloaded={downloadedVersion !== null}
+                install={installAppUpdate}
+                onCloseAutoFocus={() => updateReturnFocus.current?.focus()}
+                onOpenChange={(open) => {
+                  if (!open) {
+                    setChangelogOpen(false)
+                    setProgressVersion(null)
+                  }
+                }}
+              />
+            </Suspense>
+          )}
         </HashRouter>
       </RulesPreviewManager>
     </TooltipProvider>

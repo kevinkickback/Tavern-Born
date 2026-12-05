@@ -43,7 +43,10 @@ import {
 } from '@/lib/character/featClassSlot'
 import { getFeatSetupFocusKey } from '@/lib/character/featSetupOwners'
 import { getReadinessFocus } from '@/lib/navigation/readinessFocus'
-import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import {
+  getFeatSelectionKey,
+  isExactOriginFeatChoice,
+} from '@/lib/provenance/featSelectionIdentity'
 import { dismissConfirmation, isConfirmationDismissed } from '@/lib/storage/hints'
 import { cn } from '@/lib/utils'
 import { isClassAsiFeatForSlot } from '@/pages/build/class/model/asi'
@@ -91,6 +94,7 @@ export function FeatsPage() {
     isSetupComplete,
     feats,
     featView,
+    getChoiceFeatData,
     getSourcesRowsBySection,
     handleBonusModalConfirm,
     handleCompleteSetup,
@@ -501,7 +505,7 @@ export function FeatsPage() {
                               grantVariantLabel={granted.variantLabel}
                               optionsPending={
                                 !!granted.featData &&
-                                hasFeatOptions(granted.featData) &&
+                                hasFeatOptions(granted.featData, granted.sourceScoped) &&
                                 !granted.optionsComplete
                               }
                               optionsConfigured={
@@ -609,7 +613,7 @@ export function FeatsPage() {
                               grantVariantLabel={granted.variantLabel}
                               optionsPending={
                                 !!granted.featData &&
-                                hasFeatOptions(granted.featData) &&
+                                hasFeatOptions(granted.featData, granted.sourceScoped) &&
                                 !granted.optionsComplete
                               }
                               optionsConfigured={
@@ -623,11 +627,7 @@ export function FeatsPage() {
                           ))}
                           {resolvedOriginChoices.flatMap((choice) =>
                             getChoiceFeatSelections(choice).map((selection) => {
-                              const data = (feats as Feat5e[]).find(
-                                (feat) =>
-                                  !!selection.source?.trim() &&
-                                  getFeatSelectionKey(feat) === getFeatSelectionKey(selection),
-                              )
+                              const data = getChoiceFeatData(choice, selection)
                               const selectedName = data?.name ?? selection.name
                               const selectedSource = selection.source ?? data?.source ?? ''
                               const ownerKey = getFeatCardOwnerKey({
@@ -678,6 +678,7 @@ export function FeatsPage() {
                                   }
                                   optionsConfigured={
                                     !!selection.options &&
+                                    (!!data || !isExactOriginFeatChoice(choice)) &&
                                     (!needsOptions ||
                                       isSetupComplete(selection, selection.options, {
                                         provenanceChoiceId: choice.id,

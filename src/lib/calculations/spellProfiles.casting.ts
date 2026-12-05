@@ -183,7 +183,7 @@ export interface RacialSpellcastingDetail extends SpellcastingNumbers {
 }
 
 /** Shared effect-aware source arithmetic; an unknown ability has no casting numbers. */
-function calculateSpellcastingNumbers(
+export function calculateSpellcastingNumbers(
   profileId: string,
   castingAbility: string | undefined,
   effectiveAbilityScores: AbilityScores,

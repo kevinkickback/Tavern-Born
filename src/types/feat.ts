@@ -1,6 +1,10 @@
 export interface FeatOptionSelections {
   /** Spellcaster class name chosen (e.g. "Wizard"), when the feat keys off a class list. */
   spellcastingClass?: string
+  /** Ability used to cast with the feat. This does not increase the ability score. */
+  spellcastingAbility?: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
+  /** Player-selected named benefit inside a feat, distinct from the granting source's variant. */
+  featVariant?: string
   /** Spell names granted by the feat (stored as `name|source` composite keys). */
   spells?: string[]
   /** Skill names granted by the feat. */
@@ -13,6 +17,6 @@ export interface FeatOptionSelections {
   abilityScore?: string
   /** Optional feature name chosen (e.g. a Fighting Style name). */
   optionalFeature?: string
-  /** Skill name chosen for expertise. */
-  expertiseSkill?: string
+  /** Chosen skill, or null when its authored Expertise choice is empty but sibling skills remain. */
+  expertiseSkill?: string | null
 }

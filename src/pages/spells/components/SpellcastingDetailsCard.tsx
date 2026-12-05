@@ -37,6 +37,7 @@ interface SpellcastingDetailsCardProps {
   spellcastingDetails: SpellcastingDetailLike[]
   racialProfiles?: RacialProfileLike[]
   racialSpellcastingDetails?: RacialSpellcastingDetail[]
+  featSpellcastingDetail?: RacialSpellcastingDetail
   hasMultipleSpellcastingClasses: boolean
   sharedSlots: SharedSlotLike[]
   pactSlots: PactSlotLike[]
@@ -66,11 +67,22 @@ export function SpellcastingDetailsCard({
   spellcastingDetails,
   racialProfiles = [],
   racialSpellcastingDetails = [],
+  featSpellcastingDetail,
   hasMultipleSpellcastingClasses,
   sharedSlots,
   pactSlots,
 }: SpellcastingDetailsCardProps) {
-  const hasAnySpellcasting = isSpellcaster || racialProfiles.length > 0
+  const hasAnySpellcasting = isSpellcaster || racialProfiles.length > 0 || featSpellcastingDetail
+  const featProfiles = featSpellcastingDetail
+    ? [
+        {
+          id: featSpellcastingDetail.profileId,
+          label: featSpellcastingDetail.sourceName,
+          castingAbility: featSpellcastingDetail.spellcastingAbility,
+          racial: undefined,
+        },
+      ]
+    : []
 
   return (
     <div className="space-y-4">
@@ -138,12 +150,13 @@ export function SpellcastingDetailsCard({
               )
             })}
 
-            {racialProfiles.map((profile) => {
+            {[...racialProfiles, ...featProfiles].map((profile) => {
               const ability = profile.castingAbility
               const normalizedAbility = ability ? normalizeAbilityName(ability) : null
-              const detail = racialSpellcastingDetails.find(
-                (candidate) => candidate.profileId === profile.id,
-              )
+              const isFeat = profile.id === featSpellcastingDetail?.profileId
+              const detail = isFeat
+                ? featSpellcastingDetail
+                : racialSpellcastingDetails.find((candidate) => candidate.profileId === profile.id)
               const spellSaveDC = detail?.spellSaveDC ?? null
               const spellAttackBonus = detail?.spellAttackBonus ?? null
 
@@ -161,7 +174,7 @@ export function SpellcastingDetailsCard({
                         {getSpellProfileDisplayLabel(profile)}
                       </p>
                       <p className="text-[11px] text-muted-foreground mt-0.5">
-                        Racial Spellcasting
+                        {isFeat ? 'Feat Spellcasting' : 'Racial Spellcasting'}
                       </p>
                     </div>
                     {ability ? (

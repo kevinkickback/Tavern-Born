@@ -361,7 +361,7 @@ test('loss of the sole paired foundation removes retained dependent feat Experti
   const missing = refreshClassProficiencyState(valid, f.data.classes, { ...catalogs, classes: [] })
   expect(missing.proficiencies.skills).toEqual(['history'])
   expect(missing.proficiencies.expertise).toEqual([])
-  expect(missing.specialFeats![0].options?.expertiseSkill).toBe('Arcana')
+  expect(missing.specialFeats![0].options?.expertiseSkill).toBe('arcana')
   expect(missing.classChoiceSelections).toEqual(valid.classChoiceSelections)
   const restored = refreshClassProficiencyState(missing, f.data.classes, catalogs)
   expect(restored.provenance.proficiencies.expertise!.arcana).toHaveLength(2)

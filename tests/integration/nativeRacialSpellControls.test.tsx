@@ -318,7 +318,13 @@ test('choose-only High Elf exposes Edit and Clear after its descriptor is full, 
   ).toEqual(['light|XPHB'])
   fireEvent.click(setup.getByRole('button', { name: 'Edit Elf spell choice 1' }))
   dialog = within(screen.getByRole('dialog'))
-  fireEvent.click(dialog.getByRole('button', { name: /^lightCantrip/ }))
+  expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Confirm' }).disabled).toBe(true)
+  fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+  expect(
+    reopened().spells.spellProfiles.find((profile) => profile.type === 'racial')!.cantrips,
+  ).toEqual(['light|XPHB'])
+  fireEvent.click(setup.getByRole('button', { name: 'Edit Elf spell choice 1' }))
+  dialog = within(screen.getByRole('dialog'))
   fireEvent.click(dialog.getByText('mage hand'))
   fireEvent.click(dialog.getByRole('button', { name: 'Confirm' }))
   expect(

@@ -65,6 +65,7 @@ export function applySkillExpertiseActionCommand(
   const base = stripFeatExpertiseGrants(character, owner.id)
   const options = { ...owner.options }
   if (action.adding) options.expertiseSkill = name
+  else if (options.skills?.length) options.expertiseSkill = null
   else delete options.expertiseSkill
   const stored = storeFeatOptionSelections(base, base.provenance, owner.target, options)
   const result = !action.adding

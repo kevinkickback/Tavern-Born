@@ -13,16 +13,25 @@ export function MechanicsList({
   count,
   emptyMessage,
   children,
+  accent = false,
 }: {
   title: string
   count: number
   emptyMessage: string
   children: ReactNode
+  accent?: boolean
 }) {
   return (
     <Accordion type="single" collapsible defaultValue="entries">
       <AccordionItem value="entries" className="border-0">
-        <AccordionTrigger className="rounded-md bg-surface-raised/65 px-3 py-2.5 hover:bg-surface-raised hover:no-underline data-[state=open]:rounded-b-none">
+        <AccordionTrigger
+          className={cn(
+            'rounded-md px-3 py-2.5 hover:no-underline data-[state=open]:rounded-b-none',
+            accent
+              ? 'bg-primary/10 hover:bg-primary/15'
+              : 'bg-surface-raised/65 hover:bg-surface-raised',
+          )}
+        >
           <span className="font-semibold">{title}</span>
           <Badge variant="outline" className="ml-auto tabular-nums">
             {count}

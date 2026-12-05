@@ -26,9 +26,9 @@ export function reconcileFixedFeatOptionsCommand(
   const retained = fixedIdentities(result.provenanceUpdate)
   let working = applyCharacterCommandResult(character, result)
   const fixedFeatOptions = { ...working.fixedFeatOptions }
-  let changed = false
-  for (const [key, selections] of Object.entries(fixedFeatOptions)) {
-    if (!previous.has(key) || retained.has(key)) continue
+  const removed = [...previous].filter((key) => !retained.has(key))
+  if (!removed.length) return reconcileExpertiseOwnership(result)
+  for (const key of removed) {
     const [name, source, variant] = key.split('|')
     working = applyCharacterCommandResult(
       working,
@@ -36,17 +36,16 @@ export function reconcileFixedFeatOptionsCommand(
         working,
         working.provenance,
         { name, source, grantVariant: variant || undefined, fixedGrant: true },
-        selections,
+        fixedFeatOptions[key],
+        true,
       ),
     )
     delete fixedFeatOptions[key]
-    changed = true
   }
-  if (!changed) return reconcileExpertiseOwnership(result)
   return reconcileExpertiseOwnership({
     characterPatch: {
       ...result.characterPatch,
-      fixedFeatOptions,
+      ...(working.fixedFeatOptions ? { fixedFeatOptions } : {}),
       spells: working.spells,
       proficiencies: working.proficiencies,
     },

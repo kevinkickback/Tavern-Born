@@ -347,7 +347,6 @@ async function recoveryPage(fixedGrant: boolean, renderPage = true) {
     tools: ['Lute'],
     abilityScore: 'wis',
     optionalFeature: 'Guard',
-    expertiseSkill: 'History',
   }
   const independentOptions: FeatOptionSelections = {
     spells: ['Spark|TEST', 'Ray|OTHER'],
@@ -499,10 +498,7 @@ test.each([
   })
   expect(durable?.provenance.spells).toEqual(independent.provenanceUpdate.spells)
   expect(durable?.provenance.abilityBonuses).toEqual(independent.provenanceUpdate.abilityBonuses)
-  expect(durable?.provenance.proficiencies).toEqual({
-    ...independent.provenanceUpdate.proficiencies,
-    expertise: independent.provenanceUpdate.proficiencies.expertise ?? {},
-  })
+  expect(durable?.provenance.proficiencies).toEqual(independent.provenanceUpdate.proficiencies)
   expect(durable?.provenance.features).toEqual(independent.provenanceUpdate.features)
   expect(durable?.proficiencies).toEqual(independent.characterPatch.proficiencies)
   if (fixedGrant) expect(durable?.provenance.feats).toEqual(original.provenance.feats)

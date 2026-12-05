@@ -1,5 +1,8 @@
 import type { Feat5e } from '@/types/5etools'
-import { isAuditedFeatExpertise } from '../featExpertiseRules'
+import { getClassicBackgroundSetupRule } from '../classicBackgroundSetupRules'
+import { getFeatSkillChoiceBlocks, hasExpertiseChoice } from '../featExpertiseRules'
+import { getStrixhavenSpellRule } from '../strixhavenSpellRules'
+import { asArray, asObject } from './shared'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -23,6 +26,8 @@ export type FeatOptionStep =
       count: number
       /** Raw 5etools filter string, e.g. "level=0|class=Bard" */
       chooseFilter: string
+      pool?: readonly string[]
+      optionLabels?: Readonly<Record<string, string>>
     }
   | {
       kind: 'proficiency'
@@ -33,6 +38,8 @@ export type FeatOptionStep =
       optionPool?: string[]
     }
   | { kind: 'abilityScore'; label: string; from: string[] }
+  | { kind: 'spellcastingAbility'; label: string; from: string[] }
+  | { kind: 'featVariant'; label: string; options: string[] }
   | { kind: 'optionalFeature'; label: string; featureType: string; count: number }
   | { kind: 'expertise'; label: string }
 
@@ -68,35 +75,19 @@ function collectChooseEntries(
   entry: FeatAdditionalSpellEntry,
 ): Array<{ count: number; chooseFilter: string }> {
   const picks: Array<{ count: number; chooseFilter: string }> = []
-
-  // "known": { "_": [{ "choose": "...", "count": N }] }
-  if (entry.known && typeof entry.known === 'object') {
-    for (const val of Object.values(entry.known as Record<string, unknown>)) {
-      if (!Array.isArray(val)) continue
-      for (const item of val) {
-        if (typeof item !== 'object' || item === null) continue
-        const obj = item as Record<string, unknown>
-        if (typeof obj.choose === 'string') {
-          picks.push({ count: (obj.count as number | undefined) ?? 1, chooseFilter: obj.choose })
-        }
-      }
+  const collect = (list: unknown) => {
+    for (const item of asArray(list)) {
+      const { choose, count } = asObject(item)
+      if (typeof choose === 'string')
+        picks.push({ count: typeof count === 'number' ? count : 1, chooseFilter: choose })
     }
   }
-
-  // "innate": { "_": { "daily": { "1e": [{ "choose": "..." }] } } }
-  if (entry.innate && typeof entry.innate === 'object') {
-    for (const freqGroup of Object.values(entry.innate as Record<string, unknown>)) {
-      if (typeof freqGroup !== 'object' || freqGroup === null) continue
-      for (const slotArr of Object.values(freqGroup as Record<string, unknown>)) {
-        if (!Array.isArray(slotArr)) continue
-        for (const item of slotArr) {
-          if (typeof item !== 'object' || item === null) continue
-          const obj = item as Record<string, unknown>
-          if (typeof obj.choose === 'string') {
-            picks.push({ count: (obj.count as number | undefined) ?? 1, chooseFilter: obj.choose })
-          }
-        }
-      }
+  for (const list of Object.values(asObject(entry.known))) collect(list)
+  for (const schedule of Object.values(asObject(entry.innate))) {
+    for (const [frequency, group] of Object.entries(asObject(schedule))) {
+      if (frequency === 'daily' || frequency === 'rest') {
+        for (const list of Object.values(asObject(group))) collect(list)
+      } else collect(group)
     }
   }
 
@@ -161,27 +152,14 @@ export function deriveFeatOptionSteps(feat: Feat5e): FeatOptionStep[] {
   }
 
   // skillProficiencies[].choose ─────────────────────────────────────────────
-  for (const block of (feat.skillProficiencies as Array<Record<string, unknown>> | undefined) ??
-    []) {
-    if (isAuditedFeatExpertise(feat) && typeof block.any === 'number' && block.any > 0) {
-      steps.push({
-        kind: 'proficiency',
-        label: `Choose ${block.any} skill`,
-        domain: 'skills',
-        count: block.any,
-      })
-    }
-    if (typeof block.choose === 'object' && block.choose !== null) {
-      const choose = block.choose as { from?: string[]; count?: number }
-      const pool = (Array.isArray(choose.from) ? choose.from : []).filter((s) => s !== 'anySkill')
-      steps.push({
-        kind: 'proficiency',
-        label: `Choose ${choose.count ?? 1} skill`,
-        domain: 'skills',
-        count: choose.count ?? 1,
-        optionPool: pool.length > 0 ? pool : undefined,
-      })
-    }
+  for (const { count, pool } of getFeatSkillChoiceBlocks(feat)) {
+    steps.push({
+      kind: 'proficiency',
+      label: `Choose ${count} skill${count === 1 ? '' : 's'}`,
+      domain: 'skills',
+      count,
+      optionPool: pool.length ? pool : undefined,
+    })
   }
 
   // skillToolLanguageProficiencies ──────────────────────────────────────────
@@ -233,16 +211,96 @@ export function deriveFeatOptionSteps(feat: Feat5e): FeatOptionStep[] {
   }
 
   // expertise ───────────────────────────────────────────────────────────────
-  if (Array.isArray(feat.expertise) && feat.expertise.length > 0) {
+  if (hasExpertiseChoice(feat)) {
     steps.push({ kind: 'expertise', label: 'Choose a skill to gain Expertise in' })
   }
 
   return steps
 }
 
+export function deriveStrixhavenFeatSteps(feat: Feat5e, college: string): FeatOptionStep[] {
+  const rule = getStrixhavenSpellRule(feat, college)
+  if (!rule?.limited.filter) return []
+  const classes = rule.limited.filter.classes.map((name) => name[0].toUpperCase() + name.slice(1))
+  return [
+    {
+      kind: 'spells',
+      label: `Choose ${rule.cantrips.count} ${rule.variantLabel} cantrips`,
+      count: rule.cantrips.count,
+      chooseFilter: `level=${rule.cantrips.level}`,
+      pool: rule.cantrips.pool,
+    },
+    {
+      kind: 'spells',
+      label: `Choose a 1st-level ${classes.join(' or ')} spell`,
+      count: rule.limited.count,
+      chooseFilter: `level=${rule.limited.filter.level}|class=${classes.join(';')}`,
+    },
+    {
+      kind: 'spellcastingAbility',
+      label: 'Choose a spellcasting ability',
+      from: rule.abilityOptions,
+    },
+  ]
+}
+
+export function deriveClassicBackgroundSetupSteps(
+  feat: Feat5e,
+  runeCount: number,
+  variant?: string,
+): FeatOptionStep[] {
+  const rule = getClassicBackgroundSetupRule(feat)
+  if (!rule) return []
+  const steps: FeatOptionStep[] = []
+  if (rule.kind !== 'rune') {
+    steps.push({
+      kind: 'featVariant',
+      label: rule.label,
+      options: rule.variants.map(({ name }) => name),
+    })
+  }
+  if (rule.kind === 'rune') {
+    steps.push({
+      kind: 'spells',
+      label: `Choose ${runeCount} rune${runeCount === 1 ? '' : 's'}`,
+      count: runeCount,
+      chooseFilter: 'level=1',
+      pool: rule.runes.map(({ reference }) => reference),
+      optionLabels: Object.fromEntries(rule.runes.map(({ name, reference }) => [reference, name])),
+    })
+  } else if (rule.kind === 'moon') {
+    steps.push({
+      kind: 'spells',
+      label: 'Choose a Wizard cantrip',
+      count: 1,
+      chooseFilter: 'level=0|class=Wizard',
+    })
+    const moon = rule.variants.find(({ name }) => name === variant)
+    if (moon)
+      steps.push({
+        kind: 'spells',
+        label: `Choose two ${moon.name} spells`,
+        count: 2,
+        chooseFilter: 'level=1',
+        pool: moon.pool,
+      })
+  }
+  if (rule.kind !== 'strike') {
+    steps.push({
+      kind: 'spellcastingAbility',
+      label: 'Choose a spellcasting ability',
+      from: [...rule.abilityOptions],
+    })
+  }
+  return steps
+}
+
 /** True if the feat requires follow-up selections after being chosen. */
-export function hasFeatOptions(feat: Feat5e): boolean {
-  return deriveFeatOptionSteps(feat).length > 0
+export function hasFeatOptions(feat: Feat5e, fixedClassic = false): boolean {
+  return (
+    (fixedClassic && !!getClassicBackgroundSetupRule(feat)) ||
+    deriveFeatOptionSteps(feat).length > 0
+  )
 }
 
 /**

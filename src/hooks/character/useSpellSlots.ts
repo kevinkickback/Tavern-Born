@@ -34,6 +34,7 @@ export interface SpellSlotsState {
   spellProfiles: SpellProfile[]
   spellProvenance: ProvenanceLedger
   racialSpellcastingDetails: RacialSpellcastingDetail[]
+  featCasting?: NonNullable<ReturnType<typeof useCharacterCalculationContext>>['featCasting']
   spellcastingDetails: SpellcastingClassDetail[]
   spellcastingDetailByProfileId: Map<string, SpellcastingClassDetail>
 }
@@ -57,7 +58,11 @@ export function useSpellSlots(): SpellSlotsState {
   const character = useCharacterStore((s) => s.activeCharacter)
   const calculationContext = useCharacterCalculationContext(character)
   const spellState = calculationContext?.character
-  const spellProfiles = spellState?.spells.spellProfiles ?? []
+  const featProfile = calculationContext?.featCasting?.profile
+  const spellProfiles = useMemo(() => {
+    const current = spellState?.spells.spellProfiles ?? []
+    return featProfile ? [...current, featProfile] : current
+  }, [spellState, featProfile])
 
   const slotsBreakdown = calculationContext?.classCasting.slots ?? EMPTY_SLOTS
 
@@ -111,6 +116,7 @@ export function useSpellSlots(): SpellSlotsState {
     spellProvenance: spellState?.provenance ?? emptyProvenance(),
     spellcastingDetails,
     racialSpellcastingDetails,
+    featCasting: calculationContext?.featCasting,
     spellcastingDetailByProfileId,
   }
 }

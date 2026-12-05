@@ -197,10 +197,24 @@ export function useSpellProfileMutations(spellProfiles: SpellProfile[]) {
       }
       return
     }
-    run((base) => {
+    run((base, current) => {
       const profile = base.spells.spellProfiles.find((row) => row.id === profileId)
-      if (profile && isFixedProfileSpell(profile, base.provenance, reference))
-        return { characterPatch: {}, provenanceUpdate: base.provenance }
+      if (profile && isFixedProfileSpell(profile, base.provenance, reference)) {
+        const visible = current?.character.spells.spellProfiles.find((row) => row.id === profileId)
+        // A separate manual row can remain after its co-owned feat spell moves to a casting view.
+        if (
+          !visible ||
+          !current ||
+          isFixedProfileSpell(visible, current.character.provenance, reference) ||
+          !base.provenance.spells[getSpellNameKey(reference)]?.some(
+            (tag) =>
+              tag.sourceType === 'manual' &&
+              getSpellReferenceKey(reference, tag.grantSource ?? '') ===
+                getSpellReferenceKey(reference),
+          )
+        )
+          return { characterPatch: {}, provenanceUpdate: base.provenance }
+      }
       return removeSpellFromCharacter(base, base.provenance, reference, {
         spellKind: kind,
         profileId,

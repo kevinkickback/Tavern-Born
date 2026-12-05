@@ -48,9 +48,12 @@ import {
 import { OrganizationPreview } from './characteristics/OrganizationPreview'
 
 const EMPTY_ORGANIZATIONS: [] = []
+const XP_FORMAT = new Intl.NumberFormat('en-US')
+const XP_EDIT_FORMAT = new Intl.NumberFormat('en-US', { useGrouping: false })
 
 export function CharacteristicsPage() {
   const [activeSection, setActiveSection] = useState<CharacteristicsSection>('identity')
+  const [editingXp, setEditingXp] = useState(false)
   const activeCharacter = useCharacterStore((state) => state.activeCharacter)
   const updateCharacter = useCharacterStore((state) => state.updateCharacter)
   const updateActiveCharacterDetails = useCharacterStore(
@@ -310,25 +313,23 @@ export function CharacteristicsPage() {
                     <Star className="size-4 text-primary" weight="bold" />
                   </div>
                   <div className="flex-1 min-w-0 space-y-1">
-                    <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    <Label
+                      htmlFor={xpId}
+                      className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+                    >
                       Experience Points
-                    </p>
+                    </Label>
                     <Input
                       id={xpId}
-                      type="number"
-                      min={0}
-                      step={1}
-                      value={xp || ''}
-                      onChange={(e) => {
-                        const raw = e.target.value
-                        if (raw === '') {
-                          updateCharacter(activeCharacter.id, { experiencePoints: 0 })
-                          return
-                        }
-                        const parsed = Number.parseInt(raw, 10)
-                        if (Number.isNaN(parsed)) return
-                        const val = Math.max(0, parsed)
-                        updateCharacter(activeCharacter.id, { experiencePoints: val })
+                      inputMode="numeric"
+                      value={xp ? (editingXp ? XP_EDIT_FORMAT : XP_FORMAT).format(xp) : ''}
+                      onFocus={() => setEditingXp(true)}
+                      onBlur={() => setEditingXp(false)}
+                      onChange={({ target: { value } }) => {
+                        const digits = value.replace(/[,\s]/g, '')
+                        const experiencePoints = Number(digits)
+                        if (/^\d*$/.test(digits) && Number.isInteger(experiencePoints))
+                          updateCharacter(activeCharacter.id, { experiencePoints })
                       }}
                       placeholder="0"
                       className="h-8 border-border bg-workspace-detail px-2 text-sm font-semibold shadow-sm transition-colors hover:border-muted-foreground/60 focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/20"

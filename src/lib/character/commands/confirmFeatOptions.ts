@@ -1,7 +1,20 @@
+import { isClassicBackgroundSetupOwner } from '@/lib/5etools/classicBackgroundFeatRules'
+import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
+import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
+import { getStrixhavenSpellRule, isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
 import { describeFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
 import { describeSkilledSkillChange } from '@/lib/character/characterSkilledHistory'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
+import {
+  isClassicBackgroundSpellFeatGrant,
+  projectCurrentClassicBackgroundFeat,
+  resolveCurrentClassicBackgroundFeat,
+} from '@/lib/character/classicBackgroundFeatAuthority'
+import {
+  isClassicBackgroundSpellTarget,
+  validateClassicBackgroundSpellSetup,
+} from '@/lib/character/classicBackgroundFeatSpells'
 import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
 import { resolveFeatSetupOwner } from '@/lib/character/featSetupOwners'
 import {
@@ -20,6 +33,7 @@ interface FeatOptionAuthority {
   feats: readonly Feat5e[]
   spells?: Spell5e[]
   catalogs?: ClassChoiceFeatureCatalogs
+  lookups?: EntityLookupSet
 }
 
 /** Confirm a single current setup before the existing atomic option and grant write. */
@@ -28,18 +42,18 @@ export function confirmFeatOptionsCommand(
   requested: FeatOptionTarget,
   expected: FeatOptionSelections,
   selections: FeatOptionSelections,
-  { effectiveCharacter, feats, spells, catalogs }: FeatOptionAuthority,
+  { effectiveCharacter, feats, spells, catalogs, lookups }: FeatOptionAuthority,
 ) {
+  const fixedBackgroundSpells = isClassicBackgroundSpellTarget(character, requested)
+  if (fixedBackgroundSpells && lookups)
+    character = projectCurrentClassicBackgroundFeat(character, feats, lookups)
   const skilled = isSkilledFeatTarget(requested)
   const fixed = requested.fixedGrant || requested.grantVariant !== undefined
+  const owner = fixed ? resolveFeatSetupOwner(character, feats, requested) : undefined
   const authority = skilled
     ? getSkilledSkillAuthority(character, effectiveCharacter, requested, feats)
     : undefined
-  const setupTarget = skilled
-    ? authority?.target
-    : fixed
-      ? resolveFeatSetupOwner(character, feats, requested)?.target
-      : requested
+  const setupTarget = skilled ? authority?.target : fixed ? owner?.target : requested
   const target = fixed && setupTarget ? { ...setupTarget, name: requested.name } : setupTarget
   const current = skilled
     ? authority?.options
@@ -48,6 +62,47 @@ export function confirmFeatOptionsCommand(
     throw new RangeError(
       'This feat changed while setup was open. Reopen it to use the current choices.',
     )
+  if (
+    Object.keys(selections).length &&
+    (fixedBackgroundSpells ||
+      (owner?.provider &&
+        isClassicBackgroundSpellFeatGrant(character, target.name, owner.provider)))
+  ) {
+    const feat =
+      owner?.provider &&
+      lookups &&
+      resolveCurrentClassicBackgroundFeat(character, target.name, owner.provider, feats, lookups)
+    if (
+      !validateClassicBackgroundSpellSetup(
+        character,
+        feat,
+        selections,
+        lookups?.spellsByKey,
+        current,
+        target.grantVariant,
+      )
+    ) {
+      if (isStrixhavenInitiate(target.name, target.source)) {
+        const rule = feat && getStrixhavenSpellRule(feat, target.grantVariant)
+        const college = rule?.variantLabel ?? 'college'
+        throw new RangeError(
+          `Choose two ${college} cantrips, an eligible 1st-level spell, and a spellcasting ability from the current rules.`,
+        )
+      }
+      if (
+        isClassicBackgroundSetupOwner(
+          target.name,
+          target.source,
+          character.background,
+          character.backgroundSource,
+        )
+      )
+        throw new RangeError('Complete the required feat choices using the current sources.')
+      throw new RangeError(
+        'Choose two Cleric cantrips and one 1st-level Cleric spell from the current sources.',
+      )
+    }
+  }
   if (authority && !canChooseSkilledSkills(authority.pool, selections))
     throw new RangeError('Choose skills you are not already proficient in.')
   if (
@@ -63,10 +118,14 @@ export function confirmFeatOptionsCommand(
     })
   )
     throw new RangeError('Only the skill choices can be changed in this Skilled setup.')
-  if (!canChangeFeatExpertise(character, effectiveCharacter, target, selections, feats))
+  if (!canChangeFeatExpertise(character, effectiveCharacter, target, selections, feats, catalogs))
     throw new RangeError(
       'Expertise needs a current proficient skill without another Expertise grant.',
     )
+  if (selections.skills?.length && selections.expertiseSkill === undefined) {
+    const data = resolveFeatSetupOwner(character, feats, target)?.data
+    if (data && hasExpertiseChoice(data)) selections = { ...selections, expertiseSkill: null }
+  }
   const result = commitFeatOptionsCommand(
     character,
     character.provenance,

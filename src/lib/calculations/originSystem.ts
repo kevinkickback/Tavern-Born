@@ -1,4 +1,8 @@
-import { normalizeBackgroundOriginRules } from '@/lib/5etools/backgroundRuleNormalization'
+import {
+  getBackgroundFeatChoice,
+  normalizeBackgroundOriginRules,
+} from '@/lib/5etools/backgroundRuleNormalization'
+import { getClassicFixedBackgroundFeat } from '@/lib/5etools/classicBackgroundFeatRules'
 import { hasRaceAbilityOriginGrants } from '@/lib/provenance/raceOwnership'
 import type { Background5e, Race5e } from '@/types/5etools'
 import type { OriginSystem } from '@/types/character'
@@ -113,10 +117,12 @@ export function normalizeBackgroundForOriginSystem(
   originSystem: OriginSystem,
 ): Background5e | undefined {
   if (!background) return undefined
+  const alternatives = getBackgroundFeatChoice(background, originSystem)
 
   if (originSystem === '2014') {
     const { ability: _ability, feats: _feats, ...rest } = background
-    return rest as Background5e
+    const feat = alternatives ?? getClassicFixedBackgroundFeat(background)
+    return feat ? { ...rest, feats: [feat] } : rest
   }
 
   const normalizedRules =
@@ -125,22 +131,17 @@ export function normalizeBackgroundForOriginSystem(
   return {
     ...background,
     ability: normalizedRules.ability,
-    feats: normalizedRules.feats,
+    feats: alternatives ? [alternatives] : normalizedRules.feats,
     ...(normalizedRules.fallbackSource
       ? { _tavernBornOriginFallback: normalizedRules.fallbackSource }
       : {}),
   }
 }
 
-export function countOriginFeatUnits(
-  ledger: {
-    feats: Record<string, Array<{ sourceType?: string; grantType?: string }>>
-    choices: Array<{ domain: string; chooseCount: number; sourceTag: { sourceType?: string } }>
-  },
-  originSystem: OriginSystem,
-): number {
-  if (originSystem === '2014') return 0
-
+export function countOriginFeatUnits(ledger: {
+  feats: Record<string, Array<{ sourceType?: string; grantType?: string }>>
+  choices: Array<{ domain: string; chooseCount: number; sourceTag: { sourceType?: string } }>
+}): number {
   const fixedBackgroundFeats = Object.values(ledger.feats).reduce((total, tags) => {
     return (
       total +
@@ -200,6 +201,7 @@ export function ensureRaceOriginInvariants(
 export function ensureOriginSystemInvariants(
   ledger: OriginInvariantLedger,
   originSystem: OriginSystem,
+  expectedClassicBackgroundFeatUnits = 0,
 ): void {
   ensureRaceOriginInvariants(ledger, originSystem)
 
@@ -209,20 +211,13 @@ export function ensureOriginSystemInvariants(
   const hasBackgroundAbilityChoices = ledger.choices.some(
     (choice) => choice.domain === 'abilityBonuses' && choice.sourceTag.sourceType === 'background',
   )
-  const hasBackgroundFeatBenefits =
-    Object.values(ledger.feats).some((tags) =>
-      tags.some((tag) => tag.sourceType === 'background'),
-    ) ||
-    ledger.choices.some(
-      (choice) => choice.domain === 'feats' && choice.sourceTag.sourceType === 'background',
-    )
   const languageTags = Object.values(ledger.proficiencies.languages).flat()
   const hasBackgroundLanguageBenefits = languageTags.some((tag) => tag.sourceType === 'background')
   const hasCommonLanguage = (ledger.proficiencies.languages.common ?? []).length > 0
   const originLanguageChoiceUnits = count2024OriginLanguageChoiceUnits(ledger.choices)
 
   if (originSystem === '2024') {
-    if (countOriginFeatUnits(ledger, originSystem) !== 1) {
+    if (countOriginFeatUnits(ledger) !== 1) {
       throw new Error('2024 origin system must provide exactly one background origin feat.')
     }
     if (hasBackgroundLanguageBenefits) {
@@ -240,7 +235,7 @@ export function ensureOriginSystemInvariants(
   if (hasBackgroundAbilityBonuses || hasBackgroundAbilityChoices) {
     throw new Error('2014 origin system cannot retain background ability-score origin grants.')
   }
-  if (hasBackgroundFeatBenefits) {
-    throw new Error('2014 origin system cannot retain background origin feats.')
+  if (countOriginFeatUnits(ledger) !== expectedClassicBackgroundFeatUnits) {
+    throw new Error('2014 background feats must match the authored background grant.')
   }
 }

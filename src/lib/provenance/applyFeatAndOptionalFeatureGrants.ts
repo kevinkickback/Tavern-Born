@@ -1,5 +1,6 @@
 import {
   type FeatSelectionKind,
+  getExactFeatOptionKey,
   getOriginFeatChoicePrefix,
   getSelectedFeatOwnerKey,
 } from './featSelectionIdentity'
@@ -34,6 +35,7 @@ export type FeatGrantEntry =
   | { type: 'fixed'; name: string; source: string; variant?: string }
   | { type: 'chooseAny'; count: number }
   | { type: 'chooseFromCategory'; categories: string[]; count: number }
+  | { type: 'chooseFromExactFeats'; options: { name: string; source: string }[]; orCategory?: 'DG' }
 
 /**
  * Parse the 5etools `feats` array found on races and backgrounds into
@@ -51,6 +53,25 @@ export function parseFeatGrantBlocks(blocks: unknown[] | undefined): FeatGrantEn
   for (const block of blocks) {
     if (typeof block !== 'object' || block === null) continue
     const obj = block as Record<string, unknown>
+
+    // A normalized background adapter can declare a one-of pool of complete identities.
+    if (Array.isArray(obj.oneFromExactFeats)) {
+      const options = obj.oneFromExactFeats.filter(
+        (feat): feat is { name: string; source: string } =>
+          typeof feat?.name === 'string' &&
+          !!feat.name.trim() &&
+          typeof feat.source === 'string' &&
+          !!feat.source.trim(),
+      )
+      if (
+        options.length === obj.oneFromExactFeats.length &&
+        options.length > 0 &&
+        new Set(options.map(getExactFeatOptionKey)).size === options.length &&
+        (obj.orFromFeatCategory === undefined || obj.orFromFeatCategory === 'DG')
+      )
+        entries.push({ type: 'chooseFromExactFeats', options, orCategory: obj.orFromFeatCategory })
+      continue
+    }
 
     // { "anyFromCategory": { "category": ["O"], "count": 1 } }
     if (obj.anyFromCategory && typeof obj.anyFromCategory === 'object') {
@@ -141,6 +162,21 @@ export function applyFeatGrantBlocks(
           status: 'pending',
         }
         result = addChoicePlaceholder(result, choice)
+        break
+      }
+      case 'chooseFromExactFeats': {
+        result = addChoicePlaceholder(result, {
+          id: `${getOriginFeatChoicePrefix(sourceType, sourceName)}${entry.orCategory ? 'mixed' : 'named'}:${i}`,
+          domain: 'feats',
+          sourceTag: { ...tag, grantType: 'placeholder' },
+          chooseCount: 1,
+          optionPool: [
+            ...entry.options.map(getExactFeatOptionKey),
+            ...(entry.orCategory ? [`category:${entry.orCategory}`] : []),
+          ],
+          selected: [],
+          status: 'pending',
+        })
         break
       }
     }

@@ -25,7 +25,6 @@ import { hasCatalogRecords } from '@/lib/5etools/contentLayers'
 import type { DataLoaderOptions } from '@/lib/5etools/dataLoader'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { settleOnAbort } from '@/lib/abortable'
-import { savedCharactersSurviveRebuild } from '@/lib/character/catalogRebuildCompatibility'
 import {
   CatalogRestoreLibraryChanged,
   cacheMetadata,
@@ -859,12 +858,18 @@ export const useGameDataStore = create<GameDataState>()(
             if (accepted) {
               prepared = await materializeCatalogCandidate(candidate, signal)
               try {
-                if (
-                  computeGameDataFingerprint(accepted.data) === cached.contentFingerprint &&
-                  savedCharactersSurviveRebuild(accepted.data, prepared.data, accepted.characters)
-                )
-                  verifiedLibraryRevision = accepted.libraryRevision
-              } catch {
+                if (computeGameDataFingerprint(accepted.data) === cached.contentFingerprint) {
+                  const { savedCharactersSurviveRebuild } = await settleOnAbort(
+                    import('@/lib/character/catalogRebuildCompatibility'),
+                    signal,
+                  )
+                  if (
+                    savedCharactersSurviveRebuild(accepted.data, prepared.data, accepted.characters)
+                  )
+                    verifiedLibraryRevision = accepted.libraryRevision
+                }
+              } catch (error) {
+                if (signal.aborted) throw error
                 // An unrecognized legacy payload can still be replaced through manual review.
               }
             }

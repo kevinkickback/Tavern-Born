@@ -19,7 +19,7 @@ import { useSpellProfileMutations } from '@/hooks/character/useSpellProfileMutat
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
-import { resolveFeatChoicePool } from '@/lib/calculations/featChoices'
+import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getNativeRacialSpellOwners } from '@/lib/calculations/nativeRacialSpells'
 import { buildPrerequisiteSnapshot } from '@/lib/calculations/prerequisites'
 import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdentity'
@@ -27,7 +27,10 @@ import { getFeatChoiceSelectedRefs } from '@/lib/character/commands/featCommandS
 import { resolveConcreteToolChoiceCommand } from '@/lib/character/commands/featCommands'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { getFixedSpellcastingClass } from '@/lib/featGrants'
-import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import {
+  getFeatSelectionKey,
+  isExactOriginFeatChoice,
+} from '@/lib/provenance/featSelectionIdentity'
 import { normalizeKey } from '@/lib/provenance/normalization'
 import { savedSelectionsFirst } from '@/lib/selectionOrder'
 import { NativeRacialSpellControls } from '@/pages/spells/components/NativeRacialSpellControls'
@@ -147,10 +150,16 @@ export function CreatorChoices({
   const allowedSpellReferences = activeSpell
     ? new Set(getCreatorRacialSpellOptions(activeSpell, rules.spells))
     : undefined
-  const activeFeat = choices.find(
+  const openingFeat = choices.find(
     (choice) => choice.id === featChoiceId && choice.domain === 'feats',
   )
-  const featPool = activeFeat && resolveFeatChoicePool(rules.feats, activeFeat.optionPool)
+  const featPool =
+    openingFeat &&
+    resolveCurrentOriginFeatChoicePool(rules.feats, openingFeat, character, rules.backgrounds)
+  const activeFeat =
+    openingFeat && isExactOriginFeatChoice(openingFeat) && !featPool?.eligibleFeats.length
+      ? undefined
+      : openingFeat
   const snapshot = buildPrerequisiteSnapshot({
     character,
     effectiveAbilityScores: context.abilityScores.total,
@@ -178,12 +187,20 @@ export function CreatorChoices({
         const owner = `${sourceTag.sourceName}${sourceTag.sourceRef ? ` (${sourceTag.sourceRef})` : ''}`
         if (domain === 'feats') {
           const existing = getFeatChoiceSelectedRefs(choice)[0]
+          const exactPool = isExactOriginFeatChoice(choice)
+            ? resolveCurrentOriginFeatChoicePool(rules.feats, choice, character, rules.backgrounds)
+                .eligibleFeats
+            : undefined
           const selectedRules =
             existing &&
-            rules.feats.find((feat) => getFeatSelectionKey(feat) === getFeatSelectionKey(existing))
+            (exactPool ?? rules.feats).find(
+              (feat) => getFeatSelectionKey(feat) === getFeatSelectionKey(existing),
+            )
           const target = existing && { ...existing, provenanceChoiceId: choice.id }
           const options = existing?.options
           const pending = pendingChoices.has(choice.id) && (editFeatsHere || !existing)
+          const unavailable = exactPool?.length === 0
+          const canChoose = !unavailable && (scope !== 'background' || !existing || exactChoiceId)
           const controls = (
             <>
               {scope === 'background' && existing && (
@@ -204,7 +221,7 @@ export function CreatorChoices({
                   {existing.name}
                 </CreatorChoicePill>
               )}
-              {(scope !== 'background' || !existing || exactChoiceId) && (
+              {canChoose && (
                 <Button
                   ref={(button) => {
                     if (button && clearedOriginFeat.current === choice.id) {
@@ -221,6 +238,11 @@ export function CreatorChoices({
                 >
                   {existing ? 'Change feat' : 'Choose feat'}
                 </Button>
+              )}
+              {unavailable && (
+                <p className="text-xs text-warning-foreground">
+                  Restore the required sources to see eligible feats.
+                </p>
               )}
               {editFeatsHere && selectedRules && hasFeatOptions(selectedRules) && (
                 <Button
@@ -419,6 +441,8 @@ export function CreatorChoices({
                 owner.target,
                 feat,
                 rules.feats,
+                undefined,
+                context.lookups.primary,
               ).complete
             }
           >
@@ -479,7 +503,7 @@ export function CreatorChoices({
               onDirectPickerClose?.()
               return
             }
-            featActions.resolveFeatChoiceSelection(activeFeat.id, feat)
+            if (!featActions.resolveFeatChoiceSelection(activeFeat.id, feat)) return
             if (editFeatsHere && hasFeatOptions(feat))
               setFeatOptions({ feat, target: { ...feat, provenanceChoiceId: activeFeat.id } })
             onDirectPickerClose?.()
@@ -529,6 +553,7 @@ export function CreatorChoices({
           title={activeSpell.isCantrip ? 'Choose racial cantrips' : 'Choose racial spells'}
           spells={rules.spells}
           initialSelectedNames={activeSpell.selected}
+          replaceSelectedSpell={activeSpell.count === 1 && activeSpell.selected.length > 0}
           allowedSpellReferences={allowedSpellReferences}
           classListOverrides={allowedSpellReferences}
           selectionMode="racial-choice"

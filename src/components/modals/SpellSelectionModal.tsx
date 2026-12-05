@@ -40,6 +40,8 @@ export interface SpellSelectionModalProps {
   categories?: CategoryLimit<Spell5e>[]
   selectionHint?: string
   initialSelectedNames?: string[]
+  /** Open a fresh draft for one occupied slot. The owner keeps its pick until confirmation. */
+  replaceSelectedSpell?: boolean
   initialFilters?: ActiveFilters
   allowedLevels?: Set<string>
   className?: string
@@ -61,6 +63,7 @@ export interface SpellSelectionModalProps {
 }
 
 const EMPTY_SPELL_NAMES = new Set<string>()
+const EMPTY_SELECTION: string[] = []
 
 function getSpellSelectionId(spell: Pick<Spell5e, 'name' | 'source'>): string {
   return getSpellReferenceKey(spell.name, spell.source)
@@ -308,6 +311,7 @@ export function SpellSelectionModal({
   categories,
   selectionHint,
   initialSelectedNames = [],
+  replaceSelectedSpell = false,
   initialFilters,
   allowedLevels,
   className,
@@ -474,10 +478,15 @@ export function SpellSelectionModal({
       filterSections={filterSections}
       categories={categories}
       selectionHint={selectionHint}
-      initialSelectedIds={initialSelectedIds}
+      initialSelectedIds={replaceSelectedSpell ? EMPTY_SELECTION : initialSelectedIds}
       unavailableSelectionLabels={unavailableSelectionLabels}
       countUnavailableSelections={retainUnavailable}
       getConfirmationError={(ids, filters) => {
+        if (
+          replaceSelectedSpell &&
+          (ids.size !== 1 || [...ids].some((id) => !availableIds.has(id)))
+        )
+          return 'Choose one available replacement spell.'
         if (!retainUnavailable && [...ids].some((id) => !availableIds.has(id))) {
           return 'Restore the unavailable spells in Game Data or remove their selections before confirming.'
         }

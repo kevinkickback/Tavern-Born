@@ -671,7 +671,15 @@ describe('Class spell Finish and current-state adapter', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Reopen spell choices' }))
-    clearLearned()
+    const first = within(screen.getByRole('group', { name: 'Spell 1' }))
+    fireEvent.click(first.getByRole('button', { name: 'Change' }))
+    const picker = within(screen.getByRole('dialog', { name: /^Choose/ }))
+    expect(picker.getByRole<HTMLButtonElement>('button', { name: 'Confirm' }).disabled).toBe(true)
+    fireEvent.click(picker.getByRole('button', { name: 'Cancel' }))
+    expect(first.getByText('Magic Missile (XPHB)')).toBeTruthy()
+    expect(useCharacterStore.getState().activeCharacter?.managedClassSpellChoices).toEqual(
+      prepared.managedClassSpellChoices,
+    )
     await choose(1, 'Shield', 'Spell')
     expect(screen.getByText('Shield (XPHB)')).toBeTruthy()
     expect(
@@ -1085,6 +1093,8 @@ describe('Class spell Finish and current-state adapter', () => {
     expect(await screen.findByText(/choice is saved/)).toBeTruthy()
     fireEvent.click(row().getByRole('button', { name: 'Change' }))
     fireEvent.click(screen.getByRole('switch', { name: 'Ignore class restrictions' }))
+    const picker = within(screen.getByRole('dialog', { name: /^Choose/ }))
+    fireEvent.click(await picker.findByText('Light', { exact: true }))
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(row().getByText('Chosen')).toBeTruthy())
     expect(row().queryByText(/choice is saved/)).toBeNull()

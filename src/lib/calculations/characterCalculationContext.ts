@@ -61,6 +61,11 @@ import {
   getFeatureOwnerKey,
 } from '@/lib/character/classChoiceIdentity'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceOptions'
+import {
+  projectCurrentClassicBackgroundFeat,
+  resolveCurrentClassicBackgroundFeat,
+} from '@/lib/character/classicBackgroundFeatAuthority'
+import { projectClassicBackgroundFeatSpells } from '@/lib/character/classicBackgroundFeatSpells'
 import { getCurrentClassOrder } from '@/lib/character/classOrder'
 import {
   getEffectiveOwnerProficiencyChoices,
@@ -128,8 +133,13 @@ import {
   getCharacterEffectResolutionContext,
   getCharacterEffects,
 } from './characterEffects'
+import { deriveClassicAlertInitiative } from './classicAlertInitiative'
 import { deriveCurrentClassCasting } from './currentClassCasting'
-import { type EffectResolutionContext, resolveNumericEffect } from './effects'
+import {
+  type EffectResolutionContext,
+  isCharacterEffectActive,
+  resolveNumericEffect,
+} from './effects'
 import { deriveFighterPassiveEffects } from './fighterPassiveEffects'
 import {
   ABILITY_SCORE_ABSOLUTE_MAX,
@@ -149,6 +159,7 @@ import {
 import { deriveRangerPassiveEffects } from './rangerPassiveEffects'
 import { deriveRoguePassiveEffects } from './roguePassiveEffects'
 import { ALL_SKILLS } from './skills'
+import { calculateSpellcastingNumbers, type SpellcastingNumbers } from './spellProfiles.casting'
 
 type CoreRulesMetadata = (typeof CORE_RULES_METADATA)[keyof typeof CORE_RULES_METADATA] & {
   originSystem: Character['originSystem']
@@ -204,6 +215,11 @@ export interface CharacterCalculationContext {
   fixedClassSpellStatuses: readonly ClassFixedSpellStatus[]
   atWillInvocationSpellStatuses: readonly AtWillInvocationSpellStatus[]
   classCasting: ReturnType<typeof deriveCurrentClassCasting>
+  featCasting?: NonNullable<ReturnType<typeof projectClassicBackgroundFeatSpells>['casting']> & {
+    detail: SpellcastingNumbers & { sourceName: string; source: string }
+  }
+  giantStrike: ReturnType<typeof projectClassicBackgroundFeatSpells>['giantStrike']
+  planarInfusion: ReturnType<typeof projectClassicBackgroundFeatSpells>['planarInfusion']
   initiativeModifier: number
   senses: readonly EffectiveSense[]
   equipment: CharacterEquipmentCalculationState
@@ -540,12 +556,17 @@ export function createCharacterCalculationContext(
       primaryLookups,
     ),
   }
+  const currentFeats =
+    primaryLookups.featExpertiseFeats ??
+    primaryLookups.classChoiceFeatureCatalogs?.featExpertiseFeats ??
+    Object.values(primaryLookups.featsByKey ?? {})
+  character = projectCurrentClassicBackgroundFeat(character, currentFeats, primaryLookups)
+  const featSpells = projectClassicBackgroundFeatSpells(character, currentFeats, primaryLookups)
+  character = featSpells.character
   let epicBoonSlots = getEpicBoonSlots(
     character,
     primaryLookups.classChoiceFeatureCatalogs,
-    primaryLookups.featExpertiseFeats ??
-      primaryLookups.classChoiceFeatureCatalogs?.featExpertiseFeats ??
-      Object.values(primaryLookups.featsByKey ?? {}),
+    currentFeats,
     rawLookups.classesByKey,
   )
   character = projectEpicBoonSlots(character, epicBoonSlots)
@@ -582,6 +603,7 @@ export function createCharacterCalculationContext(
   }
   const proficiencyState = resolveClassProficiencyState(character, {
     ...(primaryLookups.classChoiceFeatureCatalogs ?? { classFeatures: [], subclassFeatures: [] }),
+    featOriginLookups: primaryLookups,
     featExpertiseFeats:
       primaryLookups.featExpertiseFeats ?? Object.values(primaryLookups.featsByKey ?? {}),
   })
@@ -615,6 +637,9 @@ export function createCharacterCalculationContext(
     ...deriveStructuredRaceEffects(raceResolution.mergedRace),
     ...deriveRacialDefenseEffects(character.racialDefenses),
     ...deriveStructuredFeatEffects(resolvedFeats),
+    ...featSpells.effects,
+    ...deriveClassicAlertInitiative(character, currentFeats, primaryLookups),
+    ...deriveClassicBackgroundTough(character, currentFeats, primaryLookups),
     ...deriveRevisedAffinityEffects(character, choiceCatalogs),
     ...deriveStormAuraEffects(
       getStormAuraSelectionStates(character, choiceClasses, choiceCatalogs),
@@ -737,6 +762,12 @@ export function createCharacterCalculationContext(
       target.kind === 'skill-modifier' && operation.kind === 'add' ? [target.skill] : [],
     ),
   )
+  const fighterHasInitiativeProficiency = fighterEffects.some(
+    (effect) =>
+      effect.target.kind === 'initiative' &&
+      effect.operation.kind === 'add' &&
+      isCharacterEffectActive(effect, effectResolutionContext),
+  )
   const artificer = getCurrentArtificerRules(character, choiceCatalogs)
   const attuned = allEquipment.filter((item) => item.attuned)
   const artificerBonus = getArtificerAttunedSaveBonus(artificer, attuned.length)
@@ -747,9 +778,10 @@ export function createCharacterCalculationContext(
     ...getOwnedSubclassSkillModifiers(character, abilityScores.modifiers, proficiencyState.fixed),
     ...deriveGeniesSplendorEffects(character, choiceCatalogs, abilityScores.modifiers),
     ...deriveBardDanceEffects(character, choiceCatalogs, abilityScores.modifiers),
-    ...deriveBardJackOfAllTradesEffects(character, choiceCatalogs).filter(
-      ({ target }) =>
-        target.kind !== 'skill-modifier' || !fighterHalfProficiencySkills.has(target.skill),
+    ...deriveBardJackOfAllTradesEffects(character, choiceCatalogs).filter(({ target }) =>
+      target.kind === 'initiative'
+        ? !fighterHasInitiativeProficiency
+        : target.kind !== 'skill-modifier' || !fighterHalfProficiencySkills.has(target.skill),
     ),
     ...fighterEffects,
     ...getScionResistance(character, choiceCatalogs?.classes),
@@ -829,6 +861,23 @@ export function createCharacterCalculationContext(
       ...invocationSpells.statuses,
     ],
     atWillInvocationSpellStatuses,
+    giantStrike: featSpells.giantStrike,
+    planarInfusion: featSpells.planarInfusion,
+    featCasting: featSpells.casting && {
+      ...featSpells.casting,
+      detail: {
+        ...calculateSpellcastingNumbers(
+          featSpells.casting.profile.id,
+          featSpells.casting.profile.castingAbility,
+          abilityScores.total,
+          getTotalCharacterLevel(character),
+          effects,
+          effectResolutionContext,
+        ),
+        sourceName: featSpells.casting.profile.label,
+        source: featSpells.casting.source,
+      },
+    },
     classCasting: deriveCurrentClassCasting(
       character,
       choiceCatalogs,
@@ -862,6 +911,26 @@ export function createCharacterCalculationContext(
       resolutionContext: effectResolutionContext,
     },
   }
+}
+
+function deriveClassicBackgroundTough(
+  character: Character,
+  feats: readonly Feat5e[],
+  lookups: EntityLookupSet,
+): CharacterEffect[] {
+  const feat = character.provenance.feats.tough
+    ?.map((tag) => resolveCurrentClassicBackgroundFeat(character, 'tough', tag, feats, lookups))
+    .find(Boolean)
+  if (!feat) return []
+  return [
+    {
+      id: 'feat:Tough|PHB:hp',
+      label: feat.name,
+      source: { kind: 'feat', name: feat.name, source: feat.source },
+      target: { kind: 'hit-point-maximum' },
+      operation: { kind: 'add', value: 2 * getTotalCharacterLevel(character) },
+    },
+  ]
 }
 
 function deriveDraconicResilienceEffects(
@@ -980,13 +1049,27 @@ function deriveBardJackOfAllTradesEffects(
   if (!feature) return []
   const proficient = new Set(character.proficiencies.skills.map(normalizeOwnerIdentity))
   const value = Math.floor(getProficiencyBonus(getTotalCharacterLevel(character)) / 2)
-  return ALL_SKILLS.filter((skill) => !proficient.has(skill)).map((skill) => ({
-    id: `bard:${feature.source}:jack-of-all-trades:${skill}`,
-    label: feature.name,
-    source: { kind: 'class', name: feature.name, source: feature.source },
-    target: { kind: 'skill-modifier', skill },
-    operation: { kind: 'add', value },
-  }))
+  const source = { kind: 'class' as const, name: feature.name, source: feature.source }
+  const effects: CharacterEffect[] = ALL_SKILLS.filter((skill) => !proficient.has(skill)).map(
+    (skill) => ({
+      id: `bard:${feature.source}:jack-of-all-trades:${skill}`,
+      label: feature.name,
+      source,
+      target: { kind: 'skill-modifier', skill },
+      operation: { kind: 'add', value },
+    }),
+  )
+  // The 2014 feature applies to nonproficient ability checks, including initiative.
+  if (normalizeOwnerIdentity(feature.source) === 'phb') {
+    effects.push({
+      id: 'bard:PHB:jack-of-all-trades:initiative',
+      label: feature.name,
+      source,
+      target: { kind: 'initiative' },
+      operation: { kind: 'add', value },
+    })
+  }
+  return effects
 }
 
 function deriveBardDanceEffects(

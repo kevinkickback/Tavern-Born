@@ -12,6 +12,7 @@ import {
 } from '@phosphor-icons/react'
 import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { GameContent } from '@/components/editor/GameContent'
 import { RulesPreviewButton } from '@/components/editor/RulesPreviewButton'
 import { getSpellPreviewDescriptor } from '@/components/editor/rulesPreviewReferences'
 import { SourcesAccordion } from '@/components/provenance/SourcesAccordion'
@@ -185,14 +186,19 @@ function ProficiencyList({
   values: readonly string[]
   headingId?: string
 }) {
+  const text = values
+    .map((value) => (value.includes('{@') ? value : formatProficiencyLabel(value)))
+    .join(', ')
   return (
     <div className="min-w-0">
       <h3 id={headingId} className="overview-detail-heading">
         {label}
       </h3>
-      <p className="mt-1 wrap-anywhere text-sm">
-        {values.length ? values.map(formatProficiencyLabel).join(', ') : 'None'}
-      </p>
+      {text.includes('{@') ? (
+        <GameContent entry={text} className="mt-1 wrap-anywhere text-sm" />
+      ) : (
+        <p className="mt-1 wrap-anywhere text-sm">{text || 'None'}</p>
+      )}
     </div>
   )
 }
@@ -718,6 +724,7 @@ function OverviewFeatsPanel({ calculation }: { calculation: CharacterCalculation
 
 function OverviewSpellsPanel() {
   const spellcasting = useSpellSlots()
+  const { featCasting } = spellcasting
   const spellLookup = useSpellLookup()
   const { spells: availableSpells } = useFilteredGameData()
   const previewLookup = useRecursiveLookup()
@@ -750,6 +757,17 @@ function OverviewSpellsPanel() {
         ]
           .filter(Boolean)
           .join(' · ')
+        const featUse =
+          profile.id === featCasting?.profile.id
+            ? featCasting.spellUses.find(
+                (use) => getSpellReferenceKey(use.reference) === getSpellReferenceKey(reference),
+              )
+            : undefined
+        const featStatus =
+          featUse &&
+          (featUse.allowsSpellSlots
+            ? 'Once per long rest or with spell slots'
+            : 'Once per long rest')
         return [
           {
             key,
@@ -757,12 +775,15 @@ function OverviewSpellsPanel() {
             sourceLabel,
             resolved,
             status: profile.cantrips.includes(reference)
-              ? 'Cantrip'
-              : profile.preparedSpells.includes(reference) ||
-                  (profile.alwaysPreparedSpells ?? []).includes(reference) ||
-                  profile.alwaysPrepared
-                ? 'Prepared'
-                : 'Known',
+              ? featUse?.ignoresMaterial
+                ? 'Cantrip · No material components'
+                : 'Cantrip'
+              : featStatus ||
+                (profile.preparedSpells.includes(reference) ||
+                (profile.alwaysPreparedSpells ?? []).includes(reference) ||
+                profile.alwaysPrepared
+                  ? 'Prepared'
+                  : 'Known'),
             unresolved: !resolved,
             sourceUnavailable: resolved
               ? !availableSpellKeys.has(getSpellReferenceKey(resolved.name, resolved.source))
@@ -771,7 +792,7 @@ function OverviewSpellsPanel() {
         ]
       })
     })
-  }, [spellcasting.spellProfiles, spellLookup, availableSpellKeys])
+  }, [spellcasting.spellProfiles, spellLookup, availableSpellKeys, featCasting])
   const repeatedSpells = duplicateNames(spells)
   const spellcastingProfiles = [
     ...spellcasting.spellcastingDetails.map((detail) => ({
@@ -779,6 +800,7 @@ function OverviewSpellsPanel() {
       sourceName: detail.className,
     })),
     ...spellcasting.racialSpellcastingDetails,
+    ...(featCasting ? [featCasting.detail] : []),
   ]
 
   return (
@@ -1031,6 +1053,23 @@ function OverviewResourcesPanel({
             ))}
           </section>
         )}
+      </div>
+      <div className="overview-detail-stack min-w-0">
+        {hitDicePools.length > 0 && (
+          <section>
+            <h3 className="overview-detail-heading">Hit dice</h3>
+            <dl className={cn(DETAIL_GRID, 'mt-1 gap-x-3')}>
+              {hitDicePools.map((pool) => (
+                <div key={pool.id} className="flex flex-wrap items-baseline gap-x-2">
+                  <dt>{pool.label}</dt>
+                  <dd className="font-semibold text-primary tabular-nums">
+                    {pool.max}d{pool.die}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
         <section className="space-y-1">
           <ProficiencyList label="Conditions" values={character.conditions ?? []} />
           {(character.exhaustion ?? 0) > 0 && <p>Exhaustion {character.exhaustion}</p>}
@@ -1043,78 +1082,57 @@ function OverviewResourcesPanel({
               </p>
             )}
         </section>
-      </div>
-      {(hitDicePools.length > 0 || resources.length > 0 || unlimitedWildShape) && (
-        <div className="overview-detail-stack min-w-0">
-          {hitDicePools.length > 0 && (
-            <section>
-              <h3 className="overview-detail-heading">Hit dice</h3>
-              <dl className={cn(DETAIL_GRID, 'mt-1 gap-x-3')}>
-                {hitDicePools.map((pool) => (
-                  <div key={pool.id} className="flex flex-wrap items-baseline gap-x-2">
-                    <dt>{pool.label}</dt>
-                    <dd className="font-semibold text-primary tabular-nums">
-                      {pool.max}d{pool.die}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-            </section>
-          )}
-          {(resources.length > 0 || unlimitedWildShape) && (
-            <section>
-              <h3 className="overview-detail-heading">Class resources</h3>
-              <ul className={DETAIL_GRID}>
-                {unlimitedWildShape && (
+        {(resources.length > 0 || unlimitedWildShape) && (
+          <section>
+            <h3 className="overview-detail-heading">Class resources</h3>
+            <ul className={DETAIL_GRID}>
+              {unlimitedWildShape && (
+                <OverviewRuleEntry
+                  id={`${character.id}:unlimited-wild-shape`}
+                  name="Wild Shape"
+                  source="Druid"
+                  showSource={repeatedResources.has('wild shape')}
+                  lookup={previewLookup}
+                  entry="Unlimited uses · Archdruid"
+                />
+              )}
+              {resources.map((resource) => {
+                const id = JSON.stringify([resource.className, resource.classSource, resource.id])
+                const owner = findClassReference(
+                  { name: resource.className, source: resource.classSource },
+                  character.classProgression,
+                )
+                const target = owner && getClassResourceRuleTarget(owner, resource)
+                const rules =
+                  resource.previewEntries ??
+                  (owner && target
+                    ? getEarnedDirectClassFeature(
+                        character,
+                        owner,
+                        calculation.classChoices.catalogs,
+                        target,
+                      )?.feature.entries
+                    : undefined)
+                return (
                   <OverviewRuleEntry
-                    id={`${character.id}:unlimited-wild-shape`}
-                    name="Wild Shape"
-                    source="Druid"
-                    showSource={repeatedResources.has('wild shape')}
+                    key={id}
+                    id={id}
+                    name={resource.label}
+                    source={[resource.className, resource.classSource].filter(Boolean).join(' · ')}
+                    showSource={repeatedResources.has(normalizeKey(resource.label))}
                     lookup={previewLookup}
-                    entry="Unlimited uses · Archdruid"
+                    entry={
+                      rules?.length
+                        ? rules
+                        : [resource.recoveryText, resource.usageText].filter(Boolean)
+                    }
                   />
-                )}
-                {resources.map((resource) => {
-                  const id = JSON.stringify([resource.className, resource.classSource, resource.id])
-                  const owner = findClassReference(
-                    { name: resource.className, source: resource.classSource },
-                    character.classProgression,
-                  )
-                  const target = owner && getClassResourceRuleTarget(owner, resource)
-                  const rules =
-                    resource.previewEntries ??
-                    (owner && target
-                      ? getEarnedDirectClassFeature(
-                          character,
-                          owner,
-                          calculation.classChoices.catalogs,
-                          target,
-                        )?.feature.entries
-                      : undefined)
-                  return (
-                    <OverviewRuleEntry
-                      key={id}
-                      id={id}
-                      name={resource.label}
-                      source={[resource.className, resource.classSource]
-                        .filter(Boolean)
-                        .join(' · ')}
-                      showSource={repeatedResources.has(normalizeKey(resource.label))}
-                      lookup={previewLookup}
-                      entry={
-                        rules?.length
-                          ? rules
-                          : [resource.recoveryText, resource.usageText].filter(Boolean)
-                      }
-                    />
-                  )
-                })}
-              </ul>
-            </section>
-          )}
-        </div>
-      )}
+                )
+              })}
+            </ul>
+          </section>
+        )}
+      </div>
     </div>
   )
 }

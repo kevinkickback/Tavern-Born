@@ -26,7 +26,7 @@ const options: FeatOptionSelections = {
   languages: ['Elvish'],
   tools: ['Flute'],
   abilityScore: 'int',
-  expertiseSkill: 'Arcana',
+  expertiseSkill: 'arcana',
   optionalFeature: 'Training Style',
   spells: ['Spark|PHB', 'Ward|PHB'],
 }

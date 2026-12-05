@@ -37,6 +37,7 @@ import {
   removeGrantsBySourceRef,
   toProficiencyBlocks,
 } from '@/lib/provenance'
+import { isExactOriginFeatChoice } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { ProvenanceLedger, SourceTag } from '@/lib/provenance/types'
 import type { Background5e, Item5e } from '@/types/5etools'
@@ -72,8 +73,9 @@ function retractChangedBackgroundFeats(
           option.domain === 'feats' &&
           option.id === choice.id &&
           option.chooseCount === choice.chooseCount &&
-          JSON.stringify([...option.optionPool].sort()) ===
-            JSON.stringify([...choice.optionPool].sort()),
+          ((isExactOriginFeatChoice(option) && isExactOriginFeatChoice(choice)) ||
+            JSON.stringify([...option.optionPool].sort()) ===
+              JSON.stringify([...choice.optionPool].sort())),
       ),
   )
   let working = { ...character, provenance: ledger }
@@ -157,7 +159,11 @@ export function applyBackgroundSelectionCommand(
     suppressLanguageGrants: character.originSystem === '2024',
   })
   provenanceUpdate = ensureOriginLanguageBaseline(provenanceUpdate, character.originSystem)
-  ensureOriginSystemInvariants(provenanceUpdate, character.originSystem)
+  ensureOriginSystemInvariants(
+    provenanceUpdate,
+    character.originSystem,
+    normalizedBackground.feats?.length ?? 0,
+  )
   if (!isBackgroundChanged && character.originSystem === '2024')
     provenanceUpdate = projectBackgroundAbilityGrants(
       provenanceUpdate,

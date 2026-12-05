@@ -868,16 +868,19 @@ const featSetupHistorySpellRefs = nativeHistorySpellSelection.min(1).refine((ref
   const keys = refs.map((ref) => getSpellReferenceKey(ref))
   return keys.every((key, index) => !index || keys[index - 1] < key)
 })
+const featSpellcastingAbilitySchema = z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha'])
 const featSetupHistoryValue = z
   .object({
     spellcastingClass: featSetupHistoryName.optional(),
+    spellcastingAbility: featSpellcastingAbilitySchema.optional(),
+    featVariant: featSetupHistoryName.optional(),
     spells: featSetupHistorySpellRefs.optional(),
     skills: orderedChoiceHistorySelection.min(1).optional(),
     languages: orderedChoiceHistorySelection.min(1).optional(),
     tools: orderedChoiceHistorySelection.min(1).optional(),
     abilityScore: z.enum(ABILITY_NAMES).optional(),
     optionalFeature: featSetupHistoryName.optional(),
-    expertiseSkill: nonBlankHistoryText.refine((value) => normalizeKey(value) === value).optional(),
+    expertiseSkill: nonBlankHistoryText.refine((value) => ALL_SKILLS.includes(value)).optional(),
   })
   .strict()
 const featSetupHistoryEntry = playerHistoryBase
@@ -1504,13 +1507,19 @@ const featureSchema = z.object({
 
 const featOptionSelectionsSchema = z.object({
   spellcastingClass: z.string().optional(),
+  spellcastingAbility: featSpellcastingAbilitySchema.optional(),
+  featVariant: z.string().trim().min(1).optional(),
   spells: z.array(z.string()).optional(),
   skills: z.array(z.string()).optional(),
   languages: z.array(z.string()).optional(),
   tools: z.array(z.string()).optional(),
   abilityScore: z.string().optional(),
   optionalFeature: z.string().optional(),
-  expertiseSkill: z.string().optional(),
+  expertiseSkill: z
+    .string()
+    .refine((value) => ALL_SKILLS.includes(value))
+    .nullable()
+    .optional(),
 })
 
 const featSchema = z.object({

@@ -20,9 +20,10 @@ import { useSpellProfileMutations } from '@/hooks/character/useSpellProfileMutat
 import { useSpellProvenanceMutations } from '@/hooks/character/useSpellProvenanceMutations'
 import { useSpellSlots } from '@/hooks/character/useSpellSlots'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
-import { useItemTextContext } from '@/hooks/data/useGameData'
+import { useItemTextContext, useSpellLookup } from '@/hooks/data/useGameData'
 import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { getClassSpellProfilePolicy } from '@/lib/5etools/classCastingRules'
+import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import {
   getFixedClassSpellCastingNotes,
   getManagedSpellCastingNotes,
@@ -42,6 +43,7 @@ import {
   buildSpellProfileDisplayModels,
   type PreparedCasterSpellItem,
   type SpellListItem,
+  type SpellProfileDisplayModel,
 } from '@/lib/calculations/spellProfileDisplayModel'
 import { isSpellOnClassList } from '@/lib/calculations/spellProfiles'
 import { buildSpellSelectionSourceMap } from '@/lib/calculations/spellProfiles.attribution'
@@ -190,6 +192,7 @@ export function SpellsPage() {
   }, [focusedProfileId, focusedProfileType])
 
   const allSpells = spells as Spell5e[]
+  const rawSpellLookup = useSpellLookup()
   const itemTextContext = useItemTextContext()
   const recursiveLookup = useMemo<RecursiveLookup>(
     () =>
@@ -242,8 +245,15 @@ export function SpellsPage() {
   )
   const spellByName = recursiveLookup.spells
   const getSpellByName = useCallback(
-    (name: string) => resolveSpellReferenceFromMap(name, spellByName),
-    [spellByName],
+    (name: string, profile?: SpellProfileDisplayModel['profile']) => {
+      const spell = resolveSpellReferenceFromMap(name, spellByName)
+      if (spell || profile?.type !== 'racial') return spell
+      // An earned racial grant can name a printing outside the character's acquisition list.
+      const key = getSpellReferenceKey(name)
+      if (profile.racial?.fixed.some(({ reference }) => getSpellReferenceKey(reference) === key))
+        return resolveSpellReference(name, rawSpellLookup)
+    },
+    [rawSpellLookup, spellByName],
   )
 
   const detailsByProfileId = useMemo(
@@ -325,6 +335,14 @@ export function SpellsPage() {
 
     for (const profile of spellProfiles) {
       const detail = detailsByProfileId.get(profile.id)
+      const featCasting = calculationContext?.featCasting
+      const featProfile = profile.id === featCasting?.profile.id
+      const featUse = (reference: string) =>
+        featProfile
+          ? featCasting.spellUses.find(
+              (use) => getSpellReferenceKey(use.reference) === getSpellReferenceKey(reference),
+            )
+          : undefined
       const spellIdentity =
         profile.type === 'class'
           ? (reference: string) => getSpellReferenceKey(reference)
@@ -354,45 +372,67 @@ export function SpellsPage() {
         ].join(' ')
 
       for (const name of profile.cantrips) {
-        const spell = resolveSpellReferenceFromMap(name, spellByName)
+        const spell = getSpellByName(name, profile)
         const spellKey = spellIdentity(name)
         const alwaysPrepared = !!profile.alwaysPrepared || alwaysPreparedSet.has(spellKey)
         items.push({
           profileId: profile.id,
           profileLabel: getSpellProfileDisplayLabel(profile),
-          removable: profile.type !== 'racial',
+          removable: profile.type !== 'racial' && !featProfile,
           alwaysPrepared,
           name,
           level: spell?.level ?? 0,
           kind: 'cantrip',
-          castingNote: spellCastingNote(name),
+          castingNote: featUse(name)?.note ?? spellCastingNote(name),
           prepared: alwaysPrepared,
           isFixed: isFixedProfileSpell(profile, ledger, name),
         })
       }
 
       for (const name of profile.spellsKnown) {
-        const spell = resolveSpellReferenceFromMap(name, spellByName)
+        const spell = getSpellByName(name, profile)
         const spellKey = spellIdentity(name)
         const alwaysPrepared = !!profile.alwaysPrepared || alwaysPreparedSet.has(spellKey)
         const prepared =
           alwaysPrepared || profile.preparedSpells.some((item) => spellIdentity(item) === spellKey)
         const ordinarilyKnown = ordinaryChoices.has(spellKey)
-        const castOnly = !ordinarilyKnown && !alwaysPrepared && arcanumChoices.has(spellKey)
+        const limited = featUse(name)
+        const castOnly =
+          !!limited || (!ordinarilyKnown && !alwaysPrepared && arcanumChoices.has(spellKey))
         items.push({
           profileId: profile.id,
           profileLabel: getSpellProfileDisplayLabel(profile),
-          removable: profile.type !== 'racial',
+          removable: profile.type !== 'racial' && !featProfile,
           alwaysPrepared,
           name,
           level: spell?.level ?? 1,
           kind: 'spell',
-          castingNote: spellCastingNote(name),
+          castingNote: limited ? limited.note : spellCastingNote(name),
           prepared,
           levelUpPrepared: ordinarilyKnown && detail?.isLevelOnlyPreparedCaster,
           castOnly: castOnly || undefined,
           isFixed: isFixedProfileSpell(profile, ledger, name),
         })
+      }
+
+      if (featProfile) {
+        for (const use of featCasting.spellUses) {
+          if (!use.conditional) continue
+          const spell = getSpellByName(use.reference, profile)
+          if (!spell) continue
+          items.push({
+            profileId: profile.id,
+            profileLabel: getSpellProfileDisplayLabel(profile),
+            removable: false,
+            name: use.reference,
+            level: spell.level,
+            kind: 'spell',
+            castingNote: use.note,
+            prepared: false,
+            castOnly: true,
+            isFixed: true,
+          })
+        }
       }
 
       for (const cast of calculationContext?.fixedClassSpellStatuses ?? []) {
@@ -422,7 +462,7 @@ export function SpellsPage() {
     }
 
     return items
-  }, [calculationContext, detailsByProfileId, ledger, spellByName, spellProfiles])
+  }, [calculationContext, detailsByProfileId, getSpellByName, ledger, spellByName, spellProfiles])
 
   const groupedItems = useMemo(() => {
     const map = new Map<string, SpellListItem[]>()
@@ -494,11 +534,7 @@ export function SpellsPage() {
       const count =
         displayModels.find((model) => model.profile.id === profile.id)?.displayedTotal ?? 0
       const view =
-        profile.id === SPECIAL_SPELL_PROFILE_ID
-          ? 'bonus'
-          : profile.type === 'racial'
-            ? 'racial'
-            : profile.id
+        profile.type === 'special' ? 'bonus' : profile.type === 'racial' ? 'racial' : profile.id
 
       counts[view] = (counts[view] ?? 0) + count
       counts.all += count
@@ -534,7 +570,7 @@ export function SpellsPage() {
     () =>
       displayModels.filter(({ profile }) => {
         if (spellView === 'all') return true
-        if (spellView === 'bonus') return profile.id === SPECIAL_SPELL_PROFILE_ID
+        if (spellView === 'bonus') return profile.type === 'special'
         if (spellView === 'racial') return profile.type === 'racial'
         return profile.id === spellView
       }),
@@ -645,6 +681,8 @@ export function SpellsPage() {
         (activeRacialChoice.isCantrip ? ' cantrips' : ' spells'),
       allowedSpellReferences,
       initialSelectedNames: activeRacialChoice.selected,
+      replaceSelectedSpell:
+        activeRacialChoice.count === 1 && activeRacialChoice.selected.length > 0,
       allowedLevels,
       categories: [
         {
@@ -974,6 +1012,7 @@ export function SpellsPage() {
                     spellcastingDetails={spellcastingDetails}
                     racialProfiles={racialProfiles.filter((profile) => profile.racial?.suite)}
                     racialSpellcastingDetails={racialSpellcastingDetails}
+                    featSpellcastingDetail={calculationContext?.featCasting?.detail}
                     hasMultipleSpellcastingClasses={hasMultipleSpellcastingClasses}
                     sharedSlots={sharedSlots}
                     pactSlots={pactSlots}
@@ -996,6 +1035,7 @@ export function SpellsPage() {
         spells={allSpells}
         categories={racialChoiceModalConfig?.categories}
         initialSelectedNames={racialChoiceModalConfig?.initialSelectedNames}
+        replaceSelectedSpell={racialChoiceModalConfig?.replaceSelectedSpell}
         allowedLevels={racialChoiceModalConfig?.allowedLevels}
         allowedSpellReferences={racialChoiceModalConfig?.allowedSpellReferences}
         onConfirm={handleConfirmRacialChoice}

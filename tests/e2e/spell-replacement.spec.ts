@@ -82,12 +82,8 @@ async function openSorcererSpells(page: Page) {
     .click()
   return page.getByRole('region', { name: 'Sorcerer spells' })
 }
-async function pick(page: Page, name: string, previous?: string) {
+async function pick(page: Page, name: string) {
   const picker = page.getByRole('dialog', { name: 'Choose spell 1', exact: true })
-  if (previous) {
-    await picker.getByRole('textbox', { name: /Search/ }).fill(previous)
-    await picker.getByRole('button').filter({ hasText: previous }).click()
-  }
   await picker.getByRole('textbox', { name: /Search/ }).fill(name)
   await picker.getByText(name, { exact: true }).click()
   await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
@@ -113,6 +109,12 @@ test('@focused Sorcerer edits retain acquisition limits and a later gain learns 
     .getByRole('button', { name: 'Change', exact: true })
     .click()
   const picker = page.getByRole('dialog', { name: 'Choose spell 1', exact: true })
+  await expect(picker.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled()
+  await picker.press('Escape')
+  await expect(picker).toBeHidden()
+  const spell = draft.getByRole('group', { name: 'Spell 1', exact: true })
+  await expect(spell.getByText('Chromatic Orb (PHB)')).toBeVisible()
+  await spell.getByRole('button', { name: 'Change', exact: true }).click()
   const schoolLabel = picker.getByText('Transmutation', { exact: true })
   const nextSchool = picker.getByRole('checkbox', { name: 'Evocation', exact: true })
   await expect(schoolLabel).toBeVisible()
@@ -128,7 +130,7 @@ test('@focused Sorcerer edits retain acquisition limits and a later gain learns 
   await picker.getByRole('switch', { name: 'Ignore class restrictions', exact: true }).click()
   await expect(picker.getByText('No results match your filters.')).toBeVisible()
   await expect(picker.getByText('Hold Monster', { exact: true })).toHaveCount(0)
-  await pick(page, 'Magic Missile', 'Chromatic Orb')
+  await pick(page, 'Magic Missile')
   await draft.getByRole('button', { name: 'Cancel', exact: true }).click()
   const sorcererSpells = await openSorcererSpells(page)
   await expect(sorcererSpells.getByText('Chromatic Orb', { exact: true })).toBeVisible()
@@ -145,7 +147,7 @@ test('@focused Sorcerer edits retain acquisition limits and a later gain learns 
     .getByRole('group', { name: 'Spell 1', exact: true })
     .getByRole('button', { name: 'Change', exact: true })
     .click()
-  await pick(page, 'Magic Missile', 'Chromatic Orb')
+  await pick(page, 'Magic Missile')
   await draft.getByRole('button', { name: 'Finish', exact: true }).click()
   const replaced = await saveAndRead(page, ['Magic Missile'])
   const [replacedChoice] = knownSorcererSpells(replaced)

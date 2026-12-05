@@ -42,6 +42,7 @@ import {
   scopeClassChoiceFeatureCatalogs,
 } from '@/lib/character/classChoiceOptions'
 import { effectiveDeclaredEntries } from '@/lib/character/classFeatureActivityView'
+import type { ClassicBackgroundFeatCasting } from '@/lib/character/classicBackgroundFeatSpells'
 import { isDeclaredRevisedInvocationOption } from '@/lib/character/declaredInvocationPrerequisites'
 import {
   type ClassChoicePrerequisiteContext,
@@ -128,6 +129,7 @@ export interface WeaponActionProjectionContext {
 }
 
 export interface CharacterActionProjectionContext extends WeaponActionProjectionContext {
+  featCasting?: ClassicBackgroundFeatCasting
   effectiveSpellProfiles?: readonly SpellProfile[]
   managedClassSpellStatuses?: readonly ManagedClassSpellStatus[]
   fixedClassSpellStatuses?: readonly ClassFixedSpellStatus[]
@@ -201,6 +203,7 @@ export function deriveSpellActions(
     | 'effectiveSpellProfiles'
     | 'managedClassSpellStatuses'
     | 'fixedClassSpellStatuses'
+    | 'featCasting'
   > = {},
 ): CharacterAction[] {
   const classesById = new Map<string, Class5e>()
@@ -229,6 +232,8 @@ export function deriveSpellActions(
     string,
     { reference: string; active: boolean; featureKind?: CharacterAction['kind'] }
   >()
+  const featSpellUse = (reference: string) =>
+    options.featCasting?.spellUses.find((use) => spellKey(use.reference) === spellKey(reference))
   const spellKey = (reference: string) => {
     const spell = resolveSpellReference(reference, spellsByKey)
     return spell ? getSpellReferenceKey(spell.name, spell.source) : getSpellReferenceKey(reference)
@@ -250,6 +255,7 @@ export function deriveSpellActions(
       addSpell(
         reference,
         !!profile.alwaysPrepared ||
+          (profile.id === options.featCasting?.profile.id && !!featSpellUse(reference)) ||
           !requiresPreparation ||
           preparedKeys.has(spellKey(reference)) ||
           hasActiveMysticArcanum(options.managedClassSpellStatuses ?? [], reference, profile),
@@ -257,6 +263,8 @@ export function deriveSpellActions(
     }
     for (const reference of profile.preparedSpells) addSpell(reference, true)
   }
+  for (const use of options.featCasting?.spellUses ?? [])
+    if (use.conditional) addSpell(use.reference, false)
   for (const status of options.fixedClassSpellStatuses ?? []) {
     if (!status.active || !status.castOnly) continue
     const spell = resolveSpellReference(status.reference, spellsByKey)
@@ -270,6 +278,7 @@ export function deriveSpellActions(
   return [...spellStates.values()].flatMap(({ reference, active, featureKind }) => {
     const spell = resolveSpellReference(reference, spellsByKey)
     if (!spell) return []
+    const featSpell = featSpellUse(reference)
     return [
       {
         id: `spell:${encodeURIComponent(`${spell.name}|${spell.source}`)}${featureKind ? `:feature:${featureKind}` : ''}`,
@@ -278,13 +287,18 @@ export function deriveSpellActions(
         description: [
           ...getManagedSpellCastingNotes(options.managedClassSpellStatuses ?? [], reference),
           ...getFixedClassSpellCastingNotes(options.fixedClassSpellStatuses ?? [], reference),
+          ...(featSpell ? [`${options.featCasting?.profile.label}: ${featSpell.note}`] : []),
           renderEntriesToText([...(spell.entries ?? []), ...(spell.entriesHigherLevel ?? [])]),
         ]
           .filter(Boolean)
           .join('\n\n'),
         source: { kind: 'spell', name: spell.name, source: spell.source },
         active,
-        inactiveReason: active ? undefined : 'Not prepared',
+        inactiveReason: active
+          ? undefined
+          : featSpell?.conditional
+            ? 'Requires an inscribed rune'
+            : 'Not prepared',
         range: formatRange(spell.range),
       } satisfies CharacterAction,
     ]

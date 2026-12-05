@@ -9,15 +9,23 @@ import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useClassLookup, useFeatLookup, useSpellLookup } from '@/hooks/data/useGameData'
 import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
 import { resolveFeatReference } from '@/lib/5etools/entityResolvers'
-import { isKnownFeatExpertiseTarget } from '@/lib/5etools/featExpertiseRules'
+import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
-import { buildFeatModalFeats } from '@/lib/calculations/featChoices'
+import {
+  buildFeatModalFeats,
+  resolveCurrentOriginFeatChoicePool,
+} from '@/lib/calculations/featChoices'
 import {
   buildPrerequisiteSnapshot,
   type PrereqCharacterSnapshot,
 } from '@/lib/calculations/prerequisites'
 import { getRacialSourceDisplayName } from '@/lib/calculations/raceDisplay'
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
+import {
+  isClassicBackgroundFeatGrant,
+  resolveCurrentClassicBackgroundFeat,
+} from '@/lib/character/classicBackgroundFeatAuthority'
+import { isClassicBackgroundSpellTarget } from '@/lib/character/classicBackgroundFeatSpells'
 import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdentity'
 import {
   getFeatOptionOwnerKey,
@@ -33,7 +41,10 @@ import {
   getFixedSpellcastingClass,
   resolveFixedFeatGrant,
 } from '@/lib/featGrants'
-import type { FeatSelectionKind } from '@/lib/provenance/featSelectionIdentity'
+import {
+  type FeatSelectionKind,
+  isExactOriginFeatChoice,
+} from '@/lib/provenance/featSelectionIdentity'
 import type { ChoiceRecord, SourceTag } from '@/lib/provenance/types'
 import { isHintDismissed, setHintDismissed } from '@/lib/storage/hints'
 import { getAsiFeatSlots } from '@/pages/build/class/model/pageUtils'
@@ -132,7 +143,20 @@ export function useFeatsPageController() {
       isFeatOptionTargetActive(visibleCharacter, target),
     [character, visibleCharacter],
   )
-  const { classes, feats, spells } = useFilteredGameData()
+  const { backgrounds, classes, feats, spells } = useFilteredGameData()
+  const getChoiceFeatData = (
+    choice: ChoiceRecord,
+    selection: { name: string; source?: string },
+  ) => {
+    const candidates =
+      character && isExactOriginFeatChoice(choice)
+        ? resolveCurrentOriginFeatChoicePool(feats, choice, character, backgrounds).eligibleFeats
+        : feats
+    return candidates.find(
+      (feat) =>
+        !!selection.source?.trim() && getFeatSelectionKey(feat) === getFeatSelectionKey(selection),
+    )
+  }
   const rawFeatLookup = useFeatLookup()
   const rawFeats = useMemo(() => Object.values(rawFeatLookup), [rawFeatLookup])
   const rawSpellLookup = useSpellLookup()
@@ -202,9 +226,15 @@ export function useFeatsPageController() {
       options?: FeatOptionSelections,
       owner: Omit<FeatOptionTarget, 'name' | 'source'> = { selectionKind: 'ordinary' },
     ) => {
+      const matches = (feats as Feat5e[]).filter(
+        (feat) => getFeatSelectionKey(feat) === getFeatSelectionKey(ref),
+      )
+      const data = matches.length === 1 ? matches[0] : undefined
       if (
         character &&
-        (isKnownFeatExpertiseTarget(ref) ||
+        (options?.expertiseSkill !== undefined ||
+          isClassicBackgroundSpellTarget(character, { ...ref, ...owner }) ||
+          (data && hasExpertiseChoice(data)) ||
           hasClassFeatSpellSetup(character, owner.classFeatChoiceId, ref.name, ref.source))
       )
         return getFeatSetupStatus(
@@ -212,11 +242,10 @@ export function useFeatsPageController() {
           calculationContext?.character ?? character,
           { name: ref.name, source: ref.source, ...owner },
           feats as Feat5e[],
+          calculationContext?.classChoices.catalogs,
+          calculationContext?.lookups.primary,
         ).complete
-      const matches = (feats as Feat5e[]).filter(
-        (feat) => getFeatSelectionKey(feat) === getFeatSelectionKey(ref),
-      )
-      return isFeatSetupComplete(matches.length === 1 ? matches[0] : undefined, options)
+      return isFeatSetupComplete(data, options)
     },
     [feats, character, calculationContext],
   )
@@ -340,13 +369,23 @@ export function useFeatsPageController() {
           .filter((tag) => tag.grantType === 'fixed')
           .map((tag) => {
             const resolved = resolveFixedFeatGrant(feats as Feat5e[], name, tag, rawFeats)
+            const sourceScoped = !!character && isClassicBackgroundFeatGrant(character, tag)
             return {
               name: resolved.name,
               source: resolved.source,
               sourceType: tag.sourceType,
               sourceLabel: `${tag.sourceType}: ${tag.sourceName}`,
               sourceDisplayLabel: `${tag.sourceType}: ${getRacialSourceDisplayName(character, tag)}`,
-              featData: resolved.feat,
+              sourceScoped,
+              featData: sourceScoped
+                ? resolveCurrentClassicBackgroundFeat(
+                    character,
+                    name,
+                    tag,
+                    feats,
+                    calculationContext?.lookups.primary ?? {},
+                  )
+                : resolved.feat,
               optionsSaved:
                 character?.fixedFeatOptions?.[
                   getFixedFeatOptionKey(resolved.name, resolved.source, resolved.variant)
@@ -373,7 +412,14 @@ export function useFeatsPageController() {
             }
           }),
       ),
-    [character, ledger.feats, feats, rawFeats, isSetupComplete],
+    [
+      character,
+      ledger.feats,
+      feats,
+      rawFeats,
+      isSetupComplete,
+      calculationContext?.lookups.primary,
+    ],
   )
   const { originFixedFeats, racialFixedFeats } = useMemo(
     () => ({
@@ -786,11 +832,7 @@ export function useFeatsPageController() {
       getChoiceFeatSelections(choice).filter((selection) => {
         if (isSetupComplete(selection, selection.options, { provenanceChoiceId: choice.id }))
           return false
-        const data = (feats as Feat5e[]).find(
-          (candidate) =>
-            !!selection.source?.trim() &&
-            getFeatSelectionKey(candidate) === getFeatSelectionKey(selection),
-        )
+        const data = getChoiceFeatData(choice, selection)
         return data ? hasFeatOptions(data) : false
       }).length,
     0,
@@ -838,9 +880,31 @@ export function useFeatsPageController() {
       : null) ??
     (exactFocus === null ? (visibleSelections[0] ?? null) : null)
   const activeFeatName = selectedFeat?.name ?? null
+  const activeExactOrigin =
+    selectedFeat &&
+    resolvedOriginChoices.find(
+      (choice) =>
+        isExactOriginFeatChoice(choice) &&
+        getFeatCardOwnerKey({ ...selectedFeat, provenanceChoiceId: choice.id }) ===
+          selectedFeat.ownerKey,
+    )
+  const activeClassicFixed =
+    selectedFeat?.ownerKey &&
+    fixedGrantedFeats.find(
+      (feat) =>
+        feat.sourceScoped &&
+        feat.ownerKey === selectedFeat.ownerKey &&
+        isSelectedFeat(selectedFeat, feat.name, feat.source),
+    )
   const activeFeatData =
-    (feats as Feat5e[]).find((feat) => isSelectedFeat(selectedFeat, feat.name, feat.source)) ??
-    fixedGrantedFeats.find((feat) => isSelectedFeat(selectedFeat, feat.name, feat.source))?.featData
+    selectedFeat && activeExactOrigin
+      ? getChoiceFeatData(activeExactOrigin, selectedFeat)
+      : activeClassicFixed
+        ? activeClassicFixed.featData
+        : (feats.find((feat) => isSelectedFeat(selectedFeat, feat.name, feat.source)) ??
+          fixedGrantedFeats.find(
+            (feat) => isSelectedFeat(selectedFeat, feat.name, feat.source) && !feat.sourceScoped,
+          )?.featData)
 
   return {
     focusedFeatOwnerKey,
@@ -865,6 +929,7 @@ export function useFeatsPageController() {
     feats: feats as Feat5e[],
     featView,
     getSourcesRowsBySection,
+    getChoiceFeatData,
     handleBonusModalConfirm,
     handleCompleteSetup,
     handleCompleteBonusSetup,
