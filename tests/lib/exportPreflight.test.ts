@@ -4,7 +4,7 @@ import { buildRaceLookup } from '@/lib/5etools/lookups'
 import { parseRaces } from '@/lib/5etools/parsers'
 import { deriveStructuredRaceEffects } from '@/lib/calculations/characterEffects'
 import { buildCharacterSheetFieldMap } from '@/lib/pdf/characterSheetPdf'
-import { getPdfDownloadPreflight, getPdfExportPreflight } from '@/lib/pdf/exportPreflight'
+import { getPdfExportPreflight, getPdfPreviewNotes } from '@/lib/pdf/exportPreflight'
 import type { CharacterReadinessResult } from '@/lib/readiness/characterReadiness'
 import type { Race5e } from '@/types/5etools'
 import type { CharacterEffect, NumericEffectTarget } from '@/types/effects'
@@ -44,22 +44,18 @@ function effect(id: string, target: NumericEffectTarget): CharacterEffect {
 }
 
 describe('getPdfExportPreflight', () => {
-  test('download confirmation retains data issues and recalculates counts without fitting issues', () => {
+  test('preview notes keep export limitations and measured omissions', () => {
     const issues = [
-      { id: 'choice', category: 'readiness', severity: 'blocking' },
-      { id: 'source', category: 'dependency', severity: 'warning' },
+      { id: 'readiness:choice', category: 'readiness', severity: 'blocking' },
+      { id: 'readiness:source', category: 'dependency', severity: 'warning' },
       { id: 'mechanic', category: 'unsupported', severity: 'warning' },
+      { id: 'capacity:spellcasting-profiles', category: 'omission', severity: 'warning' },
       { id: 'fit', category: 'truncation', severity: 'warning' },
     ].map((issue) => ({ ...issue, title: issue.id, detail: issue.id }))
-    const result = { issues, blockingCount: 1, warningCount: 3 } as Parameters<
-      typeof getPdfDownloadPreflight
+    const result = { issues, blockingCount: 1, warningCount: 4 } as Parameters<
+      typeof getPdfPreviewNotes
     >[0]
-    expect(getPdfDownloadPreflight(result)).toEqual({
-      issues: issues.slice(0, 3),
-      blockingCount: 1,
-      warningCount: 2,
-    })
-    expect(result.issues).toHaveLength(4)
+    expect(getPdfPreviewNotes(result)).toEqual(issues.slice(1, 4))
   })
 
   test('returns a clean result when readiness, effects, and capacities are representable', () => {
@@ -231,9 +227,9 @@ describe('getPdfExportPreflight', () => {
       ]),
     )
     expect(result.issues.every((issue) => issue.severity === 'warning')).toBe(true)
-    expect(getPdfDownloadPreflight(result, 'none').issues).toEqual([])
+    expect(getPdfPreviewNotes(result, 'none')).toEqual([])
     for (const images of ['color', 'grayscale'] as const) {
-      expect(getPdfDownloadPreflight(result, images).issues.map((issue) => issue.id)).toEqual([
+      expect(getPdfPreviewNotes(result, images).map((issue) => issue.id)).toEqual([
         'organization-image',
       ])
     }

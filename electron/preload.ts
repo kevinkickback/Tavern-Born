@@ -36,6 +36,8 @@ const electronAPI = {
   selectFolder: (): Promise<string | null> => ipcRenderer.invoke('dialog:selectFolder'),
   saveCharacterFile: (filename: string, text: string): Promise<boolean> =>
     ipcRenderer.invoke('character:save-file', filename, text),
+  savePdfFile: (filename: string, bytes: Uint8Array): Promise<boolean> =>
+    ipcRenderer.invoke('pdf:save-file', filename, bytes),
   discardLocalDataRoot: (root: string): void => ipcRenderer.send('fs:discardDataRoot', root),
   approveLocalDataRoot: (root: string): Promise<void> =>
     ipcRenderer.invoke('fs:approveDataRoot', root),

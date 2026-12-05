@@ -33,7 +33,7 @@ import {
 } from '@/lib/pdf/characterSheetPdf'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { buildCompanionSheetData } from '@/lib/pdf/companionSheet'
-import { getPdfDownloadPreflight, getPdfExportPreflight } from '@/lib/pdf/exportPreflight'
+import { getPdfExportPreflight, getPdfPreviewNotes } from '@/lib/pdf/exportPreflight'
 import { OFFICIAL_2014_SECTION_LIMITS } from '@/lib/pdf/official2014Text'
 import { getOfficial2024FontBounds } from '@/lib/pdf/official2024Text'
 import { asFieldWithInternals, findAttachedWidgetLocation } from '@/lib/pdf/pdfFieldInternals'
@@ -176,9 +176,7 @@ describe('characterSheetPdf', () => {
     const report = onReport.mock.calls[1][0]
     expect(report.omitted).toContainEqual(overflow)
     expect(
-      getPdfDownloadPreflight(
-        getPdfExportPreflight(template, model, null, [], {}, [], pages, report),
-      ).issues,
+      getPdfPreviewNotes(getPdfExportPreflight(template, model, null, [], {}, [], pages, report)),
     ).toContainEqual(
       expect.objectContaining({
         title: 'Custom Heavy Weapon weapon notes were shortened',

@@ -140,7 +140,6 @@ test('2014 MPMB export fills the active creature companion page', async ({ page 
 
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download PDF' }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Download PDF' }).click()
   const download = await downloadPromise
   const outputPath = testInfo.outputPath('2014-companion.pdf')
   await download.saveAs(outputPath)
@@ -166,7 +165,6 @@ test('2014 MPMB export fills the active creature companion page', async ({ page 
   await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({ timeout: 30_000 })
   const officialDownloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download PDF' }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Download PDF' }).click()
   const officialDownload = await officialDownloadPromise
   const officialPath = testInfo.outputPath('2014-official-companion-notes.pdf')
   await officialDownload.saveAs(officialPath)

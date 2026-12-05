@@ -64,6 +64,12 @@ async function expectOneLineOfHelp(control: Locator) {
 
 async function exportTemplate(page: Page, template: TemplateCase, outputDirectory: string) {
   await page.getByRole('button', { name: 'Character Sheet' }).click()
+  const templateNavigation = page.getByRole('complementary', {
+    name: 'Character Sheet navigation',
+  })
+  await expect(
+    templateNavigation.getByText('Different from character ruleset', { exact: true }),
+  ).toBeVisible()
   await page.getByRole('link', { name: template.accessibleName }).click()
   await expect(page).toHaveURL(new RegExp(`/character-sheet/${template.id.replace('-', '/')}$`))
   const creatorLabel = page
@@ -151,30 +157,10 @@ async function exportTemplate(page: Page, template: TemplateCase, outputDirector
     }
   }
 
-  const originalViewport = page.viewportSize()
-  if (template.id === '2024-official') {
-    await page.setViewportSize({ width: 900, height: 420 })
-  }
-  await page.getByRole('button', { name: 'Download PDF' }).click()
-  const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
-  await expect(preflight).toBeVisible()
-  if (template.id === '2024-official') {
-    const issues = preflight.getByTestId('preflight-issues-scroll')
-    await expect(issues).toBeVisible()
-    for (const summary of await issues.locator('summary').all()) await summary.click()
-    expect(await issues.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(
-      true,
-    )
-    await issues.evaluate((element) => {
-      element.scrollTop = element.scrollHeight
-    })
-    await expect(issues.locator('li').last()).toBeInViewport()
-    await expect(preflight.getByRole('button', { name: 'Download PDF' })).toBeInViewport()
-  }
-
   const downloadPromise = page.waitForEvent('download')
-  await preflight.getByRole('button', { name: 'Download PDF' }).click()
+  await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
   const download = await downloadPromise
+  await expect(page.getByRole('alertdialog', { name: 'Before you download' })).toHaveCount(0)
   expect(download.suggestedFilename()).toBe(template.expectedFileName)
 
   const outputPath = path.join(outputDirectory, `${template.id}-${template.expectedFileName}`)
@@ -208,7 +194,6 @@ async function exportTemplate(page: Page, template: TemplateCase, outputDirector
         .map((field) => output.getForm().getTextField(field.getName()).getText()),
     ).toContain('Cleric')
   }
-  if (originalViewport) await page.setViewportSize(originalViewport)
   return generatedPageCount
 }
 
@@ -293,10 +278,6 @@ test('MPMB preview and download honor the three image modes', async ({ page }, i
 
     const download = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Download PDF' }).click()
-    const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
-    if (await preflight.isVisible()) {
-      await preflight.getByRole('button', { name: 'Download PDF' }).click()
-    }
     const outputPath = info.outputPath(`mpmb-${filename}.pdf`)
     await (await download).saveAs(outputPath)
     const output = await PDFDocument.load(fs.readFileSync(outputPath))
@@ -391,10 +372,6 @@ for (const edition of ['2014', '2024'] as const) {
 
     const download = page.waitForEvent('download')
     await downloadButton.click()
-    const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
-    if (await preflight.isVisible()) {
-      await preflight.getByRole('button', { name: 'Download PDF' }).click()
-    }
     const pdf = await PDFDocument.load(fs.readFileSync(await (await download).path()))
     const fields =
       edition === '2014'
@@ -515,12 +492,8 @@ test('@focused exports every official and custom character-sheet template', asyn
         await expect(page.locator('canvas')).toHaveCount(pagesBeforeCompanion + addedPages, {
           timeout: 45_000,
         })
-        await page.getByRole('button', { name: 'Download PDF' }).click()
-        const review = page.getByRole('alertdialog', { name: 'Before you download' })
-        await expect(review).toBeVisible()
-        expect(await review.textContent()).not.toMatch(/Text_\d+/)
         const downloadEvent = page.waitForEvent('download')
-        await review.getByRole('button', { name: 'Download PDF' }).click()
+        await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
         const download = await downloadEvent
         const outputPath = testInfo.outputPath(`${template.id}-optional-pages.pdf`)
         await download.saveAs(outputPath)
@@ -540,6 +513,22 @@ test('@focused exports every official and custom character-sheet template', asyn
         expect(
           doc.getForm().getTextField('P5.ASnotes.Notes.Left').acroField.getWidgets()[0].P(),
         ).toBe(doc.getPage(3).ref)
+        if (template.id === '2024-official') {
+          await page.getByRole('button', { name: 'Optional Pages', exact: true }).click()
+          await page.getByRole('menuitemcheckbox', { name: 'Notes page' }).click()
+          await page.keyboard.press('Escape')
+          await page.getByRole('button', { name: 'Generate Preview' }).click()
+          const omissionTitle = 'Additional spellcasting abilities left out of this PDF'
+          const notes = page.locator('details').filter({ hasText: omissionTitle })
+          await expect(notes.locator('summary')).toBeVisible()
+          if (!(await page.getByText(omissionTitle, { exact: false }).isVisible())) {
+            await notes.locator('summary').click()
+          }
+          await expect(page.getByText(omissionTitle, { exact: false })).toBeVisible()
+          await expect(
+            page.getByRole('button', { name: 'Download PDF', exact: true }),
+          ).toBeEnabled()
+        }
       }
       if (template.id === '2014-official' || template.id === '2014-custom') {
         const official = template.id === '2014-official'
@@ -570,12 +559,8 @@ test('@focused exports every official and custom character-sheet template', asyn
           timeout: 45_000,
         })
         await expect(page.locator('canvas')).toHaveCount(official ? 2 : 4, { timeout: 45_000 })
-        await page.getByRole('button', { name: 'Download PDF' }).click()
-        const review = page.getByRole('alertdialog', { name: 'Before you download' })
-        await expect(review.locator('details[open]')).toHaveCount(0)
-        await review.screenshot({ path: testInfo.outputPath(`${template.id}-export-summary.png`) })
         const downloadEvent = page.waitForEvent('download')
-        await review.getByRole('button', { name: 'Download PDF' }).click()
+        await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
         const download = await downloadEvent
         const outputPath = testInfo.outputPath(`${template.id}-optional-pages.pdf`)
         await download.saveAs(outputPath)

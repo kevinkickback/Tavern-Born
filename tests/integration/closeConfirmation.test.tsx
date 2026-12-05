@@ -4,6 +4,7 @@ import { ipcRenderer } from 'electron'
 import { type PropsWithChildren, StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import App from '@/App'
+import { useCharacterStore } from '@/store/characterStore'
 import '../../electron/preload'
 
 const bridge = vi.hoisted(() => ({
@@ -309,6 +310,63 @@ describe('close-confirmation preload and application lifecycle', () => {
     requestClose()
     await user.click(screen.getByRole('button', { name: 'Discard & Close' }))
 
+    expect(bridge.send.mock.calls).toEqual([['app:forceClose']])
+  })
+
+  test('Save & Close waits for a successful save with no newer edits', async ({
+    onTestFinished,
+  }) => {
+    const user = userEvent.setup()
+    const { saveActiveCharacter, hasUnsavedChanges } = useCharacterStore.getState()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    onTestFinished(() => {
+      useCharacterStore.setState({ saveActiveCharacter, hasUnsavedChanges })
+      log.mockRestore()
+    })
+    let dirty = true
+    let acknowledgeSave!: () => void
+    const firstAcknowledgement = new Promise<void>((resolve) => {
+      acknowledgeSave = resolve
+    })
+    const save = vi
+      .fn<typeof saveActiveCharacter>()
+      .mockRejectedValueOnce(new Error('Storage unavailable'))
+      .mockReturnValueOnce(firstAcknowledgement)
+      .mockImplementationOnce(() => {
+        dirty = false
+        return Promise.resolve()
+      })
+    useCharacterStore.setState({ saveActiveCharacter: save, hasUnsavedChanges: () => dirty })
+    render(<App />)
+    await screen.findByText('Home page')
+    bridge.send.mockClear()
+    requestClose()
+    const dialog = screen.getByRole('alertdialog', { name: 'Save changes before closing?' })
+    const saveButton = () => within(dialog).getByRole('button', { name: 'Save & Close' })
+
+    await user.click(saveButton())
+    await screen.findByText('Could not save character')
+    expect(bridge.send).not.toHaveBeenCalled()
+
+    await user.click(saveButton())
+    expect(
+      within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Saving…' }).disabled,
+    ).toBe(true)
+    expect(
+      within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Discard & Close' }).disabled,
+    ).toBe(true)
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('alertdialog')).toBe(dialog)
+    requestClose()
+    expect(screen.getByRole('alertdialog')).toBe(dialog)
+    expect(bridge.send).not.toHaveBeenCalled()
+
+    await act(async () => acknowledgeSave())
+    await screen.findByText('Your draft changed while saving. Select Save & Close again.')
+    expect(bridge.send).not.toHaveBeenCalled()
+
+    await user.click(saveButton())
+    expect(save).toHaveBeenCalledTimes(3)
     expect(bridge.send.mock.calls).toEqual([['app:forceClose']])
   })
 
