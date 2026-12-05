@@ -1,5 +1,6 @@
-import { useRef } from 'react'
+import { useChoiceDetails } from '@/components/character/ChoiceDetails'
 import { CreatorChoicePill, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
+import { ChoiceDropdown } from '@/components/character/WorkbenchChoiceSelect'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -8,6 +9,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
+import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
+import { getEntityLookupKey } from '@/lib/5etools/lookups'
+import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
 import type { NativeRacialSpellOwner } from '@/lib/calculations/nativeRacialSpells'
 import { getSpellProfileDisplayLabel } from '@/lib/calculations/raceDisplay'
@@ -19,11 +24,12 @@ interface Props {
   profiles: SpellProfile[]
   owners: NativeRacialSpellOwner[] | null
   layout?: 'workbench'
+  focusedRacialAbilityId?: string
   exact?: { choiceId?: string; control?: 'suite' | 'ability' }
   onSetSuite: (profileId: string, suiteId: string | undefined) => void
   onEditChoice: (profileId: string, choiceId: string) => void
   onClearChoice: (profileId: string, choiceId: string, selected: string[]) => void
-  onSetAbility: (profileId: string, ability: string) => void
+  onSetAbility?: (profileId: string, ability: string) => void
 }
 
 /** Setup controls exist independently of granted rows, including empty native suites. */
@@ -31,15 +37,22 @@ export function NativeRacialSpellControls({
   profiles,
   owners,
   layout,
+  focusedRacialAbilityId,
   exact,
   onSetSuite,
   onEditChoice,
   onClearChoice,
   onSetAbility,
 }: Props) {
+  const abilityFocus = useRouteFocusTarget<HTMLElement>(Boolean(focusedRacialAbilityId))
+  const showDetails = useChoiceDetails()
+  const { spells } = useFilteredGameData()
+  const spellIndex = showDetails
+    ? Object.fromEntries(
+        spells.map((spell) => [getEntityLookupKey(spell.name, spell.source), spell]),
+      )
+    : undefined
   const isWorkbench = layout === 'workbench'
-  const abilityLabel = isWorkbench ? 'spellcasting ability' : 'casting ability'
-  const abilityFocus = useRef<{ profileId: string; hasSelection: boolean } | null>(null)
   return (
     <div className={isWorkbench ? undefined : 'mb-4 space-y-3'}>
       {profiles.map((profile) => {
@@ -49,7 +62,8 @@ export function NativeRacialSpellControls({
         const rowTitle = (title: string) =>
           isWorkbench && profiles.length > 1 ? `${title} · ${label}` : title
         const live = owners?.find((owner) => owner.id === profile.id)
-        const hasAbilityChoice = !!state.suite && !!profile.castingAbilityOptions?.length
+        const hasAbilityChoice =
+          !!onSetAbility && !!state.suite && !!profile.castingAbilityOptions?.length
         if (live && state.mode === 'mandatory' && !profile.choices?.length && !hasAbilityChoice)
           return null
         const suites = live?.suites.map((suite, index) => ({
@@ -64,24 +78,6 @@ export function NativeRacialSpellControls({
         }))
         const abilityName = (ability: string) =>
           capitalizeLabel(normalizeAbilityName(ability) ?? ability)
-        const setAbility = (ability: string) => {
-          if (isWorkbench) abilityFocus.current = { profileId: profile.id, hasSelection: !!ability }
-          onSetAbility(profile.id, ability)
-        }
-        const focusAbilityControl = (control: HTMLButtonElement | null) => {
-          const target = abilityFocus.current
-          if (
-            control &&
-            target?.profileId === profile.id &&
-            target.hasSelection === !!profile.castingAbility
-          ) {
-            abilityFocus.current = null
-            // Let the key that replaced this control finish before focusing its replacement.
-            requestAnimationFrame(() => {
-              if (control.isConnected) control.focus()
-            })
-          }
-        }
         const suiteControls = (!exact || exact.control === 'suite') &&
           state.mode === 'alternative' && (
             <>
@@ -121,24 +117,25 @@ export function NativeRacialSpellControls({
             </>
           )
         const abilityControl = (!exact || exact.control === 'ability') && hasAbilityChoice && (
-          <Select value={profile.castingAbility ?? ''} disabled={!live} onValueChange={setAbility}>
-            <SelectTrigger
-              ref={isWorkbench ? focusAbilityControl : undefined}
-              aria-label={`${label} ${abilityLabel}`}
-              className={isWorkbench ? 'min-w-40 max-w-full' : undefined}
-            >
-              <SelectValue
-                placeholder={isWorkbench ? 'Choose ability' : `Choose ${abilityLabel}`}
-              />
-            </SelectTrigger>
-            <SelectContent>
-              {profile.castingAbilityOptions?.map((ability) => (
-                <SelectItem key={ability} value={ability}>
-                  {abilityName(ability)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <ChoiceDropdown
+            label={label + ' spellcasting ability'}
+            placeholder="Choose ability"
+            selected={
+              profile.castingAbility
+                ? { value: profile.castingAbility, label: abilityName(profile.castingAbility) }
+                : undefined
+            }
+            options={
+              live
+                ? (profile.castingAbilityOptions ?? []).map((value) => ({
+                    value,
+                    label: abilityName(value),
+                  }))
+                : []
+            }
+            clearable={isWorkbench}
+            onChange={(value) => onSetAbility?.(profile.id, value)}
+          />
         )
         const choiceRows = profile.choices?.map((choice, index) => {
           if (exact && exact.choiceId !== choice.id) return null
@@ -147,9 +144,6 @@ export function NativeRacialSpellControls({
             (other) => other.id !== choice.id && !!other.isCantrip === !!choice.isCantrip,
           )
           const choiceTitle = repeated ? `${title} · Choice ${index + 1}` : title
-          const selection = choice.selected
-            .map((reference) => parseSpellReference(reference).name)
-            .join(', ')
           const action = isWorkbench && !choice.selected.length ? 'Choose' : 'Edit'
           const controls = (
             <>
@@ -175,38 +169,43 @@ export function NativeRacialSpellControls({
               )}
             </>
           )
+          const tags = choice.selected.map((reference) => {
+            const { name, source } = parseSpellReference(reference)
+            const spell = spellIndex && resolveSpellReference(reference, spellIndex)
+            return (
+              <CreatorChoicePill
+                key={reference}
+                action={
+                  showDetails && spell
+                    ? {
+                        label: 'View ' + name + ' details',
+                        onClick: () => showDetails({ ...spell, entries: spell.entries ?? [] }),
+                      }
+                    : undefined
+                }
+                description={source ? `Source ${source}` : undefined}
+                remove={{
+                  label: `Remove ${name} from ${label} ${choiceTitle.toLowerCase()}`,
+                  onClick: () =>
+                    onClearChoice(
+                      profile.id,
+                      choice.id,
+                      choice.selected.filter((pick) => pick !== reference),
+                    ),
+                }}
+              >
+                {name}
+              </CreatorChoicePill>
+            )
+          })
           if (isWorkbench)
             return (
               <RaceChoiceRow
                 key={choice.id}
                 title={rowTitle(choiceTitle)}
-                status={
-                  choice.count > 1 && choice.selected.length < choice.count
-                    ? `${choice.selected.length} / ${choice.count} chosen`
-                    : undefined
-                }
                 complete={choice.selected.length >= choice.count}
               >
-                {choice.selected.map((reference) => {
-                  const { name, source } = parseSpellReference(reference)
-                  return (
-                    <CreatorChoicePill
-                      key={reference}
-                      description={source ? `Source ${source}` : undefined}
-                      remove={{
-                        label: `Remove ${name} from ${label} ${choiceTitle.toLowerCase()}`,
-                        onClick: () =>
-                          onClearChoice(
-                            profile.id,
-                            choice.id,
-                            choice.selected.filter((pick) => pick !== reference),
-                          ),
-                      }}
-                    >
-                      {name}
-                    </CreatorChoicePill>
-                  )
-                })}
+                {tags}
                 {controls}
               </RaceChoiceRow>
             )
@@ -219,7 +218,7 @@ export function NativeRacialSpellControls({
                 <p className="text-sm">
                   Choice {index + 1} · {choice.selected.length}/{choice.count} {title.toLowerCase()}
                 </p>
-                <p className="text-xs text-muted-foreground">{selection || 'None selected'}</p>
+                <div className="mt-1 flex flex-wrap gap-1.5">{tags}</div>
               </div>
               {controls}
             </div>
@@ -242,21 +241,11 @@ export function NativeRacialSpellControls({
               {abilityControl && (
                 <RaceChoiceRow
                   title={rowTitle('Spellcasting Ability')}
+                  ref={focusedRacialAbilityId === profile.id ? abilityFocus.ref : undefined}
+                  highlighted={focusedRacialAbilityId === profile.id && abilityFocus.highlighted}
                   complete={profile.castingAbilityOptions?.includes(profile.castingAbility ?? '')}
                 >
-                  {profile.castingAbility ? (
-                    <CreatorChoicePill
-                      remove={{
-                        label: `Remove ${abilityName(profile.castingAbility)} as ${label} ${abilityLabel}`,
-                        onClick: () => setAbility(''),
-                        ref: focusAbilityControl,
-                      }}
-                    >
-                      {abilityName(profile.castingAbility)}
-                    </CreatorChoicePill>
-                  ) : (
-                    abilityControl
-                  )}
+                  {abilityControl}
                 </RaceChoiceRow>
               )}
               {unavailable}

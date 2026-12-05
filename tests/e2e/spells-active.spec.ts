@@ -93,7 +93,8 @@ test('@focused active-character spell workflow: profile switch, independent remo
   const wizardSpells = page.getByRole('region', { name: /Wizard/ })
   const spellName = wizardSpells.getByRole('button', { name: 'Magic Missile', exact: true })
   const grid = wizardSpells.locator('[data-slot="spell-level-grid"]')
-  const columns = () => grid.evaluate((element) => Number(getComputedStyle(element).columnCount))
+  const columns = () =>
+    grid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)
   await expect.poll(columns).toBe(1)
   await spellName.hover()
   const spellPreview = page.getByRole('dialog', { name: 'Magic Missile preview' })

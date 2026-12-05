@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useRef } from 'react'
 import { toast } from 'sonner'
 import {
   Select,
@@ -7,108 +7,89 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { CreatorChoicePill, RaceChoiceRow } from './RaceChoiceRow'
+import { RaceChoiceRow } from './RaceChoiceRow'
 
 export type WorkbenchChoiceOption = { value: string; label: string; disabled?: boolean }
+const CLEAR_CHOICE = '\u0000clear'
 
-export function WorkbenchChoiceSelect({
-  title,
-  changeLabel,
+export function ChoiceDropdown({
   label,
   placeholder,
   options,
   selected,
-  status,
   onChange,
+  clearable,
   focusFallback,
 }: {
-  title: ReactNode
-  changeLabel?: string
   label: string
   placeholder: string
-  options: WorkbenchChoiceOption[]
+  options: readonly WorkbenchChoiceOption[]
   selected?: WorkbenchChoiceOption
-  status?: string
   onChange: (value: string) => void
+  clearable?: boolean
   focusFallback?: () => void
 }) {
-  const [editing, setEditing] = useState(false)
-  const chooser = useRef<HTMLButtonElement>(null)
-  const tag = useRef<HTMLButtonElement>(null)
-  const confirmation = useRef<((value: string) => void) | null>(null)
-  const returnToTag = useRef(false)
-  useLayoutEffect(() => {
-    if (editing) chooser.current?.focus()
-    else if (returnToTag.current) {
-      returnToTag.current = false
-      tag.current?.focus()
-    }
-  }, [editing])
-  const isChosen = !!selected && !editing
+  const trigger = useRef<HTMLButtonElement>(null)
+  const opening = useRef<typeof onChange | null>(null)
   return (
-    <RaceChoiceRow title={title} label={label} complete={isChosen && !status} status={status}>
-      {isChosen ? (
-        <CreatorChoicePill
-          description={selected.label}
-          remove={{
-            label: changeLabel ?? `Change ${selected.label} for ${label.toLowerCase()}`,
-            onClick: () => setEditing(true),
-            ref: tag,
-          }}
-        >
-          {selected.label}
-        </CreatorChoicePill>
-      ) : (
-        <Select
-          onOpenChange={(open) => {
-            confirmation.current = open ? onChange : null
-            if (!open) setEditing(false)
-          }}
-          value=""
-          onValueChange={(key) => {
-            try {
-              const confirm = confirmation.current ?? onChange
-              confirm(key)
-            } catch (error) {
-              toast.error(
-                error instanceof Error ? error.message : 'The choice could not be applied.',
-              )
-            }
-          }}
-        >
-          <SelectTrigger
-            ref={chooser}
-            aria-label={label}
-            data-choice-editing={editing || undefined}
-            onKeyDown={(event) => {
-              if (!editing || event.key !== 'Escape') return
-              event.preventDefault()
-              returnToTag.current = true
-              setEditing(false)
-            }}
-          >
-            <SelectValue placeholder={placeholder} />
-          </SelectTrigger>
-          <SelectContent
-            className="max-w-sm"
-            onCloseAutoFocus={(event) => {
-              if (tag.current) {
-                event.preventDefault()
-                tag.current.focus()
-              } else if (!chooser.current) {
-                event.preventDefault()
-                focusFallback?.()
-              }
-            }}
-          >
-            {options.map((option) => (
-              <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
-                <span>{option.label}</span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      )}
+    <Select
+      value={selected?.value ?? ''}
+      disabled={!options.some((option) => !option.disabled) && !(clearable && selected)}
+      onOpenChange={(open) => {
+        opening.current = open ? onChange : null
+      }}
+      onValueChange={(value) => {
+        try {
+          if (value === CLEAR_CHOICE && !opening.current) return
+          const confirm = opening.current ?? onChange
+          confirm(value === CLEAR_CHOICE ? '' : value)
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : 'The choice could not be applied.')
+        }
+      }}
+    >
+      <SelectTrigger ref={trigger} size="sm" aria-label={label} className="min-w-36 max-w-full">
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent
+        className="max-w-sm"
+        onCloseAutoFocus={(event) => {
+          if (trigger.current) return
+          event.preventDefault()
+          focusFallback?.()
+        }}
+      >
+        {clearable && selected && (
+          <SelectItem value={CLEAR_CHOICE} textValue={CLEAR_CHOICE}>
+            Clear selection
+          </SelectItem>
+        )}
+        {selected && !options.some(({ value }) => value === selected.value) && (
+          <SelectItem value={selected.value}>{selected.label}</SelectItem>
+        )}
+        {options.map((option) => (
+          <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+export function WorkbenchChoiceSelect({
+  title,
+  status,
+  ...dropdown
+}: Parameters<typeof ChoiceDropdown>[0] & { title: ReactNode; status?: string }) {
+  return (
+    <RaceChoiceRow
+      title={title}
+      label={dropdown.label}
+      complete={!!dropdown.selected && !status}
+      status={status}
+    >
+      <ChoiceDropdown {...dropdown} />
     </RaceChoiceRow>
   )
 }

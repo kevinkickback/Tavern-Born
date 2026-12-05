@@ -1,15 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CreatorChoicePill } from '@/components/character/RaceChoiceRow'
+import { ChoiceDropdown } from '@/components/character/WorkbenchChoiceSelect'
 import { FeatOptionsModal } from '@/components/modals/FeatOptionsModal'
 import { FeatSelectionModal } from '@/components/modals/FeatSelectionModal'
 import { SubclassSelectionModal } from '@/components/modals/SubclassSelectionModal'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useClassChoiceFeatureCatalogs } from '@/hooks/character/useClassChoiceFeatureCatalogs'
 import { useCommitClassChoice } from '@/hooks/character/useCommitClassChoice'
@@ -22,22 +15,22 @@ import { optionalClassProficiencyRule } from '@/lib/5etools/ownedClassProficienc
 import { getAbilityScoreCap } from '@/lib/calculations/gameRules'
 import type { BuildChoiceEditor } from '@/lib/character/buildChoices'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
-import {
-  applySkillProficiencyActionCommand,
-  removeSavedSkillProficiencyCommand,
-} from '@/lib/character/commands/skillProficiencyCommands'
+import { isClassChoiceOptionEligible } from '@/lib/character/classChoiceOptions'
+import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
+import { removeSavedSkillProficiencyCommand } from '@/lib/character/commands/skillProficiencyCommands'
 import { EPIC_BOON_LEVEL } from '@/lib/character/epicBoonSlots'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { getOptionalClassAdoptionKey } from '@/lib/character/optionalClassFeatureIdentity'
 import {
   getSkillProficiencyChoices,
-  type SkillProficiencyAction,
+  getSkillProficiencyOptionName,
 } from '@/lib/character/skillProficiencyChoices'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import type { FeatOptionsTarget } from '@/pages/feats/hooks/useFeatsPageController'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Feat5e, OptionalFeatureLike } from '@/types/5etools'
+import type { NormalizedChoiceOptionReference } from '@/types/classRules'
 import { AsiPickerDialog } from '../class/components/AsiPickerDialog'
 import { BuildClassAsiSection } from '../class/components/AsiSection'
 import { CurrentClassChoiceModal } from '../class/components/CurrentClassChoiceModal'
@@ -132,67 +125,88 @@ function SkillChoiceEditor({
     () => ({ classes: rules.classes, feats: rules.feats, catalogs }),
     [rules.classes, rules.feats, catalogs],
   )
-  const { actions } = useMemo(
+  const { classOwners } = useMemo(
     () => getSkillProficiencyChoices(character, authority),
     [character, authority],
   )
-  const choices = Object.entries(actions).flatMap(([skill, records]) =>
-    records
-      .filter((action) => action.kind === 'class' && action.ownerId === id)
-      .map((action) => ({ skill, action })),
-  )
-  const available = choices.filter(({ action }) => action.adding)
-  const update = (skill: string, action: SkillProficiencyAction) => {
-    const state = editingStore.getState()
-    const latest = state.activeCharacter
-    if (!latest || latest.id !== character.id) return
-    const result = hasCurrentCharacterSourceContext(
-      latest,
-      character,
-      useGameDataStore.getState().gameData,
-      sourceData,
+  const owner = classOwners.find((row) => row.id === id)
+  const selected = owner?.selection?.selected ?? []
+  const slots = Math.max(owner?.choice?.maximumSelections ?? 0, selected.length)
+  const options =
+    owner?.options.flatMap((option) => {
+      const skill = getSkillProficiencyOptionName(option.reference)
+      return skill && isClassChoiceOptionEligible(option)
+        ? [{ skill, reference: option.reference }]
+        : []
+    }) ?? []
+  const update = (index: number, skill: string) => {
+    const latest = editingStore.getState().activeCharacter
+    if (latest !== character) return
+    const prior = selected[index]
+    const priorSkill = prior && getSkillProficiencyOptionName(prior)
+    if (!skill) {
+      if (priorSkill)
+        commitClassChoice(
+          latest,
+          removeSavedSkillProficiencyCommand(
+            latest,
+            latest.provenance,
+            priorSkill,
+            'class:remove:' + id,
+          ),
+        )
+      return
+    }
+    if (
+      !owner?.choice ||
+      !hasCurrentCharacterSourceContext(
+        latest,
+        character,
+        useGameDataStore.getState().gameData,
+        sourceData,
+      )
     )
-      ? applySkillProficiencyActionCommand(latest, latest.provenance, skill, action.id, authority)
-      : removeSavedSkillProficiencyCommand(latest, latest.provenance, skill, action.id)
-    commitClassChoice(latest, result)
+      return
+    const option = options.find((entry) => entry.skill === skill)
+    if (!option || selected.some((entry) => getSkillProficiencyOptionName(entry) === skill)) return
+    const next: NormalizedChoiceOptionReference[] = [...selected]
+    next.splice(index, prior ? 1 : 0, option.reference)
+    commitClassChoice(
+      latest,
+      applyClassChoiceSelectionWithGrantsCommand(
+        latest,
+        latest.provenance,
+        owner.choice,
+        next,
+        authority,
+      ),
+    )
   }
   return (
     <ChoiceDialog choice={choice} onClose={onClose} onDone={onDone}>
       <div className="flex flex-wrap gap-2">
-        {choices
-          .filter(({ action }) => !action.adding)
-          .map(({ skill, action }) => (
-            <CreatorChoicePill
-              key={skill}
-              remove={{
-                label: `Remove ${formatProficiencyLabel(skill)}`,
-                onClick: () => update(skill, action),
-              }}
-            >
-              {formatProficiencyLabel(skill)}
-            </CreatorChoicePill>
-          ))}
-        {available.length > 0 && (
-          <Select
-            value=""
-            onValueChange={(name) => {
-              const selected = available.find(({ skill }) => name === skill)
-              if (selected) update(selected.skill, selected.action)
-            }}
-          >
-            <SelectTrigger aria-label="Skill proficiency">
-              <SelectValue placeholder="Choose skill" />
-            </SelectTrigger>
-            <SelectContent>
-              {available.map(({ skill }) => (
-                <SelectItem key={skill} value={skill}>
-                  {formatProficiencyLabel(skill)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        {!choices.length && (
+        {Array.from({ length: slots }, (_, index) => {
+          const current = selected[index]
+          const name = current && getSkillProficiencyOptionName(current)
+          return (
+            <ChoiceDropdown
+              // biome-ignore lint/suspicious/noArrayIndexKey: The index is the identity of a fixed choice slot.
+              key={id + ':' + index}
+              label={slots === 1 ? 'Skill proficiency' : 'Skill proficiency ' + (index + 1)}
+              placeholder="Choose skill"
+              selected={name ? { value: name, label: formatProficiencyLabel(name) } : undefined}
+              options={options
+                .filter(
+                  ({ skill }) =>
+                    !selected.some((row) => getSkillProficiencyOptionName(row) === skill),
+                )
+                .map(({ skill }) => ({ value: skill, label: formatProficiencyLabel(skill) }))}
+              clearable
+              onChange={(value) => update(index, value)}
+            />
+          )
+        })}
+        {slots === 0 && (
           <p className="text-sm text-muted-foreground">
             No skills are available from the current sources.
           </p>

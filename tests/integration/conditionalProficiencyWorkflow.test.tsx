@@ -5,7 +5,6 @@ import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
 import { deriveConditionalProficiencyNotes } from '@/lib/character/conditionalProficiencyNotes'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { BuildOverviewPage } from '@/pages/build/overview/OverviewPage'
-import { BuildProficienciesPage } from '@/pages/build/proficiencies/ProficienciesPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -27,18 +26,13 @@ afterEach(() => {
   resetCharacterStore()
   useGameDataStore.setState({ gameData: null })
 })
-function mount(
-  f: ReturnType<typeof makeConditionalCharacterFixture>,
-  page: 'class' | 'proficiencies' | 'overview',
-) {
+function mount(f: ReturnType<typeof makeConditionalCharacterFixture>, page: 'class' | 'overview') {
   useGameDataStore.setState({ gameData: f.data })
   setActiveCharacter(f.character)
   return render(
     <MemoryRouter initialEntries={[`/build/${page}`]}>
       {page === 'class' ? (
         <BuildClassPage />
-      ) : page === 'proficiencies' ? (
-        <BuildProficienciesPage />
       ) : (
         <RulesPreviewManager>
           <BuildOverviewPage />
@@ -68,27 +62,6 @@ test('native Runes modal preserves partial setup, strict reopening and qualified
   ])
   expect(deriveConditionalProficiencyNotes(saved, f.catalogs)).toHaveLength(1)
   expect(saved.proficiencies.expertise).toEqual([])
-})
-
-test('Proficiencies Sources shows the complete conditional rule without filled Expertise circles and respects suppression', () => {
-  const f = makeConditionalCharacterFixture('Fighter', 'XPHB')
-  f.character = f.select(['Fire Rune'])
-  const note = deriveConditionalProficiencyNotes(f.character, f.catalogs)[0]
-  mount(f, 'proficiencies')
-  const sources = screen.getByRole('button', { name: /^Sources/ })
-  if (sources.getAttribute('data-state') === 'closed') fireEvent.click(sources)
-  expect(screen.getByText('Conditional proficiency:').parentElement!.textContent).toContain(
-    'While wearing or carrying an object inscribed with this rune',
-  )
-  expect(document.querySelector('[data-expertise-indicator="selected"]')).toBeNull()
-  act(() => {
-    useCharacterStore.getState().updateCharacter(f.character.id, { suppressedEffectIds: [note.id] })
-  })
-  expect(screen.queryByText('Conditional proficiency:')).toBeNull()
-  act(() => {
-    useCharacterStore.getState().updateCharacter(f.character.id, { suppressedEffectIds: [] })
-  })
-  expect(screen.getByText('Conditional proficiency:')).toBeTruthy()
 })
 
 test('Overview conditional notes follow source suppression and exact restoration', async () => {

@@ -607,7 +607,7 @@ export function getRecursiveTooltipData(
 
 export function getItemPreviewEntries(
   item: Item5e,
-  lookup: RecursiveLookup,
+  lookup: Pick<RecursiveLookup, 'items' | 'itemTextContext' | 'itemPropertyByAbbr'>,
   savedDescription?: string,
 ): unknown[] {
   const fields = buildCatalogItemDetailFields(item, lookup.itemPropertyByAbbr ?? {})
@@ -629,7 +629,10 @@ export function getItemPreviewEntries(
   ]
 }
 
-export function getItemGroupPreviewEntry(item: Item5e | undefined, lookup: RecursiveLookup) {
+export function getItemGroupPreviewEntry(
+  item: Item5e | undefined,
+  lookup: Pick<RecursiveLookup, 'items'>,
+) {
   if (
     !item ||
     item.sourceIdentityConflict ||

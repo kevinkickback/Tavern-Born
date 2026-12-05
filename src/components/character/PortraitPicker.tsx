@@ -8,7 +8,10 @@ import { Slider } from '@/components/ui/slider'
 import { WorkspacePaneHeader } from '@/components/workspace'
 import { readCharacterImage } from '@/lib/characterImageUpload'
 import {
+  DEFAULT_PDF_PORTRAIT_TRANSFORM,
   DEFAULT_PORTRAIT_TRANSFORM,
+  getPdfPortraitFraming,
+  PDF_PORTRAIT_ASPECT_RATIO,
   PLACEHOLDER_PORTRAITS,
   resolvePortraitSrc,
 } from '@/lib/portraitConstants'
@@ -30,6 +33,7 @@ const portraitSliders = [
 interface PortraitPickerProps {
   portrait?: string | null
   transform?: PortraitTransform
+  pdfTransform?: PortraitTransform
   name?: string
   level?: number
   race?: string
@@ -39,12 +43,14 @@ interface PortraitPickerProps {
   lastModified?: string
   onPortraitChange: (portrait: string | null) => void
   onTransformChange: (transform: PortraitTransform) => void
+  onPdfTransformChange?: (transform: PortraitTransform | undefined) => void
   identity?: ReactNode
 }
 
 export function PortraitPicker({
   portrait,
   transform,
+  pdfTransform,
   name,
   level,
   race,
@@ -54,6 +60,7 @@ export function PortraitPicker({
   lastModified,
   onPortraitChange,
   onTransformChange,
+  onPdfTransformChange,
   identity,
 }: PortraitPickerProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -67,12 +74,22 @@ export function PortraitPicker({
   const [draftTransform, setDraftTransform] = useState<PortraitTransform>(
     () => transform ?? DEFAULT_PORTRAIT_TRANSFORM,
   )
-  const t = draftTransform
+  const [previewType, setPreviewType] = useState<'card' | 'pdf'>('card')
+  const [draftPdfTransform, setDraftPdfTransform] = useState(
+    () => pdfTransform ?? DEFAULT_PDF_PORTRAIT_TRANSFORM,
+  )
+  const pdfPreview = previewType === 'pdf'
+  const t = pdfPreview ? draftPdfTransform : draftTransform
+  const framing = getPdfPortraitFraming(draftPdfTransform)
   const isCreator = Boolean(identity)
 
   useEffect(() => {
     setDraftTransform(transform ?? DEFAULT_PORTRAIT_TRANSFORM)
   }, [transform])
+
+  useEffect(() => {
+    setDraftPdfTransform(pdfTransform ?? DEFAULT_PDF_PORTRAIT_TRANSFORM)
+  }, [pdfTransform])
 
   useEffect(() => {
     mountedRef.current = true
@@ -92,9 +109,19 @@ export function PortraitPicker({
     }
   }, [])
 
-  const resetTransform = () => {
+  const resetCardTransform = () => {
     setDraftTransform(DEFAULT_PORTRAIT_TRANSFORM)
     onTransformChange(DEFAULT_PORTRAIT_TRANSFORM)
+  }
+
+  const resetPdfTransform = () => {
+    setDraftPdfTransform(DEFAULT_PDF_PORTRAIT_TRANSFORM)
+    onPdfTransformChange?.(undefined)
+  }
+
+  const resetImageTransforms = () => {
+    resetCardTransform()
+    resetPdfTransform()
   }
 
   const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -106,7 +133,7 @@ export function PortraitPicker({
       .then(async (image) => {
         if (mountedRef.current && selectionVersion === selectionVersionRef.current) {
           onPortraitChange(image)
-          resetTransform()
+          resetImageTransforms()
         }
         const saved = await savePortrait(image)
         if (mountedRef.current) setSavedPortraits(saved)
@@ -128,7 +155,7 @@ export function PortraitPicker({
   const handleClear = () => {
     selectionVersionRef.current += 1
     onPortraitChange(null)
-    resetTransform()
+    resetImageTransforms()
     if (fileInputRef.current) {
       fileInputRef.current.value = ''
     }
@@ -137,17 +164,23 @@ export function PortraitPicker({
   const handlePlaceholder = (src: string) => {
     selectionVersionRef.current += 1
     onPortraitChange(src)
-    resetTransform()
+    resetImageTransforms()
   }
 
   const handleTransformPreview = (updates: Partial<PortraitTransform>) => {
-    setDraftTransform((current) => ({ ...current, ...updates }))
+    const preview = pdfPreview ? setDraftPdfTransform : setDraftTransform
+    preview((current) => ({ ...current, ...updates }))
   }
 
   const handleTransformCommit = (updates: Partial<PortraitTransform>) => {
     const next = { ...t, ...updates }
-    setDraftTransform(next)
-    onTransformChange(next)
+    if (pdfPreview) {
+      setDraftPdfTransform(next)
+      onPdfTransformChange?.(next)
+    } else {
+      setDraftTransform(next)
+      onTransformChange(next)
+    }
   }
 
   const clearPortraitButton = (
@@ -169,7 +202,7 @@ export function PortraitPicker({
       type="button"
       variant="secondary"
       size="sm"
-      onClick={resetTransform}
+      onClick={pdfPreview ? resetPdfTransform : resetCardTransform}
       disabled={!portrait}
       className={cn('h-8 text-xs', isCreator ? 'flex-1' : 'w-full')}
     >
@@ -185,7 +218,9 @@ export function PortraitPicker({
         'mx-auto min-w-0 w-full space-y-3',
         isCreator ? 'pt-2' : 'border-t border-border pt-3',
       )}
-      style={previewWidth === null ? undefined : { width: previewWidth, maxWidth: '100%' }}
+      style={
+        pdfPreview || previewWidth === null ? undefined : { width: previewWidth, maxWidth: '100%' }
+      }
     >
       <div
         className={cn('flex items-center gap-2 text-muted-foreground', isCreator && headingRule)}
@@ -230,13 +265,30 @@ export function PortraitPicker({
   const preview = (
     <section className={cn('flex w-full flex-col overflow-hidden', !isCreator && 'h-full')}>
       <WorkspacePaneHeader
-        title={isCreator ? 'Portrait Preview' : 'Card preview'}
+        title={isCreator ? 'Portrait Preview' : pdfPreview ? 'PDF preview' : 'Card preview'}
         icon={isCreator ? undefined : <Image className="size-4 text-primary" weight="duotone" />}
         className={cn(
-          !isCreator && 'pr-20',
+          !isCreator && libraryCollapsed && '@min-[840px]:pr-20',
           isCreator && ['h-auto border-0 bg-transparent px-0', headingRule],
         )}
-      />
+      >
+        {onPdfTransformChange && (
+          <fieldset aria-label="Portrait preview type" className="ml-auto flex shrink-0 gap-1">
+            {(['card', 'pdf'] as const).map((mode) => (
+              <Button
+                key={mode}
+                type="button"
+                size="sm"
+                variant={previewType === mode ? 'secondary' : 'ghost'}
+                aria-pressed={previewType === mode}
+                onClick={() => setPreviewType(mode)}
+              >
+                {mode === 'card' ? 'Card' : 'PDF'}
+              </Button>
+            ))}
+          </fieldset>
+        )}
+      </WorkspacePaneHeader>
       <div
         data-slot="portrait-preview-content"
         className={cn(
@@ -247,19 +299,60 @@ export function PortraitPicker({
             : 'content-start grid-rows-[auto_auto] overflow-y-auto',
         )}
       >
-        <PortraitCardPreview
-          image={portrait}
-          name={name}
-          level={level}
-          race={race}
-          classes={classes}
-          originSystem={originSystem}
-          gender={gender}
-          lastModified={lastModified}
-          transform={t}
-          fit={libraryCollapsed ? 'contain' : 'width'}
-          onWidthChange={setPreviewWidth}
-        />
+        {pdfPreview ? (
+          <div
+            className="flex h-[min(28rem,50vh)] max-h-full min-h-0 items-center justify-center [container-type:size]"
+            role="img"
+            aria-label="Portrait PDF preview"
+          >
+            <div
+              className="relative overflow-hidden rounded-md bg-card shadow-sm ring-1 ring-border"
+              style={{
+                aspectRatio: PDF_PORTRAIT_ASPECT_RATIO,
+                width: 'min(100%, ' + PDF_PORTRAIT_ASPECT_RATIO * 100 + 'cqh)',
+              }}
+            >
+              {portrait ? (
+                <img
+                  src={resolvePortraitSrc(portrait)}
+                  alt=""
+                  className="absolute inset-0 size-full object-contain"
+                  style={{
+                    transform:
+                      'translate(' +
+                      framing.x * 100 +
+                      '%, ' +
+                      framing.y * 100 +
+                      '%) scale(' +
+                      framing.scale +
+                      ') rotate(' +
+                      framing.rotation +
+                      'deg)',
+                  }}
+                />
+              ) : (
+                <Image
+                  className="absolute inset-0 m-auto size-12 text-muted-foreground"
+                  aria-hidden
+                />
+              )}
+            </div>
+          </div>
+        ) : (
+          <PortraitCardPreview
+            image={portrait}
+            name={name}
+            level={level}
+            race={race}
+            classes={classes}
+            originSystem={originSystem}
+            gender={gender}
+            lastModified={lastModified}
+            transform={t}
+            fit={libraryCollapsed ? 'contain' : 'width'}
+            onWidthChange={setPreviewWidth}
+          />
+        )}
 
         {controls}
       </div>

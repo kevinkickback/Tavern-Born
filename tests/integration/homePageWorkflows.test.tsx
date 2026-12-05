@@ -785,6 +785,46 @@ describe('home page integration workflows', () => {
     expect(useCharacterStore.getState().characters[0].name).toBe('Alpha')
   })
 
+  test('a dirty New Character waits for Save & Continue and stays open on a failed save', async () => {
+    const user = userEvent.setup()
+    const saved = makeCharacterFixture({ id: 'current', name: 'Current' })
+    const draft = { ...saved, name: 'Current draft' }
+    const persist = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Write failed'))
+      .mockImplementationOnce(async () => {
+        useCharacterStore.setState({ characters: [draft], isActiveCharacterDirty: false })
+      })
+    useCharacterStore.setState({
+      characters: [saved],
+      activeCharacter: draft,
+      activeCharacterId: saved.id,
+      isActiveCharacterDirty: true,
+      saveActiveCharacter: persist,
+    })
+    render(<HomePage />)
+    const create = screen.getByRole('button', { name: 'New Character' })
+    const alert = () =>
+      within(
+        screen.getByRole('alertdialog', {
+          name: 'Save changes before creating a character?',
+        }),
+      )
+    await user.click(create)
+    await user.click(alert().getByRole('button', { name: 'Cancel' }))
+    expect(persist).not.toHaveBeenCalled()
+    expect(useCharacterStore.getState().activeCharacter).toBe(draft)
+    expect(screen.queryByText('Character Wizard Open')).toBeNull()
+    await user.click(create)
+    await user.click(alert().getByRole('button', { name: 'Save & Continue' }))
+    await waitFor(() => expect(persist).toHaveBeenCalledOnce())
+    expect(screen.queryByText('Character Wizard Open')).toBeNull()
+    expect(useCharacterStore.getState().characters[0]).toBe(saved)
+    await user.click(alert().getByRole('button', { name: 'Save & Continue' }))
+    expect(await screen.findByText('Character Wizard Open')).toBeTruthy()
+    expect(useCharacterStore.getState().characters[0]).toBe(draft)
+  })
+
   test('finishes saving and checking the target before resuming a queued catalog restore', async ({
     onTestFinished,
   }) => {

@@ -285,7 +285,10 @@ async function createCharacter(
   if (options.raceSource === 'XPHB') {
     await expect(dialog.getByRole('combobox', { name: 'Racial size' })).toHaveText('Medium')
   }
-  await dialog.getByRole('combobox', { name: /^Skill Proficiency ·/ }).click()
+  await dialog
+    .getByRole('combobox', { name: /^Skill Proficiency ·/ })
+    .first()
+    .click()
   await page.getByRole('option', { name: 'Acrobatics', exact: true }).click()
   if (options.subrace) {
     await dialog.getByRole('button', { name: 'Choose feat', exact: true }).click()
@@ -318,8 +321,8 @@ async function createCharacter(
     for (const [label, pick] of [
       ['Background ability bonus +2', 'STR'],
       ['Background ability bonus +1', 'CON'],
-      [/^Language Proficiency ·/, 'Dwarvish'],
-      [/^Language Proficiency ·/, 'Elvish'],
+      [/^Language Proficiency ·.*Choice 1/, 'Dwarvish'],
+      [/^Language Proficiency ·.*Choice 2/, 'Elvish'],
     ] as const) {
       await dialog.getByRole('combobox', { name: label }).click()
       await page.getByRole('option', { name: pick, exact: true }).click()
@@ -427,12 +430,12 @@ async function resolveAbilityScoreImprovements(page: Page, levels: number[]) {
     const levelRegion = page.getByRole('region', { name: `Level ${level} options` })
     await levelRegion.getByRole('combobox', { name: 'Improvement type' }).click()
     await page.getByRole('option', { name: 'Ability Score Increase', exact: true }).click()
-    await levelRegion.getByRole('button', { name: 'Apply' }).click()
+    await levelRegion.getByRole('button', { name: 'Assign' }).click()
 
     const dialog = page.getByRole('dialog', { name: `Ability Score Increase — Level ${level}` })
     const ability = abilities[index % abilities.length]
     await dialog.getByRole('button').filter({ hasText: ability }).click()
-    await dialog.getByRole('button', { name: 'Apply' }).click()
+    await dialog.getByRole('button', { name: 'Assign' }).click()
     await expect(dialog).toBeHidden()
   }
 }
@@ -783,7 +786,7 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   await ability.getByRole('button', { name: 'Improve ability scores' }).click()
   const abilityPicker = page.getByRole('dialog', { name: 'Ability Score Increase — Level 4' })
   await abilityPicker.getByRole('button').filter({ hasText: 'STR' }).click()
-  await abilityPicker.getByRole('button', { name: 'Apply', exact: true }).click()
+  await abilityPicker.getByRole('button', { name: 'Assign', exact: true }).click()
   await expect(ability.getByText('Strength +2', { exact: true })).toBeVisible()
   await expect(ability.getByText('Complete', { exact: true })).toBeVisible()
 

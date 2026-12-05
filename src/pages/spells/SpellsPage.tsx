@@ -1,11 +1,16 @@
 import { MagicWand } from '@phosphor-icons/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import {
+  type ChoiceDetails,
+  ChoiceDetailsContent,
+  ChoiceDetailsContext,
+} from '@/components/character/ChoiceDetails'
 import { ManagedSpellConfirmationDialog } from '@/components/modals/ManagedSpellConfirmationDialog'
 import { SpellSelectionModal } from '@/components/modals/SpellSelectionModal'
 import { SourcesAccordion } from '@/components/provenance/SourcesAccordion'
 import { Button } from '@/components/ui/button'
-import { SplitPane } from '@/components/ui/SplitPane'
+import { type CompactPane, SplitPane } from '@/components/ui/SplitPane'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
   AnchoredHint,
@@ -64,12 +69,16 @@ import {
   isSpellProfileReadinessFocus,
 } from '@/lib/navigation/readinessFocus'
 import { buildRecursiveLookup, type RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
-import { cn } from '@/lib/utils'
 import { ManagedClassSpellsDialog } from '@/pages/build/class/components/ManagedClassSpellsDialog'
 import { SpellcastingDetailsCard } from '@/pages/spells/components/SpellcastingDetailsCard'
-import { SpellListHeader, type SpellOffer } from '@/pages/spells/components/SpellListHeader'
+import {
+  SpellAddButton,
+  SpellListHeader,
+  type SpellOffer,
+} from '@/pages/spells/components/SpellListHeader'
 import { SpellNameTooltip } from '@/pages/spells/components/SpellNameTooltip'
 import { SpellProfileManager } from '@/pages/spells/components/SpellProfileManager'
+import { SpellViewTabs } from '@/pages/spells/components/SpellViewTabs'
 import { useCharacterStore } from '@/store/characterStore'
 import type { Spell5e } from '@/types/5etools'
 import type { RaceSpellChoice } from '@/types/character'
@@ -149,7 +158,6 @@ export function SpellsPage() {
     togglePrepared,
     setRacialSpellChoice,
     setRacialSpellSuite,
-    setRacialCastingAbility,
   } = useSpellProfileMutations(spellProfiles)
 
   const [bonusSpellModalOpen, setBonusSpellModalOpen] = useState(false)
@@ -161,6 +169,8 @@ export function SpellsPage() {
   const { finishClassSpellChoices } = useSpellProvenanceMutations()
   const [listCollapsed, setListCollapsed] = useState(false)
   const [detailCollapsed, setDetailCollapsed] = useState(false)
+  const [compactPane, setCompactPane] = useState<CompactPane>('left')
+  const [choiceDetails, setChoiceDetails] = useState<ChoiceDetails>()
   const [selectedSpellView, setSelectedSpellView] = useState<SpellView>('all')
   const [activeRacialChoice, setActiveRacialChoice] = useState<{
     profileId: string
@@ -847,49 +857,29 @@ export function SpellsPage() {
           rightCollapsed={detailCollapsed}
           onLeftCollapsedChange={setListCollapsed}
           onRightCollapsedChange={setDetailCollapsed}
+          compactPane={compactPane}
+          onCompactPaneChange={setCompactPane}
           compactLeftLabel="Spells"
           compactRightLabel="Spellcasting"
           rightFixedWidth="var(--workspace-master-width)"
           left={
             <>
-              <WorkspacePaneHeader ariaLabel="Spell view">
-                <div className="h-full min-w-0 flex-1 overflow-x-auto">
-                  <div
-                    className="inline-flex h-full min-w-max items-stretch gap-5"
-                    role="tablist"
-                    aria-label="Spell view"
-                  >
-                    {spellViewTabs.map(({ value, label }) => {
-                      const active = spellView === value
-                      return (
-                        <button
-                          key={value}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() => setSelectedSpellView(value)}
-                          className={cn(
-                            'flex h-full cursor-pointer items-center gap-2 border-b-2 px-1 text-xs font-semibold transition-colors',
-                            active
-                              ? 'border-primary text-foreground'
-                              : 'border-transparent text-muted-foreground hover:border-border hover:text-foreground',
-                          )}
-                        >
-                          <span>{label}</span>
-                          <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-primary/15 px-1 text-[10px] font-bold leading-none text-primary">
-                            {spellCountsByView[value]}
-                          </span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
+              <WorkspacePaneHeader
+                ariaLabel="Spell view"
+                className={detailCollapsed ? '@min-[840px]:pr-20' : undefined}
+              >
+                <SpellViewTabs
+                  tabs={spellViewTabs}
+                  active={spellView}
+                  counts={spellCountsByView}
+                  onChange={setSelectedSpellView}
+                />
+                <SpellAddButton offers={offers} addButtonRef={addButtonRef} />
               </WorkspacePaneHeader>
               <SpellListHeader
                 total={spellCountsByView[spellView] ?? 0}
                 preparation={preparation}
                 offers={offers}
-                addButtonRef={addButtonRef}
                 search={spellSearch}
                 onSearchChange={setSpellSearch}
                 filters={spellFilters}
@@ -957,14 +947,21 @@ export function SpellsPage() {
                       )
                     })}
                   {spellView === 'racial' && racialProfiles.length > 0 ? (
-                    <NativeRacialSpellControls
-                      profiles={racialProfiles}
-                      owners={racialOwners}
-                      onSetSuite={setRacialSpellSuite}
-                      onEditChoice={handleOpenRacialChoiceModal}
-                      onClearChoice={setRacialSpellChoice}
-                      onSetAbility={setRacialCastingAbility}
-                    />
+                    <ChoiceDetailsContext.Provider
+                      value={(details) => {
+                        setChoiceDetails(details)
+                        setDetailCollapsed(false)
+                        setCompactPane('right')
+                      }}
+                    >
+                      <NativeRacialSpellControls
+                        profiles={racialProfiles}
+                        owners={racialOwners}
+                        onSetSuite={setRacialSpellSuite}
+                        onEditChoice={handleOpenRacialChoiceModal}
+                        onClearChoice={setRacialSpellChoice}
+                      />
+                    </ChoiceDetailsContext.Provider>
                   ) : null}
                   <SpellProfileManager
                     label={
@@ -1004,19 +1001,29 @@ export function SpellsPage() {
           }
           right={
             <>
-              <WorkspacePaneHeader title="Spellcasting details" className="pr-20" />
+              <WorkspacePaneHeader
+                title={choiceDetails ? 'Spell details' : 'Spellcasting details'}
+                className="pr-20"
+              />
               <ScrollArea className="flex-1 overflow-hidden">
                 <WorkspaceDetailContent>
-                  <SpellcastingDetailsCard
-                    isSpellcaster={isSpellcaster}
-                    spellcastingDetails={spellcastingDetails}
-                    racialProfiles={racialProfiles.filter((profile) => profile.racial?.suite)}
-                    racialSpellcastingDetails={racialSpellcastingDetails}
-                    featSpellcastingDetail={calculationContext?.featCasting?.detail}
-                    hasMultipleSpellcastingClasses={hasMultipleSpellcastingClasses}
-                    sharedSlots={sharedSlots}
-                    pactSlots={pactSlots}
-                  />
+                  {choiceDetails ? (
+                    <ChoiceDetailsContent
+                      details={choiceDetails}
+                      onBack={() => setChoiceDetails(undefined)}
+                    />
+                  ) : (
+                    <SpellcastingDetailsCard
+                      isSpellcaster={isSpellcaster}
+                      spellcastingDetails={spellcastingDetails}
+                      racialProfiles={racialProfiles.filter((profile) => profile.racial?.suite)}
+                      racialSpellcastingDetails={racialSpellcastingDetails}
+                      featSpellcastingDetail={calculationContext?.featCasting?.detail}
+                      hasMultipleSpellcastingClasses={hasMultipleSpellcastingClasses}
+                      sharedSlots={sharedSlots}
+                      pactSlots={pactSlots}
+                    />
+                  )}
                 </WorkspaceDetailContent>
               </ScrollArea>
             </>

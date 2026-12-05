@@ -13,7 +13,6 @@ import { getSkillExpertiseChoices } from '@/lib/character/skillExpertiseChoices'
 import { applyClassGrants } from '@/lib/provenance/applyClassGrants'
 import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
-import { BuildProficienciesPage } from '@/pages/build/proficiencies/ProficienciesPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Feat5e } from '@/types/5etools'
@@ -54,7 +53,6 @@ function mount(
       <Routes>
         <Route path="/build/class" element={<BuildClassPage />} />
         <Route path="/build/choices" element={<BuildChoicesPage />} />
-        <Route path="/build/proficiencies" element={<BuildProficienciesPage />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -96,7 +94,7 @@ test('Class proficiency hint appears only while actual proficiency choices remai
     choose('perception', true)
   })
   expect(screen.queryByRole('link', { name: hint })).toBeNull()
-  expect(screen.getByText('0 / 2 chosen')).toBeTruthy()
+  expect(screen.queryByText('0 / 2 chosen')).toBeNull()
   act(() => {
     choose('perception', false)
   })
@@ -116,34 +114,20 @@ async function confirm() {
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 }
 
-function skillCircle(skill: string, name: string | RegExp) {
-  return within(screen.getByLabelText(`${skill} proficiency`, { selector: 'fieldset' })).getByRole(
-    'button',
-    { name },
-  )
-}
-async function circleAction(skill: string, source: RegExp) {
-  const button = skillCircle(skill, new RegExp('expertise.*: ' + skill + '$', 'i'))
-  if (button.getAttribute('aria-label')?.startsWith('Choose expertise source')) {
-    fireEvent.pointerDown(button, { button: 0, ctrlKey: false })
-    fireEvent.click(await screen.findByRole('menuitem', { name: source }))
-  } else fireEvent.click(button)
-}
-
-test('Knowledge circle grants proficiency with Expertise, records subclass ownership, and Class edits the same pair', async () => {
+test('Knowledge grants proficiency with Expertise and Class edits the same pair after reopen', async () => {
   const f = makeKnowledgeFixture('XPHB', 'FRHoF')
-  mount(f, '/build/proficiencies')
-  const circle = skillCircle('Arcana', 'Add expertise: Arcana')
-  expect(circle.hasAttribute('disabled')).toBe(false)
-  fireEvent.click(circle)
+  mount(f)
+  await openLevel(3)
+  fireEvent.click(
+    within(screen.getByRole('group', { name: 'Blessings of Knowledge expertise' })).getByRole(
+      'button',
+      { name: 'Choose' },
+    ),
+  )
+  fireEvent.click(await option('Arcana'))
+  await confirm()
   expect(active().proficiencies.skills).toEqual(['arcana'])
   expect(active().proficiencies.expertise).toEqual(['arcana'])
-  expect(screen.getByLabelText('1 Expertise choices remaining')).toBeTruthy()
-  const sources = within(screen.getByRole('heading', { name: /^Sources/ })).getByRole('button', {
-    name: /^Sources/,
-  })
-  if (sources.getAttribute('data-state') === 'closed') fireEvent.click(sources)
-  expect(within(screen.getByText('Expertise:').parentElement!).getByText('(subclass)')).toBeTruthy()
   const saved = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(active())))
   cleanup()
   mount({ ...f, character: saved })
@@ -154,9 +138,7 @@ test('Knowledge circle grants proficiency with Expertise, records subclass owner
       { name: 'Edit' },
     ),
   )
-  expect(
-    modal().getByText('Choose up to 2 skills. Each gains proficiency and Expertise.'),
-  ).toBeTruthy()
+  expect(modal().getByText('Each selected skill gains proficiency and Expertise.')).toBeTruthy()
   expect(modal().queryByRole('link', { name: 'Choose proficiencies' })).toBeNull()
   fireEvent.click(await option('History'))
   await confirm()
@@ -170,7 +152,7 @@ test('Knowledge circle grants proficiency with Expertise, records subclass owner
 test.each([
   ['Rogue', 1],
   ['Bard', 3],
-] as const)('pending %s chooses proficiencies then source-owned Expertise; Class reopens the same choices', async (name, level) => {
+] as const)('pending %s links to available proficiency choices before choosing Expertise', async (name, level) => {
   const f = makeClassProficiencyFixture(name, 'PHB', level)
   f.cls.startingProficiencies = {
     skills: [{ choose: { from: ['stealth', 'perception', 'nature', 'survival'], count: 4 } }],
@@ -190,7 +172,7 @@ test.each([
     }),
   )
   const pending = modal()
-  expect(pending.getByText(/Choose up to 2 proficient options\./)).toBeTruthy()
+  expect(pending.getByText(/0\/2 selections/)).toBeTruthy()
   expect(pending.getByRole('link', { name: 'Choose proficiencies' }).getAttribute('href')).toBe(
     '/build/choices',
   )
@@ -201,92 +183,6 @@ test.each([
   const skills = build.getByRole('button', { name: /^Skill Proficiencies\s*0 \/ 1 required$/ })
   if (skills.getAttribute('aria-expanded') === 'false') fireEvent.click(skills)
   expect(build.getByRole('button', { name: /^Select / })).toBeTruthy()
-  cleanup()
-  mount({ ...f, character: active() }, '/build/proficiencies')
-  const marker = skillCircle('Stealth', 'No expertise: Stealth')
-  expect(marker.querySelectorAll('[data-expertise-indicator]')).toHaveLength(1)
-  expect(marker.querySelector('[data-expertise-indicator]')?.classList.contains('size-4')).toBe(
-    true,
-  )
-  expect(marker.hasAttribute('disabled')).toBe(true)
-  expect(screen.getByLabelText('2 Expertise choices remaining')).toBeTruthy()
-  fireEvent.click(screen.getByTitle('Choose Stealth'))
-  fireEvent.click(screen.getByTitle('Choose Perception'))
-  expect(skillCircle('Stealth', 'Add expertise: Stealth').getAttribute('aria-pressed')).toBe(
-    'false',
-  )
-  await circleAction('Stealth', /Use Expertise/)
-  await circleAction('Perception', /Use Expertise/)
-  const saved = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(active())))
-  expect(saved.proficiencies.expertise.sort()).toEqual(['perception', 'stealth'])
-  expect(saved.classChoiceSelections?.[0].className).toBe(name)
-  expect(saved.classChoiceSelections?.[0].classLevel).toBe(level)
-  expect(screen.queryByLabelText('2 Expertise choices remaining')).toBeNull()
-  expect(skillCircle('Stealth', 'Remove expertise: Stealth').getAttribute('aria-pressed')).toBe(
-    'true',
-  )
-  const sourceSection = screen
-    .getByText('Sources', { exact: true })
-    .closest('[data-slot="accordion-item"]') as HTMLElement
-  const sources = within(
-    within(sourceSection).getByRole('heading', { name: /^Sources/ }),
-  ).getByRole('button', {
-    name: /^Sources/,
-  })
-  if (sources.getAttribute('data-state') === 'closed') fireEvent.click(sources)
-  expect(within(screen.getByText('Expertise:').parentElement!).getByText('(class)')).toBeTruthy()
-  expect(screen.queryByText(new RegExp(`Expertise.*${name} \\(PHB\\), level ${level}`))).toBeNull()
-  cleanup()
-  mount({ ...f, character: saved })
-  await openLevel(level)
-  fireEvent.click(
-    within(screen.getByRole('group', { name: 'Expertise' })).getByRole('button', {
-      name: 'Edit',
-    }),
-  )
-  const unchanged = JSON.stringify(active())
-  fireEvent.click(await option('Stealth'))
-  fireEvent.click(footer('Cancel'))
-  expect(JSON.stringify(active())).toBe(unchanged)
-  fireEvent.click(
-    within(screen.getByRole('group', { name: 'Expertise' })).getByRole('button', {
-      name: 'Edit',
-    }),
-  )
-  await confirm()
-  expect(JSON.stringify(active())).toBe(unchanged)
-})
-
-test.each([
-  'PHB',
-  'XPHB',
-])('%s circles address separate Rogue gains and allow exact retained-source recovery', async (source) => {
-  const f = makeClassProficiencyFixture('Rogue', source, 6)
-  mount(f, '/build/proficiencies')
-  await circleAction('Nature', /Use Expertise.*level 6/)
-  expect(
-    active().classChoiceSelections?.map((row) => [row.classLevel, row.selected.length]),
-  ).toEqual([[6, 1]])
-  await circleAction('Nature', /Remove from Expertise.*level 6/)
-  expect(active().classChoiceSelections ?? []).toEqual([])
-  await circleAction('Stealth', /Use Expertise.*level 1/)
-  const saved = active(),
-    before = JSON.stringify(saved)
-  cleanup()
-  const missing = { ...f.data, classFeatures: [] }
-  missing.lookups = buildGameDataLookups(missing)
-  mount({ ...f, data: missing, character: saved }, '/build/proficiencies')
-  expect(skillCircle('Stealth', 'Remove expertise: Stealth').getAttribute('aria-pressed')).toBe(
-    'false',
-  )
-  expect(JSON.stringify(active())).toBe(before)
-  const sources = within(screen.getByRole('heading', { name: /^Sources/ })).getByRole('button', {
-    name: /^Sources/,
-  })
-  if (sources.getAttribute('data-state') === 'closed') fireEvent.click(sources)
-  expect(screen.getByText(/Stealth — retained, inactive/i)).toBeTruthy()
-  await circleAction('Stealth', /Remove from Expertise/)
-  expect(active().classChoiceSelections ?? []).toEqual([])
 })
 
 test('Class modal admits a skill after its feat source is suspended and preserves that saved owner on restoration', async () => {
@@ -336,18 +232,17 @@ test('Class modal admits a skill after its feat source is suspended and preserve
   cleanup()
   f.data.feats = [feat]
   f.data.lookups = buildGameDataLookups(f.data)
-  mount({ ...f, character: selected }, '/build/proficiencies')
-  expect(
-    skillCircle('Stealth', 'Choose expertise source: Stealth').getAttribute('aria-pressed'),
-  ).toBe('true')
-  await circleAction('Stealth', /Remove from Expertise/)
+  mount({ ...f, character: selected })
+  await openLevel(1)
+  fireEvent.click(
+    within(screen.getByRole('group', { name: 'Expertise' })).getByRole('button', { name: 'Edit' }),
+  )
+  fireEvent.click(await option('Stealth'))
+  await confirm()
   expect(getSkillExpertiseChoices(active(), authority).effective.proficiencies.expertise).toContain(
     'stealth',
   )
-  await circleAction('Stealth', /Remove from Skill Expert/)
-  expect(
-    getSkillExpertiseChoices(active(), authority).effective.proficiencies.expertise,
-  ).not.toContain('stealth')
+  expect(active().specialFeats![0].options?.expertiseSkill).toBe('stealth')
 })
 
 test('optional OFF removes actual Deft Explorer/Favored Foe entries and selected details; ON restores them and base features remain', async () => {

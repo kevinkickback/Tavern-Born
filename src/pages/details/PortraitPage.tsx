@@ -35,6 +35,7 @@ export function PortraitPage({ readinessFocus }: PortraitPageProps = {}) {
             key={activeCharacter.id}
             portrait={activeCharacter.portrait ?? null}
             transform={activeCharacter.portraitTransform ?? DEFAULT_PORTRAIT_TRANSFORM}
+            pdfTransform={activeCharacter.pdfPortraitTransform}
             name={activeCharacter.name}
             level={getTotalCharacterLevel(activeCharacter)}
             race={activeCharacter.race}
@@ -43,6 +44,7 @@ export function PortraitPage({ readinessFocus }: PortraitPageProps = {}) {
             lastModified={activeCharacter.lastModified}
             onPortraitChange={(p) => updateActiveCharacter({ portrait: p ?? undefined })}
             onTransformChange={(t) => updateActiveCharacter({ portraitTransform: t })}
+            onPdfTransformChange={(t) => updateActiveCharacter({ pdfPortraitTransform: t })}
           />
         </div>
       </WorkspaceBody>

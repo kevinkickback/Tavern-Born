@@ -6,7 +6,7 @@ import type { CharacteristicsSection } from './model'
 const SECTIONS = [
   ['identity', 'Identity', IdentificationCard],
   ['personality', 'Personality', Brain],
-  ['story', 'Story', Scroll],
+  ['story', 'Backstory', Scroll],
   ['connections', 'Connections', Users],
 ] as const
 

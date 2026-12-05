@@ -10,14 +10,12 @@ import {
   Star,
   Sword,
 } from '@phosphor-icons/react'
-import { type ReactNode, type RefObject, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { GameContent } from '@/components/editor/GameContent'
 import { RulesPreviewButton } from '@/components/editor/RulesPreviewButton'
 import { getSpellPreviewDescriptor } from '@/components/editor/rulesPreviewReferences'
 import { SourcesAccordion } from '@/components/provenance/SourcesAccordion'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useCharacterActions } from '@/hooks/character/useCharacterActions'
 import { useClassResources } from '@/hooks/character/useClassResources'
@@ -50,7 +48,6 @@ import {
 import { getRaceTraits } from '@/lib/calculations/raceUtils'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { getCurrentWeaponProficiencies } from '@/lib/calculations/weaponProficiency'
-import { PROFICIENCY_MANAGEMENT_PATH } from '@/lib/character/buildChoices'
 import { getInvocationCantripLabel } from '@/lib/character/classChoiceIdentity'
 import { effectiveDeclaredEntries } from '@/lib/character/classFeatureActivityView'
 import {
@@ -315,17 +312,13 @@ function OverviewDetails({
 function OverviewSkillsPanel({
   calculation,
   skills,
-  proficiencyHeading,
 }: {
   calculation: CharacterCalculationContext
   skills: SkillsState['skills']
-  proficiencyHeading: RefObject<HTMLHeadingElement | null>
 }) {
   const { character } = calculation
-  const proficiencyHeadingId = useId()
   const toolsHeadingId = useId()
   const { savingThrows } = useSavingThrows()
-  const weaponProficiencies = getCurrentWeaponProficiencies(character, calculation.classes)
   const proficiencyRows = Object.values(getAllProficiencyRows(character.provenance, character))
     .flat()
     .filter((row) => !row.isPending)
@@ -343,24 +336,14 @@ function OverviewSkillsPanel({
   }
 
   return (
-    <section aria-labelledby={proficiencyHeadingId}>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2">
-        <h3
-          id={proficiencyHeadingId}
-          ref={proficiencyHeading}
-          tabIndex={-1}
-          className="text-sm font-semibold"
-        >
-          Proficiencies &amp; Languages
-        </h3>
-        <Button asChild size="sm" variant="outline">
-          <Link to={PROFICIENCY_MANAGEMENT_PATH}>Manage proficiencies</Link>
-        </Button>
-      </div>
+    <section aria-label="Skills and saving throws">
       <div className="overview-skills-layout">
         <div className="overview-proficiencies">
           <ProficiencyList label="Armor" values={character.proficiencies.armor} />
-          <ProficiencyList label="Weapons" values={weaponProficiencies} />
+          <ProficiencyList
+            label="Weapons"
+            values={getCurrentWeaponProficiencies(character, calculation.classes)}
+          />
           <ProficiencyList label="Languages" values={character.proficiencies.languages} />
         </div>
         <div className="overview-saving-throws py-2">
@@ -1148,14 +1131,6 @@ export function CharacterOverviewDetails({
   skillChecks: SkillsState
   sources: readonly { id: string; name: string; unavailable: boolean }[]
 }) {
-  const [searchParams] = useSearchParams()
-  const proficiencyReference = searchParams.get('proficiencies') === '1'
-  const proficiencyHeading = useRef<HTMLHeadingElement>(null)
-  useEffect(() => {
-    if (!proficiencyReference) return
-    proficiencyHeading.current?.focus({ preventScroll: true })
-    proficiencyHeading.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [proficiencyReference])
   const sourcesSection = (
     <>
       <h3 className="mb-2 overview-detail-heading">Content</h3>
@@ -1180,13 +1155,7 @@ export function CharacterOverviewDetails({
       id: 'skills',
       label: 'Skills',
       icon: Certificate,
-      panel: (
-        <OverviewSkillsPanel
-          calculation={calculation}
-          skills={skillChecks.skills}
-          proficiencyHeading={proficiencyHeading}
-        />
-      ),
+      panel: <OverviewSkillsPanel calculation={calculation} skills={skillChecks.skills} />,
     },
     { id: 'spells', label: 'Spells', icon: MagicWand, panel: <OverviewSpellsPanel /> },
     {
@@ -1228,7 +1197,5 @@ export function CharacterOverviewDetails({
     { id: 'sources', label: 'Sources', icon: Books, panel: sourcesSection },
   ]
 
-  return (
-    <OverviewDetails key={proficiencyReference ? 'proficiencies' : 'overview'} tabs={detailTabs} />
-  )
+  return <OverviewDetails tabs={detailTabs} />
 }

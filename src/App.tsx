@@ -22,7 +22,7 @@ import { useDataInit } from '@/hooks/data/useDataInit'
 import { useAsyncAction } from '@/hooks/ui/useAsyncAction'
 import { useAppUpdatePreference } from '@/hooks/useAppUpdatePreference'
 import { useInstallAppUpdate } from '@/hooks/useInstallAppUpdate'
-import { BUILD_CHOICES_PATH, PROFICIENCY_MANAGEMENT_PATH } from '@/lib/character/buildChoices'
+import { BUILD_CHOICES_PATH } from '@/lib/character/buildChoices'
 import { setAccentTheme, setAppearanceTheme } from '@/lib/themeManager'
 import { OverviewRoute } from '@/pages/build/overview/OverviewRoute'
 import { CompendiumRoute, preloadCompendium } from '@/pages/compendium/CompendiumRoute'
@@ -55,11 +55,6 @@ const BuildBackgroundPage = lazy(() =>
 )
 const BuildClassPage = lazy(() =>
   import('@/pages/build/class/ClassPage').then((module) => ({ default: module.BuildClassPage })),
-)
-const BuildProficienciesPage = lazy(() =>
-  import('@/pages/build/proficiencies/ProficienciesPage').then((module) => ({
-    default: module.BuildProficienciesPage,
-  })),
 )
 const BuildChoicesPage = lazy(() =>
   import('@/pages/build/choices/BuildChoicesPage').then(({ BuildChoicesPage }) => ({
@@ -371,7 +366,10 @@ function App() {
                   <Route path="/build/class" element={<BuildClassPage />} />
                   <Route path="/build/background" element={<BuildBackgroundPage />} />
                   <Route path={BUILD_CHOICES_PATH} element={<BuildChoicesPage />} />
-                  <Route path={PROFICIENCY_MANAGEMENT_PATH} element={<BuildProficienciesPage />} />
+                  <Route
+                    path="/build/overview/proficiencies"
+                    element={<LegacyProficienciesRoute />}
+                  />
                   <Route path="/build/proficiencies" element={<LegacyProficienciesRoute />} />
                   <Route path="/build/ability-scores" element={<BuildAbilityScoresPage />} />
                   <Route path="/build/adjustments" element={<AdjustmentsPage />} />

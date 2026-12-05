@@ -239,7 +239,7 @@ export function CharacteristicsPage() {
 
   return (
     <WorkspacePage>
-      <WorkspaceBody className="flex flex-col overflow-hidden bg-workspace-pane">
+      <WorkspaceBody className="flex flex-col overflow-hidden">
         <CharacteristicsTabs
           activeSection={activeSection}
           idPrefix={characteristicsTabsId}
@@ -247,7 +247,7 @@ export function CharacteristicsPage() {
         />
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[var(--workspace-form-max-width)] p-4">
+          <div className="mx-auto w-full max-w-7xl px-6 py-5">
             {/* Top input tiles */}
             <div
               className={cn(
@@ -348,7 +348,7 @@ export function CharacteristicsPage() {
                 aria-labelledby={`${characteristicsTabsId}-tab-identity`}
                 hidden={activeSection !== 'identity'}
                 className={cn(
-                  'w-full overflow-hidden rounded-md border border-border bg-workspace-detail',
+                  'w-full overflow-hidden rounded-md border border-border bg-workspace-pane',
                   activeSection !== 'identity' && 'hidden',
                 )}
               >
@@ -357,15 +357,14 @@ export function CharacteristicsPage() {
                   iconClassName="text-indigo-600 dark:text-indigo-400"
                   title="Identity"
                 />
-                <div className="p-4 space-y-4">
-                  {/* Dropdowns + deity */}
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="@container space-y-4 p-4">
+                  <div className="grid grid-cols-2 gap-4 @min-[43rem]:grid-cols-5">
                     <Field id={genderId} label="Gender">
                       <Select
                         value={gender}
                         onValueChange={(value) => updateActiveCharacterDetails({ gender: value })}
                       >
-                        <SelectTrigger id={genderId}>
+                        <SelectTrigger id={genderId} className="w-full min-w-0">
                           <SelectValue placeholder={IDENTITY_PLACEHOLDERS.gender} />
                         </SelectTrigger>
                         <SelectContent>
@@ -384,8 +383,8 @@ export function CharacteristicsPage() {
                           updateActiveCharacterDetails({ alignment: value })
                         }
                       >
-                        <SelectTrigger id={alignmentId}>
-                          <SelectValue placeholder="Select alignment" />
+                        <SelectTrigger id={alignmentId} className="w-full min-w-0">
+                          <SelectValue placeholder="Choose alignment" />
                         </SelectTrigger>
                         <SelectContent>
                           {ALIGNMENTS.map((align) => (
@@ -404,8 +403,8 @@ export function CharacteristicsPage() {
                           updateActiveCharacterDetails({ lifestyle: value })
                         }
                       >
-                        <SelectTrigger id={lifestyleId}>
-                          <SelectValue placeholder="Select lifestyle" />
+                        <SelectTrigger id={lifestyleId} className="w-full min-w-0">
+                          <SelectValue placeholder="Choose lifestyle" />
                         </SelectTrigger>
                         <SelectContent>
                           {LIFESTYLES.map((ls) => (
@@ -431,10 +430,6 @@ export function CharacteristicsPage() {
                         ))}
                       </datalist>
                     </Field>
-                  </div>
-
-                  {/* Physical traits */}
-                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-4">
                     <Field id={ageId} label="Age">
                       <Input
                         id={ageId}
@@ -496,7 +491,7 @@ export function CharacteristicsPage() {
                     value={appearance}
                     onChange={(value) => updateActiveCharacterDetails({ appearance: value })}
                     placeholder="Add details not captured above — unique scars, tattoos, distinctive features, build, posture, or anything else that defines how your character looks."
-                    rows={4}
+                    rows={8}
                   />
                 </div>
               </section>
@@ -508,7 +503,7 @@ export function CharacteristicsPage() {
                 aria-labelledby={`${characteristicsTabsId}-tab-personality`}
                 hidden={activeSection !== 'personality'}
                 className={cn(
-                  'w-full overflow-hidden rounded-md border border-border bg-workspace-detail',
+                  'w-full overflow-hidden rounded-md border border-border bg-workspace-pane',
                   activeSection !== 'personality' && 'hidden',
                 )}
               >
@@ -576,26 +571,26 @@ export function CharacteristicsPage() {
                 </div>
               </section>
 
-              {/* ── Story ── */}
+              {/* ── Backstory ── */}
               <section
                 id={`${characteristicsTabsId}-panel-story`}
                 role="tabpanel"
                 aria-labelledby={`${characteristicsTabsId}-tab-story`}
                 hidden={activeSection !== 'story'}
                 className={cn(
-                  'w-full overflow-hidden rounded-md border border-border bg-workspace-detail',
+                  'w-full overflow-hidden rounded-md border border-border bg-workspace-pane',
                   activeSection !== 'story' && 'hidden',
                 )}
               >
                 <CharacteristicsSectionHeader
                   icon={Scroll}
                   iconClassName="text-amber-600 dark:text-amber-400"
-                  title="Story"
+                  title="Backstory"
                 />
                 <div className="p-4 space-y-4">
                   <RichTextArea
                     id={backstoryId}
-                    label="Backstory"
+                    ariaLabelledBy={characteristicsTabsId + '-tab-story'}
                     value={backstory}
                     onChange={(value) => updateActiveCharacterDetails({ backstory: value })}
                     placeholder="Your character's history, background, and how they came to be where they are."
@@ -611,7 +606,7 @@ export function CharacteristicsPage() {
                 aria-labelledby={`${characteristicsTabsId}-tab-connections`}
                 hidden={activeSection !== 'connections'}
                 className={cn(
-                  'w-full overflow-hidden rounded-md border border-border bg-workspace-detail',
+                  'w-full overflow-hidden rounded-md border border-border bg-workspace-pane',
                   activeSection !== 'connections' && 'hidden',
                 )}
               >
@@ -628,7 +623,7 @@ export function CharacteristicsPage() {
                       onValueChange={handleOrganizationSelect}
                     >
                       <SelectTrigger id={organizationSelectId}>
-                        <SelectValue placeholder="Select an organization or choose custom" />
+                        <SelectValue placeholder="Choose organization" />
                       </SelectTrigger>
                       <SelectContent>
                         {organizationOptions.map((option) => (

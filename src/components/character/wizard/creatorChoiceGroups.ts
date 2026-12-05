@@ -48,6 +48,8 @@ import { getSkilledSkillPool } from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
 import { getLanguageChoiceOptions } from '@/lib/character/languageChoices'
 import {
+  buildToolChoiceSlots,
+  buildToolSubtypeOptionsByKind,
   canChooseConcreteTool,
   type ToolProficiencyPools,
 } from '@/lib/character/toolProficiencyChoices'
@@ -57,10 +59,6 @@ import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { isSelectedRaceOwner } from '@/lib/provenance/raceOwnership'
 import type { ChoiceRecord, SourceTag } from '@/lib/provenance/types'
-import {
-  buildToolChoiceSlots,
-  buildToolSubtypeOptionsByKind,
-} from '@/pages/build/proficiencies/model/data'
 import type { Feat5e, GameData, Item5e, OptionalFeatureLike, Spell5e } from '@/types/5etools'
 import type { Character, RaceSpellChoice } from '@/types/character'
 
@@ -594,6 +592,12 @@ export function getCreatorChoiceGroups(
     selectedTools: currentProficiencies('tools'),
     toolSubtypeOptionsByKind: toolPools,
   })
+  const toolOptionsForReplacement = (choice: ChoiceRecord, previous: string) =>
+    buildToolChoiceSlots({
+      choices: [{ ...choice, selected: choice.selected.filter((name) => name !== previous) }],
+      selectedTools: currentProficiencies('tools'),
+      toolSubtypeOptionsByKind: toolPools,
+    })[0]?.options ?? []
   const proficiencyOptions = new Map<string, string[]>()
   const conflictingProficiencies = new Map<
     string,
@@ -776,6 +780,7 @@ export function getCreatorChoiceGroups(
     racialProfiles,
     fixedFeatOwners,
     proficiencyOptions,
+    toolOptionsForReplacement,
     conflictingProficiencies,
     featOverlaps,
     toolPools,

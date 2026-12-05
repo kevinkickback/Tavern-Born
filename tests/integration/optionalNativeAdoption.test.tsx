@@ -294,7 +294,7 @@ test.each([
   await act(() => {
     setActiveCharacter(characterPersistenceSchema.parse(JSON.parse(JSON.stringify(active()))))
   })
-  expect(screen.getByRole('button', { name: /Change Primal Companion for/ })).toBeTruthy()
+  expect(screen.getByRole('combobox', { name: /Ranger.s Companion replacement/ })).toBeTruthy()
   await act(() => {
     useCharacterStore
       .getState()

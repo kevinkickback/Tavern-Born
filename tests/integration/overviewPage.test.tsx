@@ -157,7 +157,7 @@ describe('BuildOverviewPage', () => {
     expect(useCharacterStore.getState().activeCharacter).toBe(character)
   })
 
-  test('shares the Background equipment picker and updates readiness from Overview', async () => {
+  test('routes a pending equipment package directly from Overview to Background', async () => {
     const user = userEvent.setup()
     const current = useGameDataStore.getState().gameData!
     const gameData = {
@@ -169,10 +169,7 @@ describe('BuildOverviewPage', () => {
     }
     gameData.lookups = buildGameDataLookups(gameData)
     useGameDataStore.setState({ gameData })
-    const saved = useCharacterStore.getState().activeCharacter!
-    const before = { ...saved, background: ` ${saved.background} `, backgroundSource: ' TEST ' }
-    useCharacterStore.setState({ activeCharacter: before, characters: [before] })
-
+    const before = useCharacterStore.getState().activeCharacter
     render(
       <TooltipProvider>
         <MemoryRouter initialEntries={['/build/overview']}>
@@ -183,30 +180,14 @@ describe('BuildOverviewPage', () => {
         </MemoryRouter>
       </TooltipProvider>,
     )
-
-    const trigger = await screen.findByRole('button', { name: 'Choose equipment here' })
-    expect(screen.getByRole('link', { name: 'Open Background' }).getAttribute('href')).toBe(
+    const link = await screen.findByRole('link', { name: /^Finish Background starting equipment/ })
+    expect(link.getAttribute('href')).toBe(
       '/build/background?attention=starting-equipment%3Abackground',
     )
-    await user.click(trigger)
-    const dialog = () =>
-      within(screen.getByRole('dialog', { name: 'Background starting equipment' }))
-    await user.keyboard('{Escape}')
+    await user.click(link)
+    expect(await screen.findByRole('region', { name: 'Background Options' })).toBeTruthy()
     expect(screen.queryByRole('dialog')).toBeNull()
-    expect(document.activeElement).toBe(trigger)
     expect(useCharacterStore.getState().activeCharacter).toBe(before)
-    await user.click(trigger)
-    expect(dialog().queryByRole('button', { name: 'Apply current package' })).toBeNull()
-    const firstPackage = dialog().getByRole('tab', { name: 'Package A' })
-    expect(firstPackage.getAttribute('aria-selected')).toBe('false')
-    expect(dialog().getByText('1 gp', { exact: true })).toBeTruthy()
-    expect(useCharacterStore.getState().activeCharacter).toBe(before)
-    await user.click(firstPackage)
-    expect(dialog().getByText('Equipment choice resolved.')).toBeTruthy()
-    await user.click(dialog().getByRole('button', { name: 'Done' }))
-    expect(screen.queryByRole('button', { name: 'Choose equipment here' })).toBeNull()
-    expect(useCharacterStore.getState().activeCharacter?.backgroundEquipmentChoices).toEqual(['a'])
-    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Needs attention' }))
   })
 
   test('links to Background from the full setup list when fixed equipment rules are missing', async () => {
@@ -231,32 +212,6 @@ describe('BuildOverviewPage', () => {
     expect(setup.getByText(/Restore the exact item rules for unavailable item/i)).toBeTruthy()
     expect(setup.queryByRole('button', { name: 'Choose equipment here' })).toBeNull()
     expect(setup.getByRole('link', { name: /^Finish Background starting equipment/ })).toBeTruthy()
-  })
-
-  test('confirms a fixed package application while the Overview dialog stays open', async () => {
-    const user = userEvent.setup()
-    const current = useGameDataStore.getState().gameData!
-    const gameData = {
-      ...current,
-      backgrounds: current.backgrounds.map((background) => ({
-        ...background,
-        startingEquipment: [{ _: [{ value: 100 }] }],
-      })),
-    }
-    gameData.lookups = buildGameDataLookups(gameData)
-    useGameDataStore.setState({ gameData })
-    render(
-      <TooltipProvider>
-        <MemoryRouter>
-          <BuildOverviewPage />
-        </MemoryRouter>
-      </TooltipProvider>,
-    )
-    await user.click(await screen.findByRole('button', { name: 'Choose equipment here' }))
-    const dialog = within(screen.getByRole('dialog', { name: 'Background starting equipment' }))
-    await user.click(dialog.getByRole('button', { name: 'Apply current package' }))
-    expect(dialog.getByText('Equipment choice resolved.')).toBeTruthy()
-    expect(dialog.queryByText(/rules are unavailable/)).toBeNull()
   })
 
   test('shows one additional-content note on Overview until the exact rules return', async () => {
@@ -362,7 +317,7 @@ describe('BuildOverviewPage', () => {
       <MemoryRouter initialEntries={['/build/overview']}>
         <Routes>
           <Route path="/build/overview" element={<BuildOverviewPage />} />
-          <Route path="/build/choices" element={<ProficiencyDestination />} />
+          <Route path="/build/background" element={<ProficiencyDestination />} />
         </Routes>
       </MemoryRouter>,
     )
@@ -402,16 +357,11 @@ describe('BuildOverviewPage', () => {
     const attention = new URLSearchParams(
       screen.getByTestId('destination-search').textContent ?? '',
     ).get('attention')
-    expect(attention && JSON.parse(attention)).toEqual([
-      'provenance',
-      JSON.stringify(['background', 'test background', 'test']),
-      'test-language-choice',
-    ])
+    expect(attention).toBe('choice:test-language-choice')
   })
 
   test('keeps required work in the preview when a suggestion precedes a blocker', async () => {
     const user = userEvent.setup()
-    const character = useCharacterStore.getState().activeCharacter!
     const blockingIssues: CharacterReadinessIssue[] = [
       'Choose a class',
       'Finish point buy',
@@ -436,8 +386,6 @@ describe('BuildOverviewPage', () => {
     render(
       <MemoryRouter>
         <OverviewAttention
-          character={character}
-          background={undefined}
           readiness={{
             status: 'incomplete',
             issues: [...blockingIssues.slice(0, 3), recommendation, blockingIssues[3]],

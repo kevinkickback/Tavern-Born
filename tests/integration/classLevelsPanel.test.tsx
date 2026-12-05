@@ -489,7 +489,7 @@ describe('BuildClassLevelsPanel', () => {
       />,
     )
 
-    expect(screen.getByText('0 / 1 chosen')).toBeTruthy()
+    expect(screen.queryByText('0 / 1 chosen')).toBeNull()
     expect(screen.getByText(/Unavailable/)).toBeTruthy()
   })
 
@@ -592,7 +592,11 @@ describe('BuildClassLevelsPanel', () => {
     expect(onSelectFeature).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Training Path', entries: ['Training details'] }),
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Choose' }))
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Training Path' })).getByRole('button', {
+        name: /^Choose$/,
+      }),
+    )
     expect(onOpenClassChoice).toHaveBeenCalledWith(
       expect.objectContaining({ label: 'Training Path' }),
     )

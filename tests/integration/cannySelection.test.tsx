@@ -21,7 +21,6 @@ import { getSkillExpertiseChoices } from '@/lib/character/skillExpertiseChoices'
 import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { BuildOverviewPage } from '@/pages/build/overview/OverviewPage'
-import { BuildProficienciesPage } from '@/pages/build/proficiencies/ProficienciesPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Class5e, ClassFeature } from '@/types/5etools'
@@ -80,7 +79,6 @@ function mount(f: Fixture, saved = f.character, route = '/build/class') {
             </RulesPreviewManager>
           }
         />
-        <Route path="/build/proficiencies" element={<BuildProficienciesPage />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -156,7 +154,7 @@ test('adopted source loss reserves the original, preserves intent and restores w
     useGameDataStore.setState({ gameData: missing })
   })
   expect(await screen.findByText(/^Source unavailable\. Restore/)).toBeTruthy()
-  expect(screen.getByRole('button', { name: /Change Deft Explorer for/ })).toBeTruthy()
+  expect(screen.getByRole('combobox', { name: 'Natural Explorer replacement' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: 'Natural Explorer' })).toBeNull()
   expect(JSON.stringify(active())).toBe(before)
   expect(useCharacterStore.getState().isActiveCharacterDirty).toBe(false)
@@ -212,9 +210,6 @@ test('Overview routes the real Canny requirement to shared picker and strictly s
   fireEvent.click(await screen.findByRole('button', { name: /^View all \d+ actions$/ }))
   const allActions = await screen.findByRole('dialog', { name: 'Character setup' })
   fireEvent.click(within(allActions).getByRole('link', { name: /^Finish Canny expertise/ }))
-  const select = await screen.findByRole('button', { name: 'Select Canny expertise' })
-  await waitFor(() => expect(document.activeElement).toBe(select))
-  fireEvent.click(select)
   await screen.findByRole('heading', { name: 'Choose Canny expertise' })
   fireEvent.click(await option('Survival'))
   await confirm()
@@ -419,40 +414,6 @@ test('Bard uses owned Expertise while Canny preserves overlap through removal of
     }),
   ])
   expect(characterPersistenceSchema.parse(JSON.parse(JSON.stringify(active())))).toEqual(active())
-})
-
-test('actual Languages rows use effective arrays and ownership through source loss and exact restoration without writes', async () => {
-  const f = makeCannyFixture(),
-    saved = configured(f)
-  mount(f, saved, '/build/proficiencies')
-  const before = JSON.stringify(active())
-  fireEvent.click(screen.getByRole('tab', { name: /Languages/ }))
-  expect(
-    within(await screen.findByRole('button', { name: /^Elvish.*Granted$/ })).getByText('Granted'),
-  ).toBeTruthy()
-  const missing = {
-    ...f.data,
-    classFeatures: f.data.classFeatures.filter(
-      (feature) => !(feature.name === 'Deft Explorer' && feature.source === 'TCE'),
-    ),
-  }
-  missing.lookups = buildGameDataLookups(missing)
-  await act(async () => {
-    useGameDataStore.setState({ gameData: missing })
-  })
-  expect(
-    within(await screen.findByRole('button', { name: /^Elvish.*Unavailable$/ })).getByText(
-      'Unavailable',
-    ),
-  ).toBeTruthy()
-  await act(async () => {
-    useGameDataStore.setState({ gameData: f.data })
-  })
-  expect(
-    within(await screen.findByRole('button', { name: /^Elvish.*Granted$/ })).getByText('Granted'),
-  ).toBeTruthy()
-  expect(JSON.stringify(active())).toBe(before)
-  expect(useCharacterStore.getState().isActiveCharacterDirty).toBe(false)
 })
 
 test('Overview retains raw Canny detail context with an explicit source-unavailable badge and no read writes', async () => {

@@ -6,11 +6,12 @@ import { useItemLookup, useItemTextContext } from '@/hooks/data/useGameData'
 import {
   formatEquipmentChoiceLabel,
   type GenericEquipmentChoice,
-  isStartingEquipmentItemChoiceComplete,
 } from '@/lib/5etools/startingEquipment'
 import { startingItemKey } from '@/lib/5etools/startingEquipmentPolicy'
+import { getItemPreviewEntries } from '@/lib/renderer/recursiveTooltip'
 import type { StartingItemReference } from '@/types/character'
-import { CreatorChoicePill } from './RaceChoiceRow'
+import { useChoiceDetails } from './ChoiceDetails'
+import { CreatorChoicePill, choicePickerButtonClass } from './RaceChoiceRow'
 
 export interface GenericEquipmentSelectProps {
   choice: GenericEquipmentChoice
@@ -31,6 +32,7 @@ export function GenericEquipmentSelect({
   const trigger = useRef<HTMLButtonElement>(null)
   const confirmation = useRef(onChange)
   const lookup = useItemLookup()
+  const showDetails = useChoiceDetails()
   const textContext = useItemTextContext()
   const items = useMemo(
     () =>
@@ -53,51 +55,64 @@ export function GenericEquipmentSelect({
       .filter((ref) => !items.some((item) => startingItemKey(item) === startingItemKey(ref)))
       .map((ref) => [startingItemKey(ref), `${ref.name} (${ref.source})`]),
   )
-  const complete = isStartingEquipmentItemChoiceComplete(choice, value)
   const choiceLabel = formatEquipmentChoiceLabel(choice.token)
   const openPicker = () => {
     confirmation.current = onChange
     setOpen(true)
   }
-  const summary =
-    layout === 'workbench' && complete
-      ? [...new Map(value.map((ref) => [startingItemKey(ref), ref]))]
-          .map(([key, ref]) => {
-            const count = initialQuantities[key]
-            const ambiguous = choice.candidates.some(
-              (candidate) => candidate.name === ref.name && candidate.source !== ref.source,
-            )
-            return `${count > 1 ? `${count}× ` : ''}${ref.name}${ambiguous ? ` (${ref.source})` : ''}`
-          })
-          .join(', ')
-      : ''
+  const selections = [...new Map(value.map((ref) => [startingItemKey(ref), ref]))].map(
+    ([key, ref]) => {
+      const count = initialQuantities[key]
+      const ambiguous = choice.candidates.some(
+        (candidate) => candidate.name === ref.name && candidate.source !== ref.source,
+      )
+      const label =
+        (count > 1 ? count + '× ' : '') + ref.name + (ambiguous ? ' (' + ref.source + ')' : '')
+      const item = items.find((candidate) => startingItemKey(candidate) === key)
+      return { key, label, item }
+    },
+  )
   return (
     <>
       {layout === 'workbench' ? (
-        complete ? (
-          <CreatorChoicePill
-            description={summary}
-            remove={{
-              label: `Change ${choiceLabel.toLowerCase()}: ${summary}`,
-              onClick: openPicker,
-              ref: trigger,
-            }}
-          >
-            {summary}
-          </CreatorChoicePill>
-        ) : (
+        <>
+          {selections.map(({ key, label, item }) => (
+            <CreatorChoicePill
+              key={key}
+              description={label}
+              action={
+                showDetails && item
+                  ? {
+                      label: 'View ' + label + ' details',
+                      onClick: () =>
+                        showDetails({
+                          name: item.name,
+                          source: item.source,
+                          entries: getItemPreviewEntries(item, {
+                            items: lookup,
+                            itemTextContext: textContext,
+                          }),
+                        }),
+                    }
+                  : undefined
+              }
+            >
+              {label}
+            </CreatorChoicePill>
+          ))}
           <Button
             ref={trigger}
             type="button"
             variant="outline"
             size="sm"
-            aria-label={ariaLabel}
+            className={choicePickerButtonClass}
+            aria-label={value.length > 0 ? ariaLabel.replace(/^Choose /i, 'Edit ') : ariaLabel}
             disabled={items.length === 0}
             onClick={openPicker}
           >
-            Choose {choice.quantity === 1 ? 'item' : `${choice.quantity} items`}
+            {value.length > 0 ? 'Edit' : 'Choose'}
           </Button>
-        )
+        </>
       ) : (
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
@@ -147,7 +162,6 @@ export function GenericEquipmentSelect({
         countUnavailableSelections
         categories={[{ key: 'starting', label: 'items', max: choice.quantity, test: () => true }]}
         swapOnLimit={choice.quantity === 1}
-        selectionHint="Only items allowed by this starting choice are shown."
         getConfirmationError={(ids) =>
           [...ids].some((id) => !items.some((item) => startingItemKey(item) === id))
             ? 'Replace unavailable starting items before confirming.'

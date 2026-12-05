@@ -14,7 +14,6 @@ const SPLIT_WORKSPACES = [
   { route: '/build/background', heading: 'Background' },
   { route: '/build/choices', heading: 'Build' },
   { route: '/build/ability-scores', heading: 'Ability Scores' },
-  { route: '/build/overview/proficiencies', heading: 'Manage Proficiencies' },
   { route: '/build/adjustments', heading: 'Actions & Effects' },
   { route: '/feats', heading: 'Feats' },
   { route: '/spells', heading: 'Spells' },

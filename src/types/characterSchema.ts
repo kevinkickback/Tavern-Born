@@ -2117,6 +2117,7 @@ export const characterSchema = z
     details: characterDetailsSchema,
     portrait: z.string().optional(),
     portraitTransform: portraitTransformSchema.optional(),
+    pdfPortraitTransform: portraitTransformSchema.optional(),
     asiChoices: z.array(asiChoiceSchema).optional(),
     specialFeats: z.array(featSchema).optional(),
     classFeatChoices: z.array(classFeatChoiceSchema).optional(),

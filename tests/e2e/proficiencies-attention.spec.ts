@@ -31,7 +31,7 @@ const GAME_DATA: GameData = {
 const attentionLink = (choiceId: string) =>
   `/#/build/proficiencies?attention=${encodeURIComponent(`choice:${choiceId}`)}`
 
-test('legacy proficiency links open the exact Build decision or the Overview reference', async ({
+test('legacy proficiency links open the exact Build decision or the Build page', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
@@ -134,10 +134,11 @@ test('legacy proficiency links open the exact Build decision or the Overview ref
   await language.click()
   const picker = page.getByRole('dialog', { name: 'Languages' })
   const languageChoices = picker.getByRole('combobox', { name: /Language Proficiency/ })
-  await languageChoices.click()
+  await languageChoices.nth(0).click()
   await expect(page.getByRole('option', { name: 'Common' })).toHaveCount(0)
   await page.getByRole('option', { name: 'Elvish' }).click()
-  await languageChoices.click()
+  await languageChoices.nth(1).click()
+  await expect(page.getByRole('option', { name: 'Elvish' })).toHaveCount(0)
   await page.getByRole('option', { name: 'Gnomish' }).click()
   await expect(
     leftPane
@@ -164,12 +165,19 @@ test('legacy proficiency links open the exact Build decision or the Overview ref
   await search.fill('elvish')
   const changeLanguage = page.getByRole('button', { name: 'Change Languages', exact: true })
   await changeLanguage.click()
-  await expect(picker.getByRole('button', { name: /Remove Elvish/ })).toHaveCount(0)
-  await languageChoices.click()
-  await expect(page.getByRole('option')).toHaveText(['Elvish', 'Gnomish', 'Dwarvish'])
+  const first = languageChoices.nth(0)
+  const second = languageChoices.nth(1)
+  await expect(first).toHaveText('Elvish')
+  await expect(second).toHaveText('Gnomish')
+  await first.press('c')
+  await expect(first).toHaveText('Elvish')
+  await first.click()
+  await expect(page.getByRole('option', { name: 'Gnomish' })).toHaveCount(0)
+  await page.getByRole('option', { name: 'Clear selection' }).click()
+  await expect(first).toHaveText('Choose language')
+  await expect(second).toHaveText('Gnomish')
+  await first.click()
   await page.getByRole('option', { name: 'Dwarvish' }).click()
-  await picker.getByRole('button', { name: /Remove Dwarvish/ }).click()
-  await expect(languageChoices).toBeVisible()
   await expect(
     page.getByRole('button', { name: 'Save character', includeHidden: true }),
   ).toBeDisabled()
@@ -178,10 +186,9 @@ test('legacy proficiency links open the exact Build decision or the Overview ref
   await expect(page.getByText('Elvish, Gnomish', { exact: true })).toBeVisible()
   await expect(page.getByText('Dwarvish', { exact: true })).toHaveCount(0)
   await changeLanguage.click()
-  await languageChoices.click()
+  await first.click()
   await page.getByRole('option', { name: 'Dwarvish' }).click()
-  await languageChoices.click()
-  await page.getByRole('option', { name: 'Gnomish' }).click()
+  await expect(second).toHaveText('Gnomish')
   await picker.getByRole('button', { name: 'Done' }).click()
   await expect(search).toBeFocused()
   await page.getByRole('button', { name: 'Save character' }).click()
@@ -219,16 +226,6 @@ test('legacy proficiency links open the exact Build decision or the Overview ref
   await page.setViewportSize({ width: 1600, height: 900 })
   await skillPicker.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(skills).toBeFocused()
-  await page.goto('/#/build/proficiencies')
-  await expect(page).toHaveURL(/#\/build\/overview\?tab=skills&proficiencies=1$/)
-  const reference = page.getByRole('region', { name: 'Proficiencies & Languages' })
-  await expect(reference.getByText(/^(Dwarvish, Gnomish|Gnomish, Dwarvish)$/)).toBeVisible()
-  await expect(reference.getByText(/\bElvish\b/)).toHaveCount(0)
-  const sources = reference.getByRole('button', { name: /^Sources \d+$/ })
-  await expect(sources).toHaveAttribute('aria-expanded', 'false')
-  await sources.click()
-  await expect(sources).toHaveAttribute('aria-expanded', 'true')
-  await reference.getByRole('link', { name: 'Manage proficiencies' }).click()
-  await expect(page).toHaveURL(/#\/build\/overview\/proficiencies$/)
-  await expect(page.getByRole('tablist', { name: 'Proficiency category' })).toBeVisible()
+  await page.goto('/#/build/overview/proficiencies')
+  await expect(page).toHaveURL(/#\/build\/choices$/)
 })

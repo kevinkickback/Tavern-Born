@@ -5,13 +5,6 @@ import { FeatOptionsModal } from '@/components/modals/FeatOptionsModal'
 import { FeatSelectionModal } from '@/components/modals/FeatSelectionModal'
 import { SpellSelectionModal } from '@/components/modals/SpellSelectionModal'
 import { Button } from '@/components/ui/button'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceMutations'
 import { useLanguageChoiceMutations } from '@/hooks/character/useLanguageChoiceMutations'
@@ -19,12 +12,13 @@ import { useSpellProfileMutations } from '@/hooks/character/useSpellProfileMutat
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
+import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getNativeRacialSpellOwners } from '@/lib/calculations/nativeRacialSpells'
 import { buildPrerequisiteSnapshot } from '@/lib/calculations/prerequisites'
+import { updateOriginProficiencyChoice } from '@/lib/character/commands/creatorProficiencyChoices'
 import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdentity'
 import { getFeatChoiceSelectedRefs } from '@/lib/character/commands/featCommandSupport'
-import { resolveConcreteToolChoiceCommand } from '@/lib/character/commands/featCommands'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { getFixedSpellcastingClass } from '@/lib/featGrants'
 import {
@@ -32,13 +26,14 @@ import {
   isExactOriginFeatChoice,
 } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeKey } from '@/lib/provenance/normalization'
-import { savedSelectionsFirst } from '@/lib/selectionOrder'
 import { NativeRacialSpellControls } from '@/pages/spells/components/NativeRacialSpellControls'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Feat5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
+import { useChoiceDetails } from '../ChoiceDetails'
 import { CreatorChoicePill, CreatorSpellPills, RaceChoiceRow } from '../RaceChoiceRow'
+import { ChoiceDropdown } from '../WorkbenchChoiceSelect'
 import {
   type CreatorChoiceScope,
   getCreatorChoiceGroups,
@@ -48,7 +43,7 @@ import {
 } from './creatorChoiceGroups'
 
 const workbenchProficiencyCopy = {
-  skills: { title: 'Skill Proficiency', placeholder: 'Choose skills' },
+  skills: { title: 'Skill Proficiency', placeholder: 'Choose skill' },
   languages: { title: 'Language Proficiency', placeholder: 'Choose language' },
   tools: { title: 'Tool Proficiency', placeholder: 'Choose tool' },
 }
@@ -59,8 +54,9 @@ export function CreatorChoices({
   laterOriginDraft,
   editFeatsHere = true,
   focusedChoiceId,
+  focusedRacialAbilityId,
   exactChoiceId,
-  initialLanguagePicks,
+  captureLanguageHistory = true,
   initialFeatChoiceId,
   exactRacialSpell,
   onDirectPickerClose,
@@ -70,13 +66,16 @@ export function CreatorChoices({
   laterOriginDraft?: Character
   editFeatsHere?: boolean
   focusedChoiceId?: string
+  focusedRacialAbilityId?: string
   exactChoiceId?: string
-  initialLanguagePicks?: readonly string[]
+  captureLanguageHistory?: boolean
   initialFeatChoiceId?: string
   exactRacialSpell?: { profileId: string; choiceId?: string; control?: 'suite' | 'ability' }
   onDirectPickerClose?: () => void
 }) {
   const store = useCharacterEditingStore()
+  const showDetails = useChoiceDetails()
+  const [slotSelections, setSlotSelections] = useState<Record<string, (string | undefined)[]>>({})
   const character = useStore(store, (state) => state.activeCharacter)
   const context = useCharacterCalculationContext(character)
   const gameData = useGameDataStore((state) => state.gameData)
@@ -94,7 +93,6 @@ export function CreatorChoices({
   const profiles = context?.character.spells.spellProfiles ?? []
   const spellActions = useSpellProfileMutations(profiles)
   const [featChoiceId, setFeatChoiceId] = useState(initialFeatChoiceId)
-  const [openingLanguages] = useState(() => new Set(initialLanguagePicks?.map(normalizeKey)))
   const clearedOriginFeat = useRef<string | null>(null)
   const [featOptions, setFeatOptions] = useState<{
     feat: Feat5e
@@ -129,6 +127,7 @@ export function CreatorChoices({
     racialProfiles: scopedProfiles,
     fixedFeatOwners: scopedFixedFeats,
     proficiencyOptions,
+    toolOptionsForReplacement,
     conflictingProficiencies,
     toolPools,
     pendingChoices,
@@ -170,6 +169,8 @@ export function CreatorChoices({
     featOriginLookups: context.lookups.primary,
     classLookup: context.lookups.raw.classesByKey,
   })
+  const spellDetails = (reference: string) =>
+    resolveSpellReference(reference, context.lookups.primary.spellsByKey ?? {})
   const replaceFeatSpells = (
     target: FeatOptionTarget,
     options: FeatOptionSelections,
@@ -200,23 +201,36 @@ export function CreatorChoices({
           const options = existing?.options
           const pending = pendingChoices.has(choice.id) && (editFeatsHere || !existing)
           const unavailable = exactPool?.length === 0
-          const canChoose = !unavailable && (scope !== 'background' || !existing || exactChoiceId)
+          const canChoose = !unavailable
           const controls = (
             <>
-              {scope === 'background' && existing && (
+              {existing && (
                 <CreatorChoicePill
                   description={existing.source}
-                  remove={{
-                    label: `Remove ${existing.name} from Origin Feat`,
-                    onClick: () => {
-                      clearedOriginFeat.current = choice.id
-                      featActions.removeFeatChoiceSelection(
-                        choice.id,
-                        existing.name,
-                        existing.source,
-                      )
-                    },
-                  }}
+                  action={
+                    showDetails && selectedRules
+                      ? {
+                          label: 'View ' + existing.name + ' details',
+                          onClick: () =>
+                            showDetails({ ...selectedRules, entries: selectedRules.entries ?? [] }),
+                        }
+                      : undefined
+                  }
+                  remove={
+                    scope === 'background'
+                      ? {
+                          label: `Remove ${existing.name} from Origin Feat`,
+                          onClick: () => {
+                            clearedOriginFeat.current = choice.id
+                            featActions.removeFeatChoiceSelection(
+                              choice.id,
+                              existing.name,
+                              existing.source,
+                            )
+                          },
+                        }
+                      : undefined
+                  }
                 >
                   {existing.name}
                 </CreatorChoicePill>
@@ -236,7 +250,7 @@ export function CreatorChoices({
                     setFeatChoiceId(choice.id)
                   }}
                 >
-                  {existing ? 'Change feat' : 'Choose feat'}
+                  {existing ? 'Edit feat' : 'Choose feat'}
                 </Button>
               )}
               {unavailable && (
@@ -285,6 +299,7 @@ export function CreatorChoices({
               {editFeatsHere && (
                 <CreatorSpellPills
                   spells={options?.spells}
+                  resolveDetails={spellDetails}
                   onChange={
                     target && options
                       ? (spells) => replaceFeatSpells(target, options, spells)
@@ -304,25 +319,43 @@ export function CreatorChoices({
           domain !== 'weapons'
         )
           return null
-        const proficiencyPool = proficiencyOptions.get(choice.id) ?? []
-        const options =
-          domain === 'languages' &&
-          choice.id === exactChoiceId &&
-          chooseCount > 1 &&
-          openingLanguages.size
-            ? savedSelectionsFirst(proficiencyPool, (name) =>
-                openingLanguages.has(normalizeKey(name)),
-              )
-            : proficiencyPool
+        const options = proficiencyOptions.get(choice.id) ?? []
         const conflicts = conflictingProficiencies.get(choice.id)?.grants
-        const update = (name: string, adding: boolean) => {
-          if (store.getState().activeCharacter !== character) return
+        const remainder = [...selected]
+        const slots = Array.from({ length: Math.max(chooseCount, selected.length) }, (_, index) => {
+          const remembered = slotSelections[choice.id]?.[index]
+          const match = remainder.findIndex((name) => name === remembered)
+          return match >= 0 ? remainder.splice(match, 1)[0] : undefined
+        })
+        for (let index = 0; index < slots.length && remainder.length > 0; index++) {
+          if (!slots[index]) slots[index] = remainder.shift()
+        }
+        const remember = (index: number, value: string) => {
+          const next = [...slots]
+          next[index] = value || undefined
+          setSlotSelections((current) => ({ ...current, [choice.id]: next }))
+        }
+        const update = (index: number, name: string, available: readonly string[]) => {
+          if (
+            store.getState().activeCharacter !== character ||
+            useGameDataStore.getState().gameData !== gameData
+          )
+            return
+          const previous = slots[index]
+          const previousIndex = previous ? selected.indexOf(previous) : -1
+          const key = normalizeKey(name)
+          if (
+            name &&
+            (selected.some((item) => normalizeKey(item) === key) ||
+              !available.some((item) => normalizeKey(item) === key))
+          )
+            return
           if (domain === 'languages') {
-            const next = adding
-              ? [...selected, name]
-              : selected.filter((item) => normalizeKey(item) !== normalizeKey(name))
+            const next = [...selected]
+            if (previousIndex >= 0) next.splice(previousIndex, 1, ...(name ? [name] : []))
+            else if (name) next.push(name)
             const accepted = confirmLanguage(choice, selected, next, {
-              capture: initialLanguagePicks === undefined,
+              capture: captureLanguageHistory,
               additionalLanguages: laterOriginDraft
                 ? getCreatorRaceProficiencyReader(
                     character,
@@ -331,27 +364,28 @@ export function CreatorChoices({
                   )('languages')
                 : [],
             })
-            if (!accepted)
-              toast.info('That language choice has changed. Review the available options.')
-          } else if (domain !== 'tools') {
-            featActions.resolveChoiceSelection(domain, name, adding, choice.id)
+            if (accepted) remember(index, name)
+            else toast.info('That language choice has changed. Review the available options.')
           } else {
-            const result = resolveConcreteToolChoiceCommand(
+            const result = updateOriginProficiencyChoice(
               character,
-              choice,
+              { ...choice, domain },
+              previous,
               name,
-              adding,
               toolPools,
               context.classChoices.catalogs,
             )
-            store
-              .getState()
-              .updateCharacter(
-                character.id,
-                { ...result.characterPatch, provenance: result.provenanceUpdate },
-                undefined,
-                result.proficiencyEdit,
-              )
+            if (result) {
+              remember(index, name)
+              void store
+                .getState()
+                .updateCharacter(
+                  character.id,
+                  { ...result.characterPatch, provenance: result.provenanceUpdate },
+                  undefined,
+                  result.proficiencyEdit,
+                )
+            }
           }
         }
         const copy =
@@ -360,54 +394,35 @@ export function CreatorChoices({
             : undefined
         const title = copy?.title ?? formatProficiencyLabel(domain)
         const label = `${title} · ${owner}`
-        const progress = `${selected.length} / ${chooseCount} chosen`
         const repeatedDomain = choices.some(
           (other) =>
             other.id !== choice.id &&
             other.domain === domain &&
             other.sourceTag.sourceName !== sourceTag.sourceName,
         )
-        const status = conflicts
-          ? 'Replace a duplicate pick'
-          : chooseCount > 1 && selected.length < chooseCount
-            ? progress
-            : undefined
-        const controls = (
-          <>
-            {selected.map((name) => (
-              <CreatorChoicePill
-                key={name}
-                remove={{
-                  label: `Remove ${formatProficiencyLabel(name)} from ${label}`,
-                  onClick: () => update(name, false),
-                }}
-              >
-                {formatProficiencyLabel(name)}
-              </CreatorChoicePill>
-            ))}
-            {selected.length < chooseCount && options.length > 0 && (
-              <Select value="" onValueChange={(name) => update(name, true)}>
-                <SelectTrigger aria-label={label} className="min-w-40">
-                  <SelectValue placeholder={copy?.placeholder ?? `Choose ${title.toLowerCase()}`} />
-                </SelectTrigger>
-                <SelectContent>
-                  {options.map((name) => (
-                    <SelectItem key={name} value={name}>
-                      {formatProficiencyLabel(name)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </>
-        )
+        const controls = slots.map((name, index) => {
+          const available =
+            domain === 'tools' && name ? toolOptionsForReplacement(choice, name) : options
+          return (
+            <ChoiceDropdown
+              // biome-ignore lint/suspicious/noArrayIndexKey: The index is the identity of a fixed choice slot.
+              key={choice.id + ':' + index}
+              label={chooseCount > 1 ? label + ' · Choice ' + (index + 1) : label}
+              placeholder={copy?.placeholder ?? 'Choose ' + title.toLowerCase()}
+              selected={name ? { value: name, label: formatProficiencyLabel(name) } : undefined}
+              options={available.map((value) => ({ value, label: formatProficiencyLabel(value) }))}
+              clearable
+              onChange={(value) => update(index, value, available)}
+            />
+          )
+        })
         return (
           <RaceChoiceRow
             key={choice.id}
             ref={isFocused ? focus.ref : undefined}
             highlighted={isFocused && focus.highlighted}
             title={repeatedDomain ? `${title} · ${sourceTag.sourceName}` : title}
-            status={status}
+            status={conflicts ? 'Replace a duplicate pick' : undefined}
             pending={pendingChoices.has(choice.id)}
             complete={selected.length >= chooseCount}
           >
@@ -448,6 +463,7 @@ export function CreatorChoices({
           >
             <CreatorSpellPills
               spells={options?.spells}
+              resolveDetails={spellDetails}
               onChange={
                 options ? (spells) => replaceFeatSpells(owner.target, options, spells) : undefined
               }
@@ -461,6 +477,7 @@ export function CreatorChoices({
           profiles={racialProfiles}
           owners={racialOwners}
           layout="workbench"
+          focusedRacialAbilityId={focusedRacialAbilityId}
           exact={exactRacialSpell}
           onSetSuite={spellActions.setRacialSpellSuite}
           onSetAbility={spellActions.setRacialCastingAbility}

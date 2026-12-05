@@ -1,4 +1,8 @@
-import { creatorChoicePillClass, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
+import {
+  choicePickerButtonClass,
+  creatorChoicePillClass,
+  RaceChoiceRow,
+} from '@/components/character/RaceChoiceRow'
 import { Button } from '@/components/ui/button'
 import { resolveSpellReferenceFromMap } from '@/lib/calculations/spellIdentity'
 import { formatSpellLevel } from '@/lib/calculations/spellUtils'
@@ -107,7 +111,8 @@ export function BuildClassSpellSection({
       <Button
         variant="outline"
         size="sm"
-        className="h-7 text-xs"
+        className={choicePickerButtonClass}
+        aria-description={title}
         onClick={() => onOpenSpellPicker(level)}
       >
         {chosenNames.length > 0 || (!hasNewSelections && hasRitualBook) ? 'Edit' : 'Choose'}

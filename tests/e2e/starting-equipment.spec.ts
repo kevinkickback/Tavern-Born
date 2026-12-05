@@ -19,8 +19,6 @@ function classEquipmentBlock(page: Page, block: number) {
 }
 async function chooseClassPackage(page: Page, block: number, contents: RegExp) {
   const group = classEquipmentBlock(page, block)
-  const committed = group.getByRole('button', { name: /for starting equipment/i })
-  if (await committed.count()) await committed.click()
   await group
     .getByRole('combobox', { name: `Class starting equipment choice ${block}`, exact: true })
     .press('Enter')
@@ -31,11 +29,10 @@ async function openPicker(page: Page, role: 'Class' | 'Background', block = 1) {
     role === 'Class'
       ? classEquipmentBlock(page, block)
       : page.getByRole('region', { name: 'Background Options' })
-  const edit = group.getByRole('button', { name: /^Change .*:/ })
   const choose = group.getByRole('button', {
-    name: new RegExp(`Choose .*starting equipment choice ${block}`, 'i'),
+    name: new RegExp(`(?:Choose|Edit) .*starting equipment choice ${block}`, 'i'),
   })
-  await edit.or(choose).click()
+  await choose.click()
   return page.getByRole('dialog', { name: 'Starting items', exact: true })
 }
 async function pick(page: Page, name: string) {
@@ -92,7 +89,6 @@ test('@focused background packages stay editable without a starting-package hint
   }
   const options = page.getByRole('region', { name: 'Background Options' })
   const chooser = options.getByRole('combobox', { name: 'Background starting equipment choice 1' })
-  const tag = options.getByRole('button', { name: /Change 50 gp/ })
 
   await openBackground(classic.name)
   await expect(chooser).toBeVisible()
@@ -106,8 +102,8 @@ test('@focused background packages stay editable without a starting-package hint
   await expect(hint).toHaveCount(0)
   await chooser.click()
   await page.getByRole('option', { name: '50 gp', exact: true }).click()
-  await expect(tag).toBeFocused()
-  await expect(chooser).toHaveCount(0)
+  await expect(chooser).toBeFocused()
+  await expect(chooser).toHaveText('50 gp')
   await expect(hint).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
@@ -120,14 +116,14 @@ test('@focused background packages stay editable without a starting-package hint
     .toMatchObject({ background: 'Revised Courier', backgroundEquipmentChoices: ['b'] })
   await page.goto('/')
   await openBackground(revised.name)
-  await expect(tag).toBeVisible()
+  await expect(chooser).toHaveText('50 gp')
   await expect(hint).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await page.getByRole('button', { name: 'Show tips again', exact: true }).click()
   await page.goto('/')
   await openBackground(revised.name)
-  await tag.scrollIntoViewIfNeeded()
+  await chooser.scrollIntoViewIfNeeded()
   await expect(hint).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Rules', exact: true }).click()
@@ -138,7 +134,6 @@ test('@focused background packages stay editable without a starting-package hint
   await page.getByRole('button', { name: 'Editor', exact: true }).click()
   await page.getByRole('link', { name: 'Background', exact: true }).click()
   await expect(chooser).toHaveCount(0)
-  await expect(tag).toHaveCount(0)
   await expect(hint).toHaveCount(0)
 })
 
@@ -159,22 +154,16 @@ test('@focused starting packages support keyboard dropdowns, independent quantit
   await openClass(page)
   await chooseClassPackage(page, 1, /50 gp/)
   const first = classEquipmentBlock(page, 1)
-  const packageTag = first.getByRole('button', { name: /Change .*50 gp.* for starting equipment/i })
-  await expect(packageTag).toBeFocused()
-  await packageTag.press('Enter')
-  const reopenedChooser = first.getByRole('combobox', {
-    name: 'Class starting equipment choice 1',
-    exact: true,
-  })
-  await expect(reopenedChooser).toHaveAttribute('aria-expanded', 'false')
-  await expect(reopenedChooser).toBeFocused()
-  await reopenedChooser.press('Escape')
-  await expect(packageTag).toBeFocused()
+  const packageChooser = first.getByRole('combobox', { name: 'Class starting equipment choice 1' })
+  await expect(packageChooser).toHaveText('2× Dagger, 50 gp')
+  await expect(packageChooser).toBeFocused()
+  await packageChooser.press('Enter')
+  await expect(page.getByRole('listbox')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(packageChooser).toBeFocused()
   await expect(first.getByRole('button', { name: /Choose martial weapons/ })).toHaveCount(0)
   const second = classEquipmentBlock(page, 2)
-  await expect(
-    second.getByRole('combobox').or(second.getByRole('button', { name: /Change Rope/ })),
-  ).toBeVisible()
+  await expect(second.getByRole('combobox')).toBeVisible()
   await chooseClassPackage(page, 1, /Choose .*martial weapon/i)
   let dialog = await openPicker(page, 'Class')
   await expect(dialog.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled()
@@ -194,7 +183,9 @@ test('@focused starting packages support keyboard dropdowns, independent quantit
   await expect(
     dialog.getByRole('status', { name: 'Longsword (PHB) quantity', exact: true }),
   ).toHaveText('2')
+  await expect(dialog.getByText('Choose exactly 2 items.')).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(first.getByRole('button', { name: /Edit martial weapons/ })).toBeVisible()
   dialog = await openPicker(page, 'Class')
   await expect(
     dialog.getByRole('status', { name: 'Longsword (PHB) quantity', exact: true }),
@@ -213,6 +204,13 @@ test('@focused starting packages support keyboard dropdowns, independent quantit
     .click()
   await pick(page, 'Warhammer')
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(first.getByText('Longsword', { exact: true })).toBeVisible()
+  await expect(first.getByText('Warhammer', { exact: true })).toBeVisible()
+  await first.getByRole('button', { name: 'View Longsword details' }).click()
+  await expect(page.getByRole('heading', { name: 'Longsword', exact: true })).toBeVisible()
+  const optionsTab = page.getByRole('tab', { name: 'Class and options' })
+  if (await optionsTab.isVisible()) await optionsTab.click()
+  await expect(first.getByRole('button', { name: /Edit martial weapons/ })).toBeVisible()
   await page.getByRole('link', { name: 'Background', exact: true }).click()
   dialog = await openPicker(page, 'Background')
   await pick(page, 'Warhammer')
@@ -222,8 +220,10 @@ test('@focused starting packages support keyboard dropdowns, independent quantit
   await page.screenshot({ path: info.outputPath('starting-items-quantities.png') })
   expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
-  const backgroundTag = page.getByRole('button', { name: /Change martial weapons: 2× Warhammer/i })
-  await expect(backgroundTag).toBeFocused()
+  const backgroundTag = page.getByText('2× Warhammer', { exact: true })
+  await expect(
+    page.getByRole('button', { name: /Edit martial weapons, starting equipment choice/ }),
+  ).toBeFocused()
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   const saved = async () =>
     characterPersistenceSchema.parse(
@@ -354,10 +354,10 @@ for (const edition of ['2014', '2024'] as const) {
       await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
     } else {
       await expect(
-        classEquipmentBlock(page, block).getByRole('button', {
-          name: /Change Emblem for holy symbol/i,
+        classEquipmentBlock(page, block).getByRole('combobox', {
+          name: /Choose holy symbol/i,
         }),
-      ).toBeVisible()
+      ).toHaveText('Emblem')
     }
     expect((await saved()).startingEquipmentGrants).toEqual(before.startingEquipmentGrants)
   })
@@ -463,7 +463,7 @@ test('@focused configured Sorcerer keeps each package, picker and result in its 
   const item = first.getByRole('combobox', { name: /Choose simple weapons?/i })
   await item.click()
   await page.getByRole('option', { name: 'Club', exact: true }).click()
-  await expect(first.getByRole('button', { name: /Change Club for simple weapon/i })).toBeVisible()
+  await expect(first.getByRole('combobox', { name: /Choose simple weapon/i })).toHaveText('Club')
   await expect(first.getByText('Complete', { exact: true })).toHaveCount(2)
   await expect(classEquipmentBlock(page, 2).getByRole('combobox')).toBeVisible()
   await expect(options.getByText("Dungeoneer's Pack", { exact: true })).toHaveCount(0)

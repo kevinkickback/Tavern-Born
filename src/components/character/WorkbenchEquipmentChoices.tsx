@@ -125,14 +125,9 @@ export function WorkbenchEquipmentChoices({
                   : 'Starting Equipment'
               }
               label={`${owner} starting equipment choice ${block.index + 1}`}
-              placeholder="Choose items"
+              placeholder="Choose equipment"
               options={options}
               selected={options.find(({ value }) => value === selectedPackage)}
-              changeLabel={
-                selectedPackage
-                  ? `Change ${options.find(({ value }) => value === selectedPackage)?.label} for starting equipment`
-                  : undefined
-              }
               status={
                 picker.choices[block.index] && !selectedPackage
                   ? 'Saved package unavailable'
@@ -171,9 +166,6 @@ export function WorkbenchEquipmentChoices({
               placeholder="Choose item"
               options={options}
               selected={selected}
-              changeLabel={
-                selected ? `Change ${selected.label} for ${title.toLowerCase()}` : undefined
-              }
               status={
                 value.length > 0 && !selected
                   ? `Unavailable: ${value[0].name} (${value[0].source})`

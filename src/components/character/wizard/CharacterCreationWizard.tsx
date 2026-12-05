@@ -64,12 +64,12 @@ import {
   captureOriginChoiceHistory,
   retainCreatorOriginHistory,
 } from '@/lib/character/originChoiceHistory'
+import { buildToolSubtypeOptionsByKind } from '@/lib/character/toolProficiencyChoices'
 import { getEffectiveMaxHP } from '@/lib/characterUtils'
 import { resolveRaceGrantFilterOptions } from '@/lib/provenance/raceGrantFilterOptions'
 import { getEffectiveSources, normalizeSelectableAllowedSources } from '@/lib/sourceCompatibility'
 import { SOURCE_PRESETS } from '@/lib/sourcePresets'
 import { cn } from '@/lib/utils'
-import { buildToolSubtypeOptionsByKind } from '@/pages/build/proficiencies/model/data'
 import type { createCharacterEditingDraft } from '@/store/characterEditingContext'
 import { parseCharacterUpdate, useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'

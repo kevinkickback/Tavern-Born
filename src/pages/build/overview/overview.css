@@ -135,22 +135,6 @@
     }
   }
 
-  .overview-choose-equipment {
-    @apply border-warning/35;
-  }
-
-  .overview-equipment-description {
-    flex-basis: 10rem;
-  }
-
-  .overview-equipment-actions {
-    margin-inline-start: auto;
-  }
-
-  .overview-background-label {
-    @apply hidden @min-[30rem]/attention:inline;
-  }
-
   .overview-list-dialog {
     @apply grid-rows-[auto_minmax(0,1fr)];
   }

@@ -147,7 +147,7 @@ export function SpellProfileManager({
     <section aria-label={label} ref={ref} className={cn(highlighted && 'animate-route-focus')}>
       <div
         data-slot="spell-level-grid"
-        className="columns-1 gap-6 @min-[52rem]:columns-2 @min-[78rem]:columns-3"
+        className="grid grid-cols-1 items-start gap-4 @min-[52rem]:grid-cols-2 @min-[78rem]:grid-cols-3"
       >
         {levels.map(({ level, rows }) => {
           const heading = level === 0 ? 'Cantrips' : `Level ${level}`
@@ -160,7 +160,7 @@ export function SpellProfileManager({
               key={level}
               aria-label={heading}
               data-slot="spell-level-group"
-              className="mb-3 inline-block w-full min-w-0 break-inside-avoid align-top"
+              className="min-w-0 overflow-hidden rounded-md border border-border bg-workspace-detail"
             >
               <h2 className="border-b border-primary/25">
                 <button
@@ -175,7 +175,7 @@ export function SpellProfileManager({
                       return next
                     })
                   }
-                  className="flex min-h-9 w-full cursor-pointer items-center gap-2 rounded-t bg-primary/10 px-2 text-left text-xs font-semibold text-foreground transition-colors hover:bg-primary/20 focus-visible:outline-ring"
+                  className="flex min-h-9 w-full cursor-pointer items-center gap-2 bg-primary/15 px-2 text-left text-xs font-semibold text-foreground transition-colors hover:bg-primary/25 focus-visible:outline-ring"
                 >
                   <CaretDown
                     aria-hidden

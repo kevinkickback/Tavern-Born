@@ -1,4 +1,8 @@
-import { creatorChoicePillClass, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
+import {
+  choicePickerButtonClass,
+  creatorChoicePillClass,
+  RaceChoiceRow,
+} from '@/components/character/RaceChoiceRow'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -181,7 +185,7 @@ export function BuildClassAsiSection({
           )}
           {epicBoon.current && (
             <Button variant="outline" size="sm" onClick={() => onOpenFeatPicker(level)}>
-              {isApplied || needsRecovery ? 'Replace with Feat' : 'Choose Feat'}
+              {isApplied || needsRecovery ? 'Replace with Feat' : 'Choose'}
             </Button>
           )}
           {epicBoon.allowsAsi && (
@@ -196,31 +200,38 @@ export function BuildClassAsiSection({
           )}
         </>
       ) : isApplied ? (
-        <Button
-          variant="outline"
-          size="sm"
-          className="flex-shrink-0 h-7 text-xs"
-          onClick={() => (existingAsi ? onAsiReset(level) : onOpenFeatPicker(level))}
-        >
-          Change
-        </Button>
+        <>
+          {existingAsi && (
+            <Button variant="ghost" size="sm" onClick={() => onAsiReset(level)}>
+              Clear
+            </Button>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            className={choicePickerButtonClass}
+            onClick={() => (existingAsi ? onOpenAsiPicker(level) : onOpenFeatPicker(level))}
+          >
+            Edit
+          </Button>
+        </>
       ) : mode === 'asi' ? (
         <Button
           size="sm"
           variant="outline"
-          className="flex-shrink-0 h-7 text-xs"
+          className={choicePickerButtonClass}
           onClick={() => onOpenAsiPicker(level)}
         >
-          Apply
+          Assign
         </Button>
       ) : (
         <Button
           variant="outline"
           size="sm"
-          className="flex-shrink-0 h-7 text-xs"
+          className={choicePickerButtonClass}
           onClick={() => onOpenFeatPicker(level)}
         >
-          Choose Feat
+          Choose
         </Button>
       )}
     </RaceChoiceRow>

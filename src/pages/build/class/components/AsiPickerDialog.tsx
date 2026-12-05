@@ -206,7 +206,7 @@ export function AsiPickerDialog({
             Cancel
           </Button>
           <Button size="sm" disabled={!canApply} onClick={handleApply}>
-            Apply
+            Assign
           </Button>
         </div>
       </DialogContent>

@@ -27,7 +27,7 @@ export function OverviewSections({
   hitDicePools: HitPointsState['hitDicePools']
   skillChecks: SkillsState
 }) {
-  const readiness = useCharacterReadiness(character, true)
+  const readiness = useCharacterReadiness(character)
   const gameData = useGameDataStore((state) => state.gameData)
   const usingIncludedSrd = useGameDataStore(
     (state) => !!state.sessionBundledSource || state.dataSourceConfig?.type === 'bundled',
@@ -71,14 +71,7 @@ export function OverviewSections({
         </aside>
       )}
       <div className="overview-panels overview-section-surface rounded-xl border border-border">
-        {readiness && (
-          <OverviewAttention
-            key={JSON.stringify([character.background.trim(), character.backgroundSource?.trim()])}
-            character={character}
-            background={calculation.background}
-            readiness={readiness}
-          />
-        )}
+        {readiness && <OverviewAttention readiness={readiness} />}
         <ManualAdjustments />
       </div>
       <CharacterOverviewDetails

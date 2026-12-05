@@ -20,9 +20,7 @@ import { normalizeBackgroundForOriginSystem } from '@/lib/calculations/originSys
 import { getAvailableSubraces, mergeRaceWithSubrace } from '@/lib/calculations/raceUtils'
 import type { BuildChoiceEditor as Editor } from '@/lib/character/buildChoices'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
-import { confirmLanguageChoice } from '@/lib/character/commands/confirmLanguageChoice'
 import { getFeatOptionOwnerKey } from '@/lib/character/commands/featCommandIdentity'
-import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { matchLanguageChoice } from '@/lib/character/languageChoices'
 import { managedClassSpellId } from '@/lib/character/managedClassSpellIdentity'
@@ -79,8 +77,6 @@ function ProvenanceChoiceEditor({
 }: EditorProps & {
   editor: Extract<Editor, { kind: 'proficiency' | 'granted-feat' | 'racial-spell' }>
 }) {
-  const calculation = useCharacterCalculationContext(character)
-  const rules = useFilteredGameData()
   const finishLanguage = useLanguageChoiceMutations()
   const hasBackgroundFeat =
     editor.kind === 'granted-feat' &&
@@ -114,20 +110,12 @@ function ProvenanceChoiceEditor({
           (record) => record.id === editor.id && record.domain === 'languages',
         )
       : undefined
-  const cleared =
-    language &&
-    confirmLanguageChoice(character, language, language.selected, [], {
-      rules,
-      catalogs: calculation?.classChoices.catalogs,
-    })
-  const initialCharacter = cleared && applyCharacterCommandResult(character, cleared)
 
   return (
     <DraftChoiceEditor
       choice={choice}
       character={character}
       onClose={onClose}
-      initialCharacter={initialCharacter}
       commit={
         language &&
         ((draft) => {
@@ -142,18 +130,13 @@ function ProvenanceChoiceEditor({
     >
       {({ onDone }) => (
         <ChoiceDialog choice={choice} onClose={onClose} onDone={onDone}>
-          {!!language?.selected.length && (
-            <p className="text-sm text-muted-foreground">
-              Choosing Done with no languages selected clears this choice.
-            </p>
-          )}
           {editor.kind === 'racial-spell' ? (
             <CreatorChoices scope="race" exactRacialSpell={editor} />
           ) : (
             <CreatorChoices
               scope={editor.scope ?? 'class'}
               exactChoiceId={editor.id}
-              initialLanguagePicks={language?.selected}
+              captureLanguageHistory={!language}
               editFeatsHere={false}
             />
           )}

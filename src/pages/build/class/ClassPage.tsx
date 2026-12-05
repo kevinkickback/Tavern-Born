@@ -569,7 +569,6 @@ export function BuildClassPage() {
           onCompactPaneChange={setCompactPane}
           compactLeftLabel="Class and options"
           compactRightLabel="Class details"
-          leftWidth="50%"
           left={
             <BuildClassLevelsPanel
               weaponInscriptionControl={

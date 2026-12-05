@@ -7,14 +7,15 @@ import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
 import { isPointBuyComplete } from '@/lib/calculations/abilityScoreMethods'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
+import { is2024OriginLanguageChoice } from '@/lib/calculations/languageOrigin'
 import { getRacialSourceDisplayName } from '@/lib/calculations/raceDisplay'
 import {
+  BUILD_CHOICES_PATH,
   buildChoiceKey,
   buildChoiceOwner,
   buildChoiceSource,
   buildProficiencyChoiceTypes,
   type CollectBuildChoice,
-  PROFICIENCY_MANAGEMENT_PATH,
 } from '@/lib/character/buildChoices'
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
 import {
@@ -26,6 +27,7 @@ import {
   type FeatOptionTarget,
   getFeatOptionOwnerKey,
 } from '@/lib/character/commands/featCommandIdentity'
+import { featSetupOwnerTarget, resolveFeatSetupOwner } from '@/lib/character/featSetupOwners'
 import { getFeatSetupStatus, isFeatSetupComplete } from '@/lib/character/featSetupProgress'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
 import { getFixedFeatOptionKey, resolveFixedFeatGrant } from '@/lib/featGrants'
@@ -201,12 +203,13 @@ export function validateProvenanceChoices(
     featOptions: 'feats',
   } as const
   const targetForChoice = (choice: NonNullable<Character['provenance']>['choices'][number]) => {
-    if (choice.domain === 'feats') {
+    if (choice.domain === 'feats' || sectionByDomain[choice.domain] === 'proficiencies') {
       if (choice.sourceTag.sourceType === 'race' || choice.sourceTag.sourceType === 'subrace') {
         return '/build/race'
       }
       if (choice.sourceTag.sourceType === 'background') return '/build/background'
-      if (choice.sourceTag.sourceType === 'class') return '/build/class'
+      if (choice.sourceTag.sourceType === 'class' && choice.domain === 'feats')
+        return '/build/class'
     }
     if (choice.domain === 'equipment') {
       if (choice.sourceTag.sourceType === 'background') return '/build/background'
@@ -237,7 +240,9 @@ export function validateProvenanceChoices(
       choice.selected.length !== choice.chooseCount ||
       genericTool
     const canShowInBuild =
-      domain !== 'equipment' && domain !== 'abilityBonuses' && tag.sourceType !== 'manual'
+      domain !== 'equipment' &&
+      domain !== 'abilityBonuses' &&
+      (tag.sourceType !== 'manual' || is2024OriginLanguageChoice(choice))
     if (!incomplete && !(collect && canShowInBuild)) return []
 
     const id = provenanceChoiceReadinessId(choice.id)
@@ -249,7 +254,7 @@ export function validateProvenanceChoices(
       const scope =
         tag.sourceType === 'race' || tag.sourceType === 'subrace'
           ? 'race'
-          : tag.sourceType === 'background'
+          : tag.sourceType === 'background' || is2024OriginLanguageChoice(choice)
             ? 'background'
             : tag.sourceType === 'class'
               ? 'class'
@@ -294,7 +299,7 @@ export function validateProvenanceChoices(
         destination:
           destination ??
           (section === 'proficiencies'
-            ? PROFICIENCY_MANAGEMENT_PATH
+            ? BUILD_CHOICES_PATH
             : section === 'feats'
               ? '/feats'
               : section === 'spells'
@@ -483,6 +488,8 @@ export function validateFeatSetup(
       const featKey = getEntityLookupKey(data.name, data.source)
       const issueId = featSetupReadinessId(featKey, feat.className, feat.classLevel, feat.ownerKey)
       const owner = getFeatOptionOwnerKey(feat.target)
+      const exactOwner = resolveFeatSetupOwner(character, featCatalog, feat.target)
+      const destination = exactOwner ? featSetupOwnerTarget(exactOwner) : '/feats?view=character'
       if (collect && owner && feat.target.source?.trim()) {
         const options = feat.options
         collect({
@@ -511,7 +518,7 @@ export function validateFeatSetup(
               ]
             : [],
           editor: { kind: 'feat-setup', target: feat.target },
-          destination: '/feats?view=character',
+          destination,
         })
       }
       if (complete) return []
@@ -522,6 +529,7 @@ export function validateFeatSetup(
           'feats',
           `Finish setting up ${data.name}`,
           'Follow-up choices for this feat are unfinished.',
+          destination,
         ),
       ]
     }),

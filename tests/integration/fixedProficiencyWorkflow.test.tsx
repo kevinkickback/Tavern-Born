@@ -1,9 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
-import { BuildProficienciesPage } from '@/pages/build/proficiencies/ProficienciesPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -26,62 +25,15 @@ afterEach(() => {
   resetCharacterStore()
   useGameDataStore.setState({ gameData: null })
 })
-function mount(
-  f: ReturnType<typeof makeFixedCharacterFixture>,
-  page: 'class' | 'proficiencies' | 'choices',
-) {
+function mount(f: ReturnType<typeof makeFixedCharacterFixture>, page: 'class' | 'choices') {
   useGameDataStore.setState({ gameData: f.data })
   setActiveCharacter(f.character)
   return render(
     <MemoryRouter initialEntries={[`/build/${page}`]}>
-      {page === 'class' ? (
-        <BuildClassPage />
-      ) : page === 'choices' ? (
-        <BuildChoicesPage />
-      ) : (
-        <BuildProficienciesPage />
-      )}
+      {page === 'class' ? <BuildClassPage /> : <BuildChoicesPage />}
     </MemoryRouter>,
   )
 }
-test('actual Scout fixed circles are filled and locked, Sources records subclass ownership, source loss and restoration update read-only display', () => {
-  const f = makeFixedCharacterFixture()
-  mount(f, 'proficiencies')
-  for (const name of ['Nature', 'Survival']) {
-    const row = screen.getByLabelText(`${name} proficiency`, { selector: 'fieldset' })
-    const circle = within(row).getByRole('button', {
-      name: new RegExp('expertise.*' + name + '$', 'i'),
-    })
-    expect(circle.querySelector('[data-expertise-indicator="selected"]')).toBeTruthy()
-    // Another source may spend its own Rogue choice, but the fixed source offers no removal action.
-    expect(circle.getAttribute('aria-label')).not.toMatch(/^Remove expertise/)
-  }
-  const sources = screen.getByRole('button', { name: /^Sources/ })
-  if (sources.getAttribute('data-state') === 'closed') fireEvent.click(sources)
-  const expertiseSources = within(screen.getByText('Expertise:').parentElement!)
-  expect(expertiseSources.getByText('(subclass)')).toBeTruthy()
-  expect(screen.getByText('Expertise:').parentElement!.textContent).toMatch(/nature.*survival/i)
-  expect(useCharacterStore.getState().activeCharacter!.proficiencies.expertise).toEqual([])
-  act(() => {
-    useCharacterStore.getState().updateCharacter(f.character.id, { allowedSources: ['PHB'] })
-  })
-  expect(
-    screen
-      .getByLabelText('Nature proficiency', { selector: 'fieldset' })
-      .querySelector('[data-expertise-indicator="selected"]'),
-  ).toBeNull()
-  act(() => {
-    useCharacterStore
-      .getState()
-      .updateCharacter(f.character.id, { allowedSources: f.character.allowedSources })
-  })
-  expect(
-    screen
-      .getByLabelText('Nature proficiency', { selector: 'fieldset' })
-      .querySelector('[data-expertise-indicator="selected"]'),
-  ).toBeTruthy()
-})
-
 test('Build applies Royal Envoy history and fallback together after the final confirmation', async () => {
   await import('@/pages/build/choices/BuildChoiceEditor')
   const f = makeFixedCharacterFixture('Fighter')

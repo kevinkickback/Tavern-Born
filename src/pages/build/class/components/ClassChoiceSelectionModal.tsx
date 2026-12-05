@@ -748,22 +748,13 @@ export function ClassChoiceSelectionModal({
           classProficiencyRule(
             decodeClassProficiencyChoiceId(choice.id ?? '')?.target ?? '',
           )?.domains.some((domain) => domain.coupled) ? (
-          <span>
-            Choose up to {maximumSelections} skills. Each gains proficiency and Expertise.
-          </span>
+          'Each selected skill gains proficiency and Expertise.'
         ) : choice.proficiencyDomain === 'expertise' &&
-          isOwnedExpertiseTarget(decodeClassProficiencyChoiceId(choice.id ?? '')?.target ?? '') ? (
-          <span>
-            Choose up to {maximumSelections} proficient option{maximumSelections === 1 ? '' : 's'}.
-            {options.filter(isClassChoiceOptionEligible).length < maximumSelections && (
-              <>
-                {' '}
-                <Link to={BUILD_CHOICES_PATH} className="underline" onClick={onClose}>
-                  Choose proficiencies
-                </Link>
-              </>
-            )}
-          </span>
+          isOwnedExpertiseTarget(decodeClassProficiencyChoiceId(choice.id ?? '')?.target ?? '') &&
+          options.filter(isClassChoiceOptionEligible).length < maximumSelections ? (
+          <Link to={BUILD_CHOICES_PATH} className="underline" onClick={onClose}>
+            Choose proficiencies
+          </Link>
         ) : choice.kind === 'psionic' ? (
           'Intelligence is your psionic ability. Edit these choices to correct setup. These controls do not perform level-up replacements or spend psi points.'
         ) : undefined

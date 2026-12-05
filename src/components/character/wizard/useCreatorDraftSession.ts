@@ -23,7 +23,7 @@ import {
   applySubraceSelectionCommand,
   type ResolveRaceChoiceOptions,
 } from '@/lib/character/commands/raceCommands'
-import { buildToolSubtypeOptionsByKind } from '@/pages/build/proficiencies/model/data'
+import { buildToolSubtypeOptionsByKind } from '@/lib/character/toolProficiencyChoices'
 import { createCharacterEditingDraft } from '@/store/characterEditingContext'
 import type { Background5e, Class5e, GameData, Race5e } from '@/types/5etools'
 import type { Character } from '@/types/character'

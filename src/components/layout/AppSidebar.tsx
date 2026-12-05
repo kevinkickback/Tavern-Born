@@ -41,7 +41,7 @@ import PanelLeftOpen from 'lucide-react/dist/esm/icons/panel-left-open'
 import { lazy, type Ref, Suspense } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { BUILD_CHOICES_PATH, PROFICIENCY_MANAGEMENT_PATH } from '@/lib/character/buildChoices'
+import { BUILD_CHOICES_PATH } from '@/lib/character/buildChoices'
 import {
   getSettingsSection,
   isSettingsPath,
@@ -70,7 +70,6 @@ interface ContextItem {
 
 interface ContextGroup {
   label?: string
-  sheetEdition?: '2014' | '2024'
   items: ContextItem[]
 }
 
@@ -172,7 +171,6 @@ const workspaces: Workspace[] = [
       ] as const
     ).map(([edition, ruleset, customLabel]) => ({
       label: `${ruleset} Templates`,
-      sheetEdition: edition,
       items: [
         ['official', 'Wizards of the Coast'],
         ['custom', customLabel],
@@ -423,20 +421,10 @@ export function AppSidebar({ libraryControlsRef }: { libraryControlsRef?: Ref<HT
             activeWorkspace.groups.map((group, groupIndex) => (
               <div key={group.label ?? 'primary'} className={cn(groupIndex > 0 && 'mt-5')}>
                 {group.label && <SidebarSectionHeading as="p">{group.label}</SidebarSectionHeading>}
-                {group.sheetEdition &&
-                  activeCharacter &&
-                  group.sheetEdition !== activeCharacter.originSystem && (
-                    <p className="px-2 pb-1 text-xs text-warning-foreground">
-                      Different from character ruleset
-                    </p>
-                  )}
                 <ul className="space-y-0.5">
                   {group.items.map((item) => {
                     const ItemIcon = item.icon
-                    const active =
-                      isContextItemActive(location.pathname, location.search, item) ||
-                      (item.path === '/build/overview' &&
-                        location.pathname === PROFICIENCY_MANAGEMENT_PATH)
+                    const active = isContextItemActive(location.pathname, location.search, item)
 
                     return (
                       <li key={`${item.path}${item.search ?? ''}`}>

@@ -260,8 +260,8 @@ interface HomePageProps {
   readinessFocus?: string | null
 }
 
-interface PendingCharacterSwitch {
-  id: string
+interface PendingCharacterChange {
+  id?: string
   editSession: symbol
 }
 
@@ -284,11 +284,12 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const protectCatalog = useGameDataStore((state) => state.protectCatalog)
   const viewMode = useAppPreferencesStore((state) => state.characterViewMode)
   const [showCreateWizard, setShowCreateWizard] = useState(false)
-  const [pendingSwitch, setPendingSwitch] = useState<PendingCharacterSwitch | null>(null)
-  const switchOpen = pendingSwitch !== null
+  const [pendingChange, setPendingChange] = useState<PendingCharacterChange | null>(null)
+  const changeOpen = pendingChange !== null
+  const switching = !!pendingChange?.id
   useLayoutEffect(() => {
-    if (switchOpen) return protectCatalog()
-  }, [switchOpen, protectCatalog])
+    if (changeOpen) return protectCatalog()
+  }, [changeOpen, protectCatalog])
   const [pendingDeleteCharacterId, setPendingDeleteCharacterId] = useState<string | null>(null)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [skipDeleteConfirmation, setSkipDeleteConfirmation] = useState(false)
@@ -383,7 +384,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
       if (id === activeCharacterId) return
       rememberTrigger()
       if (hasUnsavedChanges) {
-        setPendingSwitch({ id, editSession: useCharacterStore.getState().editSession })
+        setPendingChange({ id, editSession: useCharacterStore.getState().editSession })
         return
       }
       requestOpen(id)
@@ -391,25 +392,35 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
     [activeCharacterId, hasUnsavedChanges, rememberTrigger, requestOpen],
   )
 
-  const finishCharacterSwitch = ({ id, editSession }: PendingCharacterSwitch) => {
-    setPendingSwitch(null)
-    if (useCharacterStore.getState().editSession === editSession) requestOpen(id)
+  const requestCreate = () => {
+    const state = useCharacterStore.getState()
+    if (state.hasUnsavedChanges()) {
+      rememberTrigger()
+      setPendingChange({ editSession: state.editSession })
+    } else setShowCreateWizard(true)
   }
 
-  const saveAndSwitchCharacter = (request: PendingCharacterSwitch) => {
+  const finishCharacterChange = ({ id, editSession }: PendingCharacterChange) => {
+    setPendingChange(null)
+    if (useCharacterStore.getState().editSession !== editSession) return
+    if (id) requestOpen(id)
+    else setShowCreateWizard(true)
+  }
+
+  const saveAndContinue = (request: PendingCharacterChange) => {
     void runLibraryAction(async () => {
       const state = useCharacterStore.getState()
       if (state.editSession !== request.editSession) {
-        setPendingSwitch(null)
+        setPendingChange(null)
         return
       }
       await state.saveActiveCharacter()
       const current = useCharacterStore.getState()
       if (current.editSession === request.editSession && current.hasUnsavedChanges()) {
-        toast.error('The character has newer unsaved changes. Select Save & Switch again.')
+        toast.error('The character has newer unsaved changes. Save again to continue.')
         return
       }
-      finishCharacterSwitch(request)
+      finishCharacterChange(request)
     }, reportCharacterSaveError)
   }
 
@@ -816,7 +827,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                 size="sm"
                 className="gap-1.5"
                 disabled={isLibraryPending}
-                onClick={() => setShowCreateWizard(true)}
+                onClick={requestCreate}
               >
                 <Plus /> New Character
               </Button>
@@ -832,7 +843,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                     type="button"
                     className="cursor-pointer font-medium hover:text-primary"
                     disabled={isLibraryPending}
-                    onClick={() => setShowCreateWizard(true)}
+                    onClick={requestCreate}
                   >
                     New Character
                   </button>
@@ -869,7 +880,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                       data-character-action="new"
                       className="group relative flex min-h-0 cursor-pointer flex-col items-center justify-center gap-1.5 px-4 transition-colors hover:bg-primary/10 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                       disabled={isLibraryPending}
-                      onClick={() => setShowCreateWizard(true)}
+                      onClick={requestCreate}
                     >
                       <Plus className="size-5 text-muted-foreground transition-colors group-hover:text-primary" />
                       <span className="text-sm font-semibold">New Character</span>
@@ -883,7 +894,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                       type="button"
                       className="cursor-pointer font-medium hover:text-primary"
                       disabled={isLibraryPending}
-                      onClick={() => setShowCreateWizard(true)}
+                      onClick={requestCreate}
                     >
                       New Character
                     </button>
@@ -971,32 +982,40 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
       </Dialog>
       <CharacterContentOpeningDialog opening={opening} />
       <AlertDialog
-        open={switchOpen}
+        open={changeOpen}
         onOpenChange={(open) => {
-          if (!open && !isLibraryPending) setPendingSwitch(null)
+          if (!open && !isLibraryPending) setPendingChange(null)
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Save changes before switching?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {switching
+                ? 'Save changes before switching?'
+                : 'Save changes before creating a character?'}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              Save your changes to the current character, or discard them and switch.
+              {switching
+                ? 'Save your changes to the current character, or discard them and switch.'
+                : 'Save your changes to the current character to continue to the creator.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={isLibraryPending}>Cancel</AlertDialogCancel>
+            {switching && (
+              <Button
+                variant="outline"
+                disabled={isLibraryPending}
+                onClick={() => pendingChange && finishCharacterChange(pendingChange)}
+              >
+                Discard & Switch
+              </Button>
+            )}
             <Button
-              variant="outline"
               disabled={isLibraryPending}
-              onClick={() => pendingSwitch && finishCharacterSwitch(pendingSwitch)}
+              onClick={() => pendingChange && saveAndContinue(pendingChange)}
             >
-              Discard & Switch
-            </Button>
-            <Button
-              disabled={isLibraryPending}
-              onClick={() => pendingSwitch && saveAndSwitchCharacter(pendingSwitch)}
-            >
-              {isLibraryPending ? 'Saving…' : 'Save & Switch'}
+              {isLibraryPending ? 'Saving…' : switching ? 'Save & Switch' : 'Save & Continue'}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>

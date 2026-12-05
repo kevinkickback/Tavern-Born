@@ -363,12 +363,12 @@ function SelectionModalInner<T>({
     resetScroll()
   }
 
-  const confirmationError =
-    quantitySelection && selectedQuantity !== quantitySelection.max
-      ? `Choose exactly ${quantitySelection.max} item${quantitySelection.max === 1 ? '' : 's'}.`
-      : getConfirmationError?.(selectedIds, activeFilters)
+  const quantityIncomplete = !!quantitySelection && selectedQuantity !== quantitySelection.max
+  const confirmationError = quantityIncomplete
+    ? undefined
+    : getConfirmationError?.(selectedIds, activeFilters)
   const handleConfirm = () => {
-    if (confirmationError) return
+    if (quantityIncomplete || confirmationError) return
     if (!quantitySelection) {
       onConfirm([...selectedIds], selectedItems, activeFilters)
       if (closeOnConfirm) onClose()
@@ -681,7 +681,7 @@ function SelectionModalInner<T>({
             )}
             {selectionHint && <div className="text-xs text-muted-foreground">{selectionHint}</div>}
           </div>
-          {!quantitySelection && (
+          {!quantitySelection && selectedItems.length > 0 && (
             <p className="text-xs text-muted-foreground truncate leading-none mt-1">{statusText}</p>
           )}
           {unavailableSelections.length > 0 && (
@@ -714,7 +714,7 @@ function SelectionModalInner<T>({
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={handleConfirm} disabled={!!confirmationError}>
+          <Button onClick={handleConfirm} disabled={quantityIncomplete || !!confirmationError}>
             Confirm
           </Button>
         </div>
