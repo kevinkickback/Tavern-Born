@@ -166,7 +166,7 @@ describe('BackgroundPage', () => {
     const stored = await library.getItem('character-storage')
     const events =
       characterPersistenceSchema.parse(stored?.state.characters[0]).history?.entries ?? []
-    const packages = events.filter(({ kind }) => kind === 'starting-package')
+    const packages = events.filter((entry) => entry.kind === 'starting-package')
     expect(packages.map(({ block, before, after }) => [block, before, after])).toEqual([
       [0, 'b', 'a'],
       [1, 'b', 'a'],
