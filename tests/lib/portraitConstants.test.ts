@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { getPortraitCssTransform } from '@/lib/portraitConstants'
+import { getPdfPortraitFraming, getPortraitCssTransform } from '@/lib/portraitConstants'
 
 describe('portrait card transforms', () => {
   test('uses card-relative offsets so the crop stays aligned at every rendered size', () => {
@@ -13,4 +13,13 @@ describe('portrait card transforms', () => {
       'translate(calc(-50% - 25.555556%), calc(-50% + 0%)) scale(1) rotate(0deg)',
     )
   })
+})
+
+test('PDF pan moves the same number of pixels on each axis at the same scale', () => {
+  const { x, y } = getPdfPortraitFraming({ zoom: 100, panX: 20, panY: -20, rotation: 0 })
+  const frameHeight = 480
+  const frameWidth = (162.6929 / 218.099) * frameHeight
+
+  expect(x * frameWidth).toBeCloseTo(40)
+  expect(y * frameHeight).toBeCloseTo(-40)
 })

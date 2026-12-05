@@ -57,6 +57,7 @@ export function getPortraitCssTransform(transform?: PortraitTransform): string {
 
 // The standard 2014 sheet uses a roughly 3:4 portrait frame.
 export const PDF_PORTRAIT_ASPECT_RATIO = 162.6929 / 218.099
+const PDF_PORTRAIT_LOGICAL_HEIGHT = 240
 export const DEFAULT_PDF_PORTRAIT_TRANSFORM: PortraitTransform = {
   zoom: 100,
   panX: 0,
@@ -67,8 +68,8 @@ export const DEFAULT_PDF_PORTRAIT_TRANSFORM: PortraitTransform = {
 export function getPdfPortraitFraming(transform: PortraitTransform) {
   return {
     scale: transform.zoom / 100,
-    x: transform.panX / CHARACTER_CARD_LOGICAL_HEIGHT,
-    y: transform.panY / CHARACTER_CARD_LOGICAL_HEIGHT,
+    x: transform.panX / (PDF_PORTRAIT_ASPECT_RATIO * PDF_PORTRAIT_LOGICAL_HEIGHT),
+    y: transform.panY / PDF_PORTRAIT_LOGICAL_HEIGHT,
     rotation: transform.rotation,
   }
 }
