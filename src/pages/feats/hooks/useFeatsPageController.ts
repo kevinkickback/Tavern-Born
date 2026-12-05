@@ -842,8 +842,11 @@ export function useFeatsPageController() {
     pendingOptionBonusFeatIds.size +
     pendingClassOptionCount +
     pendingChoiceOptionCount
-  const hasPendingChoiceWarnings =
-    pendingRacialChoices.length > 0 || pendingOriginChoices.length > 0 || pendingOptionCount > 0
+  const hasPendingWarnings =
+    remainingASI > 0 ||
+    pendingRacialChoices.length > 0 ||
+    pendingOriginChoices.length > 0 ||
+    pendingOptionCount > 0
   // Match the grid order and use the same exact owner as an explicit tile click.
   const characterSelections: SelectedFeatIdentity[] = [
     ...(visibleCharacter?.feats ?? []).map((feat) =>
@@ -943,7 +946,7 @@ export function useFeatsPageController() {
     handleRemoveGrantedChoice,
     handleSelectFeat,
     hasCharacterSection,
-    hasPendingChoiceWarnings,
+    hasPendingWarnings,
     hintPosition,
     listCollapsed,
     originFixedFeats,

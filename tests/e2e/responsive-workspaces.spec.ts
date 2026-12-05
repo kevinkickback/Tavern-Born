@@ -79,12 +79,6 @@ test('split workspaces remain usable at the minimum app width', async ({ page })
 
     const splitPane = page.locator('[data-slot="split-pane"]')
     const paneSwitcher = splitPane.getByRole('tablist', { name: 'Workspace pane' })
-    if (workspace.route === '/feats') {
-      await expect(splitPane.getByText('No feats yet.', { exact: true })).toBeVisible()
-      await expect(splitPane.getByRole('button', { name: 'Add Feat' })).toBeVisible()
-      await expect(paneSwitcher).toBeHidden()
-      continue
-    }
     const paneTabs = paneSwitcher.getByRole('tab')
     await expect(paneSwitcher).toBeVisible()
     await expect(paneTabs).toHaveCount(2)

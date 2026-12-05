@@ -214,20 +214,19 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
     await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
     await expect(picker).toBeHidden()
   }
-  const workspace = page.locator('[data-slot="workspace-body"]:visible')
-  const warning = workspace.getByRole('status').filter({ hasText: /ASI slots? available/ })
-  const empty = workspace.getByText('No feats yet.', { exact: true })
-
+  await page.setViewportSize({ width: 2400, height: 900 })
+  const featList = page.locator('[data-slot="split-pane-left"]:visible')
+  const warning = featList.locator('[data-slot="feat-warnings"]')
   await expect(warning).toContainText('2 ASI slots available')
-  await expect(empty).toBeVisible()
-  await expect(workspace.getByRole('heading', { name: 'Feat details' })).toBeHidden()
-  const body = (await workspace.boundingBox())!
+  await expect(featList.getByText('No feats yet.', { exact: true })).toBeVisible()
+  const inspector = page.getByRole('heading', { name: 'Feat details' })
+  await expect(inspector).toBeVisible()
   const warningBox = (await warning.boundingBox())!
-  const message = (await empty.boundingBox())!
-  expect(warningBox.x).toBeCloseTo(body.x, 0)
-  expect(warningBox.width).toBeCloseTo(body.width, 0)
-  expect(message.x + message.width / 2).toBeCloseTo(body.x + body.width / 2, 0)
-  expect(message.height).toBeGreaterThan(body.height / 2)
+  const listBox = (await featList.boundingBox())!
+  expect(warningBox.width).toBeGreaterThan(1024)
+  expect(warningBox.x - listBox.x).toBeCloseTo(17, 0)
+  expect(listBox.x + listBox.width - warningBox.x - warningBox.width).toBeCloseTo(17, 0)
+  await page.setViewportSize({ width: 1440, height: 900 })
   await add.click()
   const addChoice = page.getByRole('dialog', { name: 'Add Feat', exact: true })
   await addChoice.getByRole('button', { name: 'Choose an ASI Feat' }).click()
@@ -238,8 +237,7 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
   await chooseFeat(roguePicker, 'Watchful Fixture')
   await expect(page.getByText('ASI · Rogue · Level 4', { exact: true })).toBeVisible()
   await expect(warning).toContainText('1 ASI slot available')
-  await expect(workspace.getByRole('heading', { name: 'Feat details' })).toBeVisible()
-  expect((await warning.boundingBox())!.width).toBeCloseTo(body.width, 0)
+  await expect(inspector).toBeVisible()
   const watchful = page.getByRole('button', { name: 'Select Watchful Fixture' })
   await expect(watchful).toHaveAttribute('aria-pressed', 'true')
   await expect(watchful.locator('..').getByText(/Always on the lookout/)).toHaveCount(0)
