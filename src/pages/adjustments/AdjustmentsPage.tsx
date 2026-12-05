@@ -59,7 +59,6 @@ export function AdjustmentsPage() {
             compactRightLabel="Current mechanics"
             leftCollapseLabel="manual form"
             rightCollapseLabel="current mechanics"
-            leftWidth="min(36rem, 45%)"
             left={
               <div className="flex h-full min-h-0 flex-col">
                 <WorkspacePaneHeader ariaLabel="Adjustment type">

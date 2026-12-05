@@ -178,6 +178,42 @@ test('desktop split panes animate both collapse directions for equal and fixed w
   }
 
   await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/#/build/adjustments')
+  await expect(page.getByRole('tab', { name: 'Actions', exact: true })).toBeVisible()
+  const adjustmentsPanes = split.locator(
+    '[data-slot="split-pane-left"]:visible, [data-slot="split-pane-right"]:visible',
+  )
+  await expect(adjustmentsPanes).toHaveCount(2)
+  const adjustmentsWidths = await adjustmentsPanes.evaluateAll((panes) =>
+    panes.map((pane) => pane.getBoundingClientRect().width),
+  )
+  expect(adjustmentsWidths).toHaveLength(2)
+  expect(adjustmentsWidths[0]).toBeGreaterThan(0)
+  expect(adjustmentsWidths[0]).toBeCloseTo(adjustmentsWidths[1], 0)
+
+  await page.goto('/#/details/characteristics')
+  const identity = page.getByRole('tabpanel', { name: 'Identity' })
+  const fields = identity.locator('input, [role="combobox"]')
+  await expect(fields).toHaveCount(10)
+  for (const { viewport, columns } of [
+    { viewport: { width: 1440, height: 800 }, columns: 5 },
+    { viewport: { width: 900, height: 700 }, columns: 2 },
+  ]) {
+    await page.setViewportSize(viewport)
+    const bounds = await fields.evaluateAll((elements) =>
+      elements.map((element) => {
+        const { width, height, top } = element.getBoundingClientRect()
+        return { width, height, top }
+      }),
+    )
+    expect(bounds.filter(({ top }) => top === bounds[0].top)).toHaveLength(columns)
+    for (const field of bounds) {
+      expect(field.width).toBeCloseTo(bounds[0].width, 0)
+      expect(field.height).toBe(bounds[0].height)
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 800 })
+  await page.goto('/#/equipment')
   await split.getByRole('button', { name: 'Collapse details panel' }).click()
   const pane = split.locator('[data-slot="split-pane-right"]')
   await expect(pane).toBeHidden()

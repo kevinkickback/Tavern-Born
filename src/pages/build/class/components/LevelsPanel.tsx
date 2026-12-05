@@ -138,7 +138,6 @@ interface BuildClassLevelsPanelProps {
   onSelectFeature: (feature: ClassDetailsSelection) => void
   onShowClassDetails: () => void
   onExpandDetails: () => void
-  onAsiReset: (level: number) => void
   onSetAsiModeByLevel: (levelKey: string, mode: 'asi' | 'feat') => void
   onClearFeatSelectionsForAsi: (level: number) => void
   getOrdinalForm: (n: number) => string
@@ -246,7 +245,6 @@ export function BuildClassLevelsPanel({
   onSelectFeature,
   onShowClassDetails,
   onExpandDetails,
-  onAsiReset,
   onSetAsiModeByLevel,
   onClearFeatSelectionsForAsi,
   getOrdinalForm,
@@ -785,7 +783,6 @@ export function BuildClassLevelsPanel({
                 detailCollapsed={detailCollapsed}
                 onExpandDetails={onExpandDetails}
                 onSelectFeature={onSelectFeature}
-                onAsiReset={onAsiReset}
                 onOpenAsiPicker={onOpenAsiPicker}
                 onOpenFeatPicker={onOpenFeatPicker}
                 onSetAsiModeByLevel={onSetAsiModeByLevel}

@@ -16,6 +16,87 @@ import {
   selectCharacterFromHome,
 } from './helpers/startup'
 
+test('spell levels stack independently as the spell pane changes width', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.addEventListener('error', (event) => {
+      if (event.message.includes('ResizeObserver loop')) {
+        document.documentElement.dataset.resizeObserverError = event.message
+      }
+    })
+  })
+  const fixture = makeManagedClassSpellBrowserFixtures()
+  let character = makeCharacterFixture({ id: 'spell-level-layout', name: 'Spell Level Layout' })
+  const names = ['Light', 'Alarm', 'Bless', 'Bane', 'Command', 'Aid', 'Counterspell']
+  for (const name of names) {
+    const spell = fixture.spells.find((spell) => spell.name === name && spell.source === 'PHB')
+    if (!spell) throw new Error(`Missing PHB spell fixture for ${name}`)
+    const selection = selectBonusSpellFixture(
+      character,
+      `${spell.name}|${spell.source}`,
+      spell.level === 0 ? 'cantrip' : 'spell',
+      fixture.lookups.spellsByKey,
+    )
+    character = {
+      ...character,
+      ...selection.characterPatch,
+      provenance: selection.provenanceUpdate,
+    }
+  }
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-spell-level-layout',
+    gameData: fixture.gameData,
+    characters: [character],
+    activeCharacterId: character.id,
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('link', { name: 'Spells', exact: true }).click()
+
+  const list = page.getByRole('region', { name: 'All spells', exact: true })
+  const groups = list.getByRole('region')
+  await expect(groups).toHaveCount(4)
+  const positions = () =>
+    groups.evaluateAll((elements) =>
+      elements.map((group) => {
+        const { x, top, bottom } = group.getBoundingClientRect()
+        return { x, top, bottom }
+      }),
+    )
+  const stackedWith = (columnCount: number) =>
+    expect
+      .poll(async () => {
+        const bounds = await positions()
+        return bounds.map((group, index) => {
+          if (index < columnCount) return group.top === bounds[0].top
+          const previous = bounds[index - columnCount]
+          return group.x === previous.x && Math.abs(group.top - previous.bottom - 16) < 1
+        })
+      })
+      .toEqual([true, true, true, true])
+
+  await stackedWith(2)
+  const [cantrips, first, second] = await positions()
+  expect(first.x).toBeGreaterThan(cantrips.x)
+  expect(second.top).toBeLessThan(first.bottom)
+  await list.getByRole('button', { name: /^Level 1/ }).click()
+  await stackedWith(2)
+
+  await page.setViewportSize({ width: 2400, height: 1080 })
+  await stackedWith(3)
+  const [, firstWide, secondWide] = await positions()
+  expect(secondWide.x).toBeGreaterThan(firstWide.x)
+
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await stackedWith(1)
+  const firstLevel = list.getByRole('button', { name: /^Level 1/ })
+  await expect(firstLevel).toHaveAttribute('aria-expanded', 'false')
+  await firstLevel.click()
+  await stackedWith(1)
+  await expect(page.locator('html[data-resize-observer-error]')).toHaveCount(0)
+})
+
 test('@focused active-character spell workflow: profile switch, independent removal, prepared toggle', async ({
   page,
 }) => {

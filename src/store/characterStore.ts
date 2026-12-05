@@ -135,6 +135,7 @@ interface CharacterState {
   deleteCharacter: (id: string) => Promise<void>
   deleteCharacters: (ids: readonly string[]) => Promise<void>
   setActiveCharacter: (id: string | null) => void
+  discardActiveCharacterDraft: (editSession: symbol) => Promise<boolean>
   createNewCharacter: (initial: Partial<Character>) => Promise<Character>
   saveActiveCharacter: () => Promise<void>
 }
@@ -154,8 +155,9 @@ let characterHydration = Promise.resolve()
 let characterHydrationError: unknown = null
 let finishCharacterRead: () => void = () => undefined
 let publishingCatalog = false
+let restoringActiveDraft = false
 
-function enqueueLibraryOperation<T>(operation: () => Promise<T>): Promise<T> {
+function enqueueLibraryOperation<T>(operation: () => T | Promise<T>): Promise<T> {
   const result = (pendingLibraryOperation ?? Promise.resolve()).then(async () => {
     let hydration: Promise<void>
     do {
@@ -839,6 +841,23 @@ export const useCharacterStore = create<CharacterState>()(
             }
           }),
 
+        discardActiveCharacterDraft: (editSession) =>
+          enqueueLibraryOperation(() => {
+            const state = get()
+            if (state.editSession !== editSession) return false
+            const saved = resolveActiveCharacter(state.characters, state.activeCharacterId)
+            if (!saved) return false
+
+            // Restoring the acknowledged snapshot must not trigger another correction write.
+            restoringActiveDraft = true
+            try {
+              state.setActiveCharacter(saved.id)
+            } finally {
+              restoringActiveDraft = false
+            }
+            return true
+          }),
+
         createNewCharacter: (initial) => {
           const character = createEmptyCharacter(initial)
           return get().addCharacter(character)
@@ -888,7 +907,7 @@ export const useCharacterStore = create<CharacterState>()(
 // Publish synchronously so an immediate Save captures the coherent relation; the
 // existing reconciliation queue preserves later edits and acknowledges durable writes.
 function reconcileActiveRuleState() {
-  if (publishingCatalog) return
+  if (publishingCatalog || restoringActiveDraft) return
   // A session fallback can contain a reduced SRD version of an exact printing.
   if (useGameDataStore.getState().sessionBundledSource) return
   const { activeCharacter, reconcileCharacter } = useCharacterStore.getState()

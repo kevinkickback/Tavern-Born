@@ -30,10 +30,19 @@ const portraitSliders = [
   { field: 'panY', label: 'Pan Y', min: -240, max: 240, unit: 'px' },
 ] as const
 
+const portraitPreviewModes = [
+  { value: 'card', label: 'Card View' },
+  { value: 'pdf', label: 'Portrait View' },
+] as const
+
+type PortraitPreviewMode = (typeof portraitPreviewModes)[number]['value']
+
 interface PortraitPickerProps {
   portrait?: string | null
   transform?: PortraitTransform
   pdfTransform?: PortraitTransform
+  previewMode?: PortraitPreviewMode
+  onPreviewModeChange?: (mode: PortraitPreviewMode) => void
   name?: string
   level?: number
   race?: string
@@ -51,6 +60,8 @@ export function PortraitPicker({
   portrait,
   transform,
   pdfTransform,
+  previewMode = 'card',
+  onPreviewModeChange,
   name,
   level,
   race,
@@ -74,11 +85,10 @@ export function PortraitPicker({
   const [draftTransform, setDraftTransform] = useState<PortraitTransform>(
     () => transform ?? DEFAULT_PORTRAIT_TRANSFORM,
   )
-  const [previewType, setPreviewType] = useState<'card' | 'pdf'>('card')
   const [draftPdfTransform, setDraftPdfTransform] = useState(
     () => pdfTransform ?? DEFAULT_PDF_PORTRAIT_TRANSFORM,
   )
-  const pdfPreview = previewType === 'pdf'
+  const pdfPreview = previewMode === 'pdf'
   const t = pdfPreview ? draftPdfTransform : draftTransform
   const framing = getPdfPortraitFraming(draftPdfTransform)
   const isCreator = Boolean(identity)
@@ -265,25 +275,29 @@ export function PortraitPicker({
   const preview = (
     <section className={cn('flex w-full flex-col overflow-hidden', !isCreator && 'h-full')}>
       <WorkspacePaneHeader
-        title={isCreator ? 'Portrait Preview' : pdfPreview ? 'PDF preview' : 'Card preview'}
+        title={isCreator ? 'Portrait Preview' : 'Preview'}
         icon={isCreator ? undefined : <Image className="size-4 text-primary" weight="duotone" />}
         className={cn(
           !isCreator && libraryCollapsed && '@min-[840px]:pr-20',
           isCreator && ['h-auto border-0 bg-transparent px-0', headingRule],
         )}
       >
-        {onPdfTransformChange && (
-          <fieldset aria-label="Portrait preview type" className="ml-auto flex shrink-0 gap-1">
-            {(['card', 'pdf'] as const).map((mode) => (
+        {onPreviewModeChange && (
+          <fieldset
+            aria-label="Preview mode"
+            className="ml-auto grid shrink-0 grid-cols-2 gap-0.5 rounded-md border border-border bg-workspace-detail p-0.5"
+          >
+            {portraitPreviewModes.map(({ value, label }) => (
               <Button
-                key={mode}
+                key={value}
                 type="button"
                 size="sm"
-                variant={previewType === mode ? 'secondary' : 'ghost'}
-                aria-pressed={previewType === mode}
-                onClick={() => setPreviewType(mode)}
+                variant="ghost"
+                aria-pressed={previewMode === value}
+                className="h-7 px-2 text-xs text-muted-foreground aria-pressed:bg-surface-selected aria-pressed:text-foreground aria-pressed:shadow-xs"
+                onClick={() => onPreviewModeChange(value)}
               >
-                {mode === 'card' ? 'Card' : 'PDF'}
+                {label}
               </Button>
             ))}
           </fieldset>

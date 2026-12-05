@@ -1,5 +1,5 @@
 import { CaretDown, Check, Lock, Trash } from '@phosphor-icons/react'
-import { type ReactNode, useId, useMemo, useState } from 'react'
+import { type ReactNode, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
@@ -66,6 +66,7 @@ export function SpellProfileManager({
   renderSpellName,
 }: Props) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<number>>(() => new Set())
+  const levelGridRef = useRef<HTMLDivElement>(null)
   const id = useId()
   const { ref, highlighted } = useRouteFocusTarget<HTMLElement>(!!focusProfileId)
   const levels = useMemo(() => {
@@ -143,11 +144,51 @@ export function SpellProfileManager({
       }))
   }, [additionalItems, getSpellByName, models, filters, search])
 
+  useLayoutEffect(() => {
+    const grid = levelGridRef.current
+    if (!grid || !levels.length) return
+    const groups = Array.from(grid.querySelectorAll<HTMLElement>('[data-slot="spell-level-group"]'))
+
+    const stackLevels = () => {
+      const style = getComputedStyle(grid)
+      const columns = Number(style.getPropertyValue('--spell-level-columns')) || 1
+      const gap = Number.parseFloat(style.rowGap) || 0
+
+      // Keep the DOM in spell-level order while each column stacks independently.
+      groups.forEach((group, index) => {
+        group.style.gridColumn = String((index % columns) + 1)
+        group.style.gridRow = '1'
+      })
+      const heights = groups.map((group) => group.getBoundingClientRect().height)
+      const offsets = Array<number>(columns).fill(0)
+      groups.forEach((group, index) => {
+        const column = index % columns
+        group.style.marginTop = `${offsets[column]}px`
+        offsets[column] += heights[index] + gap
+      })
+    }
+
+    stackLevels()
+    if (typeof ResizeObserver === 'undefined') return
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(stackLevels)
+    })
+    observer.observe(grid)
+    for (const group of groups) observer.observe(group, { box: 'border-box' })
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [levels])
+
   return (
     <section aria-label={label} ref={ref} className={cn(highlighted && 'animate-route-focus')}>
       <div
+        ref={levelGridRef}
         data-slot="spell-level-grid"
-        className="grid grid-cols-1 items-start gap-4 @min-[52rem]:grid-cols-2 @min-[78rem]:grid-cols-3"
+        className="grid grid-cols-[repeat(var(--spell-level-columns),minmax(0,1fr))] items-start gap-4 [--spell-level-columns:1] @min-[52rem]:[--spell-level-columns:2] @min-[78rem]:[--spell-level-columns:3]"
       >
         {levels.map(({ level, rows }) => {
           const heading = level === 0 ? 'Cantrips' : `Level ${level}`

@@ -458,7 +458,6 @@ function AdvancementEditor({
                 feats.find((feat) => feat.name === feature.name && feat.source === feature.source),
               )
             }
-            onAsiReset={controller.resetAsi}
             onOpenAsiPicker={controller.setAsiPickerLevel}
             onOpenFeatPicker={(level) => {
               controller.setFeatPickerLevel(level)

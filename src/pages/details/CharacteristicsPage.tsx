@@ -39,15 +39,13 @@ import { NoCharCard } from '../_shared'
 import { CharacteristicsField as Field } from './characteristics/CharacteristicsField'
 import { CharacteristicsSectionHeader } from './characteristics/CharacteristicsSectionHeader'
 import { CharacteristicsTabs } from './characteristics/CharacteristicsTabs'
-import {
-  type CharacteristicsSection,
-  CUSTOM_GRADIENT_PRESETS,
-  DEFAULT_CUSTOM_GRADIENT,
-  getCharacteristicsFields,
-} from './characteristics/model'
+import { type CharacteristicsSection, getCharacteristicsFields } from './characteristics/model'
 import { OrganizationPreview } from './characteristics/OrganizationPreview'
 
 const EMPTY_ORGANIZATIONS: [] = []
+const IDENTITY_SELECT_CLASS =
+  'w-full min-w-0 border-border-strong bg-surface-raised/55 dark:bg-surface-raised/55 data-[size=default]:h-[var(--control-height-md)]'
+
 const XP_FORMAT = new Intl.NumberFormat('en-US')
 const XP_EDIT_FORMAT = new Intl.NumberFormat('en-US', { useGrouping: false })
 
@@ -93,7 +91,6 @@ export function CharacteristicsPage() {
     organizationCustomName,
     organizationCustomDescription,
     organizationCustomImage,
-    organizationCustomGradient,
   } = getCharacteristicsFields(activeCharacter)
   const [failedOrganizationPreviewImagePath, setFailedOrganizationPreviewImagePath] = useState('')
   const customImageInputRef = useRef<HTMLInputElement>(null)
@@ -171,7 +168,6 @@ export function CharacteristicsPage() {
       organizationCustomName: '',
       organizationCustomDescription: '',
       organizationCustomImage: '',
-      organizationCustomGradient: DEFAULT_CUSTOM_GRADIENT,
     })
   }
 
@@ -223,12 +219,6 @@ export function CharacteristicsPage() {
       ? organizationCustomImage || ''
       : selectedOrganization?.imagePath || '',
   )
-
-  const previewGradient =
-    organizationSelectionKey === CUSTOM_ORGANIZATION_KEY
-      ? (CUSTOM_GRADIENT_PRESETS.find((p) => p.key === organizationCustomGradient)?.className ??
-        CUSTOM_GRADIENT_PRESETS[0].className)
-      : ''
 
   const showPreviewImage =
     Boolean(previewImage) && failedOrganizationPreviewImagePath !== previewImage
@@ -364,7 +354,7 @@ export function CharacteristicsPage() {
                         value={gender}
                         onValueChange={(value) => updateActiveCharacterDetails({ gender: value })}
                       >
-                        <SelectTrigger id={genderId} className="w-full min-w-0">
+                        <SelectTrigger id={genderId} className={IDENTITY_SELECT_CLASS}>
                           <SelectValue placeholder={IDENTITY_PLACEHOLDERS.gender} />
                         </SelectTrigger>
                         <SelectContent>
@@ -383,7 +373,7 @@ export function CharacteristicsPage() {
                           updateActiveCharacterDetails({ alignment: value })
                         }
                       >
-                        <SelectTrigger id={alignmentId} className="w-full min-w-0">
+                        <SelectTrigger id={alignmentId} className={IDENTITY_SELECT_CLASS}>
                           <SelectValue placeholder="Choose alignment" />
                         </SelectTrigger>
                         <SelectContent>
@@ -403,7 +393,7 @@ export function CharacteristicsPage() {
                           updateActiveCharacterDetails({ lifestyle: value })
                         }
                       >
-                        <SelectTrigger id={lifestyleId} className="w-full min-w-0">
+                        <SelectTrigger id={lifestyleId} className={IDENTITY_SELECT_CLASS}>
                           <SelectValue placeholder="Choose lifestyle" />
                         </SelectTrigger>
                         <SelectContent>
@@ -636,7 +626,6 @@ export function CharacteristicsPage() {
                     </Select>
                   </Field>
 
-                  {/* Custom controls row */}
                   {organizationSelectionKey === CUSTOM_ORGANIZATION_KEY && (
                     <div className="flex flex-wrap items-end gap-4">
                       <div className="flex-1 min-w-[160px]">
@@ -680,36 +669,6 @@ export function CharacteristicsPage() {
                           </Button>
                         </div>
                       </div>
-
-                      <div className="hidden sm:block self-stretch w-px bg-border/50 mx-2" />
-
-                      <div className="shrink-0 space-y-1.5">
-                        <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                          Background
-                        </Label>
-                        <div className="flex items-center gap-2">
-                          {CUSTOM_GRADIENT_PRESETS.map((preset) => (
-                            <button
-                              key={preset.key}
-                              type="button"
-                              onClick={() => {
-                                updateActiveCharacterDetails({
-                                  organizationCustomGradient: preset.key,
-                                })
-                              }}
-                              aria-label={`Use ${preset.key} organization background`}
-                              aria-pressed={organizationCustomGradient === preset.key}
-                              className={cn(
-                                `size-8 shrink-0 cursor-pointer rounded-md bg-gradient-to-br ${preset.className} transition-all`,
-                                organizationCustomGradient === preset.key
-                                  ? 'ring-2 ring-offset-2 ring-offset-background ring-white/70 scale-110'
-                                  : 'opacity-60 hover:opacity-100',
-                              )}
-                              title={preset.key.charAt(0).toUpperCase() + preset.key.slice(1)}
-                            />
-                          ))}
-                        </div>
-                      </div>
                     </div>
                   )}
 
@@ -740,7 +699,6 @@ export function CharacteristicsPage() {
                   <OrganizationPreview
                     custom={organizationSelectionKey === CUSTOM_ORGANIZATION_KEY}
                     description={previewDescription}
-                    gradient={previewGradient}
                     hasSelection={Boolean(organizationSelectionKey)}
                     image={previewImage}
                     showImage={showPreviewImage}

@@ -275,6 +275,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const deleteCharacters = useCharacterStore((state) => state.deleteCharacters)
   const duplicateCharacter = useCharacterStore((state) => state.duplicateCharacter)
   const { isPending: isLibraryPending, run: runLibraryAction } = useAsyncAction()
+  const { isPending: isDiscardPending, run: runDiscardAction } = useAsyncAction()
   const { run: runCharacterExport } = useAsyncAction()
   const unsupportedCharacters = useCharacterStore((state) => state.unsupportedCharacters)
   const dismissUnsupportedCharacters = useCharacterStore(
@@ -286,6 +287,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const [showCreateWizard, setShowCreateWizard] = useState(false)
   const [pendingChange, setPendingChange] = useState<PendingCharacterChange | null>(null)
   const changeOpen = pendingChange !== null
+  const isChangePending = isLibraryPending || isDiscardPending
   const switching = !!pendingChange?.id
   useLayoutEffect(() => {
     if (changeOpen) return protectCatalog()
@@ -429,6 +431,20 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
       error instanceof Error ? error.message : 'Could not save library changes. Please try again.',
     )
   }, [])
+
+  const discardAndContinue = (request: PendingCharacterChange) => {
+    if (request.id) {
+      finishCharacterChange(request)
+      return
+    }
+    void runDiscardAction(async () => {
+      const discarded = await useCharacterStore
+        .getState()
+        .discardActiveCharacterDraft(request.editSession)
+      setPendingChange(null)
+      if (discarded) setShowCreateWizard(true)
+    }, reportLibraryError)
+  }
 
   const removeCharacter = useCallback(
     (id: string, skipWarning = false) =>
@@ -984,10 +1000,10 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
       <AlertDialog
         open={changeOpen}
         onOpenChange={(open) => {
-          if (!open && !isLibraryPending) setPendingChange(null)
+          if (!open && !isChangePending) setPendingChange(null)
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent aria-busy={isChangePending}>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {switching
@@ -997,22 +1013,24 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
             <AlertDialogDescription>
               {switching
                 ? 'Save your changes to the current character, or discard them and switch.'
-                : 'Save your changes to the current character to continue to the creator.'}
+                : 'Save or discard your changes to the current character to continue to the creator.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={isLibraryPending}>Cancel</AlertDialogCancel>
-            {switching && (
-              <Button
-                variant="outline"
-                disabled={isLibraryPending}
-                onClick={() => pendingChange && finishCharacterChange(pendingChange)}
-              >
-                Discard & Switch
-              </Button>
-            )}
+            <AlertDialogCancel disabled={isChangePending}>Cancel</AlertDialogCancel>
             <Button
-              disabled={isLibraryPending}
+              variant="outline"
+              disabled={isChangePending}
+              onClick={() => pendingChange && discardAndContinue(pendingChange)}
+            >
+              {isDiscardPending
+                ? 'Discarding…'
+                : switching
+                  ? 'Discard & Switch'
+                  : 'Discard & Continue'}
+            </Button>
+            <Button
+              disabled={isChangePending}
               onClick={() => pendingChange && saveAndContinue(pendingChange)}
             >
               {isLibraryPending ? 'Saving…' : switching ? 'Save & Switch' : 'Save & Continue'}

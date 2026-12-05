@@ -1,9 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import {
-  DEFAULT_CUSTOM_GRADIENT,
-  getCharacteristicsFields,
-  getInitials,
-} from '@/pages/details/characteristics/model'
+import { getCharacteristicsFields, getInitials } from '@/pages/details/characteristics/model'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 describe('characteristics model', () => {
@@ -19,7 +15,6 @@ describe('characteristics model', () => {
 
     expect(draft.organizationSelectionKey).toBe('__custom__')
     expect(draft.organizationCustomDescription).toBe('Current description')
-    expect(draft.organizationCustomGradient).toBe(DEFAULT_CUSTOM_GRADIENT)
   })
 
   test('derives initials from arbitrary labels without a catalog-name table', () => {

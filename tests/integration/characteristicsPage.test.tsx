@@ -149,7 +149,7 @@ describe('CharacteristicsPage', () => {
     expect(useCharacterStore.getState().activeCharacter?.name).toBe('Replacement')
   })
 
-  test('selecting a preset organization clears custom fields', async () => {
+  test('a custom organization ignores its legacy tint and changing to a preset clears editable fields', async () => {
     const customCharacter = makeCharacterFixture({
       details: {
         organizationSelectionKey: CUSTOM_ORGANIZATION_KEY,
@@ -164,6 +164,13 @@ describe('CharacteristicsPage', () => {
     render(<CharacteristicsPage />)
 
     await user.click(screen.getByRole('tab', { name: 'Connections' }))
+    expect(screen.queryByRole('button', { name: /organization background/i })).toBeNull()
+    expect(
+      screen
+        .getByRole('heading', { name: 'Custom Group' })
+        .parentElement?.parentElement?.classList.contains('bg-surface-raised'),
+    ).toBe(true)
+    expect(screen.getByRole('img', { name: 'Custom Group' })).toBeTruthy()
     expect(screen.getByText('allies').parentElement?.textContent).toBe(
       'Send <warning> to allies & wait.',
     )
@@ -175,7 +182,7 @@ describe('CharacteristicsPage', () => {
         organizationCustomName: '',
         organizationCustomDescription: '',
         organizationCustomImage: '',
-        organizationCustomGradient: 'indigo',
+        organizationCustomGradient: 'rose',
       })
     })
     expect(screen.getByText('covert network').tagName).toBe('STRONG')

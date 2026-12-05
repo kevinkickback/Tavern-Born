@@ -251,7 +251,6 @@ export function BuildClassPage() {
     confirmFeat: handleFeatConfirm,
     clearFeatSelection: clearFeatSelectionForAsi,
     applyAsi: handleAsiApply,
-    resetAsi: handleAsiReset,
     setAsiMode,
     commitFeatWithOptions,
   } = asiFeatController
@@ -652,7 +651,6 @@ export function BuildClassPage() {
                 setDetailCollapsed(false)
                 setCompactPane('right')
               }}
-              onAsiReset={handleAsiReset}
               onSetAsiModeByLevel={setAsiMode}
               onClearFeatSelectionsForAsi={clearFeatSelectionForAsi}
               getOrdinalForm={getOrdinalForm}

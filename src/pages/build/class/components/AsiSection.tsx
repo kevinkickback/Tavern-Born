@@ -38,7 +38,6 @@ interface BuildClassAsiSectionProps {
   detailCollapsed: boolean
   onExpandDetails: () => void
   onSelectFeature: (feature: SelectedFeatureState) => void
-  onAsiReset: (level: number) => void
   onOpenAsiPicker: (level: number) => void
   onOpenFeatPicker: (level: number) => void
   onSetAsiModeByLevel: (levelKey: string, mode: 'asi' | 'feat') => void
@@ -63,7 +62,6 @@ export function BuildClassAsiSection({
   detailCollapsed,
   onExpandDetails,
   onSelectFeature,
-  onAsiReset,
   onOpenAsiPicker,
   onOpenFeatPicker,
   onSetAsiModeByLevel,
@@ -199,39 +197,14 @@ export function BuildClassAsiSection({
             </Button>
           )}
         </>
-      ) : isApplied ? (
-        <>
-          {existingAsi && (
-            <Button variant="ghost" size="sm" onClick={() => onAsiReset(level)}>
-              Clear
-            </Button>
-          )}
-          <Button
-            variant="outline"
-            size="sm"
-            className={choicePickerButtonClass}
-            onClick={() => (existingAsi ? onOpenAsiPicker(level) : onOpenFeatPicker(level))}
-          >
-            Edit
-          </Button>
-        </>
-      ) : mode === 'asi' ? (
-        <Button
-          size="sm"
-          variant="outline"
-          className={choicePickerButtonClass}
-          onClick={() => onOpenAsiPicker(level)}
-        >
-          Assign
-        </Button>
       ) : (
         <Button
           variant="outline"
           size="sm"
           className={choicePickerButtonClass}
-          onClick={() => onOpenFeatPicker(level)}
+          onClick={() => (mode === 'asi' ? onOpenAsiPicker(level) : onOpenFeatPicker(level))}
         >
-          Choose
+          {isApplied ? 'Edit' : 'Choose'}
         </Button>
       )}
     </RaceChoiceRow>

@@ -430,7 +430,7 @@ async function resolveAbilityScoreImprovements(page: Page, levels: number[]) {
     const levelRegion = page.getByRole('region', { name: `Level ${level} options` })
     await levelRegion.getByRole('combobox', { name: 'Improvement type' }).click()
     await page.getByRole('option', { name: 'Ability Score Increase', exact: true }).click()
-    await levelRegion.getByRole('button', { name: 'Assign' }).click()
+    await levelRegion.getByRole('button', { name: 'Choose', exact: true }).click()
 
     const dialog = page.getByRole('dialog', { name: `Ability Score Increase — Level ${level}` })
     const ability = abilities[index % abilities.length]
