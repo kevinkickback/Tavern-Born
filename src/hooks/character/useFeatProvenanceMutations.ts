@@ -20,7 +20,10 @@ import {
 } from '@/lib/character/commands/featCommands'
 import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
 import { withAdditionalFeatSkillProficiencies } from '@/lib/character/featSkillSelections'
-import { getFeatSelectionKey, hasExactFeatOptions } from '@/lib/provenance/featSelectionIdentity'
+import {
+  getFeatSelectionKey,
+  isExactOriginFeatChoice,
+} from '@/lib/provenance/featSelectionIdentity'
 import type { ChoiceDomain, ChoiceRecord, ProvenanceLedger } from '@/lib/provenance/types'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { emptyProvenance } from '@/store/characterStore'
@@ -106,18 +109,30 @@ export function useFeatProvenanceMutations(
     (choiceId: string, feat: { name: string; source?: string }) => {
       if (!character || editingStore.getState().activeCharacter !== character) return false
       const choice = ledger.choices.find(({ id, domain }) => id === choiceId && domain === 'feats')
-      if (choice && hasExactFeatOptions(choice.optionPool)) {
+      let exactOptionPool: string[] | undefined
+      if (choice && isExactOriginFeatChoice(choice)) {
         const rules = filterCharacterGameData(useGameDataStore.getState().gameData, {
           allowedSources: character.allowedSources,
           originSystem: character.originSystem,
           preferNewerPrintings: character.variantRules?.preferNewerPrintings,
         })
-        if (!isCurrentFeatChoiceSelection(rules, choice, character, feat)) {
+        const current = resolveCurrentOriginFeatChoicePool(
+          rules.feats,
+          choice,
+          character,
+          rules.backgrounds,
+        )
+        if (
+          !current.eligibleFeats.some(
+            (option) => getFeatSelectionKey(option) === getFeatSelectionKey(feat),
+          )
+        ) {
           toast.info('The feat or its background is unavailable from the current sources.')
           return false
         }
+        exactOptionPool = current.exactOptionPool
       }
-      applyCommand(resolveFeatChoiceCommand(character, ledger, choiceId, feat))
+      applyCommand(resolveFeatChoiceCommand(character, ledger, choiceId, feat, exactOptionPool))
       return true
     },
     [character, ledger, applyCommand, editingStore],
@@ -179,7 +194,7 @@ export function useFeatProvenanceMutations(
           )
         if (
           choice &&
-          hasExactFeatOptions(choice.optionPool) &&
+          isExactOriginFeatChoice(choice) &&
           !isCurrentFeatChoiceSelection(rules, choice, latest, feat)
         )
           throw new RangeError(

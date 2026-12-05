@@ -37,7 +37,11 @@ import {
   resolveChoice,
   resolveChoiceRecord,
 } from '@/lib/provenance'
-import { getExactFeatOptionKey, hasExactFeatOptions } from '@/lib/provenance/featSelectionIdentity'
+import {
+  getExactFeatOptionKey,
+  isExactOriginFeatChoice,
+  isNamedBackgroundFeatSlot,
+} from '@/lib/provenance/featSelectionIdentity'
 import { getRepeatedFeatOptionDomains } from '@/lib/provenance/featSelectionValidation'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type {
@@ -46,6 +50,7 @@ import type {
   ProvenanceLedger,
   SourceTag,
 } from '@/lib/provenance/types'
+import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type { Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections, SpellProfile } from '@/types/character'
 import type { CharacterCommandResult } from './commandResult'
@@ -125,15 +130,22 @@ export function resolveFeatChoiceCommand(
   ledger: ProvenanceLedger,
   choiceId: string,
   feat: { name: string; source?: string },
+  currentExactOptionPool?: string[],
 ): CharacterCommandResult {
   const choices = ledger.choices.filter(
     (entry) => entry.id === choiceId && entry.domain === 'feats',
   )
   if (choices.length !== 1) return { characterPatch: {}, provenanceUpdate: ledger }
   const choice = choices[0]
+  const exactPool = isExactOriginFeatChoice(choice)
+    ? (currentExactOptionPool ?? choice.optionPool)
+    : undefined
   if (
-    hasExactFeatOptions(choice.optionPool) &&
-    !choice.optionPool.includes(getExactFeatOptionKey(feat))
+    exactPool &&
+    (!isNamedBackgroundFeatSlot(choice) ||
+      !feat.source ||
+      !getSourceCompatibility(feat.source, character.originSystem).compatible ||
+      !exactPool.includes(getExactFeatOptionKey(feat)))
   )
     return { characterPatch: {}, provenanceUpdate: ledger }
 
@@ -171,6 +183,7 @@ export function resolveFeatChoiceCommand(
               entry,
               nextRefs.map((ref) => ref.name),
             ),
+            ...(exactPool && { optionPool: exactPool }),
             selectedRefs: nextRefs,
           }
         : entry,

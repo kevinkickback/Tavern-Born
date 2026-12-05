@@ -43,7 +43,10 @@ import {
 } from '@/lib/character/featClassSlot'
 import { getFeatSetupFocusKey } from '@/lib/character/featSetupOwners'
 import { getReadinessFocus } from '@/lib/navigation/readinessFocus'
-import { getFeatSelectionKey, hasExactFeatOptions } from '@/lib/provenance/featSelectionIdentity'
+import {
+  getFeatSelectionKey,
+  isExactOriginFeatChoice,
+} from '@/lib/provenance/featSelectionIdentity'
 import { dismissConfirmation, isConfirmationDismissed } from '@/lib/storage/hints'
 import { cn } from '@/lib/utils'
 import { isClassAsiFeatForSlot } from '@/pages/build/class/model/asi'
@@ -675,7 +678,7 @@ export function FeatsPage() {
                                   }
                                   optionsConfigured={
                                     !!selection.options &&
-                                    (!!data || !hasExactFeatOptions(choice.optionPool)) &&
+                                    (!!data || !isExactOriginFeatChoice(choice)) &&
                                     (!needsOptions ||
                                       isSetupComplete(selection, selection.options, {
                                         provenanceChoiceId: choice.id,

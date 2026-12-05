@@ -90,7 +90,10 @@ import {
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { renderEntriesToText } from '@/lib/entryText'
 import { resolveFixedFeatGrant } from '@/lib/featGrants'
-import { getFeatSelectionKey, hasExactFeatOptions } from '@/lib/provenance/featSelectionIdentity'
+import {
+  getFeatSelectionKey,
+  isExactOriginFeatChoice,
+} from '@/lib/provenance/featSelectionIdentity'
 import { toDisplayName } from '@/lib/provenance/normalization'
 import type {
   Background5e,
@@ -835,7 +838,7 @@ function getSheetFeats(
   for (const choice of character.provenance?.choices ?? []) {
     if (choice.domain !== 'feats' || !ORIGIN_FEAT_OWNERS.has(choice.sourceTag.sourceType)) continue
     currentFeats ??= Object.values(currentLookups.featsByKey ?? {})
-    const eligible = hasExactFeatOptions(choice.optionPool)
+    const eligible = isExactOriginFeatChoice(choice)
       ? resolveCurrentOriginFeatChoicePool(
           currentFeats,
           choice,

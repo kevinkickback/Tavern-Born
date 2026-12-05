@@ -1,4 +1,5 @@
 import { normalizeKey, normalizeOwnerIdentity } from './normalization'
+import type { ChoiceRecord } from './types'
 
 export type FeatSelectionKind = 'ordinary' | 'bonus'
 
@@ -23,6 +24,29 @@ export function getSelectedFeatOwnerKey(kind: FeatSelectionKind): string {
 
 export function getOriginFeatChoicePrefix(type: string, name: string) {
   return `${type}:${normalizeKey(name)}:feats:`
+}
+
+export function isNamedBackgroundFeatSlot(choice: ChoiceRecord) {
+  const { sourceType, sourceName } = choice.sourceTag
+  return (
+    choice.domain === 'feats' &&
+    sourceType === 'background' &&
+    choice.id === `${getOriginFeatChoicePrefix(sourceType, sourceName)}named:0` &&
+    choice.chooseCount === 1 &&
+    choice.selected.length <= 1 &&
+    (choice.selectedRefs?.length ?? 0) <= 1
+  )
+}
+
+export function isExactOriginFeatChoice(choice: ChoiceRecord) {
+  const { sourceType, sourceName } = choice.sourceTag
+  const prefix = getOriginFeatChoicePrefix(sourceType, sourceName)
+  return (
+    choice.domain === 'feats' &&
+    (hasExactFeatOptions(choice.optionPool) ||
+      choice.id.startsWith(`${prefix}named:`) ||
+      /:feats:named:[^:]*$/.test(choice.id))
+  )
 }
 
 export function isOriginFeatHistoryOwner(owner: string, origin: { type: string; name: string }) {

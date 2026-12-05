@@ -21,6 +21,7 @@ interface CharacterOptions {
   enableSourcebook?: RegExp
   chooseRaceDetails?: (dialog: Locator) => Promise<void>
   chooseBackgroundDetails?: (dialog: Locator) => Promise<void>
+  backgroundLanguages?: string[]
 }
 
 async function expectDialogFitsWindow(dialog: Locator) {
@@ -111,7 +112,7 @@ async function createCharacter(page: Page, options: CharacterOptions) {
   await dialog.getByRole('button', { name: 'Next' }).click()
   await dialog.getByRole('button', { name: options.background }).click()
 
-  for (const language of ['Dwarvish', 'Elvish']) {
+  for (const language of options.backgroundLanguages ?? ['Dwarvish', 'Elvish']) {
     await dialog.getByRole('combobox', { name: /^Language Proficiency ·/ }).click()
     await page.getByRole('option', { name: language, exact: true }).click()
   }
@@ -129,6 +130,8 @@ async function createCharacter(page: Page, options: CharacterOptions) {
       await dialog.getByRole('combobox', { name: 'Background starting equipment choice 1' }).click()
       await page.getByRole('option', { name: '50 gp', exact: true }).click()
     }
+  } else if (options.chooseBackgroundDetails) {
+    await options.chooseBackgroundDetails(dialog)
   } else {
     const symbol = dialog.getByRole('combobox', { name: /Choose holy symbol/ })
     await symbol.click()
@@ -339,7 +342,7 @@ test('creates and reloads both rules generations using only the Included SRD', a
   }
 })
 
-test('keeps the configured Aarakocra and Ruined origin choices from Creator through the PDF', async ({
+test('keeps configured origin choices from Creator through both official PDFs', async ({
   browserName: _browserName,
 }, testInfo) => {
   const dataRoot = resolve('data')
@@ -379,15 +382,20 @@ test('keeps the configured Aarakocra and Ruined origin choices from Creator thro
     await library.click()
 
     const name = 'Aarakocra Origin Journey'
-    const chooseRuinedFeat = async (name: string) => {
+    const chooseRuinedFeat = async (name: string, source = 'XPHB') => {
       const picker = page.getByRole('dialog', { name: 'Select Feats', exact: true })
+      const otherPrinting = source === 'PHB' ? 'XPHB' : 'PHB'
       await expect(
-        picker.getByRole('button', { name: /^(Alert|Skilled|Tough)\s+XPHB/i }),
+        picker.getByRole('button', {
+          name: new RegExp(`^(Alert|Skilled|Tough)\\s+${source}`, 'i'),
+        }),
       ).toHaveCount(3)
       await expect(
-        picker.getByRole('button', { name: /^(Alert|Skilled|Tough)\s+PHB/i }),
+        picker.getByRole('button', {
+          name: new RegExp(`^(Alert|Skilled|Tough)\\s+${otherPrinting}`, 'i'),
+        }),
       ).toHaveCount(0)
-      await picker.getByRole('button', { name: new RegExp(`^${name}\\s+XPHB`, 'i') }).click()
+      await picker.getByRole('button', { name: new RegExp(`^${name}\\s+${source}`, 'i') }).click()
       await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
     }
     await createCharacter(page, {
@@ -512,21 +520,25 @@ test('keeps the configured Aarakocra and Ruined origin choices from Creator thro
     const spellPreview = page.getByRole('dialog', { name: 'Gust of Wind preview' })
     await expect(spellPreview.getByText(/^PHB p\. \d+$/)).toBeVisible()
 
-    await page.getByRole('button', { name: 'Character Sheet' }).click()
-    await page.getByRole('link', { name: '5.5e (2024) Wizards of the Coast' }).click()
-    await page.getByRole('button', { name: 'Generate Preview' }).click()
-    const pdfPath = testInfo.outputPath('aarakocra.pdf')
-    await app.evaluate(({ session }, path) => {
-      session.defaultSession.once('will-download', (_event, item) => item.setSavePath(path))
-    }, pdfPath)
-    await page.getByRole('button', { name: 'Download PDF', exact: true }).click({ timeout: 60_000 })
-    const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
-    if (await preflight.isVisible()) {
-      await preflight.getByRole('button', { name: 'Download PDF' }).click()
+    const exportSheet = async (template: string, filename: string) => {
+      await page.getByRole('button', { name: 'Character Sheet' }).click()
+      await page.getByRole('link', { name: template }).click()
+      await page.getByRole('button', { name: 'Generate Preview' }).click()
+      const pdfPath = testInfo.outputPath(filename)
+      await app.evaluate(({ session }, path) => {
+        session.defaultSession.once('will-download', (_event, item) => item.setSavePath(path))
+      }, pdfPath)
+      await page
+        .getByRole('button', { name: 'Download PDF', exact: true })
+        .click({ timeout: 60_000 })
+      const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
+      if (await preflight.isVisible()) {
+        await preflight.getByRole('button', { name: 'Download PDF' }).click()
+      }
+      await expect.poll(() => existsSync(pdfPath)).toBe(true)
+      return (await PDFDocument.load(await readFile(pdfPath))).getForm()
     }
-    await expect.poll(() => existsSync(pdfPath)).toBe(true)
-    const document = await PDFDocument.load(await readFile(pdfPath))
-    const form = document.getForm()
+    const form = await exportSheet('5.5e (2024) Wizards of the Coast', 'aarakocra.pdf')
     expect(form.getTextField('Text_2').getText()).toBe('Ruined')
     expect(form.getTextField('Text_3').getText()).toBe('Aarakocra')
     expect(form.getTextField('Text_60').getText()).toMatch(
@@ -536,6 +548,51 @@ test('keeps the configured Aarakocra and Ruined origin choices from Creator thro
     expect(form.getTextField('Text_230').getText()).toBe('Wisdom')
     expect(form.getTextField('Text_122').getText()).toBe('Gust of Wind')
     expect(form.getTextField('Text_92').getText()).toBe('2')
+
+    await library.click()
+    const classicName = 'Legacy Ruined Origin Journey'
+    await createCharacter(page, {
+      name: classicName,
+      ruleset: /5e Legacy/,
+      race: /Half-Orc\s+PHB/,
+      className: /Fighter\s+PHB/,
+      background: /Ruined\s+BMT/,
+      enableSourcebook: /The Book of Many Things\s+BMT/,
+      backgroundLanguages: ['Dwarvish'],
+      chooseBackgroundDetails: async (dialog) => {
+        await dialog.getByRole('combobox', { name: /^Tool Proficiency ·/ }).click()
+        await page.getByRole('option', { name: 'Dice Set', exact: true }).click()
+        await dialog.getByRole('button', { name: 'Choose feat', exact: true }).click()
+        await chooseRuinedFeat('Alert', 'PHB')
+      },
+    })
+    const readClassic = async () =>
+      characterPersistenceSchema
+        .array()
+        .parse(await readPersistedCharacters(page))
+        .find((character) => character.name === classicName)
+    await expect
+      .poll(async () => {
+        const saved = await readClassic()
+        return saved && originChoice(saved)?.selectedRefs
+      })
+      .toEqual([{ name: 'Alert', source: 'PHB' }])
+    const classic = (await readClassic())!
+    expect(backgroundFeats(classic)).toEqual(['alert'])
+    const initiative = `+${Math.floor((classic.abilityScores.dexterity - 10) / 2) + 5}`
+
+    await page.reload()
+    await library.click()
+    await openCharacter(page, classicName)
+    const summary = page.getByRole('region', { name: 'Character overview' })
+    await expect(summary.getByText('Initiative', { exact: true }).locator('..')).toContainText(
+      initiative,
+    )
+    const legacyForm = await exportSheet('5e (2014) Wizards of the Coast', 'ruined-2014.pdf')
+    expect(legacyForm.getTextField('Initiative').getText()).toBe(initiative)
+    expect(legacyForm.getTextField('Feat+Traits').getText()).toMatch(
+      /^Alert:[^\n]*\+5 bonus to initiative\./m,
+    )
   } finally {
     await app.close()
   }

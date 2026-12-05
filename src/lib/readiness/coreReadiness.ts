@@ -29,7 +29,10 @@ import {
   featSetupReadinessId,
   provenanceChoiceReadinessId,
 } from '@/lib/navigation/readinessFocus'
-import { getFeatSelectionKey, hasExactFeatOptions } from '@/lib/provenance/featSelectionIdentity'
+import {
+  getFeatSelectionKey,
+  isExactOriginFeatChoice,
+} from '@/lib/provenance/featSelectionIdentity'
 import { normalizeGenericToolChoice } from '@/lib/provenance/normalization'
 import type { ChoiceRecord } from '@/lib/provenance/types'
 import type { Feat5e } from '@/types/5etools'
@@ -155,8 +158,7 @@ function isUnavailableExactOriginFeatChoice(
   choice: ChoiceRecord,
   originLookups: EntityLookupSet | undefined,
 ) {
-  if (choice.domain !== 'feats' || !originLookups || !hasExactFeatOptions(choice.optionPool))
-    return false
+  if (!originLookups || !isExactOriginFeatChoice(choice)) return false
   const { eligibleFeats } = resolveCurrentOriginFeatChoicePool(
     Object.values(originLookups.featsByKey ?? {}),
     choice,

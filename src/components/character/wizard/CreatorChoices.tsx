@@ -27,7 +27,10 @@ import { getFeatChoiceSelectedRefs } from '@/lib/character/commands/featCommandS
 import { resolveConcreteToolChoiceCommand } from '@/lib/character/commands/featCommands'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { getFixedSpellcastingClass } from '@/lib/featGrants'
-import { getFeatSelectionKey, hasExactFeatOptions } from '@/lib/provenance/featSelectionIdentity'
+import {
+  getFeatSelectionKey,
+  isExactOriginFeatChoice,
+} from '@/lib/provenance/featSelectionIdentity'
 import { normalizeKey } from '@/lib/provenance/normalization'
 import { savedSelectionsFirst } from '@/lib/selectionOrder'
 import { NativeRacialSpellControls } from '@/pages/spells/components/NativeRacialSpellControls'
@@ -154,7 +157,7 @@ export function CreatorChoices({
     openingFeat &&
     resolveCurrentOriginFeatChoicePool(rules.feats, openingFeat, character, rules.backgrounds)
   const activeFeat =
-    openingFeat && hasExactFeatOptions(openingFeat.optionPool) && !featPool?.eligibleFeats.length
+    openingFeat && isExactOriginFeatChoice(openingFeat) && !featPool?.eligibleFeats.length
       ? undefined
       : openingFeat
   const snapshot = buildPrerequisiteSnapshot({
@@ -184,7 +187,7 @@ export function CreatorChoices({
         const owner = `${sourceTag.sourceName}${sourceTag.sourceRef ? ` (${sourceTag.sourceRef})` : ''}`
         if (domain === 'feats') {
           const existing = getFeatChoiceSelectedRefs(choice)[0]
-          const exactPool = hasExactFeatOptions(choice.optionPool)
+          const exactPool = isExactOriginFeatChoice(choice)
             ? resolveCurrentOriginFeatChoicePool(rules.feats, choice, character, rules.backgrounds)
                 .eligibleFeats
             : undefined

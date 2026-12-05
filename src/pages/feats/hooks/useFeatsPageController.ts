@@ -36,7 +36,10 @@ import {
   getFixedSpellcastingClass,
   resolveFixedFeatGrant,
 } from '@/lib/featGrants'
-import { type FeatSelectionKind, hasExactFeatOptions } from '@/lib/provenance/featSelectionIdentity'
+import {
+  type FeatSelectionKind,
+  isExactOriginFeatChoice,
+} from '@/lib/provenance/featSelectionIdentity'
 import type { ChoiceRecord, SourceTag } from '@/lib/provenance/types'
 import { isHintDismissed, setHintDismissed } from '@/lib/storage/hints'
 import { getAsiFeatSlots } from '@/pages/build/class/model/pageUtils'
@@ -141,7 +144,7 @@ export function useFeatsPageController() {
     selection: { name: string; source?: string },
   ) => {
     const candidates =
-      character && hasExactFeatOptions(choice.optionPool)
+      character && isExactOriginFeatChoice(choice)
         ? resolveCurrentOriginFeatChoicePool(feats, choice, character, backgrounds).eligibleFeats
         : feats
     return candidates.find(
@@ -854,7 +857,7 @@ export function useFeatsPageController() {
     selectedFeat &&
     resolvedOriginChoices.find(
       (choice) =>
-        hasExactFeatOptions(choice.optionPool) &&
+        isExactOriginFeatChoice(choice) &&
         getFeatCardOwnerKey({ ...selectedFeat, provenanceChoiceId: choice.id }) ===
           selectedFeat.ownerKey,
     )

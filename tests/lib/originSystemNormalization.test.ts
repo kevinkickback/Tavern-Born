@@ -151,7 +151,7 @@ describe('originSystem normalization', () => {
     })
     ledger = ensureOriginLanguageBaseline(ledger, '2024')
 
-    expect(countOriginFeatUnits(ledger, '2024')).toBe(1)
+    expect(countOriginFeatUnits(ledger)).toBe(1)
     expect(() => ensureOriginSystemInvariants(ledger, '2024')).not.toThrow()
   })
 
@@ -192,7 +192,7 @@ describe('originSystem normalization', () => {
 
     // Invariants must still hold with exactly one origin feat (from background)
     expect(() => ensureOriginSystemInvariants(ledger, '2024')).not.toThrow()
-    expect(countOriginFeatUnits(ledger, '2024')).toBe(1)
+    expect(countOriginFeatUnits(ledger)).toBe(1)
   })
 
   test('2014: invariants hold after switching background — no stale ASI/feat grants', () => {

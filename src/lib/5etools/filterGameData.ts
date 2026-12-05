@@ -1,8 +1,13 @@
+import { projectBackgroundFeatReprints } from '@/lib/5etools/backgroundRuleNormalization'
 import { createEmptyGameData } from '@/lib/5etools/emptyGameData'
 import { DataFilter } from '@/lib/5etools/filters'
 import { buildLegacySubclassChoiceCatalogs } from '@/lib/5etools/legacySubclassChoices'
 import { filterCharacterItems } from '@/lib/5etools/playerItemAvailability'
-import { buildSuppressedKeys, collectReprintableEntities } from '@/lib/5etools/reprints'
+import {
+  buildDirectReprintReferences,
+  buildSuppressedKeys,
+  collectReprintableEntities,
+} from '@/lib/5etools/reprints'
 import {
   XPHB_LEGACY_FEAT_KEYS,
   XPHB_LEGACY_RACE_KEYS,
@@ -68,10 +73,16 @@ export function filterGameData(
 
   const races = gameData.races ?? []
   const classes = gameData.classes ?? []
-  const backgrounds = gameData.backgrounds ?? []
   const organizations = gameData.organizations ?? []
   const spells = gameData.spells ?? []
   const feats = gameData.feats ?? []
+  const backgrounds =
+    originSystem === '2024'
+      ? projectBackgroundFeatReprints(
+          gameData.backgrounds ?? [],
+          buildDirectReprintReferences(feats, 'PHB', 'XPHB'),
+        )
+      : (gameData.backgrounds ?? [])
   const items = gameData.items ?? []
   const itemsBase = gameData.itemsBase ?? []
   const itemMasteries = gameData.itemMasteries ?? []

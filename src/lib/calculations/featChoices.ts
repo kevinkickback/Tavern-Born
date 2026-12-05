@@ -1,11 +1,14 @@
-import { getRevisedBackgroundFeatAlternatives } from '@/lib/5etools/backgroundRuleNormalization'
+import { getBackgroundFeatChoice } from '@/lib/5etools/backgroundRuleNormalization'
 import {
   getExactFeatOptionKey,
   getFeatSelectionKey,
   hasExactFeatOptions,
+  isExactOriginFeatChoice,
+  isNamedBackgroundFeatSlot,
 } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { ChoiceRecord } from '@/lib/provenance/types'
+import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type { Background5e, Feat5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 
@@ -29,22 +32,23 @@ export function buildFeatModalFeats<T extends { name: string; source?: string }>
 export interface FeatChoicePoolResolution {
   eligibleFeats: Feat5e[]
   initialFilters?: Record<string, Set<string>>
+  exactOptionPool?: string[]
 }
 
 export function resolveCurrentOriginFeatChoicePool(
   feats: Feat5e[],
   choice: ChoiceRecord,
-  character: Pick<Character, 'background' | 'backgroundSource' | 'originSystem'>,
+  character: Pick<Character, 'background' | 'backgroundSource' | 'originSystem' | 'provenance'>,
   backgrounds: readonly Background5e[],
 ): FeatChoicePoolResolution {
-  if (!hasExactFeatOptions(choice.optionPool))
-    return resolveFeatChoicePool(feats, choice.optionPool)
+  if (!isExactOriginFeatChoice(choice)) return resolveFeatChoicePool(feats, choice.optionPool)
 
   const name = normalizeOwnerIdentity(choice.sourceTag.sourceName)
   const source = normalizeOwnerIdentity(choice.sourceTag.sourceRef)
   if (
-    character.originSystem !== '2024' ||
-    choice.sourceTag.sourceType !== 'background' ||
+    !isNamedBackgroundFeatSlot(choice) ||
+    character.provenance.choices.filter(({ id, domain }) => id === choice.id && domain === 'feats')
+      .length !== 1 ||
     name !== normalizeOwnerIdentity(character.background) ||
     source !== normalizeOwnerIdentity(character.backgroundSource)
   )
@@ -55,13 +59,16 @@ export function resolveCurrentOriginFeatChoicePool(
       normalizeOwnerIdentity(background.name) === name &&
       normalizeOwnerIdentity(background.source) === source,
   )
-  const declaration = matches.length === 1 && getRevisedBackgroundFeatAlternatives(matches[0])
+  const declaration =
+    matches.length === 1 && getBackgroundFeatChoice(matches[0], character.originSystem)
   const pool = declaration
     ? declaration.oneFromExactFeats
+        .filter(({ source }) => getSourceCompatibility(source, character.originSystem).compatible)
         .map(getExactFeatOptionKey)
-        .filter((key) => choice.optionPool.includes(key))
     : []
-  return pool.length ? resolveFeatChoicePool(feats, pool) : { eligibleFeats: [] }
+  return pool.length
+    ? { ...resolveFeatChoicePool(feats, pool), exactOptionPool: pool }
+    : { eligibleFeats: [], exactOptionPool: [] }
 }
 
 export function resolveFeatChoicePool(

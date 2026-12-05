@@ -4,11 +4,12 @@ import { isSameGrantSource } from '@/lib/character/commands/featCommandIdentity'
 import { getFeatClassSlot } from '@/lib/character/featClassSlot'
 import { getCurrentOriginFeatGrants } from '@/lib/character/featPrerequisiteEvidence'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
+import { isExactOriginFeatChoice } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Feat5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import type { CharacterEffect } from '@/types/effects'
-import { resolveFeatChoicePool } from './featChoices'
+import { resolveCurrentOriginFeatChoicePool } from './featChoices'
 
 const CLASSIC_ALERT = { name: 'Alert', source: 'PHB' }
 const CLASSIC_ALERT_INITIATIVE = 'You gain a +5 bonus to initiative.'
@@ -40,7 +41,7 @@ export function deriveClassicAlertInitiative(
   if (!declaresBonus) return []
 
   const selected = getFeatSetupOwners(character, [alert]).some(({ target, data, provider }) => {
-    // Ruined's background alternatives appear as fixed tags without recording an election.
+    // A fixed tag does not establish a player election.
     if (!data || provider) return false
     if (target.provenanceChoiceId) {
       const savedChoices = character.provenance.choices.filter(
@@ -57,7 +58,12 @@ export function deriveClassicAlertInitiative(
         saved.selectedRefs?.length === saved.selected.length &&
         saved.selected.some((name) => normalizeOwnerIdentity(name) === 'alert') &&
         saved.selected.length <= current.chooseCount &&
-        resolveFeatChoicePool([alert], current.optionPool).eligibleFeats.length === 1
+        resolveCurrentOriginFeatChoicePool(
+          [alert],
+          isExactOriginFeatChoice(current) ? saved : current,
+          character,
+          Object.values(lookups.backgroundsByKey ?? {}),
+        ).eligibleFeats.length === 1
       )
     }
     const slot = getFeatClassSlot(target)

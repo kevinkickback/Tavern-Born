@@ -14,7 +14,7 @@ import {
 } from '@/lib/5etools/entityResolvers'
 import { getEarnedSubclassFeatureSource } from '@/lib/5etools/ownedSubclassFeature'
 import { collectUnconditionalFeatureReferences } from '@/lib/5etools/unconditionalFeatureReferences'
-import { resolveFeatChoicePool } from '@/lib/calculations/featChoices'
+import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import {
   normalizeBackgroundForOriginSystem,
   normalizeRaceSelectionForOriginSystem,
@@ -22,7 +22,10 @@ import {
 import type { PrereqCharacterSnapshot } from '@/lib/calculations/prerequisiteRules'
 import { getTotalClassLevels } from '@/lib/characterUtils'
 import { applyFeatGrantBlocks } from '@/lib/provenance/applyFeatAndOptionalFeatureGrants'
-import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import {
+  getFeatSelectionKey,
+  isExactOriginFeatChoice,
+} from '@/lib/provenance/featSelectionIdentity'
 import { emptyProvenance } from '@/lib/provenance/ledger'
 import { normalizeOwnerIdentity as norm, normalizeKey } from '@/lib/provenance/normalization'
 import type { Class5e, Feat5e } from '@/types/5etools'
@@ -245,7 +248,12 @@ export function getFeatPrerequisiteEvidence(
           data &&
           currentChoice &&
           choice.selected.length <= currentChoice.chooseCount &&
-          resolveFeatChoicePool([data], currentChoice.optionPool).eligibleFeats.length === 1
+          resolveCurrentOriginFeatChoicePool(
+            [data],
+            isExactOriginFeatChoice(currentChoice) ? choice : currentChoice,
+            character,
+            Object.values(originLookups?.backgroundsByKey ?? {}),
+          ).eligibleFeats.length === 1
         ))
     ) {
       unverifiedFeats.add(key)

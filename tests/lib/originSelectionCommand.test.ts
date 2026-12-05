@@ -1,22 +1,28 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
+import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import {
   resolveCurrentOriginFeatChoicePool,
   resolveFeatChoicePool,
 } from '@/lib/calculations/featChoices'
+import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { synchronizeCreatorRaceChoices } from '@/lib/character/commands/creatorRaceChoices'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
   commitFeatOptionsCommand,
   resolveFeatChoiceCommand,
 } from '@/lib/character/commands/featCommands'
-import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
+import {
+  buildInitialCharacter,
+  getInitialEquipmentPolicy,
+} from '@/lib/character/commands/originSelectionCommand'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { getCharacterReadiness } from '@/lib/readiness/characterReadiness'
 import type { Background5e, Class5e, Feat5e, Race5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
+import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
 const RACE: Race5e = { name: 'Human', source: 'XPHB' }
 const CLASS_ENTITY = { name: 'Cleric', source: 'XPHB' } as unknown as Class5e
@@ -35,21 +41,48 @@ test('reopens one Rewarded feat with its setup and retracts only that choice on 
     feats: [{ 'lucky|phb': true }, { 'magic initiate|phb': true }, { 'skilled|phb': true }],
     entries: [
       {
+        type: 'entries',
         name: "Feature: Fortune's Favor",
+        data: { isFeature: true },
         entries: [
           'You gain the {@feat Lucky}, {@feat Magic Initiate}, or {@feat Skilled} feat (your choice).',
         ],
       },
     ],
   }
+  const skilled = { name: 'Skilled', source: 'XPHB' }
+  const oldSkilled = { ...skilled, source: 'PHB' }
+  const lucky = { name: 'Lucky', source: 'XPHB' }
+  const magicInitiate = { name: 'Magic Initiate', source: 'XPHB' }
+  const unrelated = { name: 'Tough', source: 'XPHB' }
+  const options = [skilled, lucky, magicInitiate]
+  const catalog = makeGameDataFixture({
+    backgrounds: [background],
+    feats: [
+      ...options,
+      ...options.map(({ name }) => ({ name, source: 'PHB', reprintedAs: [`${name}|XPHB`] })),
+    ],
+  })
+  const revisedBackground = filterCharacterGameData(catalog, {
+    originSystem: '2024',
+    allowedSources: ['BMT'],
+  }).backgrounds[0]
   const build = (originSystem: '2014' | '2024') =>
     buildInitialCharacter(
-      { initial: { name: 'Rewarded Origin Journey', originSystem }, background },
+      {
+        initial: { name: 'Rewarded Origin Journey', originSystem },
+        background: originSystem === '2024' ? revisedBackground : background,
+      },
       new Map(),
       resolveRaceChoiceOptions,
     )
   const classic = build('2014')
-  expect(classic.provenance.choices.filter(({ domain }) => domain === 'feats')).toEqual([])
+  const classicChoice = classic.provenance.choices.find(({ domain }) => domain === 'feats')!
+  expect(classicChoice.chooseCount).toBe(1)
+  expect(
+    resolveCurrentOriginFeatChoicePool([oldSkilled, skilled], classicChoice, classic, [background])
+      .eligibleFeats,
+  ).toEqual([oldSkilled])
 
   const draft = build('2024')
   expect(draft.provenance.feats).toEqual({})
@@ -62,11 +95,7 @@ test('reopens one Rewarded feat with its setup and retracts only that choice on 
     sourceTag: { sourceRef: 'BMT' },
   })
 
-  const skilled = { name: 'Skilled', source: 'XPHB' }
-  const oldSkilled = { ...skilled, source: 'PHB' }
-  const lucky = { name: 'Lucky', source: 'XPHB' }
-  const magicInitiate = { name: 'Magic Initiate', source: 'XPHB' }
-  const unrelated = { name: 'Tough', source: 'XPHB' }
+  expect(classicChoice.id).toBe(choice.id)
   expect(
     resolveFeatChoicePool([oldSkilled, skilled, lucky, magicInitiate, unrelated], choice.optionPool)
       .eligibleFeats,
@@ -103,6 +132,53 @@ test('reopens one Rewarded feat with its setup and retracts only that choice on 
       resolveFeatChoiceCommand(reopened, reopened.provenance, choice.id, invalid).provenanceUpdate,
     ).toBe(reopened.provenance)
   }
+  const reapplied = applyCharacterCommandResult(
+    reopened,
+    applyBackgroundSelectionCommand(
+      reopened,
+      reopened.provenance,
+      background,
+      [],
+      new Map(),
+      undefined,
+      getInitialEquipmentPolicy(reopened, background, 'background', {
+        rawItems: [],
+        availableItems: [],
+        classes: [],
+        backgrounds: [background],
+        itemTypes: {},
+      }),
+    ),
+  )
+  expect(reapplied.provenance.choices.find(({ id }) => id === choice.id)).toEqual(
+    reopened.provenance.choices.find(({ id }) => id === choice.id),
+  )
+  expect(
+    resolveCurrentOriginFeatChoicePool([oldSkilled, skilled], choice, reapplied, [background])
+      .eligibleFeats,
+  ).toEqual([])
+
+  const pending = buildInitialCharacter(
+    { initial: { name: 'No published reprints yet', originSystem: '2024' }, background },
+    new Map(),
+    resolveRaceChoiceOptions,
+  )
+  const pendingChoice = pending.provenance.choices.find(({ id }) => id === choice.id)!
+  const restoredPool = resolveCurrentOriginFeatChoicePool([skilled], pendingChoice, pending, [
+    revisedBackground,
+  ])
+  expect(restoredPool.eligibleFeats).toEqual([skilled])
+  const afterRestore = resolveFeatChoiceCommand(
+    pending,
+    pending.provenance,
+    choice.id,
+    skilled,
+    restoredPool.exactOptionPool,
+  )
+  expect(afterRestore.provenanceUpdate.choices.find(({ id }) => id === choice.id)).toMatchObject({
+    optionPool: choice.optionPool,
+    selectedRefs: [skilled],
+  })
 
   const currentFeat = {
     ...skilled,
@@ -110,7 +186,51 @@ test('reopens one Rewarded feat with its setup and retracts only that choice on 
     skillToolLanguageProficiencies: [{ choose: [{ from: ['anySkill', 'anyTool'], count: 3 }] }],
   }
   const withoutBackground = { featsByKey: { 'Skilled|XPHB': currentFeat } }
-  const restored = { ...withoutBackground, backgroundsByKey: { 'Rewarded|BMT': background } }
+  const restored = { ...withoutBackground, backgroundsByKey: { 'Rewarded|BMT': revisedBackground } }
+  const withoutSavedPool = { ...choice, optionPool: [] }
+  expect(
+    resolveCurrentOriginFeatChoicePool([currentFeat, unrelated], withoutSavedPool, reopened, [
+      revisedBackground,
+    ]).eligibleFeats,
+  ).toEqual([currentFeat])
+  const duplicate = {
+    ...reopened,
+    provenance: { ...reopened.provenance, choices: [choice, choice] },
+  }
+  expect(
+    resolveCurrentOriginFeatChoicePool([currentFeat], choice, duplicate, [revisedBackground])
+      .eligibleFeats,
+  ).toEqual([])
+  const colonOwner: Background5e = {
+    ...background,
+    name: 'Past:feats:named: Echo',
+    feats: [{ anyFromCategory: { category: ['DG'] } }],
+  }
+  const withCategory = buildInitialCharacter(
+    { initial: { originSystem: '2024' }, background: colonOwner },
+    new Map(),
+    resolveRaceChoiceOptions,
+  )
+  const categoryChoice = withCategory.provenance.choices.find(({ domain }) => domain === 'feats')!
+  const categoryFeat = { name: 'Example Dark Gift', source: 'RHW', category: 'DG' }
+  expect(
+    resolveCurrentOriginFeatChoicePool([categoryFeat], categoryChoice, withCategory, [colonOwner])
+      .eligibleFeats,
+  ).toEqual([categoryFeat])
+  for (const invalidSlot of [
+    { ...choice, id: choice.id.replace(/0$/, '9') },
+    { ...choice, chooseCount: 2 },
+  ]) {
+    expect(
+      resolveCurrentOriginFeatChoicePool([currentFeat], invalidSlot, reopened, [revisedBackground])
+        .eligibleFeats,
+    ).toEqual([])
+    const invalidProvenance = { ...reopened.provenance, choices: [invalidSlot] }
+    expect(
+      resolveFeatChoiceCommand(reopened, invalidProvenance, invalidSlot.id, skilled)
+        .provenanceUpdate,
+    ).toBe(invalidProvenance)
+  }
   const loss = createCharacterCalculationContext(reopened, withoutBackground, restored)
   const readiness = { includeBuildChoices: true, featsByKey: withoutBackground.featsByKey }
   const review = getCharacterReadiness(reopened, { ...readiness, calculation: loss })
@@ -127,7 +247,7 @@ test('reopens one Rewarded feat with its setup and retracts only that choice on 
     resolveCurrentOriginFeatChoicePool([currentFeat, lucky], choice, reopened, []).eligibleFeats,
   ).toEqual([])
   expect(
-    resolveCurrentOriginFeatChoicePool([currentFeat, lucky], choice, reopened, [background])
+    resolveCurrentOriginFeatChoicePool([currentFeat, lucky], choice, reopened, [revisedBackground])
       .eligibleFeats,
   ).toEqual([currentFeat, lucky])
   expect(createCharacterSheetViewModel(reopened, restored, withoutBackground).feats).toMatchObject([

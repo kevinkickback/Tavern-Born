@@ -251,14 +251,10 @@ function resolveGraph(entities: ReprintableEntity[]) {
     for (const target of resolved)
       reverse.set(target.key, [...(reverse.get(target.key) ?? []), key])
   }
-  return { nodes, edges, reverse }
+  return { nodes, edges, reverse, declarations, requests }
 }
 
-function usableReprint(
-  key: string,
-  graph: ReturnType<typeof resolveGraph>,
-  allowed: ReadonlySet<string>,
-): boolean {
+function getReprintAncestors(key: string, graph: ReturnType<typeof resolveGraph>): Set<string> {
   const ancestors = new Set([key])
   const pendingAncestors = [key]
   for (let next = pendingAncestors.pop(); next !== undefined; next = pendingAncestors.pop())
@@ -267,6 +263,45 @@ function usableReprint(
         ancestors.add(parent)
         pendingAncestors.push(parent)
       }
+  return ancestors
+}
+
+/** Resolve an authored, unambiguous direct replacement within a core book family. */
+export function buildDirectReprintReferences(
+  entities: ReprintableEntity[],
+  source: string,
+  destination: string,
+): Map<string, { name: string; source: string }> {
+  const graph = resolveGraph(entities)
+  const result = new Map<string, { name: string; source: string }>()
+  for (const [key, node] of graph.nodes) {
+    if (node.source !== source) continue
+    const declaration = graph.declarations.get(key)
+    if (!declaration) continue
+    const targets = [
+      ...new Set(
+        (graph.requests.get(declaration) ?? [])
+          .filter((target) => target.source === destination)
+          .map((target) => target.key.toLowerCase()),
+      ),
+    ]
+    if (targets.length !== 1 || getReprintAncestors(key, graph).has(targets[0])) continue
+    const target = graph.nodes.get(targets[0])
+    if (target)
+      result.set(key, {
+        name: target.key.slice(0, target.key.lastIndexOf('|')),
+        source: target.source,
+      })
+  }
+  return result
+}
+
+function usableReprint(
+  key: string,
+  graph: ReturnType<typeof resolveGraph>,
+  allowed: ReadonlySet<string>,
+): boolean {
+  const ancestors = getReprintAncestors(key, graph)
   const visited = new Set([key])
   const pending = [key]
   for (let next = pending.pop(); next !== undefined; next = pending.pop())

@@ -1,6 +1,9 @@
 import { ABILITY_CATALOG_FALLBACK, ORIGIN_BACKGROUND_FALLBACK } from '@/lib/5etools/rulesetMetadata'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type { Background5e } from '@/types/5etools'
+import type { OriginSystem } from '@/types/character'
+import { splitInlineTagSegments } from './inlineTagSegments'
 import { asArray, asObject } from './parsers/shared'
 
 export interface NormalizedBackgroundOriginRules {
@@ -28,54 +31,108 @@ const FALLBACK_FEATS = [
   },
 ]
 
-// BMT expresses these alternatives as separate singleton blocks. The PHB feat records
-// explicitly identify these exact XPHB printings as their revised counterparts.
-const BMT_FEAT_ALTERNATIVES = {
-  ruined: { feature: 'Feature: Still Standing', names: ['Alert', 'Skilled', 'Tough'] },
-  rewarded: { feature: "Feature: Fortune's Favor", names: ['Lucky', 'Magic Initiate', 'Skilled'] },
-} as const
+interface ExactBackgroundFeat {
+  name: string
+  source: string
+}
 
-export function getRevisedBackgroundFeatAlternatives(background: Background5e) {
-  if (background.sourceIdentityConflict || normalizeOwnerIdentity(background.source) !== 'bmt')
-    return undefined
-  const name = normalizeOwnerIdentity(background.name)
-  if (name !== 'ruined' && name !== 'rewarded') return undefined
-  const { feature, names } = BMT_FEAT_ALTERNATIVES[name]
-  const blocks = asArray(background.feats)
-  const keys = blocks.map((block) => {
+// Applied only to a character's catalog view. Raw data and persisted choices keep their identities.
+const revisedBackgroundFeatChoice = Symbol('revised background feat choice')
+type ProjectedBackground = Background5e & { [revisedBackgroundFeatChoice]?: ExactBackgroundFeat[] }
+
+const featKey = (name: string, source: string) =>
+  `${normalizeOwnerIdentity(name)}|${normalizeOwnerIdentity(source)}`
+
+function getAuthoredBackgroundFeatChoice(
+  background: Background5e,
+): ExactBackgroundFeat[] | undefined {
+  if (background.sourceIdentityConflict) return undefined
+  const keys = asArray(background.feats).flatMap((block) => {
     const entries = Object.entries(asObject(block))
-    return entries.length === 1 && entries[0][1] === true
-      ? normalizeOwnerIdentity(entries[0][0])
-      : undefined
+    return entries.length === 1 && entries[0][1] === true && /^[^;|]+\|[^|]+$/.test(entries[0][0])
+      ? [normalizeOwnerIdentity(entries[0][0])]
+      : []
   })
   if (
-    keys.length !== names.length ||
-    !names.every((feat) => keys.includes(`${feat.toLowerCase()}|phb`))
+    keys.length < 2 ||
+    keys.length !== background.feats?.length ||
+    new Set(keys).size !== keys.length
   )
     return undefined
-  const featureEntries = asArray(background.entries)
+
+  const declarations = asArray(background.entries)
     .map(asObject)
-    .filter((entry) => entry.name === feature)
+    .flatMap((section) =>
+      section.type === 'entries' && asObject(section.data).isFeature === true
+        ? asArray(section.entries).flatMap((line) =>
+            typeof line === 'string'
+              ? Array.from(
+                  line.matchAll(
+                    /(?:^|[.!?])\s*You gain the (.+?) feat \(your choice\)(?=[.!?]|$)/gi,
+                  ),
+                  (match) => match[1],
+                )
+              : [],
+          )
+        : [],
+    )
+  if (declarations.length !== 1) return undefined
+
+  // The tags must be the whole list and be joined by an authored disjunction.
+  const list = /^(?:\{@feat [^{}]+\}, )*\{@feat [^{}]+\},? or \{@feat [^{}]+\}$/i
+  if (!list.test(declarations[0])) return undefined
+  const references = splitInlineTagSegments(declarations[0]).flatMap(({ tag }) => {
+    if (tag?.name.toLowerCase() !== 'feat' || tag.fields.length > 3) return []
+    const [name, source] = tag.fields
+    return name?.trim() ? [{ name: name.trim(), source: source?.trim() || 'PHB' }] : []
+  })
+  const declaredKeys = references.map(({ name, source }) => featKey(name, source))
+  return references.length === keys.length &&
+    new Set(declaredKeys).size === keys.length &&
+    declaredKeys.every((key) => keys.includes(key))
+    ? references
+    : undefined
+}
+
+export function projectBackgroundFeatReprints(
+  backgrounds: Background5e[],
+  reprints: ReadonlyMap<string, ExactBackgroundFeat>,
+): Background5e[] {
+  return backgrounds.map((background): ProjectedBackground => {
+    const choice = getAuthoredBackgroundFeatChoice(background)
+    if (!choice) return background
+    const projected = new Map<string, ExactBackgroundFeat>()
+    for (const feat of choice) {
+      const target = reprints.get(featKey(feat.name, feat.source)) ?? feat
+      projected.set(featKey(target.name, target.source), target)
+    }
+    return { ...background, [revisedBackgroundFeatChoice]: [...projected.values()] }
+  })
+}
+
+export function getBackgroundFeatChoice(
+  background: ProjectedBackground,
+  originSystem: OriginSystem,
+) {
+  if (background.sourceIdentityConflict) return undefined
   if (
-    featureEntries.length !== 1 ||
-    !asArray(featureEntries[0].entries).some((line) => {
-      if (typeof line !== 'string') return false
-      const declaration = /You gain the (.+?) feat \(your choice\)/.exec(line)?.[1]
-      if (!declaration) return false
-      const refs = Array.from(
-        declaration.matchAll(/\{@feat ([^|}]+)(?:\|([^}]+))?\}/g),
-        ([, feat, source]) =>
-          `${normalizeOwnerIdentity(feat)}|${normalizeOwnerIdentity(source ?? 'PHB')}`,
-      )
-      return (
-        refs.length === keys.length &&
-        refs.every((ref) => keys.includes(ref)) &&
-        new Set(refs).size === keys.length
-      )
-    })
+    originSystem === '2014' &&
+    (background.edition === 'one' ||
+      background.srd52 === true ||
+      background.basicRules2024 === true ||
+      !getSourceCompatibility(background.source, originSystem).compatible)
   )
     return undefined
-  return { oneFromExactFeats: names.map((name) => ({ name, source: 'XPHB' })) }
+  const options =
+    originSystem === '2024'
+      ? (background[revisedBackgroundFeatChoice] ?? getAuthoredBackgroundFeatChoice(background))
+      : getAuthoredBackgroundFeatChoice(background)
+  if (
+    originSystem === '2014' &&
+    options?.some(({ source }) => !getSourceCompatibility(source, originSystem).compatible)
+  )
+    return undefined
+  return options && { oneFromExactFeats: options }
 }
 
 export function normalizeBackgroundOriginRules(
