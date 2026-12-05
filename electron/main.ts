@@ -63,6 +63,8 @@ let openingMainWindow = false
 let mainWindowReadyToShow = false
 let hasUnsavedChanges = false
 let forceClose = false
+let macQuitEvent: Electron.Event | undefined
+let resumeQuitAfterConfirmation = false
 let updateRestart: { window: BrowserWindow; cancelClose: (message: string) => void } | null = null
 let updateDeferral: Promise<void> | null = null
 let localDataRoots = new Set<string>()
@@ -200,6 +202,7 @@ function isDevToolsShortcut(input: Electron.Input): boolean {
 async function createWindow(): Promise<void> {
   const windowState = await loadWindowState()
   forceClose = false
+  resumeQuitAfterConfirmation = false
   hasUnsavedChanges = false
   mainWindowReadyToShow = false
 
@@ -277,6 +280,8 @@ async function createWindow(): Promise<void> {
   })
 
   mainWindow.on('close', (event) => {
+    const quitEvent = macQuitEvent
+    macQuitEvent = undefined
     if (hasUnsavedChanges && updateRestart && updateRestart.window === mainWindow) {
       event.preventDefault()
       updateRestart.cancelClose('Save your character before restarting.')
@@ -284,6 +289,8 @@ async function createWindow(): Promise<void> {
     }
     if (hasUnsavedChanges && !forceClose) {
       event.preventDefault()
+      // Electron cancels the original quit when its window close is prevented.
+      resumeQuitAfterConfirmation = quitEvent?.defaultPrevented === false
       mainWindow?.webContents.send('app:confirmClose')
     }
   })
@@ -546,7 +553,10 @@ async function initializeDesktop(): Promise<void> {
   ipcMain.on('app:forceClose', (event) => {
     if (!isTrustedIpcSender(event)) return
     forceClose = true
-    mainWindow?.close()
+    const shouldQuit = resumeQuitAfterConfirmation
+    resumeQuitAfterConfirmation = false
+    if (shouldQuit) app.quit()
+    else mainWindow?.close()
   })
 
   ipcMain.on(
@@ -691,6 +701,9 @@ if (app.requestSingleInstanceLock()) {
   })
   app.on('activate', () => {
     void activateMainWindow()
+  })
+  app.on('before-quit', (event) => {
+    if (process.platform === 'darwin') macQuitEvent = event
   })
   nativeAutoUpdater.on('before-quit-for-update', () => {
     if (!acknowledgeInstallerHandoff()) return

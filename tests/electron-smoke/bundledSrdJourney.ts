@@ -177,6 +177,7 @@ test('creates and reloads both rules generations using only the Included SRD', a
     env: environment,
     chromiumSandbox: process.platform === 'win32',
   })
+  const child = electronApp.process()
 
   try {
     const page = await electronApp.firstWindow()
@@ -276,7 +277,7 @@ test('creates and reloads both rules generations using only the Included SRD', a
       await expect.poll(() => mainWindow.evaluate((window) => window.isVisible())).toBe(false)
       const executable = await electronApp.evaluate(() => process.execPath)
       // Mirror Playwright's Linux launch policy for the second process.
-      const sandboxArgs = electronApp.process().spawnargs.filter((arg) => arg === '--no-sandbox')
+      const sandboxArgs = child.spawnargs.filter((arg) => arg === '--no-sandbox')
       await promisify(execFile)(executable, [...sandboxArgs, ...launchArgs], {
         env: environment,
         timeout: 10_000,
@@ -337,8 +338,41 @@ test('creates and reloads both rules generations using only the Included SRD', a
         page.getByRole('heading', { level: 2, name: 'Fireball', exact: true }),
       ).toBeVisible()
     })
+    await test.step('save from the quit confirmation and reopen from disk', async () => {
+      await page.getByRole('button', { name: 'Editor', exact: true }).click()
+      await page.getByRole('link', { name: 'Characteristics', exact: true }).click()
+      await page.getByPlaceholder('Player name', { exact: true }).fill('Saved on quit')
+      await expect(page.getByTestId('character-save-status')).toHaveText('Unsaved changes')
+
+      await electronApp.evaluate(({ app }) => app.quit())
+      const confirmation = page.getByRole('alertdialog', { name: 'Save changes before closing?' })
+      await expectDialogFitsWindow(confirmation)
+      const windowClosed = page.waitForEvent('close')
+      await confirmation.getByRole('button', { name: 'Save & Close' }).click()
+      await windowClosed
+
+      if (child.exitCode === null && child.signalCode === null) {
+        await new Promise<void>((resolve) => child.once('exit', () => resolve()))
+      }
+      expect(child.exitCode).toBe(0)
+      const reopened = await electron.launch({
+        args: launchArgs,
+        env: environment,
+        chromiumSandbox: process.platform === 'win32',
+      })
+      try {
+        const reopenedPage = await reopened.firstWindow()
+        await openCharacter(reopenedPage, 'SRD Legacy')
+        await reopenedPage.getByRole('link', { name: 'Characteristics', exact: true }).click()
+        await expect(reopenedPage.getByPlaceholder('Player name', { exact: true })).toHaveValue(
+          'Saved on quit',
+        )
+      } finally {
+        await reopened.close()
+      }
+    })
   } finally {
-    if (electronApp.process().exitCode === null) await electronApp.close()
+    if (child.exitCode === null && child.signalCode === null) await electronApp.close()
   }
 })
 
