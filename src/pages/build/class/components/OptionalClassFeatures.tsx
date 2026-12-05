@@ -1,4 +1,3 @@
-import { CaretRight } from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
 import { toast } from 'sonner'
 import { CreatorChoicePill, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
@@ -6,6 +5,10 @@ import { WorkbenchChoiceSelect } from '@/components/character/WorkbenchChoiceSel
 import { Button } from '@/components/ui/button'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useCommitClassChoice } from '@/hooks/character/useCommitClassChoice'
+import {
+  getClassFeatureIdentity,
+  getSubclassFeatureIdentity,
+} from '@/lib/5etools/classFeatureIdentity'
 import { decodeClassProficiencyChoiceId } from '@/lib/5etools/classProficiencyIdentity'
 import { decodeNaturalExplorerChoiceId } from '@/lib/5etools/naturalExplorerIdentity'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
@@ -31,6 +34,7 @@ import type {
   OptionalClassFeatureOwner,
 } from '@/types/character'
 import type { ClassChoiceDiagnostic, NormalizedCharacterChoice } from '@/types/classRules'
+import { ClassOptionRulesLink } from './ClassOptionRulesLink'
 import type { ClassFeatureDisplay } from './DetailsPanel'
 
 type OptionalRow = OptionalClassFeatureActivity['states'][number]
@@ -46,7 +50,7 @@ interface OptionalClassFeaturesProps {
     name: string
     source?: string
     entries: unknown[]
-    origin: ClassFeatureDetailOrigin
+    origin?: ClassFeatureDetailOrigin
   }) => void
 }
 
@@ -209,36 +213,42 @@ export function OptionalClassFeatures(props: OptionalClassFeaturesProps) {
       {renderContent?.(group)}
     </>
   )
-  const rules = (row: OptionalRow, title: string) =>
-    row.current && onSelectFeature ? (
-      <button
-        type="button"
-        className="group inline-flex items-center gap-1 text-left hover:text-primary"
-        onClick={() => {
-          const feature = row.current
-          if (!feature) return
+  const rules = (row: OptionalRow, title: string, original = false) => {
+    if (!onSelectFeature) return title
+    const standard = original ? row.root.original : undefined
+    const feature = standard
+      ? [
+          ...(activity.catalogs?.classFeatures ?? []),
+          ...(activity.catalogs?.subclassFeatures ?? []),
+        ].find(
+          (entry) =>
+            ('subclassShortName' in entry
+              ? getSubclassFeatureIdentity(entry)
+              : getClassFeatureIdentity(entry)) === standard.target,
+        )
+      : row.current
+    return (
+      <ClassOptionRulesLink
+        onClick={() =>
           onSelectFeature({
-            name: feature.name,
-            source: feature.source,
-            entries: feature.entries ?? [],
-            origin: {
-              kind: 'declared',
-              owner: row.root.owner,
-              target: row.root.target,
-              earnedLevel: row.root.level,
-            },
+            name: feature?.name ?? title,
+            source: feature?.source ?? standard?.source,
+            entries: feature?.entries ?? ['Rules text is unavailable from the loaded sources.'],
+            origin: feature
+              ? {
+                  kind: 'declared',
+                  owner: row.root.owner,
+                  target: standard?.target ?? row.root.target,
+                  earnedLevel: feature.level ?? row.root.level,
+                }
+              : undefined,
           })
-        }}
+        }
       >
         {title}
-        <CaretRight
-          className="size-3 shrink-0 text-muted-foreground group-hover:text-primary"
-          aria-hidden
-        />
-      </button>
-    ) : (
-      title
+      </ClassOptionRulesLink>
     )
+  }
 
   return (
     <section aria-label="Optional class features">
@@ -287,7 +297,9 @@ export function OptionalClassFeatures(props: OptionalClassFeaturesProps) {
           return (
             <section key={key} aria-label={selected?.root.name ?? original.name}>
               <WorkbenchChoiceSelect
-                title={selected ? rules(selected, selected.root.name) : original.name}
+                title={
+                  selected ? rules(selected, selected.root.name) : rules(first, original.name, true)
+                }
                 label={`${original.name} replacement`}
                 placeholder="Choose replacement"
                 selected={

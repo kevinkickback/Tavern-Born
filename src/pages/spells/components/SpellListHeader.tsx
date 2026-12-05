@@ -26,24 +26,80 @@ interface Props extends ComponentProps<typeof SpellFilterBar> {
   addButtonRef: RefObject<HTMLButtonElement | null>
 }
 
+export function SpellAddButton({ offers, addButtonRef }: Pick<Props, 'offers' | 'addButtonRef'>) {
+  const openingPicker = useRef(false)
+  const primary = offers[0]
+  return (
+    <div className="ml-auto flex shrink-0">
+      <Button
+        type="button"
+        size="sm"
+        ref={addButtonRef}
+        aria-haspopup="dialog"
+        disabled={!primary}
+        title={primary?.label ?? 'No spells available to add'}
+        onClick={primary?.open}
+        className={cn(offers.length > 1 && 'rounded-r-none')}
+      >
+        <Plus className="size-4" aria-hidden />
+        Add spells
+      </Button>
+      {offers.length > 1 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              size="sm"
+              aria-label="Choose spell acquisition source"
+              className="rounded-l-none border-l border-current/25 px-2"
+            >
+              <CaretDown aria-hidden />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="end"
+            className="max-h-[min(60vh,25rem)] max-w-[min(90vw,22rem)] overflow-y-auto"
+            onCloseAutoFocus={(event) => {
+              if (!openingPicker.current) return
+              openingPicker.current = false
+              event.preventDefault()
+            }}
+          >
+            {offers.map((offer) => (
+              <DropdownMenuItem
+                key={offer.id}
+                onSelect={() => {
+                  openingPicker.current = true
+                  offer.open()
+                }}
+                className="justify-between gap-3"
+              >
+                <span>{offer.label}</span>
+                {offer.remaining > 0 && (
+                  <span className="text-xs tabular-nums">{offer.remaining}</span>
+                )}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </div>
+  )
+}
+
 export function SpellListHeader({
   total,
   preparation,
   offers,
-  addButtonRef,
   ...filterBarProps
-}: Props) {
-  const openingPicker = useRef(false)
+}: Omit<Props, 'addButtonRef'>) {
   const counts = new Map<AcquisitionKind, number>()
-  let remaining = 0
   for (const { kind, remaining: count } of offers) {
-    remaining += count
     if (kind && count) counts.set(kind, (counts.get(kind) ?? 0) + count)
   }
   const breakdown = [...counts]
     .map(([kind, count]) => `${count} ${kind}${count === 1 ? '' : 's'}`)
     .join(' · ')
-  const primary = offers[0]
   return (
     <div className="shrink-0 border-b border-border bg-workspace-pane">
       <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-x-4 gap-y-1.5 px-3 py-2.5">
@@ -72,60 +128,6 @@ export function SpellListHeader({
             ))}
           </div>
         )}
-        <div className="order-1 ml-auto flex @min-[46rem]/spell-list:order-none">
-          <Button
-            type="button"
-            size="sm"
-            ref={addButtonRef}
-            aria-haspopup="dialog"
-            disabled={!primary}
-            title={primary?.label ?? 'No spells available to add'}
-            onClick={primary?.open}
-            className={cn(offers.length > 1 && 'rounded-r-none')}
-          >
-            <Plus className="size-4" aria-hidden />
-            Add spells{remaining > 0 ? ` (${remaining})` : ''}
-          </Button>
-          {offers.length > 1 && (
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  size="sm"
-                  aria-label="Choose spell acquisition source"
-                  className="rounded-l-none border-l border-current/25 px-2"
-                >
-                  <CaretDown aria-hidden />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent
-                align="end"
-                className="max-h-[min(60vh,25rem)] max-w-[min(90vw,22rem)] overflow-y-auto"
-                onCloseAutoFocus={(event) => {
-                  if (!openingPicker.current) return
-                  openingPicker.current = false
-                  event.preventDefault()
-                }}
-              >
-                {offers.map((offer) => (
-                  <DropdownMenuItem
-                    key={offer.id}
-                    onSelect={() => {
-                      openingPicker.current = true
-                      offer.open()
-                    }}
-                    className="justify-between gap-3"
-                  >
-                    <span>{offer.label}</span>
-                    {offer.remaining > 0 && (
-                      <span className="text-xs tabular-nums">{offer.remaining}</span>
-                    )}
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )}
-        </div>
         {breakdown && (
           <p className="order-3 basis-full text-xs text-muted-foreground">
             <span className="sr-only">Remaining spell selections. </span>

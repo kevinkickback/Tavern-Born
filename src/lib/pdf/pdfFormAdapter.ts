@@ -96,6 +96,8 @@ const MPMB_LARGE_NUMBER_FIELDS = new Set([
 const MPMB_SPELL_ABILITY_MODIFIER_FIELDS = ['Spell DC 1 Mod', 'Spell DC 2 Mod'] as const
 type FieldIndex = ReadonlyMap<string, PDFField>
 
+import type { PortraitTransform } from '@/types/character'
+
 export async function fillCharacterSheetPdf(
   templateBytes: ArrayBuffer | Uint8Array,
   fields: CharacterSheetFieldMap,
@@ -115,6 +117,7 @@ export async function fillCharacterSheetDocument(
     portraitFieldName?: string
     organizationImageFieldName?: string
     portrait?: string
+    portraitTransform?: PortraitTransform
     organizationImage?: string
     imageMode?: SheetImageMode
     additionalSpellPages?: CharacterSheetFieldMap[]
@@ -257,6 +260,8 @@ export async function fillCharacterSheetDocument(
       options.portrait,
       resolvePortraitSrc,
       options.imageMode,
+      false,
+      options.portraitTransform,
     )
   }
   if (options.organizationImageFieldName) {

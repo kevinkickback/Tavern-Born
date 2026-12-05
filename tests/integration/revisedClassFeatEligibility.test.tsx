@@ -122,7 +122,7 @@ test.each([
       target: { value: name },
     })
 
-  fireEvent.click(row().getByRole('button', { name: 'Choose Feat' }))
+  fireEvent.click(row().getByRole('button', { name: /^Choose$/ }))
   await screen.findByRole('dialog')
   search('Ability Score Improvement')
   expect(dialog().queryByText('Ability Score Improvement', { selector: 'span' })).toBeNull()
@@ -158,7 +158,7 @@ test.each([
   fireEvent.click(await dialog().findByRole('button', { name: /^\+1 \/ \+1/ }))
   fireEvent.click(dialog().getByRole('button', { name: /^STR / }))
   fireEvent.click(dialog().getByRole('button', { name: /^WIS / }))
-  fireEvent.click(dialog().getByRole('button', { name: 'Apply' }))
+  fireEvent.click(dialog().getByRole('button', { name: 'Assign' }))
   expect(reopen().feats).toEqual([])
   expect(reopen().asiChoices).toEqual([
     expect.objectContaining({ level: 19, abilityChanges: { strength: 1, wisdom: 1 } }),

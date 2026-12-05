@@ -1,6 +1,7 @@
 import { MagicWand, Star } from '@phosphor-icons/react'
 import { useLayoutEffect, useMemo } from 'react'
 import { toast } from 'sonner'
+import { useChoiceDetails } from '@/components/character/ChoiceDetails'
 import {
   CreatorChoicePill,
   CreatorSpellPills,
@@ -25,8 +26,10 @@ import { getSelectedSubclassData } from '@/lib/5etools/classData'
 import { findClassReference } from '@/lib/5etools/classReference'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { isRevisedInvocationPoolId } from '@/lib/5etools/revisedInvocationPoolIdentity'
+import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { getAbilityScoreCap, getASILevelsFromClass } from '@/lib/calculations/gameRules'
 import { checkAllPrerequisites } from '@/lib/calculations/prerequisites'
+import { formatSpellReference } from '@/lib/calculations/spellIdentity'
 import { getOrdinalForm } from '@/lib/calculations/spellUtils'
 import {
   type ClassChoiceOptionView,
@@ -69,6 +72,7 @@ export function GuidedLevelChoices({
   onAvailabilityChange?: (available: boolean) => void
 }) {
   const gameData = useFilteredGameData()
+  const showDetails = useChoiceDetails()
   const {
     classes,
     creatures,
@@ -83,6 +87,8 @@ export function GuidedLevelChoices({
   const featureCatalogs = useClassChoiceFeatureCatalogs()
   const classLookup = useClassLookup()
   const calculation = useCharacterCalculationContext(character)
+  const spellDetails = (reference: string) =>
+    calculation && resolveSpellReference(reference, calculation.lookups.primary.spellsByKey ?? {})
   const rules = findClassReference(entry, classes)
   const subclass = getSelectedSubclassData(rules, entry)
   const level = entry.levels
@@ -247,6 +253,7 @@ export function GuidedLevelChoices({
       )
         ? `${target.name} (${target.source})`
         : target.name
+    const details = active && spellDetails(formatSpellReference(target.name, target.source))
     const specialty = slot[1] === 'class-spellbook-specialty'
     const label = specialty
       ? `${spellLabel} · ${getManagedClassSpellFeatureLabel(slot) ?? 'Spellbook specialty'}`
@@ -254,6 +261,14 @@ export function GuidedLevelChoices({
     return (
       <CreatorChoicePill
         key={managedClassSpellId(slot)}
+        action={
+          showDetails && details
+            ? {
+                label: 'View ' + spellLabel + ' details',
+                onClick: () => showDetails({ ...details, entries: details.entries ?? [] }),
+              }
+            : undefined
+        }
         description={
           active
             ? `Source ${target.source}`
@@ -278,7 +293,9 @@ export function GuidedLevelChoices({
       </CreatorChoicePill>
     )
   })
-  const spellActions = (!spellStatus.complete || hasSeparateSpellEdits) && (
+  const spellActions = (spellsChosen.length > 0 ||
+    !spellStatus.complete ||
+    hasSeparateSpellEdits) && (
     <Button size="sm" variant="outline" onClick={() => casting.setPickerLevel(level)}>
       {spellsChosen.length > 0 ? 'Edit spells' : 'Choose spells'}
     </Button>
@@ -307,6 +324,14 @@ export function GuidedLevelChoices({
   const featSummary = chosenFeat && (
     <>
       <CreatorChoicePill
+        action={
+          showDetails && featRules
+            ? {
+                label: 'View ' + chosenFeat.name + ' details',
+                onClick: () => showDetails({ ...featRules, entries: featRules.entries ?? [] }),
+              }
+            : undefined
+        }
         description={chosenFeat.source ? `Source ${chosenFeat.source}` : undefined}
         remove={{
           label: `Remove ${chosenFeat.name}`,
@@ -317,6 +342,7 @@ export function GuidedLevelChoices({
       </CreatorChoicePill>
       <CreatorSpellPills
         spells={chosenFeat.options?.spells}
+        resolveDetails={spellDetails}
         onChange={
           !boon && featRules && chosenFeat.options
             ? (spellsSelected) =>
@@ -330,7 +356,7 @@ export function GuidedLevelChoices({
       />
     </>
   )
-  const showFeatAction = !abilityChoice && !chosenFeat && (!boon || boon.current)
+  const showFeatAction = !abilityChoice && (!boon || boon.current)
   const showAsiAction = !chosenFeat && (!boon || boon.allowsAsi)
   const showFeatOptions = featRules && hasFeatOptions(featRules)
   const abilityActions = (showAsiAction || showFeatAction || abilityChoice || showFeatOptions) && (
@@ -349,7 +375,7 @@ export function GuidedLevelChoices({
             asi.setFeatPickerOpen(true)
           }}
         >
-          Choose feat
+          {chosenFeat ? 'Edit feat' : 'Choose feat'}
         </Button>
       )}
       {abilityChoice && (
@@ -420,13 +446,6 @@ export function GuidedLevelChoices({
                       )
                   : [],
               )
-              const showPicker =
-                !complete ||
-                pickedViews.some(
-                  (view) =>
-                    !isClassChoiceOptionEligible(view) ||
-                    !removableKeys.has(getClassChoiceOptionKey(view.reference)),
-                )
               const featOptions =
                 character.classFeatChoices
                   ?.find((row) => row.id === choice.id)
@@ -437,8 +456,7 @@ export function GuidedLevelChoices({
                     return feat && hasFeatOptions(feat) ? [{ feat, options: selected.options }] : []
                   }) ?? []
               const choicePending = pendingChoiceIds.has(choice.id)
-              const detail = count > 0 ? `${picked} / ${count} chosen` : undefined
-              const controls = (featOptions.length > 0 || showPicker) && (
+              const controls = (
                 <>
                   {featOptions.map(({ feat }) => (
                     <Button
@@ -452,18 +470,16 @@ export function GuidedLevelChoices({
                       Edit {feat.name} options
                     </Button>
                   ))}
-                  {showPicker && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      aria-label={`${picked ? 'Edit' : 'Choose'} ${choice.label}`}
-                      onClick={() =>
-                        choices.open(choice, progressive === undefined ? undefined : level)
-                      }
-                    >
-                      {picked ? 'Edit' : 'Choose'}
-                    </Button>
-                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label={`${picked ? 'Edit' : 'Choose'} ${choice.label}`}
+                    onClick={() =>
+                      choices.open(choice, progressive === undefined ? undefined : level)
+                    }
+                  >
+                    {picked ? 'Edit' : 'Choose'}
+                  </Button>
                 </>
               )
               const picks = (pickedViews.length > 0 ||
@@ -480,6 +496,19 @@ export function GuidedLevelChoices({
                     return (
                       <CreatorChoicePill
                         key={selectionKey ?? key}
+                        action={
+                          showDetails && view.entries?.length
+                            ? {
+                                label: 'View ' + label + ' details',
+                                onClick: () =>
+                                  showDetails({
+                                    name: label,
+                                    source: reference.source,
+                                    entries: view.entries ?? [],
+                                  }),
+                              }
+                            : undefined
+                        }
                         description={reference.source ? `Source ${reference.source}` : undefined}
                         remove={
                           isClassChoiceOptionEligible(view) && removableKeys.has(key)
@@ -503,6 +532,7 @@ export function GuidedLevelChoices({
                     <CreatorSpellPills
                       key={getFeatSelectionKey(feat)}
                       spells={options?.spells}
+                      resolveDetails={spellDetails}
                       onChange={
                         options &&
                         ((spellsSelected) =>
@@ -518,19 +548,13 @@ export function GuidedLevelChoices({
               )
               const row = {
                 title: choice.label,
-                detail,
                 pending: choicePending,
                 complete,
               }
               return (
                 <li key={choice.id}>
                   {creator ? (
-                    <RaceChoiceRow
-                      title={row.title}
-                      status={!complete ? detail : undefined}
-                      pending={choicePending}
-                      complete={complete}
-                    >
+                    <RaceChoiceRow title={row.title} pending={choicePending} complete={complete}>
                       {picks}
                       {controls}
                     </RaceChoiceRow>

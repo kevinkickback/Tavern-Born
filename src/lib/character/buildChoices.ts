@@ -5,9 +5,6 @@ import type { ManagedClassSpellSlot } from '@/types/classCasting'
 import type { ClassProficiencyChoiceDomain } from '@/types/classRules'
 
 export const BUILD_CHOICES_PATH = '/build/choices'
-export const PROFICIENCY_REFERENCE_PATH = '/build/overview?tab=skills&proficiencies=1'
-export const PROFICIENCY_MANAGEMENT_PATH = '/build/overview/proficiencies'
-
 export const buildProficiencyChoiceTypes = {
   skills: 'Skill Proficiencies',
   languages: 'Languages',

@@ -34,6 +34,7 @@ interface ClassChoicesSectionProps {
   onSelectFeature: (feature: SelectedFeatureState) => void
   onExpandDetails: () => void
   feature?: ClassFeatureDisplay
+  resolveFeature?: (choice: NormalizedCharacterChoice) => ClassFeatureDisplay | undefined
   focusedChoiceId?: string
   isDiagnosticFocused?: boolean
 }
@@ -51,6 +52,7 @@ export function BuildClassChoicesSection({
   onSelectFeature,
   onExpandDetails,
   feature,
+  resolveFeature,
   focusedChoiceId,
   isDiagnosticFocused = false,
 }: ClassChoicesSectionProps) {
@@ -64,6 +66,10 @@ export function BuildClassChoicesSection({
           id={state.selection.choiceId}
           label={state.selection.label}
           recovery
+          feature={{
+            name: state.selection.label,
+            entries: ['Restore the source to review the rules for this saved choice.'],
+          }}
           recoveryHint={
             state.enemy?.complete && !state.enemy.languageAvailable
               ? 'Saved language unavailable — enemy selection retained'
@@ -99,9 +105,19 @@ export function BuildClassChoicesSection({
             key={choice.id}
             id={choice.id}
             label={choice.label}
-            feature={feature}
+            feature={
+              feature ??
+              resolveFeature?.(choice) ?? {
+                name: choice.owner.featureName ?? choice.label,
+                source:
+                  choice.owner.featureSource ?? choice.owner.subclassSource ?? choice.owner.source,
+                entries:
+                  required > 0
+                    ? ['Choose ' + required + (required === 1 ? ' option.' : ' options.')]
+                    : [],
+              }
+            }
             selectedCount={selectedCount}
-            totalAllowed={required}
             isFull={
               progressionGainLevel !== undefined &&
               getProgressiveChoiceGainCount(choice, progressionGainLevel) !== undefined

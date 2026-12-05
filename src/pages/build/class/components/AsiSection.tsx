@@ -1,4 +1,8 @@
-import { creatorChoicePillClass, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
+import {
+  choicePickerButtonClass,
+  creatorChoicePillClass,
+  RaceChoiceRow,
+} from '@/components/character/RaceChoiceRow'
 import { Button } from '@/components/ui/button'
 import {
   Select,
@@ -34,9 +38,8 @@ interface BuildClassAsiSectionProps {
   detailCollapsed: boolean
   onExpandDetails: () => void
   onSelectFeature: (feature: SelectedFeatureState) => void
-  onAsiReset: (level: number) => void
-  onOpenAsiPicker: (level: number) => void
-  onOpenFeatPicker: (level: number) => void
+  onOpenAsiPicker: (level: number, replace?: boolean) => void
+  onOpenFeatPicker: (level: number, replace?: boolean) => void
   onSetAsiModeByLevel: (levelKey: string, mode: 'asi' | 'feat') => void
   onClearFeatSelectionsForAsi: (level: number) => void
   highlighted?: boolean
@@ -59,7 +62,6 @@ export function BuildClassAsiSection({
   detailCollapsed,
   onExpandDetails,
   onSelectFeature,
-  onAsiReset,
   onOpenAsiPicker,
   onOpenFeatPicker,
   onSetAsiModeByLevel,
@@ -114,13 +116,17 @@ export function BuildClassAsiSection({
       complete={isApplied && !needsRecovery}
       highlighted={routeFocusHighlighted}
     >
-      {!epicBoon && !isApplied && (
+      {!epicBoon && (
         <Select
           value={mode}
           onValueChange={(value) => {
             if (value !== 'asi' && value !== 'feat') return
+            if (isApplied) {
+              if (value === 'asi') onOpenAsiPicker(level, true)
+              else onOpenFeatPicker(level, true)
+              return
+            }
             onSetAsiModeByLevel(levelKey, value)
-            if (value === 'asi') onClearFeatSelectionsForAsi(level)
           }}
         >
           <SelectTrigger aria-label="Improvement type" size="sm" className="bg-background">
@@ -181,7 +187,7 @@ export function BuildClassAsiSection({
           )}
           {epicBoon.current && (
             <Button variant="outline" size="sm" onClick={() => onOpenFeatPicker(level)}>
-              {isApplied || needsRecovery ? 'Replace with Feat' : 'Choose Feat'}
+              {isApplied || needsRecovery ? 'Replace with Feat' : 'Choose'}
             </Button>
           )}
           {epicBoon.allowsAsi && (
@@ -195,32 +201,14 @@ export function BuildClassAsiSection({
             </Button>
           )}
         </>
-      ) : isApplied ? (
-        <Button
-          variant="outline"
-          size="sm"
-          className="flex-shrink-0 h-7 text-xs"
-          onClick={() => (existingAsi ? onAsiReset(level) : onOpenFeatPicker(level))}
-        >
-          Change
-        </Button>
-      ) : mode === 'asi' ? (
-        <Button
-          size="sm"
-          variant="outline"
-          className="flex-shrink-0 h-7 text-xs"
-          onClick={() => onOpenAsiPicker(level)}
-        >
-          Apply
-        </Button>
       ) : (
         <Button
           variant="outline"
           size="sm"
-          className="flex-shrink-0 h-7 text-xs"
-          onClick={() => onOpenFeatPicker(level)}
+          className={choicePickerButtonClass}
+          onClick={() => (mode === 'asi' ? onOpenAsiPicker(level) : onOpenFeatPicker(level))}
         >
-          Choose Feat
+          {isApplied ? 'Edit' : 'Choose'}
         </Button>
       )}
     </RaceChoiceRow>

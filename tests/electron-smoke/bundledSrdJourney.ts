@@ -69,8 +69,8 @@ async function createCharacter(page: Page, options: CharacterOptions) {
   await dialog.getByRole('button', { name: options.className }).click()
 
   const classSkills = dialog.getByRole('combobox', { name: /^Skill Proficiency · Fighter/ })
-  for (const skill of ['Perception', 'Animal Handling']) {
-    await classSkills.click()
+  for (const [slot, skill] of ['Perception', 'Animal Handling'].entries()) {
+    await classSkills.nth(slot).click()
     await page.getByRole('option', { name: skill, exact: true }).click()
   }
   const style = dialog.getByRole('button', { name: /^Choose Fighting Style/ })
@@ -105,15 +105,18 @@ async function createCharacter(page: Page, options: CharacterOptions) {
     })
     await weaponChoice.click()
     await page.getByRole('option', { name: 'Longsword', exact: true }).click()
-    await expect(
-      dialog.getByRole('button', { name: 'Change Longsword for martial weapons' }),
-    ).toBeVisible()
+    await expect(weaponChoice).toHaveText('Longsword')
   }
   await dialog.getByRole('button', { name: 'Next' }).click()
   await dialog.getByRole('button', { name: options.background }).click()
 
-  for (const language of options.backgroundLanguages ?? ['Dwarvish', 'Elvish']) {
-    await dialog.getByRole('combobox', { name: /^Language Proficiency ·/ }).click()
+  for (const [slot, language] of (
+    options.backgroundLanguages ?? ['Dwarvish', 'Elvish']
+  ).entries()) {
+    await dialog
+      .getByRole('combobox', { name: /^Language Proficiency ·/ })
+      .nth(slot)
+      .click()
     await page.getByRole('option', { name: language, exact: true }).click()
   }
   if (options.revised) {
@@ -136,9 +139,7 @@ async function createCharacter(page: Page, options: CharacterOptions) {
     const symbol = dialog.getByRole('combobox', { name: /Choose holy symbol/ })
     await symbol.click()
     await page.getByRole('option', { name: 'Amulet', exact: true }).click()
-    await expect(
-      dialog.getByRole('button', { name: 'Change Amulet for holy symbol' }),
-    ).toBeVisible()
+    await expect(dialog.getByRole('combobox', { name: /Choose holy symbol/ })).toHaveText('Amulet')
     await dialog.getByRole('combobox', { name: 'Background starting equipment choice 2' }).click()
     await page.getByRole('option', { name: /^prayer wheel$/i }).click()
   }
@@ -446,8 +447,8 @@ test('keeps configured origin choices from Creator through both official PDFs', 
         await expect(page.getByRole('option')).toHaveText(['Intelligence', 'Wisdom', 'Charisma'])
         await page.getByRole('option', { name: 'Wisdom', exact: true }).click()
         await expect(
-          dialog.getByRole('button', { name: 'Remove Wisdom as Aarakocra spellcasting ability' }),
-        ).toBeVisible()
+          dialog.getByRole('combobox', { name: 'Aarakocra spellcasting ability' }),
+        ).toHaveText('Wisdom')
       },
       chooseBackgroundDetails: async (dialog) => {
         await dialog.getByRole('button', { name: 'Choose feat', exact: true }).click()

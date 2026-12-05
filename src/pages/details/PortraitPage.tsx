@@ -8,6 +8,7 @@ import { getReadinessFocus } from '@/lib/navigation/readinessFocus'
 import { DEFAULT_PORTRAIT_TRANSFORM } from '@/lib/portraitConstants'
 import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
+import { useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
 
 interface PortraitPageProps {
@@ -17,6 +18,8 @@ interface PortraitPageProps {
 export function PortraitPage({ readinessFocus }: PortraitPageProps = {}) {
   const activeCharacter = useCharacterStore((state) => state.activeCharacter)
   const updateActiveCharacter = useCharacterStore((state) => state.updateActiveCharacter)
+  const previewMode = useAppPreferencesStore((state) => state.portraitPreviewMode)
+  const setPreviewMode = useAppPreferencesStore((state) => state.setPortraitPreviewMode)
   const { ref: portraitRef, highlighted: portraitHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(readinessFocus === 'portrait:missing')
 
@@ -35,6 +38,9 @@ export function PortraitPage({ readinessFocus }: PortraitPageProps = {}) {
             key={activeCharacter.id}
             portrait={activeCharacter.portrait ?? null}
             transform={activeCharacter.portraitTransform ?? DEFAULT_PORTRAIT_TRANSFORM}
+            pdfTransform={activeCharacter.pdfPortraitTransform}
+            previewMode={previewMode}
+            onPreviewModeChange={setPreviewMode}
             name={activeCharacter.name}
             level={getTotalCharacterLevel(activeCharacter)}
             race={activeCharacter.race}
@@ -43,6 +49,7 @@ export function PortraitPage({ readinessFocus }: PortraitPageProps = {}) {
             lastModified={activeCharacter.lastModified}
             onPortraitChange={(p) => updateActiveCharacter({ portrait: p ?? undefined })}
             onTransformChange={(t) => updateActiveCharacter({ portraitTransform: t })}
+            onPdfTransformChange={(t) => updateActiveCharacter({ pdfPortraitTransform: t })}
           />
         </div>
       </WorkspaceBody>

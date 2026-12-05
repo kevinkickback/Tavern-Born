@@ -1,4 +1,4 @@
-import { CaretLeft, Sword } from '@phosphor-icons/react'
+import { CaretLeft, DiceFive, GitBranch, MagicWand, Sword } from '@phosphor-icons/react'
 import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -135,24 +135,32 @@ export function BuildClassDetailsPanel({
           <WorkspaceDetailContent className="space-y-5">
             <div className="grid grid-cols-3 border-y border-border">
               {[
-                { label: 'Hit Die', value: `d${viewingClassData.hd?.faces ?? 8}` },
+                { icon: DiceFive, label: 'Hit Die', value: `d${viewingClassData.hd?.faces ?? 8}` },
                 {
+                  icon: GitBranch,
                   label: 'Subclasses',
                   value: `${viewingClassData.subclasses?.length ?? 0} available`,
                 },
-                { label: 'Spellcasting', value: getSpellcastingStatDisplay(viewingClassData) },
-              ].map(({ label, value }, index) => (
+                {
+                  icon: MagicWand,
+                  label: 'Spellcasting',
+                  value: getSpellcastingStatDisplay(viewingClassData),
+                },
+              ].map(({ icon: Icon, label, value }, index) => (
                 <div
                   key={label}
                   className={cn(
-                    'flex min-h-16 flex-col justify-center px-4 py-2.5',
+                    'flex min-h-16 items-center gap-2.5 px-3 py-2.5',
                     index < 2 && 'border-r border-border',
                   )}
                 >
-                  <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    {label}
-                  </span>
-                  <span className="mt-1 text-sm font-semibold tabular-nums">{value}</span>
+                  <Icon className="size-4 shrink-0 text-primary" weight="fill" aria-hidden />
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                      {label}
+                    </p>
+                    <p className="mt-0.5 text-sm font-semibold tabular-nums">{value}</p>
+                  </div>
                 </div>
               ))}
             </div>

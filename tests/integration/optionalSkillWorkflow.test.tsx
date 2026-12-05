@@ -17,7 +17,6 @@ import { removeSavedSkillProficiencyCommand } from '@/lib/character/commands/ski
 import { getSkillProficiencyChoices } from '@/lib/character/skillProficiencyChoices'
 import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
-import { BuildProficienciesPage } from '@/pages/build/proficiencies/ProficienciesPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Character } from '@/types/character'
@@ -49,7 +48,6 @@ function mount(
       <Routes>
         <Route path="/build/choices" element={<BuildChoicesPage />} />
         <Route path="/build/class" element={<BuildClassPage />} />
-        <Route path="/build/proficiencies" element={<BuildProficienciesPage />} />
       </Routes>
     </MemoryRouter>,
   )
@@ -58,7 +56,7 @@ async function openLevel(level: number) {
   return screen.findByRole('region', { name: `Level ${level} options` })
 }
 
-test('Class and Proficiencies share both Primal gains through strict reopen and removal', async () => {
+test('Class Skill can replace its earned Primal choice after a strict reopen', async () => {
   const f = makeOptionalSkillFixture()
   mount(f, f.character)
   const level3 = await openLevel(3)
@@ -90,62 +88,20 @@ test('Class and Proficiencies share both Primal gains through strict reopen and 
   const saved = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(active())))
   expect(saved.proficiencies.skills).toContain('nature')
   cleanup()
-  mount(f, saved, '/build/proficiencies')
-  fireEvent.click(screen.getByTitle('Choose Survival'))
-  expect(
-    active()
-      .classChoiceSelections?.map((row) => row.classLevel)
-      .sort((a, b) => a - b),
-  ).toEqual([3, 10])
-  expect(active().proficiencies.skills).toEqual(expect.arrayContaining(['nature', 'survival']))
-  fireEvent.click(screen.getByTitle('Remove choice: Nature'))
+  mount(f, saved)
+  const reopenedLevel = await openLevel(3)
+  fireEvent.click(within(reopenedLevel).getByRole('link', { name: 'Edit skill' }))
+  const action = await screen.findByRole('button', { name: 'Change Primal Knowledge skills' })
+  fireEvent.click(action)
+  const reopened = within(await screen.findByRole('dialog', { name: 'Primal Knowledge skills' }))
+  const control = reopened.getByRole('combobox', { name: 'Skill proficiency' })
+  expect(control.textContent).toContain('Nature')
+  fireEvent.keyDown(control, { key: 'ArrowDown' })
+  fireEvent.click(await screen.findByRole('option', { name: 'Survival' }))
+  fireEvent.click(reopened.getByRole('button', { name: 'Done' }))
   expect(active().proficiencies.skills).not.toContain('nature')
   expect(active().proficiencies.skills).toContain('survival')
-  const reopened = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(active())))
-  cleanup()
-  mount(f, reopened)
-  const level10 = await openLevel(10)
-  expect(
-    within(within(level10).getByRole('group', { name: 'Primal Knowledge skills' })).getByRole(
-      'link',
-      {
-        name: 'Edit skill',
-      },
-    ),
-  ).toBeTruthy()
-})
-
-test('two pending gains offer distinct sources; source loss leaves removable inactive intent', async () => {
-  const f = makeOptionalSkillFixture()
-  mount(f, f.character, '/build/proficiencies')
-  const skill = within(screen.getByLabelText('Nature proficiency', { selector: 'fieldset' }))
-  fireEvent.pointerDown(skill.getByTitle('Choose a proficiency source'), {
-    button: 0,
-    ctrlKey: false,
-  })
-  const choices = await screen.findAllByRole('menuitem', { name: /Use Primal Knowledge skills/ })
-  expect(choices).toHaveLength(2)
-  fireEvent.click(choices.find((row) => row.textContent?.includes('level 10'))!)
-  expect(active().classChoiceSelections?.[0].classLevel).toBe(10)
-  await act(async () => {
-    useGameDataStore.setState({ gameData: { ...f.data, optionalClassFeatureSources: [] } })
-  })
-  const sourceSection = screen
-    .getByText('Sources', { exact: true })
-    .closest('[data-slot="accordion-item"]') as HTMLElement
-  const sources = within(
-    within(sourceSection).getByRole('heading', { name: /^Sources/ }),
-  ).getByRole('button', {
-    name: /^Sources/,
-  })
-  if (sources.getAttribute('data-state') === 'closed') fireEvent.click(sources)
-  expect(screen.getByText(/Nature — retained, inactive/i)).toBeTruthy()
-  fireEvent.click(screen.getByTitle('Remove choice: Nature'))
-  expect(active().classChoiceSelections).toEqual([])
-  await act(async () => {
-    useGameDataStore.setState({ gameData: f.data })
-  })
-  expect(active().proficiencies.skills).not.toContain('nature')
+  expect(active().classChoiceSelections?.map((row) => row.classLevel)).toEqual([3])
 })
 
 test.each([

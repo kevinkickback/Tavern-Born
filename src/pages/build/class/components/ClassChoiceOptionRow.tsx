@@ -1,6 +1,10 @@
-import { CaretRight, Warning } from '@phosphor-icons/react'
+import { Warning } from '@phosphor-icons/react'
 import { Link } from 'react-router-dom'
-import { creatorChoicePillClass, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
+import {
+  choicePickerButtonClass,
+  creatorChoicePillClass,
+  RaceChoiceRow,
+} from '@/components/character/RaceChoiceRow'
 import { Button } from '@/components/ui/button'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
@@ -15,6 +19,7 @@ import {
 import { addReadinessFocus, classChoiceReadinessId } from '@/lib/navigation/readinessFocus'
 import { cn } from '@/lib/utils'
 import { useCharacterStore } from '@/store/characterStore'
+import { ClassOptionRulesLink } from './ClassOptionRulesLink'
 import type { ClassFeatureDisplay, SelectedFeatureState } from './DetailsPanel'
 
 interface ChosenItem {
@@ -31,7 +36,6 @@ interface ClassChoiceOptionRowProps {
   label?: string
   feature?: ClassFeatureDisplay
   selectedCount: number
-  totalAllowed?: number
   recovery?: boolean
   recoveryHint?: string
   isFull: boolean
@@ -48,7 +52,6 @@ export function ClassChoiceOptionRow({
   label,
   feature,
   selectedCount,
-  totalAllowed,
   recovery = false,
   recoveryHint,
   isFull,
@@ -78,48 +81,28 @@ export function ClassChoiceOptionRow({
     proficiencyChoice?.trigger || proficiencyChoice?.domain === 'skill-or-language'
   const displayLabel = specificProficiency ? label : (subclassFeatureName ?? label)
   const caption = displayLabel ?? feature?.name ?? 'Class choice'
-  const openDetails =
-    feature &&
-    (() => {
-      onSelectFeature({
-        origin: feature.origin,
-        name: feature.name,
-        source: feature.source,
-        entries: feature.entries ?? [],
-      })
-      if (detailCollapsed) onExpandDetails()
+  const showDetails = () => {
+    onSelectFeature({
+      origin: feature?.origin,
+      name: feature?.name ?? caption,
+      source: feature?.source,
+      entries: feature?.entries ?? [],
     })
+    if (detailCollapsed) onExpandDetails()
+  }
   const status = recovery
     ? (recoveryHint ?? 'Saved choice — source rules unavailable')
     : historical && !setup
       ? 'Confirm proficiency at acquisition'
       : historical && setup?.alreadyProficient === false
         ? 'Proficiency setup confirmed'
-        : !isFull && totalAllowed !== undefined
-          ? `${selectedCount} / ${totalAllowed} chosen`
-          : undefined
+        : undefined
 
   return (
     <RaceChoiceRow
       ref={routeFocusRef}
       label={label ?? feature?.name}
-      title={
-        openDetails ? (
-          <button
-            type="button"
-            onClick={openDetails}
-            className="group inline-flex items-center gap-1 text-left hover:text-primary"
-          >
-            {caption}
-            <CaretRight
-              className="size-3 shrink-0 text-muted-foreground group-hover:text-primary"
-              aria-hidden
-            />
-          </button>
-        ) : (
-          caption
-        )
-      }
+      title={<ClassOptionRulesLink onClick={showDetails}>{caption}</ClassOptionRulesLink>}
       status={status}
       complete={isFull}
       highlighted={routeFocusHighlighted}
@@ -146,18 +129,13 @@ export function ClassChoiceOptionRow({
         </div>
       )}
       {optionalSkill ? (
-        <Button asChild variant="outline" size="sm" className="flex-shrink-0 ml-2 h-7 text-xs">
+        <Button asChild variant="outline" size="sm" className={choicePickerButtonClass}>
           <Link to={addReadinessFocus(BUILD_CHOICES_PATH, classChoiceReadinessId(id))}>
             {recovery ? 'Review saved skill' : selectedCount > 0 ? 'Edit skill' : 'Choose skill'}
           </Link>
         </Button>
       ) : (
-        <Button
-          variant="outline"
-          size="sm"
-          className="flex-shrink-0 ml-2 h-7 text-xs"
-          onClick={onChoose}
-        >
+        <Button variant="outline" size="sm" className={choicePickerButtonClass} onClick={onChoose}>
           {recovery
             ? 'Review saved choice'
             : historical && !setup

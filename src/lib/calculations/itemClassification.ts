@@ -87,14 +87,6 @@ export function getArmorCategoryLabel(category: ArmorCategory): string | null {
   return null
 }
 
-export function getArmorCalculationDescription(category: ArmorCategory): string | null {
-  if (category === 'light') return 'Base AC + full Dexterity modifier'
-  if (category === 'medium') return 'Base AC + Dexterity modifier (maximum +2)'
-  if (category === 'heavy') return 'Fixed base AC; Dexterity does not apply'
-  if (category === 'shield') return 'Adds the shield’s AC bonus while equipped'
-  return null
-}
-
 export function getNormalizedItemTraits(
   item: ClassifiableItem,
   itemTypeByAbbr: Readonly<Record<string, string>> = {},

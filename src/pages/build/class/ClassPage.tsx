@@ -239,6 +239,7 @@ export function BuildClassPage() {
     appliedAsiChoicesForClass,
     classAsiFeats,
     featModalFeats,
+    featPickerReplacesAsi,
     featPickerInitialSelectedIds,
     featPickerOpen,
     setFeatPickerOpen,
@@ -251,7 +252,6 @@ export function BuildClassPage() {
     confirmFeat: handleFeatConfirm,
     clearFeatSelection: clearFeatSelectionForAsi,
     applyAsi: handleAsiApply,
-    resetAsi: handleAsiReset,
     setAsiMode,
     commitFeatWithOptions,
   } = asiFeatController
@@ -569,7 +569,6 @@ export function BuildClassPage() {
           onCompactPaneChange={setCompactPane}
           compactLeftLabel="Class and options"
           compactRightLabel="Class details"
-          leftWidth="50%"
           left={
             <BuildClassLevelsPanel
               weaponInscriptionControl={
@@ -630,8 +629,8 @@ export function BuildClassPage() {
               onOpenClassPicker={() => setClassPickerOpen(true)}
               onOpenSubclassPicker={() => setSubclassPickerOpen(true)}
               onOpenSpellPicker={setSpellPickerLevel}
-              onOpenFeatPicker={(level) => {
-                setFeatPickerLevel(level)
+              onOpenFeatPicker={(level, replace) => {
+                setFeatPickerLevel(level, replace)
                 setFeatPickerOpen(true)
               }}
               onOpenAsiPicker={setAsiPickerLevel}
@@ -653,7 +652,6 @@ export function BuildClassPage() {
                 setDetailCollapsed(false)
                 setCompactPane('right')
               }}
-              onAsiReset={handleAsiReset}
               onSetAsiModeByLevel={setAsiMode}
               onClearFeatSelectionsForAsi={clearFeatSelectionForAsi}
               getOrdinalForm={getOrdinalForm}
@@ -703,6 +701,7 @@ export function BuildClassPage() {
           if (!open) setFeatPickerLevel(null)
         }}
         featModalFeats={featModalFeats}
+        featPickerReplacesAsi={featPickerReplacesAsi}
         featPickerInitialSelectedIds={featPickerInitialSelectedIds}
         onFeatConfirm={handleFeatConfirm}
       />

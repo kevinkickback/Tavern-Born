@@ -29,7 +29,11 @@ import { getManagedSpellSchoolAccess } from '@/lib/character/managedClassSpells'
 import { groupManagedSpellPicks } from '@/lib/character/managedSpellPickGroups'
 import { getSelectedFeatureCantripSetups } from '@/lib/character/selectedFeatureSpells'
 import { capitalizeLabel } from '@/lib/displayLabels'
-import { spellChoiceReadinessId, spellProfileReadinessId } from '@/lib/navigation/readinessFocus'
+import {
+  racialCastingAbilityReadinessId,
+  spellChoiceReadinessId,
+  spellProfileReadinessId,
+} from '@/lib/navigation/readinessFocus'
 import type { Spell5e } from '@/types/5etools'
 import type { Character, SpellProfile } from '@/types/character'
 import { readinessIssue } from './readinessIssue'
@@ -295,8 +299,9 @@ export function validateSpells(
           collect({
             ...base,
             id: JSON.stringify(['racial-casting-ability', profile.id]),
-            issueIds,
             label: 'Spellcasting Ability',
+            issueIds: [racialCastingAbilityReadinessId(profile.id)],
+            destination: '/build/race',
             selected: profile.castingAbility ? [capitalizeLabel(profile.castingAbility)] : [],
             status: !owner ? 'unavailable' : profile.castingAbility ? 'complete' : 'incomplete',
             editor: { kind: 'racial-spell', profileId: profile.id, control: 'ability' },
@@ -346,11 +351,12 @@ export function validateSpells(
       if (profile.racial.suite && profile.castingAbilityOptions?.length && !profile.castingAbility)
         issues.push(
           readinessIssue(
-            spellProfileReadinessId('profile', profile.id),
+            racialCastingAbilityReadinessId(profile.id),
             'blocking',
             'spells',
             `Choose ${label} casting ability`,
             'Choose the ability used for these spells.',
+            '/build/race',
           ),
         )
     }

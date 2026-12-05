@@ -74,9 +74,9 @@ async function chooseMetamagic(page: Page, level: number, names: string[]) {
     name: 'Metamagic',
     exact: true,
   })
-  await expect(group.getByText(`0 / ${names.length} chosen`, { exact: true })).toBeVisible()
   await group.getByRole('button', { name: 'Choose', exact: true }).click()
   const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText(`0/${names.length} selections`, { exact: true })).toBeVisible()
   const search = dialog.getByRole('textbox', { name: /search/i })
   await search.fill('Twinned Spell')
   await expect(
@@ -307,11 +307,14 @@ test('@focused classic Battle Master chooses Maneuvers at the earned Fighter lev
     page.getByRole('heading', { level: 3, name: 'Additional Maneuvers', exact: true }),
   ).toBeVisible()
   for (const level of [10, 15]) {
-    await expect(
-      (await openLevel(page, level))
-        .getByRole('group', { name: 'Maneuvers', exact: true })
-        .getByText('0 / 2 chosen', { exact: true }),
-    ).toBeVisible()
+    await (await openLevel(page, level))
+      .getByRole('group', { name: 'Maneuvers', exact: true })
+      .getByRole('button', { name: 'Choose', exact: true })
+      .click()
+    const picker = page.getByRole('dialog', { name: 'Choose Maneuvers', exact: true })
+    await expect(picker.getByText(/^0\/2\b/)).toBeVisible()
+    await picker.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(picker).toBeHidden()
   }
   await expect(
     (await openLevel(page, 18)).getByRole('group', { name: 'Maneuvers', exact: true }),
@@ -394,7 +397,6 @@ for (const edition of ['2014', '2024'] as const) {
       name: 'Eldritch Invocations',
       exact: true,
     })
-    await expect(group.getByText(`0 / ${gained.length} chosen`, { exact: true })).toBeVisible()
     await group.getByRole('button', { name: 'Choose', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Choose Eldritch Invocations' })
     await expect(

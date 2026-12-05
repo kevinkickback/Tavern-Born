@@ -28,13 +28,12 @@ import {
 } from '@/components/workspace'
 import { useCharacterReadiness } from '@/hooks/character/useCharacterReadiness'
 import {
+  BUILD_CHOICES_PATH,
   type BuildChoice,
   buildChoiceDestination,
   buildProficiencyChoiceTypes,
   findBuildChoice,
   needsBuildAttention,
-  PROFICIENCY_MANAGEMENT_PATH,
-  PROFICIENCY_REFERENCE_PATH,
 } from '@/lib/character/buildChoices'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { getReadinessFocus } from '@/lib/navigation/readinessFocus'
@@ -163,11 +162,7 @@ export function LegacyProficienciesRoute() {
   const [search] = useSearchParams()
   const focus = getReadinessFocus(search)
   const choice = findBuildChoice(readiness?.buildChoices ?? noChoices, focus)
-  const target = choice?.editor
-    ? buildChoiceDestination(choice)
-    : focus
-      ? PROFICIENCY_MANAGEMENT_PATH
-      : PROFICIENCY_REFERENCE_PATH
+  const target = choice?.editor ? buildChoiceDestination(choice) : BUILD_CHOICES_PATH
   const [pathname, query] = target.split('?')
   const params = new URLSearchParams(query)
   search.forEach((value, key) => {

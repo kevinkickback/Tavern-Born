@@ -131,6 +131,43 @@ describe('characterStore', () => {
         useGameDataStore.setState({ gameData: null })
       }
     })
+    test('discard waits for a prior correction and does not retry its failed write', async () => {
+      await start()
+      const saved = useCharacterStore.getState().characters[0]
+      const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+      let finishCorrection: (error?: Error) => void = () => undefined
+      storageMocks.setItem.mockReturnValueOnce(
+        new Promise<void>((resolve, reject) => {
+          finishCorrection = (error) => {
+            if (error) reject(error)
+            else resolve()
+          }
+        }),
+      )
+
+      try {
+        install([])
+        await vi.waitFor(() => expect(storageMocks.setItem).toHaveBeenCalledOnce())
+        const state = useCharacterStore.getState()
+        state.updateActiveCharacter({ name: 'Unsaved edits' })
+        const discard = state.discardActiveCharacterDraft(state.editSession)
+        expect(useCharacterStore.getState().hasUnsavedChanges()).toBe(true)
+        finishCorrection(new Error('Defense correction write failed'))
+        await expect(discard).resolves.toBe(true)
+
+        const restored = useCharacterStore.getState()
+        expect(restored.activeCharacter).toBe(saved)
+        expect(restored.characters[0]).toBe(saved)
+        expect(restored.hasUnsavedChanges()).toBe(false)
+        expect(restored.editSession).not.toBe(state.editSession)
+        expect(useGameDataStore.getState().catalogDraftDirty).toBe(false)
+        expect(storageMocks.setItem).toHaveBeenCalledOnce()
+      } finally {
+        finishCorrection()
+        useGameDataStore.setState({ gameData: null })
+        log.mockRestore()
+      }
+    })
   })
   describe('acknowledged native racial refresh', () => {
     const native = (c: ReturnType<typeof makeRacialRefreshCharacter>) =>

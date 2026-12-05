@@ -62,7 +62,6 @@ function makeProps(
     onSelectFeature: vi.fn(),
     onShowClassDetails: vi.fn(),
     onExpandDetails: vi.fn(),
-    onAsiReset: vi.fn(),
     onSetAsiModeByLevel: vi.fn(),
     onClearFeatSelectionsForAsi: vi.fn(),
     getOrdinalForm: (value) => `${value}th`,
@@ -334,18 +333,21 @@ describe('BuildClassLevelsPanel', () => {
     )
   })
 
-  test('marks the ASI row complete only after its choice is resolved', () => {
-    const { rerender } = render(<BuildClassLevelsPanel {...makeProps()} />)
+  test('lets the ASI row choose and edit ability increases', () => {
+    const onOpenAsiPicker = vi.fn()
+    const props = { asiModeByLevel: { '4|Artificer|PHB': 'asi' as const }, onOpenAsiPicker }
+    const { rerender } = render(<BuildClassLevelsPanel {...makeProps(props)} />)
+    const row = () => within(screen.getByRole('group', { name: 'Ability Score Improvement' }))
 
-    expect(
-      within(screen.getByRole('group', { name: 'Ability Score Improvement' })).queryByText(
-        'Complete',
-      ),
-    ).toBeNull()
+    expect(row().queryByText('Complete')).toBeNull()
+    fireEvent.click(row().getByRole('button', { name: 'Choose' }))
+    expect(onOpenAsiPicker).toHaveBeenCalledExactlyOnceWith(4)
+    onOpenAsiPicker.mockClear()
 
     rerender(
       <BuildClassLevelsPanel
         {...makeProps({
+          ...props,
           appliedAsiChoicesForClass: [
             {
               id: 'asi-Artificer-PHB-4',
@@ -359,11 +361,10 @@ describe('BuildClassLevelsPanel', () => {
       />,
     )
 
-    expect(
-      within(screen.getByRole('group', { name: 'Ability Score Improvement' })).getByText(
-        'Complete',
-      ),
-    ).toBeTruthy()
+    expect(row().getByText('Complete')).toBeTruthy()
+    expect(row().queryByRole('button', { name: 'Clear' })).toBeNull()
+    fireEvent.click(row().getByRole('button', { name: 'Edit' }))
+    expect(onOpenAsiPicker).toHaveBeenCalledExactlyOnceWith(4)
   })
 
   test('highlights the requested spell gain in the options list for a managed spell readiness link', async () => {
@@ -489,7 +490,7 @@ describe('BuildClassLevelsPanel', () => {
       />,
     )
 
-    expect(screen.getByText('0 / 1 chosen')).toBeTruthy()
+    expect(screen.queryByText('0 / 1 chosen')).toBeNull()
     expect(screen.getByText(/Unavailable/)).toBeTruthy()
   })
 
@@ -592,7 +593,11 @@ describe('BuildClassLevelsPanel', () => {
     expect(onSelectFeature).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Training Path', entries: ['Training details'] }),
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Choose' }))
+    fireEvent.click(
+      within(screen.getByRole('group', { name: 'Training Path' })).getByRole('button', {
+        name: /^Choose$/,
+      }),
+    )
     expect(onOpenClassChoice).toHaveBeenCalledWith(
       expect.objectContaining({ label: 'Training Path' }),
     )

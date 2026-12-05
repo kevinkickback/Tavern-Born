@@ -524,8 +524,7 @@ test('Overview keeps setup choices and class actions reachable at different widt
   }
   await actionTrigger.click()
   await allActions.getByRole('link', { name: /^Finish Language 20/ }).click()
-  await expect(page).toHaveURL(/\/build\/choices\?attention=.*test-language-19/)
-  await expect(page.getByRole('button', { name: /Select Languages · Language 20/ })).toBeFocused()
+  await expect(page).toHaveURL(/\/build\/background\?attention=.*test-language-19/)
 
   await save.click()
   await expect(save).toBeDisabled()
@@ -533,7 +532,7 @@ test('Overview keeps setup choices and class actions reachable at different widt
   await chooseCharacter(states[3].name)
   await page.setViewportSize({ width: 740, height: 720 })
   const equipmentRow = attention.getByRole('listitem').filter({
-    has: page.getByRole('button', { name: 'Choose equipment here' }),
+    has: page.getByRole('link', { name: /^Finish Background starting equipment/ }),
   })
   await expect(equipmentRow).toBeVisible()
   await expect(attention.getByRole('heading', { name: 'Needs attention' })).toBeVisible()

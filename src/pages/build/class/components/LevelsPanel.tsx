@@ -31,7 +31,10 @@ import { EPIC_BOON_LEVEL, type EpicBoonSlot } from '@/lib/character/epicBoonSlot
 import type { FeatureOptionSelectionState } from '@/lib/character/featureOptionSelections'
 import type { ManagedClassSpellStatus } from '@/lib/character/managedClassSpells'
 import type { OptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
-import { optionalClassOwner } from '@/lib/character/optionalClassFeatureIdentity'
+import {
+  getOptionalClassAdoptionKey,
+  optionalClassOwner,
+} from '@/lib/character/optionalClassFeatureIdentity'
 import {
   getSubclassConfigurations,
   hasUnavailableSubclassConfiguration,
@@ -122,8 +125,8 @@ interface BuildClassLevelsPanelProps {
   onOpenClassPicker: () => void
   onOpenSubclassPicker: () => void
   onOpenSpellPicker: (level: number) => void
-  onOpenFeatPicker: (level: number) => void
-  onOpenAsiPicker: (level: number) => void
+  onOpenFeatPicker: (level: number, replace?: boolean) => void
+  onOpenAsiPicker: (level: number, replace?: boolean) => void
   onOpenClassChoice: (choice: NormalizedCharacterChoice, progressionGainLevel?: number) => void
   onBlockChoiceChange: (blockIndex: number, choice: string) => void
   onItemChoiceChange?: (
@@ -135,7 +138,6 @@ interface BuildClassLevelsPanelProps {
   onSelectFeature: (feature: ClassDetailsSelection) => void
   onShowClassDetails: () => void
   onExpandDetails: () => void
-  onAsiReset: (level: number) => void
   onSetAsiModeByLevel: (levelKey: string, mode: 'asi' | 'feat') => void
   onClearFeatSelectionsForAsi: (level: number) => void
   getOrdinalForm: (n: number) => string
@@ -243,7 +245,6 @@ export function BuildClassLevelsPanel({
   onSelectFeature,
   onShowClassDetails,
   onExpandDetails,
-  onAsiReset,
   onSetAsiModeByLevel,
   onClearFeatSelectionsForAsi,
   getOrdinalForm,
@@ -353,8 +354,14 @@ export function BuildClassLevelsPanel({
   const viewingEntry = classProgression.find(
     (entry) => entry.name === viewingClass && entry.source === viewingClassSource,
   )
+  const focusedOptionalAdoption = optionalClassActivity?.states.find(
+    ({ adoption }) => getOptionalClassAdoptionKey(adoption) === readinessFocus,
+  )
   const { ref: levelRef, highlighted: levelHighlighted } = useRouteFocusTarget<HTMLElement>(
-    focusLevel !== undefined && (!readinessFocus || readinessFocus.startsWith('spells:managed:')),
+    focusLevel !== undefined &&
+      (!readinessFocus ||
+        readinessFocus.startsWith('spells:managed:') ||
+        !!focusedOptionalAdoption),
   )
 
   const spellSelectionsByLevel = buildClassSpellSelectionsByLevel({
@@ -527,6 +534,27 @@ export function BuildClassLevelsPanel({
         onSelectFeature={onSelectFeature}
         onExpandDetails={onExpandDetails}
         feature={feature}
+        resolveFeature={(choice) => {
+          const atGain = (featuresByLevel.get(choice.level) ?? []).filter((candidate) =>
+            featureOwnsChoice(candidate, choice),
+          )
+          if (atGain.length === 1) return atGain[0]
+          if (atGain.length > 1 || getProgressiveChoiceGainCount(choice, lv) === undefined)
+            return undefined
+          const anchors = [...featuresByLevel.values()]
+            .flat()
+            .filter(
+              (candidate) =>
+                candidate.entries?.length &&
+                isDeclaredProgressiveChoiceAnchor(
+                  candidate,
+                  viewingClassData,
+                  viewingSubclassData,
+                ) &&
+                isProgressiveChoiceFeature(candidate, choice),
+            )
+          return anchors.length === 1 ? anchors[0] : undefined
+        }}
         focusedChoiceId={focusedLevelChoiceId}
         isDiagnosticFocused={diagnostics.some(isDiagnosticFocused)}
       />
@@ -605,6 +633,10 @@ export function BuildClassLevelsPanel({
                   blocks={equipmentBlocks}
                   choices={classEquipmentBlockChoices}
                   itemChoices={classEquipmentItemChoices}
+                  onShowDetails={(details) => {
+                    onSelectFeature(details)
+                    if (detailCollapsed) onExpandDetails()
+                  }}
                   onBlockChange={onBlockChoiceChange}
                   onItemChange={onItemChoiceChange}
                 />
@@ -751,7 +783,6 @@ export function BuildClassLevelsPanel({
                 detailCollapsed={detailCollapsed}
                 onExpandDetails={onExpandDetails}
                 onSelectFeature={onSelectFeature}
-                onAsiReset={onAsiReset}
                 onOpenAsiPicker={onOpenAsiPicker}
                 onOpenFeatPicker={onOpenFeatPicker}
                 onSetAsiModeByLevel={onSetAsiModeByLevel}

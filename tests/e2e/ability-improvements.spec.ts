@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
+import { parseFeats } from '@/lib/5etools/parsers/basic'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
-import type { Class5e, ClassFeature } from '@/types/5etools'
+import type { Class5e, ClassFeature, Feat5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import {
@@ -63,7 +64,7 @@ test('Ability Scores applies class improvements to totals and keeps Class in syn
   await improvements.getByRole('button', { name: 'Add Improvement' }).click()
   const picker = page.getByRole('dialog', { name: 'Ability Score Improvement — Fighter · Level 4' })
   await picker.getByRole('button', { name: /^STR\b/ }).click()
-  await picker.getByRole('button', { name: 'Apply', exact: true }).click()
+  await picker.getByRole('button', { name: 'Assign', exact: true }).click()
   await expect(improvements.getByText('STR +2')).toBeVisible()
   await expect(improvements.getByRole('button', { name: 'Add Improvement' })).toHaveCount(0)
   await expect(improvements.getByText('All earned ASI slots are in use.')).toHaveCount(0)
@@ -142,4 +143,129 @@ test('Ability Scores applies class improvements to totals and keeps Class in syn
   for (const [name, value] of savedHeights) {
     await expect(await openOptions(name)).toHaveAttribute('aria-valuenow', value)
   }
+})
+
+test('Class replaces an applied improvement only when the alternate choice is confirmed', async ({
+  page,
+}) => {
+  const file = 'resources/srd/data/class/class-fighter.json'
+  const fighter = parseClassDocument(JSON.parse(readFileSync(file, 'utf8')), file)
+  const bundledFeats = JSON.parse(readFileSync('resources/srd/data/feats.json', 'utf8')).feat
+  const feats = parseFeats([
+    bundledFeats.find(
+      ({ name, source }: { name: string; source: string }) =>
+        name === 'Grappler' && source === 'XPHB',
+    ),
+    {
+      name: 'Balance Training',
+      source: 'XPHB',
+      category: 'G',
+      prerequisite: [{ level: 4 }],
+      ability: [{ choose: { from: ['wis'] } }],
+      entries: [],
+    },
+  ]) as Feat5e[]
+  const base = makeCharacterFixture()
+  const other = {
+    id: 'other-improvement',
+    className: 'Fighter',
+    classSource: 'XPHB',
+    level: 6,
+    abilityChanges: { intelligence: 2 as const },
+  }
+  const character = makeCharacterFixture({
+    name: 'Improvement Replacement',
+    originSystem: '2024',
+    allowedSources: ['XPHB'],
+    variantRules: { abilityScoreMethod: 'custom' },
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 6 }],
+    abilityScores: { ...base.abilityScores, strength: 12, dexterity: 12, wisdom: 19 },
+    asiChoices: [
+      {
+        id: 'first-improvement',
+        className: 'Fighter',
+        classSource: 'XPHB',
+        level: 4,
+        abilityChanges: { strength: 2 },
+      },
+      other,
+    ],
+  })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-improvement-replacement',
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      classes: fighter.classes as Class5e[],
+      classFeatures: fighter.classFeatures as ClassFeature[],
+      feats,
+    },
+    characters: [character],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  const row = page
+    .getByRole('region', { name: 'Level 4 options' })
+    .getByRole('group', { name: 'Ability Score Improvement', exact: true })
+  const type = row.getByRole('combobox', { name: 'Improvement type' })
+  const chooseType = async (name: string) => {
+    await type.click()
+    await page.getByRole('option', { name, exact: true }).click()
+  }
+  const read = async () =>
+    characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  const feat = page.getByRole('dialog', { name: 'Select Feats' })
+  const confirm = feat.getByRole('button', { name: 'Confirm', exact: true })
+  await expect(type).toHaveText('Ability Score Increase')
+  await chooseType('Take a Feat')
+  await feat
+    .getByRole('switch', { name: 'Show feats with unmet or unverified prerequisites' })
+    .click()
+  await expect(feat.getByRole('button', { name: /Grappler/ })).toBeDisabled()
+  await expect(confirm).toBeDisabled()
+  await feat.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(row.getByRole('button', { name: 'STR +2' })).toBeVisible()
+  await expect(save).toBeDisabled()
+  await chooseType('Take a Feat')
+  await feat.getByRole('button', { name: /Balance Training/ }).click()
+  await confirm.click()
+  const setup = page.getByRole('dialog', { name: 'Configure: Balance Training' })
+  await setup.getByRole('button', { name: 'Wisdom', exact: true }).click()
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(type).toHaveText('Take a Feat')
+  await expect(row.getByRole('button', { name: 'Balance Training', exact: true })).toBeVisible()
+  await save.click()
+  await expect.poll(async () => (await read()).asiChoices).toEqual([other])
+  expect((await read()).feats).toEqual([
+    expect.objectContaining({
+      name: 'Balance Training',
+      className: 'Fighter',
+      classSource: 'XPHB',
+      classLevel: 4,
+    }),
+  ])
+
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('link', { name: 'Ability Scores', exact: true }).click()
+  const wisdom = page.getByRole('button', { name: 'Show wisdom details' })
+  await expect(wisdom.getByText('Bonus +1', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  await chooseType('Ability Score Increase')
+  const ability = page.getByRole('dialog', { name: 'Ability Score Increase — Level 4' })
+  const pickWisdom = ability.getByRole('button', { name: /^WIS\b/ })
+  await expect(pickWisdom).toBeEnabled()
+  await pickWisdom.click()
+  await expect(pickWisdom.getByText('19 +2 → 20', { exact: true })).toBeVisible()
+  await ability.getByRole('button', { name: 'Assign', exact: true }).click()
+  await expect(type).toHaveText('Ability Score Increase')
+  await expect(row.getByRole('button', { name: 'WIS +2' })).toBeVisible()
+  await save.click()
+  await expect.poll(async () => (await read()).feats).toEqual([])
+  expect((await read()).asiChoices).toEqual([
+    other,
+    expect.objectContaining({ level: 4, abilityChanges: { wisdom: 2 } }),
+  ])
 })

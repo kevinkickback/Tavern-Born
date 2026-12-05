@@ -1,5 +1,10 @@
 import { useRef } from 'react'
 import {
+  type ChoiceDetails,
+  ChoiceDetailsContext,
+  useChoiceDetails,
+} from '@/components/character/ChoiceDetails'
+import {
   getWorkbenchEquipmentDecisions,
   WorkbenchEquipmentApplication,
   WorkbenchEquipmentChoices,
@@ -92,23 +97,28 @@ export function BuildClassEquipmentOptions({
   itemChoices,
   onBlockChange,
   onItemChange,
+  onShowDetails,
 }: {
   options: ReturnType<typeof getClassEquipmentOptions>
   blocks: readonly ResolvedEquipmentBlock[]
   choices: readonly string[]
   itemChoices: Readonly<StartingEquipmentItemChoices>
   onBlockChange: (block: number, option: string) => void
+  onShowDetails?: (details: ChoiceDetails) => void
   onItemChange: (block: number, option: string, key: string, items: StartingItemReference[]) => void
 }) {
   const focusRef = useRef<HTMLDivElement>(null)
+  const parentDetails = useChoiceDetails()
   return (
     <div ref={focusRef} tabIndex={-1}>
-      <WorkbenchEquipmentChoices
-        owner="Class"
-        decisions={options.decisions}
-        picker={{ choices, itemChoices, onBlockChange, onItemChange }}
-        focusFallback={() => focusRef.current?.focus()}
-      />
+      <ChoiceDetailsContext.Provider value={onShowDetails ?? parentDetails}>
+        <WorkbenchEquipmentChoices
+          owner="Class"
+          decisions={options.decisions}
+          picker={{ choices, itemChoices, onBlockChange, onItemChange }}
+          focusFallback={() => focusRef.current?.focus()}
+        />
+      </ChoiceDetailsContext.Provider>
       {(options.needsApplication || options.issues.length > 0) && (
         <WorkbenchEquipmentApplication
           status={options.issues.join(' ') || undefined}

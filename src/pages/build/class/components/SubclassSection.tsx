@@ -1,5 +1,9 @@
 import { CaretRight } from '@phosphor-icons/react'
-import { creatorChoicePillClass, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
+import {
+  choicePickerButtonClass,
+  creatorChoicePillClass,
+  RaceChoiceRow,
+} from '@/components/character/RaceChoiceRow'
 import { Button } from '@/components/ui/button'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { getRequiredChoiceSelectionCount } from '@/lib/5etools/classChoiceNormalization'
@@ -157,7 +161,7 @@ export function BuildClassSubclassSection({
           key={choice.id}
           variant="outline"
           size="sm"
-          className="h-7 text-xs"
+          className={choicePickerButtonClass}
           onClick={() => onConfigure(choice)}
         >
           {(selectedViewsByChoiceId.get(choice.id)?.length ?? 0) > 0 ? 'Edit' : 'Choose'}{' '}
@@ -167,10 +171,10 @@ export function BuildClassSubclassSection({
       <Button
         variant="outline"
         size="sm"
-        className="shrink-0 h-7 text-xs"
+        className={choicePickerButtonClass}
         onClick={onOpenSubclassPicker}
       >
-        {viewingSubclass ? 'Change' : 'Choose'}
+        {viewingSubclass ? 'Edit' : 'Choose'}
       </Button>
     </RaceChoiceRow>
   )

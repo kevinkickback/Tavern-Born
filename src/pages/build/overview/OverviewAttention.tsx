@@ -1,79 +1,39 @@
 import { ArrowRight, CheckCircle, Info, WarningCircle } from '@phosphor-icons/react'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { StartingEquipmentBlocks } from '@/components/character/StartingEquipmentBlocks'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { useBackgroundProvenanceMutations } from '@/hooks/character/useBackgroundProvenanceMutations'
-import { getEquipmentBlockSelection } from '@/lib/5etools/startingEquipment'
-import {
-  buildChoiceDestination,
-  findBuildChoice,
-  needsBuildAttention,
-} from '@/lib/character/buildChoices'
+import { buildChoiceDestination, needsBuildAttention } from '@/lib/character/buildChoices'
 import { addReadinessFocus } from '@/lib/navigation/readinessFocus'
 import type { CharacterReadinessResult } from '@/lib/readiness/types'
 import { cn } from '@/lib/utils'
-import { useBackgroundStartingEquipment } from '@/pages/build/background/model/useBackgroundStartingEquipment'
-import type { Background5e } from '@/types/5etools'
-import type { Character } from '@/types/character'
 
 const MIN_PREVIEW_ROWS = 3
 
-export function OverviewAttention({
-  character,
-  background,
-  readiness,
-}: {
-  character: Character
-  background: Background5e | undefined
-  readiness: CharacterReadinessResult
-}) {
-  const [editing, setEditing] = useState(false)
+export function OverviewAttention({ readiness }: { readiness: CharacterReadinessResult }) {
   const [previewCount, setPreviewCount] = useState(MIN_PREVIEW_ROWS)
   const headingId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
   const previewArea = useRef<HTMLDivElement>(null)
   const viewAll = useRef<HTMLButtonElement>(null)
-  const fullListHeading = useRef<HTMLHeadingElement>(null)
-  const trigger = useRef<HTMLButtonElement>(null)
-  const backgroundMutations = useBackgroundProvenanceMutations()
-  const { picker, ownerAvailable, resetDraft } = useBackgroundStartingEquipment(
-    character,
-    background,
-    backgroundMutations,
+  const backgroundEquipment = readiness.blockingIssues.find(
+    ({ id }) => id === 'starting-equipment:background',
   )
-  const equipmentIssue = 'starting-equipment:background'
-  const equipmentPending = readiness.blockingIssues.find((issue) => issue.id === equipmentIssue)
-  const canEditEquipment =
-    ownerAvailable &&
-    (picker.needsApplication ||
-      picker.blocks.some(
-        (block) =>
-          (!block.isFixed &&
-            (block.choiceKeys.length > 1 ||
-              getEquipmentBlockSelection(block, picker.choices).needsReselection)) ||
-          Object.values(block.options).some((option) =>
-            option.genericChoices?.some((choice) => choice.candidates.length > 0),
-          ),
-      ))
-  const blockingIssues =
-    equipmentPending && canEditEquipment
-      ? [
-          equipmentPending,
-          ...readiness.blockingIssues.filter((issue) => issue !== equipmentPending),
-        ]
-      : readiness.blockingIssues
-  const issues = [...blockingIssues, ...readiness.recommendations]
-  const needsAttention = blockingIssues.length > 0
+  const blocking = backgroundEquipment
+    ? [
+        backgroundEquipment,
+        ...readiness.blockingIssues.filter((issue) => issue !== backgroundEquipment),
+      ]
+    : readiness.blockingIssues
+  const issues = [...blocking, ...readiness.recommendations]
+  const needsAttention = readiness.blockingIssues.length > 0
   const hasSuggestions = readiness.recommendations.length > 0
   const issueCount = issues.length
   const isCaughtUp = issueCount === 0
@@ -121,37 +81,28 @@ export function OverviewAttention({
     }
   }, [canExpandPreview, issueCount])
 
-  const setEquipmentDialogOpen = (open: boolean) => {
-    if (!open) resetDraft()
-    setEditing(open)
-  }
-
   const renderIssues = (items: CharacterReadinessResult['issues'], preview = false) => (
     <ul aria-label="Setup items" className={cn('grid min-w-0', !preview && 'gap-1.5')}>
       {items.map((issue, index) => {
-        const inlineEquipment = issue.id === equipmentIssue && canEditEquipment
         const required = issue.severity === 'blocking'
-        const choice = findBuildChoice(readiness.buildChoices ?? [], issue.id)
-        const destination =
-          choice?.editor && needsBuildAttention(choice)
-            ? buildChoiceDestination(choice)
-            : addReadinessFocus(issue.navigationTarget, issue.id)
+        const classChoice = readiness.buildChoices?.find(
+          (choice) =>
+            choice.editor?.kind === 'class-choice' &&
+            needsBuildAttention(choice) &&
+            choice.destination === issue.navigationTarget &&
+            choice.issueIds?.includes(issue.id),
+        )
+        const destination = classChoice
+          ? buildChoiceDestination(classChoice)
+          : addReadinessFocus(issue.navigationTarget, issue.id)
         const outsidePreview = preview && index >= previewCount
         const description = (
-          <span
-            className={cn(
-              'min-w-0 flex-1 wrap-anywhere',
-              inlineEquipment && 'overview-equipment-description',
-            )}
-          >
+          <span className="min-w-0 flex-1 wrap-anywhere">
             <span
               className={cn('block font-medium', preview && 'truncate')}
               title={preview ? issue.title : undefined}
             >
               {issue.title}
-              {inlineEquipment && (
-                <span className="text-muted-foreground"> · {background?.name}</span>
-              )}
             </span>
             {!preview && !required && (
               <span className="block text-xs font-medium text-info-foreground">Suggestion</span>
@@ -178,51 +129,17 @@ export function OverviewAttention({
             aria-hidden={outsidePreview || undefined}
             inert={outsidePreview || undefined}
           >
-            {inlineEquipment ? (
-              <div
-                className={cn(
-                  'flex flex-wrap items-center gap-x-3 gap-y-1 px-2 transition-colors hover:bg-warning/10',
-                  preview ? 'py-1' : 'rounded-md py-1.5',
-                )}
-              >
-                {description}
-                <div className="overview-equipment-actions flex max-w-full flex-wrap items-center gap-1.5">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="overview-choose-equipment h-auto min-h-8 whitespace-normal hover:bg-warning/10"
-                    aria-haspopup="dialog"
-                    onClick={(event) => {
-                      trigger.current = event.currentTarget
-                      setEditing(true)
-                    }}
-                  >
-                    Choose equipment here
-                  </Button>
-                  <Button asChild size="sm" variant="ghost" className="hover:bg-warning/10">
-                    <Link to={destination} aria-label="Open Background" title="Open Background">
-                      <span className={cn(preview && 'overview-background-label')}>
-                        Open Background
-                      </span>
-                      <ArrowRight aria-hidden />
-                    </Link>
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <Link
-                to={destination}
-                className={cn(
-                  'flex min-w-0 items-center gap-3 px-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
-                  required ? 'hover:bg-warning/10' : 'overview-suggestion-action',
-                  preview ? 'min-h-9 py-2' : 'rounded-md py-1.5',
-                )}
-              >
-                {description}
-                <ArrowRight className="overview-action-arrow size-4 shrink-0" aria-hidden="true" />
-              </Link>
-            )}
+            <Link
+              to={destination}
+              className={cn(
+                'flex min-w-0 items-center gap-3 px-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary',
+                required ? 'hover:bg-warning/10' : 'overview-suggestion-action',
+                preview ? 'min-h-9 py-2' : 'rounded-md py-1.5',
+              )}
+            >
+              {description}
+              <ArrowRight className="overview-action-arrow size-4 shrink-0" aria-hidden="true" />
+            </Link>
           </li>
         )
       })}
@@ -256,16 +173,6 @@ export function OverviewAttention({
               ? 'Recommendations'
               : 'All caught up'}
         </h2>
-        <p
-          className={cn(
-            'text-sm font-semibold tabular-nums text-info-foreground',
-            !hasSuggestions && 'sr-only',
-          )}
-          aria-live="polite"
-        >
-          {hasSuggestions &&
-            `${readiness.recommendations.length} ${readiness.recommendations.length === 1 ? 'suggestion' : 'suggestions'}`}
-        </p>
       </div>
       {isCaughtUp && (
         <p className="grid flex-1 place-items-center px-3 py-4 text-center text-sm text-muted-foreground">
@@ -308,52 +215,10 @@ export function OverviewAttention({
           }}
         >
           <DialogHeader>
-            <DialogTitle ref={fullListHeading} tabIndex={-1}>
-              Character setup
-            </DialogTitle>
+            <DialogTitle>Character setup</DialogTitle>
             <DialogDescription>Review all outstanding choices and suggestions.</DialogDescription>
           </DialogHeader>
           <div className="min-h-0 overflow-y-auto overscroll-contain">{renderIssues(issues)}</div>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={editing} onOpenChange={setEquipmentDialogOpen}>
-        <DialogContent
-          className="max-h-[85vh] overflow-y-auto"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault()
-            const target = trigger.current?.isConnected
-              ? trigger.current
-              : (fullListHeading.current ?? heading.current)
-            target?.focus()
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Background starting equipment</DialogTitle>
-            <DialogDescription>
-              {background?.name} · Choices apply to the current character.
-            </DialogDescription>
-          </DialogHeader>
-          {canEditEquipment && <StartingEquipmentBlocks {...picker} />}
-          {!ownerAvailable && (
-            <p className="text-sm text-muted-foreground">
-              The starting equipment rules are unavailable.
-            </p>
-          )}
-          {ownerAvailable && equipmentPending && !canEditEquipment && (
-            <p className="text-sm text-muted-foreground">
-              Review this choice on the Background page.
-            </p>
-          )}
-          {!equipmentPending && ownerAvailable && (
-            <p role="status" className="text-sm text-success">
-              Equipment choice resolved.
-            </p>
-          )}
-          <DialogFooter>
-            <Button type="button" size="sm" onClick={() => setEquipmentDialogOpen(false)}>
-              Done
-            </Button>
-          </DialogFooter>
         </DialogContent>
       </Dialog>
     </section>

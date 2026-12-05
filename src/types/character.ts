@@ -226,6 +226,7 @@ export interface Character {
   details: CharacterDetails
   portrait?: string
   portraitTransform?: PortraitTransform
+  pdfPortraitTransform?: PortraitTransform
 
   allowedSources?: string[]
   variantRules?: VariantRules

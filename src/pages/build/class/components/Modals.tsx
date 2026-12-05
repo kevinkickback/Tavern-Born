@@ -38,6 +38,7 @@ interface BuildClassModalsProps {
   featPickerOpen: boolean
   onFeatPickerOpenChange: (open: boolean) => void
   featModalFeats: Feat5e[]
+  featPickerReplacesAsi?: boolean
   requireFeatPrerequisites?: boolean
   featPickerInitialSelectedIds: string[]
   onFeatConfirm: (selectedFeats: Feat5e[]) => void
@@ -110,6 +111,7 @@ export function BuildClassModals(props: BuildClassModalsProps) {
         onOpenChange={props.onFeatPickerOpenChange}
         feats={props.featModalFeats}
         maxSelections={1}
+        minSelections={props.featPickerReplacesAsi ? 1 : 0}
         initialSelectedIds={props.featPickerInitialSelectedIds}
         characterSnapshot={props.characterSnapshot}
         requirePrerequisites={props.requireFeatPrerequisites}

@@ -271,8 +271,9 @@ export function FeatsPage() {
                   Add Feat
                 </Button>
               </WorkspacePaneHeader>
-              <ScrollArea className="flex-1 overflow-hidden">
-                <div className="w-full max-w-5xl space-y-4 p-4">
+              {/* Keep the grid sized to the viewport when the set of visible tiles changes. */}
+              <ScrollArea className="flex-1 overflow-hidden [&_[data-slot=scroll-area-viewport]>div]:block!">
+                <div className="w-full space-y-4 p-4">
                   <AnchoredHint
                     position={showEditHint ? hintPosition : null}
                     width={FEATS_HINT_WIDTH}
@@ -284,7 +285,10 @@ export function FeatsPage() {
 
                   {/* Pending choice warnings */}
                   {hasPendingWarnings && featView !== 'bonus' && (
-                    <div className="divide-y divide-warning/20 border-l-2 border-warning bg-warning/5">
+                    <div
+                      data-slot="feat-warnings"
+                      className="divide-y divide-warning/20 border-l-2 border-warning bg-warning/5"
+                    >
                       {remainingASI > 0 && (
                         <div className="flex items-center gap-3 px-4 py-2.5">
                           <WarningCircle
@@ -358,7 +362,7 @@ export function FeatsPage() {
 
                   {(showCharacterGroup && hasCharacterSection) ||
                   (showBonusGroup && bonusFeats.length > 0) ? (
-                    <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] items-start gap-2.5">
+                    <div className="grid max-w-5xl grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] items-start gap-2.5">
                       {showCharacterGroup && (
                         <>
                           {(character.feats ?? []).map((feat) => {

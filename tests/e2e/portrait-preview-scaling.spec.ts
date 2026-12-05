@@ -1,8 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { PDFDocument, PDFName, PDFRawStream } from '@cantoo/pdf-lib'
 import { expect, type Page, test } from '@playwright/test'
 import {
   ensureStartupPromptResolved,
+  readPersistedCharacters,
   seedAppState,
   selectCharacterFromHome,
 } from './helpers/startup'
@@ -120,4 +122,70 @@ test('portrait preview enlarges the complete card when its pane expands', async 
         ((restoredPreviewBounds?.y ?? 0) + (restoredPreviewBounds?.height ?? 0) + 16),
     ),
   ).toBeLessThan(2)
+})
+
+test('portrait PDF framing survives save and is embedded separately from the card framing', async ({
+  page,
+}) => {
+  const character = JSON.parse(
+    fs.readFileSync(path.resolve('tests/fixtures/equipment-e2e.tbc'), 'utf-8'),
+  )
+  character.portrait = 'assets/images/characters/placeholder_char_card.jpg'
+  delete character.pdfPortraitTransform
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-portrait-pdf-framing',
+    characters: [character],
+    activeCharacterId: character.id,
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.goto('/#/details/portrait')
+  const zoom = page.getByRole('slider', { name: 'Zoom' })
+  const cardZoom = await zoom.getAttribute('aria-valuenow')
+  const portraitView = page.getByRole('button', { name: 'PDF Portrait', exact: true })
+  const cardView = page.getByRole('button', { name: 'Character Card', exact: true })
+  const previewHeading = page.getByRole('heading', { name: 'Preview', exact: true })
+  await expect(previewHeading).toBeVisible()
+  await expect(cardView).toHaveAttribute('aria-pressed', 'true')
+  await portraitView.click()
+  await expect(page.getByRole('img', { name: 'Portrait PDF preview' })).toBeVisible()
+  await expect(zoom).toHaveAttribute('aria-valuenow', '100')
+  await zoom.press('ArrowRight')
+  await page.getByRole('slider', { name: 'Pan X' }).press('ArrowRight')
+  await page.goto('/#/details/characteristics')
+  await expect(page.getByRole('tab', { name: 'Identity' })).toBeVisible()
+  await page.goto('/#/details/portrait')
+  await expect(previewHeading).toBeVisible()
+  await expect(portraitView).toHaveAttribute('aria-pressed', 'true')
+  await expect(zoom).toHaveAttribute('aria-valuenow', '105')
+  await cardView.click()
+  await expect(zoom).toHaveAttribute('aria-valuenow', cardZoom!)
+  await page.getByRole('button', { name: 'Save character' }).click()
+  await expect
+    .poll(async () => (await readPersistedCharacters(page))[0])
+    .toMatchObject({
+      pdfPortraitTransform: { zoom: 105, panX: 5, panY: 0 },
+    })
+  await page.goto('/#/character-sheet/2014/official')
+  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download PDF', exact: true }).click({ timeout: 45_000 })
+  const filename = await (await download).path()
+  const output = await PDFDocument.load(fs.readFileSync(filename!))
+  expect(
+    output.getForm().getButton('CHARACTER IMAGE').acroField.getWidgets()[0].getRectangle().width,
+  ).toBe(0)
+  const images = output.context
+    .enumerateIndirectObjects()
+    .map(([, object]) => object)
+    .filter((object): object is PDFRawStream => object instanceof PDFRawStream)
+    .filter((image) => image.dict.get(PDFName.of('Subtype'))?.toString() === '/Image')
+  expect(
+    images.some(
+      ({ dict }) =>
+        dict.get(PDFName.of('Width'))?.toString() === '651' &&
+        dict.get(PDFName.of('Height'))?.toString() === '872',
+    ),
+  ).toBe(true)
 })

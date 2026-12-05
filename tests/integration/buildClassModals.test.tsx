@@ -118,6 +118,6 @@ test('ordinary advancement can reach 99 and caps a partial increase there', () =
   expect(dexterity.disabled).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: /^STR\b/ }))
   expect(screen.getByText('98 +2 → 99')).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Assign' }))
   expect(onApply).toHaveBeenCalledWith({ strength: 2 })
 })

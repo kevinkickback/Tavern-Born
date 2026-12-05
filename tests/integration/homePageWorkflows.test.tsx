@@ -97,6 +97,7 @@ function resetCharacterStore() {
 }
 
 const libraryActions = {
+  discardActiveCharacterDraft: useCharacterStore.getState().discardActiveCharacterDraft,
   saveActiveCharacter: useCharacterStore.getState().saveActiveCharacter,
   deleteCharacters: useCharacterStore.getState().deleteCharacters,
   duplicateCharacter: useCharacterStore.getState().duplicateCharacter,
@@ -783,6 +784,88 @@ describe('home page integration workflows', () => {
     expect(useCharacterStore.getState().activeCharacterId).toBe('c1')
     expect(useCharacterStore.getState().activeCharacter?.name).toBe('Alpha Draft Edit')
     expect(useCharacterStore.getState().characters[0].name).toBe('Alpha')
+  })
+
+  test('a dirty New Character waits for Save & Continue and stays open on a failed save', async () => {
+    const user = userEvent.setup()
+    const saved = makeCharacterFixture({ id: 'current', name: 'Current' })
+    const draft = { ...saved, name: 'Current draft' }
+    const persist = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Write failed'))
+      .mockImplementationOnce(async () => {
+        useCharacterStore.setState({ characters: [draft], isActiveCharacterDirty: false })
+      })
+    useCharacterStore.setState({
+      characters: [saved],
+      activeCharacter: draft,
+      activeCharacterId: saved.id,
+      isActiveCharacterDirty: true,
+      saveActiveCharacter: persist,
+    })
+    render(<HomePage />)
+    const create = screen.getByRole('button', { name: 'New Character' })
+    const alert = () =>
+      within(
+        screen.getByRole('alertdialog', {
+          name: 'Save changes before creating a character?',
+        }),
+      )
+    await user.click(create)
+    await user.click(alert().getByRole('button', { name: 'Cancel' }))
+    expect(persist).not.toHaveBeenCalled()
+    expect(useCharacterStore.getState().activeCharacter).toBe(draft)
+    expect(screen.queryByText('Character Wizard Open')).toBeNull()
+    await user.click(create)
+    await user.click(alert().getByRole('button', { name: 'Save & Continue' }))
+    await waitFor(() => expect(persist).toHaveBeenCalledOnce())
+    expect(screen.queryByText('Character Wizard Open')).toBeNull()
+    expect(useCharacterStore.getState().characters[0]).toBe(saved)
+    await user.click(alert().getByRole('button', { name: 'Save & Continue' }))
+    expect(await screen.findByText('Character Wizard Open')).toBeTruthy()
+    expect(useCharacterStore.getState().characters[0]).toBe(draft)
+  })
+
+  test('Discard & Continue restores the saved character and opens the creator without saving', async () => {
+    const user = userEvent.setup()
+    const saved = makeCharacterFixture({ id: 'current', name: 'Current' })
+    const draft = { ...saved, name: 'Current draft' }
+    const persist = vi.fn()
+    let release = () => {}
+    const pendingDiscard = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    useCharacterStore.setState({
+      characters: [saved],
+      activeCharacter: draft,
+      activeCharacterId: saved.id,
+      isActiveCharacterDirty: true,
+      saveActiveCharacter: persist,
+      discardActiveCharacterDraft: async (session) => {
+        await pendingDiscard
+        return libraryActions.discardActiveCharacterDraft(session)
+      },
+    })
+    render(<HomePage />)
+
+    await user.click(screen.getByRole('button', { name: 'New Character' }))
+    const dialog = screen.getByRole('alertdialog', {
+      name: 'Save changes before creating a character?',
+    })
+    await user.click(within(dialog).getByRole('button', { name: 'Discard & Continue' }))
+
+    expect(dialog.getAttribute('aria-busy')).toBe('true')
+    expect(
+      within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Discarding…' }).disabled,
+    ).toBe(true)
+    expect(screen.queryByText('Character Wizard Open')).toBeNull()
+    release()
+
+    expect(await screen.findByText('Character Wizard Open')).toBeTruthy()
+    expect(persist).not.toHaveBeenCalled()
+    expect(useCharacterStore.getState().activeCharacter).toBe(saved)
+    expect(useCharacterStore.getState().characters).toEqual([saved])
+    expect(useCharacterStore.getState().hasUnsavedChanges()).toBe(false)
   })
 
   test('finishes saving and checking the target before resuming a queued catalog restore', async ({

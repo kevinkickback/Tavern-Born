@@ -303,6 +303,7 @@ export async function generateFilledCharacterSheetPdf(
       templateId: mpmb ? '2014-custom' : part.id === 'spells' ? '2014-official' : template.id,
       cleanupProfile: mpmb ? 'mpmb-2014' : 'standard',
       portrait: part.id === 'main' ? viewModel.character.portrait : undefined,
+      portraitTransform: part.id === 'main' ? viewModel.character.pdfPortraitTransform : undefined,
       portraitFieldName: part.id === 'main' ? template.portraitFieldName : undefined,
       organizationImage: part.id === 'main' ? viewModel.organizationImage : undefined,
       organizationImageFieldName:

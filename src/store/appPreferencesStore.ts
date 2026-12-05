@@ -15,6 +15,7 @@ export const UI_SCALE_OPTIONS = [80, 90, 100, 110, 120] as const
 export type UiScale = (typeof UI_SCALE_OPTIONS)[number]
 const DEFAULT_UI_SCALE: UiScale = 100
 type CharacterViewMode = 'gallery' | 'list'
+type PortraitPreviewMode = 'card' | 'pdf'
 
 export function applyUiScale(scale: UiScale) {
   document.documentElement.style.fontSize = `${scale}%`
@@ -48,6 +49,7 @@ interface AppPreferencesState {
   secondarySidebarOpen: boolean
   compendiumFiltersOpen: boolean
   characterViewMode: CharacterViewMode
+  portraitPreviewMode: PortraitPreviewMode
   setHomeCardSize: (size: number) => void
   setThemeAccent: (accent: AccentTheme) => void
   setThemeAppearance: (appearance: AppearanceTheme) => void
@@ -57,6 +59,7 @@ interface AppPreferencesState {
   toggleSecondarySidebar: () => void
   setCompendiumFiltersOpen: (open: boolean) => void
   setCharacterViewMode: (mode: CharacterViewMode) => void
+  setPortraitPreviewMode: (mode: PortraitPreviewMode) => void
 }
 
 export const useAppPreferencesStore = create<AppPreferencesState>()(
@@ -71,12 +74,14 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       secondarySidebarOpen: true,
       compendiumFiltersOpen: true,
       characterViewMode: 'gallery',
+      portraitPreviewMode: 'card',
 
       setHomeCardSize: (size) => set({ homeCardSize: clampHomeCardSize(size) }),
       toggleSecondarySidebar: () =>
         set((state) => ({ secondarySidebarOpen: !state.secondarySidebarOpen })),
       setCompendiumFiltersOpen: (open) => set({ compendiumFiltersOpen: open }),
       setCharacterViewMode: (mode) => set({ characterViewMode: mode }),
+      setPortraitPreviewMode: (mode) => set({ portraitPreviewMode: mode }),
 
       setUiScale: (scale) => set({ uiScale: scale }),
 
@@ -101,6 +106,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         secondarySidebarOpen: state.secondarySidebarOpen,
         compendiumFiltersOpen: state.compendiumFiltersOpen,
         characterViewMode: state.characterViewMode,
+        portraitPreviewMode: state.portraitPreviewMode,
       }),
       onRehydrateStorage: () => (state) => {
         if (!state) {
@@ -115,6 +121,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         state.secondarySidebarOpen = state.secondarySidebarOpen !== false
         state.compendiumFiltersOpen = state.compendiumFiltersOpen !== false
         state.characterViewMode = state.characterViewMode === 'list' ? 'list' : 'gallery'
+        state.portraitPreviewMode = state.portraitPreviewMode === 'pdf' ? 'pdf' : 'card'
         const validScales: number[] = [...UI_SCALE_OPTIONS]
         state.uiScale = validScales.includes(state.uiScale) ? state.uiScale : DEFAULT_UI_SCALE
       },

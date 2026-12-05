@@ -1,6 +1,5 @@
 import {
   ArrowsOutCardinal,
-  Check,
   Eye,
   Lightning,
   PersonSimple,
@@ -10,7 +9,12 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { RacialAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
-import { RaceChoiceRow } from '@/components/character/RaceChoiceRow'
+import {
+  type ChoiceDetails,
+  ChoiceDetailsContent,
+  ChoiceDetailsContext,
+} from '@/components/character/ChoiceDetails'
+import { CreatorChoicePill, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
 import { RaceSizeOption, SubraceOption } from '@/components/character/RaceIdentityOptions'
 import { CreatorChoices } from '@/components/character/wizard/CreatorChoices'
 import { getCreatorChoiceGroups } from '@/components/character/wizard/creatorChoiceGroups'
@@ -42,6 +46,7 @@ import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceM
 import { useProvenanceLedger } from '@/hooks/character/useProvenanceLedger'
 import { useRaceProvenanceMutations } from '@/hooks/character/useRaceProvenanceMutations'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
+import { useRetainedToolProficiencyPools } from '@/hooks/data/useGameData'
 import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { featCategoryToFull } from '@/lib/5etools/classData'
@@ -70,6 +75,7 @@ import {
   findFocusedProvenanceChoice,
   getReadinessFocus,
   isRaceAbilityChoiceReadinessFocus,
+  racialCastingAbilityReadinessId,
 } from '@/lib/navigation/readinessFocus'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
@@ -87,6 +93,7 @@ export function BuildRacePage() {
   const character = useCharacterStore((s) => s.activeCharacter)
   const calculationContext = useCharacterCalculationContext(character)
   const rules = useFilteredGameData()
+  const retainedToolPools = useRetainedToolProficiencyPools()
   const { races, feats, spells, sources } = rules
   const { applyRaceSelection, applySubraceChange, applyRaceAsiChoices, applyRaceAsiDistribution } =
     useRaceProvenanceMutations()
@@ -95,6 +102,7 @@ export function BuildRacePage() {
   const [raceSearch, setRaceSearch] = useState('')
   const [leftCollapsed, setLeftCollapsed] = useState(false)
   const [detailCollapsed, setDetailCollapsed] = useState(false)
+  const [choicePreview, setChoicePreview] = useState<{ owner: string; details: ChoiceDetails }>()
   const [compactPane, setCompactPane] = useState<CompactPane>('left')
   const [activeFeatChoiceId, setActiveFeatChoiceId] = useState<string | null>(null)
   const [optionsPendingFeat, setOptionsPendingFeat] = useState<{
@@ -177,7 +185,9 @@ export function BuildRacePage() {
     Boolean(raceAsiData?.choices.length)
   const supportingChoices = useMemo(() => {
     if (!calculationContext) return undefined
-    const groups = getCreatorChoiceGroups(calculationContext.character, rules, 'race')
+    const groups = getCreatorChoiceGroups(calculationContext.character, rules, 'race', {
+      retainedToolPools,
+    })
     const hasLoadedOwner = (sourceType: string | undefined) =>
       Boolean(sourceType === 'race' ? selectedRace : selectedSubrace)
     const choices = groups.choices.filter(
@@ -189,7 +199,7 @@ export function BuildRacePage() {
     if (!choices.length && !groups.racialProfiles.length && !fixedFeatOwners.length)
       return undefined
     return { ...groups, choices, fixedFeatOwners }
-  }, [calculationContext, rules, selectedRace, selectedSubrace])
+  }, [calculationContext, rules, retainedToolPools, selectedRace, selectedSubrace])
   const abilityOffers = (flexibleRaceAsi ? ([0, 1] as const) : ([0] as const))
     .map((index) =>
       getAsiDisplay(normalizedSelection.race, index, undefined, normalizedSelection.subrace).join(
@@ -278,6 +288,9 @@ export function BuildRacePage() {
     readinessFocus,
     character?.provenance?.choices ?? [],
   )
+  const focusedRacialAbilityId = supportingChoices?.racialProfiles.find(
+    ({ id }) => readinessFocus === racialCastingAbilityReadinessId(id),
+  )?.id
   const { ref: choicesRef, highlighted: choicesHighlighted } = useRouteFocusTarget<HTMLElement>(
     selectedRaceFeatChoices.some((choice) => choice.id === focusedChoice?.id) ||
       (supportingChoices?.choices.some((choice) => choice.id === focusedChoice?.id) ?? false) ||
@@ -292,8 +305,25 @@ export function BuildRacePage() {
     target.current?.scrollIntoView({ behavior: 'auto', block: 'start', inline: 'nearest' })
   }, [activeSource, raceSearch, raceSelectionRef])
 
+  const choiceOwner = JSON.stringify([
+    character?.id,
+    selectedRaceKey,
+    character?.subrace,
+    character?.subraceSource,
+  ])
+  const choiceDetails = choicePreview?.owner === choiceOwner ? choicePreview.details : undefined
+  useEffect(() => {
+    if (choicePreview && choicePreview.owner !== choiceOwner) setChoicePreview(undefined)
+  }, [choiceOwner, choicePreview])
+
   if (!character) {
     return <NoCharCard icon={<PersonSimple weight="duotone" />} noun="choose a race" />
+  }
+
+  const showChoiceDetails = (details: ChoiceDetails) => {
+    setChoicePreview({ owner: choiceOwner, details })
+    setDetailCollapsed(false)
+    setCompactPane('right')
   }
 
   return (
@@ -456,21 +486,32 @@ export function BuildRacePage() {
                       <RaceChoiceRow key={choice.id} title="Racial feat">
                         {isResolved ? (
                           <>
-                            <Badge
-                              variant="outline"
-                              className="h-auto max-w-full shrink whitespace-normal border-success/50 px-2 text-xs text-success"
+                            <CreatorChoicePill
+                              description={selectedRef?.source}
+                              action={
+                                resolvedFeat
+                                  ? {
+                                      label: 'View ' + resolvedFeat.name + ' details',
+                                      onClick: () => {
+                                        showChoiceDetails({
+                                          ...resolvedFeat,
+                                          entries: resolvedFeat.entries ?? [],
+                                        })
+                                      },
+                                    }
+                                  : undefined
+                              }
                             >
-                              <Check className="size-3 shrink-0" aria-hidden="true" />
                               {resolvedFeat?.name ?? selectedRef?.name}
-                              {selectedRef?.source && ` · ${selectedRef.source}`}
-                            </Badge>
+                              {selectedRef?.source && ' · ' + selectedRef.source}
+                            </CreatorChoicePill>
                             <Button
                               size="sm"
                               variant="ghost"
                               className="h-8 px-2 text-xs"
                               onClick={() => setActiveFeatChoiceId(choice.id)}
                             >
-                              Change
+                              Edit
                             </Button>
                             {hasLoadedOwner && resolvedFeat && hasFeatOptions(resolvedFeat) && (
                               <Button
@@ -529,181 +570,199 @@ export function BuildRacePage() {
                     />
                   )}
                   {supportingChoices && (
-                    <CreatorChoices
-                      key={JSON.stringify([
-                        selectedRaceKey,
-                        character.subrace,
-                        character.subraceSource,
-                      ])}
-                      scope="race"
-                      groups={supportingChoices}
-                    />
+                    <ChoiceDetailsContext.Provider value={showChoiceDetails}>
+                      <CreatorChoices
+                        key={JSON.stringify([
+                          selectedRaceKey,
+                          character.subrace,
+                          character.subraceSource,
+                        ])}
+                        scope="race"
+                        groups={supportingChoices}
+                        focusedChoiceId={focusedChoice?.id}
+                        focusedRacialAbilityId={focusedRacialAbilityId}
+                      />
+                    </ChoiceDetailsContext.Provider>
                   )}
                 </WorkspaceOriginOptions>
               </div>
             </div>
           }
           right={
-            <div className="flex h-full min-h-0 flex-col">
-              <WorkspacePaneHeader title="Race details" className="pr-20" />
-              {(displayRace || character.race) && (
-                <section className="shrink-0 border-b border-border bg-surface-raised/60 px-5 py-4">
-                  <div className="mx-auto flex w-full max-w-4xl flex-wrap items-start justify-between gap-4">
-                    <div className="min-w-0">
-                      <h3 className="truncate font-display text-xl font-semibold leading-tight text-foreground">
-                        {selectedRace?.name ?? (character.race || displayRace?.name)}
-                      </h3>
-                      <div className="mt-1 flex flex-wrap items-center gap-2">
-                        <Badge variant="outline">
-                          {selectedRace?.source ?? character.raceSource ?? displayRace?.source}
-                        </Badge>
-                        {subraceName && (
-                          <span className="truncate text-xs text-muted-foreground">
-                            {subraceName}
-                          </span>
-                        )}
-                        {savedSubraceUnavailable && subraceSource && (
-                          <Badge variant="outline">Saved subrace source {subraceSource}</Badge>
-                        )}
-                      </div>
-                    </div>
+            choiceDetails ? (
+              <>
+                <WorkspacePaneHeader title="Choice details" className="pr-20" />
+                <ScrollArea className="flex-1 overflow-hidden">
+                  <div className="p-4">
+                    <ChoiceDetailsContent
+                      details={choiceDetails}
+                      onBack={() => setChoicePreview(undefined)}
+                    />
                   </div>
-                </section>
-              )}
-              <ScrollArea className="flex-1 overflow-hidden">
-                <WorkspaceDetailContent>
-                  {requiresAncestry && subraces.length === 0 && (
-                    <p className="mb-4 text-sm text-muted-foreground">
-                      No draconic ancestries are available from the selected content.
-                    </p>
-                  )}
-                  {displayRace ? (
-                    <div className="space-y-6">
-                      <div className="grid grid-cols-2 border-y border-border">
-                        {[
-                          {
-                            icon: <Sparkle className="size-4 text-primary" weight="fill" />,
-                            label: 'Ability Bonuses',
-                            value: (() => {
-                              if (abilityOffers) return abilityOffers
-                              return character.originSystem === '2024'
-                                ? 'Provided by background'
-                                : 'No racial bonus'
-                            })(),
-                          },
-                          {
-                            icon: (
-                              <ArrowsOutCardinal className="size-4 text-primary" weight="fill" />
-                            ),
-                            label: 'Size',
-                            value: sizeOptions.length
-                              ? sizeOptions.map((size) => RACE_SIZE_LABELS[size]).join(' or ')
-                              : (displayRace.size?.[0] ?? '—'),
-                          },
-                          {
-                            icon: <Lightning className="size-4 text-primary" weight="fill" />,
-                            label: 'Speed',
-                            value: getSpeedDisplay(displayRace),
-                          },
-                          {
-                            icon: <Eye className="size-4 text-primary" weight="fill" />,
-                            label: 'Darkvision',
-                            value: getDarkvisionDisplay(displayRace),
-                          },
-                        ].map(({ icon, label, value }, index) => (
-                          <div
-                            key={label}
-                            className={cn(
-                              'flex min-h-16 items-center gap-3 px-3 py-2.5',
-                              index % 2 === 0 && 'border-r border-border',
-                              index < 2 && 'border-b border-border',
-                            )}
-                          >
-                            {icon}
-                            <div className="min-w-0 flex-1">
-                              <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                                {label}
-                              </p>
-                              <p className="mt-0.5 text-sm font-semibold tabular-nums">{value}</p>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-
-                      <div className="border-y border-border">
-                        {[
-                          { label: 'Languages', value: getLanguageDisplay(displayRace) || '—' },
-                          {
-                            label: 'Resistances',
-                            value: getDamageTraitDisplay(displayRace.resist),
-                          },
-                          {
-                            label: 'Immunities',
-                            value: getDamageTraitDisplay(displayRace.immune),
-                          },
-                          {
-                            label: 'Cond. Immune',
-                            value: getDamageTraitDisplay(displayRace.conditionImmune),
-                          },
-                        ].map(({ label, value }, i, arr) => (
-                          <div
-                            key={label}
-                            className={cn(
-                              'flex items-start gap-3 px-4 py-2.5',
-                              i < arr.length - 1 && 'border-b border-border/70',
-                            )}
-                          >
-                            <span className="text-xs font-semibold text-foreground min-w-[90px] pt-0.5 shrink-0">
-                              {label}
+                </ScrollArea>
+              </>
+            ) : (
+              <div className="flex h-full min-h-0 flex-col">
+                <WorkspacePaneHeader title="Race details" className="pr-20" />
+                {(displayRace || character.race) && (
+                  <section className="shrink-0 border-b border-border bg-surface-raised/60 px-5 py-4">
+                    <div className="mx-auto flex w-full max-w-4xl flex-wrap items-start justify-between gap-4">
+                      <div className="min-w-0">
+                        <h3 className="truncate font-display text-xl font-semibold leading-tight text-foreground">
+                          {selectedRace?.name ?? (character.race || displayRace?.name)}
+                        </h3>
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                          <Badge variant="outline">
+                            {selectedRace?.source ?? character.raceSource ?? displayRace?.source}
+                          </Badge>
+                          {subraceName && (
+                            <span className="truncate text-xs text-muted-foreground">
+                              {subraceName}
                             </span>
-                            <span className="text-xs text-muted-foreground leading-relaxed">
-                              {value}
-                            </span>
-                          </div>
-                        ))}
+                          )}
+                          {savedSubraceUnavailable && subraceSource && (
+                            <Badge variant="outline">Saved subrace source {subraceSource}</Badge>
+                          )}
+                        </div>
                       </div>
-
-                      <div className="mx-auto w-full max-w-[72ch] space-y-6">
-                        {getRaceTraits(displayRace).length > 0 && (
-                          <section>
-                            <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                              Traits
-                            </h4>
-                            <div className="border-t border-border">
-                              {getRaceTraits(displayRace).map((trait) => (
-                                <div key={trait.key} className="border-b border-border py-3">
-                                  <div className="mb-1.5 text-sm font-semibold">{trait.name}</div>
-                                  <GameContent
-                                    entry={trait.entries}
-                                    className="text-sm leading-relaxed text-muted-foreground [&_ul]:ml-4 [&_ul]:list-disc [&_li]:my-1 [&_p]:my-1 [&_strong]:font-semibold [&_em]:italic"
-                                  />
-                                </div>
-                              ))}
+                    </div>
+                  </section>
+                )}
+                <ScrollArea className="flex-1 overflow-hidden">
+                  <WorkspaceDetailContent>
+                    {requiresAncestry && subraces.length === 0 && (
+                      <p className="mb-4 text-sm text-muted-foreground">
+                        No draconic ancestries are available from the selected content.
+                      </p>
+                    )}
+                    {displayRace ? (
+                      <div className="space-y-6">
+                        <div className="grid grid-cols-2 border-y border-border">
+                          {[
+                            {
+                              icon: <Sparkle className="size-4 text-primary" weight="fill" />,
+                              label: 'Ability Bonuses',
+                              value: (() => {
+                                if (abilityOffers) return abilityOffers
+                                return character.originSystem === '2024'
+                                  ? 'Provided by background'
+                                  : 'No racial bonus'
+                              })(),
+                            },
+                            {
+                              icon: (
+                                <ArrowsOutCardinal className="size-4 text-primary" weight="fill" />
+                              ),
+                              label: 'Size',
+                              value: sizeOptions.length
+                                ? sizeOptions.map((size) => RACE_SIZE_LABELS[size]).join(' or ')
+                                : (displayRace.size?.[0] ?? '—'),
+                            },
+                            {
+                              icon: <Lightning className="size-4 text-primary" weight="fill" />,
+                              label: 'Speed',
+                              value: getSpeedDisplay(displayRace),
+                            },
+                            {
+                              icon: <Eye className="size-4 text-primary" weight="fill" />,
+                              label: 'Darkvision',
+                              value: getDarkvisionDisplay(displayRace),
+                            },
+                          ].map(({ icon, label, value }, index) => (
+                            <div
+                              key={label}
+                              className={cn(
+                                'flex min-h-16 items-center gap-3 px-3 py-2.5',
+                                index % 2 === 0 && 'border-r border-border',
+                                index < 2 && 'border-b border-border',
+                              )}
+                            >
+                              {icon}
+                              <div className="min-w-0 flex-1">
+                                <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                  {label}
+                                </p>
+                                <p className="mt-0.5 text-sm font-semibold tabular-nums">{value}</p>
+                              </div>
                             </div>
-                          </section>
-                        )}
-
-                        {(displayRace.entries ?? [])
-                          .filter((entry) => typeof entry === 'string')
-                          .map((entry) => (
-                            <GameContent
-                              key={entry as string}
-                              entry={entry}
-                              className="text-sm leading-relaxed [&_ul]:ml-4 [&_ul]:list-disc [&_li]:my-1"
-                            />
                           ))}
+                        </div>
+
+                        <div className="border-y border-border">
+                          {[
+                            { label: 'Languages', value: getLanguageDisplay(displayRace) || '—' },
+                            {
+                              label: 'Resistances',
+                              value: getDamageTraitDisplay(displayRace.resist),
+                            },
+                            {
+                              label: 'Immunities',
+                              value: getDamageTraitDisplay(displayRace.immune),
+                            },
+                            {
+                              label: 'Cond. Immune',
+                              value: getDamageTraitDisplay(displayRace.conditionImmune),
+                            },
+                          ].map(({ label, value }, i, arr) => (
+                            <div
+                              key={label}
+                              className={cn(
+                                'flex items-start gap-3 px-4 py-2.5',
+                                i < arr.length - 1 && 'border-b border-border/70',
+                              )}
+                            >
+                              <span className="text-xs font-semibold text-foreground min-w-[90px] pt-0.5 shrink-0">
+                                {label}
+                              </span>
+                              <span className="text-xs text-muted-foreground leading-relaxed">
+                                {value}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="mx-auto w-full max-w-[72ch] space-y-6">
+                          {getRaceTraits(displayRace).length > 0 && (
+                            <section>
+                              <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                Traits
+                              </h4>
+                              <div className="border-t border-border">
+                                {getRaceTraits(displayRace).map((trait) => (
+                                  <div key={trait.key} className="border-b border-border py-3">
+                                    <div className="mb-1.5 text-sm font-semibold">{trait.name}</div>
+                                    <GameContent
+                                      entry={trait.entries}
+                                      className="text-sm leading-relaxed text-muted-foreground [&_ul]:ml-4 [&_ul]:list-disc [&_li]:my-1 [&_p]:my-1 [&_strong]:font-semibold [&_em]:italic"
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            </section>
+                          )}
+
+                          {(displayRace.entries ?? [])
+                            .filter((entry) => typeof entry === 'string')
+                            .map((entry) => (
+                              <GameContent
+                                key={entry as string}
+                                entry={entry}
+                                className="text-sm leading-relaxed [&_ul]:ml-4 [&_ul]:list-disc [&_li]:my-1"
+                              />
+                            ))}
+                        </div>
                       </div>
-                    </div>
-                  ) : (
-                    <div className="flex items-center justify-center h-32 text-muted-foreground text-sm">
-                      {character.race
-                        ? 'Race rules unavailable. Restore the selected sources to view details.'
-                        : 'Select a race to view details'}
-                    </div>
-                  )}
-                </WorkspaceDetailContent>
-              </ScrollArea>
-            </div>
+                    ) : (
+                      <div className="flex items-center justify-center h-32 text-muted-foreground text-sm">
+                        {character.race
+                          ? 'Race rules unavailable. Restore the selected sources to view details.'
+                          : 'Select a race to view details'}
+                      </div>
+                    )}
+                  </WorkspaceDetailContent>
+                </ScrollArea>
+              </div>
+            )
           }
         />
       </WorkspaceBody>

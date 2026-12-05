@@ -3,6 +3,7 @@ import { useStore } from 'zustand'
 import { sortByName } from '@/lib/5etools/filters'
 import type { ItemTextContext } from '@/lib/5etools/itemTypeEntries'
 import { buildItemPropertyLookup } from '@/lib/5etools/lookups'
+import { buildToolSubtypeOptionsByKind } from '@/lib/character/toolProficiencyChoices'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type {
@@ -80,6 +81,12 @@ export function useOrganizations(): readonly Organization5e[] {
 
 export function useItemLookup() {
   return useGameDataStore((state) => state.gameData?.lookups?.itemLookup) ?? EMPTY_ITEM_LOOKUP
+}
+
+export function useRetainedToolProficiencyPools() {
+  const items = useGameDataStore((state) => state.gameData?.items)
+  const itemsBase = useGameDataStore((state) => state.gameData?.itemsBase)
+  return useMemo(() => buildToolSubtypeOptionsByKind({ items, itemsBase }), [items, itemsBase])
 }
 
 export function useItemTextContext(): ItemTextContext {

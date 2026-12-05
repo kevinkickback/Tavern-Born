@@ -1,9 +1,12 @@
 import { Check } from '@phosphor-icons/react'
-import type { ReactNode, Ref } from 'react'
+import type { MouseEventHandler, ReactNode, Ref } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { getSpellNameKey, parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { cn } from '@/lib/utils'
+import { type ChoiceDetails, useChoiceDetails } from './ChoiceDetails'
+
+export const choicePickerButtonClass = 'h-8 min-w-20 text-xs'
 
 export const creatorChoicePillClass =
   'h-7 max-w-full rounded-full border-primary/30 bg-primary/10 px-2.5 text-xs text-primary'
@@ -11,26 +14,65 @@ export const creatorChoicePillClass =
 export function CreatorChoicePill({
   children,
   remove,
+  action,
   description,
 }: {
   children: ReactNode
   remove?: { label: string; onClick: () => void; ref?: Ref<HTMLButtonElement> }
+  action?: {
+    label: string
+    onClick: MouseEventHandler<HTMLButtonElement>
+    ref?: Ref<HTMLButtonElement>
+  }
   description?: string
 }) {
-  return remove ? (
+  if (action && remove) {
+    return (
+      <span
+        className={cn(creatorChoicePillClass, 'inline-flex min-w-0 items-center border p-0')}
+        title={description}
+      >
+        <Button
+          variant="ghost"
+          size="sm"
+          type="button"
+          className="h-full min-w-0 shrink rounded-full px-2.5 text-xs hover:bg-primary/20 hover:text-primary"
+          aria-label={action.label}
+          aria-description={description}
+          onClick={action.onClick}
+        >
+          <span className="truncate">{children}</span>
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          type="button"
+          ref={remove.ref}
+          className="h-full rounded-full px-2 text-xs hover:bg-primary/20 hover:text-primary"
+          aria-label={remove.label}
+          aria-description={description}
+          onClick={remove.onClick}
+        >
+          <span aria-hidden="true">×</span>
+        </Button>
+      </span>
+    )
+  }
+  const control = remove ?? action
+  return control ? (
     <Button
-      ref={remove.ref}
+      ref={control.ref}
       type="button"
       size="sm"
       variant="outline"
       className={cn(creatorChoicePillClass, 'hover:bg-primary/20 hover:text-primary')}
-      aria-label={remove.label}
+      aria-label={control.label}
       aria-description={description}
       title={description}
-      onClick={remove.onClick}
+      onClick={control.onClick}
     >
       <span className="min-w-0 truncate">{children}</span>
-      <span aria-hidden="true">×</span>
+      {remove && <span aria-hidden="true">×</span>}
     </Button>
   ) : (
     <Badge variant="outline" className={creatorChoicePillClass} title={description}>
@@ -51,20 +93,34 @@ export function CreatorChoiceComplete() {
 export function CreatorSpellPills({
   spells,
   onChange,
+  resolveDetails,
 }: {
   spells?: readonly string[]
   onChange?: (spells: string[]) => void
+  resolveDetails?: (
+    reference: string,
+  ) => (Omit<ChoiceDetails, 'entries'> & { entries?: unknown[] }) | null | undefined
 }) {
   const references = [...new Set(spells)]
+  const showDetails = useChoiceDetails()
   return references.map((reference) => {
     const { name, source } = parseSpellReference(reference)
     const duplicated = references.some(
       (other) => other !== reference && getSpellNameKey(other) === getSpellNameKey(reference),
     )
+    const details = showDetails && resolveDetails?.(reference)
     const label = duplicated && source ? `${name} (${source})` : name
     return (
       <CreatorChoicePill
         key={reference}
+        action={
+          details && showDetails
+            ? {
+                label: 'View ' + label + ' details',
+                onClick: () => showDetails({ ...details, entries: details.entries ?? [] }),
+              }
+            : undefined
+        }
         description={source ? `Source ${source}` : undefined}
         remove={
           onChange && {

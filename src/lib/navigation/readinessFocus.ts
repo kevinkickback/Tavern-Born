@@ -48,6 +48,10 @@ export function spellProfileReadinessId(
   return `spells:${kind}:${profileId}`
 }
 
+export function racialCastingAbilityReadinessId(profileId: string): string {
+  return 'spells:racial-ability:' + profileId
+}
+
 export function spellChoiceReadinessId(profileId: string, choiceId: string): string {
   return `spells:choice:${profileId}:${choiceId}`
 }

@@ -8,6 +8,7 @@ interface RichTextAreaProps {
   rows?: number
   label?: ReactNode
   helpText?: string
+  ariaLabelledBy?: string
   id?: string
 }
 
@@ -18,6 +19,7 @@ export function RichTextArea({
   rows = 6,
   label,
   helpText,
+  ariaLabelledBy,
   id,
 }: RichTextAreaProps) {
   return (
@@ -32,6 +34,7 @@ export function RichTextArea({
 
       <Textarea
         id={id}
+        aria-labelledby={ariaLabelledBy}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}

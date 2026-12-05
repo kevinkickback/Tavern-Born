@@ -285,7 +285,10 @@ async function createCharacter(
   if (options.raceSource === 'XPHB') {
     await expect(dialog.getByRole('combobox', { name: 'Racial size' })).toHaveText('Medium')
   }
-  await dialog.getByRole('combobox', { name: /^Skill Proficiency ·/ }).click()
+  await dialog
+    .getByRole('combobox', { name: /^Skill Proficiency ·/ })
+    .first()
+    .click()
   await page.getByRole('option', { name: 'Acrobatics', exact: true }).click()
   if (options.subrace) {
     await dialog.getByRole('button', { name: 'Choose feat', exact: true }).click()
@@ -318,8 +321,8 @@ async function createCharacter(
     for (const [label, pick] of [
       ['Background ability bonus +2', 'STR'],
       ['Background ability bonus +1', 'CON'],
-      [/^Language Proficiency ·/, 'Dwarvish'],
-      [/^Language Proficiency ·/, 'Elvish'],
+      [/^Language Proficiency ·.*Choice 1/, 'Dwarvish'],
+      [/^Language Proficiency ·.*Choice 2/, 'Elvish'],
     ] as const) {
       await dialog.getByRole('combobox', { name: label }).click()
       await page.getByRole('option', { name: pick, exact: true }).click()
@@ -340,9 +343,9 @@ async function chooseWeaponMastery(page: Page, level = 1, count = 3, previous = 
   const group = page
     .getByRole('region', { name: levelName })
     .getByRole('group', { name: 'Weapon Mastery', exact: true })
-  await expect(group.getByText(`0 / ${count - previous} chosen`, { exact: true })).toBeVisible()
   await group.getByRole('button', { name: 'Choose', exact: true }).click()
   const modal = page.getByRole('dialog', { name: 'Choose weapons for Weapon Mastery' })
+  await expect(modal.getByText(`${previous}/${count} selections`, { exact: true })).toBeVisible()
   for (const name of MASTERY_WEAPONS.slice(previous, count)) {
     await modal
       .getByRole('button')
@@ -427,12 +430,12 @@ async function resolveAbilityScoreImprovements(page: Page, levels: number[]) {
     const levelRegion = page.getByRole('region', { name: `Level ${level} options` })
     await levelRegion.getByRole('combobox', { name: 'Improvement type' }).click()
     await page.getByRole('option', { name: 'Ability Score Increase', exact: true }).click()
-    await levelRegion.getByRole('button', { name: 'Apply' }).click()
+    await levelRegion.getByRole('button', { name: 'Choose', exact: true }).click()
 
     const dialog = page.getByRole('dialog', { name: `Ability Score Increase — Level ${level}` })
     const ability = abilities[index % abilities.length]
     await dialog.getByRole('button').filter({ hasText: ability }).click()
-    await dialog.getByRole('button', { name: 'Apply' }).click()
+    await dialog.getByRole('button', { name: 'Assign' }).click()
     await expect(dialog).toBeHidden()
   }
 }
@@ -783,7 +786,7 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   await ability.getByRole('button', { name: 'Improve ability scores' }).click()
   const abilityPicker = page.getByRole('dialog', { name: 'Ability Score Increase — Level 4' })
   await abilityPicker.getByRole('button').filter({ hasText: 'STR' }).click()
-  await abilityPicker.getByRole('button', { name: 'Apply', exact: true }).click()
+  await abilityPicker.getByRole('button', { name: 'Assign', exact: true }).click()
   await expect(ability.getByText('Strength +2', { exact: true })).toBeVisible()
   await expect(ability.getByText('Complete', { exact: true })).toBeVisible()
 
@@ -804,7 +807,7 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   await pickSpell('Thunderwave')
   const removeSpell = wizard.getByRole('button', { name: 'Remove Thunderwave', exact: true })
   await expect(removeSpell).toHaveAccessibleDescription('Source XPHB')
-  await expect(wizard.getByRole('button', { name: /^(Choose|Edit) spells$/ })).toHaveCount(0)
+  await expect(spellRow.getByRole('button', { name: 'Edit spells', exact: true })).toBeVisible()
   await removeSpell.press('Enter')
   await expect(removeSpell).toHaveCount(0)
   await expect(chooseSpells).toBeVisible()
@@ -821,7 +824,7 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   await masteryButton.click()
   for (const weapon of MASTERY_WEAPONS.slice(0, 4)) await pickWeapon(weapon)
   await confirm.click()
-  await expect(masteryButton).toHaveCount(0)
+  await expect(masteryRow.getByRole('button', { name: 'Edit Weapon Mastery' })).toBeVisible()
   const removeWeapon = wizard.getByRole('button', { name: /^Remove Longsword\b/ })
   await removeWeapon.click()
   await expect(removeWeapon).toHaveCount(0)
@@ -829,7 +832,7 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   await masteryButton.click()
   await pickWeapon('Dagger')
   await confirm.click()
-  await expect(masteryButton).toHaveCount(0)
+  await expect(masteryRow.getByRole('button', { name: 'Edit Weapon Mastery' })).toBeVisible()
   expect(await saved()).toEqual(before)
   await page.screenshot({ path: testInfo.outputPath('guided-choice-pills.png') })
 
@@ -975,7 +978,7 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   }
 })
 
-test('Creator hides the Wizard spell picker when full and reopens a choice from a pill', async ({
+test('Creator keeps the Wizard spell picker available when full and after removing a spell', async ({
   page,
 }) => {
   await page.goto('/')
@@ -1031,9 +1034,12 @@ test('Creator hides the Wizard spell picker when full and reopens a choice from 
   const row = creator
     .getByRole('heading', { name: 'Spells', exact: true })
     .locator('xpath=ancestor::section[1]')
-  await expect(edit).toHaveCount(0)
+  await expect(edit).toBeVisible()
   await expect(row.getByText('Complete', { exact: true })).toBeVisible()
   await expect(row.getByRole('button', { name: /^Remove / })).toHaveCount(9)
+  await edit.click()
+  await expect(draft.getByRole('group', { name: 'Cantrip 1' })).toContainText('Fire Bolt')
+  await draft.getByRole('button', { name: 'Cancel', exact: true }).click()
   const fireBolt = row.getByRole('button', { name: 'Remove Fire Bolt', exact: true })
   await expect(fireBolt).toHaveAccessibleDescription('Source PHB')
   await fireBolt.press('Enter')
@@ -1046,7 +1052,7 @@ test('Creator hides the Wizard spell picker when full and reopens a choice from 
   await pickSpell('Cantrip 1', 'Ray of Frost')
   await draft.getByRole('button', { name: 'Finish', exact: true }).click()
   await expect(row.getByRole('button', { name: 'Remove Ray of Frost', exact: true })).toBeVisible()
-  await expect(edit).toHaveCount(0)
+  await expect(edit).toBeVisible()
   await expect(row.getByText('Complete', { exact: true })).toBeVisible()
 
   await next.click()

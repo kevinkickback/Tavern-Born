@@ -39,15 +39,13 @@ import { NoCharCard } from '../_shared'
 import { CharacteristicsField as Field } from './characteristics/CharacteristicsField'
 import { CharacteristicsSectionHeader } from './characteristics/CharacteristicsSectionHeader'
 import { CharacteristicsTabs } from './characteristics/CharacteristicsTabs'
-import {
-  type CharacteristicsSection,
-  CUSTOM_GRADIENT_PRESETS,
-  DEFAULT_CUSTOM_GRADIENT,
-  getCharacteristicsFields,
-} from './characteristics/model'
+import { type CharacteristicsSection, getCharacteristicsFields } from './characteristics/model'
 import { OrganizationPreview } from './characteristics/OrganizationPreview'
 
 const EMPTY_ORGANIZATIONS: [] = []
+const IDENTITY_SELECT_CLASS =
+  'w-full min-w-0 border-border-strong bg-surface-raised/55 dark:bg-surface-raised/55 data-[size=default]:h-[var(--control-height-md)]'
+
 const XP_FORMAT = new Intl.NumberFormat('en-US')
 const XP_EDIT_FORMAT = new Intl.NumberFormat('en-US', { useGrouping: false })
 
@@ -93,7 +91,6 @@ export function CharacteristicsPage() {
     organizationCustomName,
     organizationCustomDescription,
     organizationCustomImage,
-    organizationCustomGradient,
   } = getCharacteristicsFields(activeCharacter)
   const [failedOrganizationPreviewImagePath, setFailedOrganizationPreviewImagePath] = useState('')
   const customImageInputRef = useRef<HTMLInputElement>(null)
@@ -171,7 +168,6 @@ export function CharacteristicsPage() {
       organizationCustomName: '',
       organizationCustomDescription: '',
       organizationCustomImage: '',
-      organizationCustomGradient: DEFAULT_CUSTOM_GRADIENT,
     })
   }
 
@@ -224,12 +220,6 @@ export function CharacteristicsPage() {
       : selectedOrganization?.imagePath || '',
   )
 
-  const previewGradient =
-    organizationSelectionKey === CUSTOM_ORGANIZATION_KEY
-      ? (CUSTOM_GRADIENT_PRESETS.find((p) => p.key === organizationCustomGradient)?.className ??
-        CUSTOM_GRADIENT_PRESETS[0].className)
-      : ''
-
   const showPreviewImage =
     Boolean(previewImage) && failedOrganizationPreviewImagePath !== previewImage
 
@@ -239,7 +229,7 @@ export function CharacteristicsPage() {
 
   return (
     <WorkspacePage>
-      <WorkspaceBody className="flex flex-col overflow-hidden bg-workspace-pane">
+      <WorkspaceBody className="flex flex-col overflow-hidden">
         <CharacteristicsTabs
           activeSection={activeSection}
           idPrefix={characteristicsTabsId}
@@ -247,7 +237,7 @@ export function CharacteristicsPage() {
         />
 
         <div className="min-h-0 flex-1 overflow-y-auto">
-          <div className="mx-auto w-full max-w-[var(--workspace-form-max-width)] p-4">
+          <div className="mx-auto w-full max-w-7xl px-6 py-5">
             {/* Top input tiles */}
             <div
               className={cn(
@@ -348,7 +338,7 @@ export function CharacteristicsPage() {
                 aria-labelledby={`${characteristicsTabsId}-tab-identity`}
                 hidden={activeSection !== 'identity'}
                 className={cn(
-                  'w-full overflow-hidden rounded-md border border-border bg-workspace-detail',
+                  'w-full overflow-hidden rounded-md border border-border bg-workspace-pane',
                   activeSection !== 'identity' && 'hidden',
                 )}
               >
@@ -357,15 +347,14 @@ export function CharacteristicsPage() {
                   iconClassName="text-indigo-600 dark:text-indigo-400"
                   title="Identity"
                 />
-                <div className="p-4 space-y-4">
-                  {/* Dropdowns + deity */}
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="@container space-y-4 p-4">
+                  <div className="grid grid-cols-2 gap-4 @min-[43rem]:grid-cols-5">
                     <Field id={genderId} label="Gender">
                       <Select
                         value={gender}
                         onValueChange={(value) => updateActiveCharacterDetails({ gender: value })}
                       >
-                        <SelectTrigger id={genderId}>
+                        <SelectTrigger id={genderId} className={IDENTITY_SELECT_CLASS}>
                           <SelectValue placeholder={IDENTITY_PLACEHOLDERS.gender} />
                         </SelectTrigger>
                         <SelectContent>
@@ -384,8 +373,8 @@ export function CharacteristicsPage() {
                           updateActiveCharacterDetails({ alignment: value })
                         }
                       >
-                        <SelectTrigger id={alignmentId}>
-                          <SelectValue placeholder="Select alignment" />
+                        <SelectTrigger id={alignmentId} className={IDENTITY_SELECT_CLASS}>
+                          <SelectValue placeholder="Choose alignment" />
                         </SelectTrigger>
                         <SelectContent>
                           {ALIGNMENTS.map((align) => (
@@ -404,8 +393,8 @@ export function CharacteristicsPage() {
                           updateActiveCharacterDetails({ lifestyle: value })
                         }
                       >
-                        <SelectTrigger id={lifestyleId}>
-                          <SelectValue placeholder="Select lifestyle" />
+                        <SelectTrigger id={lifestyleId} className={IDENTITY_SELECT_CLASS}>
+                          <SelectValue placeholder="Choose lifestyle" />
                         </SelectTrigger>
                         <SelectContent>
                           {LIFESTYLES.map((ls) => (
@@ -431,10 +420,6 @@ export function CharacteristicsPage() {
                         ))}
                       </datalist>
                     </Field>
-                  </div>
-
-                  {/* Physical traits */}
-                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-4">
                     <Field id={ageId} label="Age">
                       <Input
                         id={ageId}
@@ -496,7 +481,7 @@ export function CharacteristicsPage() {
                     value={appearance}
                     onChange={(value) => updateActiveCharacterDetails({ appearance: value })}
                     placeholder="Add details not captured above — unique scars, tattoos, distinctive features, build, posture, or anything else that defines how your character looks."
-                    rows={4}
+                    rows={8}
                   />
                 </div>
               </section>
@@ -508,7 +493,7 @@ export function CharacteristicsPage() {
                 aria-labelledby={`${characteristicsTabsId}-tab-personality`}
                 hidden={activeSection !== 'personality'}
                 className={cn(
-                  'w-full overflow-hidden rounded-md border border-border bg-workspace-detail',
+                  'w-full overflow-hidden rounded-md border border-border bg-workspace-pane',
                   activeSection !== 'personality' && 'hidden',
                 )}
               >
@@ -576,26 +561,26 @@ export function CharacteristicsPage() {
                 </div>
               </section>
 
-              {/* ── Story ── */}
+              {/* ── Backstory ── */}
               <section
                 id={`${characteristicsTabsId}-panel-story`}
                 role="tabpanel"
                 aria-labelledby={`${characteristicsTabsId}-tab-story`}
                 hidden={activeSection !== 'story'}
                 className={cn(
-                  'w-full overflow-hidden rounded-md border border-border bg-workspace-detail',
+                  'w-full overflow-hidden rounded-md border border-border bg-workspace-pane',
                   activeSection !== 'story' && 'hidden',
                 )}
               >
                 <CharacteristicsSectionHeader
                   icon={Scroll}
                   iconClassName="text-amber-600 dark:text-amber-400"
-                  title="Story"
+                  title="Backstory"
                 />
                 <div className="p-4 space-y-4">
                   <RichTextArea
                     id={backstoryId}
-                    label="Backstory"
+                    ariaLabelledBy={characteristicsTabsId + '-tab-story'}
                     value={backstory}
                     onChange={(value) => updateActiveCharacterDetails({ backstory: value })}
                     placeholder="Your character's history, background, and how they came to be where they are."
@@ -611,7 +596,7 @@ export function CharacteristicsPage() {
                 aria-labelledby={`${characteristicsTabsId}-tab-connections`}
                 hidden={activeSection !== 'connections'}
                 className={cn(
-                  'w-full overflow-hidden rounded-md border border-border bg-workspace-detail',
+                  'w-full overflow-hidden rounded-md border border-border bg-workspace-pane',
                   activeSection !== 'connections' && 'hidden',
                 )}
               >
@@ -628,7 +613,7 @@ export function CharacteristicsPage() {
                       onValueChange={handleOrganizationSelect}
                     >
                       <SelectTrigger id={organizationSelectId}>
-                        <SelectValue placeholder="Select an organization or choose custom" />
+                        <SelectValue placeholder="Choose organization" />
                       </SelectTrigger>
                       <SelectContent>
                         {organizationOptions.map((option) => (
@@ -641,7 +626,6 @@ export function CharacteristicsPage() {
                     </Select>
                   </Field>
 
-                  {/* Custom controls row */}
                   {organizationSelectionKey === CUSTOM_ORGANIZATION_KEY && (
                     <div className="flex flex-wrap items-end gap-4">
                       <div className="flex-1 min-w-[160px]">
@@ -685,36 +669,6 @@ export function CharacteristicsPage() {
                           </Button>
                         </div>
                       </div>
-
-                      <div className="hidden sm:block self-stretch w-px bg-border/50 mx-2" />
-
-                      <div className="shrink-0 space-y-1.5">
-                        <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                          Background
-                        </Label>
-                        <div className="flex items-center gap-2">
-                          {CUSTOM_GRADIENT_PRESETS.map((preset) => (
-                            <button
-                              key={preset.key}
-                              type="button"
-                              onClick={() => {
-                                updateActiveCharacterDetails({
-                                  organizationCustomGradient: preset.key,
-                                })
-                              }}
-                              aria-label={`Use ${preset.key} organization background`}
-                              aria-pressed={organizationCustomGradient === preset.key}
-                              className={cn(
-                                `size-8 shrink-0 cursor-pointer rounded-md bg-gradient-to-br ${preset.className} transition-all`,
-                                organizationCustomGradient === preset.key
-                                  ? 'ring-2 ring-offset-2 ring-offset-background ring-white/70 scale-110'
-                                  : 'opacity-60 hover:opacity-100',
-                              )}
-                              title={preset.key.charAt(0).toUpperCase() + preset.key.slice(1)}
-                            />
-                          ))}
-                        </div>
-                      </div>
                     </div>
                   )}
 
@@ -745,7 +699,6 @@ export function CharacteristicsPage() {
                   <OrganizationPreview
                     custom={organizationSelectionKey === CUSTOM_ORGANIZATION_KEY}
                     description={previewDescription}
-                    gradient={previewGradient}
                     hasSelection={Boolean(organizationSelectionKey)}
                     image={previewImage}
                     showImage={showPreviewImage}

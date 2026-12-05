@@ -20,9 +20,9 @@ import {
   applyRaceSelectionCommand,
   applySubraceSelectionCommand,
 } from '@/lib/character/commands/raceCommands'
+import { buildToolSubtypeOptionsByKind } from '@/lib/character/toolProficiencyChoices'
 import { makeSourceTag } from '@/lib/provenance'
 import { addGrant } from '@/lib/provenance/ledger'
-import { buildToolSubtypeOptionsByKind } from '@/pages/build/proficiencies/model/data'
 import { emptyProvenance } from '@/store/characterStore'
 import type { Feat5e, Item5e, Race5e } from '@/types/5etools'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'

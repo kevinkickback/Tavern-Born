@@ -253,7 +253,7 @@ test('Build advancement publishes Skilled setup and its history only after Done 
     )
   }
   const chooseSkills = async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Choose Feat' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Choose$/ }))
     const picker = within(await screen.findByRole('dialog', { name: 'Choose Feat' }))
     fireEvent.click(await picker.findByText('Skilled', { selector: 'span', exact: true }))
     fireEvent.click(picker.getByRole('button', { name: 'Confirm' }))

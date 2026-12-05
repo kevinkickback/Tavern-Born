@@ -71,14 +71,7 @@ export function OverviewSections({
         </aside>
       )}
       <div className="overview-panels overview-section-surface rounded-xl border border-border">
-        {readiness && (
-          <OverviewAttention
-            key={JSON.stringify([character.background.trim(), character.backgroundSource?.trim()])}
-            character={character}
-            background={calculation.background}
-            readiness={readiness}
-          />
-        )}
+        {readiness && <OverviewAttention readiness={readiness} />}
         <ManualAdjustments />
       </div>
       <CharacterOverviewDetails

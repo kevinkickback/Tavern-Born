@@ -69,5 +69,19 @@ export function confirmLanguageChoice(
     const name = eligible.get(key)
     if (name) apply(name, true)
   }
-  return { characterPatch: patch, provenanceUpdate: current.provenance }
+  const provenanceUpdate = {
+    ...current.provenance,
+    choices: current.provenance.choices.map((row) => {
+      if (row.id !== choice.id) return row
+      const byKey = new Map(row.selected.map((name) => [normalizeKey(name), name]))
+      return {
+        ...row,
+        selected: selected.flatMap((name) => {
+          const applied = byKey.get(normalizeKey(name))
+          return applied ? [applied] : []
+        }),
+      }
+    }),
+  }
+  return { characterPatch: patch, provenanceUpdate }
 }

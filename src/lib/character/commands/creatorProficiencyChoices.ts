@@ -2,6 +2,7 @@ import type { LanguageChoiceCatalog } from '@/lib/character/languageChoices'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import type { ProficiencyBlockDomain } from '@/lib/provenance/applyProficiencyBlocks'
 import { normalizeKey } from '@/lib/provenance/normalization'
+import type { ChoiceRecord } from '@/lib/provenance/types'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
 import type {
@@ -21,6 +22,76 @@ import { confirmLanguageChoice } from './confirmLanguageChoice'
 import type { FeatOptionTarget } from './featCommandIdentity'
 import { applyCharacterCommandResult } from './featCommandSupport'
 import { resolveConcreteToolChoiceCommand, resolveProficiencyChoiceCommand } from './featCommands'
+
+export function updateOriginProficiencyChoice(
+  character: Character,
+  choice: ChoiceRecord & { domain: Exclude<ProficiencyBlockDomain, 'languages'> },
+  previous: string | undefined,
+  next: string,
+  toolPools: ToolProficiencyPools,
+  catalogs: ClassChoiceAuthority['catalogs'],
+  retainedToolPools?: ToolProficiencyPools,
+): CharacterCommandResult | undefined {
+  const { domain, id } = choice
+  const removal = previous
+    ? resolveProficiencyChoiceCommand(
+        character,
+        character.provenance,
+        domain,
+        previous,
+        false,
+        id,
+        catalogs,
+      )
+    : undefined
+  if (removal?.provenanceUpdate === character.provenance) return
+  if (!next) return removal
+
+  const current = removal ? applyCharacterCommandResult(character, removal) : character
+  const addition =
+    domain === 'tools'
+      ? resolveConcreteToolChoiceCommand(
+          current,
+          choice,
+          next,
+          true,
+          toolPools,
+          catalogs,
+          retainedToolPools,
+        )
+      : resolveProficiencyChoiceCommand(
+          current,
+          current.provenance,
+          domain,
+          next,
+          true,
+          id,
+          catalogs,
+        )
+  if (addition.provenanceUpdate === current.provenance) return
+
+  const provenanceUpdate = previous
+    ? {
+        ...addition.provenanceUpdate,
+        choices: addition.provenanceUpdate.choices.map((row) =>
+          row.id === id
+            ? { ...row, selected: choice.selected.map((name) => (name === previous ? next : name)) }
+            : row,
+        ),
+      }
+    : addition.provenanceUpdate
+  return {
+    characterPatch: { ...removal?.characterPatch, ...addition.characterPatch },
+    provenanceUpdate,
+    proficiencyEdit: {
+      opening: character,
+      changes: [
+        ...(removal?.proficiencyEdit?.changes ?? []),
+        ...(addition.proficiencyEdit?.changes ?? []),
+      ],
+    },
+  }
+}
 
 export interface CreatorProficiencyReplacement {
   choiceId: string
@@ -45,6 +116,7 @@ export function replaceCreatorProficiencyChoices(
   authority: {
     feats: readonly Feat5e[]
     languageRules: LanguageChoiceCatalog
+    retainedToolPools?: ToolProficiencyPools
     effectiveCharacter: (draft: Character) => Character
   },
 ): CharacterCommandResult & {
@@ -110,6 +182,7 @@ export function replaceCreatorProficiencyChoices(
               true,
               toolPools,
               catalogs,
+              authority.retainedToolPools,
             )
           : resolveProficiencyChoiceCommand(
               current,

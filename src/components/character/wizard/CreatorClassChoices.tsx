@@ -1,10 +1,19 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { CreatorChoicePill, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
+import { useChoiceDetails } from '@/components/character/ChoiceDetails'
+import {
+  CreatorChoicePill,
+  choicePickerButtonClass,
+  RaceChoiceRow,
+} from '@/components/character/RaceChoiceRow'
 import { GuidedLevelChoices } from '@/components/modals/GuidedLevelChoices'
 import { SubclassSelectionModal } from '@/components/modals/SubclassSelectionModal'
 import { Button } from '@/components/ui/button'
-import { getSelectedSubclassData, getSubclassSelectionInfo } from '@/lib/5etools/classData'
+import {
+  getSelectedSubclassData,
+  getSubclassFeatureGroups,
+  getSubclassSelectionInfo,
+} from '@/lib/5etools/classData'
 import { findClassReference } from '@/lib/5etools/classReference'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { isSubclassEligible } from '@/lib/calculations/subclassEligibility'
@@ -29,6 +38,7 @@ export function CreatorClassChoices({
   onAvailabilityChange: (available: boolean) => void
 }) {
   const store = useCharacterEditingStore()
+  const showDetails = useChoiceDetails()
   const [pickerOpen, setPickerOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const entry = character.classProgression[0]
@@ -110,17 +120,44 @@ export function CreatorClassChoices({
       {subclasses.length > 0 && (
         <RaceChoiceRow title={title} pending={needsSubclass} complete={!needsSubclass}>
           {selected && (
-            <CreatorChoicePill description={selected.source}>{selected.name}</CreatorChoicePill>
+            <CreatorChoicePill
+              description={selected.source}
+              action={
+                showDetails
+                  ? {
+                      label: 'View ' + selected.name + ' details',
+                      onClick: () =>
+                        showDetails({
+                          name: selected.name,
+                          source: selected.source,
+                          entries: [
+                            ...(selected.entries ?? []),
+                            ...getSubclassFeatureGroups(selected).flatMap(({ features }) =>
+                              features.map(({ name, entries }) => ({
+                                type: 'entries',
+                                name,
+                                entries: entries ?? [],
+                              })),
+                            ),
+                          ],
+                        }),
+                    }
+                  : undefined
+              }
+            >
+              {selected.name}
+            </CreatorChoicePill>
           )}
           <Button
             ref={trigger}
             type="button"
             size="sm"
             variant="outline"
-            aria-label={`${selected ? 'Change' : 'Choose'} ${title}`}
+            className={choicePickerButtonClass}
+            aria-label={`${selected ? 'Edit' : 'Choose'} ${title}`}
             onClick={() => setPickerOpen(true)}
           >
-            {selected ? 'Change' : 'Choose'}
+            {selected ? 'Edit' : 'Choose'}
           </Button>
         </RaceChoiceRow>
       )}

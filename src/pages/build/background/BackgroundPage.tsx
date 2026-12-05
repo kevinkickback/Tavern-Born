@@ -3,6 +3,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { BackgroundAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
+import {
+  type ChoiceDetails,
+  ChoiceDetailsContent,
+  ChoiceDetailsContext,
+} from '@/components/character/ChoiceDetails'
 import { RaceChoiceRow } from '@/components/character/RaceChoiceRow'
 import {
   getWorkbenchEquipmentDecisions,
@@ -33,7 +38,12 @@ import { useBackgroundProvenanceMutations } from '@/hooks/character/useBackgroun
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useProvenanceLedger } from '@/hooks/character/useProvenanceLedger'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
-import { useBackgroundLookup, useFeatLookup, useItemLookup } from '@/hooks/data/useGameData'
+import {
+  useBackgroundLookup,
+  useFeatLookup,
+  useItemLookup,
+  useRetainedToolProficiencyPools,
+} from '@/hooks/data/useGameData'
 import { useOneTimeHint } from '@/hooks/ui/useOneTimeHint'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { resolveBackgroundReference } from '@/lib/5etools/entityResolvers'
@@ -69,6 +79,7 @@ export function BuildBackgroundPage() {
   const character = useCharacterStore((state) => state.activeCharacter)
   const calculationContext = useCharacterCalculationContext(character)
   const rules = useFilteredGameData()
+  const retainedToolPools = useRetainedToolProficiencyPools()
   const { backgrounds, feats, sources } = rules
   const itemLookup = useItemLookup()
   const rawBackgroundLookup = useBackgroundLookup()
@@ -84,6 +95,7 @@ export function BuildBackgroundPage() {
   const { activeSource } = sourceFilter
   const [leftCollapsed, setLeftCollapsed] = useState(false)
   const [detailCollapsed, setDetailCollapsed] = useState(false)
+  const [choicePreview, setChoicePreview] = useState<{ owner: string; details: ChoiceDetails }>()
   const [compactPane, setCompactPane] = useState<CompactPane>('left')
   const [bgSearch, setBgSearch] = useState('')
   const backgroundMutations = useBackgroundProvenanceMutations()
@@ -162,13 +174,15 @@ export function BuildBackgroundPage() {
 
   const choiceGroups = useMemo(() => {
     if (!selectedBg || !calculationContext) return undefined
-    const groups = getCreatorChoiceGroups(calculationContext.character, rules, 'background')
+    const groups = getCreatorChoiceGroups(calculationContext.character, rules, 'background', {
+      retainedToolPools,
+    })
     return {
       ...groups,
       choices: groups.choices.filter(({ sourceTag }) => sourceTag.sourceType === 'background'),
       fixedFeatOwners: [],
     }
-  }, [selectedBg, calculationContext, rules])
+  }, [selectedBg, calculationContext, rules, retainedToolPools])
   const readinessFocus = getReadinessFocus(searchParams)
   const focusedChoice = findFocusedProvenanceChoice(readinessFocus, ledger.choices)
   const focusedOptionId = choiceGroups?.choices.find(
@@ -213,6 +227,12 @@ export function BuildBackgroundPage() {
     const target = bgSearch || activeSource ? backgroundSelectionRef : selectedBackgroundRef
     target.current?.scrollIntoView({ behavior: 'auto', block: 'start', inline: 'nearest' })
   }, [activeSource, backgroundSelectionRef, bgSearch])
+
+  const choiceOwner = JSON.stringify([character?.id, selectedBackgroundKey])
+  const choiceDetails = choicePreview?.owner === choiceOwner ? choicePreview.details : undefined
+  useEffect(() => {
+    if (choicePreview && choicePreview.owner !== choiceOwner) setChoicePreview(undefined)
+  }, [choiceOwner, choicePreview])
 
   if (!character) {
     return <NoCharCard icon={<Scroll weight="duotone" />} noun="choose a background" />
@@ -266,6 +286,12 @@ export function BuildBackgroundPage() {
     hasEquipmentActions ||
     unavailableFeatChoices.length > 0 ||
     !!choiceGroups?.choices.length
+  const showChoiceDetails = (details: ChoiceDetails) => {
+    setChoicePreview({ owner: choiceOwner, details })
+    setDetailCollapsed(false)
+    setCompactPane('right')
+  }
+
   return (
     <WorkspacePage className="p-3" data-background-workspace>
       <AnchoredHint
@@ -401,13 +427,15 @@ export function BuildBackgroundPage() {
                     />
                   )}
                   {!!choiceGroups?.choices.length && (
-                    <CreatorChoices
-                      key={JSON.stringify([selectedBackgroundKey, focusedOptionId])}
-                      scope="background"
-                      groups={choiceGroups}
-                      editFeatsHere={false}
-                      focusedChoiceId={focusedOptionId}
-                    />
+                    <ChoiceDetailsContext.Provider value={showChoiceDetails}>
+                      <CreatorChoices
+                        key={JSON.stringify([selectedBackgroundKey, focusedOptionId])}
+                        scope="background"
+                        groups={choiceGroups}
+                        editFeatsHere={false}
+                        focusedChoiceId={focusedOptionId}
+                      />
+                    </ChoiceDetailsContext.Provider>
                   )}
                   {unavailableFeatChoices.map(({ id }) => (
                     <RaceChoiceRow
@@ -429,13 +457,15 @@ export function BuildBackgroundPage() {
                       {applyCurrentEquipment && (
                         <WorkbenchEquipmentApplication onApply={applyCurrentEquipment} />
                       )}
-                      <WorkbenchEquipmentChoices
-                        owner="Background"
-                        key={selectedBackgroundKey}
-                        decisions={equipmentDecisions}
-                        picker={equipmentPicker}
-                        focusFallback={() => optionsRef.current?.focus()}
-                      />
+                      <ChoiceDetailsContext.Provider value={showChoiceDetails}>
+                        <WorkbenchEquipmentChoices
+                          owner="Background"
+                          key={selectedBackgroundKey}
+                          decisions={equipmentDecisions}
+                          picker={equipmentPicker}
+                          focusFallback={() => optionsRef.current?.focus()}
+                        />
+                      </ChoiceDetailsContext.Provider>
                     </section>
                   )}
                 </WorkspaceOriginOptions>
@@ -443,73 +473,87 @@ export function BuildBackgroundPage() {
             </div>
           }
           right={
-            <div className="flex h-full min-h-0 flex-col">
-              <WorkspacePaneHeader title="Background details" className="pr-20" />
-              {selectedBg && (
-                <section className="max-h-[45%] shrink-0 overflow-auto border-b border-border bg-surface-raised/60 px-5 py-4">
-                  <div className="mx-auto w-full max-w-4xl">
-                    <h3 className="truncate font-display text-xl font-semibold leading-tight text-foreground">
-                      {selectedBg.name}
-                    </h3>
-                    <div className="mt-1 flex items-center gap-2">
-                      <Badge variant="outline">{selectedBg.source}</Badge>
-                      <span className="text-xs text-muted-foreground">
-                        {selectedBg.edition === 'one' ? '2024 rules' : '2014 rules'}
-                      </span>
-                    </div>
-                    {(abilityOffers || offeredFeats.length > 0) && (
-                      <div className="mt-3 flex flex-wrap items-start gap-x-6 gap-y-3 border-t border-border pt-3">
-                        {abilityOffers && (
-                          <div className="min-w-0">
-                            <h4 className="text-xs font-semibold">Ability Bonuses</h4>
-                            <p className="mt-1 max-w-prose text-xs text-muted-foreground">
-                              {abilityOffers}
-                            </p>
-                          </div>
-                        )}
-                        {offeredFeats.length > 0 && (
-                          <div className="min-w-0">
-                            <h4 className="text-xs font-semibold">Origin Feat</h4>
-                            {offeredFeats.map((grant) => (
-                              <div
-                                key={JSON.stringify([grant.name, grant.source, grant.variant])}
-                                className="mt-1"
-                              >
-                                <Badge
-                                  variant="outline"
-                                  className="max-w-full whitespace-normal text-xs"
-                                >
-                                  <Star className="size-3 shrink-0" weight="duotone" />
-                                  {grant.variantLabel
-                                    ? `${grant.name} (${grant.variantLabel})`
-                                    : grant.name}
-                                </Badge>
-                                {!grant.feat && (
-                                  <p className="mt-1 text-xs text-warning-foreground">
-                                    {grant.source
-                                      ? `Feat data unavailable (${grant.source}).`
-                                      : 'The granted feat does not identify its source. Reload its granting content before configuring it.'}
-                                  </p>
-                                )}
-                              </div>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
+            choiceDetails ? (
+              <>
+                <WorkspacePaneHeader title="Choice details" className="pr-20" />
+                <ScrollArea className="flex-1 overflow-hidden">
+                  <div className="p-4">
+                    <ChoiceDetailsContent
+                      details={choiceDetails}
+                      onBack={() => setChoicePreview(undefined)}
+                    />
                   </div>
-                </section>
-              )}
-              <BuildBackgroundDetailsPanel
-                selectedBackground={selectedBg}
-                proficiencies={getBackgroundProficiencyDetails(selectedBg, backgroundRules)}
-                equipmentBlocks={equipmentOffers}
-                equipmentUnavailable={equipmentUnavailable}
-                equipmentFocusRef={equipmentFocusesDetails ? equipmentChoiceRef : undefined}
-                equipmentHighlighted={equipmentFocusesDetails && equipmentChoiceHighlighted}
-                missingBackground={!!character.background && !selectedBg}
-              />
-            </div>
+                </ScrollArea>
+              </>
+            ) : (
+              <div className="flex h-full min-h-0 flex-col">
+                <WorkspacePaneHeader title="Background details" className="pr-20" />
+                {selectedBg && (
+                  <section className="max-h-[45%] shrink-0 overflow-auto border-b border-border bg-surface-raised/60 px-5 py-4">
+                    <div className="mx-auto w-full max-w-4xl">
+                      <h3 className="truncate font-display text-xl font-semibold leading-tight text-foreground">
+                        {selectedBg.name}
+                      </h3>
+                      <div className="mt-1 flex items-center gap-2">
+                        <Badge variant="outline">{selectedBg.source}</Badge>
+                        <span className="text-xs text-muted-foreground">
+                          {selectedBg.edition === 'one' ? '2024 rules' : '2014 rules'}
+                        </span>
+                      </div>
+                      {(abilityOffers || offeredFeats.length > 0) && (
+                        <div className="mt-3 flex flex-wrap items-start gap-x-6 gap-y-3 border-t border-border pt-3">
+                          {abilityOffers && (
+                            <div className="min-w-0">
+                              <h4 className="text-xs font-semibold">Ability Bonuses</h4>
+                              <p className="mt-1 max-w-prose text-xs text-muted-foreground">
+                                {abilityOffers}
+                              </p>
+                            </div>
+                          )}
+                          {offeredFeats.length > 0 && (
+                            <div className="min-w-0">
+                              <h4 className="text-xs font-semibold">Origin Feat</h4>
+                              {offeredFeats.map((grant) => (
+                                <div
+                                  key={JSON.stringify([grant.name, grant.source, grant.variant])}
+                                  className="mt-1"
+                                >
+                                  <Badge
+                                    variant="outline"
+                                    className="max-w-full whitespace-normal text-xs"
+                                  >
+                                    <Star className="size-3 shrink-0" weight="duotone" />
+                                    {grant.variantLabel
+                                      ? `${grant.name} (${grant.variantLabel})`
+                                      : grant.name}
+                                  </Badge>
+                                  {!grant.feat && (
+                                    <p className="mt-1 text-xs text-warning-foreground">
+                                      {grant.source
+                                        ? `Feat data unavailable (${grant.source}).`
+                                        : 'The granted feat does not identify its source. Reload its granting content before configuring it.'}
+                                    </p>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                )}
+                <BuildBackgroundDetailsPanel
+                  selectedBackground={selectedBg}
+                  proficiencies={getBackgroundProficiencyDetails(selectedBg, backgroundRules)}
+                  equipmentBlocks={equipmentOffers}
+                  equipmentUnavailable={equipmentUnavailable}
+                  equipmentFocusRef={equipmentFocusesDetails ? equipmentChoiceRef : undefined}
+                  equipmentHighlighted={equipmentFocusesDetails && equipmentChoiceHighlighted}
+                  missingBackground={!!character.background && !selectedBg}
+                />
+              </div>
+            )
           }
         />
       </WorkspaceBody>

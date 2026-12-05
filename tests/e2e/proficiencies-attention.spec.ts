@@ -1,9 +1,18 @@
 import { expect, test } from '@playwright/test'
-import { parseBackgrounds } from '@/lib/5etools/parsers/basic'
+import { parseBackgrounds, parseItems } from '@/lib/5etools/parsers/basic'
+import { prepareToolProficiencySources } from '@/lib/5etools/toolProficiencySource'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import { resolveConcreteToolChoiceCommand } from '@/lib/character/commands/featCommands'
+import { buildToolSubtypeOptionsByKind } from '@/lib/character/toolProficiencyChoices'
 import { applyBackgroundGrants } from '@/lib/provenance'
 import type { GameData } from '@/types/5etools'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
-import { MINIMAL_GAME_DATA, seedAppState, selectCharacterFromHome } from './helpers/startup'
+import {
+  MINIMAL_GAME_DATA,
+  readPersistedCharacters,
+  seedAppState,
+  selectCharacterFromHome,
+} from './helpers/startup'
 
 const acolyte = {
   name: 'Acolyte',
@@ -31,7 +40,94 @@ const GAME_DATA: GameData = {
 const attentionLink = (choiceId: string) =>
   `/#/build/proficiencies?attention=${encodeURIComponent(`choice:${choiceId}`)}`
 
-test('legacy proficiency links open the exact Build decision or the Overview reference', async ({
+test('Background keeps a saved tool in its category after its source is filtered', async ({
+  page,
+}) => {
+  const background = {
+    name: 'Urban Bounty Hunter',
+    source: 'SCAG',
+    toolProficiencies: [
+      { choose: { from: ['gaming set', 'musical instrument', "thieves' tools"], count: 2 } },
+    ],
+  }
+  const backgrounds = parseBackgrounds([background]) as GameData['backgrounds']
+  const parsedItems = parseItems({
+    item: [
+      { name: 'Bandore', source: 'FRHoF', type: 'INS|XPHB', rarity: 'none', weight: 3 },
+      { name: 'Flute', source: 'XPHB', type: 'INS|XPHB', rarity: 'none', weight: 1 },
+      { name: 'Dice Set', source: 'XPHB', type: 'GS|XPHB', rarity: 'none', weight: 0.1 },
+    ],
+  }) as GameData['items']
+  const items = prepareToolProficiencySources(parsedItems, parsedItems)
+  const actor = makeCharacterFixture({
+    name: 'Retained Tool Pick',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'SCAG', 'FRHoF'],
+    background: background.name,
+    backgroundSource: background.source,
+  })
+  actor.provenance = applyBackgroundGrants(backgrounds[0], actor.provenance)
+  const choice = actor.provenance.choices.find(({ domain }) => domain === 'tools')!
+  const character = {
+    ...applyCharacterCommandResult(
+      actor,
+      resolveConcreteToolChoiceCommand(
+        actor,
+        choice,
+        'Bandore',
+        true,
+        buildToolSubtypeOptionsByKind({ items }),
+      ),
+    ),
+    allowedSources: ['XPHB', 'SCAG'],
+  }
+  expect(character.proficiencies.tools.map((name) => name.toLowerCase())).toContain('bandore')
+  await page.goto('/')
+  await seedAppState(page, {
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      backgrounds,
+      items,
+      sources: [
+        { abbreviation: 'XPHB', name: "Player's Handbook", group: 'core', year: 2024 },
+        {
+          abbreviation: 'SCAG',
+          name: "Sword Coast Adventurer's Guide",
+          group: 'supplement',
+          year: 2015,
+        },
+        { abbreviation: 'FRHoF', name: 'Heroes of Faerûn', group: 'supplement', year: 2025 },
+      ],
+    },
+    sourcePath: 'e2e-retained-tool-source',
+    characters: [character],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('link', { name: 'Background', exact: true }).click()
+  const first = page.getByRole('combobox', {
+    name: /^Tool Proficiency · Urban Bounty Hunter .* · Choice 1$/,
+  })
+  const second = page.getByRole('combobox', {
+    name: /^Tool Proficiency · Urban Bounty Hunter .* · Choice 2$/,
+  })
+  await expect(first).toHaveText('Bandore')
+  await second.click()
+  await expect(page.getByRole('option', { name: 'Flute', exact: true })).toHaveCount(0)
+  await page.getByRole('option', { name: 'Dice Set', exact: true }).click()
+  await expect(second).toHaveText('Dice Set')
+  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+  await expect
+    .poll(async () => {
+      const [saved] = await readPersistedCharacters(page)
+      return (saved as typeof character).provenance.choices
+        .find(({ id }) => id === choice.id)
+        ?.selected.map((name) => name.toLowerCase())
+    })
+    .toEqual(['bandore', 'dice set'])
+})
+
+test('legacy proficiency links open the exact Build decision or the Build page', async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
@@ -134,10 +230,11 @@ test('legacy proficiency links open the exact Build decision or the Overview ref
   await language.click()
   const picker = page.getByRole('dialog', { name: 'Languages' })
   const languageChoices = picker.getByRole('combobox', { name: /Language Proficiency/ })
-  await languageChoices.click()
+  await languageChoices.nth(0).click()
   await expect(page.getByRole('option', { name: 'Common' })).toHaveCount(0)
   await page.getByRole('option', { name: 'Elvish' }).click()
-  await languageChoices.click()
+  await languageChoices.nth(1).click()
+  await expect(page.getByRole('option', { name: 'Elvish' })).toHaveCount(0)
   await page.getByRole('option', { name: 'Gnomish' }).click()
   await expect(
     leftPane
@@ -164,12 +261,19 @@ test('legacy proficiency links open the exact Build decision or the Overview ref
   await search.fill('elvish')
   const changeLanguage = page.getByRole('button', { name: 'Change Languages', exact: true })
   await changeLanguage.click()
-  await expect(picker.getByRole('button', { name: /Remove Elvish/ })).toHaveCount(0)
-  await languageChoices.click()
-  await expect(page.getByRole('option')).toHaveText(['Elvish', 'Gnomish', 'Dwarvish'])
+  const first = languageChoices.nth(0)
+  const second = languageChoices.nth(1)
+  await expect(first).toHaveText('Elvish')
+  await expect(second).toHaveText('Gnomish')
+  await first.press('c')
+  await expect(first).toHaveText('Elvish')
+  await first.click()
+  await expect(page.getByRole('option', { name: 'Gnomish' })).toHaveCount(0)
+  await page.getByRole('option', { name: 'Clear selection' }).click()
+  await expect(first).toHaveText('Choose language')
+  await expect(second).toHaveText('Gnomish')
+  await first.click()
   await page.getByRole('option', { name: 'Dwarvish' }).click()
-  await picker.getByRole('button', { name: /Remove Dwarvish/ }).click()
-  await expect(languageChoices).toBeVisible()
   await expect(
     page.getByRole('button', { name: 'Save character', includeHidden: true }),
   ).toBeDisabled()
@@ -178,10 +282,9 @@ test('legacy proficiency links open the exact Build decision or the Overview ref
   await expect(page.getByText('Elvish, Gnomish', { exact: true })).toBeVisible()
   await expect(page.getByText('Dwarvish', { exact: true })).toHaveCount(0)
   await changeLanguage.click()
-  await languageChoices.click()
+  await first.click()
   await page.getByRole('option', { name: 'Dwarvish' }).click()
-  await languageChoices.click()
-  await page.getByRole('option', { name: 'Gnomish' }).click()
+  await expect(second).toHaveText('Gnomish')
   await picker.getByRole('button', { name: 'Done' }).click()
   await expect(search).toBeFocused()
   await page.getByRole('button', { name: 'Save character' }).click()
@@ -219,16 +322,6 @@ test('legacy proficiency links open the exact Build decision or the Overview ref
   await page.setViewportSize({ width: 1600, height: 900 })
   await skillPicker.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(skills).toBeFocused()
-  await page.goto('/#/build/proficiencies')
-  await expect(page).toHaveURL(/#\/build\/overview\?tab=skills&proficiencies=1$/)
-  const reference = page.getByRole('region', { name: 'Proficiencies & Languages' })
-  await expect(reference.getByText(/^(Dwarvish, Gnomish|Gnomish, Dwarvish)$/)).toBeVisible()
-  await expect(reference.getByText(/\bElvish\b/)).toHaveCount(0)
-  const sources = reference.getByRole('button', { name: /^Sources \d+$/ })
-  await expect(sources).toHaveAttribute('aria-expanded', 'false')
-  await sources.click()
-  await expect(sources).toHaveAttribute('aria-expanded', 'true')
-  await reference.getByRole('link', { name: 'Manage proficiencies' }).click()
-  await expect(page).toHaveURL(/#\/build\/overview\/proficiencies$/)
-  await expect(page.getByRole('tablist', { name: 'Proficiency category' })).toBeVisible()
+  await page.goto('/#/build/overview/proficiencies')
+  await expect(page).toHaveURL(/#\/build\/choices$/)
 })

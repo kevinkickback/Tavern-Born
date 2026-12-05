@@ -156,7 +156,7 @@ describe('BuildAbilityScoresPage', () => {
     const picker = () =>
       within(screen.getByRole('dialog', { name: /Ability Score Improvement.*Rogue · Level 4/ }))
     await user.click(picker().getByRole('button', { name: /^STR\b/ }))
-    await user.click(picker().getByRole('button', { name: 'Apply' }))
+    await user.click(picker().getByRole('button', { name: 'Assign' }))
     expect(section.getByText('STR +2')).toBeTruthy()
     expect(section.getByText('1 ASI slot available')).toBeTruthy()
 
@@ -180,7 +180,7 @@ describe('BuildAbilityScoresPage', () => {
     await user.click(warning().getByRole('checkbox', { name: 'Don’t warn me again' }))
     await user.click(warning().getByRole('button', { name: 'Continue' }))
     await user.click(picker().getByRole('button', { name: /^DEX\b/ }))
-    await user.click(picker().getByRole('button', { name: 'Apply' }))
+    await user.click(picker().getByRole('button', { name: 'Assign' }))
     expect(section.queryByText('STR +2')).toBeNull()
     expect(section.getByText('DEX +2')).toBeTruthy()
 

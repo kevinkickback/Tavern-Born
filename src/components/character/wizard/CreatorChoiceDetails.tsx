@@ -1,5 +1,6 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import { WorkspaceOriginOptions } from '@/components/workspace/WorkspaceOriginOptions'
+import { type ChoiceDetails, ChoiceDetailsContent, ChoiceDetailsContext } from '../ChoiceDetails'
 import { CreatorEntityDetails } from '../DetailCards'
 
 const OPTIONS_ROW_SPACE = 112
@@ -22,7 +23,13 @@ export function CreatorChoiceDetails({
   layoutKey?: string
 }) {
   const detailsContent = useRef<HTMLDivElement>(null)
+  const [preview, setPreview] = useState<{ key?: string; details: ChoiceDetails }>()
+  const selectedDetails = preview && preview.key === layoutKey ? preview.details : undefined
   const [detailsHeight, setDetailsHeight] = useState(0)
+
+  useLayoutEffect(() => {
+    if (preview && preview.key !== layoutKey) setPreview(undefined)
+  }, [preview, layoutKey])
 
   useLayoutEffect(() => {
     const content = detailsContent.current
@@ -32,7 +39,7 @@ export function CreatorChoiceDetails({
     observer?.observe(content)
     measure()
     return () => observer?.disconnect()
-  }, [entity])
+  }, [entity, selectedDetails])
   return (
     <CreatorEntityDetails
       entity={entity}
@@ -50,7 +57,14 @@ export function CreatorChoiceDetails({
           tabIndex={0}
         >
           <div ref={detailsContent} className="flow-root space-y-2 pb-2">
-            {description}
+            {selectedDetails ? (
+              <ChoiceDetailsContent
+                details={selectedDetails}
+                onBack={() => setPreview(undefined)}
+              />
+            ) : (
+              description
+            )}
           </div>
         </section>
         <WorkspaceOriginOptions
@@ -61,7 +75,11 @@ export function CreatorChoiceDetails({
           wizardDetailsHeight={detailsHeight}
           className="creator-options [&_[data-slot=choice-row]]:py-2"
         >
-          {choices}
+          <ChoiceDetailsContext.Provider
+            value={(details) => setPreview({ key: layoutKey, details })}
+          >
+            {choices}
+          </ChoiceDetailsContext.Provider>
         </WorkspaceOriginOptions>
       </div>
     </CreatorEntityDetails>

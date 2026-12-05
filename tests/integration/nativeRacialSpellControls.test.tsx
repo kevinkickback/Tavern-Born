@@ -138,16 +138,12 @@ test('Build Race shares Aarakocra casting ability with Spells before Gust of Win
   expect(choices.queryByRole('combobox', { name: 'Racial size' })).toBeNull()
   await user.click(castingAbility)
   await user.click(screen.getByRole('option', { name: 'Wisdom' }))
-  expect(choices.queryByRole('combobox', { name: 'Aarakocra spellcasting ability' })).toBeNull()
-  expect(choices.queryByRole('button', { name: 'Clear Aarakocra spellcasting ability' })).toBeNull()
-  const wisdomTag = choices.getByRole('button', {
-    name: 'Remove Wisdom as Aarakocra spellcasting ability',
-  })
-  await waitFor(() => expect(document.activeElement).toBe(wisdomTag))
+  expect(castingAbility.textContent).toBe('Wisdom')
+  await waitFor(() => expect(document.activeElement).toBe(castingAbility))
   await user.keyboard('{Enter}')
-  const restoredAbility = choices.getByRole('combobox', { name: 'Aarakocra spellcasting ability' })
-  await waitFor(() => expect(document.activeElement).toBe(restoredAbility))
-  await user.keyboard('{Enter}')
+  await user.click(screen.getByRole('option', { name: 'Clear selection' }))
+  expect(castingAbility.textContent).toBe('Choose ability')
+  await user.click(castingAbility)
   await user.click(screen.getByRole('option', { name: 'Charisma' }))
   const saved = reopened()
   expect(saved.spells.spellProfiles.find(({ type }) => type === 'racial')).toMatchObject({
@@ -158,9 +154,10 @@ test('Build Race shares Aarakocra casting ability with Spells before Gust of Win
   setActiveCharacter(saved)
   page()
   await user.click(screen.getByRole('tab', { name: /^Racial/ }))
-  expect(screen.getByRole('combobox', { name: 'Aarakocra casting ability' }).textContent).toBe(
-    'Charisma',
-  )
+  expect(screen.queryByRole('combobox', { name: /Aarakocra .*casting ability/ })).toBeNull()
+  expect(
+    reopened().spells.spellProfiles.find(({ type }) => type === 'racial')?.castingAbility,
+  ).toBe('cha')
   expect(screen.queryByText('Gust of Wind', { exact: true })).toBeNull()
 })
 
@@ -301,12 +298,7 @@ test('choose-only High Elf exposes Edit and Clear after its descriptor is full, 
   page()
   fireEvent.click(screen.getByRole('tab', { name: /^Racial/ }))
   const setup = within(screen.getByRole('region', { name: 'Elf spell setup' }))
-  const user = userEvent.setup()
-  await user.click(setup.getByRole('combobox', { name: 'Elf casting ability' }))
-  await user.click(screen.getByRole('option', { name: /wisdom/i }))
-  expect(
-    reopened().spells.spellProfiles.find((profile) => profile.type === 'racial')!.castingAbility,
-  ).toBe('wis')
+  expect(setup.queryByRole('combobox', { name: 'Elf casting ability' })).toBeNull()
   expect(setup.queryByRole('button', { name: 'Clear Elf spell suite' })).toBeNull()
   fireEvent.click(setup.getByRole('button', { name: 'Edit Elf spell choice 1' }))
   let dialog = within(screen.getByRole('dialog'))
@@ -331,9 +323,6 @@ test('choose-only High Elf exposes Edit and Clear after its descriptor is full, 
     reopened().spells.spellProfiles.find((profile) => profile.type === 'racial')!.cantrips,
   ).toEqual(['mage hand|XPHB'])
   act(() => install([]))
-  expect(
-    (setup.getByRole('combobox', { name: 'Elf casting ability' }) as HTMLButtonElement).disabled,
-  ).toBe(true)
   expect(
     (setup.getByRole('button', { name: 'Edit Elf spell choice 1' }) as HTMLButtonElement).disabled,
   ).toBe(true)

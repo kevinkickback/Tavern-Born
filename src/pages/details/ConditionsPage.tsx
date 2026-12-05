@@ -321,7 +321,7 @@ export function ConditionsPage() {
           id={`conditions-panel-${activePanel}`}
           role="tabpanel"
           aria-labelledby={`conditions-tab-${activePanel}`}
-          className="mx-auto w-full max-w-5xl px-6 py-5"
+          className="mx-auto w-full max-w-7xl px-6 py-5"
         >
           {activePanel === 'combat' && (
             <PanelCard
