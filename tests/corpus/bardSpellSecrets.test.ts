@@ -304,17 +304,55 @@ test.each(
       restored.provenance.choices.find((row) => row.id === startingChoice.id)?.selected,
     ).toEqual(['arcana'])
     expect(context(restored).character.proficiencies.skills).toContain('arcana')
-    const jack = (levels: number) =>
-      context({
+    const atBardLevel = (levels: number) =>
+      characterPersistenceSchema.parse({
         ...restored,
         classProgression: [{ name: 'Bard', source, levels }],
-      }).effects.declarations.filter((row) => row.label === 'Jack of All Trades')
-    expect(jack(1)).toEqual([])
-    expect(jack(2)).toHaveLength(17)
+      })
+    const level1 = context(atBardLevel(1))
+    const level2 = context(atBardLevel(2))
+    const level20 = context(atBardLevel(20))
+    const jackSkills = (calculation: typeof level2) =>
+      calculation.effects.declarations.filter(
+        (row) => row.label === 'Jack of All Trades' && row.target.kind === 'skill-modifier',
+      )
+    expect(jackSkills(level1)).toEqual([])
+    expect(jackSkills(level2)).toHaveLength(17)
     expect(
-      jack(2).some((row) => row.target.kind === 'skill-modifier' && row.target.skill === 'arcana'),
+      jackSkills(level2).some(
+        (row) => row.target.kind === 'skill-modifier' && row.target.skill === 'arcana',
+      ),
     ).toBe(false)
-    expect(jack(20)[0].operation).toEqual({ kind: 'add', value: 3 })
+    expect(jackSkills(level20)[0].operation).toEqual({ kind: 'add', value: 3 })
+    expect(level1.initiativeModifier).toBe(0)
+    expect(level2.initiativeModifier).toBe(classic ? 1 : 0)
+    expect(level20.initiativeModifier).toBe(classic ? 3 : 0)
+    if (classic) {
+      const featureId = 'class-feature|jack of all trades|bard|phb|2|phb'
+      const candidates = new Map(lookups.classChoiceFeatureCatalogs.classFeatureCandidates)
+      const [authoredFeature] = candidates.get(featureId) ?? []
+      expect(authoredFeature).toBeDefined()
+      const currentLookups = {
+        ...lookups,
+        classChoiceFeatureCatalogs: {
+          ...lookups.classChoiceFeatureCatalogs,
+          classFeatureCandidates: candidates,
+        },
+      }
+      const savedBard = atBardLevel(2)
+      const currentBard = () => createCharacterCalculationContext(savedBard, currentLookups, raw)
+      candidates.delete(featureId)
+      expect(currentBard().initiativeModifier).toBe(0)
+      const initiativeEffect = level2.effects.declarations.find(
+        ({ target }) => target.kind === 'initiative',
+      )
+      candidates.set(featureId, [{ ...authoredFeature, source: ' phb ' }])
+      const restoredBard = currentBard()
+      expect(restoredBard.initiativeModifier).toBe(1)
+      expect(
+        restoredBard.effects.declarations.find(({ target }) => target.kind === 'initiative')?.id,
+      ).toBe(initiativeEffect?.id)
+    }
     const slots = getManagedClassSpellSlots(actor.classProgression[0]).filter(
       (slot) => slot[1] === 'class-known',
     )

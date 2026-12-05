@@ -135,7 +135,11 @@ import {
 } from './characterEffects'
 import { deriveClassicAlertInitiative } from './classicAlertInitiative'
 import { deriveCurrentClassCasting } from './currentClassCasting'
-import { type EffectResolutionContext, resolveNumericEffect } from './effects'
+import {
+  type EffectResolutionContext,
+  isCharacterEffectActive,
+  resolveNumericEffect,
+} from './effects'
 import { deriveFighterPassiveEffects } from './fighterPassiveEffects'
 import {
   ABILITY_SCORE_ABSOLUTE_MAX,
@@ -758,6 +762,12 @@ export function createCharacterCalculationContext(
       target.kind === 'skill-modifier' && operation.kind === 'add' ? [target.skill] : [],
     ),
   )
+  const fighterHasInitiativeProficiency = fighterEffects.some(
+    (effect) =>
+      effect.target.kind === 'initiative' &&
+      effect.operation.kind === 'add' &&
+      isCharacterEffectActive(effect, effectResolutionContext),
+  )
   const artificer = getCurrentArtificerRules(character, choiceCatalogs)
   const attuned = allEquipment.filter((item) => item.attuned)
   const artificerBonus = getArtificerAttunedSaveBonus(artificer, attuned.length)
@@ -768,9 +778,10 @@ export function createCharacterCalculationContext(
     ...getOwnedSubclassSkillModifiers(character, abilityScores.modifiers, proficiencyState.fixed),
     ...deriveGeniesSplendorEffects(character, choiceCatalogs, abilityScores.modifiers),
     ...deriveBardDanceEffects(character, choiceCatalogs, abilityScores.modifiers),
-    ...deriveBardJackOfAllTradesEffects(character, choiceCatalogs).filter(
-      ({ target }) =>
-        target.kind !== 'skill-modifier' || !fighterHalfProficiencySkills.has(target.skill),
+    ...deriveBardJackOfAllTradesEffects(character, choiceCatalogs).filter(({ target }) =>
+      target.kind === 'initiative'
+        ? !fighterHasInitiativeProficiency
+        : target.kind !== 'skill-modifier' || !fighterHalfProficiencySkills.has(target.skill),
     ),
     ...fighterEffects,
     ...getScionResistance(character, choiceCatalogs?.classes),
@@ -1038,13 +1049,27 @@ function deriveBardJackOfAllTradesEffects(
   if (!feature) return []
   const proficient = new Set(character.proficiencies.skills.map(normalizeOwnerIdentity))
   const value = Math.floor(getProficiencyBonus(getTotalCharacterLevel(character)) / 2)
-  return ALL_SKILLS.filter((skill) => !proficient.has(skill)).map((skill) => ({
-    id: `bard:${feature.source}:jack-of-all-trades:${skill}`,
-    label: feature.name,
-    source: { kind: 'class', name: feature.name, source: feature.source },
-    target: { kind: 'skill-modifier', skill },
-    operation: { kind: 'add', value },
-  }))
+  const source = { kind: 'class' as const, name: feature.name, source: feature.source }
+  const effects: CharacterEffect[] = ALL_SKILLS.filter((skill) => !proficient.has(skill)).map(
+    (skill) => ({
+      id: `bard:${feature.source}:jack-of-all-trades:${skill}`,
+      label: feature.name,
+      source,
+      target: { kind: 'skill-modifier', skill },
+      operation: { kind: 'add', value },
+    }),
+  )
+  // The 2014 feature applies to nonproficient ability checks, including initiative.
+  if (normalizeOwnerIdentity(feature.source) === 'phb') {
+    effects.push({
+      id: 'bard:PHB:jack-of-all-trades:initiative',
+      label: feature.name,
+      source,
+      target: { kind: 'initiative' },
+      operation: { kind: 'add', value },
+    })
+  }
+  return effects
 }
 
 function deriveBardDanceEffects(

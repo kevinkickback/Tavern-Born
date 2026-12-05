@@ -288,6 +288,26 @@ configuredTest(
           current.effects.resolutionContext,
         ).find((row) => row.name.toLowerCase() === skill)?.modifier,
       ).toBe(modifier)
+      // At total level 13, the +5 proficiency bonus rounds differently for each feature.
+      character.classProgression[1].levels = 6
+      const multiclass = createCharacterCalculationContext(character, primary, lookups)
+      const initiativeEffects = multiclass.effects.declarations.filter(
+        (effect) => effect.target.kind === 'initiative',
+      )
+      const dexterity = multiclass.abilityScores.modifiers.dexterity
+      const champion = subclass === 'Champion'
+      expect(initiativeEffects.map(({ label }) => label)).toEqual([
+        champion ? 'Remarkable Athlete' : 'Jack of All Trades',
+      ])
+      expect(multiclass.initiativeModifier).toBe(dexterity + (champion ? 3 : 2))
+      if (champion) {
+        const suppressed = createCharacterCalculationContext(
+          { ...character, suppressedEffectIds: [initiativeEffects[0].id] },
+          primary,
+          lookups,
+        )
+        expect(suppressed.initiativeModifier).toBe(dexterity + 2)
+      }
     }
   },
 )

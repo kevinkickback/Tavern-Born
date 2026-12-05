@@ -1,4 +1,6 @@
 import { existsSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { PDFDocument } from '@cantoo/pdf-lib'
 import { expect, type Page, test } from '@playwright/test'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeLegacySubclassActor, makeLegacySubclassData } from '../fixtures/legacySubclassFixtures'
@@ -82,6 +84,28 @@ for (const edition of ['2014', '2024'] as const)
       }
       await page.reload()
       await selectCharacterFromHome(page, character.name)
+      if (family === 'Bard') {
+        await page.getByRole('link', { name: 'Overview', exact: true }).click()
+        const overview = page.getByRole('region', { name: 'Character overview' })
+        await expect(overview.getByText('Initiative', { exact: true }).locator('..')).toContainText(
+          edition === '2014' ? '+1' : '+0',
+        )
+        if (edition === '2014') {
+          await page.getByRole('button', { name: 'Character Sheet' }).click()
+          await page.getByRole('link', { name: '5e (2014) Wizards of the Coast' }).click()
+          await page.getByRole('button', { name: 'Generate Preview' }).click()
+          const downloading = page.waitForEvent('download')
+          await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
+          const preflight = page.getByRole('alertdialog', { name: 'Before you download' })
+          if (await preflight.isVisible())
+            await preflight.getByRole('button', { name: 'Download PDF' }).click()
+          const pdfPath = info.outputPath('legacy-bard-initiative.pdf')
+          await (await downloading).saveAs(pdfPath)
+          const form = (await PDFDocument.load(await readFile(pdfPath))).getForm()
+          expect(form.getTextField('Initiative').getText()).toBe('+1')
+          await page.getByRole('button', { name: 'Editor', exact: true }).click()
+        }
+      }
       let dialog = await open(page, label)
       await dialog.getByRole('textbox', { name: /Search/ }).fill(name)
       await expect(
