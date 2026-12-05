@@ -1,17 +1,28 @@
 import { type FeatOptionStep, parseFeatSpellFilter } from '@/lib/5etools/parsers/featOptions'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
+import { hasUniqueSpellRouteSource } from '@/lib/5etools/spellRouteSources'
 import { getSpellReferenceKey, parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { isSpellOnClassList } from '@/lib/calculations/spellProfiles'
 import type { Spell5e } from '@/types/5etools'
 
+export function isOnExactFeatSpellPool(spell: Spell5e, pool: readonly string[]) {
+  return (
+    !spell.sourceIdentityConflict &&
+    pool.includes(getSpellReferenceKey(spell.name, spell.source)) &&
+    hasUniqueSpellRouteSource(spell)
+  )
+}
+
 export function createFeatSpellMatcher(
   filter: string,
   matchesClass: (spell: Spell5e, className: string) => boolean = isSpellOnClassList,
+  pool?: readonly string[],
 ): (spell: Spell5e) => boolean {
   const parsed = parseFeatSpellFilter(filter)
   return (spell) =>
     (!parsed.level || parsed.level.includes(spell.level)) &&
     (!parsed.school || parsed.school.includes(spell.school)) &&
+    (!pool || isOnExactFeatSpellPool(spell, pool)) &&
     (!parsed.className || matchesClass(spell, parsed.className))
 }
 
@@ -37,7 +48,7 @@ export function assignSavedFeatSpells(
   const matchers = new Map(
     spellSteps.map(({ step, index }) => [
       index,
-      createFeatSpellMatcher(step.chooseFilter, matchesClass),
+      createFeatSpellMatcher(step.chooseFilter, matchesClass, step.pool),
     ]),
   )
   const candidates = saved.map((reference) => {

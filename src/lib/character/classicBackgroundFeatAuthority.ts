@@ -5,9 +5,11 @@ import {
 import {
   getClassicFixedBackgroundFeat,
   isAstralDrifterBackground,
+  isLoreholdStudentBackground,
   isSupportedClassicFixedBackgroundFeat,
 } from '@/lib/5etools/classicBackgroundFeatRules'
 import { type EntityLookupSet, resolveBackgroundReference } from '@/lib/5etools/entityResolvers'
+import { getLoreholdSpellRule, isStrixhavenInitiate } from '@/lib/5etools/loreholdSpellRules'
 import { addGrant } from '@/lib/provenance/ledger'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { SourceTag } from '@/lib/provenance/types'
@@ -50,6 +52,7 @@ export function resolveCurrentClassicBackgroundFeat(
   if (matches.length !== 1 || feat.sourceIdentityConflict) return undefined
   if (isClassicMagicInitiate(name, tag.grantSource) && !getAstralDrifterSpellRule(feat))
     return undefined
+  if (isStrixhavenInitiate(name, tag.grantSource) && !getLoreholdSpellRule(feat)) return undefined
   if (
     target === 'tough' &&
     source === 'phb' &&
@@ -96,10 +99,16 @@ export function projectCurrentClassicBackgroundFeat(
   return character
 }
 
-export function isAstralDrifterFeatGrant(character: Character, name: string, tag: SourceTag) {
+export function isClassicBackgroundSpellFeatGrant(
+  character: Character,
+  name: string,
+  tag: SourceTag,
+) {
+  const feat = normalizeOwnerIdentity(name)
   return (
     isClassicBackgroundFeatGrant(character, tag) &&
-    normalizeOwnerIdentity(name) === 'magic initiate' &&
-    isAstralDrifterBackground(tag.sourceName, tag.sourceRef)
+    ((feat === 'magic initiate' && isAstralDrifterBackground(tag.sourceName, tag.sourceRef)) ||
+      (feat === 'strixhaven initiate' &&
+        isLoreholdStudentBackground(tag.sourceName, tag.sourceRef)))
   )
 }

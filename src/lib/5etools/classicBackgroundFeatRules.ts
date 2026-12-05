@@ -8,11 +8,18 @@ const supportedFixedFeats = new Set([
   'tough|phb',
   'squire of solamnia|dsotdq',
   'magic initiate|phb',
+  'strixhaven initiate|scc',
 ])
 
 export function isAstralDrifterBackground(name?: string, source?: string) {
   return (
     normalizeOwnerIdentity(name) === 'astral drifter' && normalizeOwnerIdentity(source) === 'aag'
+  )
+}
+
+export function isLoreholdStudentBackground(name?: string, source?: string) {
+  return (
+    normalizeOwnerIdentity(name) === 'lorehold student' && normalizeOwnerIdentity(source) === 'scc'
   )
 }
 
@@ -38,10 +45,15 @@ export function getClassicFixedBackgroundFeat(background: Background5e) {
   if (!supportedFixedFeats.has(key)) return undefined
   // AAG encodes the printing in `feats` but puts the mandatory variant only in Divine Contact.
   const astral = key === 'magic initiate|phb'
+  const lorehold = key === 'strixhaven initiate|scc'
   if (astral && !isAstralDrifterBackground(background.name, background.source)) return undefined
+  if (lorehold && !isLoreholdStudentBackground(background.name, background.source)) return undefined
+  // SCC puts the mandatory college in the marked feature, alongside a separate spell list expansion.
   const statement = astral
     ? /^You gain the (\{@feat [^{}]+\}) from the \{@book Player's Handbook\|PHB\} and must choose (cleric) for the feat\.$/gi
-    : /(?:^|[.!?])\s*You gain the (\{@feat [^{}]+\})(?: feat)?(?: from the \{@book [^{}]+\})?(?=[.!?]|$)/gi
+    : lorehold
+      ? /^You gain the (\{@feat [^{}]+\}) feat and must choose (\w+) within it\.$/gi
+      : /(?:^|[.!?])\s*You gain the (\{@feat [^{}]+\})(?: feat)?(?: from the \{@book [^{}]+\})?(?=[.!?]|$)/gi
 
   // The structured grant and the published feature statement must identify the same printing.
   const declarations = asArray(background.entries)
@@ -55,14 +67,16 @@ export function getClassicFixedBackgroundFeat(background: Background5e) {
     )
   if (declarations.length !== 1) return undefined
   const [, featTag, variant] = declarations[0]
+  if (lorehold && normalizeOwnerIdentity(variant) !== 'lorehold') return undefined
   const tag = splitInlineTagSegments(featTag)[0]?.tag
   if (tag?.name.toLowerCase() !== 'feat' || tag.fields.length > 3) return undefined
   const [name, source] = tag.fields
   const declaredKey = `${normalizeOwnerIdentity(name)}|${normalizeOwnerIdentity(source || 'PHB')}`
   return declaredKey === key
     ? {
-        [variant ? `${normalizeOwnerIdentity(name)}; ${normalizeOwnerIdentity(variant)}|phb` : key]:
-          true,
+        [variant
+          ? `${normalizeOwnerIdentity(name)}; ${normalizeOwnerIdentity(variant)}|${normalizeOwnerIdentity(source || 'PHB')}`
+          : key]: true,
       }
     : undefined
 }

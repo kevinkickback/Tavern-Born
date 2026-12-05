@@ -50,7 +50,6 @@ import { getRetainedRankedExpansion } from '@/lib/5etools/retainedSubclassSpells
 import { deriveRevisedAffinityEffects } from '@/lib/5etools/revisedElementalAffinity'
 import { getScionResistance } from '@/lib/5etools/rogueScion'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
-import { projectAstralDrifterSpells } from '@/lib/character/astralDrifterSpells'
 import {
   type AtWillInvocationSpellStatus,
   getAtWillInvocationSpellStatuses,
@@ -66,6 +65,7 @@ import {
   projectCurrentClassicBackgroundFeat,
   resolveCurrentClassicBackgroundFeat,
 } from '@/lib/character/classicBackgroundFeatAuthority'
+import { projectClassicBackgroundFeatSpells } from '@/lib/character/classicBackgroundFeatSpells'
 import { getCurrentClassOrder } from '@/lib/character/classOrder'
 import {
   getEffectiveOwnerProficiencyChoices,
@@ -211,7 +211,7 @@ export interface CharacterCalculationContext {
   fixedClassSpellStatuses: readonly ClassFixedSpellStatus[]
   atWillInvocationSpellStatuses: readonly AtWillInvocationSpellStatus[]
   classCasting: ReturnType<typeof deriveCurrentClassCasting>
-  featCasting?: NonNullable<ReturnType<typeof projectAstralDrifterSpells>['casting']> & {
+  featCasting?: NonNullable<ReturnType<typeof projectClassicBackgroundFeatSpells>['casting']> & {
     detail: SpellcastingNumbers & { sourceName: string; source: string }
   }
   initiativeModifier: number
@@ -555,7 +555,7 @@ export function createCharacterCalculationContext(
     primaryLookups.classChoiceFeatureCatalogs?.featExpertiseFeats ??
     Object.values(primaryLookups.featsByKey ?? {})
   character = projectCurrentClassicBackgroundFeat(character, currentFeats, primaryLookups)
-  const featSpells = projectAstralDrifterSpells(character, currentFeats, primaryLookups)
+  const featSpells = projectClassicBackgroundFeatSpells(character, currentFeats, primaryLookups)
   character = featSpells.character
   let epicBoonSlots = getEpicBoonSlots(
     character,

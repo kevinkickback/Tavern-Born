@@ -11,15 +11,18 @@ import {
   getPrimaryClassSourceForEdition,
   getSrdClassCohort,
 } from '@/lib/5etools/classChoiceCoverage'
+import { getClassicFixedBackgroundFeat } from '@/lib/5etools/classicBackgroundFeatRules'
 import { findLayerDependencyIssues, loadGameDataSourceStack } from '@/lib/5etools/contentLayers'
 import { FiveEToolsDataLoader } from '@/lib/5etools/dataLoader'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { getItemRulesEntries } from '@/lib/5etools/itemTypeEntries'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { getLoreholdSpellRule } from '@/lib/5etools/loreholdSpellRules'
 import { parseConditions, parseTrapHazards } from '@/lib/5etools/parsers'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import { filterCharacterItems } from '@/lib/5etools/playerItemAvailability'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
+import { auditSpellRouteMultiplicity } from '@/lib/5etools/spellRouteSources'
 import { buildItemLookup } from '@/lib/5etools/startingEquipment'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
@@ -1546,6 +1549,222 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         name: 'Bless',
         active: true,
         description: expect.stringContaining('once per long rest through the feat'),
+      }),
+    )
+  })
+
+  it('qualifies Lorehold’s fixed spell pool, selected casting ability and separate slot route', async () => {
+    const allowedSources = ['PHB', 'SCC', 'XGE']
+    const rules = (sources = allowedSources) =>
+      filterCharacterGameData(gameData, { originSystem: '2014', allowedSources: sources })
+    const catalog = rules()
+    const lookups = (current = catalog) => ({
+      ...buildGameDataLookups(current),
+      featExpertiseFeats: current.feats,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(current),
+    })
+    const calculate = (character: Character, current = catalog) =>
+      createCharacterCalculationContext(character, lookups(current), gameData.lookups)
+    const apply = (character: Character, name: string, source: string) => {
+      const background = catalog.backgrounds.find(
+        (row) => row.name === name && row.source === source,
+      )
+      if (!background) throw new Error(`Missing ${name}|${source}`)
+      const result = applyBackgroundSelectionCommand(
+        character,
+        character.provenance,
+        background,
+        ['_'],
+        buildItemLookup([...catalog.itemsBase, ...catalog.items]),
+      )
+      return characterPersistenceSchema.parse(applyCharacterCommandResult(character, result))
+    }
+    const base = makeCharacterFixture({
+      race: '',
+      background: '',
+      backgroundSource: undefined,
+      allowedSources,
+      classProgression: [{ name: 'Wizard', source: 'PHB', levels: 1 }],
+      abilityScores: {
+        strength: 10,
+        dexterity: 10,
+        constitution: 10,
+        intelligence: 12,
+        wisdom: 10,
+        charisma: 16,
+      },
+    })
+    const priorSave = apply(base, 'Lorehold Student', 'SCC')
+    const target = {
+      name: 'Strixhaven Initiate',
+      source: 'SCC',
+      fixedGrant: true,
+      grantVariant: 'lorehold',
+    }
+    const owner = priorSave.provenance.feats['strixhaven initiate']
+    expect(owner).toMatchObject([
+      {
+        sourceType: 'background',
+        sourceName: 'Lorehold Student',
+        sourceRef: 'SCC',
+        grantSource: 'scc',
+        grantType: 'fixed',
+        grantVariant: 'lorehold',
+      },
+    ])
+    const options: FeatOptionSelections = {
+      spellcastingAbility: 'cha',
+      spells: ['Light|PHB', 'Thaumaturgy|PHB', 'Magic Missile|PHB'],
+    }
+    const confirm = (
+      actor: Character,
+      selections: FeatOptionSelections,
+      previous: FeatOptionSelections = {},
+      current = catalog,
+    ) =>
+      confirmFeatOptionsCommand(actor, target, previous, selections, {
+        effectiveCharacter: calculate(actor, current).character,
+        feats: current.feats,
+        spells: current.spells,
+        lookups: lookups(current),
+      })
+    for (const spells of [
+      ['Light|PHB', 'Fire Bolt|PHB', 'Magic Missile|PHB'],
+      ['Light|PHB', 'Light|PHB', 'Magic Missile|PHB'],
+      ['Light|XPHB', 'Thaumaturgy|PHB', 'Magic Missile|PHB'],
+      ['Light|PHB', 'Thaumaturgy|PHB', 'Dissonant Whispers|PHB'],
+      ['Light|PHB', 'Thaumaturgy|PHB', 'Aid|PHB'],
+    ])
+      expect(() => confirm(priorSave, { ...options, spells })).toThrow(
+        /Choose two Lorehold cantrips/,
+      )
+    expect(() => confirm(priorSave, { ...options, spellcastingAbility: 'con' })).toThrow(
+      /Choose two Lorehold cantrips/,
+    )
+    expect(() => confirm(priorSave, { ...options, abilityScore: 'cha' })).toThrow(
+      /Choose two Lorehold cantrips/,
+    )
+    const light = catalog.spells.find((row) => row.name === 'Light' && row.source === 'PHB')!
+    const ambiguousSpells = auditSpellRouteMultiplicity([...catalog.spells, { ...light }])
+    expect(() => confirm(priorSave, options, {}, { ...catalog, spells: ambiguousSpells })).toThrow(
+      /Choose two Lorehold cantrips/,
+    )
+    const feat = catalog.feats.find(
+      (row) => row.name === target.name && row.source === target.source,
+    )!
+    const malformed = structuredClone(feat)
+    const [row] = malformed.additionalSpells as Array<{ name: unknown }>
+    row.name = [row.name]
+    expect(getLoreholdSpellRule(malformed)).toBeUndefined()
+    const conflicting = structuredClone(feat)
+    for (const row of conflicting.additionalSpells as Array<{
+      name: string
+      known: { _: string[] }
+    }>) {
+      if (row.name.startsWith('Lorehold')) {
+        row.known._ = row.known._.map((spell) => (spell === 'light#c' ? 'light|XPHB#c' : spell))
+      }
+    }
+    expect(getLoreholdSpellRule(conflicting)).toBeUndefined()
+    const background = catalog.backgrounds.find((row) => row.name === 'Lorehold Student')!
+    const extraDeclaration = {
+      type: 'entries',
+      data: { isFeature: true },
+      entries: [
+        'You gain the {@feat Strixhaven Initiate|SCC} feat and must choose Prismari within it.',
+      ],
+    }
+    expect(
+      getClassicFixedBackgroundFeat({
+        ...background,
+        entries: [...(background.entries ?? []), extraDeclaration],
+      }),
+    ).toBeUndefined()
+
+    const earlier = { ...priorSave, provenance: { ...priorSave.provenance, feats: {} } }
+    const setup = confirm(earlier, options)
+    const reopened = characterPersistenceSchema.parse(
+      JSON.parse(JSON.stringify(applyCharacterCommandResult(earlier, setup))),
+    )
+    expect(reopened.provenance.feats['strixhaven initiate']).toEqual(owner)
+    expect(reopened.fixedFeatOptions?.['strixhaven initiate|scc|lorehold']).toEqual(options)
+    const active = calculate(reopened)
+    expect(active.abilityScores.total.charisma).toBe(16)
+    expect(active.featCasting?.detail).toMatchObject({
+      sourceName: 'Strixhaven Initiate (Lorehold)',
+      spellcastingAbility: 'charisma',
+      spellSaveDC: 13,
+      spellAttackBonus: 5,
+    })
+    expect(active.classCasting.slots).toEqual(calculate(base).classCasting.slots)
+    expect(active.featCasting?.limitedSpell?.note).toMatch(
+      /once per long rest.*any spell slots you have/,
+    )
+    expect(calculate(reopened, rules(['PHB', 'XGE'])).featCasting).toBeUndefined()
+    expect(() => confirm(priorSave, options, {}, rules(['PHB', 'XGE']))).toThrow(/current rules/)
+    const changedAbility = confirm(reopened, { ...options, spellcastingAbility: 'wis' }, options)
+    expect(changedAbility.featSetupChange).toMatchObject({
+      before: { spellcastingAbility: 'cha' },
+      after: { spellcastingAbility: 'wis' },
+    })
+    const expandedPick = {
+      spellcastingAbility: 'int',
+      spells: ['Light|PHB', 'Sacred Flame|PHB', 'Absorb Elements|XGE'],
+    } as const
+    const updated = applyCharacterCommandResult(
+      reopened,
+      confirm(reopened, { ...expandedPick, spells: [...expandedPick.spells] }, options),
+    )
+    expect(calculate(updated, rules(['PHB', 'SCC'])).featCasting?.limitedSpell).toBeUndefined()
+    expect(calculate(updated).featCasting?.limitedSpell?.reference).toBe('Absorb Elements|XGE')
+    const clericPick: FeatOptionSelections = {
+      spellcastingAbility: 'wis',
+      spells: ['Sacred Flame|PHB', 'Thaumaturgy|PHB', 'Bless|PHB'],
+    }
+    expect(
+      calculate(applyCharacterCommandResult(priorSave, confirm(priorSave, clericPick))).featCasting
+        ?.limitedSpell?.reference,
+    ).toBe('Bless|PHB')
+
+    const manual = applyCharacterCommandResult(
+      priorSave,
+      setProfileSpells(
+        priorSave,
+        priorSave.provenance,
+        'special:unrestricted',
+        [],
+        ['Magic Missile|PHB'],
+        lookups().spellsByKey,
+      ),
+    )
+    const both = applyCharacterCommandResult(manual, confirm(manual, options))
+    const replaced = apply(both, 'Acolyte', 'PHB')
+    expect(replaced.provenance.feats['strixhaven initiate']).toBeUndefined()
+    expect(replaced.fixedFeatOptions?.['strixhaven initiate|scc|lorehold']).toBeUndefined()
+    expect(replaced.spells.spellProfiles.flatMap(({ spellsKnown }) => spellsKnown)).toContain(
+      'Magic Missile|PHB',
+    )
+
+    const view = createCharacterSheetViewModel(reopened, gameData.lookups!, lookups())
+    const pdf = await PDFDocument.load(await generateTestCharacterSheet(view, '2014-official'))
+    const form = pdf.getForm()
+    expect(form.getTextField('SpellcastingAbility 2').getText()).toBe('Intelligence')
+    expect(form.getTextField('SlotsTotal 19').getText()).toBe('2')
+    expect(form.getTextField('SpellPage2__Spellcasting Class 2').getText()).toBe(
+      'Strixhaven Initiate (Lorehold)',
+    )
+    expect(form.getTextField('SpellPage2__SpellcastingAbility 2').getText()).toBe('Charisma')
+    expect(form.getTextField('SpellPage2__SlotsTotal 19').getText() ?? '').toBe('')
+    const printed = form
+      .getFields()
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+    expect(printed).toEqual(expect.arrayContaining(['Light', 'Thaumaturgy', 'Magic Missile']))
+    expect(printed.join(' ')).toMatch(/any spell slots you have/)
+    expect(view.actions).toContainEqual(
+      expect.objectContaining({
+        name: 'Magic Missile',
+        active: true,
+        description: expect.stringContaining('using any spell slots'),
       }),
     )
   })

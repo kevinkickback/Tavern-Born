@@ -20,12 +20,12 @@ import {
   type PrereqCharacterSnapshot,
 } from '@/lib/calculations/prerequisites'
 import { getRacialSourceDisplayName } from '@/lib/calculations/raceDisplay'
-import { isAstralDrifterSpellTarget } from '@/lib/character/astralDrifterSpells'
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
 import {
   isClassicBackgroundFeatGrant,
   resolveCurrentClassicBackgroundFeat,
 } from '@/lib/character/classicBackgroundFeatAuthority'
+import { isClassicBackgroundSpellTarget } from '@/lib/character/classicBackgroundFeatSpells'
 import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdentity'
 import {
   getFeatOptionOwnerKey,
@@ -233,7 +233,7 @@ export function useFeatsPageController() {
       if (
         character &&
         (options?.expertiseSkill !== undefined ||
-          isAstralDrifterSpellTarget(character, { ...ref, ...owner }) ||
+          isClassicBackgroundSpellTarget(character, { ...ref, ...owner }) ||
           (data && hasExpertiseChoice(data)) ||
           hasClassFeatSpellSetup(character, owner.classFeatChoiceId, ref.name, ref.source))
       )

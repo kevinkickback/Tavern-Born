@@ -117,6 +117,7 @@ function optionsValue(options: FeatOptionSelections = {}): Options {
   const expertiseSkill = normalizeKey(options.expertiseSkill)
   return {
     ...(spellcastingClass && { spellcastingClass }),
+    ...(options.spellcastingAbility && { spellcastingAbility: options.spellcastingAbility }),
     ...(spells.length && { spells }),
     ...(skills.length && { skills }),
     ...(languages.length && { languages }),

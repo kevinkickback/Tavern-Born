@@ -8,7 +8,6 @@ import { isPointBuyComplete } from '@/lib/calculations/abilityScoreMethods'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getRacialSourceDisplayName } from '@/lib/calculations/raceDisplay'
-import { isAstralDrifterSpellTarget } from '@/lib/character/astralDrifterSpells'
 import {
   buildChoiceKey,
   buildChoiceOwner,
@@ -19,9 +18,10 @@ import {
 } from '@/lib/character/buildChoices'
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
 import {
-  isAstralDrifterFeatGrant,
+  isClassicBackgroundSpellFeatGrant,
   resolveCurrentClassicBackgroundFeat,
 } from '@/lib/character/classicBackgroundFeatAuthority'
+import { isClassicBackgroundSpellTarget } from '@/lib/character/classicBackgroundFeatSpells'
 import {
   type FeatOptionTarget,
   getFeatOptionOwnerKey,
@@ -386,10 +386,10 @@ export function validateFeatSetup(
     for (const tag of tags) {
       if (tag.grantType !== 'fixed') continue
       const resolved = resolveFixedFeatGrant(featCatalog, ledgerName, tag)
-      const astral = isAstralDrifterFeatGrant(character, ledgerName, tag)
+      const backgroundSpellFeat = isClassicBackgroundSpellFeatGrant(character, ledgerName, tag)
       if (
         !resolved.feat ||
-        (astral &&
+        (backgroundSpellFeat &&
           !resolveCurrentClassicBackgroundFeat(
             character,
             ledgerName,
@@ -409,7 +409,7 @@ export function validateFeatSetup(
             'blocking',
             'feats',
             `Resolve ${resolved.name}`,
-            astral
+            backgroundSpellFeat
               ? 'The background and the feat must both be available from current sources.'
               : resolved.source
                 ? `The requested feat data (${resolved.source}) is unavailable. Load that source to view its rules and configure it.`
@@ -468,7 +468,7 @@ export function validateFeatSetup(
       }
       const data = findFeat(feat.name, feat.source)
       const complete =
-        (data && hasExpertiseChoice(data)) || isAstralDrifterSpellTarget(character, feat.target)
+        (data && hasExpertiseChoice(data)) || isClassicBackgroundSpellTarget(character, feat.target)
           ? getFeatSetupStatus(
               character,
               character,
@@ -504,6 +504,7 @@ export function validateFeatSetup(
                   options.expertiseSkill,
                   options.optionalFeature,
                   options.spellcastingClass,
+                  options.spellcastingAbility,
                 ].filter((value): value is string => !!value),
               ]
             : [],

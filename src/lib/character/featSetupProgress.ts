@@ -9,13 +9,16 @@ import { normalizeKey } from '@/lib/provenance/normalization'
 import type { Feat5e } from '@/types/5etools'
 import type { AdditionalSpellBlock } from '@/types/additionalSpells'
 import type { Character, FeatOptionSelections } from '@/types/character'
-import { isAstralDrifterSpellTarget, validateAstralDrifterSpellSetup } from './astralDrifterSpells'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { hasClassFeatSpellSetup } from './classFeatChoices'
 import {
-  isAstralDrifterFeatGrant,
+  isClassicBackgroundSpellFeatGrant,
   resolveCurrentClassicBackgroundFeat,
 } from './classicBackgroundFeatAuthority'
+import {
+  isClassicBackgroundSpellTarget,
+  validateClassicBackgroundSpellSetup,
+} from './classicBackgroundFeatSpells'
 import {
   type FeatOptionTarget,
   getFeatOptionOwnerKey,
@@ -55,6 +58,8 @@ export function isFeatSetupComplete(
         )
       )
     if (step.kind === 'optionalFeature') return !!options.optionalFeature
+    if (step.kind === 'spellcastingAbility')
+      return !!options.spellcastingAbility && step.from.includes(options.spellcastingAbility)
     return !!options.spellcastingClass
   })
 }
@@ -69,7 +74,7 @@ export function getFeatSetupStatus(
   lookups?: EntityLookupSet,
 ) {
   const owner = getFeatSetupOwners(
-    isAstralDrifterSpellTarget(saved, target) ? effective : saved,
+    isClassicBackgroundSpellTarget(saved, target) ? effective : saved,
     feats,
   ).find(
     (row) =>
@@ -77,12 +82,12 @@ export function getFeatSetupStatus(
       getFeatOptionOwnerKey(row.target) === getFeatOptionOwnerKey(target),
   )
   const options = owner?.options
-  if (owner?.provider && isAstralDrifterFeatGrant(saved, target.name, owner.provider)) {
+  if (owner?.provider && isClassicBackgroundSpellFeatGrant(saved, target.name, owner.provider)) {
     const feat =
       lookups &&
       resolveCurrentClassicBackgroundFeat(saved, target.name, owner.provider, feats, lookups)
     const complete =
-      !!options && validateAstralDrifterSpellSetup(saved, feat, options, lookups?.spellsByKey)
+      !!options && validateClassicBackgroundSpellSetup(saved, feat, options, lookups?.spellsByKey)
     return { options, saved: !!options, sourceAvailable: !!feat, applied: complete, complete }
   }
   if (

@@ -1,5 +1,6 @@
 import type { Feat5e } from '@/types/5etools'
 import { getFeatSkillChoiceBlocks, hasExpertiseChoice } from '../featExpertiseRules'
+import { getLoreholdSpellRule } from '../loreholdSpellRules'
 import { asArray, asObject } from './shared'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -24,6 +25,7 @@ export type FeatOptionStep =
       count: number
       /** Raw 5etools filter string, e.g. "level=0|class=Bard" */
       chooseFilter: string
+      pool?: readonly string[]
     }
   | {
       kind: 'proficiency'
@@ -34,6 +36,7 @@ export type FeatOptionStep =
       optionPool?: string[]
     }
   | { kind: 'abilityScore'; label: string; from: string[] }
+  | { kind: 'spellcastingAbility'; label: string; from: string[] }
   | { kind: 'optionalFeature'; label: string; featureType: string; count: number }
   | { kind: 'expertise'; label: string }
 
@@ -210,6 +213,32 @@ export function deriveFeatOptionSteps(feat: Feat5e): FeatOptionStep[] {
   }
 
   return steps
+}
+
+export function deriveLoreholdFeatSteps(feat: Feat5e): FeatOptionStep[] {
+  const rule = getLoreholdSpellRule(feat)
+  if (!rule?.limited.filter) return []
+  const classes = rule.limited.filter.classes.map((name) => name[0].toUpperCase() + name.slice(1))
+  return [
+    {
+      kind: 'spells',
+      label: `Choose ${rule.cantrips.count} ${rule.variantLabel} cantrips`,
+      count: rule.cantrips.count,
+      chooseFilter: `level=${rule.cantrips.level}`,
+      pool: rule.cantrips.pool,
+    },
+    {
+      kind: 'spells',
+      label: `Choose a 1st-level ${classes.join(' or ')} spell`,
+      count: rule.limited.count,
+      chooseFilter: `level=${rule.limited.filter.level}|class=${classes.join(';')}`,
+    },
+    {
+      kind: 'spellcastingAbility',
+      label: 'Choose a spellcasting ability',
+      from: rule.abilityOptions,
+    },
+  ]
 }
 
 /** True if the feat requires follow-up selections after being chosen. */

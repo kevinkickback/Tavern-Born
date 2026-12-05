@@ -1,6 +1,8 @@
 export interface FeatOptionSelections {
   /** Spellcaster class name chosen (e.g. "Wizard"), when the feat keys off a class list. */
   spellcastingClass?: string
+  /** Ability used to cast with the feat. This does not increase the ability score. */
+  spellcastingAbility?: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
   /** Spell names granted by the feat (stored as `name|source` composite keys). */
   spells?: string[]
   /** Skill names granted by the feat. */

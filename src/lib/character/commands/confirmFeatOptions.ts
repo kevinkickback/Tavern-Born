@@ -1,18 +1,19 @@
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
-import {
-  isAstralDrifterSpellTarget,
-  validateAstralDrifterSpellSetup,
-} from '@/lib/character/astralDrifterSpells'
+import { isStrixhavenInitiate } from '@/lib/5etools/loreholdSpellRules'
 import { describeFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
 import { describeSkilledSkillChange } from '@/lib/character/characterSkilledHistory'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import {
-  isAstralDrifterFeatGrant,
+  isClassicBackgroundSpellFeatGrant,
   projectCurrentClassicBackgroundFeat,
   resolveCurrentClassicBackgroundFeat,
 } from '@/lib/character/classicBackgroundFeatAuthority'
+import {
+  isClassicBackgroundSpellTarget,
+  validateClassicBackgroundSpellSetup,
+} from '@/lib/character/classicBackgroundFeatSpells'
 import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
 import { resolveFeatSetupOwner } from '@/lib/character/featSetupOwners'
 import {
@@ -42,8 +43,9 @@ export function confirmFeatOptionsCommand(
   selections: FeatOptionSelections,
   { effectiveCharacter, feats, spells, catalogs, lookups }: FeatOptionAuthority,
 ) {
-  const astral = isAstralDrifterSpellTarget(character, requested)
-  if (astral && lookups) character = projectCurrentClassicBackgroundFeat(character, feats, lookups)
+  const fixedBackgroundSpells = isClassicBackgroundSpellTarget(character, requested)
+  if (fixedBackgroundSpells && lookups)
+    character = projectCurrentClassicBackgroundFeat(character, feats, lookups)
   const skilled = isSkilledFeatTarget(requested)
   const fixed = requested.fixedGrant || requested.grantVariant !== undefined
   const owner = fixed ? resolveFeatSetupOwner(character, feats, requested) : undefined
@@ -61,18 +63,27 @@ export function confirmFeatOptionsCommand(
     )
   if (
     Object.keys(selections).length &&
-    (astral ||
-      (owner?.provider && isAstralDrifterFeatGrant(character, target.name, owner.provider)))
+    (fixedBackgroundSpells ||
+      (owner?.provider &&
+        isClassicBackgroundSpellFeatGrant(character, target.name, owner.provider)))
   ) {
     const feat =
       owner?.provider &&
       lookups &&
       resolveCurrentClassicBackgroundFeat(character, target.name, owner.provider, feats, lookups)
     if (
-      !validateAstralDrifterSpellSetup(character, feat, selections, lookups?.spellsByKey, current)
+      !validateClassicBackgroundSpellSetup(
+        character,
+        feat,
+        selections,
+        lookups?.spellsByKey,
+        current,
+      )
     )
       throw new RangeError(
-        'Choose two Cleric cantrips and one 1st-level Cleric spell from the current sources.',
+        isStrixhavenInitiate(target.name, target.source)
+          ? 'Choose two Lorehold cantrips, a 1st-level Cleric or Wizard spell, and a spellcasting ability from the current rules.'
+          : 'Choose two Cleric cantrips and one 1st-level Cleric spell from the current sources.',
       )
   }
   if (authority && !canChooseSkilledSkills(authority.pool, selections))

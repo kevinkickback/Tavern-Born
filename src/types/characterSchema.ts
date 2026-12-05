@@ -868,9 +868,11 @@ const featSetupHistorySpellRefs = nativeHistorySpellSelection.min(1).refine((ref
   const keys = refs.map((ref) => getSpellReferenceKey(ref))
   return keys.every((key, index) => !index || keys[index - 1] < key)
 })
+const featSpellcastingAbilitySchema = z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha'])
 const featSetupHistoryValue = z
   .object({
     spellcastingClass: featSetupHistoryName.optional(),
+    spellcastingAbility: featSpellcastingAbilitySchema.optional(),
     spells: featSetupHistorySpellRefs.optional(),
     skills: orderedChoiceHistorySelection.min(1).optional(),
     languages: orderedChoiceHistorySelection.min(1).optional(),
@@ -1504,6 +1506,7 @@ const featureSchema = z.object({
 
 const featOptionSelectionsSchema = z.object({
   spellcastingClass: z.string().optional(),
+  spellcastingAbility: featSpellcastingAbilitySchema.optional(),
   spells: z.array(z.string()).optional(),
   skills: z.array(z.string()).optional(),
   languages: z.array(z.string()).optional(),

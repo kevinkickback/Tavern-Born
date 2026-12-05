@@ -26,8 +26,10 @@ import { useSkillList, useSpellLookup } from '@/hooks/data/useGameData'
 import { getFeatureTypes } from '@/lib/5etools/classData'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
+import { isStrixhavenInitiate } from '@/lib/5etools/loreholdSpellRules'
 import {
   deriveFeatOptionSteps,
+  deriveLoreholdFeatSteps,
   deriveSpellStepsForClass,
   type FeatOptionStep,
 } from '@/lib/5etools/parsers/featOptions'
@@ -38,9 +40,9 @@ import { isCommonLanguage } from '@/lib/calculations/languageOrigin'
 import { getSpellReferenceKey, parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { getSchoolName } from '@/lib/calculations/spellUtils'
 import {
-  isAstralDrifterSpellOption,
-  isAstralDrifterSpellTarget,
-} from '@/lib/character/astralDrifterSpells'
+  isClassicBackgroundSpellOption,
+  isClassicBackgroundSpellTarget,
+} from '@/lib/character/classicBackgroundFeatSpells'
 import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdentity'
 import { getFeatExpertiseSkillPool } from '@/lib/character/featExpertiseSelections'
 import {
@@ -69,6 +71,8 @@ function isStepComplete(step: FeatOptionStep, stepSels: StepSelections, idx: num
   switch (step.kind) {
     case 'spellcastingClass':
       return typeof val === 'string' && step.classOptions.some((option) => option.name === val)
+    case 'spellcastingAbility':
+      return typeof val === 'string' && step.from.includes(val)
     case 'abilityScore':
     case 'optionalFeature':
     case 'expertise':
@@ -137,11 +141,11 @@ const SpellPickStep = memo(function SpellPickStep({
   savedSpells: Readonly<Record<string, Spell5e | undefined>>
   selectedElsewhere: ReadonlySet<string>
   spellLookup: Readonly<Record<string, Spell5e>>
-  matchesClass?: (spell: Spell5e) => boolean
+  matchesClass?: (spell: Spell5e, name: string) => boolean
 }) {
   const matches = useMemo(
-    () => createFeatSpellMatcher(step.chooseFilter, matchesClass),
-    [step.chooseFilter, matchesClass],
+    () => createFeatSpellMatcher(step.chooseFilter, matchesClass, step.pool),
+    [step.chooseFilter, matchesClass, step.pool],
   )
   const options = useMemo(() => {
     const priorReferences = new Set(Object.keys(savedSpells))
@@ -345,13 +349,14 @@ const AbilityScoreStep = memo(function AbilityScoreStep({
   onChange,
 }: {
   feat: Feat5e
-  step: Extract<FeatOptionStep, { kind: 'abilityScore' }>
+  step: Extract<FeatOptionStep, { kind: 'abilityScore' | 'spellcastingAbility' }>
   value: string
   onChange: (v: string) => void
 }) {
   const blocks = feat.ability as Array<{ choose?: { count?: number; amount?: number } }> | undefined
   const choice = blocks?.[0]?.choose
   const isSingleBonus =
+    step.kind === 'abilityScore' &&
     blocks?.length === 1 &&
     choice &&
     (choice.count ?? 1) === 1 &&
@@ -371,6 +376,7 @@ const AbilityScoreStep = memo(function AbilityScoreStep({
             <button
               key={abilityKey}
               type="button"
+              aria-pressed={isSelected}
               onClick={() => onChange(abilityKey)}
               className={cn(
                 'px-4 py-2 rounded-lg border text-sm font-medium transition-colors',
@@ -499,7 +505,7 @@ function seedStepSelections(
   steps: FeatOptionStep[],
   init: FeatOptionSelections,
   spellLookup: Readonly<Record<string, Spell5e>>,
-  matchesClass?: (spell: Spell5e) => boolean,
+  matchesClass?: (spell: Spell5e, name: string) => boolean,
 ): { stepSels: StepSelections; unassignedSpells: string[] } {
   const assigned = assignSavedFeatSpells(steps, init.spells ?? [], spellLookup, matchesClass)
   const result: StepSelections = { ...assigned.selections }
@@ -508,6 +514,9 @@ function seedStepSelections(
     switch (step.kind) {
       case 'spellcastingClass':
         if (init.spellcastingClass) result[i] = init.spellcastingClass
+        break
+      case 'spellcastingAbility':
+        if (init.spellcastingAbility) result[i] = init.spellcastingAbility
         break
       case 'spells':
         break
@@ -548,9 +557,10 @@ function initWizardState(
   initialSelections?: FeatOptionSelections,
   fixedSpellcastingClass?: string,
   spellLookup: Readonly<Record<string, Spell5e>> = {},
-  matchesClass?: (spell: Spell5e) => boolean,
+  matchesClass?: (spell: Spell5e, name: string) => boolean,
+  lorehold = false,
 ): { steps: FeatOptionStep[]; stepSels: StepSelections; unassignedSpells: string[] } {
-  let steps = deriveFeatOptionSteps(feat)
+  let steps = lorehold ? deriveLoreholdFeatSteps(feat) : deriveFeatOptionSteps(feat)
   const validatedFixedClass = validateFixedSpellcastingClass(feat, fixedSpellcastingClass)
   const seededSelections = validatedFixedClass
     ? {
@@ -644,12 +654,17 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     if (canConfirmDraft()) onClear?.()
   }
   const activeCharacter = useStore(editingStore, (state) => state.activeCharacter)
+  const fixedBackgroundSpells =
+    !!activeCharacter &&
+    !!optionTarget &&
+    isClassicBackgroundSpellTarget(activeCharacter, optionTarget)
   const matchesClass = useMemo(
     () =>
-      activeCharacter && optionTarget && isAstralDrifterSpellTarget(activeCharacter, optionTarget)
-        ? (spell: Spell5e) => isAstralDrifterSpellOption(activeCharacter, spell)
+      activeCharacter && fixedBackgroundSpells
+        ? (spell: Spell5e, name: string) =>
+            isClassicBackgroundSpellOption(activeCharacter, spell, name)
         : undefined,
-    [activeCharacter, optionTarget],
+    [activeCharacter, fixedBackgroundSpells],
   )
   const calculation = useCharacterCalculationContext(activeCharacter)
   const ownedExpertise = hasExpertiseChoice(feat)
@@ -681,6 +696,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       validatedFixedSpellcastingClass,
       rawSpellLookup,
       matchesClass,
+      fixedBackgroundSpells && isStrixhavenInitiate(feat.name, feat.source),
     ),
   )
   const [wizard, setWizard] = useState(openingWizard)
@@ -837,6 +853,10 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
         case 'spellcastingClass':
           if (typeof val === 'string') result.spellcastingClass = val
           break
+        case 'spellcastingAbility':
+          if (typeof val === 'string' && step.from.includes(val))
+            result.spellcastingAbility = val as FeatOptionSelections['spellcastingAbility']
+          break
         case 'spells':
           if (Array.isArray(val)) spellKeys.push(...val)
           break
@@ -931,6 +951,11 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   if (!currentStep) {
     const savedChoices = [
       ['Spellcasting class', initialSelections?.spellcastingClass],
+      [
+        'Spellcasting ability',
+        initialSelections?.spellcastingAbility &&
+          ABILITY_ABBREV_TO_TITLE[initialSelections.spellcastingAbility],
+      ],
       [
         'Spells',
         initialSelections?.spells
@@ -1108,7 +1133,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
               eligibleSkills={skilledPool}
             />
           )}
-          {currentStep.kind === 'abilityScore' && (
+          {(currentStep.kind === 'abilityScore' || currentStep.kind === 'spellcastingAbility') && (
             <AbilityScoreStep
               feat={feat}
               step={currentStep}

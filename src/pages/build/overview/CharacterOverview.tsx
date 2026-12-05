@@ -758,6 +758,11 @@ function OverviewSpellsPanel() {
           .filter(Boolean)
           .join(' · ')
         const featUse = profile.id === featCasting?.profile.id && featCasting.limitedSpell
+        const featStatus =
+          featUse &&
+          (featUse.allowsSpellSlots
+            ? 'Once per long rest or with spell slots'
+            : 'Once per long rest')
         return [
           {
             key,
@@ -766,13 +771,12 @@ function OverviewSpellsPanel() {
             resolved,
             status: profile.cantrips.includes(reference)
               ? 'Cantrip'
-              : featUse
-                ? 'Once per long rest'
-                : profile.preparedSpells.includes(reference) ||
-                    (profile.alwaysPreparedSpells ?? []).includes(reference) ||
-                    profile.alwaysPrepared
+              : featStatus ||
+                (profile.preparedSpells.includes(reference) ||
+                (profile.alwaysPreparedSpells ?? []).includes(reference) ||
+                profile.alwaysPrepared
                   ? 'Prepared'
-                  : 'Known',
+                  : 'Known'),
             unresolved: !resolved,
             sourceUnavailable: resolved
               ? !availableSpellKeys.has(getSpellReferenceKey(resolved.name, resolved.source))

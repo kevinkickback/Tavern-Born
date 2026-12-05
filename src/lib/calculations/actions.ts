@@ -29,7 +29,6 @@ import {
   getCurrentWeaponProficiencies,
   isProficientWithWeapon,
 } from '@/lib/calculations/weaponProficiency'
-import type { AstralDrifterCasting } from '@/lib/character/astralDrifterSpells'
 import {
   getClassChoiceFeatureId,
   getClassChoiceFeatureTarget,
@@ -43,6 +42,7 @@ import {
   scopeClassChoiceFeatureCatalogs,
 } from '@/lib/character/classChoiceOptions'
 import { effectiveDeclaredEntries } from '@/lib/character/classFeatureActivityView'
+import type { ClassicBackgroundFeatCasting } from '@/lib/character/classicBackgroundFeatSpells'
 import { isDeclaredRevisedInvocationOption } from '@/lib/character/declaredInvocationPrerequisites'
 import {
   type ClassChoicePrerequisiteContext,
@@ -129,7 +129,7 @@ export interface WeaponActionProjectionContext {
 }
 
 export interface CharacterActionProjectionContext extends WeaponActionProjectionContext {
-  featCasting?: AstralDrifterCasting
+  featCasting?: ClassicBackgroundFeatCasting
   effectiveSpellProfiles?: readonly SpellProfile[]
   managedClassSpellStatuses?: readonly ManagedClassSpellStatus[]
   fixedClassSpellStatuses?: readonly ClassFixedSpellStatus[]
