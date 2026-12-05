@@ -1233,17 +1233,19 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
             <ArrowLeft className="h-3.5 w-3.5" />
             Back
           </Button>
-          {ownedExpertise && Object.keys(initialSelections ?? {}).length > 0 && onClear && (
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={!!clearDisabledReason}
-              title={clearDisabledReason}
-              onClick={clearCurrentDraft}
-            >
-              Clear saved setup
-            </Button>
-          )}
+          {(ownedExpertise || fixedBackgroundSpells) &&
+            Object.keys(initialSelections ?? {}).length > 0 &&
+            onClear && (
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={!!clearDisabledReason}
+                title={clearDisabledReason}
+                onClick={clearCurrentDraft}
+              >
+                Clear saved setup
+              </Button>
+            )}
           <Button size="sm" disabled={!canAdvance} onClick={handleNext} className="gap-1.5">
             {isLast ? (
               <>

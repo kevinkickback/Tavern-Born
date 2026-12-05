@@ -2182,6 +2182,32 @@ test('configured Astral Drifter keeps its locked Cleric setup on a spell sheet f
     .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
   expect(printed).toEqual(expect.arrayContaining(['Guidance', 'Toll the Dead', 'Bless']))
   expect(printed.join(' ')).toMatch(/once per long rest through the feat/)
+
+  await page.goto('/#/sources')
+  await astralSource.click()
+  await save.click()
+  await expect(save).toBeDisabled()
+  await page.goto('/#/feats')
+  await page.getByRole('button', { name: 'Edit Setup', exact: true }).click()
+  await page
+    .getByRole('alertdialog', { name: 'Edit feat setup?' })
+    .getByRole('button', { name: 'Continue', exact: true })
+    .click()
+  await picker.getByRole('button', { name: 'Clear saved setup', exact: true }).click()
+  await expect(picker).toBeHidden()
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [cleared] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(cleared.fixedFeatOptions?.['magic initiate|phb|cleric'] ?? {}).toEqual({})
+  expect(cleared.provenance.feats['magic initiate']).toEqual(
+    saved.provenance.feats['magic initiate'],
+  )
+  await page.goto('/#/sources')
+  await astralSource.click()
+  await save.click()
+  await expect(save).toBeDisabled()
+  await page.goto('/#/spells')
+  await expect(page.getByText('Toll the Dead', { exact: true })).toHaveCount(0)
 })
 
 test('configured Lorehold Student uses the two-cantrip pool and saves its chosen casting ability', async ({
