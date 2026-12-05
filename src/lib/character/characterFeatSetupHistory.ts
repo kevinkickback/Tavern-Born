@@ -118,6 +118,7 @@ function optionsValue(options: FeatOptionSelections = {}): Options {
   return {
     ...(spellcastingClass && { spellcastingClass }),
     ...(options.spellcastingAbility && { spellcastingAbility: options.spellcastingAbility }),
+    ...(options.featVariant && { featVariant: normalizeOwnerIdentity(options.featVariant) }),
     ...(spells.length && { spells }),
     ...(skills.length && { skills }),
     ...(languages.length && { languages }),

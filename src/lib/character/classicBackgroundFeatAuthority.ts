@@ -6,8 +6,10 @@ import {
   getClassicFixedBackgroundFeat,
   getStrixhavenStudentCollege,
   isAstralDrifterBackground,
+  isClassicBackgroundSetupOwner,
   isSupportedClassicFixedBackgroundFeat,
 } from '@/lib/5etools/classicBackgroundFeatRules'
+import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSetupRules'
 import { type EntityLookupSet, resolveBackgroundReference } from '@/lib/5etools/entityResolvers'
 import { getStrixhavenSpellRule, isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
 import { addGrant } from '@/lib/provenance/ledger'
@@ -50,6 +52,11 @@ export function resolveCurrentClassicBackgroundFeat(
   )
   const [feat] = matches
   if (matches.length !== 1 || feat.sourceIdentityConflict) return undefined
+  if (
+    isClassicBackgroundSetupOwner(name, tag.grantSource, tag.sourceName, tag.sourceRef) &&
+    !getClassicBackgroundSetupRule(feat)
+  )
+    return undefined
   if (isClassicMagicInitiate(name, tag.grantSource) && !getAstralDrifterSpellRule(feat))
     return undefined
   if (
@@ -113,6 +120,7 @@ export function isClassicBackgroundSpellFeatGrant(
     isClassicBackgroundFeatGrant(character, tag) &&
     ((feat === 'magic initiate' && isAstralDrifterBackground(tag.sourceName, tag.sourceRef)) ||
       (feat === 'strixhaven initiate' &&
-        getStrixhavenStudentCollege(tag.sourceName, tag.sourceRef)))
+        getStrixhavenStudentCollege(tag.sourceName, tag.sourceRef)) ||
+      isClassicBackgroundSetupOwner(name, tag.grantSource, tag.sourceName, tag.sourceRef))
   )
 }

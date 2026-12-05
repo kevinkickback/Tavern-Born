@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { PDFDocument, PDFTextField } from '@cantoo/pdf-lib'
 import { clear, get } from 'idb-keyval'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { hasReachableFeatSetup } from '@/components/character/wizard/creatorChoiceGroups'
 import { createCorpusCapabilityReport } from '@/lib/5etools/capabilityReport'
 import {
   createClassChoiceCoverageMatrix,
@@ -37,7 +38,10 @@ import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgr
 import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
 import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
-import { resolveFeatChoiceCommand } from '@/lib/character/commands/featCommands'
+import {
+  replaceBonusFeatSelectionsCommand,
+  resolveFeatChoiceCommand,
+} from '@/lib/character/commands/featCommands'
 import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
 import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
 import { setProfileSpells } from '@/lib/character/commands/spellCommands'
@@ -1451,10 +1455,12 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         spellsKnown: ['Bless|PHB'],
         preparedSpells: [],
       },
-      limitedSpell: {
-        reference: 'Bless|PHB',
-        note: expect.stringMatching(/once per long rest.*without expending a spell slot/),
-      },
+      spellUses: [
+        {
+          reference: 'Bless|PHB',
+          note: expect.stringMatching(/once per long rest.*without expending a spell slot/),
+        },
+      ],
     })
     const missingSpell = calculate(reopened, current(['AAG', 'PHB']))
     expect(missingSpell.featCasting?.profile.cantrips).toEqual(['Guidance|PHB'])
@@ -1475,7 +1481,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       spells: ['Guidance|PHB', 'Toll the Dead|XGE', 'Cure Wounds|PHB'],
     }
     const edited = applyCharacterCommandResult(reopened, confirm(reopened, replacement, options))
-    expect(calculate(edited).featCasting?.limitedSpell?.reference).toBe('Cure Wounds|PHB')
+    expect(calculate(edited).featCasting?.spellUses[0]?.reference).toBe('Cure Wounds|PHB')
     expect(edited.provenance.spells.bless).toBeUndefined()
     const clearedWhileUnavailable = applyCharacterCommandResult(
       reopened,
@@ -1553,7 +1559,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     )
   })
 
-  it('qualifies Lorehold’s fixed spell pool, selected casting ability and separate slot route', async () => {
+  it('qualifies the five Strixhaven college pools and Lorehold’s full spell lifecycle', async () => {
     const allowedSources = ['PHB', 'SCC', 'XGE']
     const rules = (sources = allowedSources) =>
       filterCharacterGameData(gameData, { originSystem: '2014', allowedSources: sources })
@@ -1697,7 +1703,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       spellAttackBonus: 5,
     })
     expect(active.classCasting.slots).toEqual(calculate(base).classCasting.slots)
-    expect(active.featCasting?.limitedSpell?.note).toMatch(
+    expect(active.featCasting?.spellUses[0]?.note).toMatch(
       /once per long rest.*any spell slots you have/,
     )
     expect(calculate(reopened, rules(['PHB', 'XGE'])).featCasting).toBeUndefined()
@@ -1715,15 +1721,15 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       reopened,
       confirm(reopened, { ...expandedPick, spells: [...expandedPick.spells] }, options),
     )
-    expect(calculate(updated, rules(['PHB', 'SCC'])).featCasting?.limitedSpell).toBeUndefined()
-    expect(calculate(updated).featCasting?.limitedSpell?.reference).toBe('Absorb Elements|XGE')
+    expect(calculate(updated, rules(['PHB', 'SCC'])).featCasting?.spellUses[0]).toBeUndefined()
+    expect(calculate(updated).featCasting?.spellUses[0]?.reference).toBe('Absorb Elements|XGE')
     const clericPick: FeatOptionSelections = {
       spellcastingAbility: 'wis',
       spells: ['Sacred Flame|PHB', 'Thaumaturgy|PHB', 'Bless|PHB'],
     }
     expect(
       calculate(applyCharacterCommandResult(priorSave, confirm(priorSave, clericPick))).featCasting
-        ?.limitedSpell?.reference,
+        ?.spellUses[0]?.reference,
     ).toBe('Bless|PHB')
 
     const manual = applyCharacterCommandResult(
@@ -1816,11 +1822,236 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       expect(saved.fixedFeatOptions?.[`strixhaven initiate|scc|${variant}`]).toEqual(choices)
       expect(calculate(saved).featCasting).toMatchObject({
         detail: { sourceName: `Strixhaven Initiate (${college})`, spellcastingAbility: 'wisdom' },
-        limitedSpell: { reference: spellReference, allowsSpellSlots: true },
+        spellUses: [{ reference: spellReference, allowsSpellSlots: true }],
       })
     }
     const switchedCollege = apply(reopened, 'Prismari Student', 'SCC')
     expect(switchedCollege.fixedFeatOptions?.['strixhaven initiate|scc|lorehold']).toBeUndefined()
     expect(calculate(switchedCollege).featCasting).toBeUndefined()
+  })
+
+  it('qualifies the fixed moon, plane, strike and rune choices on their exact background owners', async () => {
+    const allowedSources = ['PHB', 'DSotDQ', 'BGG', 'SatO']
+    const rules = (sources = allowedSources) =>
+      filterCharacterGameData(gameData, { originSystem: '2014', allowedSources: sources })
+    const catalog = rules()
+    const lookups = (current = catalog) => ({
+      ...buildGameDataLookups(current),
+      featExpertiseFeats: current.feats,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(current),
+    })
+    const view = (character: Character, sources = allowedSources) =>
+      createCharacterSheetViewModel(character, gameData.lookups!, lookups(rules(sources)))
+    const context = (character: Character, sources = allowedSources) =>
+      createCharacterCalculationContext(character, lookups(rules(sources)), gameData.lookups)
+    const background = (character: Character, name: string, source: string) => {
+      const row = catalog.backgrounds.find((item) => item.name === name && item.source === source)
+      if (!row) throw new Error(`Missing ${name}|${source}`)
+      return applyCharacterCommandResult(
+        character,
+        applyBackgroundSelectionCommand(
+          character,
+          character.provenance,
+          row,
+          ['_'],
+          buildItemLookup([...catalog.itemsBase, ...catalog.items]),
+        ),
+      )
+    }
+    const base = makeCharacterFixture({
+      race: '',
+      background: '',
+      backgroundSource: undefined,
+      allowedSources,
+      classProgression: [{ name: 'Wizard', source: 'PHB', levels: 1 }],
+    })
+    const confirm = (
+      actor: Character,
+      name: string,
+      source: string,
+      options: FeatOptionSelections,
+      previous: FeatOptionSelections = {},
+    ) =>
+      applyCharacterCommandResult(
+        actor,
+        confirmFeatOptionsCommand(actor, { name, source, fixedGrant: true }, previous, options, {
+          effectiveCharacter: context(actor).character,
+          feats: catalog.feats,
+          spells: catalog.spells,
+          lookups: lookups(),
+        }),
+      )
+    const reopen = (character: Character) =>
+      characterPersistenceSchema.parse(JSON.parse(JSON.stringify(character)))
+
+    const mage = background(base, 'Mage of High Sorcery', 'DSotDQ')
+    const moon = {
+      featVariant: 'Solinari',
+      spellcastingAbility: 'cha',
+      spells: ['Light|PHB', 'Shield|PHB', 'Bless|PHB'],
+    } satisfies FeatOptionSelections
+    expect(() => confirm(mage, 'Initiate of High Sorcery', 'DSotDQ', moon)).toThrow(
+      /required feat choices/,
+    )
+    const mageConfigured = reopen(
+      confirm(mage, 'Initiate of High Sorcery', 'DSotDQ', {
+        ...moon,
+        spells: ['Light|PHB', 'Shield|PHB', 'Detect Evil and Good|PHB'],
+      }),
+    )
+    expect(
+      context(mageConfigured).featCasting?.spellUses.map(({ reference }) => reference),
+    ).toEqual(['Shield|PHB', 'Detect Evil and Good|PHB'])
+    expect(context(mageConfigured).classCasting.slots).toEqual(context(base).classCasting.slots)
+    expect(view(mageConfigured).actions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'Shield',
+          active: true,
+          description: expect.stringContaining('once per long rest'),
+        }),
+        expect.objectContaining({ name: 'Detect Evil and Good', active: true }),
+      ]),
+    )
+    expect(context(mageConfigured, ['PHB']).featCasting).toBeUndefined()
+    const noSolinariSpells = {
+      ...catalog,
+      spells: catalog.spells.filter(
+        ({ name, source }) =>
+          source !== 'PHB' ||
+          ![
+            'Shield',
+            'Detect Evil and Good',
+            'Comprehend Languages',
+            'Protection from Evil and Good',
+          ].includes(name),
+      ),
+    }
+    expect(
+      hasReachableFeatSetup(
+        mageConfigured,
+        context(mageConfigured).character,
+        { name: 'Initiate of High Sorcery', source: 'DSotDQ', fixedGrant: true },
+        catalog.feats.find(
+          ({ name, source }) => name === 'Initiate of High Sorcery' && source === 'DSotDQ',
+        )!,
+        noSolinariSpells,
+      ),
+    ).toBe(true)
+
+    const gate = background(base, 'Gate Warden', 'SatO')
+    const planar = {
+      featVariant: 'Chaotic Outer Plane',
+      spellcastingAbility: 'wis',
+    } satisfies FeatOptionSelections
+    expect(() =>
+      confirm(gate, 'Scion of the Outer Planes', 'SatO', { ...planar, spells: ['Guidance|PHB'] }),
+    ).toThrow(/required feat choices/)
+    const scion = reopen(confirm(gate, 'Scion of the Outer Planes', 'SatO', planar))
+    const philosopher = background(scion, 'Planar Philosopher', 'SatO')
+    for (const character of [scion, philosopher]) {
+      expect(context(character).featCasting?.profile.cantrips).toEqual(['Minor Illusion|PHB'])
+      expect(context(character).effects.declarations).toContainEqual(
+        expect.objectContaining({
+          target: { kind: 'damage-resistance', damageType: 'poison' },
+        }),
+      )
+      expect(view(character).actions).toContainEqual(
+        expect.objectContaining({
+          name: 'Minor Illusion',
+          description: expect.stringContaining('without material components'),
+        }),
+      )
+    }
+    expect(context(background(philosopher, 'Acolyte', 'PHB')).featCasting).toBeUndefined()
+    expect(context(scion, ['PHB']).featCasting).toBeUndefined()
+
+    const giant = background(base, 'Giant Foundling', 'BGG')
+    expect(() =>
+      confirm(giant, 'Strike of the Giants', 'BGG', { featVariant: 'Rune Strike' }),
+    ).toThrow(/required feat choices/)
+    const strike = reopen(
+      confirm(giant, 'Strike of the Giants', 'BGG', { featVariant: 'Cloud Strike' }),
+    )
+    expect(view(strike).actions).toContainEqual(
+      expect.objectContaining({
+        name: 'Cloud Strike',
+        active: true,
+        description: expect.stringMatching(
+          /once per turn.*1d4.*Wisdom saving throw.*proficiency bonus.*long rest/i,
+        ),
+      }),
+    )
+    expect(view(strike, ['PHB']).actions.some(({ name }) => name === 'Cloud Strike')).toBe(false)
+
+    const carver = background(
+      { ...base, classProgression: [{ name: 'Wizard', source: 'PHB', levels: 9 }] },
+      'Rune Carver',
+      'BGG',
+    )
+    const runes = {
+      spellcastingAbility: 'int',
+      spells: ['Fog Cloud|PHB', 'Goodberry|PHB'],
+    } satisfies FeatOptionSelections
+    expect(() =>
+      confirm(carver, 'Rune Shaper', 'BGG', { ...runes, spells: [...runes.spells, 'Shield|PHB'] }),
+    ).toThrow(/required feat choices/)
+    const shaper = reopen(confirm(carver, 'Rune Shaper', 'BGG', runes))
+    expect(context(shaper).featCasting?.profile.spellsKnown).toEqual(['Comprehend Languages|PHB'])
+    expect(
+      context(shaper).featCasting?.spellUses.map(({ reference, conditional }) => [
+        reference,
+        conditional,
+      ]),
+    ).toEqual([
+      ['Comprehend Languages|PHB', undefined],
+      ['Fog Cloud|PHB', true],
+      ['Goodberry|PHB', true],
+    ])
+    expect(view(shaper).actions).toContainEqual(
+      expect.objectContaining({
+        name: 'Goodberry',
+        active: false,
+        inactiveReason: 'Requires an inscribed rune',
+      }),
+    )
+    const print = async (character: Character) => {
+      const pdf = await PDFDocument.load(
+        await generateTestCharacterSheet(view(character), '2014-official'),
+      )
+      return pdf
+        .getForm()
+        .getFields()
+        .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+    }
+    const [magePrint, planePrint, strikePrint, runePrint] = await Promise.all(
+      [mageConfigured, scion, strike, shaper].map(print),
+    )
+    expect(magePrint).toEqual(
+      expect.arrayContaining(['Shield', 'Detect Evil and Good', 'Charisma']),
+    )
+    expect(planePrint.join(' ')).toMatch(
+      /Scion of the Outer Planes \(Chaotic Outer Plane\).*poison resistance/is,
+    )
+    expect(strikePrint.join(' ')).toMatch(
+      /Strike of the Giants \(Cloud Strike\).*extra 1d4 thunder/is,
+    )
+    expect(strikePrint.join(' ')).not.toContain('Fire Strike')
+    const bonusStrike = applyCharacterCommandResult(
+      strike,
+      replaceBonusFeatSelectionsCommand(strike, strike.provenance, [
+        { name: 'Strike of the Giants', source: 'BGG' },
+      ]),
+    )
+    expect(
+      view(bonusStrike).feats.filter(({ name }) => name === 'Strike of the Giants'),
+    ).toMatchObject([{ selectedBenefit: 'Cloud Strike' }])
+    const bonusOnly = background(bonusStrike, 'Acolyte', 'PHB')
+    expect(
+      view(bonusOnly).feats.find(({ name }) => name === 'Strike of the Giants')?.selectedBenefit,
+    ).toBeUndefined()
+    expect(runePrint.join(' ').replace(/\s+/g, ' ')).toMatch(
+      /Inscribe the Hill rune on a nonmagical object/i,
+    )
   })
 })

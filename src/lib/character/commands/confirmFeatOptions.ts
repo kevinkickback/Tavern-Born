@@ -1,3 +1,4 @@
+import { isClassicBackgroundSetupOwner } from '@/lib/5etools/classicBackgroundFeatRules'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
@@ -88,6 +89,15 @@ export function confirmFeatOptionsCommand(
           `Choose two ${college} cantrips, an eligible 1st-level spell, and a spellcasting ability from the current rules.`,
         )
       }
+      if (
+        isClassicBackgroundSetupOwner(
+          target.name,
+          target.source,
+          character.background,
+          character.backgroundSource,
+        )
+      )
+        throw new RangeError('Complete the required feat choices using the current sources.')
       throw new RangeError(
         'Choose two Cleric cantrips and one 1st-level Cleric spell from the current sources.',
       )

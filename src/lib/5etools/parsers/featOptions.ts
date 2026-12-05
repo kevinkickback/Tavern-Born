@@ -1,4 +1,5 @@
 import type { Feat5e } from '@/types/5etools'
+import { getClassicBackgroundSetupRule } from '../classicBackgroundSetupRules'
 import { getFeatSkillChoiceBlocks, hasExpertiseChoice } from '../featExpertiseRules'
 import { getStrixhavenSpellRule } from '../strixhavenSpellRules'
 import { asArray, asObject } from './shared'
@@ -26,6 +27,7 @@ export type FeatOptionStep =
       /** Raw 5etools filter string, e.g. "level=0|class=Bard" */
       chooseFilter: string
       pool?: readonly string[]
+      optionLabels?: Readonly<Record<string, string>>
     }
   | {
       kind: 'proficiency'
@@ -37,6 +39,7 @@ export type FeatOptionStep =
     }
   | { kind: 'abilityScore'; label: string; from: string[] }
   | { kind: 'spellcastingAbility'; label: string; from: string[] }
+  | { kind: 'featVariant'; label: string; options: string[] }
   | { kind: 'optionalFeature'; label: string; featureType: string; count: number }
   | { kind: 'expertise'; label: string }
 
@@ -241,9 +244,63 @@ export function deriveStrixhavenFeatSteps(feat: Feat5e, college: string): FeatOp
   ]
 }
 
+export function deriveClassicBackgroundSetupSteps(
+  feat: Feat5e,
+  runeCount: number,
+  variant?: string,
+): FeatOptionStep[] {
+  const rule = getClassicBackgroundSetupRule(feat)
+  if (!rule) return []
+  const steps: FeatOptionStep[] = []
+  if (rule.kind !== 'rune') {
+    steps.push({
+      kind: 'featVariant',
+      label: rule.label,
+      options: rule.variants.map(({ name }) => name),
+    })
+  }
+  if (rule.kind === 'rune') {
+    steps.push({
+      kind: 'spells',
+      label: `Choose ${runeCount} rune${runeCount === 1 ? '' : 's'}`,
+      count: runeCount,
+      chooseFilter: 'level=1',
+      pool: rule.runes.map(({ reference }) => reference),
+      optionLabels: Object.fromEntries(rule.runes.map(({ name, reference }) => [reference, name])),
+    })
+  } else if (rule.kind === 'moon') {
+    steps.push({
+      kind: 'spells',
+      label: 'Choose a Wizard cantrip',
+      count: 1,
+      chooseFilter: 'level=0|class=Wizard',
+    })
+    const moon = rule.variants.find(({ name }) => name === variant)
+    if (moon)
+      steps.push({
+        kind: 'spells',
+        label: `Choose two ${moon.name} spells`,
+        count: 2,
+        chooseFilter: 'level=1',
+        pool: moon.pool,
+      })
+  }
+  if (rule.kind !== 'strike') {
+    steps.push({
+      kind: 'spellcastingAbility',
+      label: 'Choose a spellcasting ability',
+      from: [...rule.abilityOptions],
+    })
+  }
+  return steps
+}
+
 /** True if the feat requires follow-up selections after being chosen. */
-export function hasFeatOptions(feat: Feat5e): boolean {
-  return deriveFeatOptionSteps(feat).length > 0
+export function hasFeatOptions(feat: Feat5e, fixedClassic = false): boolean {
+  return (
+    (fixedClassic && !!getClassicBackgroundSetupRule(feat)) ||
+    deriveFeatOptionSteps(feat).length > 0
+  )
 }
 
 /**

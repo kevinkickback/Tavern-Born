@@ -214,6 +214,8 @@ export interface CharacterCalculationContext {
   featCasting?: NonNullable<ReturnType<typeof projectClassicBackgroundFeatSpells>['casting']> & {
     detail: SpellcastingNumbers & { sourceName: string; source: string }
   }
+  giantStrike: ReturnType<typeof projectClassicBackgroundFeatSpells>['giantStrike']
+  planarInfusion: ReturnType<typeof projectClassicBackgroundFeatSpells>['planarInfusion']
   initiativeModifier: number
   senses: readonly EffectiveSense[]
   equipment: CharacterEquipmentCalculationState
@@ -631,6 +633,7 @@ export function createCharacterCalculationContext(
     ...deriveStructuredRaceEffects(raceResolution.mergedRace),
     ...deriveRacialDefenseEffects(character.racialDefenses),
     ...deriveStructuredFeatEffects(resolvedFeats),
+    ...featSpells.effects,
     ...deriveClassicAlertInitiative(character, currentFeats, primaryLookups),
     ...deriveClassicBackgroundTough(character, currentFeats, primaryLookups),
     ...deriveRevisedAffinityEffects(character, choiceCatalogs),
@@ -847,6 +850,8 @@ export function createCharacterCalculationContext(
       ...invocationSpells.statuses,
     ],
     atWillInvocationSpellStatuses,
+    giantStrike: featSpells.giantStrike,
+    planarInfusion: featSpells.planarInfusion,
     featCasting: featSpells.casting && {
       ...featSpells.casting,
       detail: {

@@ -25,8 +25,8 @@ export function getFixedSpellcastingClass(feat: Feat5e, variant?: string): strin
   if (!variant) return undefined
   const normalizedVariant = variant.trim().toLowerCase()
   const entries = feat.additionalSpells as Array<{ name?: unknown }> | undefined
-  return entries
-    ?.map((entry) => (typeof entry.name === 'string' ? entry.name : ''))
+  return (Array.isArray(entries) ? entries : [])
+    .map((entry) => (typeof entry?.name === 'string' ? entry.name : ''))
     .find((name) => {
       const normalizedName = name.trim().toLowerCase()
       return (

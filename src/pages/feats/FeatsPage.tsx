@@ -505,7 +505,7 @@ export function FeatsPage() {
                               grantVariantLabel={granted.variantLabel}
                               optionsPending={
                                 !!granted.featData &&
-                                hasFeatOptions(granted.featData) &&
+                                hasFeatOptions(granted.featData, granted.sourceScoped) &&
                                 !granted.optionsComplete
                               }
                               optionsConfigured={
@@ -613,7 +613,7 @@ export function FeatsPage() {
                               grantVariantLabel={granted.variantLabel}
                               optionsPending={
                                 !!granted.featData &&
-                                hasFeatOptions(granted.featData) &&
+                                hasFeatOptions(granted.featData, granted.sourceScoped) &&
                                 !granted.optionsComplete
                               }
                               optionsConfigured={

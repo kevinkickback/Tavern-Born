@@ -337,6 +337,12 @@ export function SpellsPage() {
       const detail = detailsByProfileId.get(profile.id)
       const featCasting = calculationContext?.featCasting
       const featProfile = profile.id === featCasting?.profile.id
+      const featUse = (reference: string) =>
+        featProfile
+          ? featCasting.spellUses.find(
+              (use) => getSpellReferenceKey(use.reference) === getSpellReferenceKey(reference),
+            )
+          : undefined
       const spellIdentity =
         profile.type === 'class'
           ? (reference: string) => getSpellReferenceKey(reference)
@@ -377,7 +383,7 @@ export function SpellsPage() {
           name,
           level: spell?.level ?? 0,
           kind: 'cantrip',
-          castingNote: spellCastingNote(name),
+          castingNote: featUse(name)?.note ?? spellCastingNote(name),
           prepared: alwaysPrepared,
           isFixed: isFixedProfileSpell(profile, ledger, name),
         })
@@ -390,7 +396,7 @@ export function SpellsPage() {
         const prepared =
           alwaysPrepared || profile.preparedSpells.some((item) => spellIdentity(item) === spellKey)
         const ordinarilyKnown = ordinaryChoices.has(spellKey)
-        const limited = featProfile && featCasting.limitedSpell
+        const limited = featUse(name)
         const castOnly =
           !!limited || (!ordinarilyKnown && !alwaysPrepared && arcanumChoices.has(spellKey))
         items.push({
@@ -407,6 +413,26 @@ export function SpellsPage() {
           castOnly: castOnly || undefined,
           isFixed: isFixedProfileSpell(profile, ledger, name),
         })
+      }
+
+      if (featProfile) {
+        for (const use of featCasting.spellUses) {
+          if (!use.conditional) continue
+          const spell = getSpellByName(use.reference, profile)
+          if (!spell) continue
+          items.push({
+            profileId: profile.id,
+            profileLabel: getSpellProfileDisplayLabel(profile),
+            removable: false,
+            name: use.reference,
+            level: spell.level,
+            kind: 'spell',
+            castingNote: use.note,
+            prepared: false,
+            castOnly: true,
+            isFixed: true,
+          })
+        }
       }
 
       for (const cast of calculationContext?.fixedClassSpellStatuses ?? []) {

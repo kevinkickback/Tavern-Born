@@ -1,10 +1,12 @@
 import { getFeatureTypes } from '@/lib/5etools/classData'
+import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSetupRules'
 import { decodeProficiencyOption } from '@/lib/5etools/classProficiencyIdentity'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { buildBackgroundLookup, buildRaceLookup, buildSpellLookup } from '@/lib/5etools/lookups'
 import {
+  deriveClassicBackgroundSetupSteps,
   deriveFeatOptionSteps,
   deriveSpellStepsForClass,
   deriveStrixhavenFeatSteps,
@@ -26,6 +28,7 @@ import {
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
 import {
+  getClassicRuneCount,
   isClassicBackgroundSpellOption,
   isClassicBackgroundSpellTarget,
 } from '@/lib/character/classicBackgroundFeatSpells'
@@ -431,8 +434,14 @@ export function hasReachableFeatSetup(
       : undefined,
   )
   if (!setup.sourceAvailable || setup.complete) return false
-  const steps =
-    fixedBackgroundSpells && target.grantVariant && isStrixhavenInitiate(feat.name, feat.source)
+  const additionalClassic = fixedBackgroundSpells && getClassicBackgroundSetupRule(feat)
+  const steps = additionalClassic
+    ? deriveClassicBackgroundSetupSteps(
+        feat,
+        getClassicRuneCount(character),
+        additionalClassic.kind === 'moon' ? undefined : setup.options?.featVariant,
+      )
+    : fixedBackgroundSpells && target.grantVariant && isStrixhavenInitiate(feat.name, feat.source)
       ? deriveStrixhavenFeatSteps(feat, target.grantVariant)
       : deriveFeatOptionSteps(feat)
   const matchesClass = fixedBackgroundSpells
@@ -495,6 +504,18 @@ export function hasReachableFeatSetup(
         case 'optionalFeature':
           return (rules.optionalfeatures as OptionalFeatureLike[]).some((feature) =>
             getFeatureTypes(feature).includes(step.featureType),
+          )
+        case 'featVariant':
+          return step.options.some((variant) =>
+            canChooseFeatSpells(
+              deriveClassicBackgroundSetupSteps(
+                feat,
+                getClassicRuneCount(character),
+                variant,
+              ).filter((row) => row.kind === 'spells'),
+              rules.spells,
+              matchesClass,
+            ),
           )
         case 'expertise':
           return expertiseSkills.length > 0 || canGainExpertiseSkill
@@ -700,7 +721,7 @@ export function getCreatorChoiceGroups(
     ({ target, data, provider }) =>
       target.fixedGrant &&
       data &&
-      hasFeatOptions(data) &&
+      hasFeatOptions(data, isClassicBackgroundSpellTarget(character, target)) &&
       !!provider &&
       isCreatorChoiceOwner(provider, character, scope),
   )

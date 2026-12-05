@@ -9,7 +9,31 @@ const supportedFixedFeats = new Set([
   'squire of solamnia|dsotdq',
   'magic initiate|phb',
   'strixhaven initiate|scc',
+  'initiate of high sorcery|dsotdq',
+  'rune shaper|bgg',
+  'strike of the giants|bgg',
+  'scion of the outer planes|sato',
 ])
+
+const otherFixedOwners: Readonly<Record<string, readonly string[]>> = {
+  'initiate of high sorcery|dsotdq': ['mage of high sorcery|dsotdq'],
+  'rune shaper|bgg': ['rune carver|bgg'],
+  'strike of the giants|bgg': ['giant foundling|bgg'],
+  'scion of the outer planes|sato': ['gate warden|sato', 'planar philosopher|sato'],
+}
+
+export function isClassicBackgroundSetupOwner(
+  name?: string,
+  source?: string,
+  background?: string,
+  backgroundSource?: string,
+) {
+  const owners =
+    otherFixedOwners[`${normalizeOwnerIdentity(name)}|${normalizeOwnerIdentity(source)}`]
+  return !!owners?.includes(
+    `${normalizeOwnerIdentity(background)}|${normalizeOwnerIdentity(backgroundSource)}`,
+  )
+}
 
 export function isAstralDrifterBackground(name?: string, source?: string) {
   return (
@@ -44,6 +68,12 @@ export function getClassicFixedBackgroundFeat(background: Background5e) {
   if (!fixed || fixed[1] !== true || extra.length) return undefined
   const key = normalizeOwnerIdentity(fixed[0])
   if (!supportedFixedFeats.has(key)) return undefined
+  const [name, source] = key.split('|')
+  if (
+    otherFixedOwners[key] &&
+    !isClassicBackgroundSetupOwner(name, source, background.name, background.source)
+  )
+    return undefined
   // AAG encodes the printing in `feats` but puts the mandatory variant only in Divine Contact.
   const astral = key === 'magic initiate|phb'
   const strixhaven = key === 'strixhaven initiate|scc'
@@ -74,12 +104,12 @@ export function getClassicFixedBackgroundFeat(background: Background5e) {
   if (college && normalizeOwnerIdentity(variant) !== college) return undefined
   const tag = splitInlineTagSegments(featTag)[0]?.tag
   if (tag?.name.toLowerCase() !== 'feat' || tag.fields.length > 3) return undefined
-  const [name, source] = tag.fields
-  const declaredKey = `${normalizeOwnerIdentity(name)}|${normalizeOwnerIdentity(source || 'PHB')}`
+  const [declaredName, declaredSource] = tag.fields
+  const declaredKey = `${normalizeOwnerIdentity(declaredName)}|${normalizeOwnerIdentity(declaredSource || 'PHB')}`
   return declaredKey === key
     ? {
         [variant
-          ? `${normalizeOwnerIdentity(name)}; ${normalizeOwnerIdentity(variant)}|${normalizeOwnerIdentity(source || 'PHB')}`
+          ? `${normalizeOwnerIdentity(declaredName)}; ${normalizeOwnerIdentity(variant)}|${normalizeOwnerIdentity(declaredSource || 'PHB')}`
           : key]: true,
       }
     : undefined

@@ -873,6 +873,7 @@ const featSetupHistoryValue = z
   .object({
     spellcastingClass: featSetupHistoryName.optional(),
     spellcastingAbility: featSpellcastingAbilitySchema.optional(),
+    featVariant: featSetupHistoryName.optional(),
     spells: featSetupHistorySpellRefs.optional(),
     skills: orderedChoiceHistorySelection.min(1).optional(),
     languages: orderedChoiceHistorySelection.min(1).optional(),
@@ -1507,6 +1508,7 @@ const featureSchema = z.object({
 const featOptionSelectionsSchema = z.object({
   spellcastingClass: z.string().optional(),
   spellcastingAbility: featSpellcastingAbilitySchema.optional(),
+  featVariant: z.string().trim().min(1).optional(),
   spells: z.array(z.string()).optional(),
   skills: z.array(z.string()).optional(),
   languages: z.array(z.string()).optional(),

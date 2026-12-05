@@ -24,9 +24,11 @@ import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCa
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useSkillList, useSpellLookup } from '@/hooks/data/useGameData'
 import { getFeatureTypes } from '@/lib/5etools/classData'
+import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSetupRules'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import {
+  deriveClassicBackgroundSetupSteps,
   deriveFeatOptionSteps,
   deriveSpellStepsForClass,
   deriveStrixhavenFeatSteps,
@@ -40,6 +42,7 @@ import { isCommonLanguage } from '@/lib/calculations/languageOrigin'
 import { getSpellReferenceKey, parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { getSchoolName } from '@/lib/calculations/spellUtils'
 import {
+  getClassicRuneCount,
   isClassicBackgroundSpellOption,
   isClassicBackgroundSpellTarget,
 } from '@/lib/character/classicBackgroundFeatSpells'
@@ -71,6 +74,8 @@ function isStepComplete(step: FeatOptionStep, stepSels: StepSelections, idx: num
   switch (step.kind) {
     case 'spellcastingClass':
       return typeof val === 'string' && step.classOptions.some((option) => option.name === val)
+    case 'featVariant':
+      return typeof val === 'string' && step.options.includes(val)
     case 'spellcastingAbility':
       return typeof val === 'string' && step.from.includes(val)
     case 'abilityScore':
@@ -94,7 +99,7 @@ const SpellcastingClassStep = memo(function SpellcastingClassStep({
   onChange,
   disabled,
 }: {
-  step: Extract<FeatOptionStep, { kind: 'spellcastingClass' }>
+  step: Extract<FeatOptionStep, { kind: 'spellcastingClass' | 'featVariant' }>
   value: string
   onChange: (v: string) => void
   disabled?: boolean
@@ -104,10 +109,15 @@ const SpellcastingClassStep = memo(function SpellcastingClassStep({
       <p className="text-sm text-muted-foreground">{step.label}</p>
       <Select value={value} onValueChange={onChange} disabled={disabled}>
         <SelectTrigger>
-          <SelectValue placeholder="Select a class…" />
+          <SelectValue
+            placeholder={step.kind === 'featVariant' ? 'Select an option…' : 'Select a class…'}
+          />
         </SelectTrigger>
         <SelectContent>
-          {step.classOptions.map((opt) => (
+          {(step.kind === 'featVariant'
+            ? step.options.map((name) => ({ name }))
+            : step.classOptions
+          ).map((opt) => (
             <SelectItem
               key={opt.name}
               value={opt.name}
@@ -219,6 +229,8 @@ const SpellPickStep = memo(function SpellPickStep({
                 />
                 <div className="flex-1 min-w-0">
                   <span className="text-sm font-medium">
+                    {step.optionLabels?.[getSpellReferenceKey(id)] &&
+                      `${step.optionLabels[getSpellReferenceKey(id)]} · `}
                     {spell
                       ? spell.name
                       : `Spell data unavailable: ${reference.name}${reference.source ? ` (${reference.source})` : ''}`}
@@ -518,6 +530,9 @@ function seedStepSelections(
       case 'spellcastingAbility':
         if (init.spellcastingAbility) result[i] = init.spellcastingAbility
         break
+      case 'featVariant':
+        if (init.featVariant) result[i] = init.featVariant
+        break
       case 'spells':
         break
       case 'proficiency':
@@ -559,10 +574,18 @@ function initWizardState(
   spellLookup: Readonly<Record<string, Spell5e>> = {},
   matchesClass?: (spell: Spell5e, name: string) => boolean,
   strixhavenCollege?: string,
+  additionalClassicCount?: number,
 ): { steps: FeatOptionStep[]; stepSels: StepSelections; unassignedSpells: string[] } {
-  let steps = strixhavenCollege
-    ? deriveStrixhavenFeatSteps(feat, strixhavenCollege)
-    : deriveFeatOptionSteps(feat)
+  let steps =
+    additionalClassicCount !== undefined
+      ? deriveClassicBackgroundSetupSteps(
+          feat,
+          additionalClassicCount,
+          initialSelections?.featVariant,
+        )
+      : strixhavenCollege
+        ? deriveStrixhavenFeatSteps(feat, strixhavenCollege)
+        : deriveFeatOptionSteps(feat)
   const validatedFixedClass = validateFixedSpellcastingClass(feat, fixedSpellcastingClass)
   const seededSelections = validatedFixedClass
     ? {
@@ -660,6 +683,10 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     !!activeCharacter &&
     !!optionTarget &&
     isClassicBackgroundSpellTarget(activeCharacter, optionTarget)
+  const additionalClassicCount =
+    activeCharacter && fixedBackgroundSpells && getClassicBackgroundSetupRule(feat)
+      ? getClassicRuneCount(activeCharacter)
+      : undefined
   const matchesClass = useMemo(
     () =>
       activeCharacter && fixedBackgroundSpells
@@ -701,6 +728,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       fixedBackgroundSpells && isStrixhavenInitiate(feat.name, feat.source)
         ? optionTarget?.grantVariant
         : undefined,
+      additionalClassicCount,
     ),
   )
   const [wizard, setWizard] = useState(openingWizard)
@@ -770,6 +798,24 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const setSingle = useCallback((idx: number, val: string) => {
     setWizard((prev) => ({ ...prev, stepSels: { ...prev.stepSels, [idx]: val } }))
   }, [])
+
+  const chooseFeatVariant = (variant: string) => {
+    if (additionalClassicCount === undefined) return
+    setWizard((previous) => {
+      if (previous.stepSels[0] === variant) return previous
+      const steps = deriveClassicBackgroundSetupSteps(feat, additionalClassicCount, variant)
+      const abilityIndex = previous.steps.findIndex((step) => step.kind === 'spellcastingAbility')
+      const newAbilityIndex = steps.findIndex((step) => step.kind === 'spellcastingAbility')
+      const stepSels: StepSelections = { 0: variant }
+      if (abilityIndex >= 0 && newAbilityIndex >= 0)
+        stepSels[newAbilityIndex] = previous.stepSels[abilityIndex]
+      const cantrip = previous.steps.findIndex(
+        (step) => step.kind === 'spells' && step.chooseFilter.startsWith('level=0'),
+      )
+      if (cantrip >= 0) stepSels[cantrip] = previous.stepSels[cantrip]
+      return { steps, stepSels, unassignedSpells: [] }
+    })
+  }
 
   const toggleMulti = useCallback((idx: number, val: string, limit: number) => {
     setWizard((prev) => {
@@ -856,6 +902,9 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       switch (step.kind) {
         case 'spellcastingClass':
           if (typeof val === 'string') result.spellcastingClass = val
+          break
+        case 'featVariant':
+          if (typeof val === 'string' && step.options.includes(val)) result.featVariant = val
           break
         case 'spellcastingAbility':
           if (typeof val === 'string' && step.from.includes(val))
@@ -980,6 +1029,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           : undefined,
       ],
       ['Optional feature', initialSelections?.optionalFeature],
+      ['Selected benefit', initialSelections?.featVariant],
       ['Expertise', initialSelections?.expertiseSkill],
     ].filter(([, value]) => value)
 
@@ -1107,6 +1157,13 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
               value={typeof currentValue === 'string' ? currentValue : ''}
               onChange={(v) => handleClassChosen(v, stepIndex)}
               disabled={!!validatedFixedSpellcastingClass}
+            />
+          )}
+          {currentStep.kind === 'featVariant' && (
+            <SpellcastingClassStep
+              step={currentStep}
+              value={typeof currentValue === 'string' ? currentValue : ''}
+              onChange={chooseFeatVariant}
             />
           )}
           {currentStep.kind === 'spells' && (

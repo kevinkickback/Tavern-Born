@@ -757,7 +757,12 @@ function OverviewSpellsPanel() {
         ]
           .filter(Boolean)
           .join(' · ')
-        const featUse = profile.id === featCasting?.profile.id && featCasting.limitedSpell
+        const featUse =
+          profile.id === featCasting?.profile.id
+            ? featCasting.spellUses.find(
+                (use) => getSpellReferenceKey(use.reference) === getSpellReferenceKey(reference),
+              )
+            : undefined
         const featStatus =
           featUse &&
           (featUse.allowsSpellSlots
@@ -770,7 +775,9 @@ function OverviewSpellsPanel() {
             sourceLabel,
             resolved,
             status: profile.cantrips.includes(reference)
-              ? 'Cantrip'
+              ? featUse?.ignoresMaterial
+                ? 'Cantrip · No material components'
+                : 'Cantrip'
               : featStatus ||
                 (profile.preparedSpells.includes(reference) ||
                 (profile.alwaysPreparedSpells ?? []).includes(reference) ||

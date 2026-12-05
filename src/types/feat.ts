@@ -3,6 +3,8 @@ export interface FeatOptionSelections {
   spellcastingClass?: string
   /** Ability used to cast with the feat. This does not increase the ability score. */
   spellcastingAbility?: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
+  /** Player-selected named benefit inside a feat, distinct from the granting source's variant. */
+  featVariant?: string
   /** Spell names granted by the feat (stored as `name|source` composite keys). */
   spells?: string[]
   /** Skill names granted by the feat. */

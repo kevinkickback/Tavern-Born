@@ -4,6 +4,7 @@ import { renderEntriesToText } from '@/lib/entryText'
 import { CHARACTER_SHEET_CAPACITIES } from '@/lib/pdf/characterSheetCapacities'
 import {
   type CharacterSheetViewModel,
+  formatSheetFeatName,
   formatViewModelModifier,
   usesCustomOrganization,
 } from '@/lib/pdf/characterSheetViewModel'
@@ -330,10 +331,10 @@ export function mapCharacterSheet2014(viewModel: CharacterSheetViewModel): Chara
     'Tool 5': tools[4] ?? '',
     'Tool 6': tools[5] ?? '',
     'Proficiency Weapon Other Description': otherWeapons.join(', '),
-    'Feat Name 1': viewModel.feats[0]?.name ?? '',
-    'Feat Name 2': viewModel.feats[1]?.name ?? '',
-    'Feat Name 3': viewModel.feats[2]?.name ?? '',
-    'Feat Name 4': viewModel.feats[3]?.name ?? '',
+    'Feat Name 1': viewModel.feats[0] ? formatSheetFeatName(viewModel.feats[0]) : '',
+    'Feat Name 2': viewModel.feats[1] ? formatSheetFeatName(viewModel.feats[1]) : '',
+    'Feat Name 3': viewModel.feats[2] ? formatSheetFeatName(viewModel.feats[2]) : '',
+    'Feat Name 4': viewModel.feats[3] ? formatSheetFeatName(viewModel.feats[3]) : '',
     'Feat Description 1': limitMpmbCardDescription(viewModel.feats[0]?.description ?? ''),
     'Feat Description 2': limitMpmbCardDescription(viewModel.feats[1]?.description ?? ''),
     'Feat Description 3': limitMpmbCardDescription(viewModel.feats[2]?.description ?? ''),

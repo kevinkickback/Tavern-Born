@@ -478,7 +478,8 @@ export function validateFeatSetup(
               originLookups,
             ).complete
           : isFeatSetupComplete(data, feat.options)
-      if (!data || !hasFeatOptions(data)) return []
+      if (!data || !hasFeatOptions(data, isClassicBackgroundSpellTarget(character, feat.target)))
+        return []
       const featKey = getEntityLookupKey(data.name, data.source)
       const issueId = featSetupReadinessId(featKey, feat.className, feat.classLevel, feat.ownerKey)
       const owner = getFeatOptionOwnerKey(feat.target)
@@ -505,6 +506,7 @@ export function validateFeatSetup(
                   options.optionalFeature,
                   options.spellcastingClass,
                   options.spellcastingAbility,
+                  options.featVariant,
                 ].filter((value): value is string => !!value),
               ]
             : [],

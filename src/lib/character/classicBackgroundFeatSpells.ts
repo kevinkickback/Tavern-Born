@@ -5,14 +5,19 @@ import {
 import {
   getStrixhavenStudentCollege,
   isAstralDrifterBackground,
+  isClassicBackgroundSetupOwner,
 } from '@/lib/5etools/classicBackgroundFeatRules'
+import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSetupRules'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { getStrixhavenSpellRule, isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
+import { getProficiencyBonus } from '@/lib/calculations/gameRules'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
+import { getTotalCharacterLevel } from '@/lib/characterUtils'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections, SpellProfile } from '@/types/character'
+import type { CharacterEffect } from '@/types/effects'
 import {
   isClassicBackgroundSpellFeatGrant,
   resolveCurrentClassicBackgroundFeat,
@@ -31,6 +36,13 @@ export function isClassicBackgroundSpellTarget(character: Character, target: Fea
   if (character.originSystem !== '2014' || !target.fixedGrant) return false
   const variant = normalizeOwnerIdentity(target.grantVariant)
   return (
+    (!variant &&
+      isClassicBackgroundSetupOwner(
+        target.name,
+        target.source,
+        character.background,
+        character.backgroundSource,
+      )) ||
     (variant === 'cleric' &&
       isClassicMagicInitiate(target.name, target.source) &&
       isAstralDrifterBackground(character.background, character.backgroundSource)) ||
@@ -38,6 +50,88 @@ export function isClassicBackgroundSpellTarget(character: Character, target: Fea
       isStrixhavenInitiate(target.name, target.source) &&
       getStrixhavenStudentCollege(character.background, character.backgroundSource) === variant)
   )
+}
+
+export const getClassicRuneCount = (character: Character) =>
+  Math.floor(getProficiencyBonus(getTotalCharacterLevel(character)) / 2)
+
+function getAdditionalClassicSetup(
+  character: Character,
+  feat: Feat5e,
+  options: FeatOptionSelections,
+  spellsByKey: Readonly<Record<string, Spell5e>>,
+) {
+  const rule = getClassicBackgroundSetupRule(feat)
+  if (
+    !rule ||
+    Object.keys(options).some(
+      (name) => !['featVariant', 'spellcastingAbility', 'spells'].includes(name),
+    )
+  )
+    return
+  const spells = options.spells ?? []
+  if (new Set(spells.map((ref) => getSpellReferenceKey(ref))).size !== spells.length) return
+  const fromPool = (ref: string, level: number, pool: string[]) => {
+    const spell = resolveSpellReference(ref, spellsByKey)
+    return !!spell && spell.level === level && isOnExactFeatSpellPool(spell, pool)
+  }
+  const materialize = (ref: string, level: number) => {
+    const spell = resolveSpellReference(ref, spellsByKey)
+    return spell && spell.level === level && isOnExactFeatSpellPool(spell, [ref])
+      ? [`${spell.name}|${spell.source}`]
+      : []
+  }
+  const ability =
+    rule.kind !== 'strike'
+      ? rule.abilityOptions.find((value) => value === options.spellcastingAbility)
+      : undefined
+  const empty = { cantrips: [] as string[], limited: [] as string[], conditional: [] as string[] }
+  if (rule.kind === 'strike') {
+    const strike = rule.variants.find(({ name }) => name === options.featVariant)
+    if (strike && !options.spellcastingAbility && !spells.length)
+      return { kind: rule.kind, strike, ...empty, complete: true, details: rule }
+    return
+  }
+  if (!ability) return
+  if (rule.kind === 'plane') {
+    const plane = rule.variants.find(({ name }) => name === options.featVariant)
+    if (!plane || spells.length) return
+    const cantrips = materialize(plane.reference, 0)
+    return { kind: rule.kind, plane, ability, ...empty, cantrips, complete: !!cantrips.length }
+  }
+  if (rule.kind === 'rune') {
+    if (options.featVariant !== undefined) return
+    const pool = rule.runes.map(({ reference }) => reference)
+    const conditional = spells.filter((ref) => fromPool(ref, 1, pool))
+    const count = getClassicRuneCount(character)
+    const limited = materialize(rule.fixedReference, 1)
+    return {
+      kind: rule.kind,
+      ability,
+      ...empty,
+      limited,
+      conditional: conditional.slice(0, count),
+      runeNames: Object.fromEntries(rule.runes.map(({ name, reference }) => [reference, name])),
+      complete: spells.length === count && conditional.length === count && !!limited.length,
+    }
+  }
+  const moon = rule.variants.find(({ name }) => name === options.featVariant)
+  if (!moon) return
+  const cantrips = spells.filter((ref) => {
+    const spell = resolveSpellReference(ref, spellsByKey)
+    return spell?.level === 0 && isClassicBackgroundSpellOption(character, spell, 'Wizard')
+  })
+  const limited = spells.filter((ref) => fromPool(ref, 1, moon.pool))
+  if (cantrips.length > 1 || limited.length > 2) return
+  return {
+    kind: rule.kind,
+    moon,
+    ability,
+    ...empty,
+    cantrips,
+    limited,
+    complete: spells.length === 3 && cantrips.length === 1 && limited.length === 2,
+  }
 }
 
 export function isClassicBackgroundSpellOption(
@@ -137,6 +231,25 @@ export function validateClassicBackgroundSpellSetup(
   previous?: FeatOptionSelections,
   variant?: string,
 ) {
+  if (feat && getClassicBackgroundSetupRule(feat)) {
+    const setup = getAdditionalClassicSetup(character, feat, selections, spellsByKey)
+    if (!setup || setup.complete) return !!setup?.complete
+    const retained =
+      setup.kind === 'moon'
+        ? setup.cantrips.length + setup.limited.length
+        : setup.kind === 'rune'
+          ? setup.conditional.length
+          : -1
+    const remaining = selections.spells ?? []
+    return (
+      !!previous &&
+      retained === remaining.length &&
+      previous.featVariant === selections.featVariant &&
+      previous.spellcastingAbility === selections.spellcastingAbility &&
+      (previous.spells?.length ?? 0) > remaining.length &&
+      remaining.every((spell) => previous.spells?.includes(spell))
+    )
+  }
   const rule = feat && getSpellRule(feat, variant)
   if (!rule) return false
   const picks = getSpellPicks(character, rule, selections, spellsByKey)
@@ -154,7 +267,31 @@ export function validateClassicBackgroundSpellSetup(
 export interface ClassicBackgroundFeatCasting {
   profile: SpellProfile
   source: string
-  limitedSpell?: { reference: string; note: string; allowsSpellSlots: boolean }
+  spellUses: Array<{
+    reference: string
+    note: string
+    allowsSpellSlots: boolean
+    conditional?: true
+    ignoresMaterial?: true
+  }>
+}
+
+function limitedSpell(reference: string, slots: boolean) {
+  return {
+    reference,
+    allowsSpellSlots: slots,
+    note: `Cast at level 1 once per long rest through the feat, without expending a spell slot.${
+      slots ? ' You can also cast it using any spell slots you have.' : ''
+    }`,
+  }
+}
+
+interface ClassicGiantStrike {
+  id: string
+  name: string
+  feat: string
+  source: string
+  entries: unknown[]
 }
 
 /** Move the current feat's casting into its own read-only view without changing the saved setup. */
@@ -164,6 +301,9 @@ export function projectClassicBackgroundFeatSpells(
   lookups: EntityLookupSet,
 ) {
   let casting: ClassicBackgroundFeatCasting | undefined
+  const effects: CharacterEffect[] = []
+  let giantStrike: ClassicGiantStrike | undefined
+  let planarInfusion: { name: string; feat: string; source: string; resistance: string } | undefined
   for (const [name, tags] of Object.entries(character.provenance.feats)) {
     for (const tag of tags) {
       if (!isClassicBackgroundSpellFeatGrant(character, name, tag)) continue
@@ -186,16 +326,95 @@ export function projectClassicBackgroundFeatSpells(
         ),
       )
       const feat = resolveCurrentClassicBackgroundFeat(character, name, tag, feats, lookups)
+      const id = `feat:${[name, tag.grantSource, tag.grantVariant, tag.sourceName, tag.sourceRef].map(normalizeOwnerIdentity).join('|')}`
+      const special =
+        feat &&
+        getAdditionalClassicSetup(
+          character,
+          feat,
+          { ...options, ...(owned && { spells: owned }) },
+          lookups.spellsByKey ?? {},
+        )
+      if (feat && special?.kind === 'strike') {
+        const { strike, details } = special
+        giantStrike = {
+          id,
+          name: strike.name,
+          feat: feat.name,
+          source: feat.source,
+          entries: [
+            details.trigger.slice(details.trigger.indexOf('Once per turn')),
+            ...strike.entries,
+            details.dc,
+            details.usage,
+          ],
+        }
+      } else if (feat && special && special.kind !== 'strike') {
+        const label =
+          special.kind === 'plane'
+            ? special.plane.name
+            : special.kind === 'moon'
+              ? special.moon.name
+              : undefined
+        if (special.kind === 'plane') {
+          planarInfusion = {
+            name: special.plane.name,
+            feat: feat.name,
+            source: feat.source,
+            resistance: special.plane.resistance,
+          }
+          effects.push({
+            id,
+            label: special.plane.name,
+            source: { kind: 'feat', name: feat.name, source: feat.source },
+            target: { kind: 'damage-resistance', damageType: special.plane.resistance },
+            operation: { kind: 'grant' },
+          })
+        }
+        if (special.cantrips.length || special.limited.length || special.conditional.length) {
+          casting = {
+            source: feat.source,
+            profile: {
+              id,
+              type: 'special',
+              label: label ? `${feat.name} (${label})` : feat.name,
+              castingAbility: special.ability,
+              cantrips: special.cantrips,
+              spellsKnown: special.limited,
+              preparedSpells: [],
+              fixedSpells: [...special.cantrips, ...special.limited],
+            },
+            spellUses: [
+              ...special.limited.map((reference) => limitedSpell(reference, true)),
+              ...(special.kind === 'plane'
+                ? special.cantrips.map((reference) => ({
+                    reference,
+                    allowsSpellSlots: false,
+                    ignoresMaterial: true as const,
+                    note: 'Cast through the feat without material components.',
+                  }))
+                : []),
+              ...(special.kind === 'rune'
+                ? special.conditional.map((reference) => ({
+                    reference,
+                    allowsSpellSlots: true,
+                    conditional: true as const,
+                    note: `Inscribe the ${special.runeNames[getSpellReferenceKey(reference)]} rune on a nonmagical object after a long rest. While wearing or carrying that object, cast with spell slots or invoke it once per long rest without a spell slot or material components. The inscription fades at the next long rest.`,
+                  }))
+                : []),
+            ],
+          }
+        }
+      }
       const rule = feat && getSpellRule(feat, tag.grantVariant)
       const picks =
         rule &&
         getSpellPicks(character, rule, { ...options, spells: owned }, lookups.spellsByKey ?? {})
       if (feat && rule && picks && (picks.cantrips.length || picks.limited.length)) {
-        const [reference] = picks.limited
         casting = {
           source: feat.source,
           profile: {
-            id: `feat:${[name, tag.grantSource, tag.grantVariant, tag.sourceName, tag.sourceRef].map(normalizeOwnerIdentity).join('|')}`,
+            id,
             type: 'special',
             label: `${feat.name} (${rule.variantLabel})`,
             castingAbility: picks.ability,
@@ -204,15 +423,7 @@ export function projectClassicBackgroundFeatSpells(
             preparedSpells: [],
             fixedSpells: [...picks.cantrips, ...picks.limited],
           },
-          limitedSpell: reference
-            ? {
-                reference,
-                allowsSpellSlots: rule.slotCasting,
-                note: `Cast at level ${rule.limited.filter?.level} once per long rest through the feat, without expending a spell slot.${
-                  rule.slotCasting ? ' You can also cast it using any spell slots you have.' : ''
-                }`,
-              }
-            : undefined,
+          spellUses: picks.limited.map((reference) => limitedSpell(reference, rule.slotCasting)),
         }
       }
       character = applyCharacterCommandResult(
@@ -221,5 +432,5 @@ export function projectClassicBackgroundFeatSpells(
       )
     }
   }
-  return { character, casting }
+  return { character, casting, effects, giantStrike, planarInfusion }
 }
