@@ -4,7 +4,8 @@ import {
   getFeatSelectionKey,
   hasExactFeatOptions,
   isExactOriginFeatChoice,
-  isNamedBackgroundFeatSlot,
+  isMixedOriginFeatChoice,
+  isSourceDerivedBackgroundFeatSlot,
 } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { ChoiceRecord } from '@/lib/provenance/types'
@@ -46,7 +47,7 @@ export function resolveCurrentOriginFeatChoicePool(
   const name = normalizeOwnerIdentity(choice.sourceTag.sourceName)
   const source = normalizeOwnerIdentity(choice.sourceTag.sourceRef)
   if (
-    !isNamedBackgroundFeatSlot(choice) ||
+    !isSourceDerivedBackgroundFeatSlot(choice) ||
     character.provenance.choices.filter(({ id, domain }) => id === choice.id && domain === 'feats')
       .length !== 1 ||
     name !== normalizeOwnerIdentity(character.background) ||
@@ -61,11 +62,27 @@ export function resolveCurrentOriginFeatChoicePool(
   )
   const declaration =
     matches.length === 1 && getBackgroundFeatChoice(matches[0], character.originSystem)
-  const pool = declaration
-    ? declaration.oneFromExactFeats
-        .filter(({ source }) => getSourceCompatibility(source, character.originSystem).compatible)
-        .map(getExactFeatOptionKey)
-    : []
+  if (!declaration || Boolean(declaration.orFromFeatCategory) !== isMixedOriginFeatChoice(choice))
+    return { eligibleFeats: [], exactOptionPool: [] }
+
+  const isCompatible = ({ source }: { source?: string }) =>
+    !!source?.trim() && getSourceCompatibility(source, character.originSystem).compatible
+  const pool = declaration.oneFromExactFeats.filter(isCompatible).map(getExactFeatOptionKey)
+  if (declaration.orFromFeatCategory) {
+    const categoryOptions = feats
+      .filter((feat) => feat.category === declaration.orFromFeatCategory && isCompatible(feat))
+      .map(getExactFeatOptionKey)
+    const union = [...new Set([...pool, ...categoryOptions])]
+    const { eligibleFeats } = union.length
+      ? resolveFeatChoicePool(feats, union)
+      : { eligibleFeats: [] }
+    return {
+      eligibleFeats,
+      exactOptionPool: eligibleFeats.map(getExactFeatOptionKey),
+      // The selected background offers these campaign feats. Keep the campaign warning visible.
+      initialFilters: { prereq: new Set(['showUnmet']) },
+    }
+  }
   return pool.length
     ? { ...resolveFeatChoicePool(feats, pool), exactOptionPool: pool }
     : { eligibleFeats: [], exactOptionPool: [] }

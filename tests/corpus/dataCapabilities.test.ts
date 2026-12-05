@@ -13,18 +13,25 @@ import {
 } from '@/lib/5etools/classChoiceCoverage'
 import { findLayerDependencyIssues, loadGameDataSourceStack } from '@/lib/5etools/contentLayers'
 import { FiveEToolsDataLoader } from '@/lib/5etools/dataLoader'
+import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { getItemRulesEntries } from '@/lib/5etools/itemTypeEntries'
+import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseConditions, parseTrapHazards } from '@/lib/5etools/parsers'
 import { filterCharacterItems } from '@/lib/5etools/playerItemAvailability'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
+import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import {
   getNormalizedItemTraits,
   isSelectableEquipmentItem,
 } from '@/lib/calculations/itemClassification'
+import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import { resolveFeatChoiceCommand } from '@/lib/character/commands/featCommands'
 import { buildCompendiumEntries, filterCompendiumEntries } from '@/lib/compendiumEntries'
 import { renderEntriesToText } from '@/lib/entryText'
 import { buildItemDetailFields } from '@/lib/itemDetailFields'
+import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { normalizeSelectableAllowedSources } from '@/lib/sourceCompatibility'
 import { useCharacterStore } from '@/store/characterStore'
 import type { GameData, Item5e } from '@/types/5etools'
@@ -123,6 +130,123 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       },
     )
   })
+
+  it('offers one sourced feat or Dark Gift per revised background and projects the saved choice', async () => {
+    const owners = [
+      ['Haunted One', 'RHW', 'Survivor'],
+      ['Investigator', 'RHW', 'Sharp Eye'],
+      ['Discredited Neural Tuner', 'PL', 'Gathered Whispers'],
+      ['Fabricated Mind', 'PL', 'Echoing Soul'],
+      ['Mutated Commuter', 'PL', 'Aberrant Anatomy'],
+      ['Reconstructed Runaway', 'PL', 'Symbiotic Being'],
+    ] as const
+    const allowedSources = ['XPHB', 'RHW', 'PL']
+    const current = (sources = allowedSources) =>
+      filterCharacterGameData(gameData, { allowedSources: sources, originSystem: '2024' })
+    const catalog = current()
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      background: '',
+      backgroundSource: undefined,
+      allowedSources,
+    })
+    const start = (name: string, source: string) => {
+      const background = catalog.backgrounds.find(
+        (row) => row.name === name && row.source === source,
+      )!
+      return applyCharacterCommandResult(
+        base,
+        applyBackgroundSelectionCommand(base, base.provenance, background, ['b'], new Map()),
+      )
+    }
+    const slot = (character: Character) => {
+      const choices = character.provenance.choices.filter(
+        (row) => row.domain === 'feats' && row.sourceTag.sourceType === 'background',
+      )
+      expect(choices).toHaveLength(1)
+      return choices[0]
+    }
+    const pool = (character: Character, rules = catalog) =>
+      resolveCurrentOriginFeatChoicePool(rules.feats, slot(character), character, rules.backgrounds)
+    const darkGifts = catalog.feats.filter((feat) => feat.category === 'DG').map(({ name }) => name)
+    expect(darkGifts).toHaveLength(9)
+    for (const [name, source, exact] of owners) {
+      const character = start(name, source)
+      expect(slot(character)).toMatchObject({
+        chooseCount: 1,
+        selected: [],
+        sourceTag: { sourceName: name, sourceRef: source },
+        optionPool: expect.arrayContaining(['category:DG']),
+      })
+      expect(
+        Object.values(character.provenance.feats)
+          .flat()
+          .some((grant) => grant.sourceType === 'background'),
+      ).toBe(false)
+      expect(
+        pool(character)
+          .eligibleFeats.map((feat) => feat.name)
+          .sort(),
+      ).toEqual([...new Set([exact, ...darkGifts])].sort())
+    }
+
+    const categoryOnly = start('Spirit Medium', 'RHW')
+    expect(slot(categoryOnly).optionPool).toEqual(['category:DG'])
+    expect(
+      pool(categoryOnly)
+        .eligibleFeats.map(({ name }) => name)
+        .sort(),
+    ).toEqual(darkGifts.sort())
+
+    const haunted = start('Haunted One', 'RHW')
+    const choose = (character: Character, name: string) => {
+      const result = resolveFeatChoiceCommand(
+        character,
+        character.provenance,
+        slot(character).id,
+        { name, source: 'RHW' },
+        pool(character).exactOptionPool,
+      )
+      return characterPersistenceSchema.parse(
+        JSON.parse(JSON.stringify(applyCharacterCommandResult(character, result))),
+      )
+    }
+    expect(
+      resolveFeatChoiceCommand(haunted, haunted.provenance, slot(haunted).id, {
+        name: 'Survivor',
+        source: 'RHW',
+      }).provenanceUpdate,
+    ).toBe(haunted.provenance)
+    const named = choose(haunted, 'Survivor')
+    expect(slot(named).selectedRefs).toEqual([{ name: 'Survivor', source: 'RHW' }])
+    const replaced = choose(named, 'Touch of Death')
+    expect(slot(replaced).selectedRefs).toEqual([{ name: 'Touch of Death', source: 'RHW' }])
+    expect(replaced.provenance.feats.survivor).toBeUndefined()
+
+    const view = (rules: GameData) =>
+      createCharacterSheetViewModel(replaced, gameData.lookups!, buildGameDataLookups(rules))
+    expect(view(catalog).feats).toContainEqual(
+      expect.objectContaining({
+        name: 'Touch of Death',
+        description: expect.stringContaining('Necrotic'),
+      }),
+    )
+    const withdrawn = current(['XPHB', 'PL'])
+    expect(pool(replaced, withdrawn).eligibleFeats).toEqual([])
+    expect(
+      view(withdrawn).feats.find(({ name }) => name === 'Touch of Death')?.description ?? '',
+    ).toBe('')
+    expect(
+      view(catalog).feats.find(({ name }) => name === 'Touch of Death')?.description,
+    ).toContain('Necrotic')
+    const pdf = await PDFDocument.load(
+      await generateTestCharacterSheet(view(catalog), '2024-official', {
+        pages: { notes: false, spells: false },
+      }),
+    )
+    expect(pdf.getForm().getTextField('Text_60').getText()).toContain('Touch of Death')
+  })
+
   it('materializes the pinned public resistance armor pairs as exact inventory items', () => {
     const names = [
       'Breastplate',

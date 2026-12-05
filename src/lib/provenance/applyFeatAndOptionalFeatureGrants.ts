@@ -35,7 +35,7 @@ export type FeatGrantEntry =
   | { type: 'fixed'; name: string; source: string; variant?: string }
   | { type: 'chooseAny'; count: number }
   | { type: 'chooseFromCategory'; categories: string[]; count: number }
-  | { type: 'chooseFromExactFeats'; options: { name: string; source: string }[] }
+  | { type: 'chooseFromExactFeats'; options: { name: string; source: string }[]; orCategory?: 'DG' }
 
 /**
  * Parse the 5etools `feats` array found on races and backgrounds into
@@ -66,9 +66,10 @@ export function parseFeatGrantBlocks(blocks: unknown[] | undefined): FeatGrantEn
       if (
         options.length === obj.oneFromExactFeats.length &&
         options.length > 0 &&
-        new Set(options.map(getExactFeatOptionKey)).size === options.length
+        new Set(options.map(getExactFeatOptionKey)).size === options.length &&
+        (obj.orFromFeatCategory === undefined || obj.orFromFeatCategory === 'DG')
       )
-        entries.push({ type: 'chooseFromExactFeats', options })
+        entries.push({ type: 'chooseFromExactFeats', options, orCategory: obj.orFromFeatCategory })
       continue
     }
 
@@ -165,11 +166,14 @@ export function applyFeatGrantBlocks(
       }
       case 'chooseFromExactFeats': {
         result = addChoicePlaceholder(result, {
-          id: `${getOriginFeatChoicePrefix(sourceType, sourceName)}named:${i}`,
+          id: `${getOriginFeatChoicePrefix(sourceType, sourceName)}${entry.orCategory ? 'mixed' : 'named'}:${i}`,
           domain: 'feats',
           sourceTag: { ...tag, grantType: 'placeholder' },
           chooseCount: 1,
-          optionPool: entry.options.map(getExactFeatOptionKey),
+          optionPool: [
+            ...entry.options.map(getExactFeatOptionKey),
+            ...(entry.orCategory ? [`category:${entry.orCategory}`] : []),
+          ],
           selected: [],
           status: 'pending',
         })

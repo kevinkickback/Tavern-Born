@@ -36,12 +36,68 @@ interface ExactBackgroundFeat {
   source: string
 }
 
+interface BackgroundFeatChoice {
+  oneFromExactFeats: ExactBackgroundFeat[]
+  orFromFeatCategory?: 'DG'
+}
+
 // Applied only to a character's catalog view. Raw data and persisted choices keep their identities.
 const revisedBackgroundFeatChoice = Symbol('revised background feat choice')
 type ProjectedBackground = Background5e & { [revisedBackgroundFeatChoice]?: ExactBackgroundFeat[] }
 
 const featKey = (name: string, source: string) =>
   `${normalizeOwnerIdentity(name)}|${normalizeOwnerIdentity(source)}`
+
+function getMixedBackgroundFeatChoice(background: Background5e): BackgroundFeatChoice | undefined {
+  if (
+    background.edition !== 'one' ||
+    !Array.isArray(background.feats) ||
+    background.feats.length !== 2
+  )
+    return undefined
+  const blocks = background.feats.map(asObject)
+  const category = blocks.find((block) => 'anyFromCategory' in block)
+  const rule = asObject(category?.anyFromCategory)
+  if (
+    !category ||
+    Object.keys(category).length !== 1 ||
+    Object.keys(rule).some((key) => key !== 'category' && key !== 'count') ||
+    ('count' in rule && rule.count !== 1) ||
+    !Array.isArray(rule.category) ||
+    rule.category.length !== 1 ||
+    rule.category[0] !== 'DG'
+  )
+    return undefined
+  const [fixed, ...extra] = Object.entries(blocks.find((block) => block !== category) ?? {})
+  if (!fixed || extra.length || fixed[1] !== true || !/^[^;|]+\|[^|]+$/.test(fixed[0]))
+    return undefined
+
+  // The 5etools filter tag identifies the category. The Feat entry establishes the one-of rule.
+  const featEntries = asArray(background.entries)
+    .map(asObject)
+    .flatMap((section) => (section.type === 'list' ? asArray(section.items).map(asObject) : []))
+    .filter((item) => item.type === 'item' && item.name === 'Feat:')
+  const line = featEntries[0]?.entry
+  if (
+    featEntries.length !== 1 ||
+    typeof line !== 'string' ||
+    !/^\{@feat [^{}]+\} or a \{@filter [^{}|]+\|feats\|category=DG\}$/i.test(line)
+  )
+    return undefined
+  const tag = splitInlineTagSegments(line)[0]?.tag
+  if (tag?.name.toLowerCase() !== 'feat' || tag.fields.length > 3) return undefined
+  const [name, source] = tag.fields
+  if (
+    !name?.trim() ||
+    !source?.trim() ||
+    featKey(name, source) !== normalizeOwnerIdentity(fixed[0])
+  )
+    return undefined
+  return {
+    oneFromExactFeats: [{ name: name.trim(), source: source.trim() }],
+    orFromFeatCategory: 'DG',
+  }
+}
 
 function getAuthoredBackgroundFeatChoice(
   background: Background5e,
@@ -113,8 +169,12 @@ export function projectBackgroundFeatReprints(
 export function getBackgroundFeatChoice(
   background: ProjectedBackground,
   originSystem: OriginSystem,
-) {
+): BackgroundFeatChoice | undefined {
   if (background.sourceIdentityConflict) return undefined
+  if (originSystem === '2024') {
+    const mixed = getMixedBackgroundFeatChoice(background)
+    if (mixed) return mixed
+  }
   if (
     originSystem === '2014' &&
     (background.edition === 'one' ||

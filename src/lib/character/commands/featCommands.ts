@@ -40,7 +40,8 @@ import {
 import {
   getExactFeatOptionKey,
   isExactOriginFeatChoice,
-  isNamedBackgroundFeatSlot,
+  isMixedOriginFeatChoice,
+  isSourceDerivedBackgroundFeatSlot,
 } from '@/lib/provenance/featSelectionIdentity'
 import { getRepeatedFeatOptionDomains } from '@/lib/provenance/featSelectionValidation'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
@@ -137,12 +138,13 @@ export function resolveFeatChoiceCommand(
   )
   if (choices.length !== 1) return { characterPatch: {}, provenanceUpdate: ledger }
   const choice = choices[0]
+  const mixed = isMixedOriginFeatChoice(choice)
   const exactPool = isExactOriginFeatChoice(choice)
-    ? (currentExactOptionPool ?? choice.optionPool)
+    ? (currentExactOptionPool ?? (mixed ? [] : choice.optionPool))
     : undefined
   if (
     exactPool &&
-    (!isNamedBackgroundFeatSlot(choice) ||
+    (!isSourceDerivedBackgroundFeatSlot(choice) ||
       !feat.source ||
       !getSourceCompatibility(feat.source, character.originSystem).compatible ||
       !exactPool.includes(getExactFeatOptionKey(feat)))
@@ -183,7 +185,7 @@ export function resolveFeatChoiceCommand(
               entry,
               nextRefs.map((ref) => ref.name),
             ),
-            ...(exactPool && { optionPool: exactPool }),
+            ...(exactPool && !mixed && { optionPool: exactPool }),
             selectedRefs: nextRefs,
           }
         : entry,

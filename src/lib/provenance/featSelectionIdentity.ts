@@ -26,12 +26,21 @@ export function getOriginFeatChoicePrefix(type: string, name: string) {
   return `${type}:${normalizeKey(name)}:feats:`
 }
 
-export function isNamedBackgroundFeatSlot(choice: ChoiceRecord) {
+export function isMixedOriginFeatChoice(choice: ChoiceRecord) {
+  const prefix = getOriginFeatChoicePrefix(choice.sourceTag.sourceType, choice.sourceTag.sourceName)
+  return (
+    choice.domain === 'feats' &&
+    (choice.id.startsWith(`${prefix}mixed:`) || /:feats:mixed:[^:]*$/.test(choice.id))
+  )
+}
+
+export function isSourceDerivedBackgroundFeatSlot(choice: ChoiceRecord) {
   const { sourceType, sourceName } = choice.sourceTag
+  const kind = isMixedOriginFeatChoice(choice) ? 'mixed' : 'named'
   return (
     choice.domain === 'feats' &&
     sourceType === 'background' &&
-    choice.id === `${getOriginFeatChoicePrefix(sourceType, sourceName)}named:0` &&
+    choice.id === `${getOriginFeatChoicePrefix(sourceType, sourceName)}${kind}:0` &&
     choice.chooseCount === 1 &&
     choice.selected.length <= 1 &&
     (choice.selectedRefs?.length ?? 0) <= 1
@@ -44,6 +53,7 @@ export function isExactOriginFeatChoice(choice: ChoiceRecord) {
   return (
     choice.domain === 'feats' &&
     (hasExactFeatOptions(choice.optionPool) ||
+      isMixedOriginFeatChoice(choice) ||
       choice.id.startsWith(`${prefix}named:`) ||
       /:feats:named:[^:]*$/.test(choice.id))
   )
@@ -53,7 +63,7 @@ export function isOriginFeatHistoryOwner(owner: string, origin: { type: string; 
   const prefix = `choice:${getOriginFeatChoicePrefix(origin.type, origin.name)}`
   return (
     owner.startsWith(prefix) &&
-    /^(any|category|named):(?:0|[1-9]\d*)$/.test(owner.slice(prefix.length))
+    /^(any|category|named|mixed):(?:0|[1-9]\d*)$/.test(owner.slice(prefix.length))
   )
 }
 
