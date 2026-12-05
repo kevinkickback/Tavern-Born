@@ -940,44 +940,33 @@ function getSheetFeats(
   }
   for (const choice of character.provenance?.choices ?? []) {
     if (choice.domain !== 'feats' || !ORIGIN_FEAT_OWNERS.has(choice.sourceTag.sourceType)) continue
-    const exact = isExactOriginFeatChoice(choice)
-    const eligible = exact
+    let currentChoice: typeof choice | undefined = choice
+    if (!isExactOriginFeatChoice(choice)) {
+      currentOriginGrants ??= getCurrentOriginFeatGrants(character, currentLookups)
+      const current = currentOriginGrants.choices.filter(
+        ({ domain, id, sourceTag }) =>
+          domain === 'feats' && id === choice.id && isSameGrantSource(sourceTag, choice.sourceTag),
+      )
+      currentChoice =
+        current.length === 1 && choice.chooseCount === current[0].chooseCount
+          ? current[0]
+          : undefined
+    }
+    const eligible = currentChoice
       ? resolveCurrentOriginFeatChoicePool(
           currentFeats,
-          choice,
+          currentChoice,
           character,
           Object.values(currentLookups.backgroundsByKey ?? {}),
         ).eligibleFeats
-      : currentFeats
+      : []
     for (const reference of choice.selectedRefs ?? []) {
       if (!reference.name.trim() || !reference.source?.trim()) continue
       const key = getFeatSelectionKey(reference)
       if (seen.has(key)) continue
-      if (!exact && unavailableOriginFeats.has(key)) {
-        // Replacing a dormant fixed row needs an independently current owner of the same feat.
-        currentOriginGrants ??= getCurrentOriginFeatGrants(character, currentLookups)
-        const current = currentOriginGrants.choices.filter(
-          ({ domain, id, sourceTag }) =>
-            domain === 'feats' &&
-            id === choice.id &&
-            isSameGrantSource(sourceTag, choice.sourceTag),
-        )
-        if (
-          current.length !== 1 ||
-          choice.chooseCount !== current[0].chooseCount ||
-          !resolveCurrentOriginFeatChoicePool(
-            currentFeats,
-            current[0],
-            character,
-            [],
-          ).eligibleFeats.some((feat) => getFeatSelectionKey(feat) === key)
-        )
-          continue
-      }
       const matches = eligible.filter((feat) => getFeatSelectionKey(feat) === key)
       const feat =
         matches.length === 1 && !matches[0].sourceIdentityConflict ? matches[0] : undefined
-      if (!feat && unavailableOriginFeats.has(key)) continue
       addOriginFeat(
         key,
         {
@@ -986,7 +975,7 @@ function getSheetFeats(
           source: feat?.source ?? reference.source.trim(),
           description: renderEntriesToText(feat?.entries),
         },
-        true,
+        !!feat,
       )
     }
   }

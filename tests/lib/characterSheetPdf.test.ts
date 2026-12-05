@@ -786,6 +786,8 @@ describe('characterSheetPdf', () => {
   test('2014 prints exact fixed and chosen origin feats and retracts a cleared choice', () => {
     const choiceId = 'subrace:variant:feats:any:0'
     const character = makeCharacterFixture({
+      subrace: 'Variant',
+      subraceSource: 'PHB',
       feats: [{ id: 'alert', name: 'Alert', source: 'PHB', description: '' }],
       provenance: {
         ...emptyProvenance(),
@@ -828,6 +830,13 @@ describe('characterSheetPdf', () => {
       }),
     )
     const lookups = {
+      racesByKey: buildRaceLookup([
+        {
+          name: 'Human',
+          source: 'PHB',
+          subraces: [{ name: 'Variant', source: 'PHB', feats: [{ any: 1 }] }],
+        },
+      ]),
       featsByKey: buildFeatLookup([
         { name: 'Alert', source: 'PHB', entries: ['Always ready.'] },
         { name: 'Alert', source: 'XPHB', entries: ['Initiative proficiency.'] },
@@ -845,6 +854,21 @@ describe('characterSheetPdf', () => {
     expect(map.textFields['Feat Name 3']).toBe('Skilled')
     expect(map.textFields['Feat Description 3']).toBe('Three skills or tools.')
     expect(map.textFields['Extra.Magic Item Description 1']).toBe('A powerful staff.')
+
+    const withdrawn = createCharacterSheetViewModel(chosen, lookups, {
+      ...lookups,
+      racesByKey: buildRaceLookup([{ name: 'Human', source: 'PHB' }]),
+    })
+    expect(withdrawn.feats.find(({ name }) => name === 'Skilled')).toMatchObject({
+      source: 'phb',
+      description: '',
+    })
+    expect(
+      mapCharacterSheetViewModel(withdrawn, '2014-official').textFields['Feat+Traits'],
+    ).not.toContain('Three skills or tools.')
+    expect(
+      mapCharacterSheetViewModel(viewModel, '2014-official').textFields['Feat+Traits'],
+    ).toContain('Three skills or tools.')
 
     const unavailable = createCharacterSheetViewModel(chosen, lookups, {
       ...lookups,
