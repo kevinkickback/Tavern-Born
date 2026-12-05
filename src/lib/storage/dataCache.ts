@@ -19,7 +19,7 @@ const REFRESH_CHECK_KEY = 'tb:game-data-refresh-check'
 const RETIRED_RESTORE_KEYS = ['tb:game-data-previous-cache', 'tb:game-data-previous-info']
 export const GAME_DATA_SETTINGS_KEY = 'game-data-storage'
 export const GAME_DATA_STORE_VERSION = 1
-export const GAME_DATA_CACHE_SCHEMA_VERSION = 109
+export const GAME_DATA_CACHE_SCHEMA_VERSION = 110
 let abortableCacheStore: ReturnType<typeof createStore> | undefined
 
 export interface GameDataCacheEntry {

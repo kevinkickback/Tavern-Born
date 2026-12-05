@@ -615,7 +615,7 @@ function generateEquipmentVariants(
           output[key] = structuredClone(value)
       if (qualifiedArmor) {
         if (qualifiedArmor.manualAc) delete output.bonusAc
-        if (qualifiedArmor.swim) output.modifySpeed = { equal: { swim: 'walk' } }
+        if (qualifiedArmor.swimFromProse) output.modifySpeed = { equal: { swim: 'walk' } }
         if (qualifiedArmor.properties) output.property = qualifiedArmor.properties
       }
       output.name = `${inherited.namePrefix ?? ''}${base.name}${inherited.nameSuffix ?? ''}`

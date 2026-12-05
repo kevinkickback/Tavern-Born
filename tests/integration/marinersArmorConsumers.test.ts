@@ -8,7 +8,7 @@ import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { loadMagicTemplates } from '../fixtures/magicVariantFixtures'
 import { createCurrentCharacterSheetViewModel } from '../fixtures/pdfTemplates'
 
-test('qualified armor follows current walk while a charged item stays manual', () => {
+test('qualified armor follows current walk while an activated consumable stays manual', () => {
   const armor: Item5e = {
     name: "Mariner's Leather Armor",
     source: 'DMG',
@@ -24,7 +24,6 @@ test('qualified armor follows current walk while a charged item stays manual', (
     name: 'Medal of the Conch',
     source: 'CRCotN',
     type: 'G',
-    charges: 1,
     modifySpeed: { equal: { swim: 'walk' } },
   }
   const speedWith = (
@@ -74,26 +73,72 @@ test('qualified armor follows current walk while a charged item stays manual', (
   ).toBeUndefined()
 })
 
-test("Mariner's Armor uses final walking speed only while worn", async () => {
+test('the catalog derives passive swim speed for armor without a registered name', async () => {
   const actor = makeCharacterFixture({
     equipment: [],
     movementOverrides: { walk: 40 },
   })
+  const template = {
+    name: 'Tidewalker Armor',
+    type: 'GV|DMG',
+    edition: 'classic',
+    requires: [{ armor: true }],
+    inherits: {
+      source: 'DMG',
+      namePrefix: 'Tidewalker ',
+      rarity: 'uncommon',
+      modifySpeed: { equal: { swim: 'walk' } },
+      entries: ['While wearing this armor, you gain a swim speed equal to your walking speed.'],
+    },
+  }
   const data = await loadMagicTemplates(
     [
+      template,
       {
-        name: "Mariner's Armor",
-        type: 'GV|DMG',
-        edition: 'classic',
-        requires: [{ armor: true }],
+        ...template,
+        name: 'Activated Armor',
         inherits: {
-          source: 'DMG',
-          namePrefix: "Mariner's ",
-          rarity: 'uncommon',
-          modifySpeed: { equal: { swim: 'walk' } },
+          ...template.inherits,
+          namePrefix: 'Activated ',
           entries: [
-            'While wearing this armor, you have a swimming speed equal to your walking speed.',
+            'While wearing this armor, you can take a Magic action to gain a swim speed equal to your walking speed for 1 hour.',
           ],
+        },
+      },
+      {
+        ...template,
+        name: 'Mixed Equipment',
+        requires: [...template.requires, { weapon: true }],
+        inherits: { ...template.inherits, namePrefix: 'Mixed ' },
+      },
+      {
+        ...template,
+        name: 'Saltwater Armor',
+        inherits: {
+          ...template.inherits,
+          namePrefix: 'Saltwater ',
+          entries: [
+            `${template.inherits.entries[0]} In addition, this swimming speed is available only in salt water.`,
+          ],
+        },
+      },
+      {
+        ...template,
+        name: 'Tideguard Armor',
+        inherits: { ...template.inherits, namePrefix: 'Tideguard ', bonusAc: '+1' },
+      },
+      {
+        ...template,
+        name: 'Tideward Armor',
+        inherits: { ...template.inherits, namePrefix: 'Tideward ', resist: ['psychic'] },
+      },
+      {
+        ...template,
+        name: 'Multiple Speed Armor',
+        inherits: {
+          ...template.inherits,
+          namePrefix: 'Multiple Speed ',
+          modifySpeed: { equal: { swim: 'walk', fly: 'walk' } },
         },
       },
     ],
@@ -113,12 +158,13 @@ test("Mariner's Armor uses final walking speed only while worn", async () => {
       ],
     },
   )
-  const item = data.items.find((row) => row.name === "Mariner's Leather Armor")
-  expect(item).toBeDefined()
+  const items = data.items.filter((row) => row.magicVariantGenerated)
+  expect(items.map(({ name }) => name)).toEqual(['Tidewalker Leather Armor'])
+  const [item] = items
   const { characterPatch, provenanceUpdate } = addManualEquipmentBatchCommand(
     actor,
     actor.provenance,
-    [item!],
+    [item],
   )
   const [saved] = characterPatch.equipment!
   const view = (equipped: boolean, catalog = data) =>
