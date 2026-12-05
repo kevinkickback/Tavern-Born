@@ -1,4 +1,5 @@
 import { useLayoutEffect } from 'react'
+import { Button } from '@/components/ui/button'
 import {
   MasterDetail,
   WorkspaceBody,
@@ -7,6 +8,7 @@ import {
   WorkspaceToolbar,
 } from '@/components/workspace'
 import { createProgressiveChunk } from '@/hooks/ui/createProgressiveChunk'
+import { useCharacterStore } from '@/store/characterStore'
 import type { GameData } from '@/types/5etools'
 
 const RESULT_WIDTHS = ['w-24', 'w-40', 'w-32', 'w-28', 'w-20', 'w-48']
@@ -22,11 +24,31 @@ export async function preloadCompendium(getCurrentCatalog: () => GameData | null
 export function CompendiumRoute({ onReady }: { onReady: (ready: boolean) => void }) {
   const page = useCompendiumPage()
   useLayoutEffect(() => {
-    if (page && 'module' in page) onReady(true)
+    if (page) onReady(true)
   }, [onReady, page])
   if (!page) return <CompendiumSkeleton />
-  if ('error' in page) throw page.error
+  if ('error' in page) return <CompendiumUnavailable />
   return <page.module.CompendiumPage />
+}
+
+function CompendiumUnavailable() {
+  const hasUnsavedChanges = useCharacterStore((state) => state.hasUnsavedChanges())
+  const reload = () => {
+    if (!useCharacterStore.getState().hasUnsavedChanges()) window.location.reload()
+  }
+  return (
+    <WorkspacePage>
+      <WorkspaceBody className="space-y-3 p-4">
+        <div role="alert">
+          <h2 className="font-semibold">Compendium couldn’t load</h2>
+          {hasUnsavedChanges && <p>Save your character before reloading.</p>}
+        </div>
+        <Button variant="outline" onClick={reload} disabled={hasUnsavedChanges}>
+          Reload app
+        </Button>
+      </WorkspaceBody>
+    </WorkspacePage>
+  )
 }
 
 function CompendiumSkeleton() {

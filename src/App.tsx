@@ -201,7 +201,7 @@ function App() {
         const current = useGameDataStore.getState().gameData
         return !cancelled && current === catalog ? catalog : null
       }).catch(() => {
-        // The startup warmup is optional. Navigation can retry a failed chunk load.
+        // A failed warmup must not interrupt startup. The Compendium route handles recovery.
       })
     }
     warm(useGameDataStore.getState().gameData)
