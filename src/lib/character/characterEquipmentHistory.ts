@@ -158,7 +158,10 @@ export function captureStartingEquipmentHistory(
   const changes: EquipmentHistoryChange[] = []
   const blocks =
     intent.packages === 'all'
-      ? after.packages.map((_, index) => index)
+      ? Array.from(
+          { length: Math.max(before.packages.length, after.packages.length) },
+          (_, index) => index,
+        )
       : typeof intent.packages === 'number'
         ? [intent.packages]
         : []

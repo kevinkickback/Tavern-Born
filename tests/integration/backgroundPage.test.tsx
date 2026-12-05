@@ -95,18 +95,25 @@ describe('BackgroundPage', () => {
       startingEquipment: [
         { a: [{ value: 100 }], b: [{ value: 200 }] },
         { a: [{ value: 300 }], b: [{ value: 400 }] },
+        { a: [{ value: 500 }], b: [{ value: 600 }] },
       ],
     }
     const actor = characterPersistenceSchema.parse(
       applyCharacterCommandResult(
         blank,
-        applyBackgroundSelectionCommand(blank, blank.provenance, before, ['b', 'b'], new Map()),
+        applyBackgroundSelectionCommand(
+          blank,
+          blank.provenance,
+          before,
+          ['b', 'b', 'b'],
+          new Map(),
+        ),
       ),
     )
     useCharacterStore.setState({ activeCharacter: actor, characters: [actor] })
     const next = {
       ...before,
-      startingEquipment: before.startingEquipment.map(({ a }) => ({ a })),
+      startingEquipment: before.startingEquipment.slice(0, 2).map(({ a }) => ({ a })),
     }
     const data = makeGameDataFixture({ backgrounds: [next], feats: [feat] })
     useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
@@ -132,6 +139,7 @@ describe('BackgroundPage', () => {
     expect(useCharacterStore.getState().activeCharacter?.backgroundEquipmentChoices).toEqual([
       'b',
       'b',
+      'b',
     ])
     act(() => useCharacterStore.getState().updateCharacter(actor.id, { name: 'Renamed Stage' }))
     expect(screen.getByRole('button', { name: /Change 1 gp/ })).toBeTruthy()
@@ -148,11 +156,35 @@ describe('BackgroundPage', () => {
       'a',
     ])
     expect(useCharacterStore.getState().activeCharacter?.name).toBe('Renamed Stage')
-    expect(useCharacterStore.getState().activeCharacter?.currency?.gp).toBe(actor.currency!.gp - 2)
+    expect(useCharacterStore.getState().activeCharacter?.currency?.gp).toBe(actor.currency!.gp - 8)
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByRole('region', { name: 'Background Options' }),
       ),
+    )
+    await act(async () => useCharacterStore.getState().saveActiveCharacter())
+    const stored = await library.getItem('character-storage')
+    const events =
+      characterPersistenceSchema.parse(stored?.state.characters[0]).history?.entries ?? []
+    const packages = events.filter(({ kind }) => kind === 'starting-package')
+    expect(packages.map(({ block, before, after }) => [block, before, after])).toEqual([
+      [0, 'b', 'a'],
+      [1, 'b', 'a'],
+      [2, 'b', null],
+    ])
+    expect(packages[2].owner).toEqual({
+      role: 'background',
+      name: before.name,
+      source: before.source,
+    })
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        kind: 'equipment-currency',
+        operationId: packages[2].operationId,
+        denomination: 'gp',
+        before: actor.currency!.gp,
+        after: actor.currency!.gp - 8,
+      }),
     )
   })
 
