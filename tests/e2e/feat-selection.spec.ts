@@ -218,11 +218,14 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
   const featList = page.locator('[data-slot="split-pane-left"]:visible')
   const warning = featList.locator('[data-slot="feat-warnings"]')
   await expect(warning).toContainText('2 ASI slots available')
-  await expect(featList.getByText('No feats yet.', { exact: true })).toBeVisible()
+  const empty = featList.getByText('No feats yet.', { exact: true })
+  await expect(empty).toBeVisible()
   const inspector = page.getByRole('heading', { name: 'Feat details' })
   await expect(inspector).toBeVisible()
   const warningBox = (await warning.boundingBox())!
   const listBox = (await featList.boundingBox())!
+  const emptyBox = (await empty.boundingBox())!
+  expect(emptyBox.x + emptyBox.width / 2).toBeCloseTo(listBox.x + listBox.width / 2, 0)
   expect(warningBox.width).toBeGreaterThan(1024)
   expect(warningBox.x - listBox.x).toBeCloseTo(17, 0)
   expect(listBox.x + listBox.width - warningBox.x - warningBox.width).toBeCloseTo(17, 0)

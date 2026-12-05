@@ -31,8 +31,8 @@ const portraitSliders = [
 ] as const
 
 const portraitPreviewModes = [
-  { value: 'card', label: 'Card View' },
-  { value: 'pdf', label: 'Portrait View' },
+  { value: 'card', label: 'Character Card' },
+  { value: 'pdf', label: 'PDF Portrait' },
 ] as const
 
 type PortraitPreviewMode = (typeof portraitPreviewModes)[number]['value']

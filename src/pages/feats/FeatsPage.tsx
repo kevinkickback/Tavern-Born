@@ -741,7 +741,7 @@ export function FeatsPage() {
                         })}
                     </div>
                   ) : (
-                    <p className="max-w-5xl py-8 text-center text-sm text-muted-foreground">
+                    <p className="py-8 text-center text-sm text-muted-foreground">
                       {featView === 'bonus' ? 'No bonus feats yet.' : 'No feats yet.'}
                     </p>
                   )}

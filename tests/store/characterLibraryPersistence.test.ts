@@ -666,7 +666,11 @@ describe('acknowledged character library in IndexedDB', () => {
       fixture,
       [{ owner: sorcerer, domain: 'class-known', gain: 1, targets: [target] }],
     )
-    const data = { ...fixture.data, spells: fixture.spells, lookups: undefined }
+    const data = {
+      ...fixture.data,
+      spells: fixture.spells.filter(({ name }) => name === target.name),
+      lookups: undefined,
+    }
     const without = {
       ...data,
       spells: data.spells.filter(
