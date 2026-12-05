@@ -841,7 +841,7 @@ describe('characterSheetPdf', () => {
     const map = mapCharacterSheetViewModel(viewModel, '2014-custom')
     expect(map.textFields['Feat Description 1']).toBe('Always ready.')
     expect(map.textFields['Feat Name 2']).toBe('Alert')
-    expect(map.textFields['Feat Description 2']).toBe('Initiative proficiency.')
+    expect(map.textFields['Feat Description 2']).toBe('')
     expect(map.textFields['Feat Name 3']).toBe('Skilled')
     expect(map.textFields['Feat Description 3']).toBe('Three skills or tools.')
     expect(map.textFields['Extra.Magic Item Description 1']).toBe('A powerful staff.')

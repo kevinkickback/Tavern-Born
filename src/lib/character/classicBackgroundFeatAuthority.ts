@@ -1,0 +1,90 @@
+import {
+  getClassicFixedBackgroundFeat,
+  isSupportedClassicFixedBackgroundFeat,
+} from '@/lib/5etools/classicBackgroundFeatRules'
+import { type EntityLookupSet, resolveBackgroundReference } from '@/lib/5etools/entityResolvers'
+import { addGrant } from '@/lib/provenance/ledger'
+import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import type { SourceTag } from '@/lib/provenance/types'
+import type { Feat5e } from '@/types/5etools'
+import type { Character } from '@/types/character'
+import { isSameGrantSource } from './commands/featCommandIdentity'
+import { getCurrentOriginFeatGrants } from './featPrerequisiteEvidence'
+
+const classicToughRule =
+  'Your hit point maximum increases by an amount equal to twice your level when you gain this feat. Whenever you gain a level thereafter, your hit point maximum increases by an additional 2 hit points.'
+
+export function isClassicBackgroundFeatGrant(character: Character, tag: SourceTag) {
+  return (
+    character.originSystem === '2014' &&
+    tag.sourceType === 'background' &&
+    tag.grantType === 'fixed'
+  )
+}
+
+export function resolveCurrentClassicBackgroundFeat(
+  character: Character,
+  name: string,
+  tag: SourceTag,
+  feats: readonly Feat5e[],
+  lookups: EntityLookupSet,
+): Feat5e | undefined {
+  if (
+    !isClassicBackgroundFeatGrant(character, tag) ||
+    !isSupportedClassicFixedBackgroundFeat(name, tag.grantSource)
+  )
+    return undefined
+  const target = normalizeOwnerIdentity(name)
+  const source = normalizeOwnerIdentity(tag.grantSource)
+  const matches = feats.filter(
+    (feat) =>
+      normalizeOwnerIdentity(feat.name) === target &&
+      normalizeOwnerIdentity(feat.source) === source,
+  )
+  const [feat] = matches
+  if (matches.length !== 1 || feat.sourceIdentityConflict) return undefined
+  if (
+    target === 'tough' &&
+    source === 'phb' &&
+    (feat.entries?.length !== 1 || feat.entries[0] !== classicToughRule)
+  )
+    return undefined
+  const grants = getCurrentOriginFeatGrants(character, lookups).feats[normalizeKey(name)]
+  return grants?.some(
+    (grant) =>
+      grant.grantType === 'fixed' &&
+      normalizeOwnerIdentity(grant.grantSource) === source &&
+      isSameGrantSource(grant, tag),
+  )
+    ? feat
+    : undefined
+}
+
+/** Earlier v16 producers could select the background before registering its fixed grant. */
+export function projectCurrentClassicBackgroundFeat(
+  character: Character,
+  feats: readonly Feat5e[],
+  lookups: EntityLookupSet,
+): Character {
+  if (character.originSystem !== '2014' || !character.backgroundSource) return character
+  if (
+    Object.values(character.provenance.feats).some((tags) =>
+      tags.some((tag) => tag.grantType === 'fixed' && tag.sourceType === 'background'),
+    )
+  )
+    return character
+  const background = resolveBackgroundReference(
+    { name: character.background, source: character.backgroundSource },
+    lookups,
+  )
+  if (!background || !getClassicFixedBackgroundFeat(background)) return character
+  const grants = getCurrentOriginFeatGrants(character, lookups).feats
+  for (const [name, tags] of Object.entries(grants)) {
+    const grant = tags.find((tag) =>
+      resolveCurrentClassicBackgroundFeat(character, name, tag, feats, lookups),
+    )
+    if (grant)
+      return { ...character, provenance: addGrant(character.provenance, 'feats', name, grant) }
+  }
+  return character
+}

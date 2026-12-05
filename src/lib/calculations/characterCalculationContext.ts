@@ -61,6 +61,10 @@ import {
   getFeatureOwnerKey,
 } from '@/lib/character/classChoiceIdentity'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceOptions'
+import {
+  projectCurrentClassicBackgroundFeat,
+  resolveCurrentClassicBackgroundFeat,
+} from '@/lib/character/classicBackgroundFeatAuthority'
 import { getCurrentClassOrder } from '@/lib/character/classOrder'
 import {
   getEffectiveOwnerProficiencyChoices,
@@ -545,6 +549,7 @@ export function createCharacterCalculationContext(
     primaryLookups.featExpertiseFeats ??
     primaryLookups.classChoiceFeatureCatalogs?.featExpertiseFeats ??
     Object.values(primaryLookups.featsByKey ?? {})
+  character = projectCurrentClassicBackgroundFeat(character, currentFeats, primaryLookups)
   let epicBoonSlots = getEpicBoonSlots(
     character,
     primaryLookups.classChoiceFeatureCatalogs,
@@ -619,6 +624,7 @@ export function createCharacterCalculationContext(
     ...deriveRacialDefenseEffects(character.racialDefenses),
     ...deriveStructuredFeatEffects(resolvedFeats),
     ...deriveClassicAlertInitiative(character, currentFeats, primaryLookups),
+    ...deriveClassicBackgroundTough(character, currentFeats, primaryLookups),
     ...deriveRevisedAffinityEffects(character, choiceCatalogs),
     ...deriveStormAuraEffects(
       getStormAuraSelectionStates(character, choiceClasses, choiceCatalogs),
@@ -866,6 +872,26 @@ export function createCharacterCalculationContext(
       resolutionContext: effectResolutionContext,
     },
   }
+}
+
+function deriveClassicBackgroundTough(
+  character: Character,
+  feats: readonly Feat5e[],
+  lookups: EntityLookupSet,
+): CharacterEffect[] {
+  const feat = character.provenance.feats.tough
+    ?.map((tag) => resolveCurrentClassicBackgroundFeat(character, 'tough', tag, feats, lookups))
+    .find(Boolean)
+  if (!feat) return []
+  return [
+    {
+      id: 'feat:Tough|PHB:hp',
+      label: feat.name,
+      source: { kind: 'feat', name: feat.name, source: feat.source },
+      target: { kind: 'hit-point-maximum' },
+      operation: { kind: 'add', value: 2 * getTotalCharacterLevel(character) },
+    },
+  ]
 }
 
 function deriveDraconicResilienceEffects(

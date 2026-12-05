@@ -21,6 +21,10 @@ import {
 } from '@/lib/calculations/prerequisites'
 import { getRacialSourceDisplayName } from '@/lib/calculations/raceDisplay'
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
+import {
+  isClassicBackgroundFeatGrant,
+  resolveCurrentClassicBackgroundFeat,
+} from '@/lib/character/classicBackgroundFeatAuthority'
 import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdentity'
 import {
   getFeatOptionOwnerKey,
@@ -359,13 +363,23 @@ export function useFeatsPageController() {
           .filter((tag) => tag.grantType === 'fixed')
           .map((tag) => {
             const resolved = resolveFixedFeatGrant(feats as Feat5e[], name, tag, rawFeats)
+            const sourceScoped = !!character && isClassicBackgroundFeatGrant(character, tag)
             return {
               name: resolved.name,
               source: resolved.source,
               sourceType: tag.sourceType,
               sourceLabel: `${tag.sourceType}: ${tag.sourceName}`,
               sourceDisplayLabel: `${tag.sourceType}: ${getRacialSourceDisplayName(character, tag)}`,
-              featData: resolved.feat,
+              sourceScoped,
+              featData: sourceScoped
+                ? resolveCurrentClassicBackgroundFeat(
+                    character,
+                    name,
+                    tag,
+                    feats,
+                    calculationContext?.lookups.primary ?? {},
+                  )
+                : resolved.feat,
               optionsSaved:
                 character?.fixedFeatOptions?.[
                   getFixedFeatOptionKey(resolved.name, resolved.source, resolved.variant)
@@ -392,7 +406,14 @@ export function useFeatsPageController() {
             }
           }),
       ),
-    [character, ledger.feats, feats, rawFeats, isSetupComplete],
+    [
+      character,
+      ledger.feats,
+      feats,
+      rawFeats,
+      isSetupComplete,
+      calculationContext?.lookups.primary,
+    ],
   )
   const { originFixedFeats, racialFixedFeats } = useMemo(
     () => ({
@@ -861,12 +882,23 @@ export function useFeatsPageController() {
         getFeatCardOwnerKey({ ...selectedFeat, provenanceChoiceId: choice.id }) ===
           selectedFeat.ownerKey,
     )
+  const activeClassicFixed =
+    selectedFeat?.ownerKey &&
+    fixedGrantedFeats.find(
+      (feat) =>
+        feat.sourceScoped &&
+        feat.ownerKey === selectedFeat.ownerKey &&
+        isSelectedFeat(selectedFeat, feat.name, feat.source),
+    )
   const activeFeatData =
     selectedFeat && activeExactOrigin
       ? getChoiceFeatData(activeExactOrigin, selectedFeat)
-      : (feats.find((feat) => isSelectedFeat(selectedFeat, feat.name, feat.source)) ??
-        fixedGrantedFeats.find((feat) => isSelectedFeat(selectedFeat, feat.name, feat.source))
-          ?.featData)
+      : activeClassicFixed
+        ? activeClassicFixed.featData
+        : (feats.find((feat) => isSelectedFeat(selectedFeat, feat.name, feat.source)) ??
+          fixedGrantedFeats.find(
+            (feat) => isSelectedFeat(selectedFeat, feat.name, feat.source) && !feat.sourceScoped,
+          )?.featData)
 
   return {
     focusedFeatOwnerKey,

@@ -64,9 +64,15 @@ import type { AtWillInvocationSpellStatus } from '@/lib/character/atWillInvocati
 import { getClassChoiceFeatureId, getFeatureOwnerKey } from '@/lib/character/classChoiceIdentity'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceOptions'
 import { effectiveDeclaredEntries } from '@/lib/character/classFeatureActivityView'
+import {
+  isClassicBackgroundFeatGrant,
+  resolveCurrentClassicBackgroundFeat,
+} from '@/lib/character/classicBackgroundFeatAuthority'
+import { isSameGrantSource } from '@/lib/character/commands/featCommandIdentity'
 import { getCompanionSelectionStates } from '@/lib/character/companionSelections'
 import { isDeclaredRevisedInvocationOption } from '@/lib/character/declaredInvocationPrerequisites'
 import { getEffectiveClassChoiceFeatureRoutes } from '@/lib/character/effectiveClassChoiceFeatures'
+import { getCurrentOriginFeatGrants } from '@/lib/character/featPrerequisiteEvidence'
 import {
   getFeatureOptionSelectionStates,
   summarizeFeatureOptionSelectionGroups,
@@ -100,7 +106,6 @@ import type {
   Class5e,
   ClassFeature,
   Creature5e,
-  Feat5e,
   Organization5e,
   Race5e,
   SourceBook,
@@ -816,6 +821,21 @@ function getSheetFeats(
   }))
   const seen = new Set(selected.map(getFeatSelectionKey))
   const catalog = Object.values(sheetLookups.featsByKey ?? {})
+  const currentFeats = Object.values(currentLookups.featsByKey ?? {})
+  const unavailableOriginFeats = new Map<string, number>()
+  let currentOriginGrants: ReturnType<typeof getCurrentOriginFeatGrants> | undefined
+  const addOriginFeat = (key: string, row: Feat, available: boolean) => {
+    if (seen.has(key)) return
+    const previous = unavailableOriginFeats.get(key)
+    if (available) {
+      seen.add(key)
+      if (previous === undefined) selected.push(row)
+      else selected[previous] = row
+    } else if (previous === undefined) {
+      unavailableOriginFeats.set(key, selected.length)
+      selected.push(row)
+    }
+  }
   // Origin feats live in provenance. Project them without creating saved feat selections.
   for (const [name, tags] of Object.entries(character.provenance?.feats ?? {})) {
     for (const tag of tags) {
@@ -824,21 +844,33 @@ function getSheetFeats(
       if (!ORIGIN_FEAT_OWNERS.has(sourceType)) continue
       const key = getFeatSelectionKey({ name, source: grantSource })
       if (seen.has(key)) continue
-      seen.add(key)
       const { feat, source } = resolveFixedFeatGrant(catalog, name, tag)
-      selected.push({
-        id: `origin-feat:${key}`,
-        name: feat?.name ?? toDisplayName(name),
-        source,
-        description: renderEntriesToText(feat?.entries),
-      })
+      const scoped = isClassicBackgroundFeatGrant(character, tag)
+      const active = scoped
+        ? resolveCurrentClassicBackgroundFeat(
+            character,
+            name,
+            tag,
+            currentLookups.featExpertiseFeats ?? currentFeats,
+            currentLookups,
+          )
+        : feat
+      addOriginFeat(
+        key,
+        {
+          id: `origin-feat:${key}`,
+          name: feat?.name ?? toDisplayName(name),
+          source,
+          description: renderEntriesToText(active?.entries),
+        },
+        !scoped || !!active,
+      )
     }
   }
-  let currentFeats: Feat5e[] | undefined
   for (const choice of character.provenance?.choices ?? []) {
     if (choice.domain !== 'feats' || !ORIGIN_FEAT_OWNERS.has(choice.sourceTag.sourceType)) continue
-    currentFeats ??= Object.values(currentLookups.featsByKey ?? {})
-    const eligible = isExactOriginFeatChoice(choice)
+    const exact = isExactOriginFeatChoice(choice)
+    const eligible = exact
       ? resolveCurrentOriginFeatChoicePool(
           currentFeats,
           choice,
@@ -850,16 +882,41 @@ function getSheetFeats(
       if (!reference.name.trim() || !reference.source?.trim()) continue
       const key = getFeatSelectionKey(reference)
       if (seen.has(key)) continue
-      seen.add(key)
+      if (!exact && unavailableOriginFeats.has(key)) {
+        // Replacing a dormant fixed row needs an independently current owner of the same feat.
+        currentOriginGrants ??= getCurrentOriginFeatGrants(character, currentLookups)
+        const current = currentOriginGrants.choices.filter(
+          ({ domain, id, sourceTag }) =>
+            domain === 'feats' &&
+            id === choice.id &&
+            isSameGrantSource(sourceTag, choice.sourceTag),
+        )
+        if (
+          current.length !== 1 ||
+          choice.chooseCount !== current[0].chooseCount ||
+          !resolveCurrentOriginFeatChoicePool(
+            currentFeats,
+            current[0],
+            character,
+            [],
+          ).eligibleFeats.some((feat) => getFeatSelectionKey(feat) === key)
+        )
+          continue
+      }
       const matches = eligible.filter((feat) => getFeatSelectionKey(feat) === key)
       const feat =
         matches.length === 1 && !matches[0].sourceIdentityConflict ? matches[0] : undefined
-      selected.push({
-        id: `origin-feat:${key}`,
-        name: feat?.name ?? reference.name.trim(),
-        source: feat?.source ?? reference.source.trim(),
-        description: renderEntriesToText(feat?.entries),
-      })
+      if (!feat && unavailableOriginFeats.has(key)) continue
+      addOriginFeat(
+        key,
+        {
+          id: `origin-feat:${key}`,
+          name: feat?.name ?? reference.name.trim(),
+          source: feat?.source ?? reference.source.trim(),
+          description: renderEntriesToText(feat?.entries),
+        },
+        true,
+      )
     }
   }
   return selected

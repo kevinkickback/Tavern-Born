@@ -19,6 +19,7 @@ import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseConditions, parseTrapHazards } from '@/lib/5etools/parsers'
 import { filterCharacterItems } from '@/lib/5etools/playerItemAvailability'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
+import { buildItemLookup } from '@/lib/5etools/startingEquipment'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import {
   getNormalizedItemTraits,
@@ -28,13 +29,14 @@ import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgr
 import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { resolveFeatChoiceCommand } from '@/lib/character/commands/featCommands'
+import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
 import { buildCompendiumEntries, filterCompendiumEntries } from '@/lib/compendiumEntries'
 import { renderEntriesToText } from '@/lib/entryText'
 import { buildItemDetailFields } from '@/lib/itemDetailFields'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { normalizeSelectableAllowedSources } from '@/lib/sourceCompatibility'
 import { useCharacterStore } from '@/store/characterStore'
-import type { GameData, Item5e } from '@/types/5etools'
+import type { GameData, Item5e, Race5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -1074,5 +1076,142 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         report.movement.structured +
         report.movement.unsupported,
     ).toBe(report.entities.races)
+  })
+
+  it('qualifies classic fixed ownership and Wildspacer Tough through v16 reopen and export', async () => {
+    const allowedSources = ['PHB', 'AAG', 'DSotDQ']
+    const current = (sources = allowedSources) =>
+      filterCharacterGameData(gameData, { originSystem: '2014', allowedSources: sources })
+    const catalog = current()
+    const itemLookup = buildItemLookup([...catalog.itemsBase, ...catalog.items])
+    const view = (character: Character, rules = catalog) =>
+      createCharacterSheetViewModel(character, gameData.lookups!, buildGameDataLookups(rules))
+    const apply = (character: Character, name: string, source: string) => {
+      const background = catalog.backgrounds.find(
+        (row) => row.name === name && row.source === source,
+      )!
+      return characterPersistenceSchema.parse(
+        JSON.parse(
+          JSON.stringify(
+            applyCharacterCommandResult(
+              character,
+              applyBackgroundSelectionCommand(
+                character,
+                character.provenance,
+                background,
+                ['_'],
+                itemLookup,
+              ),
+            ),
+          ),
+        ),
+      )
+    }
+    const base = makeCharacterFixture({
+      background: '',
+      backgroundSource: undefined,
+      allowedSources,
+    })
+    const wildspacer = apply(base, 'Wildspacer', 'AAG')
+    expect(wildspacer.provenance.feats.tough).toMatchObject([
+      {
+        sourceType: 'background',
+        sourceName: 'Wildspacer',
+        sourceRef: 'AAG',
+        grantType: 'fixed',
+        grantSource: 'phb',
+      },
+    ])
+    expect(view(wildspacer).maxHP - view(base).maxHP).toBe(2)
+    const levelTwo = (character: Character) => ({
+      ...character,
+      classProgression: [{ name: 'Fighter', source: 'PHB', levels: 2 }],
+    })
+    expect(view(levelTwo(wildspacer)).maxHP - view(levelTwo(base)).maxHP).toBe(4)
+    expect(view({ ...wildspacer, maxHitPointsOverride: 15 }).maxHP).toBe(15)
+    expect(view(wildspacer, current(['PHB', 'DSotDQ'])).maxHP).toBe(view(base).maxHP)
+    expect(view(wildspacer, current(['PHB', 'DSotDQ'])).feats).toContainEqual(
+      expect.objectContaining({ name: 'Tough', source: 'PHB', description: '' }),
+    )
+    expect(view(wildspacer).maxHP - view(base).maxHP).toBe(2)
+
+    const earlierV16 = characterPersistenceSchema.parse({
+      ...wildspacer,
+      provenance: { ...wildspacer.provenance, feats: {} },
+    })
+    expect(view(earlierV16).maxHP - view(base).maxHP).toBe(2)
+    expect(earlierV16.provenance.feats).toEqual({})
+    const conflicting = characterPersistenceSchema.parse({
+      ...wildspacer,
+      provenance: {
+        ...wildspacer.provenance,
+        feats: { tough: [{ ...wildspacer.provenance.feats.tough[0], sourceRef: 'PHB' }] },
+      },
+    })
+    expect(view(conflicting).maxHP).toBe(view(base).maxHP)
+    expect(view(conflicting).feats).toContainEqual(
+      expect.objectContaining({ name: 'Tough', description: '' }),
+    )
+    const wrongPrinting = characterPersistenceSchema.parse({
+      ...wildspacer,
+      provenance: {
+        ...wildspacer.provenance,
+        feats: { tough: [{ ...wildspacer.provenance.feats.tough[0], grantSource: 'xphb' }] },
+      },
+    })
+    expect(view(wrongPrinting).maxHP).toBe(view(base).maxHP)
+    expect(view(wrongPrinting).feats).toContainEqual(
+      expect.objectContaining({ name: 'Tough', source: 'XPHB', description: '' }),
+    )
+
+    const rawRaces = readJson(resolve(DATA_ROOT, 'races.json'))
+    const human = (collection(rawRaces, 'race') as Race5e[]).find(
+      (row) => row.name === 'Human' && row.source === 'PHB',
+    )!
+    const variant = (collection(rawRaces, 'subrace') as Race5e[]).find(
+      (row) => row.name === 'Variant' && row.source === 'PHB',
+    )!
+    const humanDraft = applyCharacterCommandResult(
+      base,
+      applyRaceSelectionCommand(base, base.provenance, human, variant, 0, () => []),
+    )
+    const raceSlot = humanDraft.provenance.choices.find(({ domain }) => domain === 'feats')!
+    const chosenRace = applyCharacterCommandResult(
+      humanDraft,
+      resolveFeatChoiceCommand(humanDraft, humanDraft.provenance, raceSlot.id, {
+        name: 'Tough',
+        source: 'PHB',
+      }),
+    )
+    const overlapping = apply(chosenRace, 'Wildspacer', 'AAG')
+    const independentlyAvailable = view(overlapping, current(['PHB', 'DSotDQ']))
+    expect(independentlyAvailable.maxHP).toBe(view(chosenRace).maxHP)
+    expect(independentlyAvailable.feats.filter(({ name }) => name === 'Tough')).toEqual([
+      expect.objectContaining({
+        source: 'PHB',
+        description: expect.stringContaining('twice your level'),
+      }),
+    ])
+    const noGrantingSources = { ...current(['PHB', 'DSotDQ']), races: [] }
+    expect(
+      view(overlapping, noGrantingSources).feats.filter(({ name }) => name === 'Tough'),
+    ).toEqual([expect.objectContaining({ source: 'PHB', description: '' })])
+
+    const knight = apply(wildspacer, 'Knight of Solamnia', 'DSotDQ')
+    expect(knight.provenance.feats.tough).toBeUndefined()
+    expect(view(knight).maxHP).toBe(view(base).maxHP)
+    expect(view(knight).feats).toContainEqual(
+      expect.objectContaining({
+        name: 'Squire of Solamnia',
+        description: expect.stringContaining('Precise Strike'),
+      }),
+    )
+    expect(view(knight, current(['PHB', 'AAG'])).feats).toContainEqual(
+      expect.objectContaining({ name: 'Squire of Solamnia', description: '' }),
+    )
+    const document = await PDFDocument.load(
+      await generateTestCharacterSheet(view(wildspacer), '2014-official'),
+    )
+    expect(document.getForm().getTextField('HPMax').getText()).toBe(String(view(base).maxHP + 2))
   })
 })

@@ -2,6 +2,7 @@ import {
   getBackgroundFeatChoice,
   normalizeBackgroundOriginRules,
 } from '@/lib/5etools/backgroundRuleNormalization'
+import { getClassicFixedBackgroundFeat } from '@/lib/5etools/classicBackgroundFeatRules'
 import { hasRaceAbilityOriginGrants } from '@/lib/provenance/raceOwnership'
 import type { Background5e, Race5e } from '@/types/5etools'
 import type { OriginSystem } from '@/types/character'
@@ -120,7 +121,8 @@ export function normalizeBackgroundForOriginSystem(
 
   if (originSystem === '2014') {
     const { ability: _ability, feats: _feats, ...rest } = background
-    return alternatives ? { ...rest, feats: [alternatives] } : rest
+    const feat = alternatives ?? getClassicFixedBackgroundFeat(background)
+    return feat ? { ...rest, feats: [feat] } : rest
   }
 
   const normalizedRules =
