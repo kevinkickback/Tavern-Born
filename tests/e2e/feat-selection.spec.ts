@@ -102,9 +102,17 @@ test('Feat details distinguish an earned Fighting Style from a character without
 
   await page.getByRole('button', { name: 'Characters', exact: true }).click()
   await selectCharacterFromHome(page, rogue.name)
-  await page.goto('/#/feats?feat=Archery&source=XPHB&view=bonus')
+  await page.setViewportSize({ width: 900, height: 760 })
+  await page.goto('/#/feats?feat=Archery&source=XPHB&view=character')
+  const panes = page.getByRole('tablist', { name: 'Workspace pane' })
+  await expect(panes.getByRole('tab', { name: 'Feat details' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
   await expect(page.getByText('Prerequisites unmet', { exact: true })).toBeVisible()
   await expect(page.getByText('Requires feature: Fighting Style').first()).toBeVisible()
+  await panes.getByRole('tab', { name: 'Feats', exact: true }).click()
+  await expect(page.getByText('No feats yet.', { exact: true })).toBeVisible()
 })
 
 test('feat selection shows benefits and keeps portaled previews interactive over the modal', async ({
@@ -206,7 +214,20 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
     await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
     await expect(picker).toBeHidden()
   }
-  await expect(page.getByText('2 ASI slots available')).toBeVisible()
+  const workspace = page.locator('[data-slot="workspace-body"]:visible')
+  const warning = workspace.getByRole('status').filter({ hasText: /ASI slots? available/ })
+  const empty = workspace.getByText('No feats yet.', { exact: true })
+
+  await expect(warning).toContainText('2 ASI slots available')
+  await expect(empty).toBeVisible()
+  await expect(workspace.getByRole('heading', { name: 'Feat details' })).toBeHidden()
+  const body = (await workspace.boundingBox())!
+  const warningBox = (await warning.boundingBox())!
+  const message = (await empty.boundingBox())!
+  expect(warningBox.x).toBeCloseTo(body.x, 0)
+  expect(warningBox.width).toBeCloseTo(body.width, 0)
+  expect(message.x + message.width / 2).toBeCloseTo(body.x + body.width / 2, 0)
+  expect(message.height).toBeGreaterThan(body.height / 2)
   await add.click()
   const addChoice = page.getByRole('dialog', { name: 'Add Feat', exact: true })
   await addChoice.getByRole('button', { name: 'Choose an ASI Feat' }).click()
@@ -216,7 +237,9 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
   const roguePicker = /Select ASI Feat · Rogue · Level 4/
   await chooseFeat(roguePicker, 'Watchful Fixture')
   await expect(page.getByText('ASI · Rogue · Level 4', { exact: true })).toBeVisible()
-  await expect(page.getByText('1 ASI slot available')).toBeVisible()
+  await expect(warning).toContainText('1 ASI slot available')
+  await expect(workspace.getByRole('heading', { name: 'Feat details' })).toBeVisible()
+  expect((await warning.boundingBox())!.width).toBeCloseTo(body.width, 0)
   const watchful = page.getByRole('button', { name: 'Select Watchful Fixture' })
   await expect(watchful).toHaveAttribute('aria-pressed', 'true')
   await expect(watchful.locator('..').getByText(/Always on the lookout/)).toHaveCount(0)

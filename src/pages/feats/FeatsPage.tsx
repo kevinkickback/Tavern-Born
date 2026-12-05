@@ -112,7 +112,7 @@ export function FeatsPage() {
     handleRemoveGrantedChoice,
     handleSelectFeat,
     hasCharacterSection,
-    hasPendingWarnings,
+    hasPendingChoiceWarnings,
     hintPosition,
     listCollapsed,
     originFixedFeats,
@@ -199,16 +199,44 @@ export function FeatsPage() {
     return <NoCharCard icon={<Star weight="duotone" />} noun="manage feats" />
   }
 
+  const hasVisibleFeats =
+    (showCharacterGroup && hasCharacterSection) || (showBonusGroup && bonusFeats.length > 0)
+  const showFeatDetails = hasVisibleFeats || !!activeFeatName
+
   return (
     <WorkspacePage className="p-3">
-      <WorkspaceBody className="flex overflow-hidden">
+      <WorkspaceBody className="flex flex-col gap-3 overflow-hidden">
+        {showCharacterGroup && remainingASI > 0 && (
+          <div
+            role="status"
+            className="shrink-0 rounded-md border border-warning/20 bg-warning/5 px-4 py-2.5"
+          >
+            <p className="mx-auto max-w-7xl text-center text-sm">
+              <span className="font-medium text-warning-foreground">
+                <WarningCircle
+                  className="mr-1.5 inline-block size-4 align-text-bottom text-warning"
+                  weight="fill"
+                  aria-hidden
+                />
+                {remainingASI} ASI slot{remainingASI !== 1 ? 's' : ''} available
+              </span>
+              <span className="ml-2 text-xs text-muted-foreground">
+                Use Add Feat to fill a slot, or choose a stat increase on the Class page.
+              </span>
+            </p>
+          </div>
+        )}
         <SplitPane
-          className="h-full overflow-visible"
-          leftCollapsed={listCollapsed}
-          rightCollapsed={detailCollapsed}
+          className={cn(
+            'overflow-visible',
+            !showFeatDetails &&
+              '[&_[data-slot=split-pane-compact-controls]]:hidden [&_[data-slot=split-pane-collapse-controls]]:hidden',
+          )}
+          leftCollapsed={showFeatDetails && listCollapsed}
+          rightCollapsed={!showFeatDetails || detailCollapsed}
           onLeftCollapsedChange={setListCollapsed}
           onRightCollapsedChange={setDetailCollapsed}
-          compactPane={compactPane}
+          compactPane={showFeatDetails ? compactPane : 'left'}
           onCompactPaneChange={setCompactPane}
           compactLeftLabel="Feats"
           compactRightLabel="Feat details"
@@ -264,15 +292,28 @@ export function FeatsPage() {
                 </div>
                 <Button
                   size="sm"
-                  className={cn('h-8 shrink-0 text-xs', detailCollapsed && '@min-[840px]:mr-16')}
+                  className={cn(
+                    'h-8 shrink-0 text-xs',
+                    showFeatDetails && detailCollapsed && '@min-[840px]:mr-16',
+                  )}
                   onClick={openAddFeat}
                 >
                   <Plus aria-hidden />
                   Add Feat
                 </Button>
               </WorkspacePaneHeader>
-              <ScrollArea className="flex-1 overflow-hidden">
-                <div className="w-full max-w-5xl space-y-4 p-4">
+              <ScrollArea
+                className={cn(
+                  'min-h-0 flex-1 overflow-hidden',
+                  !hasVisibleFeats && '[&_[data-slot=scroll-area-viewport]>div]:h-full',
+                )}
+              >
+                <div
+                  className={cn(
+                    'mx-auto w-full max-w-7xl space-y-4 p-4',
+                    !hasVisibleFeats && 'flex min-h-full flex-col',
+                  )}
+                >
                   <AnchoredHint
                     position={showEditHint ? hintPosition : null}
                     width={FEATS_HINT_WIDTH}
@@ -283,25 +324,8 @@ export function FeatsPage() {
                   </AnchoredHint>
 
                   {/* Pending choice warnings */}
-                  {hasPendingWarnings && featView !== 'bonus' && (
+                  {hasPendingChoiceWarnings && featView !== 'bonus' && (
                     <div className="divide-y divide-warning/20 border-l-2 border-warning bg-warning/5">
-                      {remainingASI > 0 && (
-                        <div className="flex items-center gap-3 px-4 py-2.5">
-                          <WarningCircle
-                            className="h-4 w-4 text-warning flex-shrink-0"
-                            weight="fill"
-                          />
-                          <div className="flex-1 min-w-0">
-                            <span className="text-sm font-medium text-warning-foreground">
-                              {remainingASI} ASI slot{remainingASI !== 1 ? 's' : ''} available
-                            </span>
-                            <span className="text-xs text-muted-foreground ml-2">
-                              Use Add Feat to fill a slot, or choose a stat increase on the Class
-                              page.
-                            </span>
-                          </div>
-                        </div>
-                      )}
                       {pendingRacialChoices.length > 0 && (
                         <div className="flex items-center gap-3 px-4 py-2.5">
                           <WarningCircle
@@ -356,8 +380,7 @@ export function FeatsPage() {
                     </div>
                   )}
 
-                  {(showCharacterGroup && hasCharacterSection) ||
-                  (showBonusGroup && bonusFeats.length > 0) ? (
+                  {hasVisibleFeats ? (
                     <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] items-start gap-2.5">
                       {showCharacterGroup && (
                         <>
@@ -738,7 +761,7 @@ export function FeatsPage() {
                         })}
                     </div>
                   ) : (
-                    <p className="py-8 text-center text-sm text-muted-foreground">
+                    <p className="grid flex-1 place-items-center py-8 text-center text-sm text-muted-foreground">
                       {featView === 'bonus' ? 'No bonus feats yet.' : 'No feats yet.'}
                     </p>
                   )}

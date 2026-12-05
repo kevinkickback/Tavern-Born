@@ -294,7 +294,7 @@ export function PortraitPicker({
                 size="sm"
                 variant="ghost"
                 aria-pressed={previewMode === value}
-                className="h-7 px-2 text-xs text-muted-foreground aria-pressed:bg-surface-selected aria-pressed:text-foreground aria-pressed:shadow-xs"
+                className="h-7 px-2 text-xs text-muted-foreground aria-pressed:bg-primary/15 aria-pressed:text-primary aria-pressed:shadow-xs"
                 onClick={() => onPreviewModeChange(value)}
               >
                 {label}
