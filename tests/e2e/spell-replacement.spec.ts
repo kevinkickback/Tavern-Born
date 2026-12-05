@@ -9,12 +9,7 @@ import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeManagedClassSpellBrowserFixtures } from '../fixtures/managedClassSpellBrowserFixtures'
 import { authorManagedClassSpellFixture } from '../fixtures/managedClassSpellFixtures'
-import {
-  ensureStartupPromptResolved,
-  readPersistedCharacters,
-  seedAppState,
-  selectCharacterFromHome,
-} from './helpers/startup'
+import { readPersistedCharacters, seedAppState, selectCharacterFromHome } from './helpers/startup'
 
 const fixture = makeManagedClassSpellBrowserFixtures()
 const initial = makeCharacterFixture({
@@ -89,11 +84,8 @@ async function pick(page: Page, name: string) {
   await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
 }
 
-test('@focused Sorcerer edits retain acquisition limits and a later gain learns a higher-level spell', async ({
-  page,
-}) => {
+async function openSorcererPilot(page: Page) {
   await page.goto('/')
-  await ensureStartupPromptResolved(page, 'e2e-sorcerer-choices', fixture.gameData)
   await seedAppState(page, {
     sourcePath: 'e2e-sorcerer-choices',
     gameData: fixture.gameData,
@@ -102,8 +94,13 @@ test('@focused Sorcerer edits retain acquisition limits and a later gain learns 
   })
   await page.reload()
   await selectCharacterFromHome(page, character.name)
+}
 
-  let draft = await openGain(page, 2)
+test('@focused Sorcerer replacement keeps its acquisition limit and cancels without saving', async ({
+  page,
+}) => {
+  await openSorcererPilot(page)
+  const draft = await openGain(page, 2)
   await draft
     .getByRole('group', { name: 'Spell 1', exact: true })
     .getByRole('button', { name: 'Change', exact: true })
@@ -141,14 +138,19 @@ test('@focused Sorcerer edits retain acquisition limits and a later gain learns 
   )
   expect(cancelled.managedClassSpellChoices).toEqual(character.managedClassSpellChoices)
   expect(cancelled.managedClassSpellRevision).toBe(character.managedClassSpellRevision)
+})
 
-  draft = await openGain(page, 2)
-  await draft
+test('@focused Sorcerer replacement and a later higher-level gain survive reopening', async ({
+  page,
+}) => {
+  await openSorcererPilot(page)
+  const replacement = await openGain(page, 2)
+  await replacement
     .getByRole('group', { name: 'Spell 1', exact: true })
     .getByRole('button', { name: 'Change', exact: true })
     .click()
   await pick(page, 'Magic Missile')
-  await draft.getByRole('button', { name: 'Finish', exact: true }).click()
+  await replacement.getByRole('button', { name: 'Finish', exact: true }).click()
   const replaced = await saveAndRead(page, ['Magic Missile'])
   const [replacedChoice] = knownSorcererSpells(replaced)
   const [openingChoice] = knownSorcererSpells(character)
@@ -160,17 +162,17 @@ test('@focused Sorcerer edits retain acquisition limits and a later gain learns 
     expect(replaced.managedClassSpellChoices).toContainEqual(choice)
   await page.reload()
   await selectCharacterFromHome(page, character.name)
-  await openSorcererSpells(page)
+  const sorcererSpells = await openSorcererSpells(page)
   await expect(sorcererSpells.getByText('Magic Missile', { exact: true })).toBeVisible()
   await expect(sorcererSpells.getByText('Chromatic Orb', { exact: true })).toHaveCount(0)
 
-  draft = await openGain(page, 9)
-  await draft
+  const laterGain = await openGain(page, 9)
+  await laterGain
     .getByRole('group', { name: 'Spell 1', exact: true })
     .getByRole('button', { name: 'Choose', exact: true })
     .click()
   await pick(page, 'Hold Monster')
-  await draft.getByRole('button', { name: 'Finish', exact: true }).click()
+  await laterGain.getByRole('button', { name: 'Finish', exact: true }).click()
   const saved = await saveAndRead(page, ['Magic Missile', 'Hold Monster'])
   expect(saved.managedClassSpellChoices).toContainEqual(replacedChoice)
   expect(saved.managedClassSpellChoices?.find((row) => row.slot[3] === 9)?.target).toEqual({
