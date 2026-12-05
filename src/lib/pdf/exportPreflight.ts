@@ -47,14 +47,14 @@ export interface ExportPreflightResult {
   warningCount: number
 }
 
-/** Keep template limitations separate from the fitting controls in Customize PDF. */
+/** Show output-specific notes beside the preview. */
 export function getPdfPreviewNotes(
   result: ExportPreflightResult,
   images?: SheetImageMode,
 ): ExportPreflightIssue[] {
   return result.issues.filter(
     (issue) =>
-      !issue.id.startsWith('readiness:') &&
+      issue.category !== 'readiness' &&
       issue.category !== 'truncation' &&
       !(images === 'none' && issue.id === 'organization-image'),
   )
@@ -303,7 +303,7 @@ function isUnsupportedPdfEffect(
 export function getPdfExportPreflight(
   templateId: CharacterSheetTemplateId,
   viewModel: CharacterSheetViewModel,
-  readiness: CharacterReadinessResult | null | undefined,
+  readiness: Pick<CharacterReadinessResult, 'issues'> | null | undefined,
   effects: readonly CharacterEffect[],
   effectContext: EffectResolutionContext = {},
   truncatedFields: readonly string[] = [],

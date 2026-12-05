@@ -66,6 +66,7 @@ import {
   type SheetExportReport,
   type SheetPresentationOptions,
 } from '@/lib/pdf/types'
+import { validateSourceReferences } from '@/lib/readiness/sourceReadiness'
 import { isHintDismissed, setHintDismissed, subscribeToHintReset } from '@/lib/storage/hints'
 import {
   readSheetExportPreferences,
@@ -231,7 +232,13 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
             getPdfExportPreflight(
               templateId,
               viewModel,
-              undefined,
+              calculation
+                ? {
+                    issues: validateSourceReferences(calculation.character, calculation).filter(
+                      (issue) => issue.section === 'sources',
+                    ),
+                  }
+                : undefined,
               calculation?.effects.declarations ?? [],
               calculation?.effects.resolutionContext,
               truncatedFields,
@@ -243,8 +250,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
           )
         : [],
     [
-      calculation?.effects.declarations,
-      calculation?.effects.resolutionContext,
+      calculation,
       templateId,
       truncatedFields,
       viewModel,

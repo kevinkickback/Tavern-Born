@@ -645,19 +645,27 @@ describe('CharacterSheetPage', () => {
     expect(exportedSavedActions(id)).toEqual(actions)
   })
 
-  test('shows template notes beside a draft preview and saves on the first click', async () => {
+  test('shows source and template notes beside a draft preview and saves on the first click', async () => {
     const user = userEvent.setup()
     const savePdfFile = vi.fn().mockResolvedValue(true)
     vi.stubGlobal('electronAPI', { savePdfFile })
     useCharacterStore.setState({
       activeCharacter: makeCharacterFixture({ name: '', details: { faction: 'The Harpers' } }),
     })
+    const data = makeGameDataFixture({
+      classes: [makeClassFixture({ name: 'Fighter', source: 'PHB' })],
+      backgrounds: [{ name: 'Soldier', source: 'PHB' }],
+    })
+    useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
     renderPage()
 
     await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
     await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
-    await user.click(screen.getByText('Organization emblem is missing'))
+    await user.click(screen.getByText(/Restore the source for Human/))
+    expect(screen.getByText(/selected race or species cannot be resolved/)).toBeTruthy()
+    expect(screen.getByText('Organization emblem is missing')).toBeTruthy()
     expect(screen.getByText(/A faction name alone/)).toBeTruthy()
+    expect(screen.queryByText('Name the character')).toBeNull()
     expect(screen.queryByText(/^\d+ to review$/)).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Download PDF' }))
     expect(screen.queryByRole('alertdialog')).toBeNull()
@@ -670,9 +678,16 @@ describe('CharacterSheetPage', () => {
     screen.getByRole('combobox', { name: 'Images' }).focus()
     await user.keyboard('{Enter}{End}{Enter}')
     await user.click(screen.getByRole('button', { name: 'Done' }))
+    const restored = { ...data, races: [{ name: 'Human', source: 'PHB' }] }
+    act(() => {
+      useGameDataStore.setState({
+        gameData: { ...restored, lookups: buildGameDataLookups(restored) },
+      })
+    })
     await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
     await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
     expect(screen.queryByText('Organization emblem is missing')).toBeNull()
+    expect(screen.queryByText(/Restore the source for Human/)).toBeNull()
   })
 
   test('dismisses the Optional Pages hint when the menu is opened and remembers it across visits', async () => {

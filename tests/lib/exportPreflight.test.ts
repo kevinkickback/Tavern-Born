@@ -55,7 +55,7 @@ describe('getPdfExportPreflight', () => {
     const result = { issues, blockingCount: 1, warningCount: 4 } as Parameters<
       typeof getPdfPreviewNotes
     >[0]
-    expect(getPdfPreviewNotes(result)).toEqual(issues.slice(2, 4))
+    expect(getPdfPreviewNotes(result)).toEqual(issues.slice(1, 4))
   })
 
   test('returns a clean result when readiness, effects, and capacities are representable', () => {
