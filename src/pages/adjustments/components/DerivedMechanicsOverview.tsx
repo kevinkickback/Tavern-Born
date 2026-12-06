@@ -152,6 +152,7 @@ export function SourceDerivedEffects({
   return (
     <MechanicsList
       title="Source-derived effects"
+      accent
       count={derivedEffects.length}
       emptyMessage="No source-derived effects are currently available."
     >

@@ -511,7 +511,7 @@ describe('Class spell Finish and current-state adapter', () => {
         target: { value: '0' },
       })
       const row = screen.getByRole('group', { name: /Psionic Spells/ })
-      fireEvent.click(within(row).getByRole('button', { name: 'Choose' }))
+      fireEvent.click(within(row).getByRole('button', { name: /^Choose spell$/ }))
       expect(screen.getByRole('dialog', { name: 'Choose a replacement spell' })).toBeTruthy()
       expect(screen.queryByRole('switch', { name: 'Ignore class restrictions' })).toBeNull()
       fireEvent.click(await screen.findByText('Charm Person', { exact: true }))
@@ -530,10 +530,24 @@ describe('Class spell Finish and current-state adapter', () => {
       )
       expect(guided.getByRole('button', { name: /^Choose spells$/ })).toBeTruthy()
       guided.unmount()
-      fireEvent.click(screen.getByRole('button', { name: 'Reopen spell choices' }))
+      const reopen = () =>
+        fireEvent.click(screen.getByRole('button', { name: 'Reopen spell choices' }))
+      reopen()
       fireEvent.change(screen.getByLabelText('Psionic Spells replacement'), {
-        target: { value: '' },
+        target: { value: '1' },
       })
+      expect(screen.getByRole('button', { name: 'Apply spell choices' })).toHaveProperty(
+        'disabled',
+        true,
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(useCharacterStore.getState().activeCharacter?.managedClassSpellChoices).toEqual(
+        saved.managedClassSpellChoices,
+      )
+      reopen()
+      const focusOutgoing = vi.spyOn(screen.getByLabelText('Psionic Spells replacement'), 'focus')
+      fireEvent.click(screen.getByRole('button', { name: 'Clear replacement' }))
+      expect(focusOutgoing).toHaveBeenCalled()
       fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
       const restored = characterPersistenceSchema.parse(
         useCharacterStore.getState().activeCharacter,

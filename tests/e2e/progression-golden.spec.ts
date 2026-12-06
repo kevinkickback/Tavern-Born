@@ -580,12 +580,15 @@ test('Guided Level Up requires a manual-rule hit die result and saves only appli
   const openReview = async () => {
     await header.getByRole('button', { name: 'Level up character' }).click()
     await wizard.getByRole('button', { name: 'Next', exact: true }).click()
-    await wizard.getByRole('button', { name: 'Review level' }).click()
     await expect(apply).toBeDisabled()
   }
 
   const before = await savedCharacter()
   await openReview()
+  await wizard.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(wizard.getByRole('region', { name: 'Level gains', exact: true })).toBeVisible()
+  await wizard.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(result).toBeVisible()
   await result.fill('11')
   await expect(apply).toBeDisabled()
   await result.fill('7')
@@ -639,6 +642,107 @@ test('Guided Level Up requires a manual-rule hit die result and saves only appli
   expect(history[3]).toMatchObject({ entry: 'gain', level: 3, after: { dieResult: roll } })
 })
 
+test('Guided Level Up arranges four classes in two columns on a narrow window', async ({
+  page,
+}) => {
+  const classes = ['Fighter', 'Rogue', 'Cleric', 'Barbarian'].map((name) =>
+    makeClassFixture({ name, source: 'PHB', hd: { number: 1, faces: 8 } }),
+  )
+  const character = makeCharacterFixture({
+    name: 'Four-class character',
+    initialClass: { name: 'Fighter', source: 'PHB' },
+    classProgression: classes.map(({ name, source }) => ({ name, source, levels: 1 })),
+  })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-guided-class-columns',
+    gameData: { ...MINIMAL_GAME_DATA, classes },
+    characters: [character],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('banner').getByRole('button', { name: 'Level up character' }).click()
+  const wizard = page.getByRole('dialog', { name: 'Level up', exact: true })
+  await page.setViewportSize({ width: 400, height: 740 })
+  const classButtons = wizard
+    .getByRole('group', { name: 'Classes', exact: true })
+    .getByRole('button')
+  await expect(classButtons).toHaveCount(4)
+  const positions = await classButtons.evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const { x, y } = button.getBoundingClientRect()
+      return { x, y }
+    }),
+  )
+  expect(positions[0].y).toBe(positions[1].y)
+  expect(positions[0].x).toBeLessThan(positions[1].x)
+  expect(positions[2].y).toBeGreaterThan(positions[0].y)
+  expect(positions[2].x).toBe(positions[0].x)
+  const barbarian = wizard.getByRole('button', { name: /^Barbarian / })
+  await barbarian.click()
+  await expect(barbarian).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('Guided Level Up reviews unchosen and partially chosen Wizard multiclass spells', async ({
+  page,
+}) => {
+  const character = makeCharacterFixture({
+    name: 'Wizard multiclass spell gains',
+    originSystem: '2024',
+    allowedSources: ['XPHB'],
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 1 }],
+  })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-guided-wizard-multiclass-spells',
+    gameData: PROGRESSION_GAME_DATA,
+    characters: [character],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('button', { name: 'Level up character' }).click()
+  const wizard = page.getByRole('dialog', { name: 'Level up', exact: true })
+  await wizard.getByRole('tab', { name: 'Multiclass' }).click()
+  await wizard.getByRole('switch', { name: 'Ignore requirements' }).click()
+  await wizard.getByRole('combobox').click()
+  await page.getByRole('option', { name: /^Wizard\s*\(XPHB\)/ }).click()
+
+  const regularViewport = page.viewportSize()
+  await page.setViewportSize({ width: 680, height: 520 })
+  const gains = wizard.getByRole('region', { name: 'Level gains' })
+  expect(await gains.evaluate((region) => region.scrollHeight > region.clientHeight)).toBe(true)
+  await gains.press('End')
+  await expect.poll(() => gains.evaluate((region) => region.scrollTop)).toBeGreaterThan(0)
+  const next = wizard.getByRole('button', { name: 'Next', exact: true })
+  await expect(next).toBeInViewport({ ratio: 1 })
+  if (regularViewport) await page.setViewportSize(regularViewport)
+  await next.click()
+  const review = wizard.getByRole('button', { name: 'Review level', exact: true })
+  await review.click()
+  const spellChanges = wizard
+    .locator('[data-guided-level-item]')
+    .filter({ has: page.getByRole('heading', { name: 'Spell changes', exact: true }) })
+  await expect(spellChanges).toContainText('3 cantrips, 6 spellbook spells')
+  await expect(wizard.getByRole('button', { name: 'Apply level' })).toBeEnabled()
+
+  await wizard.getByRole('button', { name: 'Back', exact: true }).click()
+  await wizard.getByRole('button', { name: 'Choose spells', exact: true }).click()
+  const draft = page.getByRole('dialog', { name: 'Wizard spells at level 1' })
+  await draft
+    .getByRole('group', { name: 'Cantrip 1', exact: true })
+    .getByRole('button', { name: 'Choose', exact: true })
+    .click()
+  const picker = page.getByRole('dialog', { name: 'Choose cantrip 1', exact: true })
+  await picker.getByRole('textbox', { name: /Search/ }).fill('Fire Bolt')
+  await picker.getByText('Fire Bolt', { exact: true }).click()
+  await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await draft.getByRole('button', { name: 'Apply spell choices', exact: true }).click()
+  await review.click()
+  await expect(spellChanges).toContainText('2 cantrips, 6 spellbook spells')
+  await expect(spellChanges).toContainText('Fire Bolt (XPHB)')
+  await expect(spellChanges).not.toContainText('3 cantrips')
+})
+
 test('Guided Level Up previews and requires a subclass before continuing', async ({
   page,
 }, testInfo) => {
@@ -689,14 +793,19 @@ test('Guided Level Up previews and requires a subclass before continuing', async
   await expect(wizard.getByText(/Gains at level 3.*Improved Critical/)).toBeVisible()
   await wizard.screenshot({ path: testInfo.outputPath('guided-subclass-picker.png') })
   await expect(next).toBeEnabled()
+  const subclassBounds = await wizard.boundingBox()
   await next.click()
+  await expect(wizard.getByRole('button', { name: 'Apply level' })).toBeInViewport()
+  const reviewBounds = await wizard.boundingBox()
+  expect(reviewBounds?.height).toBe(subclassBounds?.height)
+  expect(reviewBounds?.width).toBe(subclassBounds?.width)
   await wizard.getByRole('button', { name: 'Back', exact: true }).click()
   await changeSubclass.click()
   await expect(champion).toHaveAttribute('aria-pressed', 'true')
   await picker.press('Escape')
   await expect(changeSubclass).toBeFocused()
   await next.click()
-  await wizard.getByRole('button', { name: 'Review level' }).click()
+  await expect(wizard.getByRole('button', { name: 'Apply level' })).toBeVisible()
   expect(
     characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
       .classProgression,
@@ -780,6 +889,12 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   await expect(spellRow.getByRole('button', { name: 'Choose spells' })).toBeVisible()
   await expect(masteryRow.getByRole('button', { name: /Choose Weapon Mastery/i })).toBeVisible()
   await wizard.screenshot({ path: testInfo.outputPath('guided-choices-pending.png') })
+  const review = wizard.getByRole('button', { name: 'Review level', exact: true })
+  await review.click()
+  await expect(choiceRow('Choices gained')).toContainText('Ability scores or feat')
+  await expect(choiceRow('Choices gained')).toContainText('Weapon Mastery · 1 choice')
+  await expect(choiceRow('Spell changes')).toContainText('1 spell')
+  await wizard.getByRole('button', { name: 'Back', exact: true }).click()
   await ability.getByRole('button', { name: 'Choose feat', exact: true }).click()
   const feats = page.getByRole('dialog', { name: 'Choose a feat' })
   await feats.getByRole('button', { name: /Field Scholar/ }).click()
@@ -789,6 +904,10 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   await page.keyboard.press('Escape')
   await expect(ability.getByRole('button', { name: 'Edit feat options' })).toBeVisible()
   await expect(ability.getByText('Complete', { exact: true })).toHaveCount(0)
+  await review.click()
+  await expect(choiceRow('Selected options')).toContainText('Field Scholar (XPHB)')
+  await expect(choiceRow('Choices gained')).toContainText('Field Scholar · Choose 1 skill')
+  await wizard.getByRole('button', { name: 'Back', exact: true }).click()
   await ability.getByRole('button', { name: 'Remove Field Scholar' }).click()
   await ability.getByRole('button', { name: 'Assign bonuses' }).click()
   const abilityPicker = page.getByRole('dialog', { name: 'Ability Score Increase — Level 4' })
@@ -843,7 +962,10 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   expect(await saved()).toEqual(before)
   await page.screenshot({ path: testInfo.outputPath('guided-choice-pills.png') })
 
-  await wizard.getByRole('button', { name: 'Review level' }).click()
+  await review.click()
+  await expect(choiceRow('Choices gained')).toHaveCount(0)
+  await expect(choiceRow('Spell changes')).toContainText('Shield (XPHB)')
+  await expect(choiceRow('Spell changes')).not.toContainText('Still to choose')
   await wizard.getByRole('button', { name: 'Apply level', exact: true }).click()
   expect(await saved()).toEqual(before)
   await page.evaluate(() => {

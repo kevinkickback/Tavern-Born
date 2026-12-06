@@ -1,5 +1,9 @@
 import { getBardLoreSpellRule } from '@/lib/5etools/bardSpellSources'
-import { getManagedClassSpellRule, isManagedClassSpellSlot } from '@/lib/5etools/classCastingRules'
+import {
+  getClassLevelSpellReplacement,
+  getManagedClassSpellRule,
+  isManagedClassSpellSlot,
+} from '@/lib/5etools/classCastingRules'
 import { getClassicSorcererReplacementRule } from '@/lib/5etools/classicSorcererBonusSpells'
 import { getClericArcanaSpellRule } from '@/lib/5etools/clericArcanaSpells'
 import { isArcaneDabblerSlot } from '@/lib/5etools/mysticArcaneDabbler'
@@ -35,6 +39,7 @@ export function allowsManagedSpellListBypass(slot: ManagedClassSpellSlot): boole
   return (
     slot[1] !== 'class-spellbook-specialty' &&
     slot[1] !== 'subclass-spell-replacement' &&
+    slot[1] !== 'class-level-spell-replacement' &&
     slot[1] !== 'feature-cantrip' &&
     slot[1] !== 'feature-prepared' &&
     !getSavantSpellbookGain(slot) &&
@@ -43,8 +48,20 @@ export function allowsManagedSpellListBypass(slot: ManagedClassSpellSlot): boole
   )
 }
 
+export const getManagedClassSpellDomain = (slot: ManagedClassSpellSlot) =>
+  getClassLevelSpellReplacement(slot)?.domain ?? slot[1]
+
+export function getClassLevelSpellReplacementGroup(slot: ManagedClassSpellSlot) {
+  const replacement = getClassLevelSpellReplacement(slot)
+  return (
+    replacement &&
+    JSON.stringify([slot[0].slice(1, 3), replacement.optionalTarget ?? replacement.domain, slot[3]])
+  )
+}
+
 /** Thaumaturge and the classic Circle bonus share the parent class cantrip pool. */
 export function managedClassSpellUniquenessGroup(slot: ManagedClassSpellSlot) {
+  if (slot[1] === 'class-level-spell-replacement') return getClassLevelSpellReplacementGroup(slot)
   if (slot[1] === 'subclass-spell-replacement') return `${slot[2]}|${slot[3]}`
   if (
     slot[1] === 'class-arcanum' ||
@@ -62,7 +79,61 @@ export function managedClassSpellUniquenessGroup(slot: ManagedClassSpellSlot) {
   return null
 }
 
+/** Saved chronological intent for option lists. Commands still verify current authority. */
+export function getManagedSpellChoicesAtGain(
+  choices: readonly ManagedClassSpellChoice[],
+  slot: ManagedClassSpellSlot,
+) {
+  const owned = choices.filter(
+    (choice) => choice.slot[0][1] === slot[0][1] && choice.slot[0][2] === slot[0][2],
+  )
+  const prior = owned.filter(
+    (choice) =>
+      !choice.cleared &&
+      choice.slot[1] === 'class-level-spell-replacement' &&
+      choice.slot[3] < slot[3],
+  )
+  const sameGain = owned.flatMap((choice) => {
+    if (choice.cleared || choice.slot[3] !== slot[3]) return []
+    const swap = getClassLevelSpellReplacement(choice.slot)
+    return swap ? [{ ...choice, slot: swap.acquisition }] : []
+  })
+  if (!prior.length) return [...owned, ...sameGain]
+  const current = new Map(
+    owned
+      .filter(
+        (choice) => choice.slot[1] !== 'class-level-spell-replacement' && choice.slot[3] <= slot[3],
+      )
+      .map((choice) => [managedClassSpellId(choice.slot), choice]),
+  )
+  for (const choice of prior.sort((a, b) => a.slot[3] - b.slot[3])) {
+    const replacement = getClassLevelSpellReplacement(choice.slot)
+    if (!replacement) continue
+    const id = managedClassSpellId(replacement.acquisition)
+    const before = current.get(id)
+    if (
+      before &&
+      getSpellReferenceKey(before.target.name, before.target.source) === replacement.outgoing
+    )
+      current.set(id, { ...choice, slot: before.slot })
+  }
+  return [...current.values(), ...sameGain]
+}
+
 export const getManagedClassSpellFeatureLabel = (slot: ManagedClassSpellSlot) => {
+  if (slot[1] === 'class-level-spell-replacement') {
+    const replacement = getClassLevelSpellReplacement(slot)
+    if (replacement?.optionalTarget)
+      return replacement.optionalTarget
+        .split('|')[1]
+        ?.replace(/\b[a-z]/g, (letter) => letter.toUpperCase())
+    const domain = replacement?.domain
+    return domain === 'class-cantrip'
+      ? 'Replace a cantrip'
+      : domain === 'class-arcanum'
+        ? 'Replace a Mystic Arcanum spell'
+        : 'Replace a spell'
+  }
   if (slot[1] === 'subclass-spell-replacement') return getClassicSorcererReplacementRule(slot)?.name
   if (isArcaneDabblerSlot(slot)) return ARCANE_DABBLER
   if (isSelectedInvocationRitualSlot(slot))
@@ -155,6 +226,7 @@ export function matchesManagedClassSpellTag(
 ) {
   const [owner] = choice.slot
   return (
+    !choice.cleared &&
     !isSelectedClassicInvocationRitualSlot(choice.slot) &&
     tag.grantVariant === managedClassSpellId(choice.slot) &&
     tag.sourceType === owner[0] &&

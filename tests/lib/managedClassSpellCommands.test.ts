@@ -3,8 +3,10 @@ import { describe, expect, test } from 'vitest'
 import {
   CLASS_CASTING_PRODUCERS,
   getClassSpellProfilePolicy,
+  makeClassLevelSpellReplacementSlot,
 } from '@/lib/5etools/classCastingRules'
 import { decodeSubclassFeatureReference } from '@/lib/5etools/classFeatureIdentity'
+import { getDeclaredSpellReplacement } from '@/lib/5etools/classSpellReplacementSource'
 import { composeGameDataLayers } from '@/lib/5etools/contentLayers'
 import { buildSpellLookup } from '@/lib/5etools/lookups'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
@@ -20,6 +22,7 @@ import {
 import { managedClassSpellId } from '@/lib/character/managedClassSpellIdentity'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import {
+  getClassLevelSpellReplacementOffers,
   getManagedClassSpellPool,
   type ManagedClassSpellContext,
   projectManagedClassSpellState,
@@ -30,7 +33,11 @@ import type { Character, CharacterClassEntry } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import type { ManagedClassSpellDomain, ManagedClassSpellSlot } from '@/types/classCasting'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
-import { makeClassCastingData, makeClassCastingLayer } from '../fixtures/classCastingFixtures'
+import {
+  makeBundledClassCastingLayer,
+  makeClassCastingData,
+  makeClassCastingLayer,
+} from '../fixtures/classCastingFixtures'
 
 const data = makeClassCastingData()
 const sourceLookup = JSON.parse(
@@ -975,4 +982,253 @@ describe('addressed current class spell choices', () => {
       ),
     ).toBe(false)
   })
+})
+
+test('classic replacement uses the new class rank, preserves another owner, and allows later relearning', () => {
+  const entry = { name: 'Sorcerer', source: 'PHB', levels: 3 }
+  const wizard = { name: 'Wizard', source: 'PHB', levels: 8 }
+  const original = slot(entry, 'class-known', 2)
+  const replacement = makeClassLevelSpellReplacementSlot(original, 'Magic Missile|PHB', 3)
+  const multiclass = { ...initial(entry), classProgression: [entry, wizard] }
+  const both = add(
+    add(multiclass, 'Magic Missile|PHB', original),
+    'Magic Missile|PHB',
+    slot(wizard, 'class-spellbook'),
+  )
+  const targets = getManagedClassSpellPool(both, replacement, context).defaultReferences
+  expect(targets.has('scorching ray|phb')).toBe(true)
+  expect(targets.has('fireball|phb')).toBe(false)
+  expect(() => add(both, 'Fireball|PHB', replacement)).toThrow(/outside the level/i)
+  const replaced = characterPersistenceSchema.parse(add(both, 'Scorching Ray|PHB', replacement))
+  expect(profile(replaced, 'Sorcerer').spellsKnown).toEqual(['Scorching Ray|PHB'])
+  expect(profile(replaced, 'Wizard').spellsKnown).toEqual(['Magic Missile|PHB'])
+  expect(replaced.managedClassSpellChoices).toContainEqual(both.managedClassSpellChoices![0])
+  const orphan = {
+    ...replaced,
+    managedClassSpellChoices: replaced.managedClassSpellChoices!.filter(
+      ({ slot }) => managedClassSpellId(slot) !== managedClassSpellId(original),
+    ),
+  }
+  expect(characterPersistenceSchema.safeParse(orphan).success).toBe(false)
+  const originalSorcTag = both.provenance.spells['magic missile'].find(
+    (tag) => tag.sourceName === 'Sorcerer',
+  )!
+  const twoFromOneSlot = {
+    ...replaced,
+    provenance: {
+      ...replaced.provenance,
+      spells: {
+        ...replaced.provenance.spells,
+        'magic missile': [...replaced.provenance.spells['magic missile'], originalSorcTag],
+      },
+    },
+    spells: {
+      ...replaced.spells,
+      spellProfiles: replaced.spells.spellProfiles.map((row) =>
+        row.className === 'Sorcerer'
+          ? { ...row, spellsKnown: [...row.spellsKnown, 'Magic Missile|PHB'] }
+          : row,
+      ),
+    },
+  }
+  expect(characterPersistenceSchema.safeParse(twoFromOneSlot).success).toBe(false)
+  expect(() => add(replaced, 'Scorching Ray|PHB', slot(entry, 'class-known', 3))).toThrow(
+    /replacement/i,
+  )
+  const { ['Scorching Ray|PHB']: _, ...withoutRay } = context.spellsByKey!
+  const dormant = projectManagedClassSpellState(replaced, { ...context, spellsByKey: withoutRay })
+  expect(
+    dormant.statuses.find((row) => row.choice.slot[1] === 'class-level-spell-replacement')?.active,
+  ).toBe(false)
+  expect(profile(dormant.character, 'Sorcerer').spellsKnown).toEqual(['Magic Missile|PHB'])
+  const higher = { ...entry, levels: 4 }
+  const later = slot(higher, 'class-known', 4)
+  const relearned = characterPersistenceSchema.parse(
+    add({ ...replaced, classProgression: [higher, wizard] }, 'Magic Missile|PHB', later),
+  )
+  expect(profile(relearned, 'Sorcerer').spellsKnown).toEqual(
+    expect.arrayContaining(['Scorching Ray|PHB', 'Magic Missile|PHB']),
+  )
+  const savedSwap = relearned.managedClassSpellChoices!.find(
+    ({ slot }) => slot[1] === 'class-level-spell-replacement',
+  )!
+  const cleared = characterPersistenceSchema.parse(
+    apply(relearned, { slot: replacement, expected: savedSwap }),
+  )
+  expect(profile(cleared, 'Sorcerer').spellsKnown).toEqual(['Magic Missile|PHB'])
+  const retainedLater = projectManagedClassSpellState(cleared, context).statuses.find(
+    (row) => managedClassSpellId(row.choice.slot) === managedClassSpellId(later),
+  )
+  expect(retainedLater).toMatchObject({
+    active: false,
+    choice: { target: { name: 'Magic Missile', source: 'PHB' } },
+  })
+  const unlocked = retainEarnedManagedClassSpells(cleared, [entry, wizard])
+  expect(unlocked.managedClassSpellChoices?.some((choice) => choice.cleared)).toBe(false)
+  const rolledBack = retainEarnedManagedClassSpells(relearned, [{ ...entry, levels: 2 }, wizard])
+  const restored = projectManagedClassSpellState(rolledBack, context).character
+  expect(profile(restored, 'Sorcerer').spellsKnown).toEqual(['Magic Missile|PHB'])
+  expect(profile(restored, 'Wizard').spellsKnown).toEqual(['Magic Missile|PHB'])
+})
+
+test('classic Eldritch Knight replacement carries the original school privilege', () => {
+  const entry = {
+    name: 'Fighter',
+    source: 'PHB',
+    levels: 4,
+    subclass: 'Eldritch Knight',
+    subclassSource: 'PHB',
+  }
+  const original = slot(entry, 'class-known', 3, 0)
+  const restricted = slot(entry, 'class-known', 3, 1)
+  const character = add(
+    add(initial(entry), 'Shield|PHB', original),
+    'Magic Missile|PHB',
+    restricted,
+  )
+  const swap = makeClassLevelSpellReplacementSlot(original, 'Shield|PHB', 4)
+  const limited = makeClassLevelSpellReplacementSlot(restricted, 'Magic Missile|PHB', 4)
+  expect(
+    getManagedClassSpellPool(character, swap, context).defaultReferences.has('charm person|phb'),
+  ).toBe(true)
+  expect(
+    getManagedClassSpellPool(character, limited, context).defaultReferences.has('charm person|phb'),
+  ).toBe(false)
+  expect(() => add(character, 'Charm Person|PHB', limited)).toThrow(/schools/i)
+  expect(profile(add(character, 'Charm Person|PHB', swap), 'Fighter').spellsKnown).toContain(
+    'Charm Person|PHB',
+  )
+})
+
+test('revised Wizard remains on its rest cantrip rule and revised Warlock Arcanum keeps its original rank', () => {
+  const wizard = { name: 'Wizard', source: 'XPHB', levels: 2 }
+  const revised = (entry: CharacterClassEntry) =>
+    makeCharacterFixture({
+      classProgression: [entry],
+      originSystem: '2024',
+      allowedSources: ['XPHB'],
+    })
+  const wizardActor = add(revised(wizard), 'Fire Bolt|XPHB', slot(wizard))
+  expect(
+    getClassLevelSpellReplacementOffers(
+      wizardActor,
+      wizard,
+      context,
+      projectManagedClassSpellState(wizardActor, context).statuses,
+    ),
+  ).toEqual([])
+  const warlock = { name: 'Warlock', source: 'XPHB', levels: 13 }
+  const arcanum = getManagedClassSpellSlots(warlock).find(
+    (choice) => choice[1] === 'class-arcanum' && choice[3] === 11,
+  )!
+  const initialPool = getManagedClassSpellPool(revised(warlock), arcanum, context)
+  expect(initialPool.defaultReferences.has('circle of death|xphb')).toBe(true)
+  const original = 'Circle of Death|XPHB'
+  const actor = add(revised(warlock), original, arcanum)
+  const replacement = makeClassLevelSpellReplacementSlot(arcanum, original, 13)
+  const pool = getManagedClassSpellPool(actor, replacement, context)
+  expect(pool.allowedLevels).toEqual([6])
+  expect(pool.spells.length).toBeGreaterThan(0)
+  expect(pool.spells.every((spell) => spell.level === 6)).toBe(true)
+})
+
+test('source text distinguishes level-up, rest, and Tasha’s grouped ASI replacements', () => {
+  const level = [
+    'Whenever you gain a Rogue level, you can replace one of your cantrips, except {@spell Mage Hand|XPHB}, with another Wizard cantrip of your choice.',
+  ]
+  expect(getDeclaredSpellReplacement(level, 'class-cantrip', 'level-up', 4, 'light|xphb')).toBe(
+    true,
+  )
+  expect(getDeclaredSpellReplacement(level, 'class-cantrip', 'level-up', 4, 'mage hand|xphb')).toBe(
+    false,
+  )
+  expect(
+    getDeclaredSpellReplacement(
+      [
+        'Whenever you finish a Long Rest, you can replace one of your cantrips with another Wizard cantrip.',
+      ],
+      'class-cantrip',
+      'level-up',
+      4,
+      'light|xphb',
+    ),
+  ).toBe(false)
+  const optional = [
+    'Whenever you reach a level in this class that grants the Ability Score Improvement feature, you can do one of the following:',
+    {
+      type: 'list',
+      items: [
+        'Replace one cantrip you learned from this class with another Warlock cantrip.',
+        "If you're 12th level or higher, replace one spell from your Mystic Arcanum feature with another Warlock spell of the same level.",
+      ],
+    },
+  ]
+  expect(getDeclaredSpellReplacement(optional, 'class-cantrip', 'asi', 4, 'light|phb')).toBe(true)
+  expect(
+    getDeclaredSpellReplacement(optional, 'class-arcanum', 'asi', 11, 'circle of death|phb'),
+  ).toBe(false)
+  expect(
+    getDeclaredSpellReplacement(optional, 'class-arcanum', 'asi', 12, 'circle of death|phb'),
+  ).toBe(true)
+  expect(getDeclaredSpellReplacement(optional, 'class-known', 'asi', 12, 'hold person|phb')).toBe(
+    false,
+  )
+})
+
+test('classic Magical Secrets is an eligible outgoing Bard spell and uses the Bard list for the replacement', () => {
+  const bard11 = { name: 'Bard', source: 'PHB', levels: 11 }
+  const acquired = slot(bard11, 'class-known', 10)
+  const authority = {
+    ...context,
+    catalogs: buildClassChoiceFeatureCatalogs(
+      makeBundledClassCastingLayer('class/class-bard.json'),
+    ),
+  }
+  const character = apply(
+    initial(bard11),
+    {
+      slot: acquired,
+      expected: null,
+      target: { name: 'Fireball', source: 'PHB' },
+      policy: 'default',
+    },
+    authority,
+  )
+  expect(profile(character).spellsKnown).toContain('Fireball|PHB')
+  const replacement = makeClassLevelSpellReplacementSlot(acquired, 'Fireball|PHB', 11)
+  const pool = getManagedClassSpellPool(character, replacement, authority)
+  expect(pool.defaultReferences.has('healing word|phb')).toBe(true)
+  expect(pool.defaultReferences.has('scorching ray|phb')).toBe(false)
+  const swapped = apply(
+    character,
+    {
+      slot: replacement,
+      expected: null,
+      target: { name: 'Healing Word', source: 'PHB' },
+      policy: 'default',
+    },
+    authority,
+  )
+  expect(profile(swapped).spellsKnown).toEqual(['Healing Word|PHB'])
+  const secretCantrip = apply(
+    initial(bard11),
+    {
+      slot: acquired,
+      expected: null,
+      target: { name: 'Fire Bolt', source: 'PHB' },
+      policy: 'default',
+    },
+    authority,
+  )
+  const cantripReplacement = makeClassLevelSpellReplacementSlot(acquired, 'Fire Bolt|PHB', 11)
+  const cantripPool = getManagedClassSpellPool(secretCantrip, cantripReplacement, authority)
+  expect(cantripPool.defaultReferences.has('healing word|phb')).toBe(true)
+  expect(cantripPool.defaultReferences.has('light|phb')).toBe(false)
+  const bard14 = { ...character, classProgression: [{ ...bard11, levels: 14 }] }
+  const duringSecrets = makeClassLevelSpellReplacementSlot(acquired, 'Fireball|PHB', 14)
+  expect(
+    getManagedClassSpellPool(bard14, duringSecrets, authority).defaultReferences.has(
+      'scorching ray|phb',
+    ),
+  ).toBe(false)
 })
