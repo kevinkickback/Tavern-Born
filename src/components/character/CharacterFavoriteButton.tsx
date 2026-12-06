@@ -14,23 +14,34 @@ export function CharacterFavoriteButton({
 }) {
   const favorite = useAppPreferencesStore((state) => state.favoriteCharacterIds.includes(id))
   const toggleFavorite = useAppPreferencesStore((state) => state.toggleCharacterFavorite)
+  const controlId = `character-favorite-${id}`
 
   return (
     <Button
       type="button"
+      id={controlId}
       variant={onPortrait ? 'outline' : 'ghost'}
       size="icon"
       aria-label={`Favorite ${name}`}
       aria-pressed={favorite}
       title={favorite ? 'Remove from favorites' : 'Add to favorites'}
       className={cn(
-        'size-8 shrink-0 text-muted-foreground transition-colors',
-        onPortrait && 'bg-background/85 backdrop-blur-sm',
-        favorite && 'text-primary hover:text-primary',
+        'shrink-0 text-muted-foreground transition-colors',
+        onPortrait
+          ? 'size-auto aspect-square w-full bg-background/85 p-0 backdrop-blur-sm'
+          : 'size-8',
+        favorite && 'text-amber-500 hover:text-amber-500',
       )}
       onClick={(event) => {
         event.stopPropagation()
+        const hadFocus = document.activeElement === event.currentTarget
         toggleFavorite(id)
+        if (hadFocus) {
+          requestAnimationFrame(() => {
+            if (document.activeElement === document.body)
+              document.getElementById(controlId)?.focus()
+          })
+        }
       }}
     >
       <Star weight={favorite ? 'fill' : 'regular'} aria-hidden />

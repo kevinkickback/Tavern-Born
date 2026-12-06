@@ -276,7 +276,7 @@ export function GuidedLevelChoices({
             : (reason ?? 'This saved spell is currently unavailable.')
         }
         remove={
-          specialty
+          creator || specialty
             ? undefined
             : {
                 label: `Remove ${label}`,
@@ -348,7 +348,7 @@ export function GuidedLevelChoices({
         spells={chosenFeat.options?.spells}
         resolveDetails={spellDetails}
         onChange={
-          !boon && featRules && chosenFeat.options
+          !creator && !boon && featRules && chosenFeat.options
             ? (spellsSelected) =>
                 asi.commitFeatWithOptions(
                   { ...featRules, selectionKind: 'ordinary', initialOptions: chosenFeat.options },
@@ -538,13 +538,14 @@ export function GuidedLevelChoices({
                       spells={options?.spells}
                       resolveDetails={spellDetails}
                       onChange={
-                        options &&
-                        ((spellsSelected) =>
-                          asi.commitFeatWithOptions(
-                            { ...feat, classFeatChoiceId: choice.id, initialOptions: options },
-                            { ...options, spells: spellsSelected },
-                            spells,
-                          ))
+                        !creator && options
+                          ? (spellsSelected) =>
+                              asi.commitFeatWithOptions(
+                                { ...feat, classFeatChoiceId: choice.id, initialOptions: options },
+                                { ...options, spells: spellsSelected },
+                                spells,
+                              )
+                          : undefined
                       }
                     />
                   ))}

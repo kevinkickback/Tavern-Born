@@ -17,6 +17,7 @@ import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { AdditionalContentBadge } from '@/components/character/AdditionalContentBadge'
 import { CharacterCard } from '@/components/character/CharacterCard'
+import { CharacterActionButtons } from '@/components/character/CharacterCardActions'
 import { CharacterContentOpeningDialog } from '@/components/character/CharacterContentOpeningDialog'
 import { CharacterFavoriteButton } from '@/components/character/CharacterFavoriteButton'
 import {
@@ -91,6 +92,7 @@ import { useGameDataStore } from '@/store/gameDataStore'
 import type { Character } from '@/types/character'
 
 const DELETE_CHARACTER_CONFIRMATION = 'delete-character'
+const FAVORITES_GROUP = Symbol('favorites')
 
 function downloadPreparedFile(file: PreparedCharacterDownload | PreparedLibraryRecoveryDownload) {
   const dataBlob = 'blob' in file ? file.blob : new Blob([file.text], { type: 'application/json' })
@@ -159,6 +161,11 @@ function CharacterListRow({
   const { ref: routeFocusRef, highlighted: routeFocusHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(highlighted)
   const name = character.name || 'Unnamed Character'
+  const actions = {
+    duplicate: () => onDuplicate(character),
+    export: () => onExport(character),
+    delete: () => onDelete(character.id),
+  }
   const summary =
     [getRaceDisplayName(character.race, character.subrace), character.classProgression[0]?.name]
       .filter(Boolean)
@@ -168,7 +175,7 @@ function CharacterListRow({
     <div
       ref={routeFocusRef}
       className={cn(
-        'relative flex min-h-14 items-center border-b border-border/70 px-3 transition-colors hover:bg-secondary/40',
+        '@container relative flex min-h-14 items-center border-b border-border/70 px-3 transition-colors hover:bg-secondary/40',
         isActive && 'bg-secondary/60',
         isSelected && 'bg-primary/10',
         routeFocusHighlighted && 'animate-route-focus',
@@ -223,35 +230,40 @@ function CharacterListRow({
           {new Date(character.lastModified).toLocaleDateString()}
         </span>
       </button>
-      {!selectionMode && <CharacterFavoriteButton id={character.id} name={name} />}
       {!selectionMode && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="ml-2 size-8"
-              aria-label={`Actions for ${name}`}
-            >
-              <DotsThreeVertical />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem disabled={isLibraryPending} onSelect={() => onDuplicate(character)}>
-              <CopySimple /> Duplicate
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onExport(character)}>
-              <DownloadSimple /> Export
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={isLibraryPending}
-              variant="destructive"
-              onSelect={() => onDelete(character.id)}
-            >
-              <Trash /> Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div className="ml-1 flex shrink-0 items-center">
+          <CharacterFavoriteButton id={character.id} name={name} />
+          <div className="hidden items-center @min-[28rem]:flex">
+            <CharacterActionButtons name={name} actions={actions} pending={isLibraryPending} />
+          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-8 @min-[28rem]:hidden"
+                aria-label={`Actions for ${name}`}
+              >
+                <DotsThreeVertical />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem disabled={isLibraryPending} onSelect={actions.duplicate}>
+                <CopySimple /> Duplicate
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={actions.export}>
+                <DownloadSimple /> Export
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={isLibraryPending}
+                variant="destructive"
+                onSelect={actions.delete}
+              >
+                <Trash /> Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       )}
     </div>
   )
@@ -286,6 +298,8 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const gameData = useGameDataStore((state) => state.gameData)
   const protectCatalog = useGameDataStore((state) => state.protectCatalog)
   const viewMode = useAppPreferencesStore((state) => state.characterViewMode)
+  const favoriteCharacterIds = useAppPreferencesStore((state) => state.favoriteCharacterIds)
+  const favorites = useMemo(() => new Set(favoriteCharacterIds), [favoriteCharacterIds])
   const [showCreateWizard, setShowCreateWizard] = useState(false)
   const [pendingChange, setPendingChange] = useState<PendingCharacterChange | null>(null)
   const changeOpen = pendingChange !== null
@@ -348,6 +362,8 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
       ].some((value) => value?.toLowerCase().includes(query))
     })
     sorted.sort((a, b) => {
+      const favoriteOrder = Number(favorites.has(b.id)) - Number(favorites.has(a.id))
+      if (favoriteOrder) return favoriteOrder
       if (sortBy === 'recent') {
         return new Date(b.lastModified).getTime() - new Date(a.lastModified).getTime()
       }
@@ -357,14 +373,15 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
       return getTotalCharacterLevel(a) - getTotalCharacterLevel(b)
     })
     return sorted
-  }, [characters, libraryFilter, needsAttention, searchQuery, sortBy])
+  }, [characters, favorites, libraryFilter, needsAttention, searchQuery, sortBy])
 
   const groupedCharacters = useMemo(() => {
     if (groupBy === 'none') return null
-    const groups = new Map<string, Character[]>()
+    const groups = new Map<string | typeof FAVORITES_GROUP, Character[]>()
     for (const character of sortedCharacters) {
-      let key: string
-      if (groupBy === 'class') {
+      let key: string | typeof FAVORITES_GROUP
+      if (favorites.has(character.id)) key = FAVORITES_GROUP
+      else if (groupBy === 'class') {
         key =
           character.classProgression.length > 1
             ? 'Multiclass'
@@ -374,7 +391,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
       groups.set(key, [...(groups.get(key) ?? []), character])
     }
     return groups
-  }, [groupBy, sortedCharacters])
+  }, [favorites, groupBy, sortedCharacters])
 
   const allSelected =
     sortedCharacters.length > 0 &&
@@ -869,9 +886,9 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                   </button>
                 </div>
                 {[...groupedCharacters.entries()].map(([group, groupCharacters]) => (
-                  <section key={group}>
+                  <section key={group === FAVORITES_GROUP ? 'favorites' : `group-${group}`}>
                     <div className="flex h-8 items-center gap-2 border-b border-border px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      {group}{' '}
+                      {group === FAVORITES_GROUP ? 'Favorites' : group}{' '}
                       <span className="font-normal tabular-nums">{groupCharacters.length}</span>
                     </div>
                     <div

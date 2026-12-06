@@ -466,8 +466,9 @@ describe('BackgroundPage', () => {
     const options = within(screen.getByRole('region', { name: 'Background Options' }))
     const rulesSummary = screen.getByText('or', { exact: true }).parentElement!
     const abilityOffers = rulesSummary.textContent
-    expect(abilityOffers).toContain('Choose 2 abilities from STR, DEX, CON (+2 and +1')
-    expect(abilityOffers).toContain('Choose 3 abilities from STR, DEX, CON (+1 each)')
+    expect(abilityOffers).toContain('2 abilities from STR, DEX, CON (+2 and +1')
+    expect(abilityOffers).toContain('3 abilities from STR, DEX, CON (+1 each)')
+    expect(abilityOffers).not.toContain('Choose')
     expect(options.queryByText(rulesSummary.textContent!)).toBeNull()
     expect(options.getByRole('heading', { name: 'Ability Score Improvement' })).toBeTruthy()
     expect(options.queryByRole('combobox', { name: /Language Proficiency/ })).toBeNull()

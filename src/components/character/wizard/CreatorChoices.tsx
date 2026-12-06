@@ -54,6 +54,7 @@ export function CreatorChoices({
   groups,
   laterOriginDraft,
   editFeatsHere = true,
+  hideSpellTagRemoval = false,
   focusedChoiceId,
   focusedRacialAbilityId,
   exactChoiceId,
@@ -66,6 +67,7 @@ export function CreatorChoices({
   groups?: ReturnType<typeof getCreatorChoiceGroups>
   laterOriginDraft?: Character
   editFeatsHere?: boolean
+  hideSpellTagRemoval?: boolean
   focusedChoiceId?: string
   focusedRacialAbilityId?: string
   exactChoiceId?: string
@@ -308,7 +310,7 @@ export function CreatorChoices({
                   spells={options?.spells}
                   resolveDetails={spellDetails}
                   onChange={
-                    target && options
+                    !hideSpellTagRemoval && target && options
                       ? (spells) => replaceFeatSpells(target, options, spells)
                       : undefined
                   }
@@ -473,7 +475,9 @@ export function CreatorChoices({
               spells={options?.spells}
               resolveDetails={spellDetails}
               onChange={
-                options ? (spells) => replaceFeatSpells(owner.target, options, spells) : undefined
+                !hideSpellTagRemoval && options
+                  ? (spells) => replaceFeatSpells(owner.target, options, spells)
+                  : undefined
               }
             />
             {button}
@@ -485,6 +489,7 @@ export function CreatorChoices({
           profiles={racialProfiles}
           owners={racialOwners}
           layout="workbench"
+          hideSpellTagRemoval={hideSpellTagRemoval}
           focusedRacialAbilityId={focusedRacialAbilityId}
           exact={exactRacialSpell}
           onSetSuite={spellActions.setRacialSpellSuite}
@@ -578,7 +583,9 @@ export function CreatorChoices({
           title={activeSpell.isCantrip ? 'Choose racial cantrips' : 'Choose racial spells'}
           spells={rules.spells}
           initialSelectedNames={activeSpell.selected}
-          replaceSelectedSpell={activeSpell.count === 1 && activeSpell.selected.length > 0}
+          replaceSelectedSpell={
+            !hideSpellTagRemoval && activeSpell.count === 1 && activeSpell.selected.length > 0
+          }
           allowedSpellReferences={allowedSpellReferences}
           classListOverrides={allowedSpellReferences}
           selectionMode="racial-choice"

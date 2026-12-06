@@ -17,7 +17,8 @@ function emphasizeBonuses(text: string) {
 }
 
 export function AbilityBonusAlternatives({ options }: { options: readonly string[] }) {
-  if (options.length !== 2) return options.join(' or ')
+  const summaries = options.map((option) => option.replace(/(^| · )Choose /g, '$1'))
+  if (summaries.length !== 2) return summaries.join(' or ')
   const branch =
     'relative col-start-2 min-w-0 pl-3.5 before:absolute before:left-0 before:w-2 before:border-l before:border-border-strong'
 
@@ -29,7 +30,7 @@ export function AbilityBonusAlternatives({ options }: { options: readonly string
       <span
         className={`${branch} row-start-1 pb-1 before:top-[0.7em] before:bottom-0 before:rounded-tl-sm before:border-t`}
       >
-        {emphasizeBonuses(options[0])}
+        {emphasizeBonuses(summaries[0])}
       </span>
       <span className="col-start-1 row-span-2 row-start-1 text-xs font-normal text-muted-foreground">
         {' or '}
@@ -37,7 +38,7 @@ export function AbilityBonusAlternatives({ options }: { options: readonly string
       <span
         className={`${branch} row-start-2 before:top-0 before:h-[0.7em] before:rounded-bl-sm before:border-b`}
       >
-        {emphasizeBonuses(options[1])}
+        {emphasizeBonuses(summaries[1])}
       </span>
     </span>
   )

@@ -326,7 +326,7 @@ describe('RaceStep', () => {
       />,
     )
     expect(getByText('or', { exact: true }).parentElement?.textContent).toMatch(
-      /CON \+1 · Choose .* or CON \+1 · Choose 3 abilities/,
+      /CON \+1 · 1 ability .* or CON \+1 · 3 abilities/,
     )
     expect(
       getByRole('region', { name: 'Race Options' }).contains(

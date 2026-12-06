@@ -434,6 +434,7 @@ export function RaceStep({
                       scope="race"
                       groups={groups || undefined}
                       laterOriginDraft={laterOriginDraft}
+                      hideSpellTagRemoval
                     />
                   </CharacterEditingContext.Provider>
                 )

@@ -376,7 +376,7 @@ describe('Race page summary', () => {
       </TooltipProvider>,
     )
 
-    expect(screen.getByText('Choose 1 ability from STR, DEX (+2)')).toBeTruthy()
+    expect(screen.getByText('1 ability from STR, DEX (+2)')).toBeTruthy()
     const choices = within(screen.getByRole('region', { name: 'Race Options' }))
     expect(choices.getByRole('heading', { name: 'Ability Score Improvement' })).toBeTruthy()
     expect(choices.queryByText('Complete')).toBeNull()
@@ -386,7 +386,7 @@ describe('Race page summary', () => {
     )
     await user.click(screen.getByRole('option', { name: 'DEX' }))
     expect(useCharacterStore.getState().activeCharacter?.raceAsiChoices).toEqual([['dexterity']])
-    expect(screen.getByText('Choose 1 ability from STR, DEX (+2)')).toBeTruthy()
+    expect(screen.getByText('1 ability from STR, DEX (+2)')).toBeTruthy()
     expect(screen.queryByText('DEX +2')).toBeNull()
     expect(choices.getByText('Complete')).toBeTruthy()
     expect(screen.getByText('Small or Medium')).toBeTruthy()
@@ -530,7 +530,7 @@ describe('Race page summary', () => {
       </TooltipProvider>,
     )
 
-    expect(screen.getByText('Choose 1 ability from STR, DEX (+2)')).toBeTruthy()
+    expect(screen.getByText('1 ability from STR, DEX (+2)')).toBeTruthy()
     const choices = within(screen.getByRole('region', { name: 'Race Options' }))
     expect(choices.getByRole('combobox', { name: /Racial ability bonus/ }).textContent).toBe('STR')
   })
@@ -619,8 +619,7 @@ describe('Race page summary', () => {
         </MemoryRouter>
       </TooltipProvider>,
     )
-    const offers =
-      'CON +1 · Choose 1 ability (+2) · Choose 1 ability (+1) or CON +1 · Choose 3 abilities (+1 each)'
+    const offers = 'CON +1 · 1 ability (+2) · 1 ability (+1) or CON +1 · 3 abilities (+1 each)'
     const alternatives = () => screen.getByText('or', { exact: true }).parentElement!
     const distribution = within(screen.getByRole('group', { name: 'Racial bonus distribution' }))
     expect(alternatives().textContent).toBe(offers)

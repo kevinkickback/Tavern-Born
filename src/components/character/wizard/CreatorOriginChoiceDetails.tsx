@@ -86,7 +86,7 @@ function OriginChoiceDetails({ abilityChoices, ...details }: OriginChoiceDetails
       choices={
         <div className="min-w-0">
           {abilityChoices}
-          <CreatorChoices scope={scope} groups={groups} />
+          <CreatorChoices scope={scope} groups={groups} hideSpellTagRemoval />
           {details.kind === 'Class' && (
             <CreatorClassChoices
               character={character}

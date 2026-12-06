@@ -154,7 +154,7 @@ export function MovementModal({ open, onOpenChange, trigger }: MovementModalProp
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent className="flex h-[min(42rem,85dvh)] max-h-full flex-col overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-2xl sm:p-6">
+      <DialogContent className="flex h-[42rem] max-h-full flex-col overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-2xl sm:p-6">
         <DialogHeader className="shrink-0 pr-6">
           <DialogTitle className="flex items-center gap-2">
             <Lightning className="size-5 text-primary" weight="fill" />
@@ -165,8 +165,8 @@ export function MovementModal({ open, onOpenChange, trigger }: MovementModalProp
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-1">
-          <section className="rounded-lg border border-border bg-workspace-pane p-4 text-center">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-1">
+          <section className="rounded-lg border border-border bg-workspace-pane px-4 py-2.5 text-center">
             <p className="text-sm text-muted-foreground">Effective movement</p>
             <p className="mt-1 text-lg font-semibold text-primary">
               {formatEffectiveMovement(preview)}
@@ -177,10 +177,10 @@ export function MovementModal({ open, onOpenChange, trigger }: MovementModalProp
             </p>
           </section>
 
-          <section className="space-y-3">
+          <section className="space-y-2">
             <h3 className="text-sm font-semibold">Add a manual movement change</h3>
-            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_7rem_auto] sm:items-end">
-              <div className="flex min-w-0 flex-col gap-1.5">
+            <div className="grid grid-cols-[minmax(0,1fr)_5.5rem_auto] items-end gap-2 min-[560px]:grid-cols-[minmax(0,1fr)_7.5rem_5.5rem_auto]">
+              <div className="col-span-3 flex min-w-0 flex-col gap-1.5 min-[560px]:col-span-1">
                 <Label htmlFor={labelId}>What caused it?</Label>
                 <Input
                   id={labelId}
@@ -225,12 +225,13 @@ export function MovementModal({ open, onOpenChange, trigger }: MovementModalProp
           </section>
 
           <section className="space-y-2">
-            <h3 className="text-sm font-semibold">Manual changes</h3>
-            {adjustments.length === 0 ? (
-              <p className="rounded-md border border-dashed border-border p-3 text-center text-sm text-muted-foreground">
-                None yet.
-              </p>
-            ) : (
+            <div className="flex items-baseline justify-between gap-2">
+              <h3 className="text-sm font-semibold">Manual changes</h3>
+              {adjustments.length === 0 && (
+                <p className="text-xs text-muted-foreground">None yet.</p>
+              )}
+            </div>
+            {adjustments.length > 0 && (
               <div className="divide-y divide-border overflow-hidden rounded-md border border-border bg-workspace-pane">
                 {adjustments.map((adjustment) => {
                   const amount = parseInteger(adjustment.amount) ?? 0
@@ -275,12 +276,11 @@ export function MovementModal({ open, onOpenChange, trigger }: MovementModalProp
             <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">
               Exact movement overrides
             </summary>
-            <div className="space-y-4 border-t border-border p-3">
+            <div className="space-y-2 border-t border-border px-3 py-2.5">
               <p className="text-xs text-muted-foreground">
-                Fixed values replace the calculated value for that mode. Leave a field blank to keep
-                it derived.
+                Leave a field blank to keep its calculated speed.
               </p>
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+              <div className="grid grid-cols-3 gap-2 min-[460px]:grid-cols-5">
                 {MOVEMENT_MODES.map((mode) => {
                   const overrideId = `${overrideIdPrefix}-${mode}`
                   return (

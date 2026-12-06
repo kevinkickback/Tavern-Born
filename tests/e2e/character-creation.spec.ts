@@ -1596,7 +1596,7 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await expect
     .poll(() => description.evaluate((section) => section.scrollHeight - section.clientHeight))
     .toBe(0)
-  await expect(description.getByText(/^CON \+1 · Choose 1 ability/)).toBeVisible()
+  await expect(description.getByText(/^CON \+1 · 1 ability/)).toBeVisible()
   await expect(description.getByText(/^Common,/)).toBeVisible()
   await expect(description.getByText('Perception', { exact: true })).toBeVisible()
   await expect(description.getByText('Cold', { exact: true })).toBeVisible()
@@ -1656,14 +1656,16 @@ test('edits race options in the responsive Race step and saves the latest draft'
     await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
   }
   await chooseLight()
-  const spellPill = choices.getByRole('button', { name: 'Remove Light from Trailborn cantrips' })
+  const spellPill = choices.getByText('Light', { exact: true })
   await expect(spellPill).toBeVisible()
   await expect(spellButton).toBeVisible()
-  await expect(spellPill).toHaveAccessibleDescription('Source PHB')
+  await expect(
+    choices.getByRole('button', { name: 'Remove Light from Trailborn cantrips' }),
+  ).toHaveCount(0)
   await expect(
     spellPill.locator('xpath=ancestor::section[1]').getByText('Complete', { exact: true }),
   ).toBeVisible()
-  await spellPill.click()
+  await chooseLight()
   await expect(spellPill).toHaveCount(0)
   await expect(castingAbility).toHaveText('Intelligence')
   await expect(next).toBeEnabled()
@@ -1996,17 +1998,18 @@ test('Creator can replace one spell granted by a background feat without clearin
   await picker.getByRole('button', { name: 'Finish', exact: true }).click()
   await expect(picker).toBeHidden()
   await expect(row.getByText('Complete', { exact: true })).toBeVisible()
-  await row.getByRole('button', { name: 'Remove Light', exact: true }).click()
-  await expect(row.getByRole('button', { name: 'Remove Light', exact: true })).toHaveCount(0)
-  await expect(row.getByRole('button', { name: 'Remove Guidance', exact: true })).toBeVisible()
-  await expect(row.getByText('Complete', { exact: true })).toHaveCount(0)
+  await expect(row.getByRole('button', { name: /^Remove (Light|Guidance)$/ })).toHaveCount(0)
+  await expect(row.getByText('Light', { exact: true })).toBeVisible()
+  await expect(row.getByText('Guidance', { exact: true })).toBeVisible()
   const edit = row.getByRole('button', { name: 'Edit feat options' })
   await expect(next).toBeEnabled()
   await edit.click()
+  await picker.getByText('Light', { exact: true }).click()
   await picker.getByText('Sacred Flame', { exact: true }).click()
   await picker.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect(row.getByRole('button', { name: 'Remove Sacred Flame', exact: true })).toBeVisible()
-  await expect(row.getByRole('button', { name: 'Remove Guidance', exact: true })).toBeVisible()
+  await expect(row.getByText('Light', { exact: true })).toHaveCount(0)
+  await expect(row.getByText('Sacred Flame', { exact: true })).toBeVisible()
+  await expect(row.getByText('Guidance', { exact: true })).toBeVisible()
   await expect(row.getByText('Complete', { exact: true })).toBeVisible()
   await next.click()
   await creator.getByRole('tab', { name: 'Standard Array' }).click()
@@ -2022,16 +2025,10 @@ test('Creator can replace one spell granted by a background feat without clearin
       feat,
       owner: 'fixed:',
       before: { spells: ['Guidance|XPHB', 'Light|XPHB'] },
-      after: { spells: ['Guidance|XPHB'] },
-    },
-    {
-      feat,
-      owner: 'fixed:',
-      before: { spells: ['Guidance|XPHB'] },
       after: { spells: ['Guidance|XPHB', 'Sacred Flame|XPHB'] },
     },
   ])
-  expect(new Set(entries?.map(({ operationId }) => operationId)).size).toBe(3)
+  expect(new Set(entries?.map(({ operationId }) => operationId)).size).toBe(2)
   for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
     const restored = prepareCharacterImport(
       file.text,

@@ -680,7 +680,7 @@ describe('home page integration workflows', () => {
     await user.click(views.getByRole('button', { name: 'List view' }))
 
     expect(useAppPreferencesStore.getState().characterViewMode).toBe('list')
-    expect(screen.getByRole('button', { name: 'Actions for Alpha' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Favorite Alpha' })).toBeTruthy()
     expect(screen.getByText('Dragonborn (Draconblood: Brass) · Fighter')).toBeTruthy()
     expect(useCharacterStore.getState().characters[0].subrace).toBe(
       'Dragonborn (Draconblood; Brass)',

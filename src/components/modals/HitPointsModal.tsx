@@ -309,7 +309,7 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent className="flex h-[min(42rem,85dvh)] max-h-full flex-col overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-xl sm:p-6">
+      <DialogContent className="flex h-[42rem] max-h-full flex-col overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-xl sm:p-6">
         <DialogHeader className="shrink-0 pr-6">
           <DialogTitle className="flex items-center gap-2">
             <Heart className="size-5 text-red-500" weight="fill" />
@@ -498,16 +498,16 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
 
           <TabsContent
             value="manual"
-            className="min-h-0 space-y-5 overflow-y-auto overscroll-contain p-1"
+            className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-1"
           >
-            <section className="space-y-3">
+            <section className="space-y-2">
               <div>
                 <h3 className="text-sm font-semibold">Add a manual HP change</h3>
                 <p className="text-xs text-muted-foreground">
                   Use a positive number for a bonus or a negative number for a penalty.
                 </p>
               </div>
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_7rem_auto] sm:items-end">
+              <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] items-end gap-2 min-[420px]:grid-cols-[minmax(0,1fr)_6.5rem_auto]">
                 <div className="space-y-1.5">
                   <Label htmlFor={newLabelId}>What caused it?</Label>
                   <Input
@@ -527,7 +527,11 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
                     onChange={(event) => setNewAmount(event.target.value)}
                   />
                 </div>
-                <Button type="button" onClick={addAdjustment}>
+                <Button
+                  type="button"
+                  className="col-span-2 justify-self-end min-[420px]:col-span-1"
+                  onClick={addAdjustment}
+                >
                   <Plus />
                   Add
                 </Button>
@@ -566,12 +570,13 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
             </section>
 
             <section className="space-y-2">
-              <h3 className="text-sm font-semibold">Manual changes</h3>
-              {adjustments.length === 0 ? (
-                <p className="rounded-md border border-dashed border-border p-3 text-center text-sm text-muted-foreground">
-                  None yet.
-                </p>
-              ) : (
+              <div className="flex items-baseline justify-between gap-2">
+                <h3 className="text-sm font-semibold">Manual changes</h3>
+                {adjustments.length === 0 && (
+                  <p className="text-xs text-muted-foreground">None yet.</p>
+                )}
+              </div>
+              {adjustments.length > 0 && (
                 <div className="divide-y divide-border overflow-hidden rounded-md border border-border bg-workspace-pane">
                   {adjustments.map((adjustment) => {
                     const amount = parseInteger(adjustment.amount)
@@ -618,8 +623,8 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
               <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">
                 More HP options
               </summary>
-              <div className="space-y-5 border-t border-border p-3">
-                <section className="space-y-2">
+              <div className="grid gap-3 border-t border-border px-3 py-2.5 sm:grid-cols-2">
+                <section className="space-y-1.5">
                   <div>
                     <h4 className="text-sm font-medium">Set the maximum directly</h4>
                     <p className="text-xs text-muted-foreground">
@@ -632,6 +637,7 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
                       aria-label="Set maximum HP directly"
                       type="number"
                       min={1}
+                      className="min-w-0"
                       value={desiredMaximum}
                       onChange={(event) => setDesiredMaximum(event.target.value)}
                     />
@@ -641,7 +647,7 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
                   </div>
                 </section>
 
-                <section className="space-y-3 border-t border-border pt-4">
+                <section className="space-y-1.5 border-t border-border pt-2.5 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3">
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <Label htmlFor={overrideId}>Keep maximum HP fixed</Label>

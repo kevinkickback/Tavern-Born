@@ -55,6 +55,24 @@ test('stat dialogs keep their frame and footer stable while long content scrolls
     await expect(override).toBeInViewport()
     expect(await dialog.boundingBox()).toEqual(frame)
     expect(await footer.boundingBox()).toEqual(footerBox)
+    if (name !== 'Manage armor class') {
+      await page.setViewportSize({ width: 720, height: 640 })
+      const scrollRange = () =>
+        override.evaluate((input) => {
+          for (let parent = input.parentElement; parent; parent = parent.parentElement) {
+            if (getComputedStyle(parent).overflowY === 'auto')
+              return parent.scrollHeight - parent.clientHeight
+          }
+          throw new Error('Missing stat dialog scroll area')
+        })
+      await expect.poll(scrollRange).toBeLessThanOrEqual(1)
+      if (name === 'Manage hit points') {
+        await dialog.getByRole('switch', { name: 'Keep maximum HP fixed' }).click()
+        await expect(dialog.getByRole('spinbutton', { name: 'Fixed maximum HP' })).toBeInViewport()
+        await expect.poll(scrollRange).toBeLessThanOrEqual(1)
+      }
+      await page.setViewportSize({ width: 480, height: 480 })
+    }
     await page.keyboard.press('Escape')
     await expect(trigger).toBeFocused()
   }
