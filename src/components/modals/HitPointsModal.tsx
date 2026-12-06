@@ -309,8 +309,8 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent className="max-h-[90vh] overflow-y-auto border-border bg-workspace-detail sm:max-w-xl">
-        <DialogHeader>
+      <DialogContent className="flex h-[min(42rem,85dvh)] max-h-full flex-col overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-xl sm:p-6">
+        <DialogHeader className="shrink-0 pr-6">
           <DialogTitle className="flex items-center gap-2">
             <Heart className="size-5 text-red-500" weight="fill" />
             Manage hit points
@@ -321,14 +321,20 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="overview" className="min-h-0">
-          <TabsList className="grid w-full grid-cols-3" aria-label="Hit Point management view">
+        <Tabs defaultValue="overview" className="min-h-0 flex-1">
+          <TabsList
+            className="grid w-full shrink-0 grid-cols-3"
+            aria-label="Hit Point management view"
+          >
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="levels">Level log</TabsTrigger>
             <TabsTrigger value="manual">Manual changes</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="overview" className="space-y-5">
+          <TabsContent
+            value="overview"
+            className="min-h-0 space-y-5 overflow-y-auto overscroll-contain p-1"
+          >
             <section className="overflow-hidden rounded-lg border border-border bg-workspace-pane">
               <div className="grid sm:grid-cols-3">
                 <div className="space-y-2 p-4 text-center">
@@ -416,7 +422,10 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
             </p>
           </TabsContent>
 
-          <TabsContent value="levels" className="space-y-3">
+          <TabsContent
+            value="levels"
+            className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-1"
+          >
             {levelLog.length ? (
               <ul className="divide-y divide-border rounded-lg border border-border bg-workspace-pane px-3">
                 {levelLog.map((entry) => {
@@ -487,7 +496,10 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
             )}
           </TabsContent>
 
-          <TabsContent value="manual" className="space-y-5">
+          <TabsContent
+            value="manual"
+            className="min-h-0 space-y-5 overflow-y-auto overscroll-contain p-1"
+          >
             <section className="space-y-3">
               <div>
                 <h3 className="text-sm font-semibold">Add a manual HP change</h3>
@@ -659,7 +671,7 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
           </TabsContent>
         </Tabs>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0 flex-row justify-end">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>

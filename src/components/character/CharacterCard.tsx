@@ -2,6 +2,7 @@ import { type MouseEvent, memo } from 'react'
 import { AdditionalContentBadge } from '@/components/character/AdditionalContentBadge'
 import { CharacterCardActions } from '@/components/character/CharacterCardActions'
 import { CharacterCardFrame } from '@/components/character/CharacterCardFrame'
+import { CharacterFavoriteButton } from '@/components/character/CharacterFavoriteButton'
 import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
@@ -82,6 +83,15 @@ export const CharacterCard = memo(function CharacterCard({
           lastModified={character.lastModified}
           transform={character.portraitTransform}
           statusBadge={!selectionMode && usesAdditionalContent && <AdditionalContentBadge />}
+          favoriteControl={
+            !selectionMode && (
+              <CharacterFavoriteButton
+                id={character.id}
+                name={character.name || 'Unnamed Character'}
+                onPortrait
+              />
+            )
+          }
           selectionControl={
             selectionMode && (
               <Checkbox

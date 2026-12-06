@@ -621,11 +621,15 @@ describe('Race page summary', () => {
     )
     const offers =
       'CON +1 · Choose 1 ability (+2) · Choose 1 ability (+1) or CON +1 · Choose 3 abilities (+1 each)'
+    const alternatives = () => screen.getByText('or', { exact: true }).parentElement!
     const distribution = within(screen.getByRole('group', { name: 'Racial bonus distribution' }))
-    expect(screen.getByText(offers)).toBeTruthy()
+    expect(alternatives().textContent).toBe(offers)
+    expect(
+      Array.from(alternatives().querySelectorAll('strong'), (bonus) => bonus.textContent),
+    ).toEqual(['+1', '+2', '+1', '+1', '+1'])
     await userEvent.setup().click(distribution.getByRole('button', { name: '+1 / +1 / +1' }))
     expect(useCharacterStore.getState().activeCharacter?.raceAsiBlockIndex).toBe(1)
-    expect(screen.getByText(offers)).toBeTruthy()
+    expect(alternatives().textContent).toBe(offers)
   })
 
   test.each([

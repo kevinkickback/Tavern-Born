@@ -1,5 +1,6 @@
 import { MagnifyingGlass, X } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { AbilityBonusAlternatives } from '@/components/character/AbilityBonusAlternatives'
 import { RacialAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
 import { RaceSizeOption, SubraceOption } from '@/components/character/RaceIdentityOptions'
 import { Input } from '@/components/ui/input'
@@ -246,13 +247,20 @@ export function RaceStep({
     selectedRace && selectedSubrace
       ? getSubraceDisplayName(selectedRace.name, selectedSubrace.name)
       : undefined
-  const abilityOffers = [getAsiDisplay(parent, 0, undefined, child).join(' · ')]
-  if (hasFlexibleRaceOriginAsi(parent, child))
-    abilityOffers.push(getAsiDisplay(parent, 1, undefined, child).join(' · '))
+  const abilityOffers = (
+    hasFlexibleRaceOriginAsi(parent, child) ? ([0, 1] as const) : ([0] as const)
+  )
+    .map((index) => getAsiDisplay(parent, index, undefined, child).join(' · '))
+    .filter(Boolean)
   const facts = [
     {
       label: 'Ability Scores',
-      value: showsRaceBonuses ? abilityOffers.filter(Boolean).join(' or ') : '',
+      value:
+        showsRaceBonuses && abilityOffers.length > 0 ? (
+          <AbilityBonusAlternatives options={abilityOffers} />
+        ) : (
+          ''
+        ),
     },
     { label: 'Languages', value: languages },
     { label: 'Skill Proficiencies', value: skills.join(', ') },

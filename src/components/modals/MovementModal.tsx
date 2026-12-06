@@ -154,8 +154,8 @@ export function MovementModal({ open, onOpenChange, trigger }: MovementModalProp
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent className="max-h-[90vh] overflow-y-auto border-border bg-workspace-detail sm:max-w-2xl">
-        <DialogHeader>
+      <DialogContent className="flex h-[min(42rem,85dvh)] max-h-full flex-col overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-2xl sm:p-6">
+        <DialogHeader className="shrink-0 pr-6">
           <DialogTitle className="flex items-center gap-2">
             <Lightning className="size-5 text-primary" weight="fill" />
             Manage movement
@@ -165,7 +165,7 @@ export function MovementModal({ open, onOpenChange, trigger }: MovementModalProp
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-5">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain p-1">
           <section className="rounded-lg border border-border bg-workspace-pane p-4 text-center">
             <p className="text-sm text-muted-foreground">Effective movement</p>
             <p className="mt-1 text-lg font-semibold text-primary">
@@ -307,7 +307,7 @@ export function MovementModal({ open, onOpenChange, trigger }: MovementModalProp
           </details>
         </div>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0 flex-row justify-end">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>

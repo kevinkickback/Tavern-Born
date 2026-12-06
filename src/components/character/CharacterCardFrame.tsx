@@ -23,6 +23,7 @@ interface CharacterCardFrameProps {
   portraitTransition?: boolean
   preview?: boolean
   selectionControl?: ReactNode
+  favoriteControl?: ReactNode
   statusBadge?: ReactNode
 }
 
@@ -40,6 +41,7 @@ export function CharacterCardFrame({
   portraitTransition = false,
   preview = false,
   selectionControl,
+  favoriteControl,
   statusBadge,
 }: CharacterCardFrameProps) {
   const displayName = name || 'Unnamed Character'
@@ -73,6 +75,7 @@ export function CharacterCardFrame({
         className={cn(
           'absolute top-3 left-3 z-10 flex gap-1.5',
           selectionControl ? 'flex-col items-start' : 'items-center',
+          favoriteControl && 'max-w-[calc(36%-0.75rem)] flex-wrap',
         )}
       >
         {selectionControl}
@@ -92,6 +95,7 @@ export function CharacterCardFrame({
             {getOriginEditionLabel(originSystem)}
           </Badge>
         )}
+        {favoriteControl}
       </div>
 
       <div className="absolute inset-y-0 right-0 left-[36%] z-[1] flex min-w-0 flex-col items-end gap-1 py-2 pr-2.5 text-right @[300px]:gap-2 @[300px]:py-3.5 @[300px]:pr-3.5">

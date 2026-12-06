@@ -185,8 +185,8 @@ export function ArmorClassModal({ open, onOpenChange, trigger }: ArmorClassModal
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent className="max-h-[90vh] overflow-y-auto border-border bg-workspace-detail sm:max-w-xl">
-        <DialogHeader>
+      <DialogContent className="flex h-[min(42rem,85dvh)] max-h-full flex-col overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-xl sm:p-6">
+        <DialogHeader className="shrink-0 pr-6">
           <DialogTitle className="flex items-center gap-2">
             <Shield className="size-5 text-primary" weight="fill" />
             Manage armor class
@@ -197,13 +197,19 @@ export function ArmorClassModal({ open, onOpenChange, trigger }: ArmorClassModal
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="overview" className="min-h-0">
-          <TabsList className="grid w-full grid-cols-2" aria-label="Armor Class management view">
+        <Tabs defaultValue="overview" className="min-h-0 flex-1">
+          <TabsList
+            className="grid w-full shrink-0 grid-cols-2"
+            aria-label="Armor Class management view"
+          >
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="manual">Manual changes</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="overview" className="space-y-5">
+          <TabsContent
+            value="overview"
+            className="min-h-0 space-y-5 overflow-y-auto overscroll-contain p-1"
+          >
             <section className="rounded-lg border border-border bg-workspace-pane p-4 text-center">
               <p className="text-sm text-muted-foreground">Armor Class</p>
               <p className="mt-1 text-4xl font-semibold tabular-nums text-primary">{previewAC}</p>
@@ -230,7 +236,10 @@ export function ArmorClassModal({ open, onOpenChange, trigger }: ArmorClassModal
             </p>
           </TabsContent>
 
-          <TabsContent value="manual" className="space-y-5">
+          <TabsContent
+            value="manual"
+            className="min-h-0 space-y-5 overflow-y-auto overscroll-contain p-1"
+          >
             <section className="space-y-3">
               <div>
                 <h3 className="text-sm font-semibold">Add a manual AC change</h3>
@@ -381,7 +390,7 @@ export function ArmorClassModal({ open, onOpenChange, trigger }: ArmorClassModal
           </TabsContent>
         </Tabs>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0 flex-row justify-end">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>

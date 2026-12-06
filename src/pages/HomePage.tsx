@@ -18,6 +18,7 @@ import { toast } from 'sonner'
 import { AdditionalContentBadge } from '@/components/character/AdditionalContentBadge'
 import { CharacterCard } from '@/components/character/CharacterCard'
 import { CharacterContentOpeningDialog } from '@/components/character/CharacterContentOpeningDialog'
+import { CharacterFavoriteButton } from '@/components/character/CharacterFavoriteButton'
 import {
   CharacterLibraryControls,
   type LibraryFilter,
@@ -187,9 +188,9 @@ function CharacterListRow({
         type="button"
         disabled={selectionMode && isLibraryPending}
         onClick={() => (selectionMode ? onToggleSelect(character.id) : onLoad(character.id))}
-        className="flex min-w-0 flex-1 items-center gap-3 py-2 text-left"
+        className="grid min-w-0 flex-1 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-2 py-2 text-left sm:flex sm:gap-3"
       >
-        <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
+        <div className="row-span-2 flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
           {character.portrait ? (
             <img
               src={resolvePortraitSrc(character.portrait)}
@@ -200,7 +201,7 @@ function CharacterListRow({
             <Users className="size-4 text-muted-foreground" />
           )}
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="col-span-2 min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate text-sm font-semibold">{name}</span>
             {isActive && (
@@ -212,16 +213,17 @@ function CharacterListRow({
           </div>
           <p className="truncate text-xs text-muted-foreground">{summary}</p>
         </div>
-        <span className="w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+        <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground sm:w-16">
           Level {getTotalCharacterLevel(character)}
         </span>
-        <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+        <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground sm:w-[4.5rem]">
           {getOriginEditionLabel(character.originSystem)}
         </span>
-        <span className="hidden w-24 shrink-0 text-right text-xs tabular-nums text-muted-foreground lg:block">
+        <span className="hidden w-24 shrink-0 text-xs tabular-nums text-muted-foreground lg:block">
           {new Date(character.lastModified).toLocaleDateString()}
         </span>
       </button>
+      {!selectionMode && <CharacterFavoriteButton id={character.id} name={name} />}
       {!selectionMode && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -450,6 +452,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
     (id: string, skipWarning = false) =>
       runLibraryAction(async () => {
         await deleteCharacters([id])
+        useAppPreferencesStore.getState().removeCharacterFavorites([id])
         if (skipWarning) dismissConfirmation(DELETE_CHARACTER_CONFIRMATION)
         toast.success('Character deleted')
         setSelectedCharacterIds((previous) => previous.filter((selectedId) => selectedId !== id))
@@ -495,6 +498,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const confirmDeleteSelected = () =>
     runLibraryAction(async () => {
       await deleteCharacters(selectedCharacterIds)
+      useAppPreferencesStore.getState().removeCharacterFavorites(selectedCharacterIds)
       setSelectedCharacterIds([])
       setSelectionMode(false)
       setConfirmBulkDeleteOpen(false)

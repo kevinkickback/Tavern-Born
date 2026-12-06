@@ -114,8 +114,8 @@ test('sidebar views, filters, sort and group compose with toolbar search', async
   await expect(renderedNames).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Actions for Alpha Hero' })).toBeVisible()
   const alphaRow = page.getByRole('button', { name: /^Alpha Hero/ })
-  await expect(alphaRow.getByText('Level 1', { exact: true })).toBeVisible()
-  await expect(alphaRow.getByText('5e (2014)', { exact: true })).toBeVisible()
+  await expect(alphaRow.getByText('Level 1', { exact: true })).toHaveCSS('text-align', 'left')
+  await expect(alphaRow.getByText('5e (2014)', { exact: true })).toHaveCSS('text-align', 'left')
   await expect(page.getByRole('button', { name: 'Actions for Charlie Revised' })).toHaveCount(0)
   await filters.getByRole('button', { name: '5.5e (2024) 1' }).click()
   const revisedRow = page.getByRole('button', { name: /^Charlie Revised/ })
@@ -231,6 +231,29 @@ test('secondary sidebar stays collapsed across workspaces and reloads', async ({
   const appearance = settingsSidebar.getByRole('link', { name: 'Appearance' })
   await appearance.click()
   await expect(appearance).toHaveAttribute('aria-current', 'page')
+})
+
+test('character favorites stay with the same character in both views and across reloads', async ({
+  page,
+}) => {
+  const alpha = page.getByRole('button', { name: 'Favorite Alpha Hero', exact: true })
+  const bravo = page.getByRole('button', { name: 'Favorite Bravo Mage', exact: true })
+  await alpha.focus()
+  await alpha.press('Space')
+  await expect(alpha).toHaveAttribute('aria-pressed', 'true')
+  await expect(bravo).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('heading', { name: 'Alpha Hero', exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'List view' }).click()
+  await expect(alpha).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: /^Alpha Hero/ })).toBeVisible()
+  await page.reload()
+  await ensureStartupPromptResolved(page, 'e2e-library-seed')
+  await expect(alpha).toHaveAttribute('aria-pressed', 'true')
+  await alpha.click()
+  await expect(alpha).toHaveAttribute('aria-pressed', 'false')
+  await page.getByRole('button', { name: 'Grid view' }).click()
+  await expect(alpha).toHaveAttribute('aria-pressed', 'false')
 })
 
 test('character deletion persists and its confirmation can be skipped and restored', async ({

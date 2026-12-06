@@ -464,8 +464,10 @@ describe('BackgroundPage', () => {
     await user.click(screen.getByRole('button', { name: /Fixture Background$/ }))
 
     const options = within(screen.getByRole('region', { name: 'Background Options' }))
-    const rulesSummary = screen.getByText(/Choose 3 abilities from STR, DEX, CON/)
+    const rulesSummary = screen.getByText('or', { exact: true }).parentElement!
     const abilityOffers = rulesSummary.textContent
+    expect(abilityOffers).toContain('Choose 2 abilities from STR, DEX, CON (+2 and +1')
+    expect(abilityOffers).toContain('Choose 3 abilities from STR, DEX, CON (+1 each)')
     expect(options.queryByText(rulesSummary.textContent!)).toBeNull()
     expect(options.getByRole('heading', { name: 'Ability Score Improvement' })).toBeTruthy()
     expect(options.queryByRole('combobox', { name: /Language Proficiency/ })).toBeNull()
@@ -476,9 +478,7 @@ describe('BackgroundPage', () => {
     await user.click(options.getByRole('combobox', { name: 'Background ability bonus +1' }))
     await user.click(screen.getByRole('option', { name: 'DEX' }))
     expect(options.getByText('Complete')).toBeTruthy()
-    expect(screen.getByText(/Choose 3 abilities from STR, DEX, CON/).textContent).toBe(
-      abilityOffers,
-    )
+    expect(screen.getByText('or', { exact: true }).parentElement?.textContent).toBe(abilityOffers)
     expect(screen.queryByText('STR +2 · DEX +1')).toBeNull()
 
     await user.click(within(distribution).getByRole('button', { name: '+1 / +1 / +1' }))
@@ -487,9 +487,7 @@ describe('BackgroundPage', () => {
       'dexterity',
       'constitution',
     ])
-    expect(screen.getByText(/Choose 3 abilities from STR, DEX, CON/).textContent).toBe(
-      abilityOffers,
-    )
+    expect(screen.getByText('or', { exact: true }).parentElement?.textContent).toBe(abilityOffers)
     expect(options.queryByRole('combobox', { name: /Background ability bonus/ })).toBeNull()
     expect(screen.queryByTestId('feat-options-modal')).toBeNull()
     expect(screen.queryByText('Current Bonuses')).toBeNull()

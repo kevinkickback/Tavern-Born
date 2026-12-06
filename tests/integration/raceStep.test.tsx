@@ -325,7 +325,9 @@ describe('RaceStep', () => {
         races={[parent]}
       />,
     )
-    expect(getByText(/CON \+1 · Choose .* or CON \+1 · Choose 3 abilities/)).toBeTruthy()
+    expect(getByText('or', { exact: true }).parentElement?.textContent).toMatch(
+      /CON \+1 · Choose .* or CON \+1 · Choose 3 abilities/,
+    )
     expect(
       getByRole('region', { name: 'Race Options' }).contains(
         getByRole('combobox', { name: 'Racial ability bonus +1, group 1, choice 1' }),

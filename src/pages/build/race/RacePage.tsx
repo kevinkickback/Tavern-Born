@@ -8,6 +8,7 @@ import {
 } from '@phosphor-icons/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
+import { AbilityBonusAlternatives } from '@/components/character/AbilityBonusAlternatives'
 import { RacialAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
 import {
   type ChoiceDetails,
@@ -207,7 +208,6 @@ export function BuildRacePage() {
       ),
     )
     .filter(Boolean)
-    .join(' or ')
 
   // Racial feat choices from provenance
   const selectedRaceFeatChoices = useMemo(
@@ -643,7 +643,12 @@ export function BuildRacePage() {
                               icon: <Sparkle className="size-4 text-primary" weight="fill" />,
                               label: 'Ability Bonuses',
                               value: (() => {
-                                if (abilityOffers) return abilityOffers
+                                if (abilityOffers.length)
+                                  return character.originSystem === '2014' ? (
+                                    <AbilityBonusAlternatives options={abilityOffers} />
+                                  ) : (
+                                    abilityOffers.join(' or ')
+                                  )
                                 return character.originSystem === '2024'
                                   ? 'Provided by background'
                                   : 'No racial bonus'

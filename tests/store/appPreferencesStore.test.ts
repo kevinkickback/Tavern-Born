@@ -34,6 +34,7 @@ describe('appPreferencesStore', () => {
       secondarySidebarOpen: true,
       compendiumFiltersOpen: true,
       characterViewMode: 'gallery',
+      favoriteCharacterIds: [],
       portraitPreviewMode: 'card',
     })
     useCharacterStore.setState({
@@ -71,6 +72,7 @@ describe('appPreferencesStore', () => {
     useAppPreferencesStore.getState().setHomeCardSize(520)
     useAppPreferencesStore.getState().setAutoRefreshGameData(false)
     useAppPreferencesStore.getState().setPortraitPreviewMode('pdf')
+    useAppPreferencesStore.getState().toggleCharacterFavorite(character.id)
 
     expect(useCharacterStore.getState().hasUnsavedChanges()).toBe(false)
   })
@@ -99,6 +101,7 @@ describe('appPreferencesStore', () => {
       secondarySidebarOpen: true,
       compendiumFiltersOpen: true,
       characterViewMode: 'gallery',
+      favoriteCharacterIds: [],
       portraitPreviewMode: 'card',
     })
   })
