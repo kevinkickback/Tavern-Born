@@ -1,4 +1,32 @@
 <details>
+<summary><strong>v1.0.0</strong></summary>
+
+## ✨ Changes
+
+* Renamed Builder to Editor, reorganized navigation, and introduced the following page updates:
+* Updated Race, Class, and Background pages with a dedicated options panel containing all choices associated with your selection
+* Added a new Build page for viewing and editing all available character choices, complete with a full change history timeline
+* Moved quick level-up and multiclass controls to the Class page (guided level-up remains accessible from the header throughout the Editor)
+* Improved the Character Creator with clearer options and the ability to advance without completing all required selections
+* Redesigned the Spells page with clearer spell lists, additional filters, and an Add Spells button that can fulfill multiple compatible choices at once
+* Expanded support for background-granted feats and their associated choices
+* Added PDF portrait preview and editing directly to the Portrait page
+* Downloaded app updates can now be installed on the next launch or through Settings → General
+* Improved loading performance when opening the Overview and Compendium pages
+
+## 🐛 Fixes
+
+* Fixed initiative bonuses from 2014 Alert and Jack of All Trades
+* Fixed some feats failing to grant Expertise and some magic armor failing to grant its swimming speed
+* Fixed character sheet PDFs omitting some selected origin feats and their granted spells
+
+## ⚠️ Important
+
+* Characters saved in v0.8.1 or earlier are no longer supported and must be recreated. With the release of v1.0.0 this should not longer occure going forward.
+
+</details>
+
+<details>
 <summary><strong>v0.8.1</strong></summary>
 
 ## 🐛 Fixes (v0.8.1)
