@@ -155,7 +155,7 @@ test('legacy proficiency links open the exact Build decision or the Build page',
   await page.getByRole('link', { name: 'Build', exact: true }).click()
   const leftPane = page.locator('[data-slot="split-pane-left"]')
   const rightPane = page.locator('[data-slot="split-pane-right"]')
-  const emptyHistory = rightPane.getByText('No saved history yet.')
+  const emptyHistory = rightPane.getByText('No history yet.')
   const initialLeft = (await leftPane.boundingBox())!
   expect(Math.abs(initialLeft.width - (await rightPane.boundingBox())!.width)).toBeLessThan(2)
   await expect(

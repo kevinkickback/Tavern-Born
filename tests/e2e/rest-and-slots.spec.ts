@@ -158,7 +158,7 @@ test('Hit Points, Hit Dice and class resources survive acknowledged Save and tra
   await page.getByRole('link', { name: 'Build', exact: true }).click()
   const history = page.getByRole('region', { name: 'Build history' })
   const hitPoints = history.getByRole('button', { name: /^Changed hit points/ })
-  await expect(hitPoints).toHaveCount(0)
+  await expect(hitPoints).toContainText('Unsaved')
   await page.evaluate(() => {
     const put = IDBObjectStore.prototype.put
     IDBObjectStore.prototype.put = function (value, key) {
@@ -173,10 +173,11 @@ test('Hit Points, Hit Dice and class resources survive acknowledged Save and tra
   await save.click()
   await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
   expect(await read()).toEqual(before)
-  await expect(hitPoints).toHaveCount(0)
+  await expect(hitPoints).toContainText('Unsaved')
   await save.click()
   await expect(save).toBeDisabled()
   await expect(hitPoints).toBeVisible()
+  await expect(hitPoints).not.toContainText('Unsaved')
   const saved = await read()
   expect(saved.hitPoints).toEqual({ current: 0, temporary: 3 })
   expect(saved.details.eyes).toBe('Amber')
