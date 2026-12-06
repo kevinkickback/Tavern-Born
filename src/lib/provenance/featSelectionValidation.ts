@@ -1,6 +1,7 @@
 import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
 import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
 import { isClassicWeaponMaster, isResilientFeat } from '@/lib/5etools/featProficiencyRules'
+import { isMartialAdept } from '@/lib/5etools/martialAdeptRules'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
@@ -205,7 +206,16 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
   const earnedMagicInitiateGains = getMagicInitiateEarnedGains(character)
   const validMagicInitiateProgression = new Set<FeatOptionSelections>()
   const validWeaponMasteries = new Set<FeatOptionSelections>()
+  const validManeuvers = new Set<FeatOptionSelections>()
   for (const { target, options } of setupOwners) {
+    if (
+      isMartialAdept(target) &&
+      options?.optionalFeatures?.length === 2 &&
+      options.maneuverAbility &&
+      !options.optionalFeature &&
+      new Set(options.optionalFeatures.map(getSpellNameKey)).size === 2
+    )
+      validManeuvers.add(options)
     if (
       options?.magicInitiateReplacements?.length &&
       character.originSystem === '2024' &&
@@ -293,6 +303,12 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
       invalid.push([...path, 'magicInitiateReplacements'])
     if (options?.weaponMastery !== undefined && !validWeaponMasteries.has(options))
       invalid.push([...path, 'weaponMastery'])
+    if (
+      options &&
+      (options.optionalFeatures !== undefined || options.maneuverAbility !== undefined) &&
+      !validManeuvers.has(options)
+    )
+      invalid.push([...path, 'optionalFeatures'])
   }
   for (const field of ['feats', 'specialFeats'] as const)
     character[field]?.forEach(({ options }, index) => {

@@ -147,6 +147,11 @@ function featSetup(value: FeatSetupHistoryChange['before']) {
     value.abilityScore && `${ability(value.abilityScore)} +1`,
     value.savingThrow && `Saving throw proficiency: ${ability(value.savingThrow)}`,
     value.optionalFeature,
+    value.optionalFeatures?.length
+      ? `Maneuvers: ${list(value.optionalFeatures.map(spellRef))}`
+      : undefined,
+    value.maneuverAbility &&
+      `Maneuver DC: ${ability(value.maneuverAbility === 'str' ? 'strength' : 'dexterity')}`,
     value.expertiseSkill === null
       ? 'Expertise unassigned'
       : value.expertiseSkill && `Expertise: ${formatProficiencyLabel(value.expertiseSkill)}`,

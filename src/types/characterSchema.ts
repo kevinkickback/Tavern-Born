@@ -900,6 +900,8 @@ const featSetupHistoryValue = z
     abilityScore: z.enum(ABILITY_NAMES).optional(),
     savingThrow: z.enum(ABILITY_NAMES).optional(),
     optionalFeature: featSetupHistoryName.optional(),
+    optionalFeatures: featSetupHistorySpellRefs.optional(),
+    maneuverAbility: z.enum(['str', 'dex']).optional(),
     expertiseSkill: nonBlankHistoryText.refine((value) => ALL_SKILLS.includes(value)).optional(),
   })
   .strict()
@@ -1610,6 +1612,8 @@ const featOptionSelectionsSchema = z.object({
     .optional(),
   abilityScore: z.string().optional(),
   optionalFeature: z.string().optional(),
+  optionalFeatures: z.array(z.string().refine(isPlainSpellReference)).optional(),
+  maneuverAbility: z.enum(['str', 'dex']).optional(),
   expertiseSkill: z
     .string()
     .refine((value) => ALL_SKILLS.includes(value))

@@ -77,6 +77,7 @@ import {
 } from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
 import { getInheritedSpellAbility, resolveAdeptSpell } from '@/lib/character/inheritedFeatCasting'
+import { getMartialAdeptOptions, getMartialAdeptSelections } from '@/lib/character/martialAdept'
 import { getRevisedMagicInitiateLists } from '@/lib/character/revisedMagicInitiate'
 import {
   findRevisedWeaponMasterChoice,
@@ -107,6 +108,7 @@ function isStepComplete(step: FeatOptionStep, stepSels: StepSelections, idx: num
     case 'featVariant':
       return typeof val === 'string' && step.options.includes(val)
     case 'spellcastingAbility':
+    case 'maneuverAbility':
       return typeof val === 'string' && step.from.includes(val)
     case 'abilityScore':
     case 'weaponMastery':
@@ -117,6 +119,8 @@ function isStepComplete(step: FeatOptionStep, stepSels: StepSelections, idx: num
       const arr = Array.isArray(val) ? val : []
       return new Set(arr.map((reference) => getSpellReferenceKey(reference))).size === step.count
     }
+    case 'maneuvers':
+      return Array.isArray(val) && new Set(val.map(getSpellNameKey)).size === step.count
     case 'proficiency': {
       const arr = Array.isArray(val) ? val : []
       return arr.length >= step.count
@@ -435,7 +439,10 @@ const AbilityScoreStep = memo(function AbilityScoreStep({
   onChange,
 }: {
   feat: Feat5e
-  step: Extract<FeatOptionStep, { kind: 'abilityScore' | 'spellcastingAbility' }>
+  step: Extract<
+    FeatOptionStep,
+    { kind: 'abilityScore' | 'spellcastingAbility' | 'maneuverAbility' }
+  >
   value: string
   onChange: (v: string) => void
 }) {
@@ -629,6 +636,12 @@ function seedStepSelections(
         break
       case 'optionalFeature':
         if (init.optionalFeature) result[i] = init.optionalFeature
+        break
+      case 'maneuvers':
+        if (init.optionalFeatures) result[i] = [...init.optionalFeatures]
+        break
+      case 'maneuverAbility':
+        if (init.maneuverAbility) result[i] = init.maneuverAbility
         break
       case 'expertise':
         if (init.expertiseSkill) result[i] = init.expertiseSkill
@@ -824,11 +837,28 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     fixedSpellcastingClass,
   )
 
+  const effectiveCharacter = calculation?.character ?? activeCharacter
+  const maneuvers = useMemo(
+    () =>
+      effectiveCharacter
+        ? getMartialAdeptOptions(effectiveCharacter, feat, calculation?.classChoices.catalogs)
+        : [],
+    [calculation?.classChoices.catalogs, effectiveCharacter, feat],
+  )
   const [stepIndex, setStepIndex] = useState(0)
   const [openingWizard] = useState(() =>
     initWizardState(
       feat,
-      initialSelections,
+      (() => {
+        const saved = initialSelections?.optionalFeature
+        if (!saved || initialSelections.optionalFeatures) return initialSelections
+        const legacy = maneuvers.filter(
+          ({ name }) => getSpellNameKey(name) === getSpellNameKey(saved),
+        )
+        return legacy.length === 1
+          ? { ...initialSelections, optionalFeatures: [legacy[0].reference] }
+          : initialSelections
+      })(),
       validatedFixedSpellcastingClass,
       rawSpellLookup,
       matchesClass,
@@ -842,7 +872,6 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const [wizard, setWizard] = useState(openingWizard)
   const { steps: allSteps, stepSels, unassignedSpells } = wizard
   const masteryStep = allSteps.findIndex(({ kind }) => kind === 'weaponMastery')
-  const effectiveCharacter = calculation?.character ?? activeCharacter
   const weaponMasteryPool = useMemo(
     () =>
       masteryStep >= 0 && effectiveCharacter
@@ -1149,6 +1178,12 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
         case 'optionalFeature':
           if (typeof val === 'string') result.optionalFeature = val
           break
+        case 'maneuvers':
+          if (Array.isArray(val)) result.optionalFeatures = val
+          break
+        case 'maneuverAbility':
+          if (val === 'str' || val === 'dex') result.maneuverAbility = val
+          break
         case 'expertise':
           if (typeof val === 'string') result.expertiseSkill = val
           break
@@ -1199,6 +1234,15 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   )
   const canSaveOnlyBook =
     isLast && classicRitualCaster && isRitualBookOnlyEdit(initialSelections, buildSelections())
+  const currentValue = getStepValue(stepSels, stepIndex)
+  const maneuverSelections =
+    currentStep?.kind === 'maneuvers' && Array.isArray(currentValue) ? currentValue : []
+  const missingManeuvers = maneuverSelections.filter(
+    (ref) =>
+      !maneuvers.some(
+        ({ reference }) => getSpellReferenceKey(reference) === getSpellReferenceKey(ref),
+      ),
+  )
   const canAdvance =
     !!currentStep &&
     (!inheritedRule || !!inheritedAbility) &&
@@ -1219,6 +1263,16 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       )) &&
     isStepComplete(currentStep, stepSels, stepIndex) &&
     ((currentStep.kind !== 'weaponMastery' && !isLast) || masteryStep < 0 || !!weaponMastery) &&
+    missingManeuvers.length === 0 &&
+    (!isLast ||
+      !allSteps.some(({ kind }) => kind === 'maneuverAbility') ||
+      (!!effectiveCharacter &&
+        !!getMartialAdeptSelections(
+          effectiveCharacter,
+          feat,
+          buildSelections(),
+          calculation?.classChoices.catalogs,
+        )?.complete)) &&
     (!hasMissingSpell || canSaveOnlyBook) &&
     (!isLast ||
       (!ritualBookListChanged &&
@@ -1273,6 +1327,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           : undefined,
       ],
       ['Optional feature', initialSelections?.optionalFeature],
+      ['Maneuvers', initialSelections?.optionalFeatures?.join(', ')],
       ['Selected benefit', initialSelections?.featVariant],
       ['Expertise', initialSelections?.expertiseSkill],
     ].filter(([, value]) => value)
@@ -1330,8 +1385,6 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       </Dialog>
     )
   }
-
-  const currentValue = getStepValue(stepSels, stepIndex)
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -1505,7 +1558,61 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
               </Select>
             </div>
           )}
-          {(currentStep.kind === 'abilityScore' || currentStep.kind === 'spellcastingAbility') && (
+          {currentStep.kind === 'maneuvers' && (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground">{currentStep.label}</p>
+              {missingManeuvers.map((reference) => (
+                <Button
+                  type="button"
+                  key={reference}
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => toggleMulti(stepIndex, reference, currentStep.count)}
+                >
+                  Remove unavailable maneuver {reference}
+                </Button>
+              ))}
+              {!maneuvers.length && (
+                <p role="status" className="text-sm">
+                  No maneuvers are available in the current sources.
+                </p>
+              )}
+              <div className="max-h-64 overflow-y-auto divide-y divide-border rounded-md border">
+                {maneuvers.map((feature) => {
+                  const saved = maneuverSelections.find(
+                    (reference) =>
+                      getSpellReferenceKey(reference) === getSpellReferenceKey(feature.reference),
+                  )
+                  const checked = !!saved
+                  const taken = maneuverSelections.some(
+                    (ref) => getSpellNameKey(ref) === getSpellNameKey(feature.reference),
+                  )
+                  return (
+                    <label
+                      key={feature.reference}
+                      className="flex items-center gap-3 px-3 py-2 text-sm"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={
+                          !checked && (taken || maneuverSelections.length >= currentStep.count)
+                        }
+                        onChange={() =>
+                          toggleMulti(stepIndex, saved ?? feature.reference, currentStep.count)
+                        }
+                      />
+                      <span className="flex-1">{feature.name}</span>
+                      <Badge variant="outline">{feature.source}</Badge>
+                    </label>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+          {(currentStep.kind === 'abilityScore' ||
+            currentStep.kind === 'spellcastingAbility' ||
+            currentStep.kind === 'maneuverAbility') && (
             <AbilityScoreStep
               feat={feat}
               step={

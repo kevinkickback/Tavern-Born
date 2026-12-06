@@ -1,6 +1,11 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import { parseBackgrounds, parseFeats, parseItems } from '@/lib/5etools/parsers/basic'
+import {
+  parseBackgrounds,
+  parseFeats,
+  parseItems,
+  parseOptionalFeatures,
+} from '@/lib/5etools/parsers/basic'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { parseRaces } from '@/lib/5etools/parsers/races'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
@@ -8,6 +13,7 @@ import { prepareCharacterDownload, prepareLibraryDownload } from '@/lib/characte
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
+  commitFeatOptionsCommand,
   editFeatOptionsCommand,
   replaceBonusFeatSelectionsCommand,
   replaceFeatSelectionsCommand,
@@ -803,6 +809,94 @@ for (const [edition, core] of [
     await expect(page.getByText('Rune Shaper', { exact: true }).first()).toBeVisible()
   })
 }
+
+test('revised Martial Adept repairs a legacy pick and tracks the separate superiority die', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/optionalfeatures.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const fighter = parseClassDocument(read('class/class-fighter'), 'class/class-fighter.json')
+  const feat = parseFeats(read('feats')).find(
+    ({ name, source }) => name === 'Martial Adept' && source === 'PHB',
+  )!
+  const optionalfeatures = parseOptionalFeatures({
+    optionalfeature: read('optionalfeatures').optionalfeature.filter(
+      ({ name, source }: { name: string; source: string }) =>
+        source === 'XPHB' && ['Trip Attack', 'Precision Attack', 'Disarming Attack'].includes(name),
+    ),
+  })
+  const base = makeCharacterFixture({
+    name: 'Martial Adept repair',
+    originSystem: '2024',
+    allowedSources: ['XPHB'],
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 4 }],
+  })
+  const selected = applyCharacterCommandResult(
+    base,
+    replaceFeatSelectionsCommand(base, base.provenance, [
+      {
+        name: feat.name,
+        source: feat.source,
+        className: 'Fighter',
+        classSource: 'XPHB',
+        classLevel: 4,
+      },
+    ]),
+  )
+  const legacy = applyCharacterCommandResult(
+    selected,
+    commitFeatOptionsCommand(
+      selected,
+      selected.provenance,
+      { ...selected.feats[0], selectionKind: 'ordinary' },
+      { optionalFeature: 'Trip Attack' },
+    ),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'martial-adept-repair',
+    characters: [legacy],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      feats: [feat],
+      optionalfeatures,
+      classes: fighter.classes as Class5e[],
+      classFeatures: fighter.classFeatures as ClassFeature[],
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', year: 2024, group: 'core' },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, legacy.name)
+  await page.goto('/#/feats')
+  await page.getByRole('button', { name: 'Complete Setup', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Configure: Martial Adept' })
+  const next = setup.getByRole('button', { name: 'Next', exact: true })
+  await expect(setup.getByRole('checkbox', { name: /^Trip Attack/ })).toBeChecked()
+  await expect(next).toBeDisabled()
+  await setup.getByRole('checkbox', { name: /^Precision Attack/ }).check()
+  await expect(setup.getByRole('checkbox', { name: /^Disarming Attack/ })).toBeDisabled()
+  await next.click()
+  await setup.getByRole('button', { name: 'Dexterity', exact: true }).click()
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(setup).toBeHidden()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.feats[0].options).toEqual({
+    optionalFeatures: ['Trip Attack|XPHB', 'Precision Attack|XPHB'],
+    maneuverAbility: 'dex',
+  })
+  await page.goto('/#/details/conditions?section=resources')
+  const spend = page.getByRole('button', { name: 'Spend one Superiority Die (d6)' })
+  const restore = page.getByRole('button', { name: 'Restore one Superiority Die (d6)' })
+  await spend.click()
+  await expect(spend).toBeDisabled()
+  await restore.click()
+  await expect(spend).toBeEnabled()
+})
 
 test('revised Weapon Master changes the mastered weapon while retaining the ability increase', async ({
   page,

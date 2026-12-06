@@ -6,6 +6,7 @@ import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { buildBackgroundLookup, buildRaceLookup, buildSpellLookup } from '@/lib/5etools/lookups'
+import { isMartialAdept } from '@/lib/5etools/martialAdeptRules'
 import {
   deriveClassicBackgroundSetupSteps,
   deriveFeatOptionSteps,
@@ -63,6 +64,7 @@ import {
 } from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
 import { getLanguageChoiceOptions } from '@/lib/character/languageChoices'
+import { getMartialAdeptOptions } from '@/lib/character/martialAdept'
 import { getRevisedWeaponMasterPool } from '@/lib/character/revisedWeaponMaster'
 import {
   buildToolChoiceSlots,
@@ -481,7 +483,11 @@ export function hasReachableFeatSetup(
     feat,
     rules.feats,
     catalogs,
-    fixedBackgroundSpells || arcanaCasting || coreSpellSetup || isRevisedWeaponMaster(target)
+    fixedBackgroundSpells ||
+      arcanaCasting ||
+      coreSpellSetup ||
+      isRevisedWeaponMaster(target) ||
+      isMartialAdept(target)
       ? (lookups ?? {
           ...catalogs.featOriginLookups,
           classChoiceFeatureCatalogs: catalogs,
@@ -603,6 +609,16 @@ export function hasReachableFeatSetup(
           )
         case 'weaponMastery':
           return getRevisedWeaponMasterPool(effective, catalogs).length > 0
+        case 'maneuvers':
+          return (
+            new Set(
+              getMartialAdeptOptions(effective, feat, catalogs).map(({ name }) =>
+                normalizeKey(name),
+              ),
+            ).size >= step.count
+          )
+        case 'maneuverAbility':
+          return step.from.length > 0
         case 'featVariant':
           return step.options.some((variant) =>
             canChooseFeatSpells(

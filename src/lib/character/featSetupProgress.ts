@@ -12,6 +12,7 @@ import {
 import { isAuditedSkilledFeat, isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { hasCurrentFeatureSpellSemantics } from '@/lib/5etools/featureSpellSemantics'
 import { getInheritedFeatSpellRule } from '@/lib/5etools/inheritedFeatSpellRules'
+import { getMartialAdeptRule, isMartialAdept } from '@/lib/5etools/martialAdeptRules'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import {
   getRevisedWeaponMasterRule,
@@ -57,6 +58,7 @@ import { getResilientSaveGrant } from './featProficiencyChoices'
 import { getFeatSetupOwners } from './featSetupOwners'
 import { getInheritedSpellAbility, hasCompleteInheritedFeatOptions } from './inheritedFeatCasting'
 import { managedClassSpellId } from './managedClassSpellIdentity'
+import { getMartialAdeptSelections } from './martialAdept'
 import { validateRevisedWeaponMasterOption } from './revisedWeaponMaster'
 
 /** Supported Expertise can be configured independently; an options object is not completion. */
@@ -66,6 +68,10 @@ export function isFeatSetupComplete(
   expertiseApplied = true,
 ): boolean {
   if (!options) return false
+  if (feat && isMartialAdept(feat)) {
+    const rule = getMartialAdeptRule(feat)
+    return !!rule && !!options.maneuverAbility && options.optionalFeatures?.length === rule.count
+  }
   if (feat && isRevisedWeaponMaster(feat)) {
     const rule = getRevisedWeaponMasterRule(feat)
     return (
@@ -193,6 +199,32 @@ export function getFeatSetupStatus(
       )
     )
     return { options, saved: options !== undefined, sourceAvailable, applied: complete, complete }
+  }
+  if (isMartialAdept(target)) {
+    const feat = owner?.data
+    const sourceAvailable = !!(
+      owner &&
+      feat &&
+      getMartialAdeptRule(feat) &&
+      lookups &&
+      hasCurrentFeatCastingOwner(saved, owner, lookups)
+    )
+    const selection =
+      sourceAvailable && feat
+        ? getMartialAdeptSelections(
+            effective,
+            feat,
+            options,
+            catalogs ?? lookups?.classChoiceFeatureCatalogs,
+          )
+        : undefined
+    return {
+      options,
+      saved: options !== undefined,
+      sourceAvailable,
+      applied: !!selection?.picks.length,
+      complete: !!selection?.complete,
+    }
   }
   if (isCoreFeatSpellSetupTarget(saved, target)) {
     const sourceAvailable = !!(

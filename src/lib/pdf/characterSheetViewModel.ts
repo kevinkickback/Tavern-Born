@@ -9,6 +9,7 @@ import {
 } from '@/lib/5etools/entityResolvers'
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getItemRulesEntries } from '@/lib/5etools/itemTypeEntries'
+import { isMartialAdept } from '@/lib/5etools/martialAdeptRules'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
@@ -90,6 +91,7 @@ import {
 } from '@/lib/character/featureOptionSelections'
 import { isManagedClassSpellProfile } from '@/lib/character/managedClassSpellIdentity'
 import type { ManagedClassSpellStatus } from '@/lib/character/managedClassSpells'
+import { getCurrentMartialAdepts } from '@/lib/character/martialAdept'
 import {
   createOptionalClassFeatureActivity,
   getActiveOptionalClassFeatureDeclarations,
@@ -197,6 +199,7 @@ interface CharacterSheetClassResourceRow {
   restType: 'short' | 'long'
   owner?: { name: string; source: string }
   inherited?: boolean
+  featOwner?: true
 }
 
 interface CharacterSheetHitDieRow {
@@ -920,6 +923,11 @@ function getSheetFeats(
     character,
     currentLookups.classChoiceFeatureCatalogs,
   )
+  const maneuvers = new Map(
+    getCurrentMartialAdepts(character, currentLookups.classChoiceFeatureCatalogs).map(
+      ({ owner, setup }) => [owner.options, setup?.picks.map(({ name }) => name).join(', ')],
+    ),
+  )
   const selected: CharacterSheetViewModel['feats'] = [
     ...(character.feats ?? []),
     ...(character.specialFeats ?? []),
@@ -936,8 +944,9 @@ function getSheetFeats(
         isRevisedWeaponMaster(feat) &&
         feat.options?.weaponMastery &&
         exactStartingItemUid(feat.options.weaponMastery)
-      const selectedBenefit =
-        weapon && masteredWeapons.has(getClassChoiceOptionKey({ entityType: 'item', ...weapon }))
+      const selectedBenefit = isMartialAdept(feat)
+        ? maneuvers.get(feat.options)
+        : weapon && masteredWeapons.has(getClassChoiceOptionKey({ entityType: 'item', ...weapon }))
           ? weapon.name
           : undefined
       return { ...feat, description: summary ? `${summary}\n\n${rules}` : rules, selectedBenefit }
@@ -1506,8 +1515,8 @@ export function projectCharacterSheetViewModel(
         effectContext: calculationContext.effects.resolutionContext,
         unlimitedWildShape: !!unlimitedWildShape,
       },
-    ).map(
-      ({
+    ).map((resource) => {
+      const {
         id,
         label,
         max,
@@ -1518,7 +1527,8 @@ export function projectCharacterSheetViewModel(
         className,
         classSource,
         inherited,
-      }) => ({
+      } = resource
+      return {
         id,
         label,
         max,
@@ -1527,9 +1537,10 @@ export function projectCharacterSheetViewModel(
         restType,
         owner: { name: className, source: classSource },
         inherited,
+        ...('featOwner' in resource && { featOwner: true as const }),
         ...(usageText && { usageText }),
-      }),
-    ),
+      }
+    }),
     weaponRows: buildWeaponRows(actions),
     actions,
     spellRows: buildSpellRows(

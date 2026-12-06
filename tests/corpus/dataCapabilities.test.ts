@@ -25,6 +25,7 @@ import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
 import { auditSpellRouteMultiplicity } from '@/lib/5etools/spellRouteSources'
 import { buildItemLookup } from '@/lib/5etools/startingEquipment'
 import { getStrixhavenSpellRule } from '@/lib/5etools/strixhavenSpellRules'
+import { deriveCharacterActions } from '@/lib/calculations/actions'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import {
@@ -37,7 +38,7 @@ import { toClassProfileId } from '@/lib/calculations/spellProfiles.constants'
 import { getArcaneWarriorReplacementOptions } from '@/lib/character/arcanaFeatCasting'
 import { captureFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
 import { captureProgressionHistory } from '@/lib/character/characterProgressionHistory'
-import { changeQuickRitualUse } from '@/lib/character/characterRuntimeHistory'
+import { changeQuickRitualUse, changeRuntimePools } from '@/lib/character/characterRuntimeHistory'
 import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { getCharacterClassChoices } from '@/lib/character/classChoiceOptions'
@@ -69,6 +70,7 @@ import { getMagicInitiateReplacementChoices } from '@/lib/character/coreFeatCast
 import { getEpicBoonSlots, replaceEpicBoonSelection } from '@/lib/character/epicBoonSlots'
 import { getFeatProficiencyPickerPools } from '@/lib/character/featProficiencyChoices'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
+import { getMartialAdeptOptions } from '@/lib/character/martialAdept'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { getRevisedMagicInitiateLists } from '@/lib/character/revisedMagicInitiate'
 import { getRevisedWeaponMasterPool } from '@/lib/character/revisedWeaponMaster'
@@ -77,6 +79,7 @@ import { buildCompendiumEntries, filterCompendiumEntries } from '@/lib/compendiu
 import { renderEntriesToText } from '@/lib/entryText'
 import { buildItemDetailFields } from '@/lib/itemDetailFields'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
+import { getCharacterReadiness } from '@/lib/readiness/characterReadiness'
 import { normalizeSelectableAllowedSources } from '@/lib/sourceCompatibility'
 import { useCharacterStore } from '@/store/characterStore'
 import type { Feat5e, GameData, Item5e, Race5e } from '@/types/5etools'
@@ -1323,6 +1326,293 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       expect(context({ ...spent, ...restored.patch }).quickRitual?.used).toBe(false)
     }
   })
+
+  it.each([
+    '2014',
+    '2024',
+  ] as const)('learns two exact Martial Adept maneuvers and uses their chosen saving throw ability in %s', async (edition) => {
+    const classSource = edition === '2014' ? 'PHB' : 'XPHB'
+    const actor = makeCharacterFixture({
+      originSystem: edition,
+      allowedSources: ['PHB', classSource],
+      race: '',
+      background: '',
+      classProgression: [
+        {
+          name: 'Fighter',
+          source: classSource,
+          levels: 4,
+          subclass: 'Battle Master',
+          subclassSource: classSource,
+        },
+      ],
+      abilityScores: {
+        strength: 16,
+        dexterity: 14,
+        constitution: 10,
+        intelligence: 10,
+        wisdom: 10,
+        charisma: 10,
+      },
+    })
+    const rules = filterCharacterGameData(gameData, actor)
+    const makeLookups = (current: GameData) => ({
+      ...buildGameDataLookups(current),
+      featExpertiseFeats: current.feats,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(current),
+    })
+    const lookups = makeLookups(rules)
+    const feat = rules.feats.find(
+      ({ name, source }) => name === 'Martial Adept' && source === 'PHB',
+    )!
+    expect(deriveFeatOptionSteps(feat).map(({ kind }) => kind)).toEqual([
+      'maneuvers',
+      'maneuverAbility',
+    ])
+    const selected = applyCharacterCommandResult(
+      actor,
+      replaceFeatSelectionsCommand(actor, actor.provenance, [
+        {
+          name: feat.name,
+          source: feat.source,
+          className: 'Fighter',
+          classSource,
+          classLevel: 4,
+        },
+      ]),
+    )
+    const target = { ...selected.feats[0], selectionKind: 'ordinary' as const }
+    const legacy = applyCharacterCommandResult(
+      selected,
+      commitFeatOptionsCommand(selected, selected.provenance, target, {
+        optionalFeature: 'Trip Attack',
+      }),
+    )
+    const status = (character: Character, current = lookups) =>
+      getFeatSetupStatus(
+        character,
+        character,
+        target,
+        rules.feats,
+        current.classChoiceFeatureCatalogs,
+        current,
+      )
+    expect(status(legacy)).toMatchObject({ saved: true, complete: false, sourceAvailable: true })
+    const pool = getMartialAdeptOptions(legacy, feat, lookups.classChoiceFeatureCatalogs)
+    const getOption = (name: string) =>
+      (pool.find((row) => row.name === name && row.source === classSource) ??
+        pool.find((row) => row.name === name))!.reference
+    const trip = getOption('Trip Attack')
+    const precision = getOption('Precision Attack')
+    const confirm = (options: FeatOptionSelections) => {
+      const result = confirmFeatOptionsCommand(legacy, target, legacy.feats[0].options!, options, {
+        effectiveCharacter: legacy,
+        feats: rules.feats,
+        catalogs: lookups.classChoiceFeatureCatalogs,
+        lookups,
+      })
+      return characterPersistenceSchema.parse({
+        ...applyCharacterCommandResult(legacy, result),
+        history: appendCharacterHistory(
+          legacy.history,
+          captureFeatSetupHistory(result.featSetupChange),
+        ),
+      })
+    }
+    expect(() => confirm({ optionalFeatures: [trip, trip], maneuverAbility: 'dex' })).toThrow(
+      /two different/,
+    )
+    expect(() =>
+      confirm({ optionalFeatures: [`${trip}|extra`, precision], maneuverAbility: 'dex' }),
+    ).toThrow(/two different/)
+    expect(() =>
+      confirm({ optionalFeatures: [trip, 'Agonizing Blast|PHB'], maneuverAbility: 'dex' }),
+    ).toThrow(/two different/)
+    const trained = confirm({ optionalFeatures: [trip, precision], maneuverAbility: 'dex' })
+    expect(trained.feats[0].options).toEqual({
+      optionalFeatures: [trip, precision],
+      maneuverAbility: 'dex',
+    })
+    expect(status(trained).complete).toBe(true)
+    const readiness = getCharacterReadiness(trained, {
+      includeBuildChoices: true,
+      featsByKey: lookups.featsByKey,
+      calculation: createCharacterCalculationContext(trained, lookups, gameData.lookups),
+    })
+    expect(
+      readiness.buildChoices?.find(({ label }) => label === 'Martial Adept Options'),
+    ).toMatchObject({
+      status: 'complete',
+      selected: [trip, precision, 'Dexterity'],
+    })
+    const actions = (character: Character, current = lookups) =>
+      deriveCharacterActions(character, {
+        abilityModifiers: {
+          strength: 3,
+          dexterity: 2,
+          constitution: 0,
+          intelligence: 0,
+          wisdom: 0,
+          charisma: 0,
+        },
+        proficiencyBonus: 2,
+        classChoiceFeatureCatalogs: current.classChoiceFeatureCatalogs,
+      }).filter(({ source }) => source.kind === 'feat' && source.name.startsWith('Martial Adept'))
+    expect(actions(trained)).toEqual([
+      expect.objectContaining({ name: 'Trip Attack', save: { dc: 12 } }),
+      expect.objectContaining({ name: 'Precision Attack' }),
+    ])
+    const sheet = createCharacterSheetViewModel(trained, gameData.lookups!, lookups)
+    expect(sheet.feats).toContainEqual(
+      expect.objectContaining({
+        name: 'Martial Adept',
+        selectedBenefit: 'Trip Attack, Precision Attack',
+      }),
+    )
+    expect(sheet.classResourceRows).toContainEqual(
+      expect.objectContaining({
+        label: 'Superiority Die (d6)',
+        used: 0,
+        max: 1,
+        recovery: 'Restores all uses on a short or long rest',
+      }),
+    )
+    const die = sheet.classResourceRows.find(({ label }) => label === 'Superiority Die (d6)')!
+    const fighterPool = sheet.classResourceRows.find(
+      ({ id }) => id === 'fighter-battle-master-superiority-dice',
+    )
+    expect(fighterPool).toMatchObject({ used: 0, max: 4 })
+    const use = (character: Character, value: number) => {
+      const changed = changeRuntimePools(character, 'class-resource', [
+        {
+          id: die.id,
+          owner: { name: 'Martial Adept', source: 'PHB' },
+          label: die.label,
+          max: die.max,
+          value,
+        },
+      ])
+      return characterPersistenceSchema.parse({
+        ...character,
+        ...changed.patch,
+        history: appendCharacterHistory(character.history, changed.events),
+      })
+    }
+    const spent = use(trained, 0)
+    expect(spent.classResources?.[die.id]).toBe(0)
+    expect(spent.classResources?.[fighterPool!.id]).toBeUndefined()
+    expect(
+      createCharacterSheetViewModel(spent, gameData.lookups!, lookups).classResourceRows.find(
+        ({ id }) => id === die.id,
+      )?.used,
+    ).toBe(1)
+    expect(use(spent, 1).classResources?.[die.id]).toBe(1)
+    const bonus = applyCharacterCommandResult(
+      spent,
+      replaceBonusFeatSelectionsCommand(spent, spent.provenance, [feat]),
+    )
+    expect(actions(bonus).map(({ id }) => id)).toEqual(actions(spent).map(({ id }) => id))
+    const bonusTarget = { ...bonus.specialFeats![0], selectionKind: 'bonus' as const }
+    const configuredBonus = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        bonus,
+        confirmFeatOptionsCommand(
+          bonus,
+          bonusTarget,
+          {},
+          { optionalFeatures: [trip, getOption('Disarming Attack')], maneuverAbility: 'str' },
+          {
+            effectiveCharacter: bonus,
+            feats: rules.feats,
+            catalogs: lookups.classChoiceFeatureCatalogs,
+            lookups,
+          },
+        ),
+      ),
+    )
+    const tripActions = actions(configuredBonus).filter(({ name }) => name === 'Trip Attack')
+    expect(tripActions.map(({ save }) => save?.dc)).toEqual([12, 13])
+    expect(tripActions.map(({ source }) => source.name)).toEqual([
+      'Martial Adept · Fighter 4',
+      'Martial Adept · Bonus feat',
+    ])
+    expect(new Set(tripActions.map(({ id }) => id)).size).toBe(2)
+    expect(
+      createCharacterSheetViewModel(configuredBonus, gameData.lookups!, lookups)
+        .classResourceRows.filter(({ label }) => label.startsWith('Superiority Die (d6)'))
+        .map(({ label, used }) => [label, used]),
+    ).toEqual([
+      ['Superiority Die (d6) · Fighter 4', 1],
+      ['Superiority Die (d6) · Bonus feat', 0],
+    ])
+    const withdrawnBonus = applyCharacterCommandResult(
+      configuredBonus,
+      replaceBonusFeatSelectionsCommand(configuredBonus, configuredBonus.provenance, []),
+    )
+    expect(actions(withdrawnBonus)).toEqual(actions(spent))
+    const pdf = await PDFDocument.load(
+      await generateTestCharacterSheet(
+        createCharacterSheetViewModel(spent, gameData.lookups!, lookups),
+        `${edition}-official`,
+      ),
+    )
+    const featFields = pdf
+      .getForm()
+      .getFields()
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText() ?? ''] : []))
+    expect(
+      featFields.some(
+        (field) => field.includes('Trip Attack') && field.includes('Precision Attack'),
+      ),
+    ).toBe(true)
+    expect(featFields.some((field) => /Superiority Die \(d6\).*0\/1 available/s.test(field))).toBe(
+      true,
+    )
+    const withoutPrecision = makeLookups({
+      ...rules,
+      optionalfeatures: rules.optionalfeatures.filter((row) => {
+        const feature = row as { name: string; source: string }
+        return `${feature.name}|${feature.source}` !== precision
+      }),
+    })
+    expect(status(trained, withoutPrecision).complete).toBe(false)
+    expect(actions(trained, withoutPrecision).map(({ name }) => name)).toEqual(['Trip Attack'])
+    expect(actions(trained).map(({ name }) => name)).toEqual(['Trip Attack', 'Precision Attack'])
+    const recased = makeLookups({
+      ...rules,
+      optionalfeatures: rules.optionalfeatures.map((row) => {
+        const feature = row as { name: string; source: string }
+        return `${feature.name}|${feature.source}` === trip
+          ? { ...feature, name: 'TRIP ATTACK' }
+          : row
+      }),
+    })
+    expect(status(trained, recased).complete).toBe(true)
+    const withSpacedReference = characterPersistenceSchema.parse({
+      ...trained,
+      feats: [
+        {
+          ...trained.feats[0],
+          options: {
+            ...trained.feats[0].options,
+            optionalFeatures: [trip.replace('|', ' | '), precision],
+          },
+        },
+      ],
+    })
+    expect(actions(withSpacedReference, recased).map(({ id }) => id)).toEqual(
+      actions(trained).map(({ id }) => id),
+    )
+    const withoutFeat = makeLookups({
+      ...rules,
+      feats: rules.feats.filter((row) => row !== feat),
+    })
+    expect(actions(trained, withoutFeat)).toHaveLength(0)
+    expect(
+      createCharacterSheetViewModel(trained, gameData.lookups!, withoutFeat).classResourceRows,
+    ).not.toContainEqual(expect.objectContaining({ label: 'Superiority Die (d6)' }))
+    expect(trained.history?.entries.some(({ kind }) => kind === 'feat-setup')).toBe(true)
+  }, 12_000)
 
   it('learns and changes the revised Weapon Master property of a proficient base weapon', async () => {
     const source = 'XPHB'

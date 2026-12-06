@@ -125,6 +125,7 @@ function optionsValue(options: FeatOptionSelections = {}): Options {
   const abilityScore = options.abilityScore && normalizeAbilityName(options.abilityScore)
   const spellcastingClass = normalizeOwnerIdentity(options.spellcastingClass)
   const optionalFeature = normalizeOwnerIdentity(options.optionalFeature)
+  const optionalFeatures = exactSpells(options.optionalFeatures)
   const expertiseSkill = normalizeKey(options.expertiseSkill)
   return {
     ...(spellcastingClass && { spellcastingClass }),
@@ -139,6 +140,8 @@ function optionsValue(options: FeatOptionSelections = {}): Options {
     ...(weaponMastery && { weaponMastery: `${weaponMastery.name}|${weaponMastery.source}` }),
     ...(abilityScore && { abilityScore }),
     ...(optionalFeature && { optionalFeature }),
+    ...(optionalFeatures.length && { optionalFeatures }),
+    ...(options.maneuverAbility && { maneuverAbility: options.maneuverAbility }),
     ...(expertiseSkill && { expertiseSkill }),
   }
 }
@@ -150,12 +153,14 @@ export function sameFeatHistoryOptions(before: Options, after: Options) {
       spells: before.spells?.map((ref) => getSpellReferenceKey(ref)),
       ritualBookSpells: before.ritualBookSpells?.map((ref) => getSpellReferenceKey(ref)),
       weaponMastery: before.weaponMastery && getSpellReferenceKey(before.weaponMastery),
+      optionalFeatures: before.optionalFeatures?.map((ref) => getSpellReferenceKey(ref)),
     }) ===
     JSON.stringify({
       ...after,
       spells: after.spells?.map((ref) => getSpellReferenceKey(ref)),
       ritualBookSpells: after.ritualBookSpells?.map((ref) => getSpellReferenceKey(ref)),
       weaponMastery: after.weaponMastery && getSpellReferenceKey(after.weaponMastery),
+      optionalFeatures: after.optionalFeatures?.map((ref) => getSpellReferenceKey(ref)),
     })
   )
 }

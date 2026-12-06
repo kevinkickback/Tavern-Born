@@ -5,6 +5,7 @@ import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { getInheritedFeatSpellRule } from '@/lib/5etools/inheritedFeatSpellRules'
+import { isMartialAdept } from '@/lib/5etools/martialAdeptRules'
 import {
   getRevisedWeaponMasterRule,
   isRevisedWeaponMaster,
@@ -55,6 +56,7 @@ import {
   hasCompleteInheritedFeatOptions,
 } from '@/lib/character/inheritedFeatCasting'
 import { hasSameMagicInitiateFoundation } from '@/lib/character/magicInitiateProgression'
+import { getMartialAdeptSelections } from '@/lib/character/martialAdept'
 import { validateRevisedWeaponMasterOption } from '@/lib/character/revisedWeaponMaster'
 import type { ToolProficiencyPools } from '@/lib/character/toolProficiencyChoices'
 import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
@@ -102,6 +104,7 @@ export function confirmFeatOptionsCommand(
   const coreSpellSetup = isCoreFeatSpellSetupTarget(character, requested)
   const proficiencyFeat = hasAuditedFeatProficiencyTarget(requested)
   const weaponMastery = isRevisedWeaponMaster(requested)
+  const martialAdept = isMartialAdept(requested)
   const nativeHuman = character.provenance.choices.some(
     (choice) => choice.id === requested.provenanceChoiceId && isRevisedHumanFeatAddress(choice),
   )
@@ -113,7 +116,8 @@ export function confirmFeatOptionsCommand(
     coreSpellSetup ||
     proficiencyFeat ||
     nativeHuman ||
-    weaponMastery
+    weaponMastery ||
+    martialAdept
   const owner = needsOwner ? resolveFeatSetupOwner(character, feats, requested) : undefined
   const authority = skilled
     ? getSkilledSkillAuthority(
@@ -157,6 +161,25 @@ export function confirmFeatOptionsCommand(
         'Changing the mastered weapon keeps the original ability score increase.',
       )
   }
+  if (
+    martialAdept &&
+    Object.keys(selections).length &&
+    (!owner?.data ||
+      !lookups ||
+      !hasCurrentFeatCastingOwner(character, owner, lookups) ||
+      Object.keys(selections).some(
+        (key) => key !== 'optionalFeatures' && key !== 'maneuverAbility',
+      ) ||
+      !getMartialAdeptSelections(
+        effectiveCharacter,
+        owner.data,
+        selections,
+        catalogs ?? lookups.classChoiceFeatureCatalogs,
+      )?.complete)
+  )
+    throw new RangeError(
+      'Choose two different current maneuvers and Strength or Dexterity for their saving throw DC.',
+    )
   if (
     nativeHuman &&
     Object.keys(selections).length &&

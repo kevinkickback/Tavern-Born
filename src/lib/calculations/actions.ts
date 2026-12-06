@@ -50,6 +50,7 @@ import {
   getEffectiveClassChoiceFeatureRoutes,
 } from '@/lib/character/effectiveClassChoiceFeatures'
 import type { ManagedClassSpellStatus } from '@/lib/character/managedClassSpells'
+import { getCurrentMartialAdepts } from '@/lib/character/martialAdept'
 import {
   createOptionalClassFeatureActivity,
   getActiveOptionalClassFeatureDeclarations,
@@ -720,11 +721,37 @@ export function deriveCharacterActions(
   character: Character,
   context: CharacterActionProjectionContext,
 ): CharacterAction[] {
+  const maneuvers = getCurrentMartialAdepts(character, context.classChoiceFeatureCatalogs).flatMap(
+    ({ owner, setup, label }) =>
+      setup
+        ? setup.picks.map((feature) => {
+            const description = renderEntriesToText(feature.entries)
+            return {
+              id: `feat:martial-adept:${encodeURIComponent(owner.focusKey)}:${encodeURIComponent(getSpellReferenceKey(feature.reference))}`,
+              kind: inferRulesTextActionKind(description) ?? 'special',
+              name: feature.name,
+              description,
+              active: true,
+              source: {
+                kind: 'feat',
+                name: [owner.target.name, label].filter(Boolean).join(' · '),
+                source: owner.target.source,
+              },
+              ...(/saving throw/i.test(description) && {
+                save: {
+                  dc: 8 + context.proficiencyBonus + context.abilityModifiers[setup.ability],
+                },
+              }),
+            } satisfies CharacterAction
+          })
+        : [],
+  )
   return mergeCharacterActions(
     [
       ...deriveWeaponActions(character, context),
       ...deriveSpellActions(character, context.spellsByKey ?? {}, context),
       ...deriveRulesTextActions(character, context.race, context),
+      ...maneuvers,
     ],
     character.manualActions,
   )

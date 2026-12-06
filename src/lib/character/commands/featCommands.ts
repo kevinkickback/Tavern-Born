@@ -5,6 +5,7 @@ import {
 } from '@/lib/5etools/arcanaFeatSpellRules'
 import { isClassicWeaponMaster, isResilientFeat } from '@/lib/5etools/featProficiencyRules'
 import { buildSpellLookup } from '@/lib/5etools/lookups'
+import { isMartialAdept } from '@/lib/5etools/martialAdeptRules'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
@@ -26,6 +27,7 @@ import {
   hasClassFeatSpellSetup,
 } from '@/lib/character/classFeatChoices'
 import { hasSameMagicInitiateFoundation } from '@/lib/character/magicInitiateProgression'
+import { isPlainSpellReference } from '@/lib/character/managedClassSpellIdentity'
 import {
   getSavedRevisedMagicInitiateOwners,
   revisedMagicInitiateListCount,
@@ -666,6 +668,18 @@ export function commitFeatOptionsCommand(
     throw new RangeError('Replace Arcane Warrior cantrips through Level Up.')
   if (selections.magicInitiateReplacements !== undefined)
     throw new RangeError('Replace Magic Initiate spells through Level Up.')
+  if (
+    (selections.optionalFeatures !== undefined || selections.maneuverAbility !== undefined) &&
+    (!isMartialAdept(feat) ||
+      !selections.maneuverAbility ||
+      selections.optionalFeature !== undefined ||
+      selections.optionalFeatures?.length !== 2 ||
+      !selections.optionalFeatures.every(isPlainSpellReference) ||
+      new Set(selections.optionalFeatures.map(getSpellNameKey)).size !== 2)
+  )
+    throw new RangeError(
+      'Two distinct maneuvers and their saving throw ability require Martial Adept.',
+    )
   if (selections.weapons?.length && !isClassicWeaponMaster(feat))
     throw new RangeError('Weapon proficiency choices require the classic Weapon Master feat.')
   if (

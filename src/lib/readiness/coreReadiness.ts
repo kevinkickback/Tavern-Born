@@ -3,6 +3,7 @@ import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
+import { isMartialAdept } from '@/lib/5etools/martialAdeptRules'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
@@ -485,7 +486,8 @@ export function validateFeatSetup(
         isCoreFeatSpellSetupTarget(character, feat.target) ||
         isArcanaFeatCastingTarget(feat.target) ||
         hasAuditedFeatProficiencyTarget(feat.target) ||
-        isRevisedWeaponMaster(feat.target)
+        isRevisedWeaponMaster(feat.target) ||
+        isMartialAdept(feat.target)
           ? getFeatSetupStatus(
               character,
               character,
@@ -522,10 +524,17 @@ export function validateFeatSetup(
                 ...(options.tools ?? []),
                 ...(options.weapons ?? []),
                 ...(options.spells ?? []),
+                ...(options.optionalFeatures ?? []),
                 ...[
                   options.abilityScore,
                   options.expertiseSkill,
                   options.optionalFeature,
+                  options.weaponMastery,
+                  options.maneuverAbility === 'str'
+                    ? 'Strength'
+                    : options.maneuverAbility === 'dex'
+                      ? 'Dexterity'
+                      : undefined,
                   options.spellcastingClass,
                   options.spellcastingAbility,
                   options.featVariant,
