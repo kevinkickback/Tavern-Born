@@ -117,7 +117,7 @@ function BonusSelect({
       <span className="shrink-0 text-xs font-semibold text-muted-foreground">+{amount}</span>
       <Select value={selected} disabled={disabled} onValueChange={onChange}>
         <SelectTrigger
-          className="h-8 min-w-0 flex-1 gap-1 border-0 bg-transparent px-1 text-xs shadow-none focus:ring-0"
+          className="h-8 min-w-0 flex-1 gap-1 border-0 bg-transparent px-1 text-xs shadow-none focus:ring-0 *:data-[slot=select-value]:grow *:data-[slot=select-value]:justify-center"
           aria-label={label}
         >
           <SelectValue placeholder="Ability" />
