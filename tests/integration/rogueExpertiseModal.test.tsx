@@ -135,7 +135,7 @@ test('Knowledge grants proficiency with Expertise and Class edits the same pair 
   fireEvent.click(
     within(screen.getByRole('group', { name: 'Blessings of Knowledge expertise' })).getByRole(
       'button',
-      { name: 'Edit' },
+      { name: 'Change' },
     ),
   )
   expect(modal().getByText('Each selected skill gains proficiency and Expertise.')).toBeTruthy()
@@ -182,7 +182,7 @@ test.each([
   const build = within(await screen.findByRole('region', { name: 'Build selections' }))
   const skills = build.getByRole('button', { name: /^Skill Proficiencies\s*0 \/ 1 required$/ })
   if (skills.getAttribute('aria-expanded') === 'false') fireEvent.click(skills)
-  expect(build.getByRole('button', { name: /^Select / })).toBeTruthy()
+  expect(build.getByRole('button', { name: /^Choose / })).toBeTruthy()
 })
 
 test('Class modal admits a skill after its feat source is suspended and preserves that saved owner on restoration', async () => {
@@ -235,7 +235,9 @@ test('Class modal admits a skill after its feat source is suspended and preserve
   mount({ ...f, character: selected })
   await openLevel(1)
   fireEvent.click(
-    within(screen.getByRole('group', { name: 'Expertise' })).getByRole('button', { name: 'Edit' }),
+    within(screen.getByRole('group', { name: 'Expertise' })).getByRole('button', {
+      name: 'Change',
+    }),
   )
   fireEvent.click(await option('Stealth'))
   await confirm()

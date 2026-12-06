@@ -18,7 +18,7 @@ export async function openOverviewSetupLink(name: RegExp) {
 export async function openBuildChoice(label: string) {
   const matches = (button: Element | null) => {
     const name = button?.getAttribute('aria-label')
-    return name === `Select ${label}` || name === `Change ${label}`
+    return name === `Choose ${label}` || name === `Change ${label}`
   }
   const focused = document.activeElement
   const action = matches(focused) ? focused : (await screen.findAllByRole('button')).find(matches)

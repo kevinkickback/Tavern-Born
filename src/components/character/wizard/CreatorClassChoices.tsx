@@ -154,10 +154,9 @@ export function CreatorClassChoices({
             size="sm"
             variant="outline"
             className={choicePickerButtonClass}
-            aria-label={`${selected ? 'Edit' : 'Choose'} ${title}`}
             onClick={() => setPickerOpen(true)}
           >
-            {selected ? 'Edit' : 'Choose'}
+            {selected ? 'Change' : 'Choose'} {title.toLowerCase()}
           </Button>
         </RaceChoiceRow>
       )}

@@ -73,6 +73,7 @@ interface Props {
   acquisitionSlots?: readonly [ManagedClassSpellSlot, ...ManagedClassSpellSlot[]]
   editSlots?: readonly ManagedClassSpellSlot[]
   showReplacements?: boolean
+  finishLabel?: string
   returnFocusRef?: RefObject<HTMLElement | null>
 }
 
@@ -90,6 +91,7 @@ export function ManagedClassSpellsDialog({
   acquisitionSlots,
   editSlots,
   showReplacements = true,
+  finishLabel = 'Apply spell choices',
   returnFocusRef,
 }: Props) {
   // The opening snapshot owns expected lifetimes until Finish or Cancel.
@@ -180,7 +182,10 @@ export function ManagedClassSpellsDialog({
     }))
   }
   const [replacementOrdinal, setReplacementOrdinal] = useState(
-    () => rows.find((row) => row.slot[1] === 'subclass-spell-replacement' && row.old)?.slot[4],
+    () =>
+      rows.find(
+        (row) => row.slot[1] === 'subclass-spell-replacement' && row.old && !row.old.cleared,
+      )?.slot[4],
   )
   const changeBonusOutgoing = (ordinal: number | undefined) => {
     setReplacementOrdinal(ordinal)
@@ -193,6 +198,15 @@ export function ManagedClassSpellsDialog({
       ),
     }))
   }
+  const hasPendingReplacement = rows.some(({ slot, target }) => {
+    if (target) return false
+    if (slot[1] === 'subclass-spell-replacement') return slot[4] === replacementOrdinal
+    return (
+      slot[1] === 'class-level-spell-replacement' &&
+      outgoingSlots[getManagedClassSpellFeatureLabel(slot) ?? 'Replace a spell'] ===
+        managedClassSpellId(slot)
+    )
+  })
   const replacementOptions = rows.flatMap((row) => {
     const rule = getClassicSorcererReplacementRule(row.slot)
     if (!rule) return []
@@ -449,7 +463,7 @@ export function ManagedClassSpellsDialog({
               {entry.name} spells at level {level}
             </DialogTitle>
             <DialogDescription>
-              Choose each spell. Save these changes together with Finish.
+              Choose each spell, then apply your choices together.
             </DialogDescription>
           </DialogHeader>
           <div className="max-h-[60vh] space-y-3 overflow-y-auto">
@@ -666,15 +680,8 @@ export function ManagedClassSpellsDialog({
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button
-              disabled={levelReplacementRows.some(
-                (row) =>
-                  outgoingSlots[getManagedClassSpellFeatureLabel(row.slot) ?? 'Replace a spell'] ===
-                    managedClassSpellId(row.slot) && !row.target,
-              )}
-              onClick={confirm}
-            >
-              Finish
+            <Button disabled={hasPendingReplacement} onClick={confirm}>
+              {finishLabel}
             </Button>
           </DialogFooter>
         </DialogContent>

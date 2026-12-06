@@ -158,7 +158,7 @@ export function MovementModal({ open, onOpenChange, trigger }: MovementModalProp
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Lightning className="size-5 text-primary" weight="fill" />
-            Manage Movement
+            Manage movement
           </DialogTitle>
           <DialogDescription>
             Review your character’s movement, add speed bonuses or penalties, and set exact speeds.

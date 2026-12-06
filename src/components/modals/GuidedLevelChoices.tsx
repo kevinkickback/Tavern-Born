@@ -60,6 +60,7 @@ import { useClassAsiFeatController } from '@/pages/build/class/hooks/useClassAsi
 import { useClassChoiceController } from '@/pages/build/class/hooks/useClassChoiceController'
 import { useClassSpellChoiceController } from '@/pages/build/class/hooks/useClassSpellChoiceController'
 import { getCreatorClassSpellStatus } from '@/pages/build/class/model/creatorClassSpellStatus'
+import { classSpellPickerLabel, isEarnedSpellChoice } from '@/pages/build/class/model/levelsUtils'
 import { getClassChoiceGainCount } from '@/pages/build/class/model/pageUtils'
 import type { OptionalFeatureLike } from '@/types/5etools'
 import type { Character, CharacterClassEntry } from '@/types/character'
@@ -329,7 +330,11 @@ export function GuidedLevelChoices({
     !spellStatus.complete ||
     hasSeparateSpellEdits) && (
     <Button size="sm" variant="outline" onClick={() => setSpellPicker('spells')}>
-      {spellsChosen.length > 0 ? 'Edit spells' : 'Choose spells'}
+      {classSpellPickerLabel(
+        spellGain,
+        spellsChosen.some(({ choice }) => isEarnedSpellChoice(choice.slot)),
+        'separate',
+      )}
     </Button>
   )
   const spellDetail =
@@ -394,7 +399,7 @@ export function GuidedLevelChoices({
     <>
       {showAsiAction && (
         <Button size="sm" variant="outline" onClick={() => asi.setAsiPickerLevel(level)}>
-          {abilityChoice ? 'Edit ability scores' : 'Improve ability scores'}
+          {abilityChoice ? 'Reassign bonuses' : 'Assign bonuses'}
         </Button>
       )}
       {showFeatAction && (
@@ -406,7 +411,7 @@ export function GuidedLevelChoices({
             asi.setFeatPickerOpen(true)
           }}
         >
-          {chosenFeat ? 'Edit feat' : 'Choose feat'}
+          {chosenFeat ? 'Change feat' : 'Choose feat'}
         </Button>
       )}
       {abilityChoice && (
@@ -504,12 +509,12 @@ export function GuidedLevelChoices({
                   <Button
                     size="sm"
                     variant="outline"
-                    aria-label={`${picked ? 'Edit' : 'Choose'} ${choice.label}`}
+                    aria-label={`${picked ? 'Change' : 'Choose'} ${choice.label}`}
                     onClick={() =>
                       choices.open(choice, progressive === undefined ? undefined : level)
                     }
                   >
-                    {picked ? 'Edit' : 'Choose'}
+                    {picked ? 'Change' : 'Choose'}
                   </Button>
                 </>
               )
@@ -752,6 +757,7 @@ export function GuidedLevelChoices({
           statuses={calculation.managedClassSpellStatuses}
           editSlots={spellPicker === 'replacement' ? replacementSlots : undefined}
           showReplacements={spellPicker === 'replacement'}
+          finishLabel={spellPicker === 'replacement' ? 'Finish' : undefined}
           onFinish={casting.finishClassSpellChoices}
           onOpenChange={(open) => {
             if (!open) setSpellPicker(null)

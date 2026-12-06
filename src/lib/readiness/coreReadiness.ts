@@ -14,7 +14,7 @@ import {
   buildChoiceKey,
   buildChoiceOwner,
   buildChoiceSource,
-  buildProvenanceLabels,
+  buildProvenanceChoiceTypes,
   type CollectBuildChoice,
 } from '@/lib/character/buildChoices'
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
@@ -242,7 +242,7 @@ export function validateProvenanceChoices(
     const ownerName = getRacialSourceDisplayName(character, tag)
     const section = sectionByDomain[domain]
     if (collect && canShowInBuild) {
-      const title = buildProvenanceLabels[domain]
+      const title = buildProvenanceChoiceTypes[domain]
       const scope =
         tag.sourceType === 'race' || tag.sourceType === 'subrace'
           ? 'race'
@@ -490,7 +490,7 @@ export function validateFeatSetup(
           ...buildChoiceOwner('feat', data.name, data.source),
           detail: feat.className ? `${feat.className} · Level ${feat.classLevel}` : undefined,
           label: `${data.name} Options`,
-          type: 'Feat Options',
+          type: buildProvenanceChoiceTypes.featOptions,
           required: true,
           status: complete ? 'complete' : options ? 'invalid' : 'incomplete',
           selected: options

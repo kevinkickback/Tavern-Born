@@ -16,11 +16,11 @@ async function open(page: Page, label: string) {
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Level 1 options' })).toBeVisible()
   await page
-    .getByRole('button', { name: `Edit ${label}`, exact: true })
+    .getByRole('button', { name: `Change ${label}`, exact: true })
     .or(
       page
         .getByRole('group', { name: label, exact: true })
-        .getByRole('button', { name: /^(Choose|Edit|Review saved choice)$/ }),
+        .getByRole('button', { name: /^(Choose|Change|Review saved choice)$/ }),
     )
     .click()
   return page.getByRole('dialog')
@@ -88,7 +88,7 @@ test('Mystic replaces a bonus discipline in Level Up and restores it on level re
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   const controls = page.getByRole('group', { name: 'Class level controls' })
   await controls.getByRole('button', { name: 'Add a level to Mystic', exact: true }).first().click()
-  const confirm = page.getByRole('dialog', { name: 'Confirm Level Up' })
+  const confirm = page.getByRole('dialog', { name: 'Confirm level up' })
   await expect(confirm).toBeVisible()
   const activate = (id: string) =>
     page.evaluate(async (characterId) => {
@@ -107,7 +107,7 @@ test('Mystic replaces a bonus discipline in Level Up and restores it on level re
   await page.getByRole('option', { name: new RegExp(initial[0].name) }).click()
   await confirm.getByRole('combobox', { name: 'New discipline' }).click()
   await page.getByRole('option', { name: new RegExp(incoming.name) }).click()
-  await confirm.getByRole('button', { name: 'Confirm Level Up' }).click()
+  await confirm.getByRole('button', { name: 'Confirm level up' }).click()
   await expect(confirm).toBeHidden()
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   const saved = async () =>

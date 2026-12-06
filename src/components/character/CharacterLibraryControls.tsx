@@ -192,7 +192,7 @@ export function CharacterLibraryControls({
             )}
           >
             <CheckSquare className="size-4 shrink-0" aria-hidden="true" />
-            {selectionMode ? 'Cancel Selection' : 'Select Multiple'}
+            {selectionMode ? 'Cancel selection' : 'Select multiple'}
           </button>
         )}
       </section>

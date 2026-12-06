@@ -356,7 +356,7 @@ describe('SpellSelectionModal identity', () => {
     )
     await waitFor(() => expect(screen.getByText('Mage Hand')).toBeTruthy())
     expect(screen.getByText('Mage Hand').closest('button')?.disabled).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Mage Hand (XPHB)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Deselect Mage Hand (XPHB)' }))
     expect(screen.getByText('Mage Hand').closest('button')?.disabled).toBe(false)
     fireEvent.click(screen.getByText('Mage Hand'))
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
@@ -404,7 +404,7 @@ describe('SpellSelectionModal identity', () => {
     await waitFor(() => expect(screen.getByText('Dancing Lights')).toBeTruthy())
     expect(screen.getByText('Dancing Lights').closest('button')?.disabled).toBe(true)
     if (remove) {
-      fireEvent.click(screen.getByRole('button', { name: 'Remove Mage Hand (XPHB)' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Deselect Mage Hand (XPHB)' }))
       expect(screen.getByText('Dancing Lights').closest('button')?.disabled).toBe(false)
       fireEvent.click(screen.getByText('Dancing Lights'))
     }

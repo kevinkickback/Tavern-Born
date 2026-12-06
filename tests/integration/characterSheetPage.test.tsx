@@ -133,7 +133,7 @@ describe('CharacterSheetPage', () => {
     expect((screen.getByRole('button', { name: 'Regenerate' }) as HTMLButtonElement).disabled).toBe(
       true,
     )
-    expect(screen.getByRole('button', { name: 'Generate Preview' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Generate preview' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Download PDF' })).toBeTruthy()
     expect(within(header).queryByRole('button', { name: 'Zoom in' })).toBeNull()
     expect(
@@ -659,7 +659,7 @@ describe('CharacterSheetPage', () => {
     useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
     renderPage()
 
-    await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
+    await user.click(screen.getByRole('button', { name: 'Generate preview' }))
     await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
     await user.click(screen.getByText(/Restore the source for Human/))
     expect(screen.getByText(/selected race or species cannot be resolved/)).toBeTruthy()
@@ -667,7 +667,7 @@ describe('CharacterSheetPage', () => {
     expect(screen.getByText(/A faction name alone/)).toBeTruthy()
     expect(screen.queryByText('Name the character')).toBeNull()
     expect(screen.queryByText(/^\d+ to review$/)).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Download PDF' }))
+    await user.click(screen.getByRole('button', { name: 'Save PDF' }))
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(savePdfFile).toHaveBeenCalledExactlyOnceWith(
       'Unnamed Character.pdf',
@@ -684,17 +684,17 @@ describe('CharacterSheetPage', () => {
         gameData: { ...restored, lookups: buildGameDataLookups(restored) },
       })
     })
-    await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
+    await user.click(screen.getByRole('button', { name: 'Generate preview' }))
     await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
     expect(screen.queryByText('Organization emblem is missing')).toBeNull()
     expect(screen.queryByText(/Restore the source for Human/)).toBeNull()
   })
 
-  test('dismisses the Optional Pages hint when the menu is opened and remembers it across visits', async () => {
+  test('dismisses the Optional pages hint when the menu is opened and remembers it across visits', async () => {
     const user = userEvent.setup()
     const first = renderPage()
     expect(screen.getByRole('button', { name: 'Dismiss PDF options hint' })).toBeTruthy()
-    screen.getByRole('button', { name: 'Optional Pages' }).focus()
+    screen.getByRole('button', { name: 'Optional pages' }).focus()
     await user.keyboard('{Enter}')
     expect(screen.queryByRole('button', { name: 'Dismiss PDF options hint' })).toBeNull()
     expect(isHintDismissed('character-sheet-options-v2')).toBe(true)
@@ -738,7 +738,7 @@ describe('CharacterSheetPage', () => {
     try {
       const user = userEvent.setup()
       renderPage()
-      await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
+      await user.click(screen.getByRole('button', { name: 'Generate preview' }))
       await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
       await user.click(screen.getByRole('button', { name: 'Download PDF' }))
       expect(screen.queryByRole('alertdialog')).toBeNull()
@@ -758,7 +758,7 @@ describe('CharacterSheetPage', () => {
   test('changing optional pages invalidates the preview and passes choices to export', async () => {
     const user = userEvent.setup()
     renderPage()
-    await user.click(screen.getByRole('button', { name: 'Optional Pages' }))
+    await user.click(screen.getByRole('button', { name: 'Optional pages' }))
     expect(
       screen.getByRole('menuitemcheckbox', { name: 'Companion page' }).getAttribute('data-state'),
     ).toBe('unchecked')
@@ -766,18 +766,18 @@ describe('CharacterSheetPage', () => {
       screen.getByRole('menuitemcheckbox', { name: 'Notes page' }).getAttribute('data-state'),
     ).toBe('checked')
     await user.keyboard('{Escape}')
-    await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
+    await user.click(screen.getByRole('button', { name: 'Generate preview' }))
     await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
-    await user.click(screen.getByRole('button', { name: 'Optional Pages' }))
+    await user.click(screen.getByRole('button', { name: 'Optional pages' }))
     await user.click(screen.getByRole('menuitemcheckbox', { name: 'Notes page' }))
-    expect(screen.getByRole('menu', { name: 'Optional Pages' })).toBeTruthy()
+    expect(screen.getByRole('menu', { name: 'Optional pages' })).toBeTruthy()
     await user.keyboard('{Escape}')
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Optional Pages' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Optional pages' }))
     expect(screen.queryByText('PDF preview')).toBeNull()
     expect(
       (screen.getByRole('button', { name: 'Download PDF' }) as HTMLButtonElement).disabled,
     ).toBe(true)
-    await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
+    await user.click(screen.getByRole('button', { name: 'Generate preview' }))
     await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
     expect(vi.mocked(generateFilledCharacterSheetPdf).mock.calls.slice(-1)[0]?.[3]?.pages).toEqual({
       notes: false,
@@ -808,8 +808,8 @@ describe('CharacterSheetPage', () => {
         <CharacterSheetPage templateId="2024-official" />
       </MemoryRouter>,
     )
-    expect(screen.getByRole('button', { name: 'Optional Pages' })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
+    expect(screen.getByRole('button', { name: 'Optional pages' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Generate preview' }))
     await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
     expect(screen.getByText('Additional spellcasting abilities left out of this PDF')).toBeTruthy()
     expect(screen.queryByText('Backstory was shortened on this sheet')).toBeNull()
@@ -823,13 +823,13 @@ describe('CharacterSheetPage', () => {
         new Error('Template unavailable'),
       )
       renderPage()
-      await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
+      await user.click(screen.getByRole('button', { name: 'Generate preview' }))
       await screen.findByText('Template unavailable')
       expect(screen.queryByText('PDF preview')).toBeNull()
       expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Download PDF' }).disabled).toBe(
         true,
       )
-      await user.click(screen.getByRole('button', { name: 'Try Again' }))
+      await user.click(screen.getByRole('button', { name: 'Try again' }))
       await screen.findByText('PDF preview')
       expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Download PDF' }).disabled).toBe(
         false,
@@ -859,7 +859,7 @@ describe('CharacterSheetPage', () => {
         <CharacterSheetPage templateId="2014-official" />
       </MemoryRouter>,
     )
-    await user.click(screen.getByRole('button', { name: 'Optional Pages' }))
+    await user.click(screen.getByRole('button', { name: 'Optional pages' }))
     expect(
       screen.getByRole('menuitemcheckbox', { name: 'Notes page' }).getAttribute('data-state'),
     ).toBe('unchecked')
@@ -869,7 +869,7 @@ describe('CharacterSheetPage', () => {
     const user = userEvent.setup()
     equipLongsword()
     renderPage()
-    await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
+    await user.click(screen.getByRole('button', { name: 'Generate preview' }))
     await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
     await user.click(screen.getByRole('button', { name: 'Customize PDF' }))
     expect(screen.queryByRole('checkbox', { name: /Longsword/ })).toBeNull()
@@ -927,7 +927,7 @@ describe('CharacterSheetPage', () => {
     const before = { ...initial, ...spell.characterPatch, provenance: spell.provenanceUpdate }
     useCharacterStore.setState({ activeCharacter: before })
     const first = renderPage(templateId)
-    await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
+    await user.click(screen.getByRole('button', { name: 'Generate preview' }))
     await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
     await user.click(screen.getByRole('button', { name: 'Customize PDF' }))
     screen.getByRole('combobox', { name: 'Rules descriptions' }).focus()
@@ -955,7 +955,7 @@ describe('CharacterSheetPage', () => {
     )
     expect(screen.getByRole('combobox', { name: 'Spell layout' }).textContent).toBe(combinedLabel)
     await user.click(screen.getByRole('button', { name: 'Done' }))
-    await user.click(screen.getByRole('button', { name: 'Generate Preview' }))
+    await user.click(screen.getByRole('button', { name: 'Generate preview' }))
     await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
     expect(vi.mocked(generateFilledCharacterSheetPdf).mock.calls.slice(-1)[0]?.[3]?.text).toEqual({
       descriptions: 'names',

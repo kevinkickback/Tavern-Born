@@ -535,7 +535,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
         <DialogHeader className="-mx-6 -mt-6 shrink-0 border-b border-border bg-surface-raised px-6 py-4 pr-12">
           <div className="flex items-center gap-2 text-left">
             <Scroll className="size-5 shrink-0 text-primary" weight="duotone" aria-hidden />
-            <DialogTitle className="shrink-0">Level Up</DialogTitle>
+            <DialogTitle className="shrink-0">Level up</DialogTitle>
             {character && (
               <span className="min-w-0 truncate text-sm text-muted-foreground">
                 {character.name}

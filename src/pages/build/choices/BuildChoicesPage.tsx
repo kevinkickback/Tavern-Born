@@ -1,4 +1,25 @@
-import { CaretRight, ClipboardText, FunnelSimple, WarningCircle } from '@phosphor-icons/react'
+import {
+  Barbell,
+  CaretRight,
+  Chats,
+  ClipboardText,
+  FunnelSimple,
+  type Icon,
+  IdentificationCard,
+  ListChecks,
+  MagicWand,
+  Medal,
+  PersonSimple,
+  Shield,
+  ShieldCheck,
+  Sparkle,
+  Star,
+  Sword,
+  Translate,
+  TrendUp,
+  WarningCircle,
+  Wrench,
+} from '@phosphor-icons/react'
 import {
   lazy,
   Suspense,
@@ -32,6 +53,7 @@ import {
   type BuildChoice,
   buildChoiceDestination,
   buildProficiencyChoiceTypes,
+  buildProvenanceChoiceTypes,
   findBuildChoice,
   needsBuildAttention,
 } from '@/lib/character/buildChoices'
@@ -89,8 +111,53 @@ const typeOrder = new Map(
     'Spells',
   ].map((label, index) => [label, index]),
 )
+const choiceTypeIcons = new Map<string, Icon>([
+  [buildProficiencyChoiceTypes.languages, Translate],
+  [buildProficiencyChoiceTypes.tools, Wrench],
+  [buildProficiencyChoiceTypes.skills, ListChecks],
+  [buildProficiencyChoiceTypes.armor, Shield],
+  [buildProficiencyChoiceTypes.weapons, Sword],
+  [buildProficiencyChoiceTypes.expertise, Star],
+  [buildProficiencyChoiceTypes.savingThrows, ShieldCheck],
+  [buildProficiencyChoiceTypes['skill-or-language'], Chats],
+  [buildProvenanceChoiceTypes.feats, Medal],
+  [buildProvenanceChoiceTypes.featOptions, Medal],
+  [buildProvenanceChoiceTypes.spells, MagicWand],
+  [buildProvenanceChoiceTypes.features, Sparkle],
+  ['Ability Scores', Barbell],
+  ['Traits', PersonSimple],
+  ['Features', Sparkle],
+  ['Optional Features', Sparkle],
+  ['Advancement', TrendUp],
+  ['Feats', Medal],
+  ['Spells', MagicWand],
+])
+const choiceSourceIcons: Record<BuildChoice['sourceType'], Icon> = {
+  race: PersonSimple,
+  subrace: PersonSimple,
+  class: Sword,
+  subclass: Sword,
+  background: IdentificationCard,
+  feat: Medal,
+  optionalFeature: Sparkle,
+  manual: ClipboardText,
+  ASI: TrendUp,
+}
 const sessionViews = new Map<string, View>()
 const noChoices: readonly BuildChoice[] = []
+
+function choiceAction(choice: BuildChoice) {
+  const kind = choice.editor?.kind
+  if (kind === 'feat-setup') {
+    return choice.status === 'complete' ? 'Edit feat options' : 'Complete setup'
+  }
+  if (kind === 'race-ability' || kind === 'background-ability') {
+    return choice.selected.length > 0 ? 'Reassign' : 'Assign'
+  }
+  const hasChoice =
+    choice.status === 'complete' || (choice.selected.length > 0 && choice.status !== 'incomplete')
+  return hasChoice ? 'Change' : 'Choose'
+}
 
 function groupKey(choice: BuildChoice, groupBy: GroupBy) {
   return groupBy === 'source' ? `source:${choice.sourceKey}` : `type:${choice.type}`
@@ -116,7 +183,14 @@ function matches(choice: BuildChoice, view: View) {
 function groupChoices(choices: readonly BuildChoice[], view: View) {
   const groups = new Map<
     string,
-    { key: string; label: string; rows: BuildChoice[]; required: number; complete: number }
+    {
+      key: string
+      label: string
+      icon: Icon
+      rows: BuildChoice[]
+      required: number
+      complete: number
+    }
   >()
   for (const choice of choices) {
     const key = groupKey(choice, view.groupBy)
@@ -125,6 +199,10 @@ function groupChoices(choices: readonly BuildChoice[], view: View) {
       group = {
         key,
         label: view.groupBy === 'source' ? choice.sourceHeading : choice.type,
+        icon:
+          view.groupBy === 'source'
+            ? choiceSourceIcons[choice.sourceType]
+            : (choiceTypeIcons.get(choice.type) ?? ClipboardText),
         rows: [],
         required: 0,
         complete: 0,
@@ -380,6 +458,7 @@ function CharacterBuild({ characterId }: { characterId: string }) {
               <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3">
                 {groups.map((group) => {
                   const expanded = view.expanded.has(group.key)
+                  const GroupIcon = group.icon
                   return (
                     <section key={group.key} className="min-w-0">
                       <h3>
@@ -397,12 +476,10 @@ function CharacterBuild({ characterId }: { characterId: string }) {
                             expanded && 'border-primary/35 bg-primary/10 hover:bg-primary/15',
                           )}
                         >
-                          <CaretRight
+                          <GroupIcon
                             aria-hidden
-                            className={cn(
-                              'size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none',
-                              expanded && 'rotate-90 text-primary',
-                            )}
+                            weight="duotone"
+                            className="size-4 shrink-0 text-primary"
                           />
                           <span className="min-w-0 flex-1 wrap-anywhere text-sm font-semibold">
                             {group.label}
@@ -412,16 +489,20 @@ function CharacterBuild({ characterId }: { characterId: string }) {
                               ? `${group.complete} / ${group.required} required`
                               : 'Optional'}
                           </span>
+                          <CaretRight
+                            aria-hidden
+                            className={cn(
+                              'size-4 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none',
+                              expanded && 'rotate-90 text-primary',
+                            )}
+                          />
                         </button>
                       </h3>
                       {expanded && (
                         <ul className="@container divide-y divide-border/80">
                           {group.rows.map((choice) => {
                             const descriptionId = `${rowDescriptionPrefix}-${encodeURIComponent(choice.id)}`
-                            const action =
-                              choice.selected.length || choice.status === 'complete'
-                                ? 'Change'
-                                : 'Select'
+                            const action = choiceAction(choice)
                             return (
                               <li
                                 key={choice.id}
@@ -484,7 +565,11 @@ function CharacterBuild({ characterId }: { characterId: string }) {
                                     size="sm"
                                     type="button"
                                     variant="outline"
-                                    aria-label={`${action} ${choice.label}`}
+                                    aria-label={
+                                      choice.editor.kind === 'feat-setup'
+                                        ? `${action} for ${choice.label}`
+                                        : `${action} ${choice.label}`
+                                    }
                                     aria-describedby={descriptionId}
                                     onClick={() => {
                                       setLeftCollapsed(false)

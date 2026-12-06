@@ -144,7 +144,7 @@ export function NativeRacialSpellControls({
             (other) => other.id !== choice.id && !!other.isCantrip === !!choice.isCantrip,
           )
           const choiceTitle = repeated ? `${title} · Choice ${index + 1}` : title
-          const action = isWorkbench && !choice.selected.length ? 'Choose' : 'Edit'
+          const action = choice.selected.length ? 'Change' : 'Choose'
           const controls = (
             <>
               <Button

@@ -164,7 +164,7 @@ export function BuildClassSubclassSection({
           className={choicePickerButtonClass}
           onClick={() => onConfigure(choice)}
         >
-          {(selectedViewsByChoiceId.get(choice.id)?.length ?? 0) > 0 ? 'Edit' : 'Choose'}{' '}
+          {(selectedViewsByChoiceId.get(choice.id)?.length ?? 0) > 0 ? 'Change' : 'Choose'}{' '}
           {choice.label}
         </Button>
       ))}
@@ -174,7 +174,7 @@ export function BuildClassSubclassSection({
         className={choicePickerButtonClass}
         onClick={onOpenSubclassPicker}
       >
-        {viewingSubclass ? 'Edit' : 'Choose'}
+        {viewingSubclass ? 'Change' : 'Choose'} {title.toLowerCase()}
       </Button>
     </RaceChoiceRow>
   )

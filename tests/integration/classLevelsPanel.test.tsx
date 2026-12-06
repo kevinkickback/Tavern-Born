@@ -208,7 +208,7 @@ describe('BuildClassLevelsPanel', () => {
       within(screen.getByRole('group', { name: 'Spell Selection' })).queryByText('Complete'),
     ).toBeNull()
     expect(screen.getByText(/1 saved choice unavailable/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Change spells' })).toBeTruthy()
     rerender(
       <BuildClassLevelsPanel
         {...props}
@@ -294,7 +294,7 @@ describe('BuildClassLevelsPanel', () => {
         })}
       />,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Choose' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Choose subclass' }))
     expect(onOpenSubclassPicker).toHaveBeenCalledOnce()
   })
 
@@ -340,7 +340,7 @@ describe('BuildClassLevelsPanel', () => {
     const row = () => within(screen.getByRole('group', { name: 'Ability Score Improvement' }))
 
     expect(row().queryByText('Complete')).toBeNull()
-    fireEvent.click(row().getByRole('button', { name: 'Choose' }))
+    fireEvent.click(row().getByRole('button', { name: 'Assign bonuses' }))
     expect(onOpenAsiPicker).toHaveBeenCalledExactlyOnceWith(4)
     onOpenAsiPicker.mockClear()
 
@@ -363,7 +363,7 @@ describe('BuildClassLevelsPanel', () => {
 
     expect(row().getByText('Complete')).toBeTruthy()
     expect(row().queryByRole('button', { name: 'Clear' })).toBeNull()
-    fireEvent.click(row().getByRole('button', { name: 'Edit' }))
+    fireEvent.click(row().getByRole('button', { name: 'Reassign bonuses' }))
     expect(onOpenAsiPicker).toHaveBeenCalledExactlyOnceWith(4)
   })
 

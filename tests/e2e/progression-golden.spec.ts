@@ -254,8 +254,8 @@ async function createCharacter(
     racialBonuses?: string[]
   },
 ) {
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Create new character' })
   await dialog.getByLabel('Character Name').fill(options.name)
   await dialog.getByRole('button', { name: 'Next' }).click()
   await dialog.getByRole('button', { name: options.rulesetButton }).click()
@@ -292,8 +292,8 @@ async function createCharacter(
   await page.getByRole('option', { name: 'Acrobatics', exact: true }).click()
   if (options.subrace) {
     await dialog.getByRole('button', { name: 'Choose feat', exact: true }).click()
-    const featDialog = page.getByRole('dialog', { name: 'Select Feats' })
-    await featDialog.getByLabel('Search select feats').fill('Alert')
+    const featDialog = page.getByRole('dialog', { name: 'Choose a feat' })
+    await featDialog.getByLabel('Search choose a feat').fill('Alert')
     await featDialog.getByRole('button').filter({ hasText: 'AlertPHB' }).click()
     await featDialog.getByRole('button', { name: 'Confirm' }).click()
   }
@@ -361,8 +361,8 @@ async function chooseWeaponMastery(page: Page, level = 1, count = 3, previous = 
 
 async function assertCurrentHpMatchesMaximum(page: Page, maximum: number) {
   const controls = page.getByRole('complementary', { name: 'Manual Adjustments' })
-  await controls.getByRole('button', { name: 'Manage Hit Points' }).click()
-  const hpDialog = page.getByRole('dialog', { name: 'Manage Hit Points' })
+  await controls.getByRole('button', { name: 'Manage hit points' }).click()
+  const hpDialog = page.getByRole('dialog', { name: 'Manage hit points' })
   await expect(hpDialog.getByLabel('Current HP')).toHaveValue(String(maximum))
   await page.keyboard.press('Escape')
   await expect(hpDialog).toBeHidden()
@@ -414,7 +414,10 @@ async function chooseSubclass(page: Page, level: number, name: string, dialogNam
   await page
     .getByRole('region', { name: `Level ${level} options` })
     .getByRole('group', { name: dialogName.replace(/^Choose /, ''), exact: true })
-    .getByRole('button', { name: 'Choose', exact: true })
+    .getByRole('button', {
+      name: `Choose ${dialogName.replace(/^Choose /, '').toLowerCase()}`,
+      exact: true,
+    })
     .click()
   const dialog = page.getByRole('dialog', { name: dialogName })
   await dialog.getByRole('button').filter({ hasText: name }).click()
@@ -430,7 +433,7 @@ async function resolveAbilityScoreImprovements(page: Page, levels: number[]) {
     const levelRegion = page.getByRole('region', { name: `Level ${level} options` })
     await levelRegion.getByRole('combobox', { name: 'Improvement type' }).click()
     await page.getByRole('option', { name: 'Ability Score Increase', exact: true }).click()
-    await levelRegion.getByRole('button', { name: 'Choose', exact: true }).click()
+    await levelRegion.getByRole('button', { name: 'Assign bonuses', exact: true }).click()
 
     const dialog = page.getByRole('dialog', { name: `Ability Score Increase — Level ${level}` })
     const ability = abilities[index % abilities.length]
@@ -452,7 +455,11 @@ async function chooseSpellGain(
   const section = page
     .getByRole('region', { name: `Level ${plan.level} options` })
     .getByRole('group', { name: 'Spell Selection', exact: true })
-  await section.getByRole('button', { name: /^(Choose|Edit)$/ }).click()
+  await section
+    .getByRole('button', {
+      name: /^(Choose spells|Change spells|Manage rituals|Choose replacement spell)$/,
+    })
+    .click()
   const draft = page.getByRole('dialog', { name: className + ' spells at level ' + plan.level })
   for (const [kind, names] of [
     ['Cantrip', plan.cantrips ?? []],
@@ -476,7 +483,7 @@ async function chooseSpellGain(
       await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
     }
   }
-  await draft.getByRole('button', { name: 'Finish', exact: true }).click()
+  await draft.getByRole('button', { name: 'Apply spell choices', exact: true }).click()
   await expect(draft).toBeHidden()
 }
 
@@ -562,7 +569,7 @@ test('Guided Level Up requires a manual-rule hit die result and saves only appli
   await page.reload()
   await selectCharacterFromHome(page, character.name)
   const header = page.getByRole('banner')
-  const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
+  const wizard = page.getByRole('dialog', { name: 'Level up', exact: true })
   const result = wizard.getByRole('spinbutton', { name: /Hit die result/ })
   const apply = wizard.getByRole('button', { name: 'Apply level' })
   const save = header.getByRole('button', { name: 'Save character' })
@@ -655,7 +662,7 @@ test('Guided Level Up arranges four classes in two columns on a narrow window', 
   await page.reload()
   await selectCharacterFromHome(page, character.name)
   await page.getByRole('banner').getByRole('button', { name: 'Level up character' }).click()
-  const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
+  const wizard = page.getByRole('dialog', { name: 'Level up', exact: true })
   await page.setViewportSize({ width: 400, height: 740 })
   const classButtons = wizard
     .getByRole('group', { name: 'Classes', exact: true })
@@ -694,7 +701,7 @@ test('Guided Level Up reviews unchosen and partially chosen Wizard multiclass sp
   await page.reload()
   await selectCharacterFromHome(page, character.name)
   await page.getByRole('button', { name: 'Level up character' }).click()
-  const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
+  const wizard = page.getByRole('dialog', { name: 'Level up', exact: true })
   await wizard.getByRole('tab', { name: 'Multiclass' }).click()
   await wizard.getByRole('switch', { name: 'Ignore requirements' }).click()
   await wizard.getByRole('combobox').click()
@@ -729,7 +736,7 @@ test('Guided Level Up reviews unchosen and partially chosen Wizard multiclass sp
   await picker.getByRole('textbox', { name: /Search/ }).fill('Fire Bolt')
   await picker.getByText('Fire Bolt', { exact: true }).click()
   await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
-  await draft.getByRole('button', { name: 'Finish', exact: true }).click()
+  await draft.getByRole('button', { name: 'Apply spell choices', exact: true }).click()
   await review.click()
   await expect(spellChanges).toContainText('2 cantrips, 6 spellbook spells')
   await expect(spellChanges).toContainText('Fire Bolt (XPHB)')
@@ -756,7 +763,7 @@ test('Guided Level Up previews and requires a subclass before continuing', async
   await selectCharacterFromHome(page, character.name)
 
   const header = page.getByRole('banner')
-  const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
+  const wizard = page.getByRole('dialog', { name: 'Level up', exact: true })
   const next = wizard.getByRole('button', { name: 'Next', exact: true })
   const chooseSubclass = wizard.getByRole('button', { name: 'Choose subclass' })
   const changeSubclass = wizard.getByRole('button', { name: 'Change subclass' })
@@ -868,7 +875,7 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   const before = await saved()
   const header = page.getByRole('banner')
   await header.getByRole('button', { name: 'Level up character' }).click()
-  const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
+  const wizard = page.getByRole('dialog', { name: 'Level up', exact: true })
   await wizard.getByRole('button', { name: 'Next', exact: true }).click()
 
   const choiceRow = (heading: string) =>
@@ -878,7 +885,7 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   const ability = choiceRow('Ability scores or feat')
   const spellRow = choiceRow('Spells')
   const masteryRow = choiceRow('Weapon Mastery')
-  await expect(ability.getByRole('button', { name: 'Improve ability scores' })).toBeVisible()
+  await expect(ability.getByRole('button', { name: 'Assign bonuses' })).toBeVisible()
   await expect(spellRow.getByRole('button', { name: 'Choose spells' })).toBeVisible()
   await expect(masteryRow.getByRole('button', { name: /Choose Weapon Mastery/i })).toBeVisible()
   await wizard.screenshot({ path: testInfo.outputPath('guided-choices-pending.png') })
@@ -889,7 +896,7 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   await expect(choiceRow('Spell changes')).toContainText('1 spell')
   await wizard.getByRole('button', { name: 'Back', exact: true }).click()
   await ability.getByRole('button', { name: 'Choose feat', exact: true }).click()
-  const feats = page.getByRole('dialog', { name: 'Select Feats' })
+  const feats = page.getByRole('dialog', { name: 'Choose a feat' })
   await feats.getByRole('button', { name: /Field Scholar/ }).click()
   await feats.getByRole('button', { name: 'Confirm', exact: true }).click()
   const featOptions = page.getByRole('dialog', { name: 'Configure: Field Scholar' })
@@ -902,7 +909,7 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   await expect(choiceRow('Choices gained')).toContainText('Field Scholar · Choose 1 skill')
   await wizard.getByRole('button', { name: 'Back', exact: true }).click()
   await ability.getByRole('button', { name: 'Remove Field Scholar' }).click()
-  await ability.getByRole('button', { name: 'Improve ability scores' }).click()
+  await ability.getByRole('button', { name: 'Assign bonuses' }).click()
   const abilityPicker = page.getByRole('dialog', { name: 'Ability Score Increase — Level 4' })
   await abilityPicker.getByRole('button').filter({ hasText: 'STR' }).click()
   await abilityPicker.getByRole('button', { name: 'Assign', exact: true }).click()
@@ -921,19 +928,19 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
     await picker.getByRole('textbox', { name: /Search/ }).fill(name)
     await picker.getByRole('button').filter({ hasText: name }).first().click()
     await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
-    await draft.getByRole('button', { name: 'Finish', exact: true }).click()
+    await draft.getByRole('button', { name: 'Apply spell choices', exact: true }).click()
   }
   await pickSpell('Thunderwave')
   const removeSpell = wizard.getByRole('button', { name: 'Remove Thunderwave', exact: true })
   await expect(removeSpell).toHaveAccessibleDescription('Source XPHB')
-  await expect(spellRow.getByRole('button', { name: 'Edit spells', exact: true })).toBeVisible()
+  await expect(spellRow.getByRole('button', { name: 'Change spells', exact: true })).toBeVisible()
   await removeSpell.press('Enter')
   await expect(removeSpell).toHaveCount(0)
   await expect(chooseSpells).toBeVisible()
   await pickSpell('Shield')
   await expect(wizard.getByRole('button', { name: 'Remove Shield', exact: true })).toBeVisible()
 
-  const masteryButton = wizard.getByRole('button', { name: /^(Choose|Edit) Weapon Mastery$/i })
+  const masteryButton = wizard.getByRole('button', { name: /^(Choose|Change) Weapon Mastery$/i })
   const mastery = page.getByRole('dialog', { name: /Choose weapons for Weapon Mastery/i })
   const confirm = mastery.getByRole('button', { name: 'Confirm', exact: true })
   const pickWeapon = async (name: string) => {
@@ -943,7 +950,7 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   await masteryButton.click()
   for (const weapon of MASTERY_WEAPONS.slice(0, 4)) await pickWeapon(weapon)
   await confirm.click()
-  await expect(masteryRow.getByRole('button', { name: 'Edit Weapon Mastery' })).toBeVisible()
+  await expect(masteryRow.getByRole('button', { name: 'Change Weapon Mastery' })).toBeVisible()
   const removeWeapon = wizard.getByRole('button', { name: /^Remove Longsword\b/ })
   await removeWeapon.click()
   await expect(removeWeapon).toHaveCount(0)
@@ -951,7 +958,7 @@ test('Guided Level Up reopens spell and feature pickers when an exact choice is 
   await masteryButton.click()
   await pickWeapon('Dagger')
   await confirm.click()
-  await expect(masteryRow.getByRole('button', { name: 'Edit Weapon Mastery' })).toBeVisible()
+  await expect(masteryRow.getByRole('button', { name: 'Change Weapon Mastery' })).toBeVisible()
   expect(await saved()).toEqual(before)
   await page.screenshot({ path: testInfo.outputPath('guided-choice-pills.png') })
 
@@ -1113,8 +1120,8 @@ test('Creator keeps the Wizard spell picker available when full and after removi
     characters: [],
   })
   await page.reload()
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const creator = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create new character' })
   const next = creator.getByRole('button', { name: 'Next', exact: true })
   await creator.getByLabel('Character Name').fill('Spell pill test')
   for (let step = 0; step < 4; step++) await next.click()
@@ -1150,9 +1157,9 @@ test('Creator keeps the Wizard spell picker available when full and after removi
   ]
   for (const [index, name] of cantrips.entries()) await pickSpell(`Cantrip ${index + 1}`, name)
   for (const [index, name] of book.entries()) await pickSpell(`Spell ${index + 1}`, name)
-  await draft.getByRole('button', { name: 'Finish', exact: true }).click()
+  await draft.getByRole('button', { name: 'Apply spell choices', exact: true }).click()
   await expect(draft).toBeHidden()
-  const edit = creator.getByRole('button', { name: 'Edit spells', exact: true })
+  const edit = creator.getByRole('button', { name: 'Change spells', exact: true })
   const row = creator
     .getByRole('heading', { name: 'Spells', exact: true })
     .locator('xpath=ancestor::section[1]')
@@ -1172,7 +1179,7 @@ test('Creator keeps the Wizard spell picker available when full and after removi
   await expect(next).toBeEnabled()
   await edit.click()
   await pickSpell('Cantrip 1', 'Ray of Frost')
-  await draft.getByRole('button', { name: 'Finish', exact: true }).click()
+  await draft.getByRole('button', { name: 'Apply spell choices', exact: true }).click()
   await expect(row.getByRole('button', { name: 'Remove Ray of Frost', exact: true })).toBeVisible()
   await expect(edit).toBeVisible()
   await expect(row.getByText('Complete', { exact: true })).toBeVisible()
@@ -1261,7 +1268,7 @@ test('@golden 2014 Variant Human Arcane Trickster progresses from creation throu
 
   await page.getByRole('button', { name: 'Character Sheet' }).click()
   await page.getByRole('link', { name: '5e (2014) Wizards of the Coast' }).click()
-  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  await page.getByRole('button', { name: 'Generate preview' }).click()
   const downloading = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
 

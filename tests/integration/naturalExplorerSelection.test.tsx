@@ -78,8 +78,8 @@ async function open(gain = 1) {
   await levelButton(gain)
 
   const cards = await screen.findAllByRole('group', { name: 'Natural Explorer' })
-  const card = cards.find((row) => within(row).queryByRole('button', { name: 'Edit' }))!
-  fireEvent.click(within(card).getByRole('button', { name: 'Edit' }))
+  const card = cards.find((row) => within(row).queryByRole('button', { name: 'Change' }))!
+  fireEvent.click(within(card).getByRole('button', { name: 'Change' }))
   await screen.findByRole('dialog')
 }
 async function row(name: string) {

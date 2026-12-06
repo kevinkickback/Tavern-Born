@@ -48,7 +48,7 @@ test('2014 PDF replaces the organization placeholder with the selected emblem', 
   await page.getByRole('button', { name: 'Character Sheet' }).click()
   await page.getByRole('link', { name: '5e (2014) MorePurpleMoreBetter' }).click()
 
-  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  await page.getByRole('button', { name: 'Generate preview' }).click()
   await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({ timeout: 30_000 })
 
   const downloadPromise = page.waitForEvent('download')
@@ -105,7 +105,7 @@ test('2014 exports place a custom organization title above its emblem and preser
     },
   ]) {
     await page.getByRole('link', { name: '5e (2014) ' + template.label }).click()
-    await page.getByRole('button', { name: 'Generate Preview' }).click()
+    await page.getByRole('button', { name: 'Generate preview' }).click()
     await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({ timeout: 30_000 })
     const downloadPromise = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Download PDF' }).click()

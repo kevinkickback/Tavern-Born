@@ -146,7 +146,7 @@ export function CreatorProficiencyOverlapDialog({
         <AlertDialogFooter>
           <AlertDialogCancel>{returnLabels[draft?.scope ?? 'background']}</AlertDialogCancel>
           <Button onClick={onSave} disabled={!complete}>
-            Save &amp; Continue
+            Save &amp; continue
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

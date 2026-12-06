@@ -42,6 +42,7 @@ export function AsiPickerDialog({
   onApply,
   onClose,
 }: AsiPickerDialogProps) {
+  const action = existingChanges && Object.keys(existingChanges).length > 0 ? 'Reassign' : 'Assign'
   const [mode, setMode] = useState<Mode>('single')
   const [selected, setSelected] = useState<AbilityName[]>([])
   const [openingOrder, setOpeningOrder] = useState<readonly AbilityName[]>(ABILITY_NAMES)
@@ -206,7 +207,7 @@ export function AsiPickerDialog({
             Cancel
           </Button>
           <Button size="sm" disabled={!canApply} onClick={handleApply}>
-            Assign
+            {action}
           </Button>
         </div>
       </DialogContent>

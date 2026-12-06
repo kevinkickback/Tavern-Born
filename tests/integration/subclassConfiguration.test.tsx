@@ -77,7 +77,7 @@ async function confirm() {
 async function pickSubclass(parent: string, name: string) {
   fireEvent.click(
     within(screen.getByRole('group', { name: parent })).getByRole('button', {
-      name: /^(Choose|Change)$/,
+      name: new RegExp(`^(Choose|Change) ${parent.toLowerCase()}$`),
     }),
   )
   fireEvent.click(await row(name))
@@ -257,7 +257,7 @@ test('revised Hunter Builder shows one recovery row and keeps the unsaved group 
   act(() => {
     useGameDataStore.setState({ gameData: data })
   })
-  expect(third.getByRole('button', { name: `Edit ${prey}` })).toBeTruthy()
+  expect(third.getByRole('button', { name: `Change ${prey}` })).toBeTruthy()
   expect(JSON.stringify(active())).toBe(saved)
 })
 
@@ -278,7 +278,7 @@ test('configured ancestry parent becomes incomplete when its subclass disappears
   expect(
     within(screen.getByRole('group', { name: 'Sorcerous Origin' })).queryByText('Complete'),
   ).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Edit Dragon Ancestor' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Change Dragon Ancestor' })).toBeNull()
   expect(JSON.stringify(active())).toBe(bytes)
   expect(useCharacterStore.getState().isActiveCharacterDirty).toBe(false)
   await act(async () => {
@@ -287,7 +287,7 @@ test('configured ancestry parent becomes incomplete when its subclass disappears
   expect(
     within(screen.getByRole('group', { name: 'Sorcerous Origin' })).getByText('Complete'),
   ).toBeTruthy()
-  expect(screen.getByRole('button', { name: 'Edit Dragon Ancestor' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Change Dragon Ancestor' })).toBeTruthy()
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(JSON.stringify(active())).toBe(bytes)
   expect(active().features).toEqual(reopened.features)
@@ -350,7 +350,7 @@ test('subclass confirmation immediately configures ancestry; one parent holds bo
   const saved = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(active())))
   const bytes = JSON.stringify(active())
   useCharacterStore.setState({ isActiveCharacterDirty: false })
-  fireEvent.click(parent.getByRole('button', { name: 'Edit Dragon Ancestor' }))
+  fireEvent.click(parent.getByRole('button', { name: 'Change Dragon Ancestor' }))
   await confirm()
   expect(JSON.stringify(active())).toBe(bytes)
   expect(useCharacterStore.getState().isActiveCharacterDirty).toBe(false)
@@ -385,14 +385,14 @@ test('configured reselect does not reopen ancestry; changing only ancestry prese
   const features = structuredClone(active().features)
   fireEvent.click(
     within(screen.getByRole('group', { name: 'Sorcerous Origin' })).getByRole('button', {
-      name: /^Edit$/,
+      name: 'Change sorcerous origin',
     }),
   )
   await confirm()
   expect(screen.queryByRole('dialog')).toBeNull()
   fireEvent.click(
     within(screen.getByRole('group', { name: 'Sorcerous Origin' })).getByRole('button', {
-      name: 'Edit Dragon Ancestor',
+      name: 'Change Dragon Ancestor',
     }),
   )
   fireEvent.click(await row('Red'))
@@ -477,7 +477,7 @@ test.runIf(rangerAvailable)(
     act(() => {
       useGameDataStore.setState({ gameData: missingCreature })
     })
-    fireEvent.click(screen.getByRole('button', { name: `Edit ${label}` }))
+    fireEvent.click(screen.getByRole('button', { name: `Change ${label}` }))
     expect(within(await row('Wolf')).getByText('Unavailable')).toBeTruthy()
     expect(await row('Panther')).toBeTruthy()
     fireEvent.click(footer('Cancel'))
@@ -504,7 +504,7 @@ test.runIf(rangerAvailable)(
     act(() => {
       useGameDataStore.setState({ gameData: data })
     })
-    expect(screen.getByRole('button', { name: `Edit ${label}` })).toBeTruthy()
+    expect(screen.getByRole('button', { name: `Change ${label}` })).toBeTruthy()
     expect(JSON.stringify(active())).toBe(saved)
 
     act(() => {
@@ -568,7 +568,7 @@ test.runIf(rangerAvailable)(
     await act(async () => {
       await useCharacterStore.setState({ isActiveCharacterDirty: false })
     })
-    fireEvent.click(screen.getByRole('button', { name: "Edit Ranger's Companion" }))
+    fireEvent.click(screen.getByRole('button', { name: "Change Ranger's Companion" }))
     await confirm()
     expect(JSON.stringify(active())).toBe(bytes)
     expect(active().classChoiceSelections).toEqual(reopened.classChoiceSelections)
@@ -588,7 +588,7 @@ test.runIf(rangerAvailable)(
     expect(
       within(screen.getByRole('group', { name: 'Ranger Archetype' })).queryByText('Complete'),
     ).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: "Edit Ranger's Companion" }))
+    fireEvent.click(screen.getByRole('button', { name: "Change Ranger's Companion" }))
     await confirm()
     expect(active().classChoiceSelections?.[0].selected[0].slotLevel).toBe(3)
   },
@@ -612,7 +612,7 @@ test.runIf(existsSync('data/class/class-sorcerer.json'))(
     await expand(3)
     fireEvent.click(
       within(screen.getByRole('group', { name: 'Sorcerer Subclass' })).getByRole('button', {
-        name: 'Choose',
+        name: 'Choose sorcerer subclass',
       }),
     )
     fireEvent.change(modal().getByPlaceholderText('Search available options'), {

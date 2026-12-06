@@ -16,7 +16,7 @@ export const buildProficiencyChoiceTypes = {
   'skill-or-language': 'Skills or Languages',
 } as const satisfies Record<ClassProficiencyChoiceDomain | 'armor' | 'weapons', string>
 
-export const buildProvenanceLabels = {
+export const buildProvenanceChoiceTypes = {
   ...buildProficiencyChoiceTypes,
   feats: 'Feat Selection',
   spells: 'Spell Selection',
@@ -46,6 +46,7 @@ export interface BuildChoice {
   source: string
   sourceKey: string
   sourceHeading: string
+  sourceType: SourceType
   detail?: string
   type: string
   selected: readonly string[]
@@ -92,6 +93,7 @@ export function buildChoiceOwner(
     source: buildChoiceSource(displayName, source),
     sourceKey: buildChoiceKey(type, name, source),
     sourceHeading: `${sourceCategories[type]}: ${displayName}`,
+    sourceType: type,
   }
 }
 
@@ -108,6 +110,7 @@ export function buildClassChoiceOwner(
     source: `${base.source} · ${subclass.source}`,
     sourceKey: buildChoiceKey('class', entry.name, entry.source, subclassName, subclassSource),
     sourceHeading: subclass.sourceHeading,
+    sourceType: subclass.sourceType,
   }
 }
 

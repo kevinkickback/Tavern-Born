@@ -1054,7 +1054,7 @@ export function SpellsPage() {
         open={bonusSpellModalOpen}
         onOpenChange={setBonusSpellModalOpen}
         returnFocusRef={addButtonRef}
-        title="Add Bonus Spells"
+        title="Add bonus spells"
         spells={allSpells}
         characterSpellNames={characterSpellNames}
         onConfirm={handleConfirmBonusSpells}

@@ -29,7 +29,7 @@ test('Classic level gains show Warlock invocations and the Rogue Sneak Attack un
   await selectCharacterFromHome(page, actor.name)
   await page.setViewportSize({ width: 1000, height: 900 })
   await page.getByRole('button', { name: 'Level up character' }).click()
-  const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
+  const wizard = page.getByRole('dialog', { name: 'Level up', exact: true })
   const gains = wizard.getByRole('region', { name: 'Level gains' })
   const wizardSize = () =>
     wizard.evaluate(({ clientHeight, clientWidth }) => ({ clientHeight, clientWidth }))
@@ -317,7 +317,7 @@ test('@focused classic Battle Master chooses Maneuvers at the earned Fighter lev
     .getByRole('listitem')
     .filter({ hasText: 'Maneuvers' })
     .filter({ hasText: 'Level 7' })
-    .getByRole('button', { name: 'Select Maneuvers', exact: true })
+    .getByRole('button', { name: 'Choose Maneuvers', exact: true })
   await expect(selection).toBeFocused()
   await selection.click()
   const dialog = page.getByRole('dialog')

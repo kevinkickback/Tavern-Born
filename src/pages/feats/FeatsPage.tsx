@@ -159,6 +159,7 @@ export function FeatsPage() {
     setAddChoice(null)
     setAsiPicker({ slot, character: current, catalog: useGameDataStore.getState().gameData })
   }
+  const bonusFeatAction = bonusFeats.length ? 'Manage bonus feats' : 'Add bonus feats'
   const openAddFeat = () => {
     if (!character) return
     if (availableAsiSlots.length) setAddChoice({ characterId: character.id, chooseSlot: false })
@@ -268,7 +269,7 @@ export function FeatsPage() {
                   onClick={openAddFeat}
                 >
                   <Plus aria-hidden />
-                  Add Feat
+                  {availableAsiSlots.length ? 'Add feat' : bonusFeatAction}
                 </Button>
               </WorkspacePaneHeader>
               {/* Keep the grid sized to the viewport when the set of visible tiles changes. */}
@@ -300,7 +301,7 @@ export function FeatsPage() {
                               {remainingASI} ASI slot{remainingASI !== 1 ? 's' : ''} available
                             </span>
                             <span className="text-xs text-muted-foreground ml-2">
-                              Use Add Feat to fill a slot, or choose a stat increase on the Class
+                              Use Add feat to fill a slot, or choose a stat increase on the Class
                               page.
                             </span>
                           </div>
@@ -352,7 +353,7 @@ export function FeatsPage() {
                               {pendingOptionCount === 1 ? 'feat needs' : 'feats need'} setup
                             </span>
                             <span className="text-xs text-muted-foreground ml-2">
-                              Use the highlighted Setup button on each feat.
+                              Use the highlighted Complete setup button on each feat.
                             </span>
                           </div>
                         </div>
@@ -775,11 +776,11 @@ export function FeatsPage() {
       >
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>{addChoice?.chooseSlot ? 'Choose an ASI Slot' : 'Add Feat'}</DialogTitle>
+            <DialogTitle>{addChoice?.chooseSlot ? 'Choose an ASI slot' : 'Add feat'}</DialogTitle>
             <DialogDescription>
               {addChoice?.chooseSlot
                 ? 'Choose the class and level that grant this feat.'
-                : 'Use an earned Ability Score Improvement slot or add a bonus feat.'}
+                : 'Use an earned Ability Score Improvement slot or manage your bonus feats.'}
             </DialogDescription>
           </DialogHeader>
           <div className="max-h-56 space-y-2 overflow-y-auto">
@@ -805,7 +806,7 @@ export function FeatsPage() {
                     else setAddChoice({ characterId: character.id, chooseSlot: true })
                   }}
                 >
-                  Choose an ASI Feat
+                  Choose an ASI feat
                 </Button>
                 <Button
                   variant="outline"
@@ -815,7 +816,7 @@ export function FeatsPage() {
                     setBonusModalOpen(true)
                   }}
                 >
-                  Add a Bonus Feat
+                  {bonusFeatAction}
                 </Button>
               </>
             )}
@@ -846,7 +847,7 @@ export function FeatsPage() {
                   This removes the feat and frees the class slot at{' '}
                   {formatFeatClassSlot(removal.slot, removal.character.classProgression)}.
                   {removal.isAsi &&
-                    ' Use Add Feat to fill the ASI slot or choose a stat increase on the Class page.'}
+                    ' Use Add feat to fill the ASI slot or choose a stat increase on the Class page.'}
                 </>
               ) : (
                 'This removes the feat and the benefits from this selection.'
@@ -871,7 +872,7 @@ export function FeatsPage() {
                 removal?.remove()
               }}
             >
-              Remove Feat
+              Remove feat
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -880,6 +881,7 @@ export function FeatsPage() {
       {/* Bonus feat modal — no selection limit */}
       <FeatSelectionModal
         open={bonusModalOpen}
+        title={bonusFeatAction}
         onOpenChange={setBonusModalOpen}
         feats={bonusModalFeats}
         maxSelections={Number.POSITIVE_INFINITY}
@@ -888,7 +890,7 @@ export function FeatsPage() {
         onConfirm={handleBonusModalConfirm}
       />
 
-      {/* Feat options wizard — opened via "Complete Setup" on a pending feat */}
+      {/* Feat options wizard — opened via "Complete setup" on a pending feat */}
       {featOptionsTarget && (
         <FeatOptionsModal
           open={true}
@@ -906,7 +908,7 @@ export function FeatsPage() {
         />
       )}
 
-      {/* Edit Setup confirmation dialog */}
+      {/* Edit feat options confirmation dialog */}
       <AlertDialog
         open={!!featEditCandidate}
         onOpenChange={(open) => {
@@ -928,7 +930,7 @@ export function FeatsPage() {
         </AlertDialogContent>
       </AlertDialog>
 
-      {/* Feat options wizard — opened after confirming Edit Setup */}
+      {/* Feat options wizard — opened after confirming Edit feat options */}
       {featEditTarget && (
         <FeatOptionsModal
           open={true}

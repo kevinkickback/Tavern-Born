@@ -68,7 +68,11 @@ async function openGain(page: Page, level: number) {
   const spellSection = page
     .getByRole('region', { name: `Level ${level} options`, exact: true })
     .getByRole('group', { name: 'Spell Selection', exact: true })
-  await spellSection.getByRole('button', { name: /^(Edit|Choose)$/ }).click()
+  await spellSection
+    .getByRole('button', {
+      name: /^(Choose spells|Change spells|Manage rituals|Choose replacement spell)$/,
+    })
+    .click()
   return page.getByRole('dialog', { name: `Sorcerer spells at level ${level}` })
 }
 async function openSorcererSpells(page: Page) {
@@ -152,7 +156,7 @@ test('@focused Sorcerer replacement and a later higher-level gain survive reopen
     .getByRole('button', { name: 'Change', exact: true })
     .click()
   await pick(page, 'Magic Missile')
-  await replacement.getByRole('button', { name: 'Finish', exact: true }).click()
+  await replacement.getByRole('button', { name: 'Apply spell choices', exact: true }).click()
   const replaced = await saveAndRead(page, ['Magic Missile'])
   const [replacedChoice] = knownSorcererSpells(replaced)
   const [openingChoice] = knownSorcererSpells(character)
@@ -174,7 +178,7 @@ test('@focused Sorcerer replacement and a later higher-level gain survive reopen
     .getByRole('button', { name: 'Choose', exact: true })
     .click()
   await pick(page, 'Hold Monster')
-  await laterGain.getByRole('button', { name: 'Finish', exact: true }).click()
+  await laterGain.getByRole('button', { name: 'Apply spell choices', exact: true }).click()
   const saved = await saveAndRead(page, ['Magic Missile', 'Hold Monster'])
   expect(saved.managedClassSpellChoices).toContainEqual(replacedChoice)
   expect(saved.managedClassSpellChoices?.find((row) => row.slot[3] === 9)?.target).toEqual({
@@ -192,7 +196,7 @@ test('@focused Sorcerer replacement and a later higher-level gain survive reopen
   await expect(wizardSpells.getByText('Fire Bolt', { exact: true })).toBeVisible()
 })
 
-test('Save & Switch retries a failed spell edit and keeps it in the reopened app and PDF', async ({
+test('Save & switch retries a failed spell edit and keeps it in the reopened app and PDF', async ({
   page,
 }) => {
   const both = createPilot('Magic Missile')
@@ -211,14 +215,14 @@ test('Save & Switch retries a failed spell edit and keeps it in the reopened app
       .getByRole('group', { name: 'Spell 1', exact: true })
       .getByRole('button', { name: 'Clear', exact: true })
       .click()
-    await draft.getByRole('button', { name: 'Finish', exact: true }).click()
+    await draft.getByRole('button', { name: 'Apply spell choices', exact: true }).click()
   }
   await clearSorcererSpell()
   await page.getByRole('button', { name: 'Characters', exact: true }).click()
   await page.getByRole('heading', { level: 3, name: neighbor.name, exact: true }).click()
   await page
     .getByRole('alertdialog', { name: 'Save changes before switching?' })
-    .getByRole('button', { name: 'Discard & Switch' })
+    .getByRole('button', { name: 'Discard & switch' })
     .click()
   const limitedAccess = page.getByRole('dialog', { name: 'Additional content unavailable' })
   const neighborName = page.getByRole('banner').getByText(neighbor.name, { exact: true })
@@ -248,7 +252,7 @@ test('Save & Switch retries a failed spell edit and keeps it in the reopened app
   await page.getByRole('button', { name: 'Characters', exact: true }).click()
   await page.getByRole('heading', { level: 3, name: neighbor.name, exact: true }).click()
   const confirmation = page.getByRole('alertdialog', { name: 'Save changes before switching?' })
-  const save = confirmation.getByRole('button', { name: 'Save & Switch', exact: true })
+  const save = confirmation.getByRole('button', { name: 'Save & switch', exact: true })
   await save.click()
   await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
   await expect(save).toBeEnabled()
@@ -289,7 +293,7 @@ test('Save & Switch retries a failed spell edit and keeps it in the reopened app
   await expect(page.getByText('Magic Missile', { exact: true }).first()).toBeVisible()
   await page.goto('/#/character-sheet/2014/official')
   const downloadSheet = async () => {
-    await page.getByRole('button', { name: 'Generate Preview' }).click()
+    await page.getByRole('button', { name: 'Generate preview' }).click()
     const download = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
     return PDFDocument.load(readFileSync(await (await download).path()))
@@ -496,7 +500,7 @@ test('revised Sorcerer can independently swap a cantrip and a leveled spell at t
   await page.reload()
   await selectCharacterFromHome(page, actor.name)
   const header = page.getByRole('banner')
-  const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
+  const wizard = page.getByRole('dialog', { name: 'Level up', exact: true })
   const save = header.getByRole('button', { name: 'Save character', exact: true })
   const saved = async () =>
     characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]

@@ -182,7 +182,7 @@ export function AppHeader() {
                   onClick={() => setLevelUpCharacterId(activeCharacter?.id)}
                 >
                   <TrendUp />
-                  <span className="hidden 2xl:inline">Level Up</span>
+                  <span className="hidden 2xl:inline">Level up</span>
                 </Button>
               </TooltipTrigger>
               <TooltipContent>Level up character</TooltipContent>

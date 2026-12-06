@@ -19,7 +19,7 @@ import {
   getSpellReferenceKey,
   parseSpellReference,
 } from '@/lib/calculations/spellIdentity'
-import { buildProvenanceLabels } from '@/lib/character/buildChoices'
+import { buildProvenanceChoiceTypes } from '@/lib/character/buildChoices'
 import {
   createClassChoiceCatalogs,
   getCharacterClassChoices,
@@ -579,7 +579,7 @@ export function GuidedLevelUpReview({
       if (remaining > 0)
         openChoices.set(
           id,
-          buildProvenanceLabels[domain] + ' · ' + countChoices(remaining, 'choice'),
+          buildProvenanceChoiceTypes[domain] + ' · ' + countChoices(remaining, 'choice'),
         )
     }
   }

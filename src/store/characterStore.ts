@@ -110,6 +110,7 @@ interface CharacterState {
   finishCharacterHydration: () => void
   dismissUnsupportedCharacters: () => Promise<void>
   hasUnsavedChanges: () => boolean
+  getDraftHistory: (draft: Character) => readonly PendingPlayerHistoryEntry[] | undefined
 
   setCharacters: (characters: Character[]) => Promise<void>
   addCharacter: (
@@ -565,6 +566,8 @@ export const useCharacterStore = create<CharacterState>()(
             await writeLibrary({ characters: get().characters, unsupportedCharacters })
             set({ unsupportedCharacters })
           }),
+
+        getDraftHistory: (draft) => draftRevisions.get(draft)?.pendingHistory,
 
         hasUnsavedChanges: () => {
           const { characters, activeCharacter, activeCharacterId, isActiveCharacterDirty } = get()

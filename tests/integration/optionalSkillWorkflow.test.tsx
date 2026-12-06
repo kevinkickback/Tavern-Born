@@ -70,7 +70,7 @@ test('Class Skill can replace its earned Primal choice after a strict reopen', a
   fireEvent.click(link)
   const exact = await waitFor(() => {
     const action = document.activeElement
-    expect(action?.getAttribute('aria-label')).toBe('Select Primal Knowledge skills')
+    expect(action?.getAttribute('aria-label')).toBe('Choose Primal Knowledge skills')
     expect(action?.closest('li')?.textContent).toContain('Level 3')
     if (!action) throw new Error('Expected the Build action to have focus')
     return action
@@ -84,13 +84,13 @@ test('Class Skill can replace its earned Primal choice after a strict reopen', a
   })
   fireEvent.click(await screen.findByRole('option', { name: 'Nature' }))
   expect(active().proficiencies.skills).not.toContain('nature')
-  fireEvent.click(picker.getByRole('button', { name: 'Done' }))
+  fireEvent.click(picker.getByRole('button', { name: 'Apply' }))
   const saved = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(active())))
   expect(saved.proficiencies.skills).toContain('nature')
   cleanup()
   mount(f, saved)
   const reopenedLevel = await openLevel(3)
-  fireEvent.click(within(reopenedLevel).getByRole('link', { name: 'Edit skill' }))
+  fireEvent.click(within(reopenedLevel).getByRole('link', { name: 'Change skill' }))
   const action = await screen.findByRole('button', { name: 'Change Primal Knowledge skills' })
   fireEvent.click(action)
   const reopened = within(await screen.findByRole('dialog', { name: 'Primal Knowledge skills' }))
@@ -98,7 +98,7 @@ test('Class Skill can replace its earned Primal choice after a strict reopen', a
   expect(control.textContent).toContain('Nature')
   fireEvent.keyDown(control, { key: 'ArrowDown' })
   fireEvent.click(await screen.findByRole('option', { name: 'Survival' }))
-  fireEvent.click(reopened.getByRole('button', { name: 'Done' }))
+  fireEvent.click(reopened.getByRole('button', { name: 'Apply' }))
   expect(active().proficiencies.skills).not.toContain('nature')
   expect(active().proficiencies.skills).toContain('survival')
   expect(active().classChoiceSelections?.map((row) => row.classLevel)).toEqual([3])

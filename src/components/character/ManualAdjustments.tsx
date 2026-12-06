@@ -21,7 +21,7 @@ export function ManualAdjustments() {
           trigger={
             <Button variant="outline" size="sm" className="w-full">
               <Heart className="text-primary" weight="regular" aria-hidden />
-              <span>Manage Hit Points</span>
+              <span>Manage hit points</span>
             </Button>
           }
         />
@@ -31,7 +31,7 @@ export function ManualAdjustments() {
           trigger={
             <Button variant="outline" size="sm" className="w-full">
               <Shield className="text-primary" weight="regular" aria-hidden />
-              <span>Manage Armor Class</span>
+              <span>Manage armor class</span>
             </Button>
           }
         />
@@ -41,7 +41,7 @@ export function ManualAdjustments() {
           trigger={
             <Button variant="outline" size="sm" className="w-full">
               <PersonSimpleRun className="text-primary" weight="regular" aria-hidden />
-              <span>Manage Movement</span>
+              <span>Manage movement</span>
             </Button>
           }
         />

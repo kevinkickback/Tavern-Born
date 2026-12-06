@@ -1,4 +1,5 @@
-import type { ManagedClassSpellDomain } from '@/types/classCasting'
+import { isInvocationRitualTranscriptionSlot } from '@/lib/5etools/selectedFeatureSpellIdentity'
+import type { ManagedClassSpellDomain, ManagedClassSpellSlot } from '@/types/classCasting'
 import type { ClassFeatureDisplay } from '../components/DetailsPanel'
 
 export interface SpellGain {
@@ -19,6 +20,30 @@ export const countSpellGainChoices = (gain: SpellGain) =>
   gain.spells +
   (gain.savantSpellbook?.count ?? 0) +
   (gain.spellbookSpecialty?.count ?? 0)
+
+export function isEarnedSpellChoice(slot: ManagedClassSpellSlot) {
+  return (
+    slot[1] !== 'subclass-spell-replacement' &&
+    slot[1] !== 'class-level-spell-replacement' &&
+    !isInvocationRitualTranscriptionSlot(slot)
+  )
+}
+
+export function classSpellPickerLabel(
+  gain: SpellGain | undefined,
+  hasEarnedChoice: boolean,
+  replacementAction: 'choose' | 'review' | 'separate' = 'choose',
+) {
+  if (gain && countSpellGainChoices(gain) === 0) {
+    if (gain.canTranscribeRituals || gain.hasTranscribedRituals) return 'Manage rituals'
+    if (replacementAction !== 'separate' && (gain.canSwap || gain.hasClassLevelReplacement)) {
+      return replacementAction === 'review' && gain.hasClassLevelReplacement
+        ? 'Review spell replacement'
+        : 'Choose replacement spell'
+    }
+  }
+  return hasEarnedChoice ? 'Change spells' : 'Choose spells'
+}
 
 interface ComputeLevelDisplayDataParams {
   level: number

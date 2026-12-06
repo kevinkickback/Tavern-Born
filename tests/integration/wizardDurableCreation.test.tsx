@@ -190,9 +190,9 @@ test('defers opening during activation and holds its catalog while the wizard is
   useGameDataStore.setState({ isCatalogActivating: true })
   try {
     render(<WizardHarness />)
-    expect(screen.queryByRole('dialog', { name: 'Create New Character' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Create new character' })).toBeNull()
     await act(() => useGameDataStore.setState({ isCatalogActivating: false }))
-    expect(await screen.findByRole('dialog', { name: 'Create New Character' })).toBeTruthy()
+    expect(await screen.findByRole('dialog', { name: 'Create new character' })).toBeTruthy()
     await expect(useGameDataStore.getState().loadCatalog(source)).resolves.toMatchObject({
       kind: 'rejected',
       message: expect.stringContaining('character workflow'),
@@ -225,7 +225,7 @@ test('the content step uses the active session SRD while keeping the saved remot
 test('outside mouse and touch clicks preserve the current wizard step and entered input', async () => {
   const user = userEvent.setup()
   render(<WizardHarness />)
-  const dialog = screen.getByRole('dialog', { name: 'Create New Character' })
+  const dialog = screen.getByRole('dialog', { name: 'Create new character' })
   await user.type(within(dialog).getByRole('textbox', { name: 'Character name' }), 'Retained Hero')
   await user.click(within(dialog).getByRole('button', { name: 'Next' }))
   expect(within(dialog).getAllByText('Step 2 of 8').length).toBeGreaterThan(0)
@@ -234,7 +234,7 @@ test('outside mouse and touch clicks preserve the current wizard step and entere
   await user.click(backdrop)
   await user.pointer([{ keys: '[TouchA>]', target: backdrop }, { keys: '[/TouchA]' }])
 
-  expect(screen.getByRole('dialog', { name: 'Create New Character' })).toBe(dialog)
+  expect(screen.getByRole('dialog', { name: 'Create new character' })).toBe(dialog)
   expect(within(dialog).getAllByText('Step 2 of 8').length).toBeGreaterThan(0)
   await user.click(within(dialog).getByRole('button', { name: 'Back' }))
   expect(
@@ -249,7 +249,7 @@ test.each([
 ] as const)('%s confirms changed input and only confirmed discard resets the wizard', async (action) => {
   const user = userEvent.setup()
   render(<WizardHarness />)
-  const dialog = screen.getByRole('dialog', { name: 'Create New Character' })
+  const dialog = screen.getByRole('dialog', { name: 'Create new character' })
   await user.type(within(dialog).getByRole('textbox', { name: 'Character name' }), 'Discarded Hero')
   await user.click(within(dialog).getByRole('button', { name: 'Next' }))
 
@@ -265,7 +265,7 @@ test.each([
   const confirmation = screen.getByRole('alertdialog', { name: 'Discard character creation?' })
   const keepEditing = within(confirmation).getByRole('button', { name: 'Keep editing' })
   expect(document.activeElement).toBe(keepEditing)
-  expect(screen.queryByRole('dialog', { name: 'Create New Character' })).toBeNull()
+  expect(screen.queryByRole('dialog', { name: 'Create new character' })).toBeNull()
   await user.tab()
   expect(document.activeElement).toBe(
     within(confirmation).getByRole('button', { name: 'Discard changes' }),
@@ -274,7 +274,7 @@ test.each([
   expect(document.activeElement).toBe(keepEditing)
   await user.keyboard('{Escape}')
   await waitFor(() => expect(document.activeElement).toBe(origin))
-  expect(screen.getByRole('dialog', { name: 'Create New Character' })).toBe(dialog)
+  expect(screen.getByRole('dialog', { name: 'Create new character' })).toBe(dialog)
   expect(within(dialog).getAllByText('Step 2 of 8').length).toBeGreaterThan(0)
 
   await requestClose()
@@ -287,9 +287,9 @@ test.each([
   await requestClose()
   await user.click(screen.getByRole('button', { name: 'Discard changes' }))
 
-  expect(screen.queryByRole('dialog', { name: 'Create New Character' })).toBeNull()
+  expect(screen.queryByRole('dialog', { name: 'Create new character' })).toBeNull()
   await user.click(screen.getByRole('button', { name: 'Reopen wizard' }))
-  const reopened = screen.getByRole('dialog', { name: 'Create New Character' })
+  const reopened = screen.getByRole('dialog', { name: 'Create new character' })
   expect(within(reopened).getAllByText('Step 1 of 8').length).toBeGreaterThan(0)
   expect(
     within(reopened).getByRole<HTMLInputElement>('textbox', { name: 'Character name' }).value,
