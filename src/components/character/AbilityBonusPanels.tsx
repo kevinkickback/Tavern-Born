@@ -2,7 +2,6 @@ import { Sparkle } from '@phosphor-icons/react'
 import { type ReactNode, type Ref, useId } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
 import {
   Select,
   SelectContent,
@@ -78,24 +77,13 @@ function DistributionChoices<T extends number>({
           <input
             type="radio"
             name={id}
-            id={`${id}-${value}`}
+            aria-label={label}
             value={value}
             checked={active === value}
             onChange={() => onChange(value)}
             className="size-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:scheme-dark"
           />
-          <div className="min-w-0 space-y-1.5">
-            <Label
-              htmlFor={`${id}-${value}`}
-              className={cn(
-                'min-h-4 w-fit cursor-pointer text-xs font-semibold',
-                active !== value && 'text-muted-foreground',
-              )}
-            >
-              {label}
-            </Label>
-            <div className="flex min-w-0 flex-wrap items-center gap-2">{controls}</div>
-          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-2">{controls}</div>
         </fieldset>
       ))}
     </div>
