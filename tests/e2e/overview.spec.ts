@@ -238,7 +238,7 @@ test('Overview loads live character details and saves level changes', async ({ p
   await skills.click()
   await expect(manual.getByRole('tablist')).toHaveCount(0)
   const stats = manual
-  const names = ['Manage Hit Points', 'Manage Armor Class', 'Manage Movement']
+  const names = ['Manage hit points', 'Manage armor class', 'Manage movement']
   for (const name of names) {
     const tile = stats.getByRole('button', { name, exact: true })
     await tile.click()
@@ -422,7 +422,7 @@ test('Overview keeps setup choices and class actions reachable at different widt
   }
   const expectTabbedActions = async () => {
     await expect(manual.getByRole('tablist')).toHaveCount(0)
-    await expect(manual.getByRole('button', { name: 'Manage Hit Points' })).toBeVisible()
+    await expect(manual.getByRole('button', { name: 'Manage hit points' })).toBeVisible()
   }
 
   await selectCharacterFromHome(page, states[0].name)
@@ -518,7 +518,7 @@ test('Overview keeps setup choices and class actions reachable at different widt
     await workspace.evaluate((body) => body.scrollWidth - body.clientWidth),
   ).toBeLessThanOrEqual(1)
   const stats = manual
-  for (const name of ['Manage Hit Points', 'Manage Armor Class', 'Manage Movement']) {
+  for (const name of ['Manage hit points', 'Manage armor class', 'Manage movement']) {
     const button = stats.getByRole('button', { name })
     await expect(button).toBeVisible()
   }

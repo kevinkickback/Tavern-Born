@@ -30,7 +30,7 @@ async function openPicker(page: Page, role: 'Class' | 'Background', block = 1) {
       ? classEquipmentBlock(page, block)
       : page.getByRole('region', { name: 'Background Options' })
   const choose = group.getByRole('button', {
-    name: new RegExp(`(?:Choose|Edit) .*starting equipment choice ${block}`, 'i'),
+    name: new RegExp(`(?:Choose|Change) .*starting equipment choice ${block}`, 'i'),
   })
   await choose.click()
   return page.getByRole('dialog', { name: 'Starting items', exact: true })
@@ -185,7 +185,7 @@ test('@focused starting packages support keyboard dropdowns, independent quantit
   ).toHaveText('2')
   await expect(dialog.getByText('Choose exactly 2 items.')).toHaveCount(0)
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
-  await expect(first.getByRole('button', { name: /Edit martial weapons/ })).toBeVisible()
+  await expect(first.getByRole('button', { name: /Change martial weapons/ })).toBeVisible()
   dialog = await openPicker(page, 'Class')
   await expect(
     dialog.getByRole('status', { name: 'Longsword (PHB) quantity', exact: true }),
@@ -210,7 +210,7 @@ test('@focused starting packages support keyboard dropdowns, independent quantit
   await expect(page.getByRole('heading', { name: 'Longsword', exact: true })).toBeVisible()
   const optionsTab = page.getByRole('tab', { name: 'Class and options' })
   if (await optionsTab.isVisible()) await optionsTab.click()
-  await expect(first.getByRole('button', { name: /Edit martial weapons/ })).toBeVisible()
+  await expect(first.getByRole('button', { name: /Change martial weapons/ })).toBeVisible()
   await page.getByRole('link', { name: 'Background', exact: true }).click()
   dialog = await openPicker(page, 'Background')
   await pick(page, 'Warhammer')
@@ -222,7 +222,7 @@ test('@focused starting packages support keyboard dropdowns, independent quantit
   await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
   const backgroundTag = page.getByText('2× Warhammer', { exact: true })
   await expect(
-    page.getByRole('button', { name: /Edit martial weapons, starting equipment choice/ }),
+    page.getByRole('button', { name: /Change martial weapons, starting equipment choice/ }),
   ).toBeFocused()
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   const saved = async () =>
@@ -562,7 +562,7 @@ test('@focused narrow starting picker scrolls virtual rows and preserves exact s
       await expect(
         dialog
           .getByRole('group', { name: 'Unavailable selected items', exact: true })
-          .getByRole('button', { name: 'Remove Warhammer (PHB)', exact: true }),
+          .getByRole('button', { name: 'Deselect Warhammer (PHB)', exact: true }),
       ).toBeVisible()
       await expect(dialog.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled()
     } else {

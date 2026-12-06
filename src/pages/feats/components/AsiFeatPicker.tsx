@@ -52,7 +52,7 @@ export function AsiFeatPicker({
       <FeatSelectionModal
         open={featPickerOpen}
         onOpenChange={controller.setFeatPickerOpen}
-        title={`Select ASI Feat · ${formatFeatClassSlot(slot, character?.classProgression)}`}
+        title={`${controller.featPickerInitialSelectedIds.length ? 'Change ASI feat' : 'Choose an ASI feat'} · ${formatFeatClassSlot(slot, character?.classProgression)}`}
         feats={controller.featModalFeats}
         maxSelections={1}
         minSelections={1}

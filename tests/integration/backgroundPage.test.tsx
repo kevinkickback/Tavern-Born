@@ -494,8 +494,8 @@ describe('BackgroundPage', () => {
     expect(screen.queryByTestId('feat-options-modal')).toBeNull()
     expect(screen.queryByText('Current Bonuses')).toBeNull()
     expect(screen.queryByText('Provided by background')).toBeNull()
-    expect(options.queryByRole('button', { name: 'Configure feat' })).toBeNull()
-    expect(options.queryByRole('link', { name: 'Configure feat' })).toBeNull()
+    expect(options.queryByRole('button', { name: 'Complete setup' })).toBeNull()
+    expect(options.queryByRole('link', { name: 'Complete setup' })).toBeNull()
     expect(screen.getByText('Configurable Fixture Feat')).toBeTruthy()
     expect(screen.getByText('A 2024 background description from the source data.')).toBeTruthy()
     const tools = within(screen.getByRole('region', { name: 'Tool Proficiency' }))
@@ -690,7 +690,7 @@ describe('BackgroundPage', () => {
     )
     await userEvent.setup().click(screen.getByRole('button', { name: /Fixture Background$/ }))
     expect(screen.getByText('Feat data unavailable (TEST).')).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Configure feat' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Complete setup' })).toBeNull()
     expect(
       useCharacterStore.getState().activeCharacter?.provenance?.feats[
         'configurable fixture feat'
@@ -742,8 +742,8 @@ describe('BackgroundPage', () => {
     const action = await screen.findByRole('button', { name: /^Change Feat Selection/ })
     expect(action.closest('li')?.textContent).toContain('Source unavailable')
     await user.click(action)
-    await user.click(await screen.findByRole('button', { name: 'Edit feat' }))
-    const picker = within(await screen.findByRole('dialog', { name: 'Select Feats' }))
+    await user.click(await screen.findByRole('button', { name: 'Change feat' }))
+    const picker = within(await screen.findByRole('dialog', { name: 'Change feat' }))
     await user.click(picker.getByRole('button', { name: 'Confirm' }))
     expect(useCharacterStore.getState().activeCharacter).toEqual(saved)
     await user.click(
@@ -752,7 +752,7 @@ describe('BackgroundPage', () => {
       }),
     )
     expect(useCharacterStore.getState().activeCharacter).toEqual(saved)
-    await user.click(screen.getByRole('button', { name: /^Done$/ }))
+    await user.click(screen.getByRole('button', { name: /^Apply$/ }))
     const after = useCharacterStore.getState().activeCharacter!
     const hasChoiceAbilityBonus = (actor: typeof after) =>
       actor.provenance.abilityBonuses.some(
@@ -808,7 +808,7 @@ describe('BackgroundPage', () => {
       act(() => install([{ ...feat, category: 'O' }]))
       const user = userEvent.setup()
       await user.click(screen.getByRole('button', { name: 'Choose feat' }))
-      const picker = within(screen.getByRole('dialog', { name: 'Select Feats' }))
+      const picker = within(screen.getByRole('dialog', { name: 'Choose a feat' }))
       await user.click(await picker.findByRole('button', { name: /Configurable Fixture Feat/ }))
       await user.click(picker.getByRole('button', { name: 'Confirm' }))
       const tag = await screen.findByRole('button', {
@@ -849,7 +849,7 @@ describe('BackgroundPage', () => {
       ),
     ).toBeTruthy()
     expect(screen.queryByText(/Feat data unavailable/)).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Configure feat' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Complete setup' })).toBeNull()
     expect(
       useCharacterStore.getState().activeCharacter?.provenance?.feats[
         'configurable fixture feat'
@@ -872,7 +872,7 @@ describe('BackgroundPage', () => {
     )
     await userEvent.setup().click(screen.getByRole('button', { name: /Fixture Background$/ }))
     expect(screen.getByText('Configurable Fixture Feat')).toBeTruthy()
-    expect(screen.queryByRole('link', { name: 'Configure feat' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Complete setup' })).toBeNull()
     expect(screen.queryByText(/Feat data unavailable/)).toBeNull()
   })
 })

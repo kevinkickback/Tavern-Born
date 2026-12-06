@@ -16,7 +16,11 @@ async function openSetup(page: Page, name: string) {
   const section = page
     .getByRole('region', { name: 'Level 2 options' })
     .getByRole('group', { name: 'Spell Selection', exact: true })
-  await section.getByRole('button', { name: /^(Choose|Edit)$/ }).click()
+  await section
+    .getByRole('button', {
+      name: /^(Choose spells|Change spells|Manage rituals|Choose replacement spell)$/,
+    })
+    .click()
   return page.getByRole('dialog', { name: `${name} spells at level 2`, exact: true })
 }
 
@@ -78,7 +82,7 @@ for (const [name, source] of [
       await picker.getByText(target, { exact: true }).click()
       await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
     }
-    await draft.getByRole('button', { name: 'Finish', exact: true }).click()
+    await draft.getByRole('button', { name: 'Apply spell choices', exact: true }).click()
     await expect(draft).toHaveCount(0)
     await page.getByRole('link', { name: 'Spells', exact: true }).click()
     const classSpells = page.getByRole('tab', { name: new RegExp('^' + name + ' ') })

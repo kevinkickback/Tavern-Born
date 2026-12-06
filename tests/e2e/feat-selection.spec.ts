@@ -131,8 +131,8 @@ test('feat selection shows benefits and keeps portaled previews interactive over
   await selectCharacterFromHome(page, character.name)
   await page.goto('/#/feats')
 
-  await page.getByRole('button', { name: 'Add Feat' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Select Feats' })
+  await page.getByRole('button', { name: 'Add bonus feats' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Add bonus feats' })
   await expect(dialog).toBeVisible()
   await expect(
     dialog.getByText('Always on the lookout for danger, you gain the following benefits:'),
@@ -206,7 +206,7 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
   await selectCharacterFromHome(page, character.name)
   await page.goto('/#/feats')
 
-  const add = page.getByRole('button', { name: 'Add Feat', exact: true })
+  const add = page.getByRole('button', { name: 'Add feat', exact: true })
   const chooseFeat = async (title: string | RegExp, name: string) => {
     const picker = page.getByRole('dialog', { name: title })
     await picker.getByRole('textbox', { name: /search/i }).fill(name)
@@ -231,12 +231,12 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
   expect(listBox.x + listBox.width - warningBox.x - warningBox.width).toBeCloseTo(17, 0)
   await page.setViewportSize({ width: 1440, height: 900 })
   await add.click()
-  const addChoice = page.getByRole('dialog', { name: 'Add Feat', exact: true })
-  await addChoice.getByRole('button', { name: 'Choose an ASI Feat' }).click()
-  const slots = page.getByRole('dialog', { name: 'Choose an ASI Slot' })
+  const addChoice = page.getByRole('dialog', { name: 'Add feat', exact: true })
+  await addChoice.getByRole('button', { name: 'Choose an ASI feat' }).click()
+  const slots = page.getByRole('dialog', { name: 'Choose an ASI slot' })
   await expect(slots.getByRole('button', { name: /Fighter · Level 4/ })).toBeVisible()
   await slots.getByRole('button', { name: /Rogue · Level 4/ }).click()
-  const roguePicker = /Select ASI Feat · Rogue · Level 4/
+  const roguePicker = /Choose an ASI feat · Rogue · Level 4/
   await chooseFeat(roguePicker, 'Watchful Fixture')
   await expect(page.getByText('ASI · Rogue · Level 4', { exact: true })).toBeVisible()
   await expect(warning).toContainText('1 ASI slot available')
@@ -249,12 +249,12 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
   await expect(page.getByText('(Rogue · Level 4)', { exact: true })).toBeVisible()
 
   await add.click()
-  await addChoice.getByRole('button', { name: 'Add a Bonus Feat' }).click()
-  await chooseFeat('Select Feats', 'Fixture Feat 01')
+  await addChoice.getByRole('button', { name: 'Add bonus feats' }).click()
+  await chooseFeat('Add bonus feats', 'Fixture Feat 01')
   await expect(page.getByRole('button', { name: 'Select Fixture Feat 01' })).toBeVisible()
   await expect(page.getByText('1 ASI slot available')).toBeVisible()
 
-  const replace = page.getByRole('button', { name: 'Replace Watchful Fixture' })
+  const replace = page.getByRole('button', { name: 'Change Watchful Fixture' })
   const originalRemove = page.getByRole('button', { name: 'Remove Watchful Fixture' })
   expect((await replace.boundingBox())!.x).toBeLessThan((await originalRemove.boundingBox())!.x)
   const asiTile = await page.getByRole('button', { name: 'Select Watchful Fixture' }).boundingBox()
@@ -263,7 +263,7 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
   expect(bonusTile!.y).toBeCloseTo(asiTile!.y, 0)
   await page.screenshot({ path: info.outputPath('feat-management.png') })
   await replace.click()
-  await chooseFeat(roguePicker, 'Fixture Feat 02')
+  await chooseFeat(/Change ASI feat · Rogue · Level 4/, 'Fixture Feat 02')
   await expect(originalRemove).toHaveCount(0)
   await expect(page.getByText('ASI · Rogue · Level 4', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Select Fixture Feat 01' })).toBeVisible()
@@ -274,7 +274,7 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
   await page.getByRole('button', { name: 'Remove Fixture Feat 02' }).click()
   const removal = page.getByRole('alertdialog', { name: 'Remove Fixture Feat 02?' })
   await expect(removal.getByText(/frees the class slot at Rogue · Level 4/)).toBeVisible()
-  await removal.getByRole('button', { name: 'Remove Feat', exact: true }).click()
+  await removal.getByRole('button', { name: 'Remove feat', exact: true }).click()
   await expect(page.getByText('2 ASI slots available')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Select Fixture Feat 01' })).toBeVisible()
 
@@ -392,9 +392,9 @@ test('feat tiles align with different sources, tags and setup actions', async ({
     'true',
   )
   await expect(page.getByRole('heading', { name: 'Skilled', exact: true })).toHaveCount(2)
-  await expect(tiles.nth(0).getByRole('button', { name: 'Edit Setup' })).toBeVisible()
-  await expect(tiles.nth(0).getByRole('button', { name: 'Replace Skilled' })).toBeVisible()
-  await expect(tiles.nth(1).getByRole('button', { name: 'Complete Setup' })).toBeVisible()
+  await expect(tiles.nth(0).getByRole('button', { name: 'Edit feat options' })).toBeVisible()
+  await expect(tiles.nth(0).getByRole('button', { name: 'Change Skilled' })).toBeVisible()
+  await expect(tiles.nth(1).getByRole('button', { name: 'Complete setup' })).toBeVisible()
   await expect(tiles.nth(2).getByRole('button', { name: /setup/i })).toHaveCount(0)
   const bounds = await tiles.evaluateAll((cards) =>
     cards.map((card) => {

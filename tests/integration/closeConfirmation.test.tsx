@@ -68,7 +68,7 @@ vi.mock('@/components/updates/ChangelogModal', () => ({
     open ? (
       onOpenDownloadPage ? (
         <button type="button" onClick={onOpenDownloadPage}>
-          Open Download Page
+          Open download page
         </button>
       ) : (
         <button type="button" onClick={onDownload}>
@@ -168,7 +168,7 @@ describe('close-confirmation preload and application lifecycle', () => {
       )
     })
     await user.click(screen.getByRole('button', { name: 'App update available' }))
-    await user.click(await screen.findByRole('button', { name: 'Open Download Page' }))
+    await user.click(await screen.findByRole('button', { name: 'Open download page' }))
     expect(bridge.invoke).toHaveBeenCalledWith('update:open-download-page')
     expect(bridge.invoke).not.toHaveBeenCalledWith('update:download')
     expect(screen.queryByRole('button', { name: 'Download 0.7.1' })).toBeNull()
@@ -302,18 +302,18 @@ describe('close-confirmation preload and application lifecycle', () => {
     expect(bridge.send).not.toHaveBeenCalled()
   })
 
-  test('Discard & Close sends only the existing force-close command', async () => {
+  test('Discard & close sends only the existing force-close command', async () => {
     const user = userEvent.setup()
     render(<App />)
     await screen.findByText('Home page')
 
     requestClose()
-    await user.click(screen.getByRole('button', { name: 'Discard & Close' }))
+    await user.click(screen.getByRole('button', { name: 'Discard & close' }))
 
     expect(bridge.send.mock.calls).toEqual([['app:forceClose']])
   })
 
-  test('Save & Close waits for a successful save with no newer edits', async ({
+  test('Save & close waits for a successful save with no newer edits', async ({
     onTestFinished,
   }) => {
     const user = userEvent.setup()
@@ -342,7 +342,7 @@ describe('close-confirmation preload and application lifecycle', () => {
     bridge.send.mockClear()
     requestClose()
     const dialog = screen.getByRole('alertdialog', { name: 'Save changes before closing?' })
-    const saveButton = () => within(dialog).getByRole('button', { name: 'Save & Close' })
+    const saveButton = () => within(dialog).getByRole('button', { name: 'Save & close' })
 
     await user.click(saveButton())
     await screen.findByText('Could not save character')
@@ -353,7 +353,7 @@ describe('close-confirmation preload and application lifecycle', () => {
       within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Saving…' }).disabled,
     ).toBe(true)
     expect(
-      within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Discard & Close' }).disabled,
+      within(dialog).getByRole<HTMLButtonElement>('button', { name: 'Discard & close' }).disabled,
     ).toBe(true)
     await user.keyboard('{Escape}')
     expect(screen.getByRole('alertdialog')).toBe(dialog)
@@ -362,7 +362,7 @@ describe('close-confirmation preload and application lifecycle', () => {
     expect(bridge.send).not.toHaveBeenCalled()
 
     await act(async () => acknowledgeSave())
-    await screen.findByText('Your draft changed while saving. Select Save & Close again.')
+    await screen.findByText('Your draft changed while saving. Select Save & close again.')
     expect(bridge.send).not.toHaveBeenCalled()
 
     await user.click(saveButton())

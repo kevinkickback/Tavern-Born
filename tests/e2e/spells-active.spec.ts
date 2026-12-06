@@ -279,7 +279,7 @@ test('@focused active-character spell workflow: profile switch, independent remo
   await bonusSpells.getByRole('button', { name: /Remove Magic Missile/ }).click()
   await expect(bonusSpells.getByText('Magic Missile')).toHaveCount(0)
   await page.getByRole('button', { name: /^Add spells/ }).click()
-  const bonusPicker = page.getByRole('dialog', { name: 'Add Bonus Spells' })
+  const bonusPicker = page.getByRole('dialog', { name: 'Add bonus spells' })
   await bonusPicker.getByRole('textbox', { name: /Search/ }).fill('Fire Bolt')
   await bonusPicker.getByText('Fire Bolt', { exact: true }).click()
   await bonusPicker.getByRole('button', { name: 'Confirm' }).click()

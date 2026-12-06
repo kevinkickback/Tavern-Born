@@ -131,7 +131,7 @@ export function ClassChoiceOptionRow({
       {optionalSkill ? (
         <Button asChild variant="outline" size="sm" className={choicePickerButtonClass}>
           <Link to={addReadinessFocus(BUILD_CHOICES_PATH, classChoiceReadinessId(id))}>
-            {recovery ? 'Review saved skill' : selectedCount > 0 ? 'Edit skill' : 'Choose skill'}
+            {recovery ? 'Review saved skill' : selectedCount > 0 ? 'Change skill' : 'Choose skill'}
           </Link>
         </Button>
       ) : (
@@ -143,7 +143,7 @@ export function ClassChoiceOptionRow({
               : historical && setup?.alreadyProficient === false
                 ? 'Edit setup'
                 : selectedCount > 0
-                  ? 'Edit'
+                  ? 'Change'
                   : 'Choose'}
         </Button>
       )}

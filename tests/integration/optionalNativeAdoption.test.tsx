@@ -278,6 +278,7 @@ test.each([
     ),
   ).toMatchObject({
     sourceHeading: 'Subclass: Beast Master',
+    sourceType: 'subclass',
     source: 'Ranger (PHB) · Beast Master (PHB)',
   })
   // One companion allocation plus the independent spell gain at this PHB level.

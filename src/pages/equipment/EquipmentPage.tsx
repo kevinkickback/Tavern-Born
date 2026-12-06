@@ -275,7 +275,7 @@ export function EquipmentPage() {
                   </Tooltip>
                   <Button onClick={() => setAddItemOpen(true)} size="sm" className="h-8 gap-1.5">
                     <Plus className="size-4" />
-                    Add Item
+                    Add item
                   </Button>
                 </div>
               </WorkspacePaneHeader>
@@ -461,7 +461,7 @@ export function EquipmentPage() {
                         onClick={() => setAddItemOpen(true)}
                       >
                         <Plus className="size-4" />
-                        Add Item
+                        Add item
                       </Button>
                     )}
                   </div>

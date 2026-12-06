@@ -772,7 +772,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                 className="h-9 gap-1.5 px-3"
                 onClick={() => exportLibrary(characters)}
               >
-                <DownloadSimple /> Export Library
+                <DownloadSimple /> Export library
               </Button>
             )}
           </div>
@@ -806,7 +806,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
             disabled={isLibraryPending || selectedCharacterIds.length === 0}
             onClick={handleExportSelected}
           >
-            <DownloadSimple /> Export Selected
+            <DownloadSimple /> Export selected
           </Button>
           <Button
             variant="destructive"
@@ -845,7 +845,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                 disabled={isLibraryPending}
                 onClick={requestCreate}
               >
-                <Plus /> New Character
+                <Plus /> Create character
               </Button>
             </div>
           </div>
@@ -861,7 +861,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                     disabled={isLibraryPending}
                     onClick={requestCreate}
                   >
-                    New Character
+                    Create character
                   </button>
                 </div>
                 {[...groupedCharacters.entries()].map(([group, groupCharacters]) => (
@@ -892,14 +892,14 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                   <div className="grid aspect-[3/2] min-h-44 overflow-hidden rounded-xl border border-dashed border-border bg-muted/10 text-center">
                     <button
                       type="button"
-                      aria-label="New Character"
+                      aria-label="Create character"
                       data-character-action="new"
                       className="group relative flex min-h-0 cursor-pointer flex-col items-center justify-center gap-1.5 px-4 transition-colors hover:bg-primary/10 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                       disabled={isLibraryPending}
                       onClick={requestCreate}
                     >
                       <Plus className="size-5 text-muted-foreground transition-colors group-hover:text-primary" />
-                      <span className="text-sm font-semibold">New Character</span>
+                      <span className="text-sm font-semibold">Create character</span>
                       <span className="text-[11px] text-muted-foreground">Start from scratch</span>
                     </button>
                   </div>
@@ -912,7 +912,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                       disabled={isLibraryPending}
                       onClick={requestCreate}
                     >
-                      New Character
+                      Create character
                     </button>
                   </div>
                 )}
@@ -1026,14 +1026,14 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
               {isDiscardPending
                 ? 'Discarding…'
                 : switching
-                  ? 'Discard & Switch'
-                  : 'Discard & Continue'}
+                  ? 'Discard & switch'
+                  : 'Discard & continue'}
             </Button>
             <Button
               disabled={isChangePending}
               onClick={() => pendingChange && saveAndContinue(pendingChange)}
             >
-              {isLibraryPending ? 'Saving…' : switching ? 'Save & Switch' : 'Save & Continue'}
+              {isLibraryPending ? 'Saving…' : switching ? 'Save & switch' : 'Save & continue'}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1072,7 +1072,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                   void removeCharacter(pendingDeleteCharacterId, skipDeleteConfirmation)
               }}
             >
-              {isLibraryPending ? 'Deleting…' : 'Delete Character'}
+              {isLibraryPending ? 'Deleting…' : 'Delete character'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1102,7 +1102,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                 void confirmDeleteSelected()
               }}
             >
-              {isLibraryPending ? 'Deleting…' : 'Delete Selected'}
+              {isLibraryPending ? 'Deleting…' : 'Delete selected'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

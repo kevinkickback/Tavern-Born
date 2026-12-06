@@ -594,7 +594,7 @@ export function ClassProgressionControls({
           onCloseAutoFocus={restoreDialogFocus}
         >
           <DialogHeader>
-            <DialogTitle>Confirm Level Up</DialogTitle>
+            <DialogTitle>Confirm level up</DialogTitle>
             <DialogDescription>
               {pendingLevelUp
                 ? `${pendingLevelUp.className} level ${pendingLevelUp.classLevel} uses a d${pendingLevelUp.hitDie} hit die.`
@@ -691,7 +691,7 @@ export function ClassProgressionControls({
               disabled={!validHpDieResult || !replacementReady}
               onClick={handleConfirmHitPoints}
             >
-              Confirm Level Up
+              Confirm level up
             </Button>
           </DialogFooter>
         </DialogContent>

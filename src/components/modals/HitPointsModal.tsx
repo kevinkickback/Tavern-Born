@@ -313,7 +313,7 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Heart className="size-5 text-red-500" weight="fill" />
-            Manage Hit Points
+            Manage hit points
           </DialogTitle>
           <DialogDescription>
             Track your health, review every active maximum-HP source, and add manual bonuses or
@@ -624,7 +624,7 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
                       onChange={(event) => setDesiredMaximum(event.target.value)}
                     />
                     <Button type="button" variant="outline" onClick={applyDesiredMaximum}>
-                      Set Maximum
+                      Set maximum HP
                     </Button>
                   </div>
                 </section>

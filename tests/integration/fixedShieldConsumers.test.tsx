@@ -77,8 +77,8 @@ test('actual source-filtered selection/add/equip, details and PDF share concrete
   useCharacterStore.setState({ characters: [c], activeCharacter: c, activeCharacterId: c.id })
   show(<EquipmentPage />)
   const inventoryHeader = screen.getByRole('heading', { name: 'Inventory' }).closest('header')!
-  fireEvent.click(within(inventoryHeader).getByRole('button', { name: 'Add Item' }))
-  const dialog = screen.getByRole('dialog', { name: 'Add Item' })
+  fireEvent.click(within(inventoryHeader).getByRole('button', { name: 'Add item' }))
+  const dialog = screen.getByRole('dialog', { name: 'Add item' })
   const list = dialog.querySelector<HTMLElement>('[data-selection-list-size]')!
   const choice = within(list).getByRole('button', { name: /^\+2 Shield\b/ })
   fireEvent.click(choice)

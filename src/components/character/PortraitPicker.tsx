@@ -203,7 +203,7 @@ export function PortraitPicker({
       className={isCreator ? 'h-8 flex-1 text-xs' : 'w-full'}
     >
       <X className={cn('size-4', !isCreator && 'mr-2')} />
-      Clear Portrait
+      Clear portrait
     </Button>
   )
 
@@ -216,7 +216,7 @@ export function PortraitPicker({
       disabled={!portrait}
       className={cn('h-8 text-xs', isCreator ? 'flex-1' : 'w-full')}
     >
-      Reset View
+      Reset view
     </Button>
   )
 
@@ -416,7 +416,7 @@ export function PortraitPicker({
               <button
                 type="button"
                 onClick={() => handlePlaceholder(saved.src)}
-                aria-label={`Use uploaded portrait ${index + 1}`}
+                aria-label={`Choose uploaded portrait ${index + 1}`}
                 aria-pressed={portrait === saved.src}
                 className={cn(
                   'size-full cursor-pointer overflow-hidden rounded-lg border transition-colors',

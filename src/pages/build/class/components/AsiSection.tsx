@@ -182,17 +182,23 @@ export function BuildClassAsiSection({
         <>
           {epicFeat && hasFeatOptions(epicFeat) && (
             <Button variant="outline" size="sm" onClick={onEditEpicBoonOptions}>
-              Edit Feat Options
+              Edit feat options
             </Button>
           )}
           {epicBoon.current && (
             <Button variant="outline" size="sm" onClick={() => onOpenFeatPicker(level)}>
-              {isApplied || needsRecovery ? 'Replace with Feat' : 'Choose'}
+              {needsRecovery
+                ? 'Choose a replacement feat'
+                : featForLevel
+                  ? 'Change feat'
+                  : existingAsi
+                    ? 'Choose a feat instead'
+                    : 'Choose a boon or feat'}
             </Button>
           )}
           {epicBoon.allowsAsi && (
             <Button variant="outline" size="sm" onClick={() => onOpenAsiPicker(level)}>
-              {existingAsi ? 'Edit Ability Score Improvement' : 'Ability Score Improvement'}
+              {existingAsi ? 'Reassign bonuses' : 'Assign bonuses'}
             </Button>
           )}
           {epicBoon.hasClaims && (
@@ -208,7 +214,13 @@ export function BuildClassAsiSection({
           className={choicePickerButtonClass}
           onClick={() => (mode === 'asi' ? onOpenAsiPicker(level) : onOpenFeatPicker(level))}
         >
-          {isApplied ? 'Edit' : 'Choose'}
+          {mode === 'asi'
+            ? existingAsi
+              ? 'Reassign bonuses'
+              : 'Assign bonuses'
+            : featForLevel
+              ? 'Change feat'
+              : 'Choose feat'}
         </Button>
       )}
     </RaceChoiceRow>

@@ -12,18 +12,21 @@ import type {
   FeatOptionSelections,
   RacialSpellContext,
 } from '@/types/character'
-import type { CharacterHistory, ClassChoiceHistoryValue } from '@/types/characterHistory'
+import type {
+  CharacterHistory,
+  ClassChoiceHistoryValue,
+  PendingCharacterHistoryEntry,
+  PendingPlayerHistoryEntry,
+} from '@/types/characterHistory'
 
-export const historyCategories = [
+export const historyFilters = [
   ['progression', 'Progression'],
   ['choices', 'Choices'],
   ['spells', 'Spells'],
   ['equipment', 'Equipment'],
-  ['play', 'Play'],
-  ['catalog', 'Catalog'],
 ] as const
 
-type Category = (typeof historyCategories)[number][0]
+export type HistoryCategory = (typeof historyFilters)[number][0] | 'play' | 'catalog'
 export const historyEditors = {
   class: { label: 'Class', path: '/build/class' },
   race: { label: 'Race', path: '/build/race' },
@@ -37,10 +40,10 @@ export const historyEditors = {
   resources: { label: 'Class Resources', path: '/details/conditions?section=resources' },
 } as const
 type Editor = keyof typeof historyEditors
-type Entry = CharacterHistory['entries'][number]
+type Entry = PendingCharacterHistoryEntry
 type Change = {
   title: string
-  category: Category
+  category: HistoryCategory
   editor?: Editor
   before: string
   after: string
@@ -165,7 +168,7 @@ function classChoice(value: ClassChoiceHistoryValue | null) {
 
 function present(entry: Entry): Change {
   const change = (
-    category: Category,
+    category: HistoryCategory,
     title: string,
     previous: string,
     next: string,
@@ -584,22 +587,26 @@ function present(entry: Entry): Change {
   }
 }
 
-export function groupBuildHistory(entries: CharacterHistory['entries']) {
-  const operations = new Map<
-    string,
-    Array<Pick<Entry, 'id' | 'kind' | 'ownerLabel' | 'at'> & Change>
-  >()
-  for (const entry of [...entries].sort((left, right) => left.order - right.order)) {
-    const key = entry.operationId.toLowerCase()
-    const current = operations.get(key) ?? []
-    const { id, kind, ownerLabel, at } = entry
-    current.push({ id, kind, ownerLabel, at, ...present(entry) })
-    // The last saved entry determines where the complete operation appears.
-    operations.delete(key)
-    operations.set(key, current)
-  }
-  return Array.from(operations, ([id, changes]) => {
-    const lead = changes.find((entry) => entry.kind === 'class-progression') ?? changes[0]
-    return { id, changes, lead, at: changes[changes.length - 1].at }
-  }).reverse()
+function historyRow(entry: Entry, unsaved: boolean) {
+  const { id, ownerLabel, at } = entry
+  return { id: id.toLowerCase(), ownerLabel, at, unsaved, ...present(entry) }
+}
+
+export function buildHistoryRows(
+  saved: readonly CharacterHistory['entries'][number][],
+  draft: readonly PendingPlayerHistoryEntry[] = [],
+) {
+  const seen = new Set(saved.map(({ id }) => id.toLowerCase()))
+  const pending = draft.filter(({ id }) => {
+    const key = id.toLowerCase()
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+  return [
+    ...pending.reverse().map((entry) => historyRow(entry, true)),
+    ...[...saved]
+      .sort((left, right) => right.order - left.order)
+      .map((entry) => historyRow(entry, false)),
+  ]
 }

@@ -511,7 +511,7 @@ export function BuildRacePage() {
                               className="h-8 px-2 text-xs"
                               onClick={() => setActiveFeatChoiceId(choice.id)}
                             >
-                              Edit
+                              Change feat
                             </Button>
                             {hasLoadedOwner && resolvedFeat && hasFeatOptions(resolvedFeat) && (
                               <Button
@@ -525,7 +525,7 @@ export function BuildRacePage() {
                                   })
                                 }
                               >
-                                {selectedRef?.options ? 'Edit feat options' : 'Configure feat'}
+                                {selectedRef?.options ? 'Edit feat options' : 'Complete setup'}
                               </Button>
                             )}
                           </>

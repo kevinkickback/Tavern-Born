@@ -123,7 +123,7 @@ async function openCharacter(page) {
 
 try {
   await withPackage(async (page) => {
-    await page.getByRole('button', { name: 'Get Started', exact: true }).click()
+    await page.getByRole('button', { name: 'Get started', exact: true }).click()
     const imported = JSON.parse(
       await readFile(projectFile('tests/fixtures/equipment-e2e.tbc'), 'utf8'),
     )

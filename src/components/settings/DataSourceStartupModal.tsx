@@ -119,7 +119,7 @@ export function DataSourceStartupModal() {
                 {showBundledIntro
                   ? 'Welcome to Tavern Born'
                   : showExternalSetup
-                    ? 'Add Additional Content'
+                    ? 'Add additional content'
                     : 'Choose Game Data'}
               </DialogTitle>
               <p className="mt-1 text-xs text-muted-foreground">
@@ -161,11 +161,11 @@ export function DataSourceStartupModal() {
               <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 <Button variant="outline" className="gap-2" onClick={handleAddMoreContent}>
                   <PlusCircle className="size-4" />
-                  Add Additional Content
+                  Add additional content
                 </Button>
                 <Button className="gap-2" onClick={handleContinueWithBundled}>
                   <ArrowRight className="size-4" />
-                  Get Started
+                  Get started
                 </Button>
               </div>
             </div>

@@ -76,9 +76,9 @@ test('sidebar views, filters, sort and group compose with toolbar search', async
   )
   await expect(filters.getByRole('button', { name: 'Pending Choices 3' })).toBeVisible()
   await expect(toolbar.getByRole('button', { name: 'Import', exact: true })).toBeVisible()
-  await expect(toolbar.getByRole('button', { name: 'Export Library' })).toBeVisible()
+  await expect(toolbar.getByRole('button', { name: 'Export library' })).toBeVisible()
   await expect(toolbar.getByRole('button', { name: /^(grid|gallery|list) view$/i })).toHaveCount(0)
-  await expect(toolbar.getByRole('button', { name: 'Select Multiple' })).toHaveCount(0)
+  await expect(toolbar.getByRole('button', { name: 'Select multiple' })).toHaveCount(0)
   await expect(toolbar.getByRole('combobox')).toHaveCount(0)
 
   await filters.getByRole('button', { name: '5.5e (2024) 1' }).click()
@@ -86,14 +86,14 @@ test('sidebar views, filters, sort and group compose with toolbar search', async
   await search.fill('Alpha')
   await expect(renderedNames).toHaveCount(0)
   await expect(toolbar.getByRole('button', { name: 'Import', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'New Character', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Create character', exact: true })).toBeVisible()
   await search.clear()
 
-  await group.getByRole('button', { name: 'Select Multiple' }).click()
+  await group.getByRole('button', { name: 'Select multiple' }).click()
   await page.getByRole('button', { name: 'Select visible', exact: true }).click()
   await filters.getByRole('button', { name: '5e (2014) 2' }).click()
   await expect(page.getByText('1 selected (1 hidden)')).toBeVisible()
-  await group.getByRole('button', { name: 'Cancel Selection' }).click()
+  await group.getByRole('button', { name: 'Cancel selection' }).click()
 
   await sidebar.getByRole('combobox', { name: 'Sort', exact: true }).click()
   await page.getByRole('option', { name: 'Name (A–Z)' }).click()
@@ -275,7 +275,7 @@ test('character deletion persists and its confirmation can be skipped and restor
     await requestDelete('Bravo Mage')
     await expect(skipWarning).not.toBeChecked()
     await skipWarning.check()
-    await dialog.getByRole('button', { name: 'Delete Character' }).click()
+    await dialog.getByRole('button', { name: 'Delete character' }).click()
     await expect(page.getByText('Character deleted')).toBeVisible()
     await expect(main.getByText('Bravo Mage')).toHaveCount(0)
     await expect(main.getByText('Alpha Hero').first()).toBeVisible()
@@ -392,7 +392,7 @@ test('gallery shows multiclass details and keeps card actions reachable', async 
   )
 
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.getByRole('button', { name: 'Select Multiple' }).click()
+  await page.getByRole('button', { name: 'Select multiple' }).click()
   const selectionBox = (await hitArea.boundingBox())!
   await hitArea.click({ position: { x: selectionBox.width / 2, y: selectionBox.height - 1 } })
   await expect(card.getByRole('checkbox', { name: `Select ${names[0]}` })).toBeChecked()
@@ -448,7 +448,7 @@ test('exports and restores a complete library backup with collision-safe identit
   page,
 }) => {
   const downloadEvent = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export Library' }).click()
+  await page.getByRole('button', { name: 'Export library' }).click()
   const download = await downloadEvent
   expect(download.suggestedFilename()).toMatch(/\.tbclib$/)
   const backup = JSON.parse(fs.readFileSync(await download.path(), 'utf8')) as {
@@ -511,7 +511,7 @@ test('startup downloads all incompatible originals in one library backup', async
   const filenames: string[] = []
   page.on('download', (download) => filenames.push(download.suggestedFilename()))
   const downloadEvent = page.waitForEvent('download')
-  await dialog.getByRole('button', { name: 'Download Backup' }).click()
+  await dialog.getByRole('button', { name: 'Download backup' }).click()
   const download = await downloadEvent
   expect(download.suggestedFilename()).toMatch(
     /^tavern-born-legacy-backup-\d{4}-\d{2}-\d{2}\.tbclib$/,

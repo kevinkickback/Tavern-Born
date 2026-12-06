@@ -155,7 +155,7 @@ test('legacy proficiency links open the exact Build decision or the Build page',
   await page.getByRole('link', { name: 'Build', exact: true }).click()
   const leftPane = page.locator('[data-slot="split-pane-left"]')
   const rightPane = page.locator('[data-slot="split-pane-right"]')
-  const emptyHistory = rightPane.getByText('No saved history yet.')
+  const emptyHistory = rightPane.getByText('No history yet.')
   const initialLeft = (await leftPane.boundingBox())!
   expect(Math.abs(initialLeft.width - (await rightPane.boundingBox())!.width)).toBeLessThan(2)
   await expect(
@@ -201,7 +201,7 @@ test('legacy proficiency links open the exact Build decision or the Build page',
       page.locator('main').evaluate(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth),
     )
     .toBeLessThanOrEqual(1)
-  const language = page.getByRole('button', { name: 'Select Languages', exact: true })
+  const language = page.getByRole('button', { name: 'Choose Languages', exact: true })
   await expect(language).toBeFocused()
   await expect(language).toHaveAccessibleDescription('Acolyte (PHB)')
   const workspaces = page.getByRole('tablist', { name: 'Workspace pane' })
@@ -214,6 +214,7 @@ test('legacy proficiency links open the exact Build decision or the Build page',
   await workspaces.getByRole('tab', { name: 'Selections', exact: true }).click()
   const skillGroup = page.getByRole('button', { name: /^Skill Proficiencies .* required$/ })
   await expect(skillGroup).toHaveAttribute('aria-expanded', 'false')
+  await expect(skillGroup.locator('svg[aria-hidden="true"]')).toHaveCount(2)
   await skillGroup.click()
   await filter.click()
   await expect(filter).toHaveAttribute('aria-expanded', 'true')
@@ -242,17 +243,17 @@ test('legacy proficiency links open the exact Build decision or the Build page',
       .filter({ hasText: 'Languages' })
       .getByText('0 / 1 required', { exact: true }),
   ).toBeVisible()
-  await picker.getByRole('button', { name: 'Done' }).click()
-  const skills = page.getByRole('button', { name: 'Select Skill Proficiencies', exact: true })
+  await picker.getByRole('button', { name: 'Apply' }).click()
+  const skills = page.getByRole('button', { name: 'Choose Skill Proficiencies', exact: true })
   await expect(skills).toBeFocused()
   await expect(language).toHaveCount(0)
   await page.getByRole('button', { name: 'Save character' }).click()
 
   await groupBy.click()
   await page.getByRole('option', { name: 'Source' }).click()
-  await expect(
-    page.getByRole('button', { name: /^Background: Acolyte .* required$/ }),
-  ).toBeVisible()
+  const sourceGroup = page.getByRole('button', { name: /^Background: Acolyte .* required$/ })
+  await expect(sourceGroup).toBeVisible()
+  await expect(sourceGroup.locator('svg[aria-hidden="true"]')).toHaveCount(2)
   await groupBy.click()
   await page.getByRole('option', { name: 'Choice Type' }).click()
   await filter.click()
@@ -285,7 +286,7 @@ test('legacy proficiency links open the exact Build decision or the Build page',
   await first.click()
   await page.getByRole('option', { name: 'Dwarvish' }).click()
   await expect(second).toHaveText('Gnomish')
-  await picker.getByRole('button', { name: 'Done' }).click()
+  await picker.getByRole('button', { name: 'Apply' }).click()
   await expect(search).toBeFocused()
   await page.getByRole('button', { name: 'Save character' }).click()
   await search.fill('dwarvish')

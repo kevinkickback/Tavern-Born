@@ -278,7 +278,7 @@ test('actual revised Tiefling selects all four native members, replaces the suit
   ).toBeUndefined()
 })
 
-test('choose-only High Elf exposes Edit and Clear after its descriptor is full, and never offers mandatory suite Clear', async () => {
+test('choose-only High Elf exposes Change and Clear after its descriptor is full, and never offers mandatory suite Clear', async () => {
   const race = {
     name: 'Elf',
     source: 'XPHB',
@@ -300,7 +300,7 @@ test('choose-only High Elf exposes Edit and Clear after its descriptor is full, 
   const setup = within(screen.getByRole('region', { name: 'Elf spell setup' }))
   expect(setup.queryByRole('combobox', { name: 'Elf casting ability' })).toBeNull()
   expect(setup.queryByRole('button', { name: 'Clear Elf spell suite' })).toBeNull()
-  fireEvent.click(setup.getByRole('button', { name: 'Edit Elf spell choice 1' }))
+  fireEvent.click(setup.getByRole('button', { name: 'Choose Elf spell choice 1' }))
   let dialog = within(screen.getByRole('dialog'))
   await waitFor(() => expect(dialog.getByText('light')).toBeTruthy())
   fireEvent.click(dialog.getByText('light'))
@@ -308,14 +308,14 @@ test('choose-only High Elf exposes Edit and Clear after its descriptor is full, 
   expect(
     reopened().spells.spellProfiles.find((profile) => profile.type === 'racial')!.cantrips,
   ).toEqual(['light|XPHB'])
-  fireEvent.click(setup.getByRole('button', { name: 'Edit Elf spell choice 1' }))
+  fireEvent.click(setup.getByRole('button', { name: 'Change Elf spell choice 1' }))
   dialog = within(screen.getByRole('dialog'))
   expect(dialog.getByRole<HTMLButtonElement>('button', { name: 'Confirm' }).disabled).toBe(true)
   fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
   expect(
     reopened().spells.spellProfiles.find((profile) => profile.type === 'racial')!.cantrips,
   ).toEqual(['light|XPHB'])
-  fireEvent.click(setup.getByRole('button', { name: 'Edit Elf spell choice 1' }))
+  fireEvent.click(setup.getByRole('button', { name: 'Change Elf spell choice 1' }))
   dialog = within(screen.getByRole('dialog'))
   fireEvent.click(dialog.getByText('mage hand'))
   fireEvent.click(dialog.getByRole('button', { name: 'Confirm' }))
@@ -324,7 +324,8 @@ test('choose-only High Elf exposes Edit and Clear after its descriptor is full, 
   ).toEqual(['mage hand|XPHB'])
   act(() => install([]))
   expect(
-    (setup.getByRole('button', { name: 'Edit Elf spell choice 1' }) as HTMLButtonElement).disabled,
+    (setup.getByRole('button', { name: 'Change Elf spell choice 1' }) as HTMLButtonElement)
+      .disabled,
   ).toBe(true)
   fireEvent.click(setup.getByRole('button', { name: 'Clear Elf spell choice 1' }))
   const cleared = reopened()
@@ -344,7 +345,7 @@ test('choose-only High Elf exposes Edit and Clear after its descriptor is full, 
   act(() => install([refreshed]))
   expect(setup.queryByRole('combobox', { name: 'Elf casting ability' })).toBeNull()
   expect(setup.getByText('Choice 1 · 0/1 spells')).toBeTruthy()
-  expect(setup.getByRole('button', { name: 'Edit Elf spell choice 1' })).toBeTruthy()
+  expect(setup.getByRole('button', { name: 'Choose Elf spell choice 1' })).toBeTruthy()
   expect(
     reopened().spells.spellProfiles.find((profile) => profile.type === 'racial')!.castingAbility,
   ).toBe('cha')

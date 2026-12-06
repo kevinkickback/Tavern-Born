@@ -182,8 +182,8 @@ async function openExistingCharacter(page: Page) {
 
 async function openRace(page: Page) {
   await openExistingCharacter(page)
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const wizard = page.getByRole('dialog', { name: 'Create New Character', exact: true })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const wizard = page.getByRole('dialog', { name: 'Create new character', exact: true })
   await wizard.getByLabel('Character Name').fill('Preview draft')
   await wizard.getByRole('button', { name: 'Next', exact: true }).click()
   await wizard.getByText('5e Legacy (2014)', { exact: true }).click()
@@ -299,7 +299,7 @@ test('keyboard pins remain accessible immutable snapshots through step, discard 
     .toBe(true)
   await expect(pin).toHaveAttribute('data-snapshot-sentinel', 'retained')
   expect(await scroll.evaluate((node) => node.scrollTop)).toBe(scrollTop)
-  await page.getByRole('button', { name: 'New Character' }).first().press('Enter')
+  await page.getByRole('button', { name: 'Create character' }).first().press('Enter')
   await expect(wizard.getByLabel('Character Name')).toHaveValue('')
   await expect(pin).toBeInViewport()
   await expect(pin).toHaveAttribute('data-snapshot-sentinel', 'retained')

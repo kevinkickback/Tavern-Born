@@ -393,7 +393,7 @@ export function getPdfExportPreflight(
         severity: 'warning',
         title: `${section.title} were shortened`,
         detail:
-          'Enable Notes in Optional Pages to include the full Heavy penalty and weapon properties.',
+          'Enable Notes in Optional pages to include the full Heavy penalty and weapon properties.',
       })
       continue
     }
@@ -403,7 +403,7 @@ export function getPdfExportPreflight(
       severity: 'warning',
       title: `${section.title} left out of this PDF`,
       detail:
-        'Some content is outside the main sheet. Choose Continue in notes in Customize PDF and enable Notes in Optional Pages to include it, or adjust Customize PDF settings.',
+        'Some content is outside the main sheet. Choose Continue in notes in Customize PDF and enable Notes in Optional pages to include it, or adjust Customize PDF settings.',
       groupId: section.groupId,
     })
   }

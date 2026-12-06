@@ -189,7 +189,7 @@ test('multiclass Overview and class switching retain both classes after reload',
   await expect(
     page.getByRole('region', { name: 'Character overview' }).getByText(/\bLevel 8\b/),
   ).toBeVisible()
-  const levelUpHint = page.getByRole('button', { name: 'Dismiss Level Up hint' })
+  const levelUpHint = page.getByRole('button', { name: 'Dismiss level up hint' })
   await expect(levelUpHint).toBeVisible()
   await navigateToClassPage(page)
   await expect(page).toHaveURL(/\/build\/class$/)

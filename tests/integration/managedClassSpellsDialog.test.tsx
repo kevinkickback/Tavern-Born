@@ -316,7 +316,7 @@ describe('Class spell Finish and current-state adapter', () => {
       </TooltipProvider>,
     )
     fireEvent.click(await screen.findByRole('button', { name: /^Spells.*required$/ }))
-    fireEvent.click(await screen.findByRole('button', { name: /Select spell · Unrestricted/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /Choose spell · Unrestricted/i }))
     const picker = within(await screen.findByRole('dialog', { name: 'Choose spell 1' }))
     fireEvent.change(picker.getByRole('textbox', { name: /Search/ }), {
       target: { value: 'Charm Person' },
@@ -336,7 +336,7 @@ describe('Class spell Finish and current-state adapter', () => {
       .closest('li')!
     expect(within(completedRow).getByText('Complete')).toBeTruthy()
     const pendingRow = screen
-      .getByRole('button', { name: `Select ${restricted.label}` })
+      .getByRole('button', { name: `Choose ${restricted.label}` })
       .closest('li')!
     expect(within(pendingRow).getByText('0 / 2 selected')).toBeTruthy()
 
@@ -516,7 +516,7 @@ describe('Class spell Finish and current-state adapter', () => {
       expect(screen.queryByRole('switch', { name: 'Ignore class restrictions' })).toBeNull()
       fireEvent.click(await screen.findByText('Charm Person', { exact: true }))
       fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
-      fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
       const saved = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
       expect(saved.managedClassSpellChoices?.map((choice) => choice.slot[1])).toEqual([
         'subclass-spell-replacement',
@@ -525,11 +525,16 @@ describe('Class spell Finish and current-state adapter', () => {
       expect(
         saved.spells.spellProfiles[0].spellsKnown.map((ref) => ref.toLowerCase()),
       ).not.toContain('arms of hadar|phb')
+      const guided = render(
+        <GuidedLevelChoices character={saved} entry={saved.classProgression[0]} />,
+      )
+      expect(guided.getByRole('button', { name: /^Choose spells$/ })).toBeTruthy()
+      guided.unmount()
       fireEvent.click(screen.getByRole('button', { name: 'Reopen spell choices' }))
       fireEvent.change(screen.getByLabelText('Psionic Spells replacement'), {
         target: { value: '' },
       })
-      fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
       const restored = characterPersistenceSchema.parse(
         useCharacterStore.getState().activeCharacter,
       )
@@ -590,7 +595,7 @@ describe('Class spell Finish and current-state adapter', () => {
     })
     expect(screen.queryByText('Scorching Ray')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     const saved = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
     expect(
       saved.managedClassSpellChoices?.map(({ slot, target, prepare }) => [
@@ -665,7 +670,7 @@ describe('Class spell Finish and current-state adapter', () => {
     spells.unmount()
     render(<Flow level={3} />)
     expect(within(savantRow()).getByText('Scorching Ray (XPHB)')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     expect(useCharacterStore.getState().activeCharacter?.managedClassSpellChoices).toEqual(
       prepared.managedClassSpellChoices,
     )
@@ -685,7 +690,7 @@ describe('Class spell Finish and current-state adapter', () => {
     expect(
       screen.getByText('The preparation request for Magic Missile (XPHB) will be cleared.'),
     ).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     const replaced = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
     expect(wizardProfile(replaced)?.spellsKnown).toContain('Shield|XPHB')
     expect(wizardProfile(replaced)?.spellsKnown).not.toContain('Magic Missile|XPHB')
@@ -709,7 +714,7 @@ describe('Class spell Finish and current-state adapter', () => {
     await choose(2, 'Mirror Image', 'Spell')
     await choose(2, 'Mirror Image', 'Spell Mastery')
     expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(before)
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     const saved = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
     expect(saved.managedClassSpellChoices?.map(({ slot, target }) => [slot[1], target])).toEqual([
       ['class-spellbook', { name: 'Shield', source: 'PHB' }],
@@ -722,7 +727,7 @@ describe('Class spell Finish and current-state adapter', () => {
     expect(screen.getByText('Complete')).toBeTruthy()
     expect(screen.getByText('Shield · Spell Mastery')).toBeTruthy()
     expect(screen.getAllByRole('button', { name: /^Remove Shield$/ })).toHaveLength(1)
-    fireEvent.click(screen.getByRole('button', { name: 'Edit spells' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change spells' }))
     expect(mastery().getByText('Chosen')).toBeTruthy()
   })
 
@@ -768,13 +773,13 @@ describe('Class spell Finish and current-state adapter', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Reopen spell choices' }))
     clearLearned()
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reopen spell choices' }))
     expect(mastery().getByText(/the choice is saved/i)).toBeTruthy()
     await choose(1, 'Shield', 'Spell')
     expect(mastery().getByText('Chosen')).toBeTruthy()
     expect(mastery().queryByText(/the choice is saved/i)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reopen spell choices' }))
     expect(mastery().getByText('Chosen')).toBeTruthy()
   })
@@ -810,7 +815,7 @@ describe('Class spell Finish and current-state adapter', () => {
       screen.getByText('Shield (PHB) will no longer be available through Spell Mastery.'),
     ).toBeTruthy()
     expect(useCharacterStore.getState().activeCharacter).toBe(saved)
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     expect(useCharacterStore.getState().activeCharacter?.managedClassSpellChoices).toEqual([
       saved.managedClassSpellChoices![1],
     ])
@@ -914,7 +919,7 @@ describe('Class spell Finish and current-state adapter', () => {
     await act(async () => {
       await useCharacterStore.getState().updateCharacter(original.id, { name: 'Latest name' })
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     const saved = useCharacterStore.getState().activeCharacter!
     expect(saved.name).toBe('Latest name')
     expect(
@@ -929,7 +934,7 @@ describe('Class spell Finish and current-state adapter', () => {
     expect(screen.getByText('Light (PHB)')).toBeTruthy()
     expect(screen.getByText('Message (PHB)')).toBeTruthy()
     const reopened = JSON.stringify(saved)
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(reopened)
   })
 
@@ -953,7 +958,7 @@ describe('Class spell Finish and current-state adapter', () => {
     expect(row().queryByText('Chosen')).toBeNull()
     await choose(1, 'Haste', 'Spell')
     expect(row().getByText('Haste (PHB)')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     const saved = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
     expect(saved.managedClassSpellChoices?.[0]?.target).toEqual({ name: 'Haste', source: 'PHB' })
     fireEvent.click(screen.getByRole('button', { name: 'Reopen spell choices' }))
@@ -992,7 +997,7 @@ describe('Class spell Finish and current-state adapter', () => {
       })
     })
     const newer = JSON.stringify(useCharacterStore.getState().activeCharacter)
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     expect(errors).toHaveBeenLastCalledWith(expect.stringContaining('changed'))
     expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(newer)
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
@@ -1006,13 +1011,13 @@ describe('Class spell Finish and current-state adapter', () => {
     await act(async () => {
       await useGameDataStore.setState({ gameData: withdrawn })
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     expect(errors).toHaveBeenCalledTimes(2)
     expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(newer)
     await act(async () => {
       await useGameDataStore.setState({ gameData: { ...gameData } })
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     expect(
       useCharacterStore
         .getState()
@@ -1030,7 +1035,7 @@ describe('Class spell Finish and current-state adapter', () => {
       useCharacterStore.getState().setActiveCharacter(null)
       useCharacterStore.getState().setActiveCharacter(saved.id)
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     expect(errors).toHaveBeenCalledWith(expect.stringContaining('character changed'))
     expect(useCharacterStore.getState().activeCharacter).toBe(saved)
     expect(useCharacterStore.getState().hasUnsavedChanges()).toBe(false)
@@ -1050,7 +1055,7 @@ describe('Class spell Finish and current-state adapter', () => {
     const { rerender } = render(flow(openingDraft))
     await choose(1, 'Light')
     rerender(flow(replacementDraft))
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     expect(errors).toHaveBeenCalledWith(expect.stringContaining('character changed'))
     expect(openingDraft.getState().activeCharacter).toBe(saved)
     expect(replacementDraft.getState().activeCharacter).toBe(saved)
@@ -1098,7 +1103,7 @@ describe('Class spell Finish and current-state adapter', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(row().getByText('Chosen')).toBeTruthy())
     expect(row().queryByText(/choice is saved/)).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     expect(
       useCharacterStore.getState().activeCharacter?.managedClassSpellChoices?.[0]?.policy,
     ).toBe('ignore-class-list')
@@ -1136,7 +1141,7 @@ describe('Class spell Finish and current-state adapter', () => {
         name: 'Clear',
       }),
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     const cleared = useCharacterStore.getState().activeCharacter!
     expect(cleared.managedClassSpellChoices).toEqual([])
     expect(cleared.managedClassSpellRevision).toBe(1)
@@ -1168,7 +1173,7 @@ describe('Class spell Finish and current-state adapter', () => {
     )
     expect(onAvailabilityChange).toHaveBeenLastCalledWith(true)
     expect(screen.getByText('Light (PHB) · Unavailable')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /^Edit spells$/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Change spells$/ }))
     expect(screen.getByRole('dialog', { name: 'Bard spells at level 1' })).toBeTruthy()
     expect(
       within(screen.getByRole('group', { name: 'Cantrip 1' })).getByText('Light (PHB)'),
@@ -1194,14 +1199,14 @@ describe('Class spell Finish and current-state adapter', () => {
       }
     })
     const restored = JSON.stringify(useCharacterStore.getState().activeCharacter)
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     expect(errors).toHaveBeenLastCalledWith(expect.stringContaining('changed'))
     expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(restored)
     expect(screen.getByText('Light (PHB)')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reopen spell choices' }))
     await choose(1, 'Light')
-    fireEvent.click(screen.getByRole('button', { name: 'Finish' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
     const saved = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
     expect(saved.managedClassSpellChoices?.[0].target).toEqual({ name: 'Light', source: 'PHB' })
     expect(saved.managedClassSpellChoices?.[0].revision).toBe(2)

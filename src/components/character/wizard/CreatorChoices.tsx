@@ -257,7 +257,7 @@ export function CreatorChoices({
                     setFeatChoiceId(choice.id)
                   }}
                 >
-                  {existing ? 'Edit feat' : 'Choose feat'}
+                  {existing ? 'Change feat' : 'Choose feat'}
                 </Button>
               )}
               {unavailable && (
@@ -449,7 +449,7 @@ export function CreatorChoices({
             variant="outline"
             onClick={() => setFeatOptions({ feat, target: owner.target, options: owner.options })}
           >
-            {owner.options ? 'Edit feat options' : 'Configure feat'}
+            {owner.options ? 'Edit feat options' : 'Complete setup'}
           </Button>
         )
         return (

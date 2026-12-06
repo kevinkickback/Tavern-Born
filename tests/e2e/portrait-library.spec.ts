@@ -29,7 +29,7 @@ test('uploaded portraits survive reload, can be reused, and remain assigned afte
     mimeType: 'image/png',
     buffer: image,
   })
-  const savedTile = page.getByRole('button', { name: 'Use uploaded portrait 1' })
+  const savedTile = page.getByRole('button', { name: 'Choose uploaded portrait 1' })
   await expect(savedTile).toBeVisible()
   const imageSrc = await page.getByRole('img', { name: 'Uploaded portrait 1' }).getAttribute('src')
   expect(imageSrc).toMatch(/^data:image\/png;base64,/)
