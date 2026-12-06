@@ -56,7 +56,7 @@ function DistributionChoices<T extends number>({
       {connected && (
         <span
           aria-hidden
-          className="col-start-1 row-start-1 translate-y-4 self-center text-xs text-muted-foreground"
+          className="col-start-1 row-start-2 -translate-y-1/2 self-start text-xs text-muted-foreground"
         >
           or
         </span>
@@ -66,36 +66,36 @@ function DistributionChoices<T extends number>({
           key={value}
           aria-label={label}
           className={cn(
-            'relative min-w-0 space-y-1.5 py-2',
+            'relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2 py-2',
             connected &&
               'col-start-2 pl-4 before:absolute before:left-0 before:w-2.5 before:border-l before:border-border-strong',
             connected &&
               (index === 0
-                ? 'row-start-1 before:top-4 before:bottom-0 before:rounded-tl-sm before:border-t'
-                : 'row-start-2 before:top-0 before:h-4 before:rounded-bl-sm before:border-b'),
+                ? 'row-start-1 before:top-1/2 before:bottom-0 before:rounded-tl-sm before:border-t'
+                : 'row-start-2 before:top-0 before:h-1/2 before:rounded-bl-sm before:border-b'),
           )}
         >
-          <div className="flex h-4 items-center gap-2">
-            <input
-              type="radio"
-              name={id}
-              id={`${id}-${value}`}
-              value={value}
-              checked={active === value}
-              onChange={() => onChange(value)}
-              className="size-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:scheme-dark"
-            />
+          <input
+            type="radio"
+            name={id}
+            id={`${id}-${value}`}
+            value={value}
+            checked={active === value}
+            onChange={() => onChange(value)}
+            className="size-4 shrink-0 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring dark:scheme-dark"
+          />
+          <div className="min-w-0 space-y-1.5">
             <Label
               htmlFor={`${id}-${value}`}
               className={cn(
-                'cursor-pointer text-xs font-semibold',
+                'min-h-4 w-fit cursor-pointer text-xs font-semibold',
                 active !== value && 'text-muted-foreground',
               )}
             >
               {label}
             </Label>
+            <div className="flex min-w-0 flex-wrap items-center gap-2">{controls}</div>
           </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-2">{controls}</div>
         </fieldset>
       ))}
     </div>
