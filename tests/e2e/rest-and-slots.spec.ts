@@ -155,6 +155,10 @@ test('Hit Points, Hit Dice and class resources survive acknowledged Save and tra
   await page.getByRole('button', { name: 'Restore All', exact: true }).click()
   expect(await read()).toEqual(before)
 
+  await page.getByRole('link', { name: 'Build', exact: true }).click()
+  const history = page.getByRole('region', { name: 'Build history' })
+  const hitPoints = history.getByRole('button', { name: /^Changed hit points/ })
+  await expect(hitPoints).toHaveCount(0)
   await page.evaluate(() => {
     const put = IDBObjectStore.prototype.put
     IDBObjectStore.prototype.put = function (value, key) {
@@ -169,8 +173,10 @@ test('Hit Points, Hit Dice and class resources survive acknowledged Save and tra
   await save.click()
   await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
   expect(await read()).toEqual(before)
+  await expect(hitPoints).toHaveCount(0)
   await save.click()
   await expect(save).toBeDisabled()
+  await expect(hitPoints).toBeVisible()
   const saved = await read()
   expect(saved.hitPoints).toEqual({ current: 0, temporary: 3 })
   expect(saved.details.eyes).toBe('Amber')
@@ -200,6 +206,11 @@ test('Hit Points, Hit Dice and class resources survive acknowledged Save and tra
   await page.reload()
   await selectCharacterFromHome(page, actor.name)
   expect((await read()).history).toEqual(saved.history)
+  await page.getByRole('link', { name: 'Build', exact: true }).click()
+  await expect(hitPoints).toBeVisible()
+  await hitPoints.click()
+  await history.getByRole('link', { name: 'Open Overview', exact: true }).click()
+  await expect(openHP).toBeVisible()
   for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
     const restored = prepareCharacterImport(
       file.text,
