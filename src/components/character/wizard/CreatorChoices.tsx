@@ -586,6 +586,7 @@ export function CreatorChoices({
           replaceSelectedSpell={
             !hideSpellTagRemoval && activeSpell.count === 1 && activeSpell.selected.length > 0
           }
+          swapSingleRacialChoice={hideSpellTagRemoval && activeSpell.count === 1}
           allowedSpellReferences={allowedSpellReferences}
           classListOverrides={allowedSpellReferences}
           selectionMode="racial-choice"

@@ -42,6 +42,8 @@ export interface SpellSelectionModalProps {
   initialSelectedNames?: string[]
   /** Open a fresh draft for one occupied slot. The owner keeps its pick until confirmation. */
   replaceSelectedSpell?: boolean
+  /** Let an occupied, available single racial choice be swapped or cleared in the draft. */
+  swapSingleRacialChoice?: boolean
   initialFilters?: ActiveFilters
   allowedLevels?: Set<string>
   className?: string
@@ -312,6 +314,7 @@ export function SpellSelectionModal({
   selectionHint,
   initialSelectedNames = [],
   replaceSelectedSpell = false,
+  swapSingleRacialChoice = false,
   initialFilters,
   allowedLevels,
   className,
@@ -362,6 +365,16 @@ export function SpellSelectionModal({
     () => resolveInitialSpellSelectionIds(spells, initialSelectedNames),
     [initialSelectedNames, spells],
   )
+  const singleRacialCategory =
+    swapSingleRacialChoice &&
+    retainUnavailable &&
+    !replaceSelectedSpell &&
+    categories?.length === 1 &&
+    categories[0].max === 1 &&
+    initialSelectedIds.length <= 1 &&
+    initialSelectedIds.every((id) => availableIds.has(id))
+      ? categories[0]
+      : undefined
   const unavailableSelectionLabels = useMemo(
     () =>
       new Map(
@@ -409,12 +422,12 @@ export function SpellSelectionModal({
       ? [...selectedIds].filter((id) => !availableIds.has(id)).length
       : 0)
 
+  const isSpellEligible = (id: string) => !characterSpellKeys.has(id) && !lockedSpellKeys.has(id)
   const canSelect = (spell: Spell5e, selectedIds: Set<string>) => {
     const id = getSpellSelectionId(spell)
     if (selectedIds.has(id)) return true
     const spellNameKey = getSpellNameKey(spell.name)
-    if (characterSpellKeys.has(id)) return false
-    if (lockedSpellKeys.has(id)) return false
+    if (!isSpellEligible(id)) return false
     if ([...selectedIds].some((selectedId) => getSpellNameKey(selectedId) === spellNameKey)) {
       return false
     }
@@ -450,6 +463,11 @@ export function SpellSelectionModal({
         />
       )}
       canSelect={canSelect}
+      isItemEligible={
+        singleRacialCategory &&
+        ((spell) => singleRacialCategory.test(spell) && isSpellEligible(getSpellSelectionId(spell)))
+      }
+      swapOnLimit={!!singleRacialCategory}
       matchItem={(spell, search, activeFilters) => {
         const levels = activeFilters.level
         if (
@@ -487,7 +505,13 @@ export function SpellSelectionModal({
           (ids.size !== 1 || [...ids].some((id) => !availableIds.has(id)))
         )
           return 'Choose one available replacement spell.'
-        if (!retainUnavailable && [...ids].some((id) => !availableIds.has(id))) {
+        if (
+          [...ids].some(
+            (id) =>
+              !availableIds.has(id) &&
+              (!retainUnavailable || (swapSingleRacialChoice && !initialSelectedIds.includes(id))),
+          )
+        ) {
           return 'Restore the unavailable spells in Game Data or remove their selections before confirming.'
         }
         if (

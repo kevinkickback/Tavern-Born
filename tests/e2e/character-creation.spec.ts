@@ -1543,6 +1543,12 @@ test('edits race options in the responsive Race step and saves the latest draft'
           level: 0,
           classes: { fromClassList: [{ name: 'Wizard', source: 'PHB' }] },
         }),
+        makeSpellFixture({
+          name: 'Mage Hand',
+          source: 'PHB',
+          level: 0,
+          classes: { fromClassList: [{ name: 'Wizard', source: 'PHB' }] },
+        }),
       ],
       languages: [
         ...CHARACTER_CREATION_GAME_DATA.languages,
@@ -1647,15 +1653,16 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await expect(next).toBeEnabled()
   const spellButton = choices.getByRole('button', { name: /(?:Choose|Change) .*spell choice 1/ })
   const picker = page.getByRole('dialog', { name: 'Choose racial cantrips' })
-  const chooseLight = async () => {
+  const pickCantrip = async (name: string) => {
     await spellButton.click()
     await picker
       .getByRole('button')
-      .filter({ has: page.getByText('Light', { exact: true }) })
+      .filter({ has: page.getByText(name, { exact: true }) })
       .click()
-    await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
   }
-  await chooseLight()
+  const confirmCantrip = picker.getByRole('button', { name: 'Confirm', exact: true })
+  await pickCantrip('Light')
+  await confirmCantrip.click()
   const spellPill = choices.getByText('Light', { exact: true })
   await expect(spellPill).toBeVisible()
   await expect(spellButton).toBeVisible()
@@ -1665,11 +1672,21 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await expect(
     spellPill.locator('xpath=ancestor::section[1]').getByText('Complete', { exact: true }),
   ).toBeVisible()
-  await chooseLight()
+  await pickCantrip('Mage Hand')
+  await picker.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(spellPill).toBeVisible()
+  await pickCantrip('Mage Hand')
+  await confirmCantrip.click()
   await expect(spellPill).toHaveCount(0)
+  const mageHand = choices.getByText('Mage Hand', { exact: true })
+  await expect(mageHand).toBeVisible()
+  await pickCantrip('Mage Hand')
+  await confirmCantrip.click()
+  await expect(mageHand).toHaveCount(0)
   await expect(castingAbility).toHaveText('Intelligence')
   await expect(next).toBeEnabled()
-  await chooseLight()
+  await pickCantrip('Light')
+  await confirmCantrip.click()
   await castingAbility.click()
   await page.getByRole('option', { name: 'Clear selection', exact: true }).click()
   await expect(castingAbility).toBeVisible()
@@ -1822,7 +1839,8 @@ test('edits race options in the responsive Race step and saves the latest draft'
     created.history?.entries.filter(({ kind }) => kind === 'racial-spell-choice'),
   ).toMatchObject([
     { context: trailbornOwner, ownerType: 'race', before: [], after: ['Light|PHB'] },
-    { context: trailbornOwner, ownerType: 'race', before: ['Light|PHB'], after: [] },
+    { context: trailbornOwner, ownerType: 'race', before: ['Light|PHB'], after: ['Mage Hand|PHB'] },
+    { context: trailbornOwner, ownerType: 'race', before: ['Mage Hand|PHB'], after: [] },
     { context: trailbornOwner, ownerType: 'race', before: [], after: ['Light|PHB'] },
   ])
   expect(
