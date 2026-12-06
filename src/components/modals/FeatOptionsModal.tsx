@@ -35,6 +35,7 @@ import {
   type FeatOptionStep,
 } from '@/lib/5etools/parsers/featOptions'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
+import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
 import { ABILITY_ABBREV_TO_TITLE } from '@/lib/calculations/abilityNames'
 import { formatAbilityChoice } from '@/lib/calculations/abilityScoreDisplay'
@@ -53,6 +54,10 @@ import {
 } from '@/lib/character/classicBackgroundFeatSpells'
 import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdentity'
 import { getFeatExpertiseSkillPool } from '@/lib/character/featExpertiseSelections'
+import {
+  getFeatProficiencyPickerPools,
+  validateFeatProficiencySelections,
+} from '@/lib/character/featProficiencyChoices'
 import {
   canChooseSkilledProficiencies,
   getSkilledSkillAuthority,
@@ -275,6 +280,7 @@ const ProficiencyPickStep = memo(function ProficiencyPickStep({
   skillNames,
   eligiblePicks,
   toolNames,
+  weaponNames,
 }: {
   step: Extract<FeatOptionStep, { kind: 'proficiency' }>
   selected: string[]
@@ -284,6 +290,7 @@ const ProficiencyPickStep = memo(function ProficiencyPickStep({
   skillNames: readonly string[]
   eligiblePicks?: ReadonlySet<string>
   toolNames?: readonly string[]
+  weaponNames?: readonly string[]
 }) {
   const pool = useMemo(() => {
     if (step.domain === 'languages') {
@@ -295,6 +302,8 @@ const ProficiencyPickStep = memo(function ProficiencyPickStep({
         ...selected.filter(isCommonLanguage),
       ]
     }
+    if (step.domain === 'tools') return toolNames ?? step.optionPool ?? []
+    if (step.domain === 'weapons') return weaponNames ?? []
     if (step.optionPool && step.optionPool.length > 0) return step.optionPool
     if (step.domain === 'skills')
       return [
@@ -304,7 +313,16 @@ const ProficiencyPickStep = memo(function ProficiencyPickStep({
           : []),
       ]
     return []
-  }, [step.domain, step.optionPool, step.includesTools, languages, selected, skillNames, toolNames])
+  }, [
+    step.domain,
+    step.optionPool,
+    step.includesTools,
+    languages,
+    selected,
+    skillNames,
+    toolNames,
+    weaponNames,
+  ])
   const orderedPool = useMemo(() => {
     if (step.count <= 1 || !savedPicks.length) return pool
     const openingKeys = new Set(savedPicks.map(normalizeKey))
@@ -331,8 +349,17 @@ const ProficiencyPickStep = memo(function ProficiencyPickStep({
               selected.some((pick) => normalizeKey(pick) === normalizeKey(name)),
           )
           .map((name) => {
-            const isSelected = selected.some((pick) => normalizeKey(pick) === normalizeKey(name))
-            const atLimit = selected.length >= step.count && !isSelected
+            const samePrinting = (pick: string) =>
+              step.domain === 'weapons'
+                ? pick.toLowerCase() === name.toLowerCase()
+                : normalizeKey(pick) === normalizeKey(name)
+            const saved = selected.find(samePrinting)
+            const isSelected = !!saved
+            const duplicateKind =
+              step.domain === 'weapons' &&
+              selected.some((pick) => normalizeKey(pick) === normalizeKey(name))
+            const atLimit = (selected.length >= step.count || duplicateKind) && !isSelected
+            const weapon = step.domain === 'weapons' ? exactStartingItemUid(name) : undefined
             const checkboxId = `prof-cb-${name.replace(/[^a-zA-Z0-9]/g, '-')}`
             return (
               <label
@@ -347,20 +374,17 @@ const ProficiencyPickStep = memo(function ProficiencyPickStep({
                 <Checkbox
                   id={checkboxId}
                   checked={isSelected}
-                  onCheckedChange={() =>
-                    !atLimit &&
-                    onToggle(
-                      selected.find((pick) => normalizeKey(pick) === normalizeKey(name)) ?? name,
-                    )
-                  }
+                  onCheckedChange={() => !atLimit && onToggle(saved ?? name)}
                   disabled={atLimit}
                   tabIndex={atLimit ? -1 : 0}
                   className="data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground"
                 />
                 <span className="text-sm">
-                  {formatProficiencyLabel(
-                    isToolPick(name) ? name.slice(SKILLED_TOOL_PICK_PREFIX.length) : name,
-                  )}
+                  {weapon
+                    ? `${weapon.name} (${weapon.source})`
+                    : formatProficiencyLabel(
+                        isToolPick(name) ? name.slice(SKILLED_TOOL_PICK_PREFIX.length) : name,
+                      )}
                 </span>
                 {step.domain === 'skills' &&
                   eligiblePicks &&
@@ -566,6 +590,7 @@ function seedStepSelections(
         else if (step.domain === 'languages' && init.languages?.length)
           result[i] = [...init.languages]
         else if (step.domain === 'tools' && init.tools?.length) result[i] = [...init.tools]
+        else if (step.domain === 'weapons' && init.weapons?.length) result[i] = [...init.weapons]
         break
       case 'abilityScore':
         if (init.abilityScore) result[i] = init.abilityScore
@@ -794,6 +819,18 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
         )
       : localExpertisePool
   const skilled = isSkilledFeatTarget(feat)
+  const proficiencyPools = getFeatProficiencyPickerPools(
+    feat,
+    activeCharacter &&
+      withAdditionalFeatSkillProficiencies(
+        calculation?.character ?? activeCharacter,
+        additionalProficientSkillNames,
+        additionalProficientToolNames,
+      ),
+    optionTarget,
+    initialSelections,
+    calculation?.lookups.primary,
+  )
   const skilledAuthority =
     skilled && activeCharacter && optionTarget
       ? getSkilledSkillAuthority(
@@ -948,6 +985,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     const skills: string[] = []
     const languages: string[] = []
     const tools: string[] = []
+    const weapons: string[] = []
     const spellKeys: string[] = []
 
     for (let i = 0; i < allSteps.length; i++) {
@@ -979,6 +1017,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           } else if (step.domain === 'skills') skills.push(...picks)
           else if (step.domain === 'languages') languages.push(...picks)
           else if (step.domain === 'tools') tools.push(...picks)
+          else if (step.domain === 'weapons') weapons.push(...picks)
           break
         }
         case 'abilityScore':
@@ -1011,6 +1050,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     if (skills.length > 0) result.skills = skills
     if (languages.length > 0) result.languages = languages
     if (tools.length > 0) result.tools = tools
+    if (weapons.length > 0) result.weapons = weapons
     return result
   }, [allSteps, stepSels, validatedFixedSpellcastingClass, ownedExpertise, initialSelections])
 
@@ -1028,6 +1068,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const canAdvance =
     !!currentStep &&
     validSkilledSelections &&
+    (!isLast || validateFeatProficiencySelections(proficiencyPools, buildSelections())) &&
     (!ownedExpertise ||
       (!isLast && currentStep.kind !== 'expertise') ||
       allSteps.every(
@@ -1082,6 +1123,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       ['Skills', initialSelections?.skills?.join(', ')],
       ['Languages', initialSelections?.languages?.join(', ')],
       ['Tools', initialSelections?.tools?.join(', ')],
+      ['Weapons', initialSelections?.weapons?.join(', ')],
       [
         'Ability score',
         initialSelections?.abilityScore
@@ -1252,13 +1294,20 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
               languages={languages}
               skillNames={skillNames}
               eligiblePicks={skilledPool}
-              toolNames={skilledAuthority?.toolPool}
+              toolNames={
+                currentStep.domain === 'tools' ? proficiencyPools.tools : skilledAuthority?.toolPool
+              }
+              weaponNames={proficiencyPools.weapons}
             />
           )}
           {(currentStep.kind === 'abilityScore' || currentStep.kind === 'spellcastingAbility') && (
             <AbilityScoreStep
               feat={feat}
-              step={currentStep}
+              step={
+                currentStep.kind === 'abilityScore' && proficiencyPools.abilities
+                  ? { ...currentStep, from: proficiencyPools.abilities }
+                  : currentStep
+              }
               value={typeof currentValue === 'string' ? currentValue : ''}
               onChange={(v) => setSingle(stepIndex, v)}
             />

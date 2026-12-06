@@ -1,6 +1,7 @@
 import { isClassicBackgroundSetupOwner } from '@/lib/5etools/classicBackgroundFeatRules'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
+import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { getStrixhavenSpellRule, isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
 import {
@@ -21,13 +22,19 @@ import {
   validateClassicBackgroundSpellSetup,
 } from '@/lib/character/classicBackgroundFeatSpells'
 import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
+import {
+  getFeatProficiencyPickerPools,
+  validateFeatProficiencySelections,
+} from '@/lib/character/featProficiencyChoices'
 import { resolveFeatSetupOwner } from '@/lib/character/featSetupOwners'
+import { isFeatSetupComplete } from '@/lib/character/featSetupProgress'
 import {
   canChooseSkilledProficiencies,
   getSkilledSkillAuthority,
   getSkilledToolChoices,
   sameSkilledToolChoices,
 } from '@/lib/character/featSkillSelections'
+import type { ToolProficiencyPools } from '@/lib/character/toolProficiencyChoices'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
 import type { FeatOptionTarget } from './featCommandIdentity'
@@ -42,6 +49,7 @@ interface FeatOptionAuthority {
   catalogs?: ClassChoiceFeatureCatalogs
   lookups?: EntityLookupSet
   skilledTools?: readonly string[]
+  toolPools?: ToolProficiencyPools
 }
 
 /** Confirm a single current setup before the existing atomic option and grant write. */
@@ -50,7 +58,15 @@ export function confirmFeatOptionsCommand(
   requested: FeatOptionTarget,
   expected: FeatOptionSelections,
   selections: FeatOptionSelections,
-  { effectiveCharacter, feats, spells, catalogs, lookups, skilledTools }: FeatOptionAuthority,
+  {
+    effectiveCharacter,
+    feats,
+    spells,
+    catalogs,
+    lookups,
+    skilledTools,
+    toolPools,
+  }: FeatOptionAuthority,
 ) {
   const fixedBackgroundSpells = isClassicBackgroundSpellTarget(character, requested)
   if (fixedBackgroundSpells && lookups)
@@ -58,7 +74,9 @@ export function confirmFeatOptionsCommand(
   const skilled = isSkilledFeatTarget(requested)
   const fixed = requested.fixedGrant || requested.grantVariant !== undefined
   const arcana = isArcanaFeatCastingTarget(requested)
-  const owner = fixed || arcana ? resolveFeatSetupOwner(character, feats, requested) : undefined
+  const proficiencyFeat = hasAuditedFeatProficiencyTarget(requested)
+  const needsOwner = fixed || arcana || proficiencyFeat
+  const owner = needsOwner ? resolveFeatSetupOwner(character, feats, requested) : undefined
   const authority = skilled
     ? getSkilledSkillAuthority(
         character,
@@ -69,7 +87,7 @@ export function confirmFeatOptionsCommand(
         skilledTools ?? getSkilledToolChoices(requested.source, lookups?.startingEquipmentItems),
       )
     : undefined
-  const setupTarget = skilled ? authority?.target : fixed || arcana ? owner?.target : requested
+  const setupTarget = skilled ? authority?.target : needsOwner ? owner?.target : requested
   const target = fixed && setupTarget ? { ...setupTarget, name: requested.name } : setupTarget
   const current = skilled
     ? authority?.options
@@ -86,6 +104,26 @@ export function confirmFeatOptionsCommand(
       !resolveArcanaFeatCasting(character, owner.data, selections, lookups))
   )
     throw new RangeError('Complete the eligible spell and casting ability choices for this feat.')
+  if (proficiencyFeat && Object.keys(selections).length) {
+    const pools =
+      owner?.data &&
+      getFeatProficiencyPickerPools(
+        owner.data,
+        effectiveCharacter,
+        target,
+        current,
+        lookups,
+        toolPools,
+      )
+    if (
+      !owner?.data ||
+      !pools ||
+      !(pools.saveRule || pools.toolRule || pools.weaponRule) ||
+      !isFeatSetupComplete(owner.data, selections) ||
+      !validateFeatProficiencySelections(pools, selections)
+    )
+      throw new RangeError('Complete the eligible proficiency choices for this feat.')
+  }
   if (
     Object.keys(selections).length &&
     (fixedBackgroundSpells ||

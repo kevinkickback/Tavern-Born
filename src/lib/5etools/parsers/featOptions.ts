@@ -6,6 +6,11 @@ import {
 } from '../arcanaFeatSpellRules'
 import { getClassicBackgroundSetupRule } from '../classicBackgroundSetupRules'
 import { getFeatSkillChoiceBlocks, hasExpertiseChoice } from '../featExpertiseRules'
+import {
+  getFeatToolChoiceRule,
+  getResilientFeatRule,
+  getWeaponMasterFeatRule,
+} from '../featProficiencyRules'
 import { isAuditedSkilledFeat, isSkilledFeatTarget } from '../featSkillRules'
 import { getStrixhavenSpellRule } from '../strixhavenSpellRules'
 import { asArray, asObject } from './shared'
@@ -38,7 +43,7 @@ export type FeatOptionStep =
   | {
       kind: 'proficiency'
       label: string
-      domain: 'skills' | 'languages' | 'tools'
+      domain: 'skills' | 'languages' | 'tools' | 'weapons'
       count: number
       /** Non-empty = constrained pool; empty/undefined = open-ended. */
       optionPool?: string[]
@@ -178,6 +183,7 @@ export function deriveFeatOptionSteps(feat: Feat5e): FeatOptionStep[] {
     }
   }
 
+  const savingThrow = getResilientFeatRule(feat)
   // ability[].choose ────────────────────────────────────────────────────────
   for (const block of (feat.ability as Array<Record<string, unknown>> | undefined) ?? []) {
     if (typeof block.choose === 'object' && block.choose !== null) {
@@ -185,12 +191,41 @@ export function deriveFeatOptionSteps(feat: Feat5e): FeatOptionStep[] {
       if (Array.isArray(choose.from) && choose.from.length > 0) {
         steps.push({
           kind: 'abilityScore',
-          label: 'Choose an ability score to increase',
+          label: savingThrow
+            ? savingThrow.requiresNewSave
+              ? 'Choose an ability without saving throw proficiency'
+              : 'Choose an ability score and its saving throw proficiency'
+            : 'Choose an ability score to increase',
           from: choose.from,
         })
       }
     }
   }
+
+  const toolRule = getFeatToolChoiceRule(feat)
+  if (toolRule) {
+    const names =
+      toolRule.kind === 'tool'
+        ? 'tool'
+        : toolRule.kind === "artisan's tools"
+          ? "artisan's tool"
+          : 'musical instrument'
+    steps.push({
+      kind: 'proficiency',
+      domain: 'tools',
+      count: toolRule.count,
+      label: `Choose ${toolRule.count} ${names}${toolRule.count === 1 ? '' : 's'}`,
+      optionPool: toolRule.names,
+    })
+  }
+  const weaponRule = getWeaponMasterFeatRule(feat)
+  if (weaponRule)
+    steps.push({
+      kind: 'proficiency',
+      domain: 'weapons',
+      count: weaponRule.count,
+      label: 'Choose four simple or martial weapons',
+    })
 
   // skillProficiencies[].choose ─────────────────────────────────────────────
   for (const { count, pool } of getFeatSkillChoiceBlocks(feat)) {

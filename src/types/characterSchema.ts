@@ -5,7 +5,10 @@ import { EPIC_BOON_LEVEL, isEpicBoonTarget } from '@/lib/5etools/epicBoonAdvance
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { claimsKenseiChoice } from '@/lib/5etools/legacySubclassChoiceIdentity'
 import { decodePsionicChoiceId } from '@/lib/5etools/psionicIdentity'
-import { startingItemSelectionKey } from '@/lib/5etools/startingEquipmentIdentity'
+import {
+  exactStartingItemUid,
+  startingItemSelectionKey,
+} from '@/lib/5etools/startingEquipmentIdentity'
 import { isStormAuraChoiceId } from '@/lib/5etools/stormAuraIdentity'
 import { isEarnedWeaponInscription } from '@/lib/5etools/weaponInscriptionIdentity'
 import { ABILITY_NAMES } from '@/lib/calculations/abilityScores'
@@ -878,7 +881,9 @@ const featSetupHistoryValue = z
     skills: orderedChoiceHistorySelection.min(1).optional(),
     languages: orderedChoiceHistorySelection.min(1).optional(),
     tools: orderedChoiceHistorySelection.min(1).optional(),
+    weapons: featSetupHistorySpellRefs.optional(),
     abilityScore: z.enum(ABILITY_NAMES).optional(),
+    savingThrow: z.enum(ABILITY_NAMES).optional(),
     optionalFeature: featSetupHistoryName.optional(),
     expertiseSkill: nonBlankHistoryText.refine((value) => ALL_SKILLS.includes(value)).optional(),
   })
@@ -1538,6 +1543,10 @@ const featOptionSelectionsSchema = z.object({
   skills: z.array(z.string()).optional(),
   languages: z.array(z.string()).optional(),
   tools: z.array(z.string()).optional(),
+  weapons: z
+    .array(z.string().refine((value) => !!exactStartingItemUid(value)))
+    .max(4)
+    .optional(),
   abilityScore: z.string().optional(),
   optionalFeature: z.string().optional(),
   expertiseSkill: z

@@ -117,6 +117,7 @@ export function synchronizeCreatorRaceChoices(
             racesByKey: buildRaceLookup([parentRace]),
           },
           skilledTools: getSkilledToolPool(target.source, toolPools.tool),
+          toolPools,
         }),
       )
     } catch {

@@ -2,6 +2,12 @@ import { parseAdditionalSpellBlocks } from '@/lib/5etools/additionalSpells'
 import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
+import {
+  getFeatToolChoiceRule,
+  getResilientFeatRule,
+  getWeaponMasterFeatRule,
+  hasAuditedFeatProficiencyTarget,
+} from '@/lib/5etools/featProficiencyRules'
 import { isAuditedSkilledFeat, isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { hasCurrentFeatureSpellSemantics } from '@/lib/5etools/featureSpellSemantics'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
@@ -35,6 +41,7 @@ import {
   isSameFeatOptionSource,
 } from './commands/featCommandIdentity'
 import { getFeatExpertiseOwners } from './featExpertiseSelections'
+import { getResilientSaveGrant } from './featProficiencyChoices'
 import { getFeatSetupOwners } from './featSetupOwners'
 import { managedClassSpellId } from './managedClassSpellIdentity'
 
@@ -68,16 +75,45 @@ export function isFeatSetupComplete(
       new Set(tools).size === tools.length
     )
   }
-  if (!feat || !hasExpertiseChoice(feat)) return true
-  const counts = { skills: 0, tools: 0, languages: 0, spells: 0 }
-  return deriveFeatOptionSteps(feat).every((step) => {
+  if (!feat || (!hasExpertiseChoice(feat) && !hasAuditedFeatProficiencyTarget(feat))) return true
+  const audited = hasAuditedFeatProficiencyTarget(feat)
+  if (
+    audited &&
+    !getFeatToolChoiceRule(feat) &&
+    !getResilientFeatRule(feat) &&
+    !getWeaponMasterFeatRule(feat)
+  )
+    return false
+  const steps = deriveFeatOptionSteps(feat)
+  if (audited) {
+    const keys = new Set<string>(
+      steps.map((step) =>
+        step.kind === 'proficiency'
+          ? step.domain
+          : step.kind === 'expertise'
+            ? 'expertiseSkill'
+            : step.kind,
+      ),
+    )
+    if (Object.keys(options).some((key) => !keys.has(key))) return false
+  }
+  const counts = { skills: 0, tools: 0, languages: 0, weapons: 0, spells: 0 }
+  return steps.every((step) => {
     if (step.kind === 'proficiency') {
       counts[step.domain] += step.count
+      if (audited) {
+        const values = (options[step.domain] ?? []).map(normalizeKey)
+        return values.length === counts[step.domain] && new Set(values).size === values.length
+      }
       return (options[step.domain]?.length ?? 0) >= counts[step.domain]
     }
     if (step.kind === 'spells') {
       counts.spells += step.count
-      return (options.spells?.length ?? 0) >= counts.spells
+      const count = options.spells?.length ?? 0
+      return audited
+        ? count ===
+            steps.reduce((sum, choice) => sum + (choice.kind === 'spells' ? choice.count : 0), 0)
+        : count >= counts.spells
     }
     if (step.kind === 'expertise') return !!options.expertiseSkill?.trim() && expertiseApplied
     if (step.kind === 'abilityScore')
@@ -85,7 +121,7 @@ export function isFeatSetupComplete(
         !!options.abilityScore &&
         step.from.some(
           (ability) =>
-            normalizeAbilityName(ability) === normalizeAbilityName(options.abilityScore!),
+            normalizeAbilityName(ability) === normalizeAbilityName(options.abilityScore ?? ''),
         )
       )
     if (step.kind === 'optionalFeature') return !!options.optionalFeature
@@ -127,6 +163,22 @@ export function getFeatSetupStatus(
   if (isSkilledFeatTarget(target)) {
     const sourceAvailable = !!owner?.data && isAuditedSkilledFeat(owner.data)
     const complete = sourceAvailable && isFeatSetupComplete(owner?.data, options)
+    return { options, saved: !!options, sourceAvailable, applied: complete, complete }
+  }
+  if (
+    hasAuditedFeatProficiencyTarget(target) &&
+    (!owner?.data || !hasExpertiseChoice(owner.data))
+  ) {
+    const feat = owner?.data
+    const saves = feat && getResilientFeatRule(feat)
+    const sourceAvailable = !!(
+      feat &&
+      (saves || getFeatToolChoiceRule(feat) || getWeaponMasterFeatRule(feat))
+    )
+    const complete =
+      sourceAvailable &&
+      isFeatSetupComplete(feat, options) &&
+      (!saves || !!getResilientSaveGrant(effective, target, options?.abilityScore))
     return { options, saved: !!options, sourceAvailable, applied: complete, complete }
   }
   if (owner?.provider && isClassicBackgroundSpellFeatGrant(saved, target.name, owner.provider)) {

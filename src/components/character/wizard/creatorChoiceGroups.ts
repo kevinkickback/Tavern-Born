@@ -3,6 +3,7 @@ import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSe
 import { decodeProficiencyOption } from '@/lib/5etools/classProficiencyIdentity'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
+import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { buildBackgroundLookup, buildRaceLookup, buildSpellLookup } from '@/lib/5etools/lookups'
 import {
@@ -46,6 +47,7 @@ import {
 } from '@/lib/character/commands/featCommandIdentity'
 import { getFeatChoiceSelectedRefs } from '@/lib/character/commands/featCommandSupport'
 import { getFeatExpertiseSkillPool } from '@/lib/character/featExpertiseSelections'
+import { getFeatProficiencyPickerPools } from '@/lib/character/featProficiencyChoices'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
 import {
@@ -337,7 +339,19 @@ function getCreatorFeatOverlaps(
       const selected = options[domain]
       if (!selected?.length || proficiencySteps.length !== 1) return []
       const current = currentProficiencies(domain)
+      const featTools =
+        domain === 'tools' && hasAuditedFeatProficiencyTarget(target)
+          ? getFeatProficiencyPickerPools(
+              data,
+              effective,
+              target,
+              options,
+              undefined,
+              buildToolSubtypeOptionsByKind(rules),
+            ).tools
+          : undefined
       const pool =
+        featTools ??
         proficiencySteps[0].optionPool ??
         (domain === 'skills'
           ? isSkilledFeatTarget(target)
@@ -459,6 +473,18 @@ export function hasReachableFeatSetup(
       : undefined,
   )
   if (!setup.sourceAvailable || setup.complete) return false
+  const proficiency = hasAuditedFeatProficiencyTarget(target)
+    ? getFeatProficiencyPickerPools(
+        feat,
+        effective,
+        target,
+        setup.options,
+        {
+          startingEquipmentItems: [...rules.items, ...rules.itemsBase],
+        },
+        buildToolSubtypeOptionsByKind(rules),
+      )
+    : undefined
   const additionalClassic = fixedBackgroundSpells && getClassicBackgroundSetupRule(feat)
   const steps = additionalClassic
     ? deriveClassicBackgroundSetupSteps(
@@ -525,6 +551,11 @@ export function hasReachableFeatSetup(
               skilledAuthority.pool.length + skilledAuthority.toolPool.length >= step.count
             )
           const pool =
+            (step.domain === 'tools'
+              ? proficiency?.tools
+              : step.domain === 'weapons'
+                ? proficiency?.weapons
+                : undefined) ??
             step.optionPool ??
             (step.domain === 'languages'
               ? rules.languages.map(({ name }) => name)
@@ -561,6 +592,8 @@ export function hasReachableFeatSetup(
           )
         case 'expertise':
           return expertiseSkills.length > 0 || canGainExpertiseSkill
+        case 'abilityScore':
+          return (proficiency?.abilities ?? step.from).length > 0
         default:
           return true
       }

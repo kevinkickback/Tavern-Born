@@ -254,6 +254,7 @@ export function replaceCreatorProficiencyChoices(
       spells,
       catalogs,
       skilledTools: getSkilledToolPool(target.source, toolPools.tool),
+      toolPools,
     })
     if (!apply(result))
       throw new RangeError('The overlapping feat choices changed. Review your selections again.')

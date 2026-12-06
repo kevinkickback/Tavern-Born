@@ -7,12 +7,12 @@ import { toAbilityName } from '@/lib/calculations/abilityNames'
 import { RACE_SIZE_LABELS } from '@/lib/calculations/raceUtils'
 import { parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { capitalizeLabel, formatProficiencyLabel } from '@/lib/displayLabels'
+import type { CharacterClassEntry, RacialSpellContext } from '@/types/character'
 import type {
-  CharacterClassEntry,
-  FeatOptionSelections,
-  RacialSpellContext,
-} from '@/types/character'
-import type { CharacterHistory, ClassChoiceHistoryValue } from '@/types/characterHistory'
+  CharacterHistory,
+  ClassChoiceHistoryValue,
+  FeatSetupHistoryChange,
+} from '@/types/characterHistory'
 
 export const historyCategories = [
   ['progression', 'Progression'],
@@ -130,7 +130,7 @@ function racialSuite(value: string | null) {
   return 'Spell suite selected'
 }
 
-function featSetup(value: FeatOptionSelections) {
+function featSetup(value: FeatSetupHistoryChange['before']) {
   return list([
     value.featVariant,
     value.spellcastingClass && `Spell list: ${value.spellcastingClass}`,
@@ -139,7 +139,9 @@ function featSetup(value: FeatOptionSelections) {
     value.skills?.length ? `Skills: ${labels(value.skills)}` : undefined,
     value.languages?.length ? `Languages: ${labels(value.languages)}` : undefined,
     value.tools?.length ? `Tools: ${labels(value.tools)}` : undefined,
+    value.weapons?.length ? `Weapons: ${list(value.weapons.map(spellRef))}` : undefined,
     value.abilityScore && `${ability(value.abilityScore)} +1`,
+    value.savingThrow && `Saving throw proficiency: ${ability(value.savingThrow)}`,
     value.optionalFeature,
     value.expertiseSkill === null
       ? 'Expertise unassigned'

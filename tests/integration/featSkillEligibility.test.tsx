@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import {
   act,
   cleanup,
@@ -15,6 +15,8 @@ import { FeatOptionsModal } from '@/components/modals/FeatOptionsModal'
 import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceMutations'
 import { isAuditedSkilledFeat } from '@/lib/5etools/featSkillRules'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { parseFeats, parseItems } from '@/lib/5etools/parsers/basic'
+import { prepareToolProficiencySources } from '@/lib/5etools/toolProficiencySource'
 import { buildClassChoiceOwner } from '@/lib/character/buildChoices'
 import { applyManualProficiencyCommand } from '@/lib/character/commands/equipmentCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
@@ -32,7 +34,7 @@ import {
 } from '@/store/characterEditingContext'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { Feat5e } from '@/types/5etools'
+import type { Feat5e, Item5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import {
   importActiveCharacter,
@@ -74,6 +76,134 @@ function store(f: ReturnType<typeof fixture>) {
   useGameDataStore.setState({ gameData: f.data })
   setActiveCharacter(f.character)
 }
+
+test.runIf(existsSync('data/items-base.json')).each([
+  {
+    name: 'Musician',
+    source: 'XPHB',
+    pool: ['Drum', 'Flute', 'Lute', 'Horn', 'Club'],
+    existing: ['Flute'],
+    choose: ['Drum', 'Lute', 'Horn'],
+    excluded: ['Flute', 'Club'],
+    field: 'tools',
+  },
+  {
+    name: 'Weapon Master',
+    source: 'PHB',
+    pool: ['Club', 'Dagger', 'Longsword', 'Shortsword', 'Staff'],
+    existing: [],
+    choose: ['Club', 'Dagger', 'Longsword', 'Shortsword'],
+    excluded: ['Staff'],
+    field: 'weapons',
+  },
+] as const)(
+  '$name offers only eligible choices and saves each selected proficiency',
+  async ({ name, source, pool, existing, choose, excluded, field }) => {
+    const f = makeClassProficiencyFixture('Rogue', source, 1)
+    const feat = parseFeats(JSON.parse(readFileSync('data/feats.json', 'utf8'))).find(
+      (row) => row.name === name && row.source === source,
+    )!
+    const raw = (
+      JSON.parse(readFileSync('data/items-base.json', 'utf8')).baseitem as Item5e[]
+    ).filter((item) => item.source === source && pool.some((name) => name === item.name))
+    const parsed = parseItems({ baseitem: raw }) as Item5e[]
+    f.data.itemsBase = prepareToolProficiencySources(parsed, parsed)
+    f.data.feats = [feat]
+    f.data.lookups = buildGameDataLookups(f.data)
+    const target = { name, source, selectionKind: 'bonus' as const }
+    const base = {
+      ...f.character,
+      proficiencies: { ...f.character.proficiencies, tools: [...existing] },
+    }
+    const selected = applyCharacterCommandResult(
+      base,
+      replaceBonusFeatSelectionsCommand(base, base.provenance, [feat]),
+    )
+    useGameDataStore.setState({ gameData: f.data })
+    setActiveCharacter(selected)
+    const { result } = renderHook(() => useFeatProvenanceMutations())
+    render(
+      <MemoryRouter>
+        <FeatOptionsModal
+          open
+          onOpenChange={() => {}}
+          feat={feat}
+          optionTarget={target}
+          onFinish={(options) => result.current.editFeatWithOptions(target, {}, options)}
+        />
+      </MemoryRouter>,
+    )
+    const dialog = within(screen.getByRole('dialog'))
+    if (field === 'weapons') {
+      fireEvent.click(dialog.getByRole('button', { name: 'Strength' }))
+      fireEvent.click(dialog.getByRole('button', { name: 'Next' }))
+    }
+    for (const unavailable of excluded)
+      expect(
+        dialog.queryByRole('checkbox', { name: new RegExp(`^${unavailable}(?: |$)`, 'i') }),
+      ).toBeNull()
+    for (const pick of choose)
+      fireEvent.click(dialog.getByRole('checkbox', { name: new RegExp(`^${pick}(?: |$)`, 'i') }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Finish' }))
+    await waitFor(() =>
+      expect(active().specialFeats?.[0].options?.[field]).toEqual(
+        field === 'weapons' ? choose.map((pick) => `${pick}|${source}`) : [...choose],
+      ),
+    )
+    expect(characterPersistenceSchema.parse(active()).proficiencies[field]).toEqual(
+      expect.arrayContaining([...choose, ...existing]),
+    )
+  },
+)
+
+test.runIf(existsSync('data/feats.json'))(
+  'revised Resilient offers an untrained save and uses one pick for both benefits',
+  () => {
+    const f = makeClassProficiencyFixture('Rogue', 'XPHB', 1)
+    const feat = parseFeats(JSON.parse(readFileSync('data/feats.json', 'utf8'))).find(
+      ({ name, source }) => name === 'Resilient' && source === 'XPHB',
+    )!
+    const target = { name: feat.name, source: feat.source, selectionKind: 'bonus' as const }
+    const base = {
+      ...f.character,
+      proficiencies: { ...f.character.proficiencies, savingThrows: ['constitution'] },
+    }
+    const selected = applyCharacterCommandResult(
+      base,
+      replaceBonusFeatSelectionsCommand(base, base.provenance, [feat]),
+    )
+    f.data.feats = [feat]
+    f.data.lookups = buildGameDataLookups(f.data)
+    useGameDataStore.setState({ gameData: f.data })
+    setActiveCharacter(selected)
+    const { result } = renderHook(() => useFeatProvenanceMutations())
+    render(
+      <MemoryRouter>
+        <FeatOptionsModal
+          open
+          onOpenChange={() => {}}
+          feat={feat}
+          optionTarget={target}
+          onFinish={(options) => result.current.editFeatWithOptions(target, {}, options)}
+        />
+      </MemoryRouter>,
+    )
+    const dialog = within(screen.getByRole('dialog'))
+    expect(dialog.queryByRole('button', { name: 'Constitution' })).toBeNull()
+    fireEvent.click(dialog.getByRole('button', { name: 'Wisdom' }))
+    fireEvent.click(dialog.getByRole('button', { name: 'Finish' }))
+    const saved = characterPersistenceSchema.parse(active())
+    expect(saved.specialFeats?.[0].options).toEqual({ abilityScore: 'wis' })
+    expect(saved.proficiencies.savingThrows).toContain('wisdom')
+    expect(saved.provenance.abilityBonuses).toContainEqual(
+      expect.objectContaining({
+        ability: 'wisdom',
+        value: 1,
+        sourceTag: expect.objectContaining({ sourceName: 'Resilient' }),
+      }),
+    )
+  },
+)
 
 test.each([
   'PHB',

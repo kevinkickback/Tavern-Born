@@ -42,6 +42,10 @@ import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/comm
 import { applyLevelDown } from '@/lib/character/commands/classCommands'
 import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
 import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
+import {
+  type FeatOptionTarget,
+  getFeatOptionSourceTag,
+} from '@/lib/character/commands/featCommandIdentity'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
   replaceBonusFeatSelectionsCommand,
@@ -52,6 +56,7 @@ import { projectProficiencyCommandResult } from '@/lib/character/commands/profic
 import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
 import { setProfileSpells } from '@/lib/character/commands/spellCommands'
 import { getEpicBoonSlots, replaceEpicBoonSelection } from '@/lib/character/epicBoonSlots'
+import { getFeatProficiencyPickerPools } from '@/lib/character/featProficiencyChoices'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { getSkillExpertiseChoices } from '@/lib/character/skillExpertiseChoices'
@@ -551,6 +556,302 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       spellcastingAbility: 'wis',
     })
     expect(warlikeCasting(restoredFriend)?.profile.castingAbility).toBe('wis')
+    const manualWarrior = confirm(
+      applyCharacterCommandResult(
+        base,
+        replaceBonusFeatSelectionsCommand(base, base.provenance, [warrior]),
+      ),
+      { name: warrior.name, source: warrior.source, selectionKind: 'bonus' },
+      { spellcastingAbility: 'wis', spells: wizardCantrips },
+    )
+    expect(warriorCasting(manualWarrior)?.cantrips).toEqual(wizardCantrips)
+  })
+
+  it.each([
+    ['2014', 'PHB'],
+    ['2024', 'XPHB'],
+  ] as const)('%s qualifies feat tool pools, linked saves and edition-specific proficiency rules', (originSystem, core) => {
+    const allowedSources = [core, 'XGE', 'TCE']
+    const catalog = filterCharacterGameData(gameData, { allowedSources, originSystem })
+    const catalogs = buildClassChoiceFeatureCatalogs(catalog)
+    const lookups = { ...buildGameDataLookups(catalog), classChoiceFeatureCatalogs: catalogs }
+    const base = makeCharacterFixture({
+      originSystem,
+      allowedSources,
+      race: '',
+      background: '',
+      classProgression: [{ name: 'Fighter', source: core, levels: 4 }],
+      proficiencies: {
+        armor: [],
+        weapons: ['Dagger'],
+        tools: [],
+        skills: [],
+        expertise: [],
+        languages: [],
+        savingThrows: ['constitution'],
+      },
+    })
+    const calculate = (character: Character) =>
+      createCharacterCalculationContext(character, lookups, gameData.lookups).character
+    const target = (name: string, source: string = core) => ({
+      name,
+      source,
+      selectionKind: 'bonus' as const,
+    })
+    const select = (owner: ReturnType<typeof target>) =>
+      applyCharacterCommandResult(
+        base,
+        replaceBonusFeatSelectionsCommand(base, base.provenance, [owner]),
+      )
+    const configure = (
+      character: Character,
+      owner: FeatOptionTarget,
+      selections: FeatOptionSelections,
+      expected: FeatOptionSelections = {},
+    ) =>
+      characterPersistenceSchema.parse(
+        applyCharacterCommandResult(
+          character,
+          confirmFeatOptionsCommand(character, owner, expected, selections, {
+            effectiveCharacter: calculate(character),
+            feats: catalog.feats,
+            spells: catalog.spells,
+            catalogs,
+            lookups,
+          }),
+        ),
+      )
+    const resilient = target('Resilient')
+    const resilientActor = select(resilient)
+    if (originSystem === '2024')
+      expect(() => configure(resilientActor, resilient, { abilityScore: 'con' })).toThrow(
+        /proficiency/,
+      )
+    const ability = originSystem === '2024' ? 'wis' : 'con'
+    const save = originSystem === '2024' ? 'wisdom' : 'constitution'
+    const linked = configure(resilientActor, resilient, { abilityScore: ability })
+    expect(linked.proficiencies.savingThrows.filter((name) => name === save)).toHaveLength(1)
+    expect(linked.provenance.proficiencies.savingThrows[save]).toContainEqual(
+      expect.objectContaining({ sourceType: 'feat', sourceName: 'Resilient', sourceRef: core }),
+    )
+    expect(
+      getFeatSetupStatus(linked, calculate(linked), resilient, catalog.feats, catalogs, lookups)
+        .complete,
+    ).toBe(true)
+    const reverted = configure(linked, resilient, {}, { abilityScore: ability })
+    expect(reverted.proficiencies.savingThrows).toContain('constitution')
+    expect(
+      reverted.provenance.proficiencies.savingThrows[save]?.some(
+        ({ sourceType }) => sourceType === 'feat',
+      ) ?? false,
+    ).toBe(false)
+    const oldAsiOnly = characterPersistenceSchema.parse({
+      ...linked,
+      proficiencies: { ...linked.proficiencies, savingThrows: base.proficiencies.savingThrows },
+      provenance: {
+        ...linked.provenance,
+        proficiencies: {
+          ...linked.provenance.proficiencies,
+          savingThrows: base.provenance.proficiencies.savingThrows,
+        },
+      },
+    })
+    expect(
+      getFeatSetupStatus(
+        oldAsiOnly,
+        calculate(oldAsiOnly),
+        resilient,
+        catalog.feats,
+        catalogs,
+        lookups,
+      ).complete,
+    ).toBe(false)
+    const repair = confirmFeatOptionsCommand(
+      oldAsiOnly,
+      resilient,
+      { abilityScore: ability },
+      { abilityScore: ability },
+      {
+        effectiveCharacter: calculate(oldAsiOnly),
+        feats: catalog.feats,
+        spells: catalog.spells,
+        catalogs,
+        lookups,
+      },
+    )
+    expect(repair.featSetupChange).toMatchObject({
+      before: { abilityScore: save },
+      after: { abilityScore: save, savingThrow: save },
+    })
+    expect(repair.featSetupChange?.before.savingThrow).toBeUndefined()
+
+    if (originSystem === '2014') {
+      const master = target('Weapon Master')
+      const actor = select(master)
+      const valid = ['Dagger|PHB', 'Club|PHB', 'Longsword|PHB', 'Shortsword|PHB']
+      const masterRules = catalog.feats.find(
+        ({ name, source }) => name === master.name && source === master.source,
+      )!
+      expect(
+        getFeatProficiencyPickerPools(masterRules, actor, master, undefined, lookups).weapons,
+      ).not.toContain('Staff|PHB')
+      expect(() =>
+        configure(actor, master, {
+          abilityScore: 'str',
+          weapons: [...valid.slice(0, 3), 'Staff|PHB'],
+        }),
+      ).toThrow(/proficiency/)
+      expect(() => configure(actor, master, { weapons: valid })).toThrow(/proficiency/)
+      expect(() => configure(actor, master, { abilityScore: 'wis', weapons: valid })).toThrow(
+        /proficiency/,
+      )
+      const trained = configure(actor, master, { abilityScore: 'str', weapons: valid })
+      expect(trained.proficiencies.weapons).toEqual(
+        expect.arrayContaining(['Dagger', 'Club', 'Longsword', 'Shortsword']),
+      )
+      expect(
+        configure(trained, master, {}, { weapons: valid, abilityScore: 'str' }).proficiencies
+          .weapons,
+      ).toEqual(['Dagger'])
+      const legacy = characterPersistenceSchema.parse({
+        ...trained,
+        specialFeats: trained.specialFeats?.map((feat) => ({
+          ...feat,
+          options: { abilityScore: 'str' },
+        })),
+        proficiencies: { ...trained.proficiencies, weapons: base.proficiencies.weapons },
+        provenance: {
+          ...trained.provenance,
+          proficiencies: {
+            ...trained.provenance.proficiencies,
+            weapons: base.provenance.proficiencies.weapons,
+          },
+        },
+      })
+      expect(
+        getFeatSetupStatus(legacy, calculate(legacy), master, catalog.feats, catalogs, lookups),
+      ).toMatchObject({ saved: true, sourceAvailable: true, complete: false })
+
+      const human = catalog.races.find(({ name, source }) => name === 'Human' && source === 'PHB')!
+      const variant = human.subraces?.find(
+        ({ name, source }) => name === 'Variant' && source === 'PHB',
+      )
+      expect(variant).toBeDefined()
+      const humanDraft = applyCharacterCommandResult(
+        base,
+        applyRaceSelectionCommand(base, base.provenance, human, variant, 0, () => []),
+      )
+      const raceSlot = humanDraft.provenance.choices.find(({ domain }) => domain === 'feats')!
+      const raceOwner = {
+        name: master.name,
+        source: master.source,
+        provenanceChoiceId: raceSlot.id,
+      }
+      const originSelection = applyCharacterCommandResult(
+        humanDraft,
+        resolveFeatChoiceCommand(humanDraft, humanDraft.provenance, raceSlot.id, raceOwner),
+      )
+      const originMaster = configure(originSelection, raceOwner, {
+        abilityScore: 'dex',
+        weapons: valid,
+      })
+      const originTag = getFeatOptionSourceTag(raceOwner)
+      expect(originMaster.proficiencies.weapons).toEqual(
+        expect.arrayContaining(['Dagger', 'Club', 'Longsword', 'Shortsword']),
+      )
+      expect(
+        characterPersistenceSchema.safeParse({
+          ...originMaster,
+          proficiencies: { ...originMaster.proficiencies, weapons: base.proficiencies.weapons },
+          provenance: {
+            ...originMaster.provenance,
+            proficiencies: {
+              ...originMaster.provenance.proficiencies,
+              weapons: base.provenance.proficiencies.weapons,
+            },
+          },
+        }).success,
+      ).toBe(false)
+      expect(
+        characterPersistenceSchema.safeParse({
+          ...originMaster,
+          proficiencies: {
+            ...originMaster.proficiencies,
+            weapons: [...originMaster.proficiencies.weapons, 'Greataxe'],
+          },
+          provenance: {
+            ...originMaster.provenance,
+            proficiencies: {
+              ...originMaster.provenance.proficiencies,
+              weapons: {
+                ...originMaster.provenance.proficiencies.weapons,
+                greataxe: [{ ...originTag, grantType: 'fixed' }],
+              },
+            },
+          },
+        }).success,
+      ).toBe(false)
+      expect(
+        characterPersistenceSchema.safeParse({
+          ...originMaster,
+          provenance: {
+            ...originMaster.provenance,
+            abilityBonuses: [
+              ...originMaster.provenance.abilityBonuses,
+              { ability: 'wisdom', value: 1, sourceTag: originTag },
+            ],
+          },
+        }).success,
+      ).toBe(false)
+
+      const initiate = target('Artificer Initiate', 'TCE')
+      const actorWithFeat = select(initiate)
+      const options = {
+        spells: ['Mage Hand|PHB', 'Cure Wounds|PHB'],
+        tools: ["Alchemist's Supplies"],
+      }
+      expect(() => configure(actorWithFeat, initiate, { ...options, tools: ['Lute'] })).toThrow(
+        /proficiency/,
+      )
+      expect(() => configure(actorWithFeat, initiate, { tools: options.tools })).toThrow(
+        /proficiency/,
+      )
+      expect(configure(actorWithFeat, initiate, options).specialFeats?.[0].options).toEqual(options)
+    } else {
+      const crafter = target('Crafter')
+      const artisan = select(crafter)
+      const tools = ["Carpenter's Tools", "Mason's Tools", "Smith's Tools"]
+      expect(() =>
+        configure(artisan, crafter, { tools: [...tools.slice(0, 2), "Cook's Utensils"] }),
+      ).toThrow(/proficiency/)
+      expect(configure(artisan, crafter, { tools }).proficiencies.tools).toEqual(
+        expect.arrayContaining(tools),
+      )
+      const musician = target('Musician')
+      const performer = select(musician)
+      expect(() =>
+        configure(performer, musician, { tools: ['Drum', 'Flute', "Smith's Tools"] }),
+      ).toThrow(/proficiency/)
+      expect(() =>
+        configure(performer, musician, { tools: ['Drum', 'Flute', 'Lute'], abilityScore: 'str' }),
+      ).toThrow(/proficiency/)
+      expect(
+        configure(performer, musician, { tools: ['Drum', 'Flute', 'Lute'] }).proficiencies.tools,
+      ).toEqual(expect.arrayContaining(['Drum', 'Flute', 'Lute']))
+      const prodigy = target('Prodigy', 'XGE')
+      const gifted = configure(select(prodigy), prodigy, {
+        tools: ['Three-Dragon Ante Set'],
+        skills: ['perception'],
+        languages: ['Elvish'],
+        expertiseSkill: 'perception',
+      })
+      expect(gifted.proficiencies).toMatchObject({
+        tools: ['Three-Dragon Ante Set'],
+        languages: ['Elvish'],
+        skills: ['perception'],
+        expertise: ['perception'],
+      })
+    }
   })
 
   it('offers one sourced feat or Dark Gift per revised background and projects the saved choice', async () => {

@@ -253,6 +253,7 @@ export interface ClassAdvancementHistorySlot {
 
 type FeatSetupHistoryOptions = Omit<FeatOptionSelections, 'abilityScore'> & {
   abilityScore?: AbilityName
+  savingThrow?: AbilityName
 }
 
 export interface FeatSetupHistoryChange {

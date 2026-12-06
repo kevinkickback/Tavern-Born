@@ -3,7 +3,9 @@ import {
   isArcaneWarrior,
   isWarlikeFamiliar,
 } from '@/lib/5etools/arcanaFeatSpellRules'
+import { isClassicWeaponMaster, isResilientFeat } from '@/lib/5etools/featProficiencyRules'
 import { buildSpellLookup } from '@/lib/5etools/lookups'
+import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { reconcileSkillExpertise } from '@/lib/calculations/skills'
@@ -528,6 +530,31 @@ export function retractFeatOptionsCommand(
       tools: proficiencies.tools.filter((entry) => normalizeKey(entry) !== normalizeKey(tool)),
     }
   }
+  const save = isResilientFeat(feat) && normalizeAbilityName(selections.abilityScore ?? '')
+  if (
+    save &&
+    ledger.proficiencies.savingThrows[save]?.length &&
+    !provenanceUpdate.proficiencies.savingThrows[save]?.length
+  ) {
+    proficiencies = {
+      ...proficiencies,
+      savingThrows: proficiencies.savingThrows.filter(
+        (entry) => normalizeAbilityName(entry) !== save,
+      ),
+    }
+  }
+  for (const reference of selections.weapons ?? []) {
+    const key = normalizeKey(reference)
+    if (
+      !ledger.proficiencies.weapons[key]?.length ||
+      provenanceUpdate.proficiencies.weapons[key]?.length
+    )
+      continue
+    proficiencies = {
+      ...proficiencies,
+      weapons: proficiencies.weapons.filter((entry) => normalizeKey(entry) !== key),
+    }
+  }
 
   return reconcileExpertiseOwnership({
     characterPatch: {
@@ -594,6 +621,8 @@ export function commitFeatOptionsCommand(
 ): CharacterCommandResult {
   if (selections.arcaneWarriorReplacements !== undefined)
     throw new RangeError('Replace Arcane Warrior cantrips through Level Up.')
+  if (selections.weapons?.length && !isClassicWeaponMaster(feat))
+    throw new RangeError('Weapon proficiency choices require the classic Weapon Master feat.')
   const expertiseSkill = normalizeKey(selections.expertiseSkill)
   if (typeof selections.expertiseSkill === 'string') {
     if (!ALL_SKILLS.includes(expertiseSkill))
@@ -727,10 +756,16 @@ function commitResolvedFeatOptions(
     : [...character.spells.spellProfiles, special]
 
   let proficiencies = { ...character.proficiencies }
-  const retainUntrackedProficiency = (domain: 'skills' | 'languages' | 'tools', name: string) => {
+  const retainUntrackedProficiency = (
+    domain: 'skills' | 'languages' | 'tools' | 'weapons' | 'savingThrows',
+    name: string,
+  ) => {
     const key = normalizeKey(name)
     if (
-      proficiencies[domain].some((entry) => normalizeKey(entry) === key) &&
+      proficiencies[domain].some(
+        (entry) =>
+          (domain === 'savingThrows' ? normalizeAbilityName(entry) : normalizeKey(entry)) === key,
+      ) &&
       !provenanceUpdate.proficiencies[domain][key]?.length
     ) {
       provenanceUpdate = addGrant(
@@ -763,10 +798,27 @@ function commitResolvedFeatOptions(
     provenanceUpdate = addGrant(provenanceUpdate, 'tools', tool, sourceTag)
     proficiencies = { ...proficiencies, tools: [...new Set([...proficiencies.tools, tool])] }
   }
+  for (const reference of selections.weapons ?? []) {
+    const weapon = exactStartingItemUid(reference)
+    if (!weapon) throw new RangeError('Choose exact eligible weapon types.')
+    retainUntrackedProficiency('weapons', weapon.name)
+    provenanceUpdate = addGrant(provenanceUpdate, 'weapons', weapon.name, sourceTag)
+    if (!proficiencies.weapons.some((name) => normalizeKey(name) === normalizeKey(weapon.name)))
+      proficiencies = { ...proficiencies, weapons: [...proficiencies.weapons, weapon.name] }
+  }
 
   if (selections.abilityScore) {
     const ability = normalizeAbilityName(selections.abilityScore)
     if (ability) {
+      if (isResilientFeat(feat)) {
+        retainUntrackedProficiency('savingThrows', ability)
+        provenanceUpdate = addGrant(provenanceUpdate, 'savingThrows', ability, sourceTag)
+        if (!proficiencies.savingThrows.some((save) => normalizeAbilityName(save) === ability))
+          proficiencies = {
+            ...proficiencies,
+            savingThrows: [...proficiencies.savingThrows, ability],
+          }
+      }
       provenanceUpdate = addAbilityBonus(provenanceUpdate, {
         ability,
         value: SELECTED_FEAT_ABILITY_BONUS,

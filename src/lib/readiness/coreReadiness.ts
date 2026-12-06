@@ -1,5 +1,6 @@
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
+import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
@@ -476,7 +477,8 @@ export function validateFeatSetup(
       const complete =
         (data && hasExpertiseChoice(data)) ||
         isClassicBackgroundSpellTarget(character, feat.target) ||
-        isArcanaFeatCastingTarget(feat.target)
+        isArcanaFeatCastingTarget(feat.target) ||
+        hasAuditedFeatProficiencyTarget(feat.target)
           ? getFeatSetupStatus(
               character,
               character,
@@ -509,6 +511,7 @@ export function validateFeatSetup(
                 ...(options.skills ?? []),
                 ...(options.languages ?? []),
                 ...(options.tools ?? []),
+                ...(options.weapons ?? []),
                 ...(options.spells ?? []),
                 ...[
                   options.abilityScore,

@@ -23,6 +23,8 @@ export interface FeatOptionSelections {
   languages?: string[]
   /** Tool names granted by the feat. */
   tools?: string[]
+  /** Source-qualified selections of named weapon kinds. */
+  weapons?: string[]
   /** Ability score key targeted (e.g. "str"), for feats with a single +1 to choose. */
   abilityScore?: string
   /** Optional feature name chosen (e.g. a Fighting Style name). */

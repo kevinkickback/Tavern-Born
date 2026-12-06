@@ -21,6 +21,7 @@ import type {
 } from '@/types/characterHistory'
 import { getClassAdvancementHistorySlot } from './characterFeatHistory'
 import { type FeatOptionTarget, getFeatOptionOwnerKey } from './commands/featCommandIdentity'
+import { getResilientSaveGrant } from './featProficiencyChoices'
 import { getFeatSetupOwners, resolveFeatSetupOwner } from './featSetupOwners'
 import { sameSkilledToolChoices } from './featSkillSelections'
 import { isPlainSpellReference } from './managedClassSpellIdentity'
@@ -112,6 +113,7 @@ function optionsValue(options: FeatOptionSelections = {}): Options {
   const skills = names(options.skills)
   const languages = names(options.languages)
   const tools = names(options.tools)
+  const weapons = [...new Set(options.weapons?.map((ref) => getSpellReferenceKey(ref)))].sort()
   const abilityScore = options.abilityScore && normalizeAbilityName(options.abilityScore)
   const spellcastingClass = normalizeOwnerIdentity(options.spellcastingClass)
   const optionalFeature = normalizeOwnerIdentity(options.optionalFeature)
@@ -124,6 +126,7 @@ function optionsValue(options: FeatOptionSelections = {}): Options {
     ...(skills.length && { skills }),
     ...(languages.length && { languages }),
     ...(tools.length && { tools }),
+    ...(weapons.length && { weapons }),
     ...(abilityScore && { abilityScore }),
     ...(optionalFeature && { optionalFeature }),
     ...(expertiseSkill && { expertiseSkill }),
@@ -163,6 +166,10 @@ export function describeFeatSetupHistory(
     return
   const before = optionsValue(opening.options)
   const after = optionsValue(closing.options)
+  if (getResilientSaveGrant(previous, opening.target, before.abilityScore))
+    before.savingThrow = before.abilityScore
+  if (getResilientSaveGrant(next, closing.target, after.abilityScore))
+    after.savingThrow = after.abilityScore
   if (!sameFeatHistoryOptions(before, after))
     return { ...address, ownerLabel: closing.label, before, after }
 }
