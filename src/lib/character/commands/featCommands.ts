@@ -1,3 +1,4 @@
+import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
 import { buildSpellLookup } from '@/lib/5etools/lookups'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
@@ -9,7 +10,7 @@ import {
   isSourceQualifiedSpellReference,
   parseSpellReference,
 } from '@/lib/calculations/spellIdentity'
-import { isSpecialSpellGrant } from '@/lib/calculations/spellOwnership'
+import { removeUnsupportedSpecialSpells } from '@/lib/calculations/spellOwnership'
 import { SPECIAL_SPELL_PROFILE_ID } from '@/lib/calculations/spellProfiles.constants'
 import { proficiencyChoiceChange } from '@/lib/character/characterProficiencyHistory'
 import {
@@ -491,37 +492,11 @@ export function retractFeatOptionsCommand(
       { exactVariant: true, normalizeIdentity: true, normalizeFixedVariant: isFixedOwner },
     )
   }
-  const removedSpells = new Set(
-    Object.entries(ledger.spells).flatMap(([name, tags]) =>
-      tags
-        .filter((tag) => !provenanceUpdate.spells[name]?.includes(tag))
-        .map((tag) => getSpellReferenceKey(name, tag.grantSource)),
-    ),
+  const spellProfiles = removeUnsupportedSpecialSpells(
+    character.spells.spellProfiles,
+    ledger.spells,
+    provenanceUpdate.spells,
   )
-  const remainingSpecialGrants = (reference: string) =>
-    (provenanceUpdate.spells[getSpellNameKey(reference)] ?? []).filter(
-      (tag) =>
-        isSpecialSpellGrant(tag) &&
-        getSpellReferenceKey(reference, tag.grantSource ?? '') === getSpellReferenceKey(reference),
-    )
-  const retainSelection = (reference: string) =>
-    !removedSpells.has(getSpellReferenceKey(reference)) ||
-    remainingSpecialGrants(reference).length > 0
-  const spellProfiles = character.spells.spellProfiles.map((profile) => {
-    if (profile.id !== SPECIAL_SPELL_PROFILE_ID) return profile
-    return {
-      ...profile,
-      cantrips: profile.cantrips.filter(retainSelection),
-      spellsKnown: profile.spellsKnown.filter(retainSelection),
-      preparedSpells: profile.preparedSpells.filter(retainSelection),
-      alwaysPreparedSpells: profile.alwaysPreparedSpells?.filter(retainSelection),
-      fixedSpells: profile.fixedSpells?.filter(
-        (name) =>
-          !removedSpells.has(getSpellReferenceKey(name)) ||
-          remainingSpecialGrants(name).some((tag) => tag.sourceType !== 'manual'),
-      ),
-    }
-  })
   let proficiencies = { ...character.proficiencies }
 
   for (const domain of ['skills', 'expertise'] as const) {
@@ -631,7 +606,9 @@ export function commitFeatOptionsCommand(
     (feat.selectionKind && getRepeatedFeatOptionDomains(selections).length > 0)
   )
     return { characterPatch: {}, provenanceUpdate: ledger }
-  const resolved = resolveFeatOptionSpells(character, ledger, feat, selections, allSpells)
+  const resolved = isArcanaCastingFeat(feat.name, feat.source)
+    ? [] // Derived casting profiles own these spells.
+    : resolveFeatOptionSpells(character, ledger, feat, selections, allSpells)
   if (!resolved) return { characterPatch: {}, provenanceUpdate: ledger }
   const previous = getSavedFeatOptions(character, ledger, feat)
   if (previous) {

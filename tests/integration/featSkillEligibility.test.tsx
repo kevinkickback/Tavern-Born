@@ -40,6 +40,7 @@ import {
   setActiveCharacter,
 } from '../fixtures/characterStoreFixtures'
 import { makeClassProficiencyFixture } from '../fixtures/classProficiencyFixtures'
+import { makeFixedSourceData } from '../fixtures/fixedProficiencyFixtures'
 import { manualExpertiseFixtureGrant } from '../fixtures/manualProficiency'
 
 const skilled = JSON.parse(
@@ -58,6 +59,7 @@ function fixture(name: string, source: string) {
   resetCharacterStore()
   const f = makeClassProficiencyFixture('Rogue', source === 'XPHB' ? 'XPHB' : 'PHB', 1)
   f.data.feats = [...skilled, ...experts]
+  f.data.items = makeFixedSourceData().data.items
   f.data.lookups = buildGameDataLookups(f.data)
   const feat = f.data.feats.find((row) => row.name === name && row.source === source)!
   const target = { ...feat, selectionKind: 'bonus' as const }
@@ -76,7 +78,7 @@ function store(f: ReturnType<typeof fixture>) {
 test.each([
   'PHB',
   'XPHB',
-])('%s Skilled picker and save reject existing proficiency, retain exact own Edit choices and reopen', async (source) => {
+])('%s Skilled uses one mixed quota, applies exact grants, and clears them', async (source) => {
   const f = fixture('Skilled', source)
   store(f)
   const { result } = renderHook(() => useFeatProvenanceMutations())
@@ -95,14 +97,29 @@ test.each([
     </MemoryRouter>,
   )
   const dialog = within(screen.getByRole('dialog'))
-  expect(dialog.getByText('Choose 3 skills')).toBeTruthy()
+  expect(dialog.getByText('Choose 3 skill or tool proficiencies')).toBeTruthy()
   expect(dialog.queryByRole('checkbox', { name: /^stealth$/i })).toBeNull()
-  for (const name of ['acrobatics', 'athletics', 'deception'])
+  const gameSet = 'Three-Dragon Ante Set'
+  const tool = source === 'PHB' ? 'Vehicles (Land)' : gameSet
+  expect(dialog.getAllByRole('checkbox', { name: /^Three-Dragon Ante Set$/i })).toHaveLength(1)
+  expect(!!dialog.queryByRole('checkbox', { name: /^Vehicles \(Land\)$/i })).toBe(source === 'PHB')
+  for (const name of ['acrobatics', 'athletics'])
     fireEvent.click(dialog.getByRole('checkbox', { name: new RegExp('^' + name + '$', 'i') }))
+  fireEvent.click(dialog.getByRole('checkbox', { name: tool }))
+  expect(
+    (dialog.getByRole('checkbox', { name: /^deception$/i }) as HTMLInputElement).disabled,
+  ).toBe(true)
   fireEvent.click(dialog.getByRole('button', { name: 'Finish' }))
-  await waitFor(() => expect(active().specialFeats?.[0].options?.skills).toHaveLength(3))
+  await waitFor(() =>
+    expect(active().specialFeats?.[0].options).toEqual({
+      skills: ['acrobatics', 'athletics'],
+      tools: [tool],
+    }),
+  )
   const saved = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(active())))
   expect(saved.feats[0].options).toBeUndefined()
+  expect(saved.proficiencies.tools).toContain(tool)
+  expect(saved.provenance.proficiencies.tools[tool.toLowerCase()]).toHaveLength(1)
   expect(getSkilledSkillPool(saved, saved, f.target, f.data.feats)).toContain('acrobatics')
   const ordinary = { ...f.target, selectionKind: 'ordinary' as const }
   expect(getSkilledSkillPool(saved, saved, ordinary, f.data.feats)).not.toContain('acrobatics')
@@ -118,6 +135,7 @@ test.each([
   act(() => result.current.clearFeatWithOptions(f.target, saved.specialFeats![0].options!))
   expect(active().proficiencies.skills).not.toContain('acrobatics')
   expect(active().proficiencies.skills).toContain('stealth')
+  expect(active().proficiencies.tools).not.toContain(tool)
   expect(characterPersistenceSchema.safeParse(active()).success).toBe(true)
 })
 

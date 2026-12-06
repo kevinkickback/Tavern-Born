@@ -35,6 +35,10 @@ export function isAuditedSkilledFeat(feat: Feat5e): boolean {
     choose.from[1] === 'anyTool'
   const valid =
     shape &&
+    !feat.sourceIdentityConflict &&
+    !feat.additionalSpells &&
+    !feat.ability?.length &&
+    !feat.optionalfeatureProgression &&
     SKILLED.get(getFeatSelectionKey(feat)) ===
       getFeatureSourceDigest(
         [

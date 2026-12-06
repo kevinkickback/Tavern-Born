@@ -12,6 +12,7 @@ import { useSpellProfileMutations } from '@/hooks/character/useSpellProfileMutat
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useRetainedToolProficiencyPools } from '@/hooks/data/useGameData'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
+import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
@@ -90,7 +91,14 @@ export function CreatorChoices({
         : [],
     [laterOriginDraft],
   )
-  const featActions = useFeatProvenanceMutations(readAdditionalSkills)
+  const readAdditionalTools = useCallback(
+    (draft: Character, feats: readonly Feat5e[]) =>
+      laterOriginDraft
+        ? getCreatorRaceProficiencyReader(draft, laterOriginDraft, feats)('tools')
+        : [],
+    [laterOriginDraft],
+  )
+  const featActions = useFeatProvenanceMutations(readAdditionalSkills, readAdditionalTools)
   const confirmLanguage = useLanguageChoiceMutations()
   const profiles = context?.character.spells.spellProfiles ?? []
   const spellActions = useSpellProfileMutations(profiles)
@@ -300,6 +308,8 @@ export function CreatorChoices({
                       target,
                       selectedRules,
                       rules.feats,
+                      context.classChoices.catalogs,
+                      context.lookups.primary,
                     ).complete))
               }
             >
@@ -308,7 +318,7 @@ export function CreatorChoices({
                   spells={options?.spells}
                   resolveDetails={spellDetails}
                   onChange={
-                    target && options
+                    target && options && !isArcanaCastingFeat(target.name, target.source)
                       ? (spells) => replaceFeatSpells(target, options, spells)
                       : undefined
                   }
@@ -473,7 +483,9 @@ export function CreatorChoices({
               spells={options?.spells}
               resolveDetails={spellDetails}
               onChange={
-                options ? (spells) => replaceFeatSpells(owner.target, options, spells) : undefined
+                options && !isArcanaCastingFeat(feat.name, feat.source)
+                  ? (spells) => replaceFeatSpells(owner.target, options, spells)
+                  : undefined
               }
             />
             {button}
@@ -549,6 +561,9 @@ export function CreatorChoices({
             featOptions.target.grantVariant,
           )}
           proficientSkillNames={context.character.proficiencies.skills}
+          additionalProficientToolNames={
+            laterOriginDraft ? readAdditionalTools(character, rules.feats) : undefined
+          }
           additionalProficientSkillNames={
             laterOriginDraft ? readAdditionalSkills(character, rules.feats) : undefined
           }

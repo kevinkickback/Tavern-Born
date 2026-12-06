@@ -50,6 +50,7 @@ import { getRetainedRankedExpansion } from '@/lib/5etools/retainedSubclassSpells
 import { deriveRevisedAffinityEffects } from '@/lib/5etools/revisedElementalAffinity'
 import { getScionResistance } from '@/lib/5etools/rogueScion'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
+import { projectArcanaFeatSpells } from '@/lib/character/arcanaFeatCasting'
 import {
   type AtWillInvocationSpellStatus,
   getAtWillInvocationSpellStatuses,
@@ -215,9 +216,8 @@ export interface CharacterCalculationContext {
   fixedClassSpellStatuses: readonly ClassFixedSpellStatus[]
   atWillInvocationSpellStatuses: readonly AtWillInvocationSpellStatus[]
   classCasting: ReturnType<typeof deriveCurrentClassCasting>
-  featCasting?: NonNullable<ReturnType<typeof projectClassicBackgroundFeatSpells>['casting']> & {
-    detail: SpellcastingNumbers & { sourceName: string; source: string }
-  }
+  featCasting?: FeatCastingDetail
+  featCastings: FeatCastingDetail[]
   giantStrike: ReturnType<typeof projectClassicBackgroundFeatSpells>['giantStrike']
   planarInfusion: ReturnType<typeof projectClassicBackgroundFeatSpells>['planarInfusion']
   initiativeModifier: number
@@ -229,6 +229,12 @@ export interface CharacterCalculationContext {
     declarations: readonly CharacterEffect[]
     resolutionContext: EffectResolutionContext
   }
+}
+
+type FeatCastingDetail = NonNullable<
+  ReturnType<typeof projectClassicBackgroundFeatSpells>['casting']
+> & {
+  detail: SpellcastingNumbers & { sourceName: string; source: string }
 }
 
 interface EffectiveSense {
@@ -743,6 +749,8 @@ export function createCharacterCalculationContext(
     choiceCatalogs,
     prerequisites,
   )
+  const arcana = projectArcanaFeatSpells(character, currentFeats, primaryLookups)
+  character = arcana.character
   // Skill modifiers and explanatory notes do not feed back into ability or prerequisite calculations.
   const orderSkillEffects = CLASS_ORDERS.flatMap((order): CharacterEffect[] => {
     const current = getCurrentClassOrder(character, order, choiceCatalogs)
@@ -840,6 +848,26 @@ export function createCharacterCalculationContext(
     ...deriveInvocationMovementEffects(character, choiceCatalogs, prerequisites, sourceEffects),
   )
   const effects = getCharacterEffects(character, getTotalCharacterLevel(character), sourceEffects)
+  const featCastings = [
+    ...(featSpells.casting ? [featSpells.casting] : []),
+    ...arcana.castings,
+  ].map(
+    (casting): FeatCastingDetail => ({
+      ...casting,
+      detail: {
+        ...calculateSpellcastingNumbers(
+          casting.profile.id,
+          casting.profile.castingAbility,
+          abilityScores.total,
+          getTotalCharacterLevel(character),
+          effects,
+          effectResolutionContext,
+        ),
+        sourceName: casting.profile.label,
+        source: casting.source,
+      },
+    }),
+  )
 
   return {
     character,
@@ -863,21 +891,8 @@ export function createCharacterCalculationContext(
     atWillInvocationSpellStatuses,
     giantStrike: featSpells.giantStrike,
     planarInfusion: featSpells.planarInfusion,
-    featCasting: featSpells.casting && {
-      ...featSpells.casting,
-      detail: {
-        ...calculateSpellcastingNumbers(
-          featSpells.casting.profile.id,
-          featSpells.casting.profile.castingAbility,
-          abilityScores.total,
-          getTotalCharacterLevel(character),
-          effects,
-          effectResolutionContext,
-        ),
-        sourceName: featSpells.casting.profile.label,
-        source: featSpells.casting.source,
-      },
-    },
+    featCasting: featSpells.casting ? featCastings[0] : undefined,
+    featCastings,
     classCasting: deriveCurrentClassCasting(
       character,
       choiceCatalogs,

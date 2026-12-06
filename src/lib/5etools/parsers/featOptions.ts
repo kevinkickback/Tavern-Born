@@ -1,6 +1,12 @@
 import type { Feat5e } from '@/types/5etools'
+import {
+  ARCANA_CASTING_ABILITIES,
+  getArcanaCastingFeatRule,
+  isArcanaCastingFeat,
+} from '../arcanaFeatSpellRules'
 import { getClassicBackgroundSetupRule } from '../classicBackgroundSetupRules'
 import { getFeatSkillChoiceBlocks, hasExpertiseChoice } from '../featExpertiseRules'
+import { isAuditedSkilledFeat, isSkilledFeatTarget } from '../featSkillRules'
 import { getStrixhavenSpellRule } from '../strixhavenSpellRules'
 import { asArray, asObject } from './shared'
 
@@ -36,6 +42,8 @@ export type FeatOptionStep =
       count: number
       /** Non-empty = constrained pool; empty/undefined = open-ended. */
       optionPool?: string[]
+      /** Skilled shares its picks with the tool proficiency catalog. */
+      includesTools?: true
     }
   | { kind: 'abilityScore'; label: string; from: string[] }
   | { kind: 'spellcastingAbility'; label: string; from: string[] }
@@ -108,6 +116,39 @@ function spellStepLabel(count: number, filter: string): string {
  * Returns [] for feats with no follow-up choices required.
  */
 export function deriveFeatOptionSteps(feat: Feat5e): FeatOptionStep[] {
+  if (isSkilledFeatTarget(feat))
+    return isAuditedSkilledFeat(feat)
+      ? [
+          {
+            kind: 'proficiency',
+            domain: 'skills',
+            includesTools: true,
+            count: 3,
+            label: 'Choose 3 skill or tool proficiencies',
+          },
+        ]
+      : []
+  if (isArcanaCastingFeat(feat.name, feat.source)) {
+    const rule = getArcanaCastingFeatRule(feat)
+    if (!rule) return []
+    return [
+      ...(rule.kind === 'choice'
+        ? [
+            {
+              kind: 'spells' as const,
+              count: rule.count,
+              chooseFilter: rule.filter,
+              label: spellStepLabel(rule.count, rule.filter),
+            },
+          ]
+        : []),
+      {
+        kind: 'spellcastingAbility',
+        label: 'Choose a spellcasting ability',
+        from: [...ARCANA_CASTING_ABILITIES],
+      },
+    ]
+  }
   const steps: FeatOptionStep[] = []
 
   // additionalSpells ────────────────────────────────────────────────────────
@@ -173,7 +214,7 @@ export function deriveFeatOptionSteps(feat: Feat5e): FeatOptionStep[] {
         // "from" contains "anySkill"/"anyTool" sentinel values; treat as open-ended
         steps.push({
           kind: 'proficiency',
-          label: `Choose ${c.count ?? 1} skill or tool`,
+          label: `Choose ${c.count ?? 1} skill or tool proficiencies`,
           domain: 'skills',
           count: c.count ?? 1,
         })

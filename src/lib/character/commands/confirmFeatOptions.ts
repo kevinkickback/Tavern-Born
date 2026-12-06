@@ -3,6 +3,11 @@ import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { getStrixhavenSpellRule, isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
+import {
+  hasCurrentArcanaFeatOwner,
+  isArcanaFeatCastingTarget,
+  resolveArcanaFeatCasting,
+} from '@/lib/character/arcanaFeatCasting'
 import { describeFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
 import { describeSkilledSkillChange } from '@/lib/character/characterSkilledHistory'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
@@ -18,8 +23,10 @@ import {
 import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
 import { resolveFeatSetupOwner } from '@/lib/character/featSetupOwners'
 import {
-  canChooseSkilledSkills,
+  canChooseSkilledProficiencies,
   getSkilledSkillAuthority,
+  getSkilledToolChoices,
+  sameSkilledToolChoices,
 } from '@/lib/character/featSkillSelections'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
@@ -34,6 +41,7 @@ interface FeatOptionAuthority {
   spells?: Spell5e[]
   catalogs?: ClassChoiceFeatureCatalogs
   lookups?: EntityLookupSet
+  skilledTools?: readonly string[]
 }
 
 /** Confirm a single current setup before the existing atomic option and grant write. */
@@ -42,18 +50,26 @@ export function confirmFeatOptionsCommand(
   requested: FeatOptionTarget,
   expected: FeatOptionSelections,
   selections: FeatOptionSelections,
-  { effectiveCharacter, feats, spells, catalogs, lookups }: FeatOptionAuthority,
+  { effectiveCharacter, feats, spells, catalogs, lookups, skilledTools }: FeatOptionAuthority,
 ) {
   const fixedBackgroundSpells = isClassicBackgroundSpellTarget(character, requested)
   if (fixedBackgroundSpells && lookups)
     character = projectCurrentClassicBackgroundFeat(character, feats, lookups)
   const skilled = isSkilledFeatTarget(requested)
   const fixed = requested.fixedGrant || requested.grantVariant !== undefined
-  const owner = fixed ? resolveFeatSetupOwner(character, feats, requested) : undefined
+  const arcana = isArcanaFeatCastingTarget(requested)
+  const owner = fixed || arcana ? resolveFeatSetupOwner(character, feats, requested) : undefined
   const authority = skilled
-    ? getSkilledSkillAuthority(character, effectiveCharacter, requested, feats)
+    ? getSkilledSkillAuthority(
+        character,
+        effectiveCharacter,
+        requested,
+        feats,
+        undefined,
+        skilledTools ?? getSkilledToolChoices(requested.source, lookups?.startingEquipmentItems),
+      )
     : undefined
-  const setupTarget = skilled ? authority?.target : fixed ? owner?.target : requested
+  const setupTarget = skilled ? authority?.target : fixed || arcana ? owner?.target : requested
   const target = fixed && setupTarget ? { ...setupTarget, name: requested.name } : setupTarget
   const current = skilled
     ? authority?.options
@@ -62,6 +78,14 @@ export function confirmFeatOptionsCommand(
     throw new RangeError(
       'This feat changed while setup was open. Reopen it to use the current choices.',
     )
+  if (
+    arcana &&
+    Object.keys(selections).length &&
+    (!owner?.data ||
+      !hasCurrentArcanaFeatOwner(character, target, feats, lookups) ||
+      !resolveArcanaFeatCasting(character, owner.data, selections, lookups))
+  )
+    throw new RangeError('Complete the eligible spell and casting ability choices for this feat.')
   if (
     Object.keys(selections).length &&
     (fixedBackgroundSpells ||
@@ -103,21 +127,22 @@ export function confirmFeatOptionsCommand(
       )
     }
   }
-  if (authority && !canChooseSkilledSkills(authority.pool, selections))
-    throw new RangeError('Choose skills you are not already proficient in.')
+  if (authority && !canChooseSkilledProficiencies(authority, selections))
+    throw new RangeError('Choose up to three eligible skill or tool proficiencies.')
   if (
     authority &&
     (Object.keys(selections) as Array<keyof FeatOptionSelections>).some((key) => {
       const value = selections[key]
       return (
         key !== 'skills' &&
+        key !== 'tools' &&
         value &&
         (!Array.isArray(value) || value.length > 0) &&
         JSON.stringify(value) !== JSON.stringify(authority.options?.[key])
       )
     })
   )
-    throw new RangeError('Only the skill choices can be changed in this Skilled setup.')
+    throw new RangeError('Only skill and tool choices can be changed in this Skilled setup.')
   if (!canChangeFeatExpertise(character, effectiveCharacter, target, selections, feats, catalogs))
     throw new RangeError(
       'Expertise needs a current proficient skill without another Expertise grant.',
@@ -138,9 +163,16 @@ export function confirmFeatOptionsCommand(
     result.provenanceUpdate === character.provenance
   )
     throw new RangeError('These choices could not be applied to the current feat.')
-  const skilledChange = authority
-    ? describeSkilledSkillChange(character, authority.target, authority.label, current, selections)
-    : undefined
+  const skilledChange =
+    authority && sameSkilledToolChoices(current, selections)
+      ? describeSkilledSkillChange(
+          character,
+          authority.target,
+          authority.label,
+          current,
+          selections,
+        )
+      : undefined
   const projected = projectProficiencyCommandResult(character, result, catalogs)
   const featSetupChange = describeFeatSetupHistory(
     character,

@@ -911,7 +911,8 @@ const featSetupHistoryEntry = playerHistoryBase
     return (
       originMatches &&
       slotMatches &&
-      !isSkilledFeatTarget(feat) &&
+      (!isSkilledFeatTarget(feat) ||
+        JSON.stringify(before.tools ?? []) !== JSON.stringify(after.tools ?? [])) &&
       !sameFeatHistoryOptions(before, after)
     )
   })

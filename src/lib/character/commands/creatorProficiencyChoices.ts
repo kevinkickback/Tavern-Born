@@ -1,3 +1,4 @@
+import { getSkilledToolPool } from '@/lib/character/featSkillSelections'
 import type { LanguageChoiceCatalog } from '@/lib/character/languageChoices'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import type { ProficiencyBlockDomain } from '@/lib/provenance/applyProficiencyBlocks'
@@ -252,6 +253,7 @@ export function replaceCreatorProficiencyChoices(
       feats: authority.feats,
       spells,
       catalogs,
+      skilledTools: getSkilledToolPool(target.source, toolPools.tool),
     })
     if (!apply(result))
       throw new RangeError('The overlapping feat choices changed. Review your selections again.')

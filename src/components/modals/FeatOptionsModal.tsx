@@ -42,6 +42,11 @@ import { isCommonLanguage } from '@/lib/calculations/languageOrigin'
 import { getSpellReferenceKey, parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { getSchoolName } from '@/lib/calculations/spellUtils'
 import {
+  isArcanaFeatCastingTarget,
+  isArcanaFeatSpellListOption,
+  isArcanaFixedSpellMissing,
+} from '@/lib/character/arcanaFeatCasting'
+import {
   getClassicRuneCount,
   isClassicBackgroundSpellOption,
   isClassicBackgroundSpellTarget,
@@ -49,8 +54,9 @@ import {
 import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdentity'
 import { getFeatExpertiseSkillPool } from '@/lib/character/featExpertiseSelections'
 import {
-  canChooseSkilledSkills,
+  canChooseSkilledProficiencies,
   getSkilledSkillAuthority,
+  getSkilledToolChoices,
   withAdditionalFeatSkillProficiencies,
 } from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
@@ -257,6 +263,9 @@ const SpellPickStep = memo(function SpellPickStep({
   )
 })
 
+const SKILLED_TOOL_PICK_PREFIX = 'tool:'
+const isToolPick = (pick: string) => pick.startsWith(SKILLED_TOOL_PICK_PREFIX)
+
 const ProficiencyPickStep = memo(function ProficiencyPickStep({
   step,
   selected,
@@ -264,7 +273,8 @@ const ProficiencyPickStep = memo(function ProficiencyPickStep({
   onToggle,
   languages,
   skillNames,
-  eligibleSkills,
+  eligiblePicks,
+  toolNames,
 }: {
   step: Extract<FeatOptionStep, { kind: 'proficiency' }>
   selected: string[]
@@ -272,7 +282,8 @@ const ProficiencyPickStep = memo(function ProficiencyPickStep({
   onToggle: (name: string) => void
   languages: Language5e[]
   skillNames: readonly string[]
-  eligibleSkills?: ReadonlySet<string>
+  eligiblePicks?: ReadonlySet<string>
+  toolNames?: readonly string[]
 }) {
   const pool = useMemo(() => {
     if (step.domain === 'languages') {
@@ -285,9 +296,15 @@ const ProficiencyPickStep = memo(function ProficiencyPickStep({
       ]
     }
     if (step.optionPool && step.optionPool.length > 0) return step.optionPool
-    if (step.domain === 'skills') return [...skillNames]
+    if (step.domain === 'skills')
+      return [
+        ...skillNames,
+        ...(step.includesTools
+          ? (toolNames ?? []).map((name) => SKILLED_TOOL_PICK_PREFIX + name)
+          : []),
+      ]
     return []
-  }, [step.domain, step.optionPool, languages, selected, skillNames])
+  }, [step.domain, step.optionPool, step.includesTools, languages, selected, skillNames, toolNames])
   const orderedPool = useMemo(() => {
     if (step.count <= 1 || !savedPicks.length) return pool
     const openingKeys = new Set(savedPicks.map(normalizeKey))
@@ -309,8 +326,8 @@ const ProficiencyPickStep = memo(function ProficiencyPickStep({
           .filter(
             (name) =>
               step.domain !== 'skills' ||
-              !eligibleSkills ||
-              eligibleSkills.has(normalizeKey(name)) ||
+              !eligiblePicks ||
+              eligiblePicks.has(normalizeKey(name)) ||
               selected.some((pick) => normalizeKey(pick) === normalizeKey(name)),
           )
           .map((name) => {
@@ -340,10 +357,14 @@ const ProficiencyPickStep = memo(function ProficiencyPickStep({
                   tabIndex={atLimit ? -1 : 0}
                   className="data-[state=checked]:border-accent data-[state=checked]:bg-accent data-[state=checked]:text-accent-foreground"
                 />
-                <span className="text-sm">{formatProficiencyLabel(name)}</span>
+                <span className="text-sm">
+                  {formatProficiencyLabel(
+                    isToolPick(name) ? name.slice(SKILLED_TOOL_PICK_PREFIX.length) : name,
+                  )}
+                </span>
                 {step.domain === 'skills' &&
-                  eligibleSkills &&
-                  !eligibleSkills.has(normalizeKey(name)) && (
+                  eligiblePicks &&
+                  !eligiblePicks.has(normalizeKey(name)) && (
                     <span className="text-xs text-muted-foreground">Already proficient</span>
                   )}
               </label>
@@ -536,7 +557,12 @@ function seedStepSelections(
       case 'spells':
         break
       case 'proficiency':
-        if (step.domain === 'skills' && init.skills?.length) result[i] = [...init.skills]
+        if (step.includesTools) {
+          result[i] = [
+            ...(init.skills ?? []),
+            ...(init.tools ?? []).map((name) => SKILLED_TOOL_PICK_PREFIX + name),
+          ]
+        } else if (step.domain === 'skills' && init.skills?.length) result[i] = [...init.skills]
         else if (step.domain === 'languages' && init.languages?.length)
           result[i] = [...init.languages]
         else if (step.domain === 'tools' && init.tools?.length) result[i] = [...init.tools]
@@ -636,6 +662,7 @@ export interface FeatOptionsModalProps {
   optionTarget?: FeatOptionTarget
   proficientSkillNames?: string[]
   additionalProficientSkillNames?: readonly string[]
+  additionalProficientToolNames?: readonly string[]
   initialSelections?: FeatOptionSelections
   fixedSpellcastingClass?: string
   onClear?: () => void
@@ -651,6 +678,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   optionTarget,
   proficientSkillNames = [],
   additionalProficientSkillNames,
+  additionalProficientToolNames,
   initialSelections,
   fixedSpellcastingClass,
   onClear,
@@ -687,15 +715,21 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     activeCharacter && fixedBackgroundSpells && getClassicBackgroundSetupRule(feat)
       ? getClassicRuneCount(activeCharacter)
       : undefined
+  const arcanaCasting = !!optionTarget && isArcanaFeatCastingTarget(optionTarget)
   const matchesClass = useMemo(
     () =>
       activeCharacter && fixedBackgroundSpells
         ? (spell: Spell5e, name: string) =>
             isClassicBackgroundSpellOption(activeCharacter, spell, name)
-        : undefined,
-    [activeCharacter, fixedBackgroundSpells],
+        : activeCharacter && arcanaCasting
+          ? (spell: Spell5e, name: string) =>
+              isArcanaFeatSpellListOption(activeCharacter, spell, name)
+          : undefined,
+    [activeCharacter, fixedBackgroundSpells, arcanaCasting],
   )
   const calculation = useCharacterCalculationContext(activeCharacter)
+  const arcanaFixedSpellMissing =
+    arcanaCasting && isArcanaFixedSpellMissing(feat, calculation?.lookups.primary)
   const ownedExpertise = hasExpertiseChoice(feat)
   const { spells, optionalfeatures, languages, feats } = useFilteredGameData()
   const rawSpellLookup = useSpellLookup()
@@ -735,7 +769,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const { steps: allSteps, stepSels, unassignedSpells } = wizard
   const newSkills = allSteps.flatMap((step, index) =>
     step.kind === 'proficiency' && step.domain === 'skills' && Array.isArray(stepSels[index])
-      ? (stepSels[index] as string[])
+      ? (stepSels[index] as string[]).filter((pick) => !step.includesTools || !isToolPick(pick))
       : [],
   )
   const localExpertisePool = [
@@ -767,16 +801,36 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           withAdditionalFeatSkillProficiencies(
             calculation?.character ?? activeCharacter,
             additionalProficientSkillNames,
+            additionalProficientToolNames,
           ),
           optionTarget,
           feats as Feat5e[],
           skillNames,
+          getSkilledToolChoices(
+            optionTarget.source,
+            calculation?.lookups.primary.startingEquipmentItems,
+          ),
         )
       : undefined
-  const skilledPool = skilled ? new Set(skilledAuthority?.pool) : undefined
+  const skilledPool =
+    skilledAuthority &&
+    new Set([
+      ...skilledAuthority.pool,
+      ...skilledAuthority.toolPool.map((name) => normalizeKey(SKILLED_TOOL_PICK_PREFIX + name)),
+    ])
   const validSkilledSelections =
     !skilled ||
-    (!!skilledAuthority && canChooseSkilledSkills(skilledAuthority.pool, { skills: newSkills }))
+    (!!skilledAuthority &&
+      canChooseSkilledProficiencies(skilledAuthority, {
+        skills: newSkills,
+        tools: allSteps.flatMap((step, index) =>
+          step.kind === 'proficiency' && step.includesTools && Array.isArray(stepSels[index])
+            ? (stepSels[index] as string[])
+                .filter(isToolPick)
+                .map((name) => name.slice(SKILLED_TOOL_PICK_PREFIX.length))
+            : [],
+        ),
+      }))
 
   const currentStep = allSteps[stepIndex]
   const openingValue = getStepValue(
@@ -915,7 +969,14 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           break
         case 'proficiency': {
           const picks = Array.isArray(val) ? val : []
-          if (step.domain === 'skills') skills.push(...picks)
+          if (step.includesTools) {
+            skills.push(...picks.filter((pick) => !isToolPick(pick)))
+            tools.push(
+              ...picks
+                .filter(isToolPick)
+                .map((name) => name.slice(SKILLED_TOOL_PICK_PREFIX.length)),
+            )
+          } else if (step.domain === 'skills') skills.push(...picks)
           else if (step.domain === 'languages') languages.push(...picks)
           else if (step.domain === 'tools') tools.push(...picks)
           break
@@ -1001,7 +1062,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     [onOpenChange, onDismiss],
   )
 
-  if (!currentStep) {
+  if (!currentStep || arcanaFixedSpellMissing) {
     const savedChoices = [
       ['Spellcasting class', initialSelections?.spellcastingClass],
       [
@@ -1039,14 +1100,17 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           <DialogHeader>
             <DialogTitle>Configure: {feat.name}</DialogTitle>
             <DialogDescription>
-              Current rules for {feat.name} ({feat.source}) have no setup choices.
+              {arcanaFixedSpellMissing
+                ? 'The spell required by this feat is unavailable in the current sources.'
+                : `Current rules for ${feat.name} (${feat.source}) have no setup choices.`}
             </DialogDescription>
           </DialogHeader>
           {savedChoices.length > 0 && (
             <>
               <p className="text-sm text-muted-foreground">
-                Your saved setup and its benefits are unchanged. Cancel to keep them, then reopen
-                setup after restoring the rules to edit your choices.
+                {arcanaFixedSpellMissing
+                  ? 'Your choices are saved. Restore the spell’s source data to use this feat’s spell.'
+                  : 'Your saved setup and its benefits are unchanged. Cancel to keep them, then reopen setup after restoring the rules to edit your choices.'}
               </p>
               <dl className="max-h-64 space-y-2 overflow-y-auto text-sm">
                 {savedChoices.map(([label, value]) => (
@@ -1181,17 +1245,14 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           )}
           {currentStep.kind === 'proficiency' && (
             <ProficiencyPickStep
-              step={
-                skilled && currentStep.domain === 'skills'
-                  ? { ...currentStep, label: `Choose ${currentStep.count} skills` }
-                  : currentStep
-              }
+              step={currentStep}
               selected={Array.isArray(currentValue) ? currentValue : []}
               savedPicks={savedPicks}
               onToggle={(name) => toggleMulti(stepIndex, name, currentStep.count)}
               languages={languages}
               skillNames={skillNames}
-              eligibleSkills={skilledPool}
+              eligiblePicks={skilledPool}
+              toolNames={skilledAuthority?.toolPool}
             />
           )}
           {(currentStep.kind === 'abilityScore' || currentStep.kind === 'spellcastingAbility') && (
@@ -1233,7 +1294,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
             <ArrowLeft className="h-3.5 w-3.5" />
             Back
           </Button>
-          {(ownedExpertise || fixedBackgroundSpells) &&
+          {(ownedExpertise || fixedBackgroundSpells || arcanaCasting) &&
             Object.keys(initialSelections ?? {}).length > 0 &&
             onClear && (
               <Button

@@ -8,6 +8,7 @@ import { useProvenanceLedger } from '@/hooks/character/useProvenanceLedger'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useClassLookup, useFeatLookup, useSpellLookup } from '@/hooks/data/useGameData'
 import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
+import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
 import { resolveFeatReference } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
@@ -234,6 +235,7 @@ export function useFeatsPageController() {
         character &&
         (options?.expertiseSkill !== undefined ||
           isClassicBackgroundSpellTarget(character, { ...ref, ...owner }) ||
+          isArcanaCastingFeat(ref.name, ref.source) ||
           (data && hasExpertiseChoice(data)) ||
           hasClassFeatSpellSetup(character, owner.classFeatChoiceId, ref.name, ref.source))
       )

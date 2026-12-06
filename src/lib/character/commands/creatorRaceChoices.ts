@@ -1,6 +1,8 @@
 import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
+import { buildRaceLookup } from '@/lib/5etools/lookups'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
+import { getSkilledToolPool } from '@/lib/character/featSkillSelections'
 import {
   type LanguageChoiceCatalog,
   matchLanguageChoice,
@@ -110,6 +112,11 @@ export function synchronizeCreatorRaceChoices(
           feats,
           spells,
           catalogs: lookups.classChoiceFeatureCatalogs,
+          lookups: {
+            ...lookups,
+            racesByKey: buildRaceLookup([parentRace]),
+          },
+          skilledTools: getSkilledToolPool(target.source, toolPools.tool),
         }),
       )
     } catch {

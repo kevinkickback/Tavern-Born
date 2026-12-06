@@ -22,6 +22,7 @@ import type {
 import { getClassAdvancementHistorySlot } from './characterFeatHistory'
 import { type FeatOptionTarget, getFeatOptionOwnerKey } from './commands/featCommandIdentity'
 import { getFeatSetupOwners, resolveFeatSetupOwner } from './featSetupOwners'
+import { sameSkilledToolChoices } from './featSkillSelections'
 import { isPlainSpellReference } from './managedClassSpellIdentity'
 
 type Address = Pick<FeatSetupHistoryChange, 'feat' | 'owner' | 'origin' | 'slot'>
@@ -145,12 +146,13 @@ export function describeFeatSetupHistory(
   target: FeatOptionTarget,
   feats: readonly Feat5e[],
 ): FeatSetupHistoryChange | undefined {
-  if (isSkilledFeatTarget(target)) return
   const key = getFeatSelectionKey(target)
   const printings = feats.filter((feat) => getFeatSelectionKey(feat) === key)
   const opening = resolveFeatSetupOwner(previous, printings, target)
   const closing = resolveFeatSetupOwner(next, printings, target)
   if (!opening || !closing) return
+  if (isSkilledFeatTarget(target) && sameSkilledToolChoices(opening.options, closing.options))
+    return
   const original = featAddress(previous, opening.target)
   const address = featAddress(next, closing.target)
   if (

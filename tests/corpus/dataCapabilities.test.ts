@@ -34,7 +34,9 @@ import {
 import { buildPrerequisiteSnapshot } from '@/lib/calculations/prerequisites'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
+import { getCharacterClassChoices } from '@/lib/character/classChoiceOptions'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
+import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
 import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
 import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
@@ -47,6 +49,7 @@ import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands
 import { setProfileSpells } from '@/lib/character/commands/spellCommands'
 import { getEpicBoonSlots, replaceEpicBoonSelection } from '@/lib/character/epicBoonSlots'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
+import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { getSkillExpertiseChoices } from '@/lib/character/skillExpertiseChoices'
 import { buildCompendiumEntries, filterCompendiumEntries } from '@/lib/compendiumEntries'
 import { renderEntriesToText } from '@/lib/entryText'
@@ -149,6 +152,220 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         },
       },
     )
+  })
+
+  it('applies Arcana casting ability choices through fixed, selected, and prepared feat grants', () => {
+    const allowedSources = ['XPHB', 'AU']
+    const catalog = filterCharacterGameData(gameData, { allowedSources, originSystem: '2024' })
+    const catalogs = buildClassChoiceFeatureCatalogs(catalog)
+    const lookups = { ...buildGameDataLookups(catalog), classChoiceFeatureCatalogs: catalogs }
+    const calculate = (character: Character) =>
+      createCharacterCalculationContext(character, lookups, gameData.lookups)
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      race: '',
+      background: '',
+      allowedSources,
+      classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 1 }],
+      abilityScores: {
+        strength: 10,
+        dexterity: 10,
+        constitution: 10,
+        intelligence: 16,
+        wisdom: 12,
+        charisma: 14,
+      },
+    })
+    const background = (character: Character, name: string) =>
+      applyCharacterCommandResult(
+        character,
+        applyBackgroundSelectionCommand(
+          character,
+          character.provenance,
+          catalog.backgrounds.find((entry) => entry.name === name && entry.source === 'AU')!,
+          ['b'],
+          lookups.itemLookup!,
+        ),
+      )
+    const fixed = (name: string) => ({ name, source: 'AU', fixedGrant: true as const })
+    const confirm = (
+      character: Character,
+      target: Parameters<typeof confirmFeatOptionsCommand>[1],
+      options: FeatOptionSelections,
+      expected = {},
+    ) =>
+      characterPersistenceSchema.parse(
+        applyCharacterCommandResult(
+          character,
+          confirmFeatOptionsCommand(character, target, expected, options, {
+            effectiveCharacter: calculate(character).character,
+            feats: catalog.feats,
+            spells: catalog.spells,
+            catalogs,
+            lookups,
+          }),
+        ),
+      )
+
+    let character = background(base, 'Crucible Storm Chaser')
+    const overload = fixed('Arcane Overload')
+    expect(calculate(character).featCastings).toEqual([])
+    expect(() => confirm(character, overload, { spellcastingAbility: 'str' })).toThrow(
+      /casting ability/,
+    )
+    character = confirm(character, overload, { spellcastingAbility: 'cha' })
+    expect(calculate(character).featCastings).toMatchObject([
+      {
+        profile: { cantrips: ['Fire Bolt|XPHB'] },
+        detail: { spellcastingAbility: 'charisma', spellAttackBonus: 4, spellSaveDC: 12 },
+      },
+    ])
+
+    const withoutFireBolt = {
+      ...catalog,
+      spells: catalog.spells.filter(
+        ({ name, source }) => name !== 'Fire Bolt' || source !== 'XPHB',
+      ),
+    }
+    const incomplete = getFeatSetupStatus(character, character, overload, catalog.feats, catalogs, {
+      ...buildGameDataLookups(withoutFireBolt),
+      classChoiceFeatureCatalogs: catalogs,
+    })
+    expect(incomplete).toMatchObject({ sourceAvailable: false, applied: false, saved: true })
+    const overloadRules = catalog.feats.find(
+      ({ name, source }) => name === overload.name && source === overload.source,
+    )!
+    expect(
+      hasReachableFeatSetup(character, character, overload, overloadRules, withoutFireBolt),
+    ).toBe(false)
+
+    const fighter = catalog.classes.find(
+      (entry) => entry.name === 'Fighter' && entry.source === 'XPHB',
+    )!
+    const style = getCharacterClassChoices(
+      fighter,
+      undefined,
+      createOptionalClassFeatureActivity(character, catalogs),
+      catalogs,
+    ).find((choice) => choice.label === 'Fighting Style')!
+    const warrior = { name: 'Arcane Warrior', source: 'AU', classFeatChoiceId: style.id }
+    character = applyCharacterCommandResult(
+      character,
+      applyClassChoiceSelectionWithGrantsCommand(
+        character,
+        character.provenance,
+        style,
+        [{ name: warrior.name, source: warrior.source, entityType: 'feat' }],
+        { classes: catalog.classes, feats: catalog.feats, catalogs },
+      ),
+    )
+    expect(character.classFeatChoices).toContainEqual(expect.objectContaining({ id: style.id }))
+    const warriorRules = catalog.feats.find(
+      ({ name, source }) => name === warrior.name && source === warrior.source,
+    )!
+    expect(
+      hasReachableFeatSetup(character, character, warrior, warriorRules, catalog, lookups),
+    ).toBe(true)
+    const wizardCantrips = ['Fire Bolt|XPHB', 'Chill Touch|XPHB']
+    expect(() => confirm(character, warrior, { spells: wizardCantrips })).toThrow(/casting ability/)
+    expect(() =>
+      confirm(character, warrior, {
+        spellcastingAbility: 'int',
+        spells: ['Fire Bolt|XPHB', 'Fire Bolt|XPHB'],
+      }),
+    ).toThrow(/casting ability/)
+    character = confirm(character, warrior, { spellcastingAbility: 'int', spells: wizardCantrips })
+    expect(
+      getFeatSetupStatus(character, character, warrior, catalog.feats, catalogs, lookups).complete,
+    ).toBe(true)
+    expect(
+      hasReachableFeatSetup(character, character, warrior, warriorRules, catalog, lookups),
+    ).toBe(false)
+    expect(calculate(character).featCastings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          profile: expect.objectContaining({ label: 'Arcane Overload', castingAbility: 'cha' }),
+        }),
+        expect.objectContaining({
+          profile: expect.objectContaining({
+            label: 'Arcane Warrior',
+            castingAbility: 'int',
+            cantrips: wizardCantrips,
+          }),
+        }),
+      ]),
+    )
+
+    const replaced = background(character, 'Familiar Trainer')
+    expect(calculate(replaced).featCastings).toMatchObject([
+      {
+        profile: { label: 'Arcane Warrior', cantrips: wizardCantrips },
+      },
+    ])
+    expect(calculate(replaced).featCastings).toHaveLength(1)
+
+    const undertaker = fixed('Arcane Undertaker')
+    let recruit = background(base, 'Covenant of the Grave Recruit')
+    expect(() =>
+      confirm(recruit, undertaker, {
+        spellcastingAbility: 'wis',
+        spells: ['Fire Bolt|XPHB'],
+      }),
+    ).toThrow(/casting ability/)
+    recruit = confirm(recruit, undertaker, {
+      spellcastingAbility: 'wis',
+      spells: ['Toll the Dead|XPHB'],
+    })
+    expect(calculate(recruit).featCastings).toMatchObject([
+      {
+        profile: { cantrips: ['Toll the Dead|XPHB'] },
+        detail: { spellcastingAbility: 'wisdom', spellSaveDC: 11 },
+      },
+    ])
+
+    const friend = fixed('Familiar Friend')
+    let trainer = background(base, 'Familiar Trainer')
+    trainer = confirm(trainer, friend, { spellcastingAbility: 'int' })
+    expect(calculate(trainer).featCastings).toMatchObject([
+      {
+        profile: {
+          alwaysPreparedSpells: ['Find Familiar|XPHB'],
+          preparedSpells: ['Find Familiar|XPHB'],
+        },
+        spellUses: [
+          {
+            reference: 'Find Familiar|XPHB',
+            allowsSpellSlots: true,
+            note: expect.stringContaining('without a spell slot or material components'),
+          },
+        ],
+      },
+    ])
+    const sheet = createCharacterSheetViewModel(trainer, gameData.lookups!, lookups)
+    expect(sheet.spellcastingSources).toContainEqual(
+      expect.objectContaining({
+        sourceName: 'Familiar Friend',
+        spellcastingAbility: 'intelligence',
+      }),
+    )
+    expect(sheet.spellRows).toContainEqual(
+      expect.objectContaining({ name: 'Find Familiar', material: true }),
+    )
+    expect(sheet.actions).toContainEqual(
+      expect.objectContaining({
+        name: 'Find Familiar',
+        active: true,
+        description: expect.stringContaining('using spell slots'),
+      }),
+    )
+    const primary = filterCharacterGameData(gameData, {
+      allowedSources: ['XPHB'],
+      originSystem: '2024',
+    })
+    expect(
+      createCharacterCalculationContext(trainer, buildGameDataLookups(primary), gameData.lookups)
+        .featCastings,
+    ).toEqual([])
   })
 
   it('offers one sourced feat or Dark Gift per revised background and projects the saved choice', async () => {

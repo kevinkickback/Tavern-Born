@@ -9,6 +9,7 @@ import type { CharacterCalculationContext } from '@/lib/calculations/characterCa
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { is2024OriginLanguageChoice } from '@/lib/calculations/languageOrigin'
 import { getRacialSourceDisplayName } from '@/lib/calculations/raceDisplay'
+import { isArcanaFeatCastingTarget } from '@/lib/character/arcanaFeatCasting'
 import {
   BUILD_CHOICES_PATH,
   buildChoiceKey,
@@ -473,7 +474,9 @@ export function validateFeatSetup(
       }
       const data = findFeat(feat.name, feat.source)
       const complete =
-        (data && hasExpertiseChoice(data)) || isClassicBackgroundSpellTarget(character, feat.target)
+        (data && hasExpertiseChoice(data)) ||
+        isClassicBackgroundSpellTarget(character, feat.target) ||
+        isArcanaFeatCastingTarget(feat.target)
           ? getFeatSetupStatus(
               character,
               character,

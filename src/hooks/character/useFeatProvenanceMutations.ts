@@ -47,6 +47,7 @@ function isCurrentFeatChoiceSelection(
 
 export function useFeatProvenanceMutations(
   readAdditionalSkills?: (character: Character, feats: readonly Feat5e[]) => readonly string[],
+  readAdditionalTools?: (character: Character, feats: readonly Feat5e[]) => readonly string[],
 ) {
   const editingStore = useCharacterEditingStore()
   const mountedStore = useRef<typeof editingStore | null>(editingStore)
@@ -210,6 +211,7 @@ export function useFeatProvenanceMutations(
           effectiveCharacter: withAdditionalFeatSkillProficiencies(
             current.character,
             readAdditionalSkills?.(latest, rules.feats),
+            readAdditionalTools?.(latest, rules.feats),
           ),
           feats: rules.feats,
           spells: allSpells,
@@ -231,7 +233,7 @@ export function useFeatProvenanceMutations(
         return false
       }
     },
-    [editingStore, characterId, editSession, readAdditionalSkills],
+    [editingStore, characterId, editSession, readAdditionalSkills, readAdditionalTools],
   )
 
   const clearFeatWithOptions = useCallback(

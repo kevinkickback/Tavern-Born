@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { FeatOptionsModal } from '@/components/modals/FeatOptionsModal'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
   clearFeatOptionsCommand,
@@ -293,6 +294,94 @@ beforeEach(async () => {
     unsupportedCharacters: [],
   })
   catalog()
+})
+
+test('Arcane Warrior setup repairs a spells-only save and keeps both exact cantrips', () => {
+  const warrior: Feat5e = {
+    name: 'Arcane Warrior',
+    source: 'AU',
+    additionalSpells: [
+      {
+        ability: { choose: ['int', 'wis', 'cha'] },
+        known: { _: [{ choose: 'level=0|class=Wizard', count: 2 }] },
+      },
+    ],
+  }
+  const spell = (name: string, source: string, className: string) =>
+    makeSpellFixture({
+      name,
+      source,
+      level: 0,
+      classes: { fromClassList: [{ name: className, source }] },
+    })
+  const spells = parseSpells({
+    spell: [
+      spell('Fire Bolt', 'XPHB', 'Wizard'),
+      spell('Chill Touch', 'XPHB', 'Wizard'),
+      spell('Guidance', 'XPHB', 'Cleric'),
+    ],
+  }) as Spell5e[]
+  const character = makeCharacterFixture({ originSystem: '2024', allowedSources: ['XPHB', 'AU'] })
+  useCharacterStore.setState({ activeCharacter: character, activeCharacterId: character.id })
+  catalog(warrior, spells)
+  const onFinish = vi.fn()
+  render(
+    <FeatOptionsModal
+      open
+      onOpenChange={vi.fn()}
+      feat={warrior}
+      optionTarget={{
+        name: warrior.name,
+        source: warrior.source,
+        classFeatChoiceId: 'fighting-style',
+      }}
+      initialSelections={{ spells: ['Fire Bolt|XPHB', 'Chill Touch|XPHB'] }}
+      onFinish={onFinish}
+    />,
+  )
+  checked(/^Fire Bolt/)
+  checked(/^Chill Touch/)
+  expect(controls().queryByRole('checkbox', { name: /^Guidance/ })).toBeNull()
+  click(/^Next$/)
+  enabled(/^Finish$/, false)
+  click(/^Wisdom$/)
+  click(/^Finish$/)
+  expect(onFinish).toHaveBeenCalledExactlyOnceWith({
+    spellcastingAbility: 'wis',
+    spells: ['Fire Bolt|XPHB', 'Chill Touch|XPHB'],
+  })
+})
+
+test('Arcane Overload explains when its pinned spell is absent from the current sources', () => {
+  const overload: Feat5e = {
+    name: 'Arcane Overload',
+    source: 'AU',
+    additionalSpells: [
+      {
+        ability: { choose: ['int', 'wis', 'cha'] },
+        known: { _: ['fire bolt|xphb#c'] },
+      },
+    ],
+  }
+  const character = makeCharacterFixture({ originSystem: '2024', allowedSources: ['XPHB', 'AU'] })
+  useCharacterStore.setState({ activeCharacter: character, activeCharacterId: character.id })
+  catalog(overload, [makeSpellFixture({ name: 'Fire Bolt', source: 'PHB', level: 0 })])
+  const onFinish = vi.fn()
+  render(
+    <FeatOptionsModal
+      open
+      onOpenChange={vi.fn()}
+      feat={overload}
+      optionTarget={{ name: overload.name, source: overload.source, fixedGrant: true }}
+      initialSelections={{ spellcastingAbility: 'int' }}
+      onFinish={onFinish}
+    />,
+  )
+  expect(
+    controls().getByText('The spell required by this feat is unavailable in the current sources.'),
+  ).toBeTruthy()
+  expect(controls().getByText('Intelligence')).toBeTruthy()
+  expect(controls().queryByRole('button', { name: /^Finish$/ })).toBeNull()
 })
 
 test('a no-choice new setup is dismissible and cannot commit empty choices', () => {

@@ -17,6 +17,7 @@ import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCa
 import { useClassChoiceFeatureCatalogs } from '@/hooks/character/useClassChoiceFeatureCatalogs'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useClassLookup } from '@/hooks/data/useGameData'
+import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
 import {
   getProgressiveChoiceGainCount,
   getProgressiveChoiceReviewLevel,
@@ -198,6 +199,7 @@ export function GuidedLevelChoices({
                   { ...feat, classFeatChoiceId: choice.id },
                   feat,
                   gameData,
+                  calculation.lookups.primary,
                 )
               )
             })
@@ -235,6 +237,8 @@ export function GuidedLevelChoices({
             { ...featRules, selectionKind: 'ordinary' },
             featRules,
             feats,
+            calculation.classChoices.catalogs,
+            calculation.lookups.primary,
           ).complete)))
   const showSpells = spellStatus.available || (!creator && !!spellGain)
   const available = actionable.length > 0 || hasAsi || showSpells
@@ -344,7 +348,10 @@ export function GuidedLevelChoices({
         spells={chosenFeat.options?.spells}
         resolveDetails={spellDetails}
         onChange={
-          !boon && featRules && chosenFeat.options
+          !boon &&
+          featRules &&
+          chosenFeat.options &&
+          !isArcanaCastingFeat(featRules.name, featRules.source)
             ? (spellsSelected) =>
                 asi.commitFeatWithOptions(
                   { ...featRules, selectionKind: 'ordinary', initialOptions: chosenFeat.options },
@@ -534,13 +541,14 @@ export function GuidedLevelChoices({
                       spells={options?.spells}
                       resolveDetails={spellDetails}
                       onChange={
-                        options &&
-                        ((spellsSelected) =>
-                          asi.commitFeatWithOptions(
-                            { ...feat, classFeatChoiceId: choice.id, initialOptions: options },
-                            { ...options, spells: spellsSelected },
-                            spells,
-                          ))
+                        options && !isArcanaCastingFeat(feat.name, feat.source)
+                          ? (spellsSelected) =>
+                              asi.commitFeatWithOptions(
+                                { ...feat, classFeatChoiceId: choice.id, initialOptions: options },
+                                { ...options, spells: spellsSelected },
+                                spells,
+                              )
+                          : undefined
                       }
                     />
                   ))}
@@ -572,6 +580,8 @@ export function GuidedLevelChoices({
                                 { ...feat, classFeatChoiceId: choice.id },
                                 feat,
                                 feats,
+                                calculation.classChoices.catalogs,
+                                calculation.lookups.primary,
                               ).complete,
                           ))
                       }

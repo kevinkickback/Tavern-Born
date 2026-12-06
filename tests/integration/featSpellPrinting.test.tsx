@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs'
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -6,11 +7,21 @@ import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceM
 import { useSpellProfileMutations } from '@/hooks/character/useSpellProfileMutations'
 import { useSpellSlots } from '@/hooks/character/useSpellSlots'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
-import { commitFeatOptionsCommand } from '@/lib/character/commands/featCommands'
+import { parseFeats } from '@/lib/5etools/parsers/basic'
+import { parseSpells } from '@/lib/5etools/parsers/spells'
+import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import {
+  commitFeatOptionsCommand,
+  replaceBonusFeatSelectionsCommand,
+} from '@/lib/character/commands/featCommands'
 import { SpellsPage } from '@/pages/spells/SpellsPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import type { Spell5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
+import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { setActiveCharacter } from '../fixtures/characterStoreFixtures'
 import { makeGameDataFixture, makeSpellFixture } from '../fixtures/gameDataFixtures'
 import { makeNonracialSourceCharacter } from '../fixtures/nonracialSourceCharacter'
 import { finishBonusSelection } from '../fixtures/spellEditing'
@@ -61,6 +72,58 @@ afterEach(() => {
   })
   useGameDataStore.setState({ gameData: null })
 })
+
+test.runIf(existsSync('data/feats.json'))(
+  'Familiar Friend shows its prepared spell and both casting modes in the Editor',
+  () => {
+    const declarations = parseFeats(JSON.parse(readFileSync('data/feats.json', 'utf8')))
+    const familiar = declarations.find(
+      ({ name, source }) => name === 'Familiar Friend' && source === 'AU',
+    )!
+    const spell = makeSpellFixture({ name: 'Find Familiar', source: 'XPHB', level: 1 })
+    const data = makeGameDataFixture({
+      feats: [familiar],
+      spells: parseSpells({ spell: [spell] }) as Spell5e[],
+    })
+    const lookups = buildGameDataLookups(data)
+    const base = makeCharacterFixture({ originSystem: '2024', allowedSources: ['XPHB', 'AU'] })
+    const selected = applyCharacterCommandResult(
+      base,
+      replaceBonusFeatSelectionsCommand(base, base.provenance, [familiar]),
+    )
+    const configured = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        selected,
+        confirmFeatOptionsCommand(
+          selected,
+          { ...familiar, selectionKind: 'bonus' },
+          {},
+          {
+            spellcastingAbility: 'int',
+          },
+          { effectiveCharacter: selected, feats: [familiar], lookups },
+        ),
+      ),
+    )
+    setActiveCharacter(configured)
+    useGameDataStore.setState({ gameData: { ...data, lookups } })
+    render(
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/spells?view=bonus']}>
+          <SpellsPage />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+    expect(screen.getByRole('button', { name: 'Find Familiar' })).toBeTruthy()
+    expect(
+      screen.getByText(
+        /once per long rest without a spell slot or material components.*using spell slots/i,
+      ),
+    ).toBeTruthy()
+    expect(screen.getByLabelText(/Always prepared.*Granted spell/i)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Remove Find Familiar/i })).toBeNull()
+  },
+)
 
 test('adding an unrelated bonus spell retains both established printings and their ownership', () => {
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)

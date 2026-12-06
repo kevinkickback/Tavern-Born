@@ -1,6 +1,8 @@
 import { parseAdditionalSpellBlocks } from '@/lib/5etools/additionalSpells'
+import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
+import { isAuditedSkilledFeat, isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { hasCurrentFeatureSpellSemantics } from '@/lib/5etools/featureSpellSemantics'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import { decodeSelectedFeatureSpellAddress } from '@/lib/5etools/selectedFeatureSpellIdentity'
@@ -9,6 +11,12 @@ import { normalizeKey } from '@/lib/provenance/normalization'
 import type { Feat5e } from '@/types/5etools'
 import type { AdditionalSpellBlock } from '@/types/additionalSpells'
 import type { Character, FeatOptionSelections } from '@/types/character'
+import {
+  hasCurrentArcanaFeatOwner,
+  isArcanaFeatCastingTarget,
+  isArcanaFixedSpellMissing,
+  resolveArcanaFeatCasting,
+} from './arcanaFeatCasting'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { hasClassFeatSpellSetup } from './classFeatChoices'
 import {
@@ -37,6 +45,29 @@ export function isFeatSetupComplete(
   expertiseApplied = true,
 ): boolean {
   if (!options) return false
+  if (feat && isArcanaCastingFeat(feat.name, feat.source)) {
+    const steps = deriveFeatOptionSteps(feat)
+    return (
+      steps.length > 0 &&
+      steps.every((step) =>
+        step.kind === 'spellcastingAbility'
+          ? !!options.spellcastingAbility && step.from.includes(options.spellcastingAbility)
+          : step.kind === 'spells'
+            ? (options.spells?.length ?? 0) === step.count
+            : false,
+      )
+    )
+  }
+  if (feat && isSkilledFeatTarget(feat)) {
+    const skills = (options.skills ?? []).map(normalizeKey)
+    const tools = (options.tools ?? []).map(normalizeKey)
+    return (
+      isAuditedSkilledFeat(feat) &&
+      skills.length + tools.length === 3 &&
+      new Set(skills).size === skills.length &&
+      new Set(tools).size === tools.length
+    )
+  }
   if (!feat || !hasExpertiseChoice(feat)) return true
   const counts = { skills: 0, tools: 0, languages: 0, spells: 0 }
   return deriveFeatOptionSteps(feat).every((step) => {
@@ -82,6 +113,22 @@ export function getFeatSetupStatus(
       getFeatOptionOwnerKey(row.target) === getFeatOptionOwnerKey(target),
   )
   const options = owner?.options
+  if (isArcanaFeatCastingTarget(target)) {
+    const sourceAvailable =
+      !!owner?.data &&
+      hasCurrentArcanaFeatOwner(saved, target, feats, lookups) &&
+      !isArcanaFixedSpellMissing(owner.data, lookups)
+    const complete =
+      sourceAvailable &&
+      !!owner?.data &&
+      !!resolveArcanaFeatCasting(saved, owner.data, options, lookups)
+    return { options, saved: !!options, sourceAvailable, applied: complete, complete }
+  }
+  if (isSkilledFeatTarget(target)) {
+    const sourceAvailable = !!owner?.data && isAuditedSkilledFeat(owner.data)
+    const complete = sourceAvailable && isFeatSetupComplete(owner?.data, options)
+    return { options, saved: !!options, sourceAvailable, applied: complete, complete }
+  }
   if (owner?.provider && isClassicBackgroundSpellFeatGrant(saved, target.name, owner.provider)) {
     const feat =
       lookups &&
