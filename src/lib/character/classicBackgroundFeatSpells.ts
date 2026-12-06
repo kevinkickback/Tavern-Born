@@ -5,9 +5,15 @@ import {
 import {
   getStrixhavenStudentCollege,
   isAstralDrifterBackground,
+  isBackgroundVariantSetupOwner,
   isClassicBackgroundSetupOwner,
+  isGiantStrikeFeat,
 } from '@/lib/5etools/classicBackgroundFeatRules'
-import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSetupRules'
+import {
+  getClassicBackgroundSetupRule,
+  getSelectedBackgroundSpellVariant,
+  getSelectedGiantStrike,
+} from '@/lib/5etools/classicBackgroundSetupRules'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { getStrixhavenSpellRule, isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
@@ -22,7 +28,7 @@ import {
   isClassicBackgroundSpellFeatGrant,
   resolveCurrentClassicBackgroundFeat,
 } from './classicBackgroundFeatAuthority'
-import { hasCurrentClassSpellListRoute } from './classSpellAuthority'
+import { isBackgroundFeatSpellListOption as isClassicBackgroundSpellOption } from './classSpellAuthority'
 import {
   type FeatOptionTarget,
   getFeatOptionSourceTag,
@@ -33,8 +39,18 @@ import { getSavedFeatOptions, retractFeatOptionsCommand } from './commands/featC
 import { isOnExactFeatSpellPool } from './featSpellChoices'
 
 export function isClassicBackgroundSpellTarget(character: Character, target: FeatOptionTarget) {
-  if (character.originSystem !== '2014' || !target.fixedGrant) return false
+  if (!target.fixedGrant) return false
   const variant = normalizeOwnerIdentity(target.grantVariant)
+  if (character.originSystem !== '2014')
+    return (
+      !variant &&
+      isBackgroundVariantSetupOwner(
+        target.name,
+        target.source,
+        character.background,
+        character.backgroundSource,
+      )
+    )
   return (
     (!variant &&
       isClassicBackgroundSetupOwner(
@@ -62,6 +78,11 @@ function getAdditionalClassicSetup(
   spellsByKey: Readonly<Record<string, Spell5e>>,
 ) {
   const rule = getClassicBackgroundSetupRule(feat)
+  const empty = { cantrips: [] as string[], limited: [] as string[], conditional: [] as string[] }
+  if (rule?.kind === 'strike') {
+    const strike = getSelectedGiantStrike(rule, options)
+    return strike && { kind: rule.kind, strike, ...empty, complete: true, details: rule }
+  }
   if (
     !rule ||
     Object.keys(options).some(
@@ -81,20 +102,12 @@ function getAdditionalClassicSetup(
       ? [`${spell.name}|${spell.source}`]
       : []
   }
-  const ability =
-    rule.kind !== 'strike'
-      ? rule.abilityOptions.find((value) => value === options.spellcastingAbility)
-      : undefined
-  const empty = { cantrips: [] as string[], limited: [] as string[], conditional: [] as string[] }
-  if (rule.kind === 'strike') {
-    const strike = rule.variants.find(({ name }) => name === options.featVariant)
-    if (strike && !options.spellcastingAbility && !spells.length)
-      return { kind: rule.kind, strike, ...empty, complete: true, details: rule }
-    return
-  }
+  const ability = rule.abilityOptions.find((value) => value === options.spellcastingAbility)
   if (!ability) return
+  const variant =
+    rule.kind === 'rune' ? undefined : getSelectedBackgroundSpellVariant(rule, options)
   if (rule.kind === 'plane') {
-    const plane = rule.variants.find(({ name }) => name === options.featVariant)
+    const plane = rule.variants.find(({ name }) => name === variant)
     if (!plane || spells.length) return
     const cantrips = materialize(plane.reference, 0)
     return { kind: rule.kind, plane, ability, ...empty, cantrips, complete: !!cantrips.length }
@@ -115,7 +128,7 @@ function getAdditionalClassicSetup(
       complete: spells.length === count && conditional.length === count && !!limited.length,
     }
   }
-  const moon = rule.variants.find(({ name }) => name === options.featVariant)
+  const moon = rule.variants.find(({ name }) => name === variant)
   if (!moon) return
   const cantrips = spells.filter((ref) => {
     const spell = resolveSpellReference(ref, spellsByKey)
@@ -134,26 +147,7 @@ function getAdditionalClassicSetup(
   }
 }
 
-export function isClassicBackgroundSpellOption(
-  character: Character,
-  spell: Spell5e,
-  classes: string,
-) {
-  return (
-    !spell.sourceIdentityConflict &&
-    classes
-      .split(';')
-      .some((name) =>
-        hasCurrentClassSpellListRoute(
-          character,
-          { name, source: 'PHB', levels: 1 },
-          spell,
-          {},
-          { directOnly: true, allowOptional: false },
-        ),
-      )
-  )
-}
+export { isClassicBackgroundSpellOption }
 
 function getSpellRule(feat: Feat5e, variant?: string) {
   if (isStrixhavenInitiate(feat.name, feat.source)) {
@@ -316,15 +310,17 @@ export function projectClassicBackgroundFeatSpells(
       const options = getSavedFeatOptions(character, character.provenance, target)
       if (!options) continue
       const sourceTag = getFeatOptionSourceTag(target)
-      const owned = options.spells?.filter((ref) =>
-        character.provenance.spells[getSpellNameKey(ref)]?.some(
-          (row) =>
-            row.grantType === 'choice' &&
-            isSameFeatOptionSource(row, sourceTag) &&
-            getSpellReferenceKey(ref) ===
-              getSpellReferenceKey(getSpellNameKey(ref), row.grantSource),
-        ),
-      )
+      const owned = isGiantStrikeFeat(name, tag.grantSource)
+        ? undefined
+        : options.spells?.filter((ref) =>
+            character.provenance.spells[getSpellNameKey(ref)]?.some(
+              (row) =>
+                row.grantType === 'choice' &&
+                isSameFeatOptionSource(row, sourceTag) &&
+                getSpellReferenceKey(ref) ===
+                  getSpellReferenceKey(getSpellNameKey(ref), row.grantSource),
+            ),
+          )
       const feat = resolveCurrentClassicBackgroundFeat(character, name, tag, feats, lookups)
       const id = `feat:${[name, tag.grantSource, tag.grantVariant, tag.sourceName, tag.sourceRef].map(normalizeOwnerIdentity).join('|')}`
       const special =

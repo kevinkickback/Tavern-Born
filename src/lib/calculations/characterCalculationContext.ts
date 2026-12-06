@@ -161,6 +161,7 @@ import { deriveRangerPassiveEffects } from './rangerPassiveEffects'
 import { deriveRoguePassiveEffects } from './roguePassiveEffects'
 import { ALL_SKILLS } from './skills'
 import { calculateSpellcastingNumbers, type SpellcastingNumbers } from './spellProfiles.casting'
+import { getCavernousSight, getStoneThrow, projectKeennessFeat } from './stoneGiantFeat'
 
 type CoreRulesMetadata = (typeof CORE_RULES_METADATA)[keyof typeof CORE_RULES_METADATA] & {
   originSystem: Character['originSystem']
@@ -219,6 +220,7 @@ export interface CharacterCalculationContext {
   featCasting?: FeatCastingDetail
   featCastings: FeatCastingDetail[]
   giantStrike: ReturnType<typeof projectClassicBackgroundFeatSpells>['giantStrike']
+  stoneThrow?: ReturnType<typeof getStoneThrow>
   planarInfusion: ReturnType<typeof projectClassicBackgroundFeatSpells>['planarInfusion']
   initiativeModifier: number
   senses: readonly EffectiveSense[]
@@ -657,7 +659,7 @@ export function createCharacterCalculationContext(
     if (!slot.asi) continue
     const withoutAsi = withoutEpicBoonSelection(character, slot.owner)
     const before = deriveEffectiveAbilityScores(
-      withoutAsi,
+      projectKeennessFeat(withoutAsi, currentFeats, primaryLookups).character,
       raceResolution.parentRace,
       raceResolution.subraceData,
       background,
@@ -681,8 +683,9 @@ export function createCharacterCalculationContext(
   const champion = getCurrentBarbarianJourneyFeature(character, choiceCatalogs, 'primal champion')
   const monk = getCurrentMonkBaseRules(character, choiceCatalogs)
   const monkIncrease = getMonkAbilityIncrease(monk)
+  const keenness = projectKeennessFeat(character, currentFeats, primaryLookups)
   const abilityScores = deriveEffectiveAbilityScores(
-    character,
+    keenness.character,
     raceResolution.parentRace,
     raceResolution.subraceData,
     background,
@@ -847,7 +850,15 @@ export function createCharacterCalculationContext(
   sourceEffects.push(
     ...deriveInvocationMovementEffects(character, choiceCatalogs, prerequisites, sourceEffects),
   )
-  const effects = getCharacterEffects(character, getTotalCharacterLevel(character), sourceEffects)
+  const cavernousSight = getCavernousSight(
+    keenness.keenness,
+    character,
+    sourceEffects,
+    effectResolutionContext,
+  )
+  if (cavernousSight) sourceEffects.push(cavernousSight)
+  const totalLevel = getTotalCharacterLevel(character)
+  const effects = getCharacterEffects(character, totalLevel, sourceEffects)
   const featCastings = [
     ...(featSpells.casting ? [featSpells.casting] : []),
     ...arcana.castings,
@@ -859,7 +870,7 @@ export function createCharacterCalculationContext(
           casting.profile.id,
           casting.profile.castingAbility,
           abilityScores.total,
-          getTotalCharacterLevel(character),
+          totalLevel,
           effects,
           effectResolutionContext,
         ),
@@ -890,6 +901,13 @@ export function createCharacterCalculationContext(
     ],
     atWillInvocationSpellStatuses,
     giantStrike: featSpells.giantStrike,
+    stoneThrow: getStoneThrow(
+      keenness.keenness,
+      abilityScores.total,
+      totalLevel,
+      effects,
+      effectResolutionContext,
+    ),
     planarInfusion: featSpells.planarInfusion,
     featCasting: featSpells.casting ? featCastings[0] : undefined,
     featCastings,

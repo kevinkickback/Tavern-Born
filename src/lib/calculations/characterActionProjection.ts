@@ -16,7 +16,8 @@ export function projectCharacterActions(
   raw: ActionLookupInputs,
   allowDeclaredFeatureAction?: CharacterActionProjectionContext['allowDeclaredFeatureAction'],
 ): CharacterAction[] {
-  const { character, classChoices, raceResolution, featCastings, giantStrike } = calculation
+  const { character, classChoices, raceResolution, featCastings, giantStrike, stoneThrow } =
+    calculation
   return [
     ...deriveCharacterActions(character, {
       ...raw,
@@ -41,6 +42,7 @@ export function projectCharacterActions(
       feats: calculation.feats,
       allowDeclaredFeatureAction,
     }),
+    ...(stoneThrow ? [stoneThrow] : []),
     ...(giantStrike
       ? [
           {

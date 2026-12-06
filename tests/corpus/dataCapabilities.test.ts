@@ -31,7 +31,7 @@ import {
   getNormalizedItemTraits,
   isSelectableEquipmentItem,
 } from '@/lib/calculations/itemClassification'
-import { buildPrerequisiteSnapshot } from '@/lib/calculations/prerequisites'
+import { buildPrerequisiteSnapshot, checkAllPrerequisites } from '@/lib/calculations/prerequisites'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { getArcaneWarriorReplacementOptions } from '@/lib/character/arcanaFeatCasting'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
@@ -48,6 +48,7 @@ import {
 } from '@/lib/character/commands/featCommandIdentity'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
+  editFeatOptionsCommand,
   replaceBonusFeatSelectionsCommand,
   replaceFeatSelectionsCommand,
   resolveFeatChoiceCommand,
@@ -66,9 +67,10 @@ import { buildItemDetailFields } from '@/lib/itemDetailFields'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { normalizeSelectableAllowedSources } from '@/lib/sourceCompatibility'
 import { useCharacterStore } from '@/store/characterStore'
-import type { GameData, Item5e, Race5e } from '@/types/5etools'
+import type { Feat5e, GameData, Item5e, Race5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
+import type { CharacterEffect, NumericEffectOperation } from '@/types/effects'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import {
   createCurrentCharacterSheetViewModel,
@@ -2531,6 +2533,605 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     const switchedCollege = apply(reopened, 'Prismari Student', 'SCC')
     expect(switchedCollege.fixedFeatOptions?.['strixhaven initiate|scc|lorehold']).toBeUndefined()
     expect(calculate(switchedCollege).featCasting).toBeUndefined()
+  })
+
+  it.each([
+    ['2014', 'PHB'],
+    ['2024', 'XPHB'],
+  ] as const)('%s Giant Foundling strikes qualify only their exact earned feat', async (edition, core) => {
+    const allowedSources = [core, 'BGG']
+    const catalog = filterCharacterGameData(gameData, { originSystem: edition, allowedSources })
+    const lookups = {
+      ...buildGameDataLookups(catalog),
+      featExpertiseFeats: catalog.feats,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(catalog),
+    }
+    const background = catalog.backgrounds.find(
+      ({ name, source }) => name === 'Giant Foundling' && source === 'BGG',
+    )!
+    const strikes = [
+      ['Cloud Strike', 'Guile of the Cloud Giant'],
+      ['Fire Strike', 'Ember of the Fire Giant'],
+      ['Frost Strike', 'Fury of the Frost Giant'],
+      ['Hill Strike', 'Vigor of the Hill Giant'],
+      ['Stone Strike', 'Keenness of the Stone Giant'],
+      ['Storm Strike', 'Soul of the Storm Giant'],
+    ] as const
+    const strikeTarget = { name: 'Strike of the Giants', source: 'BGG', fixedGrant: true }
+    const strikeRules = catalog.feats.find(
+      ({ name, source }) => name === strikeTarget.name && source === strikeTarget.source,
+    )!
+    const dependents = strikes.map(
+      ([, featName]) =>
+        catalog.feats.find(({ name, source }) => name === featName && source === 'BGG')!,
+    )
+    const base = makeCharacterFixture({
+      originSystem: edition,
+      allowedSources,
+      race: '',
+      background: '',
+      backgroundSource: undefined,
+      classProgression: [{ name: 'Fighter', source: core, levels: 4 }],
+    })
+    const actor = applyCharacterCommandResult(
+      base,
+      applyBackgroundSelectionCommand(base, base.provenance, background, [], lookups.itemLookup),
+    )
+    const calculate = (character: Character) =>
+      createCharacterCalculationContext(character, lookups, gameData.lookups)
+    const confirm = (character: Character, featVariant: string, expected = {}) =>
+      applyCharacterCommandResult(
+        character,
+        confirmFeatOptionsCommand(
+          character,
+          strikeTarget,
+          expected,
+          { featVariant },
+          {
+            effectiveCharacter: calculate(character).character,
+            feats: catalog.feats,
+            lookups,
+          },
+        ),
+      )
+    const statuses = (character: Character, current = lookups) => {
+      const snapshot = buildPrerequisiteSnapshot({
+        character,
+        featCatalog: current.featExpertiseFeats,
+        featOriginLookups: current,
+        classChoiceFeatureCatalogs: current.classChoiceFeatureCatalogs,
+      })
+      return dependents.map((feat) => checkAllPrerequisites(feat, snapshot).status)
+    }
+    expect(
+      hasReachableFeatSetup(actor, calculate(actor).character, strikeTarget, strikeRules, catalog),
+    ).toBe(true)
+    expect(statuses(actor)).toEqual(strikes.map(() => 'unmet'))
+    expect(() => confirm(actor, 'Rune Strike')).toThrow(/required feat choices/)
+    for (const [index, [variant]] of strikes.entries()) {
+      const saved = characterPersistenceSchema.parse(
+        JSON.parse(JSON.stringify(confirm(actor, variant))),
+      )
+      expect(saved.fixedFeatOptions?.['strike of the giants|bgg|']).toEqual({
+        featVariant: variant,
+      })
+      expect(statuses(saved)).toEqual(strikes.map((_, i) => (i === index ? 'met' : 'unmet')))
+      expect(calculate(saved).giantStrike?.name).toBe(variant)
+      if (variant !== 'Stone Strike') continue
+      for (const extra of [{ spellcastingAbility: 'wis' }, { spells: [`Guidance|${core}`] }]) {
+        const invalidSetup = characterPersistenceSchema.parse(
+          JSON.parse(
+            JSON.stringify({
+              ...saved,
+              fixedFeatOptions: {
+                ...saved.fixedFeatOptions,
+                'strike of the giants|bgg|': { featVariant: variant, ...extra },
+              },
+            }),
+          ),
+        )
+        expect(calculate(invalidSetup).giantStrike).toBeUndefined()
+        expect(statuses(invalidSetup)[index]).toBe('unmet')
+      }
+      const earlier = { ...saved, classProgression: [{ name: 'Fighter', source: core, levels: 3 }] }
+      expect(statuses(earlier)[index]).toBe('unmet')
+      const changed = confirm(saved, 'Cloud Strike', { featVariant: 'Stone Strike' })
+      expect(statuses(changed)[index]).toBe('unmet')
+      const withoutSource = filterCharacterGameData(gameData, {
+        originSystem: edition,
+        allowedSources: [core],
+      })
+      expect(
+        statuses(saved, {
+          ...buildGameDataLookups(withoutSource),
+          featExpertiseFeats: withoutSource.feats,
+          classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(withoutSource),
+        })[index],
+      ).not.toBe('met')
+
+      const view = createCharacterSheetViewModel(saved, gameData.lookups!, lookups)
+      expect(view.feats).toContainEqual(
+        expect.objectContaining({
+          name: strikeTarget.name,
+          source: 'BGG',
+          selectedBenefit: 'Stone Strike',
+        }),
+      )
+      const pdf = await PDFDocument.load(
+        await generateTestCharacterSheet(view, `${edition}-official`),
+      )
+      const text = pdf
+        .getForm()
+        .getFields()
+        .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+        .join(' ')
+      expect(text).toMatch(/Strike of the Giants \(Stone Strike\).*1d6 force/is)
+      expect(text).not.toContain('Cloud Strike')
+    }
+  })
+
+  it.each([
+    ['2014', 'PHB', 'XGE', 'Half-Orc', 150],
+    ['2024', 'XPHB', 'XPHB', 'Dragonborn', 180],
+  ] as const)('%s Keenness composes with exact race and Gloom Stalker sight', async (edition, core, subclassSource, raceWithSight, combinedRange) => {
+    const allowedSources = [...new Set([core, subclassSource, 'BGG'])]
+    const catalog = filterCharacterGameData(gameData, { originSystem: edition, allowedSources })
+    const buildLookups = (rules = catalog) => ({
+      ...buildGameDataLookups(rules),
+      featExpertiseFeats: rules.feats,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(rules),
+    })
+    const lookups = buildLookups()
+    const calculate = (actor: Character, current = lookups) =>
+      createCharacterCalculationContext(actor, current, gameData.lookups)
+    const range = (actor: Character, current = lookups) =>
+      calculate(actor, current).senses.find(({ type }) => type.toLowerCase() === 'darkvision')
+        ?.range
+    const background = catalog.backgrounds.find(
+      ({ name, source }) => name === 'Giant Foundling' && source === 'BGG',
+    )!
+    const base = makeCharacterFixture({
+      originSystem: edition,
+      allowedSources,
+      race: '',
+      background: '',
+      backgroundSource: undefined,
+      classProgression: [{ name: 'Ranger', source: core, levels: 4 }],
+      abilityScores: {
+        strength: 10,
+        constitution: 15,
+        dexterity: 14,
+        intelligence: 10,
+        wisdom: 13,
+        charisma: 10,
+      },
+    })
+    const pickRace = (actor: Character, name: string) => {
+      const race = catalog.races.find((row) => row.name === name && row.source === core)!
+      return applyCharacterCommandResult(
+        actor,
+        applyRaceSelectionCommand(actor, actor.provenance, race, undefined, 0, () => []),
+      )
+    }
+    const started = applyCharacterCommandResult(
+      base,
+      applyBackgroundSelectionCommand(base, base.provenance, background, [], lookups.itemLookup),
+    )
+    const human = pickRace(started, 'Human')
+    const strike = { name: 'Strike of the Giants', source: 'BGG', fixedGrant: true }
+    const feat = { name: 'Keenness of the Stone Giant', source: 'BGG' }
+    const confirm = (
+      actor: Character,
+      target: typeof strike | (typeof feat & { selectionKind: 'ordinary' }),
+      options: FeatOptionSelections,
+      expected = {},
+    ) =>
+      applyCharacterCommandResult(
+        actor,
+        confirmFeatOptionsCommand(actor, target, expected, options, {
+          effectiveCharacter: calculate(actor).character,
+          feats: catalog.feats,
+          lookups,
+        }),
+      )
+    const chooseStrike = confirm(human, strike, { featVariant: 'Stone Strike' })
+    const gloom = {
+      ...chooseStrike,
+      classProgression: [
+        { name: 'Ranger', source: core, levels: 4, subclass: 'Gloom Stalker', subclassSource },
+      ],
+    }
+    expect(range(chooseStrike)).toBeUndefined()
+    expect(range(gloom)).toBe(60)
+    const earn = (actor: Character) =>
+      applyCharacterCommandResult(
+        actor,
+        replaceFeatSelectionsCommand(actor, actor.provenance, [
+          { ...feat, className: 'Ranger', classSource: core, classLevel: 4 },
+        ]),
+      )
+    const featTarget = { ...feat, selectionKind: 'ordinary' as const }
+    const setup = (actor: Character) =>
+      characterPersistenceSchema.parse(
+        JSON.parse(JSON.stringify(confirm(earn(actor), featTarget, { abilityScore: 'wis' }))),
+      )
+    const plain = setup(chooseStrike)
+    const combined = setup(pickRace(gloom, raceWithSight))
+    expect(range(plain)).toBe(60)
+    expect(range(setup(pickRace(chooseStrike, raceWithSight)))).toBe(120)
+    expect(range(setup(gloom))).toBe(120)
+    expect(range(combined)).toBe(combinedRange)
+    const sources = calculate(setup(gloom)).effects.sourceDeclarations.filter(
+      ({ target }) => target.kind === 'sense' && target.sense === 'darkvision',
+    )
+    expect(sources).toMatchObject([
+      { label: 'Umbral Sight', operation: { kind: 'base', value: 60 } },
+      { label: 'Cavernous Sight', operation: { kind: 'add', value: 60 } },
+    ])
+    const manualSight = (actor: Character, operation: NumericEffectOperation) => ({
+      ...actor,
+      manualEffects: [
+        {
+          id: 'test-manual-sight',
+          label: 'Manual sight adjustment',
+          target: { kind: 'sense', sense: 'darkvision' },
+          operation,
+          source: { kind: 'manual', name: 'Manual adjustment' },
+        } satisfies CharacterEffect,
+      ],
+    })
+    expect(range(manualSight(plain, { kind: 'add', value: -30 }))).toBe(30)
+    expect(range(manualSight(plain, { kind: 'multiply', value: 2 }))).toBe(120)
+    expect(range(manualSight(combined, { kind: 'add', value: -90 }))).toBe(combinedRange - 90)
+    const overrideView = createCharacterSheetViewModel(
+      manualSight(combined, { kind: 'override', value: 30 }),
+      gameData.lookups!,
+      lookups,
+    )
+    expect(overrideView.feats.find(({ name }) => name === feat.name)?.description).toContain(
+      'Cavernous Sight: +60 ft. darkvision. Effective darkvision 30 ft.',
+    )
+    expect(range(earn(gloom))).toBe(120)
+    expect(calculate(earn(gloom)).stoneThrow).toBeUndefined()
+    const swapped = confirm(
+      combined,
+      strike,
+      { featVariant: 'Cloud Strike' },
+      { featVariant: 'Stone Strike' },
+    )
+    expect(range(swapped)).toBe(edition === '2014' ? 90 : combinedRange)
+    expect(calculate(swapped).abilityScores.total.wisdom).toBe(edition === '2014' ? 13 : 14)
+    const withoutSource = buildLookups(
+      filterCharacterGameData(gameData, {
+        originSystem: edition,
+        allowedSources: allowedSources.filter((source) => source !== 'BGG'),
+      }),
+    )
+    expect(range(combined, withoutSource)).toBe(combinedRange - 60)
+    expect(calculate(combined, withoutSource).abilityScores.total.wisdom).toBe(13)
+    expect(calculate(combined, withoutSource).stoneThrow).toBeUndefined()
+    if (edition === '2024') {
+      const exact = catalog.feats.find(
+        ({ name, source }) => name === feat.name && source === feat.source,
+      )!
+      const duplicated = { ...lookups, featExpertiseFeats: [...catalog.feats, { ...exact }] }
+      expect(range(combined, duplicated)).toBe(combinedRange - 60)
+      expect(calculate(combined, duplicated).stoneThrow).toBeUndefined()
+    }
+    expect(
+      range(
+        applyCharacterCommandResult(
+          combined,
+          replaceFeatSelectionsCommand(combined, combined.provenance, []),
+        ),
+      ),
+    ).toBe(combinedRange - 60)
+
+    const view = createCharacterSheetViewModel(combined, gameData.lookups!, lookups)
+    expect(view.visionSummary).toBe(`Darkvision ${combinedRange} ft.`)
+    const stone = view.actions.filter((action) => action.source.name === feat.name)
+    expect(stone).toMatchObject([
+      {
+        name: 'Stone Throw',
+        kind: 'bonus-action',
+        active: true,
+        attackBonus: 4,
+        range: '60 ft.',
+        damage: [{ dice: '1d10', bonus: 0, damageType: 'force' }],
+        save: { ability: 'strength', dc: 12 },
+        description: expect.stringMatching(/2 uses.*long rest/i),
+      },
+    ])
+    const constitution = confirm(
+      combined,
+      featTarget,
+      { abilityScore: 'con' },
+      { abilityScore: 'wis' },
+    )
+    const updated = createCharacterSheetViewModel(constitution, gameData.lookups!, lookups)
+    expect(updated.actions.find(({ name }) => name === 'Stone Throw')).toMatchObject({
+      attackBonus: 5,
+      save: { dc: 13 },
+    })
+    const pdf = await PDFDocument.load(
+      await generateTestCharacterSheet(view, `${edition}-official`),
+    )
+    const text = pdf
+      .getForm()
+      .getFields()
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+    expect(text).toMatch(/Stone Throw.*\+4.*DC 12.*2 uses/is)
+    expect(text).toContain(
+      `Cavernous Sight: +60 ft. darkvision. Effective darkvision ${combinedRange} ft.`,
+    )
+  })
+
+  it.each([
+    ['2014', 'PHB'],
+    ['2024', 'XPHB'],
+  ] as const)('%s moon and plane choices unlock only their exact follow-on feats', async (edition, core) => {
+    const allowedSources = [core, 'DSotDQ', 'SatO']
+    const filtered = (sources = allowedSources) =>
+      filterCharacterGameData(gameData, { originSystem: edition, allowedSources: sources })
+    const catalog = filtered()
+    const lookup = (current = catalog) => ({
+      ...buildGameDataLookups(current),
+      featExpertiseFeats: current.feats,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(current),
+    })
+    const lookups = lookup()
+    const calculate = (actor: Character, current = lookups) =>
+      createCharacterCalculationContext(actor, current, gameData.lookups)
+    const read = (actor: Character) =>
+      characterPersistenceSchema.parse(JSON.parse(JSON.stringify(actor)))
+    const base = makeCharacterFixture({
+      originSystem: edition,
+      allowedSources,
+      background: '',
+      backgroundSource: undefined,
+      classProgression: [{ name: 'Wizard', source: core, levels: 4 }],
+    })
+    const chooseBackground = (name: string, source: string) => {
+      const row = catalog.backgrounds.find(
+        (background) => background.name === name && background.source === source,
+      )!
+      return applyCharacterCommandResult(
+        base,
+        applyBackgroundSelectionCommand(base, base.provenance, row, [], lookups.itemLookup),
+      )
+    }
+    const owned = (name: string, source: string) =>
+      catalog.feats.find((feat) => feat.name === name && feat.source === source)!
+    const moons = [
+      ['Nuitari', 'Adept of the Black Robes', 'False Life', 'Hex'],
+      ['Lunitari', 'Adept of the Red Robes', 'Disguise Self', 'Feather Fall'],
+      ['Solinari', 'Adept of the White Robes', 'Shield', 'Protection from Evil and Good'],
+    ] as const
+    const planes = [
+      ['Chaotic Outer Plane', 'Cohort of Chaos', 'Minor Illusion', 'poison'],
+      ['Evil Outer Plane', 'Baleful Scion', 'Chill Touch', 'necrotic'],
+      ['Good Outer Plane', 'Righteous Heritor', 'Sacred Flame', 'radiant'],
+      ['Lawful Outer Plane', 'Agent of Order', 'Guidance', 'force'],
+      ['The Outlands', 'Outlands Envoy', 'Mage Hand', 'psychic'],
+    ] as const
+    const status = (
+      actor: Character,
+      names: readonly string[],
+      source: string,
+      current = lookups,
+    ) => {
+      const snapshot = buildPrerequisiteSnapshot({
+        character: actor,
+        featCatalog: current.featExpertiseFeats,
+        featOriginLookups: current,
+        classChoiceFeatureCatalogs: current.classChoiceFeatureCatalogs,
+      })
+      return names.map((name) => checkAllPrerequisites(owned(name, source), snapshot).status)
+    }
+    const confirm = (
+      actor: Character,
+      name: string,
+      source: string,
+      options: FeatOptionSelections,
+      before: FeatOptionSelections = {},
+    ) =>
+      read(
+        applyCharacterCommandResult(
+          actor,
+          confirmFeatOptionsCommand(actor, { name, source, fixedGrant: true }, before, options, {
+            effectiveCharacter: calculate(actor).character,
+            feats: catalog.feats,
+            spells: catalog.spells,
+            lookups,
+          }),
+        ),
+      )
+    const mage = chooseBackground('Mage of High Sorcery', 'DSotDQ')
+    const initiate = 'Initiate of High Sorcery'
+    const moonNames = moons.map(([, name]) => name)
+    expect(status(mage, moonNames, 'DSotDQ')).toEqual(moonNames.map(() => 'unmet'))
+    for (const [index, [moon, , first, second]] of moons.entries()) {
+      const selected = [first, second].map((spell) => `${spell}|${core}`)
+      const options = {
+        featVariant: moon,
+        spellcastingAbility: 'int',
+        spells: [`Light|${core}`, ...selected],
+      } satisfies FeatOptionSelections
+      const saved = confirm(mage, initiate, 'DSotDQ', options)
+      expect(status(saved, moonNames, 'DSotDQ')).toEqual(
+        moonNames.map((_, position) => (position === index ? 'met' : 'unmet')),
+      )
+      expect(status(calculate(saved).character, moonNames, 'DSotDQ')[index]).toBe('met')
+      expect(calculate(saved).featCasting?.profile.cantrips).toEqual([`Light|${core}`])
+      expect(calculate(saved).featCasting?.spellUses.map(({ reference }) => reference)).toEqual(
+        selected,
+      )
+      if (moon !== 'Solinari') continue
+      const trimmed = confirm(
+        saved,
+        initiate,
+        'DSotDQ',
+        { ...options, spells: options.spells.slice(0, 2) },
+        saved.fixedFeatOptions?.['initiate of high sorcery|dsotdq|'],
+      )
+      expect(status(trimmed, moonNames, 'DSotDQ')[index]).toBe('met')
+      const cleared = confirm(
+        saved,
+        initiate,
+        'DSotDQ',
+        { ...options, spells: [] },
+        saved.fixedFeatOptions?.['initiate of high sorcery|dsotdq|'],
+      )
+      expect(status(cleared, moonNames, 'DSotDQ')[index]).toBe('met')
+      const key = 'initiate of high sorcery|dsotdq|'
+      const pending = read({
+        ...saved,
+        fixedFeatOptions: { [key]: { featVariant: moon, spellcastingAbility: 'int' } },
+      })
+      expect(status(pending, moonNames, 'DSotDQ')[index]).toBe('unmet')
+      for (const spell of ['Sacred Flame', 'Magic Missile', 'Comprehend Languages']) {
+        const reopened = read(
+          applyCharacterCommandResult(
+            saved,
+            editFeatOptionsCommand(
+              saved,
+              saved.provenance,
+              { name: initiate, source: 'DSotDQ', fixedGrant: true },
+              options,
+              { ...options, spells: [`${spell}|${core}`, ...selected] },
+              catalog.spells,
+            ),
+          ),
+        )
+        expect(reopened.fixedFeatOptions?.[key].spells).toContain(`${spell}|${core}`)
+        expect(status(reopened, moonNames, 'DSotDQ')[index], spell).toBe('unmet')
+      }
+      const withdrawn = lookup(filtered([core, 'SatO']))
+      expect(status(saved, moonNames, 'DSotDQ', withdrawn)[index]).not.toBe('met')
+      expect(calculate(saved, withdrawn).featCasting).toBeUndefined()
+    }
+
+    const scion = 'Scion of the Outer Planes'
+    const planeNames = planes.map(([, name]) => name)
+    const gate = chooseBackground('Gate Warden', 'SatO')
+    expect(status(gate, planeNames, 'SatO')).toEqual(planeNames.map(() => 'unmet'))
+    expect(status(gate, ['Planar Wanderer'], 'SatO')).toEqual(['met'])
+    const withoutStatement = lookup({
+      ...catalog,
+      backgrounds: catalog.backgrounds.map((row) =>
+        row.name === 'Gate Warden' && row.source === 'SatO' ? { ...row, entries: [] } : row,
+      ),
+    })
+    const outlands = confirm(gate, scion, 'SatO', {
+      featVariant: 'The Outlands',
+      spellcastingAbility: 'wis',
+    })
+    expect(status(outlands, ['Planar Wanderer', 'Outlands Envoy'], 'SatO')).toEqual(['met', 'met'])
+    expect(
+      status(outlands, ['Planar Wanderer', 'Outlands Envoy'], 'SatO', withoutStatement),
+    ).not.toContain('met')
+    expect(calculate(outlands, withoutStatement).planarInfusion).toBeUndefined()
+    const independent = applyCharacterCommandResult(
+      outlands,
+      replaceBonusFeatSelectionsCommand(outlands, outlands.provenance, [
+        { name: scion, source: 'SatO' },
+      ]),
+    )
+    expect(status(independent, ['Planar Wanderer'], 'SatO', withoutStatement)).toEqual(['met'])
+    const unreadableScion = {
+      ...(JSON.parse(JSON.stringify(owned(scion, 'SatO'))) as Feat5e),
+      additionalSpells: [],
+    }
+    expect(
+      status(gate, ['Planar Wanderer'], 'SatO', {
+        ...lookups,
+        featExpertiseFeats: [unreadableScion],
+      }),
+    ).toEqual(['met'])
+    expect(
+      status(outlands, ['Planar Wanderer'], 'SatO', {
+        ...withoutStatement,
+        featExpertiseFeats: [unreadableScion],
+      }),
+    ).not.toContain('met')
+    if (edition === '2024') {
+      const otherProvider = {
+        ...catalog.backgrounds.find((row) => row.name === 'Gate Warden' && row.source === 'SatO')!,
+        name: 'Planar Visitor',
+        entries: [],
+      }
+      const withOtherProvider = lookup({
+        ...catalog,
+        backgrounds: [...catalog.backgrounds, otherProvider],
+      })
+      const visitor = applyCharacterCommandResult(
+        base,
+        applyBackgroundSelectionCommand(
+          base,
+          base.provenance,
+          otherProvider,
+          [],
+          lookups.itemLookup,
+        ),
+      )
+      expect(status(visitor, ['Planar Wanderer'], 'SatO', withOtherProvider)).toEqual(['met'])
+      const disputed = {
+        ...gameData,
+        lookups: undefined,
+        spells: gameData.spells.map((spell) =>
+          spell.name === 'Guidance' && spell.source === 'PHB'
+            ? { ...spell, sourceIdentityConflict: true as const }
+            : spell,
+        ),
+      }
+      const blockedCatalog = filterCharacterGameData(disputed, {
+        originSystem: edition,
+        allowedSources,
+      })
+      expect(() =>
+        confirmFeatOptionsCommand(
+          gate,
+          { name: scion, source: 'SatO', fixedGrant: true },
+          {},
+          { featVariant: 'Lawful Outer Plane', spellcastingAbility: 'wis' },
+          {
+            effectiveCharacter: gate,
+            feats: blockedCatalog.feats,
+            lookups: lookup(blockedCatalog),
+          },
+        ),
+      ).toThrow('Complete the required feat choices using the current sources.')
+    }
+    for (const [index, [plane, , cantrip, damageType]] of planes.entries()) {
+      const background = index % 2 === 0 ? gate : chooseBackground('Planar Philosopher', 'SatO')
+      const saved = confirm(background, scion, 'SatO', {
+        featVariant: plane,
+        spellcastingAbility: 'wis',
+      })
+      expect(status(saved, planeNames, 'SatO')).toEqual(
+        planeNames.map((_, position) => (position === index ? 'met' : 'unmet')),
+      )
+      const context = calculate(saved)
+      expect(context.featCasting?.profile.cantrips).toEqual([`${cantrip}|${core}`])
+      expect(context.effects.declarations).toContainEqual(
+        expect.objectContaining({ target: { kind: 'damage-resistance', damageType } }),
+      )
+      if (plane !== 'The Outlands') continue
+      const view = createCharacterSheetViewModel(saved, gameData.lookups!, lookups)
+      const pdf = await PDFDocument.load(
+        await generateTestCharacterSheet(view, `${edition}-official`),
+      )
+      const text = pdf
+        .getForm()
+        .getFields()
+        .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+        .join(' ')
+        .replace(/\s+/g, ' ')
+      expect(text).toMatch(/Scion of the Outer Planes \(The Outlands\).*psychic resistance/i)
+      expect(text).toContain(cantrip)
+    }
   })
 
   it('qualifies the fixed moon, plane, strike and rune choices on their exact background owners', async () => {

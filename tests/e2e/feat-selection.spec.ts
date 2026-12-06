@@ -1,14 +1,18 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import { parseFeats } from '@/lib/5etools/parsers/basic'
+import { parseBackgrounds, parseFeats } from '@/lib/5etools/parsers/basic'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
+import { parseRaces } from '@/lib/5etools/parsers/races'
+import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { prepareCharacterDownload, prepareLibraryDownload } from '@/lib/character/characterTransfer'
+import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
   editFeatOptionsCommand,
   replaceBonusFeatSelectionsCommand,
   replaceFeatSelectionsCommand,
 } from '@/lib/character/commands/featCommands'
+import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
 import type { Class5e, ClassFeature, Feat5e, GameData } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -321,6 +325,310 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
     )
     expect(restored.failures).toEqual([])
     expect(restored.characters[0].character.history).toEqual(saved.history)
+  }
+})
+
+test('2024 Giant Foundling completes Stone Strike and earns the matching feat in the Editor', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+  const fighterPath = 'resources/srd/data/class/class-fighter.json'
+  const fighter = parseClassDocument(JSON.parse(readFileSync(fighterPath, 'utf8')), fighterPath)
+  const background = (
+    parseBackgrounds(
+      JSON.parse(readFileSync('data/backgrounds.json', 'utf8')),
+    ) as GameData['backgrounds']
+  ).find(({ name, source }) => name === 'Giant Foundling' && source === 'BGG')!
+  const featNames = [
+    'Strike of the Giants',
+    'Keenness of the Stone Giant',
+    'Guile of the Cloud Giant',
+  ]
+  const feats = (
+    parseFeats(JSON.parse(readFileSync('data/feats.json', 'utf8'))) as Feat5e[]
+  ).filter(({ name, source }) => source === 'BGG' && featNames.includes(name))
+  const dragonborn = (
+    parseRaces(JSON.parse(readFileSync('data/races.json', 'utf8')), {
+      deferResolutionErrors: true,
+    }) as GameData['races']
+  ).find(({ name, source }) => name === 'Dragonborn' && source === 'XPHB')!
+  const base = makeCharacterFixture({
+    name: 'Stone Strike Fighter',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'BGG'],
+    raceSource: 'XPHB',
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 4 }],
+  })
+  base.abilityScores.wisdom = 13
+  const withRace = applyCharacterCommandResult(
+    base,
+    applyRaceSelectionCommand(base, base.provenance, dragonborn, undefined, 0, () => []),
+  )
+  const character = applyCharacterCommandResult(
+    withRace,
+    applyBackgroundSelectionCommand(withRace, withRace.provenance, background, [], new Map()),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'giant-foundling-configured',
+    characters: [character],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      races: [dragonborn],
+      backgrounds: [background],
+      feats,
+      classes: fighter.classes as Class5e[],
+      classFeatures: fighter.classFeatures as ClassFeature[],
+      sources: [
+        ...MINIMAL_GAME_DATA.sources,
+        {
+          abbreviation: 'BGG',
+          name: 'Bigby Presents: Glory of the Giants',
+          year: 2023,
+          group: 'supplement',
+          hasCharacterOptions: true,
+        },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.goto('/#/feats')
+
+  await page.getByRole('button', { name: 'Complete Setup', exact: true }).click()
+  const strike = page.getByRole('dialog', { name: 'Configure: Strike of the Giants' })
+  await strike.getByRole('combobox').click()
+  await page.getByRole('option', { name: 'Stone Strike', exact: true }).click()
+  await strike.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(strike).toBeHidden()
+
+  await page.getByRole('button', { name: 'Add Feat', exact: true }).click()
+  await page.getByRole('button', { name: 'Choose an ASI Feat' }).click()
+  const picker = page.getByRole('dialog', { name: /Select ASI Feat · Fighter · Level 4/ })
+  await expect(picker.getByText('Guile of the Cloud Giant', { exact: true })).toHaveCount(0)
+  await picker
+    .locator('button[aria-pressed]')
+    .filter({ hasText: 'Keenness of the Stone Giant' })
+    .click()
+  await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
+  const keenness = page.getByRole('dialog', { name: 'Configure: Keenness of the Stone Giant' })
+  await keenness.getByRole('button', { name: 'Wisdom', exact: true }).click()
+  await keenness.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(keenness).toBeHidden()
+
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.fixedFeatOptions?.['strike of the giants|bgg|']).toEqual({
+    featVariant: 'Stone Strike',
+  })
+  expect(saved.feats).toContainEqual(
+    expect.objectContaining({
+      name: 'Keenness of the Stone Giant',
+      source: 'BGG',
+      className: 'Fighter',
+      classSource: 'XPHB',
+      classLevel: 4,
+      options: { abilityScore: 'wis' },
+    }),
+  )
+  await page.goto('/#/build/adjustments')
+  await expect(page.getByText('Stone Throw', { exact: true })).toBeVisible()
+  await expect(page.getByText(/\+4 to hit.*DC 12 strength.*1d10 force/)).toBeVisible()
+  await expect(page.getByText(/2 uses per long rest/)).toBeVisible()
+  await page.getByRole('tab', { name: 'Effects', exact: true }).click()
+  const sight = page.getByRole('listitem').filter({ hasText: 'Cavernous Sight' })
+  await expect(sight.getByText('Sense · Darkvision · Add +60', { exact: true })).toBeVisible()
+})
+
+test('2024 Gate Warden unlocks Agent of Order through the Lawful Outer Plane', async ({ page }) => {
+  test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+  const read = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
+  const fighterPath = 'resources/srd/data/class/class-fighter.json'
+  const fighter = parseClassDocument(read(fighterPath), fighterPath)
+  const background = (
+    parseBackgrounds(read('data/backgrounds.json')) as GameData['backgrounds']
+  ).find(({ name, source }) => name === 'Gate Warden' && source === 'SatO')!
+  const feats = (parseFeats(read('data/feats.json')) as Feat5e[]).filter(
+    ({ name, source }) =>
+      source === 'SatO' &&
+      ['Scion of the Outer Planes', 'Planar Wanderer', 'Agent of Order', 'Outlands Envoy'].includes(
+        name,
+      ),
+  )
+  const spells = parseSpells(
+    ['phb', 'xphb']
+      .flatMap((source) => read(`data/spells/spells-${source}.json`).spell)
+      .filter(({ name }: { name: string }) => name === 'Guidance'),
+    { sourceLookup: read('data/generated/gendata-spell-source-lookup.json') },
+  ) as GameData['spells']
+  const base = makeCharacterFixture({
+    name: 'Lawful Gate Warden',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'SatO'],
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 4 }],
+  })
+  const character = applyCharacterCommandResult(
+    base,
+    applyBackgroundSelectionCommand(base, base.provenance, background, [], new Map()),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'gate-warden-configured',
+    characters: [character],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      backgrounds: [background],
+      feats,
+      spells,
+      classes: fighter.classes as Class5e[],
+      classFeatures: fighter.classFeatures as ClassFeature[],
+      sources: [
+        ...MINIMAL_GAME_DATA.sources,
+        {
+          abbreviation: 'SatO',
+          name: 'Sigil and the Outlands',
+          year: 2023,
+          group: 'setting',
+          hasCharacterOptions: true,
+        },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.goto('/#/feats')
+  const openAsiFeats = async () => {
+    await page.getByRole('button', { name: 'Add Feat', exact: true }).click()
+    await page.getByRole('button', { name: 'Choose an ASI Feat' }).click()
+    return page.getByRole('dialog', { name: /Select ASI Feat · Fighter · Level 4/ })
+  }
+  const pending = await openAsiFeats()
+  await expect(pending.getByText('Planar Wanderer', { exact: true })).toBeVisible()
+  await expect(pending.getByText('Agent of Order', { exact: true })).toHaveCount(0)
+  await pending.getByRole('button', { name: 'Cancel', exact: true }).click()
+
+  await page.getByRole('button', { name: 'Complete Setup', exact: true }).click()
+  const scion = page.getByRole('dialog', { name: 'Configure: Scion of the Outer Planes' })
+  await scion.getByRole('combobox').click()
+  await page.getByRole('option', { name: 'Lawful Outer Plane', exact: true }).click()
+  await scion.getByRole('button', { name: 'Next', exact: true }).click()
+  await scion.getByRole('button', { name: 'Wisdom', exact: true }).click()
+  await scion.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(scion).toBeHidden()
+
+  const picker = await openAsiFeats()
+  await expect(picker.getByText('Outlands Envoy', { exact: true })).toHaveCount(0)
+  await picker.locator('button[aria-pressed]').filter({ hasText: 'Agent of Order' }).click()
+  await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
+  const agent = page.getByRole('dialog', { name: 'Configure: Agent of Order' })
+  await agent.getByRole('button', { name: 'Intelligence', exact: true }).click()
+  await agent.getByRole('button', { name: 'Finish', exact: true }).click()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.fixedFeatOptions?.['scion of the outer planes|sato|']).toEqual({
+    featVariant: 'Lawful Outer Plane',
+    spellcastingAbility: 'wis',
+  })
+  expect(saved.feats).toContainEqual(
+    expect.objectContaining({
+      name: 'Agent of Order',
+      source: 'SatO',
+      classLevel: 4,
+      options: { abilityScore: 'int' },
+    }),
+  )
+  await page.goto('/#/spells')
+  await expect(page.getByText('Guidance', { exact: true })).toBeVisible()
+})
+
+test('2024 High Sorcery makes only the completed moon available in the ASI picker', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+  const read = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
+  const fighterPath = 'resources/srd/data/class/class-fighter.json'
+  const fighter = parseClassDocument(read(fighterPath), fighterPath)
+  const background = (
+    parseBackgrounds(read('data/backgrounds.json')) as GameData['backgrounds']
+  ).find(({ name, source }) => name === 'Mage of High Sorcery' && source === 'DSotDQ')!
+  const feats = (parseFeats(read('data/feats.json')) as Feat5e[]).filter(
+    ({ name, source }) =>
+      source === 'DSotDQ' &&
+      (name === 'Initiate of High Sorcery' || name.startsWith('Adept of the ')),
+  )
+  const spells = parseSpells(
+    ['phb', 'xphb']
+      .flatMap((source) => read(`data/spells/spells-${source}.json`).spell)
+      .filter(({ name }: { name: string }) =>
+        ['Light', 'Shield', 'Detect Evil and Good'].includes(name),
+      ),
+    { sourceLookup: read('data/generated/gendata-spell-source-lookup.json') },
+  ) as GameData['spells']
+  const base = makeCharacterFixture({
+    name: 'Solinari Fighter',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'DSotDQ'],
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 4 }],
+  })
+  const character = applyCharacterCommandResult(
+    base,
+    applyBackgroundSelectionCommand(base, base.provenance, background, [], new Map()),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'high-sorcery-asi-configured',
+    characters: [character],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      backgrounds: [background],
+      feats,
+      spells,
+      classes: fighter.classes as Class5e[],
+      classFeatures: fighter.classFeatures as ClassFeature[],
+      sources: [
+        ...MINIMAL_GAME_DATA.sources,
+        {
+          abbreviation: 'DSotDQ',
+          name: 'Dragonlance: Shadow of the Dragon Queen',
+          year: 2022,
+          group: 'adventure',
+          hasCharacterOptions: true,
+        },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.goto('/#/feats')
+  await page.getByRole('button', { name: 'Complete Setup', exact: true }).click()
+  const initiate = page.getByRole('dialog', { name: 'Configure: Initiate of High Sorcery' })
+  const next = initiate.getByRole('button', { name: 'Next', exact: true })
+  await initiate.getByRole('combobox').click()
+  await page.getByRole('option', { name: 'Solinari', exact: true }).click()
+  await next.click()
+  await initiate.getByText('Light', { exact: true }).click()
+  await next.click()
+  await initiate.getByText('Shield', { exact: true }).click()
+  await initiate.getByText('Detect Evil and Good', { exact: true }).click()
+  await next.click()
+  await initiate.getByRole('button', { name: 'Wisdom', exact: true }).click()
+  await initiate.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(initiate).toBeHidden()
+
+  await page.getByRole('button', { name: 'Add Feat', exact: true }).click()
+  await page.getByRole('button', { name: 'Choose an ASI Feat' }).click()
+  const picker = page.getByRole('dialog', { name: /Select ASI Feat · Fighter · Level 4/ })
+  await expect(picker.getByText('Adept of the White Robes', { exact: true })).toBeVisible()
+  for (const robe of ['Black', 'Red']) {
+    await expect(picker.getByText(`Adept of the ${robe} Robes`, { exact: true })).toHaveCount(0)
   }
 })
 

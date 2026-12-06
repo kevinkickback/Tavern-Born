@@ -285,7 +285,7 @@ test.skipIf(!existsSync(file))(
         { target: { kind: 'initiative' }, operation: { kind: 'add', value: 3 } },
         {
           target: { kind: 'sense', sense: 'darkvision' },
-          operation: { kind: 'minimum', value: 60 },
+          operation: { kind: 'base', value: 60 },
         },
       ])
       expect(effects(source, 3, 'Fey Wanderer', source === 'PHB' ? 'TCE' : 'XPHB')).toMatchObject([

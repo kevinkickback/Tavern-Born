@@ -2,6 +2,16 @@ import {
   getClassFeatureIdentity,
   getClassFeatureReferenceLevel,
 } from '@/lib/5etools/classFeatureIdentity'
+import {
+  hasAuthoredBackgroundVariantGrant,
+  isBackgroundVariantFeat,
+  isBackgroundVariantSetupOwner,
+} from '@/lib/5etools/classicBackgroundFeatRules'
+import {
+  getClassicBackgroundSetupRule,
+  getSelectedBackgroundSpellVariant,
+  getSelectedGiantStrike,
+} from '@/lib/5etools/classicBackgroundSetupRules'
 import { findClassReference } from '@/lib/5etools/classReference'
 import {
   getCurrentSelectedClass,
@@ -13,6 +23,7 @@ import {
   resolveRaceReference,
 } from '@/lib/5etools/entityResolvers'
 import { getEarnedSubclassFeatureSource } from '@/lib/5etools/ownedSubclassFeature'
+import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { collectUnconditionalFeatureReferences } from '@/lib/5etools/unconditionalFeatureReferences'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import {
@@ -20,6 +31,7 @@ import {
   normalizeRaceSelectionForOriginSystem,
 } from '@/lib/calculations/originSystem'
 import type { PrereqCharacterSnapshot } from '@/lib/calculations/prerequisiteRules'
+import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { getTotalClassLevels } from '@/lib/characterUtils'
 import { applyFeatGrantBlocks } from '@/lib/provenance/applyFeatAndOptionalFeatureGrants'
 import {
@@ -31,8 +43,9 @@ import { normalizeOwnerIdentity as norm, normalizeKey } from '@/lib/provenance/n
 import type { Class5e, Feat5e } from '@/types/5etools'
 import type { Character, CharacterClassEntry } from '@/types/character'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
-import { sources } from './classSpellAuthority'
+import { isBackgroundFeatSpellListOption, sources } from './classSpellAuthority'
 import { getFeatSetupOwners } from './featSetupOwners'
+import { isOnExactFeatSpellPool } from './featSpellChoices'
 import { getEarnedSpellcasting } from './revisedClassFeatSlot'
 
 function getFightingStyle(
@@ -110,14 +123,18 @@ function getFightingStyle(
 
 type FeatEvidence = Pick<
   PrereqCharacterSnapshot,
-  'earnedFeatures' | 'ownedFeats' | 'unverifiedFeats' | 'hasSpellcastingFeature'
+  | 'earnedFeatures'
+  | 'ownedFeats'
+  | 'unverifiedFeats'
+  | 'featVariantRequirements'
+  | 'hasSpellcastingFeature'
 >
 
 interface FeatEvidenceContext {
   progression?: readonly CharacterClassEntry[]
   maximumLevel?: number
   rawClasses?: Readonly<Record<string, Class5e | undefined>>
-  originLookups?: Pick<EntityLookupSet, 'backgroundsByKey' | 'racesByKey'>
+  originLookups?: Pick<EntityLookupSet, 'backgroundsByKey' | 'racesByKey' | 'spellsByKey'>
 }
 
 export function getCurrentOriginFeatGrants(character: Character, lookups: EntityLookupSet = {}) {
@@ -208,8 +225,25 @@ export function getFeatPrerequisiteEvidence(
   const pactMagic = earnedFeatures.get('pact magic')
   const ownedFeats = new Set<string>()
   const unverifiedFeats = new Set<string>()
+  const setupFeats = feats.filter(({ name, source }) => isBackgroundVariantFeat(name, source))
+  const setupRules = new Map(
+    setupFeats.flatMap((feat) => {
+      const key = getFeatSelectionKey(feat)
+      if (setupFeats.filter((candidate) => getFeatSelectionKey(candidate) === key).length !== 1)
+        return []
+      const rule = getClassicBackgroundSetupRule(feat)
+      return rule && rule.kind !== 'rune' ? [[feat, rule] as const] : []
+    }),
+  )
+  const selectedVariants = new Map<Feat5e, string>()
+  const currentBackground = setupFeats.length
+    ? resolveBackgroundReference(
+        { name: character.background, source: character.backgroundSource },
+        originLookups ?? {},
+      )
+    : undefined
   const origins = getCurrentOriginFeatGrants(character, originLookups)
-  for (const { target, data, provider } of getFeatSetupOwners(character, feats)) {
+  for (const { target, data, provider, options } of getFeatSetupOwners(character, feats)) {
     const key = getFeatSelectionKey(target)
     const choice = character.provenance?.choices?.find(({ id }) => id === target.provenanceChoiceId)
     const origin = provider ?? choice?.sourceTag
@@ -277,13 +311,67 @@ export function getFeatPrerequisiteEvidence(
       unverifiedFeats.add(key)
       continue
     }
-    if (data && !data.sourceIdentityConflict) ownedFeats.add(key)
-    else unverifiedFeats.add(key)
+    if (!data || data.sourceIdentityConflict) {
+      unverifiedFeats.add(key)
+      continue
+    }
+    const rule = setupRules.get(data)
+    const scopedBackgroundVariant =
+      provider?.sourceType === 'background' &&
+      !target.grantVariant &&
+      isBackgroundVariantSetupOwner(
+        target.name,
+        target.source,
+        provider.sourceName,
+        provider.sourceRef,
+      )
+    if (
+      scopedBackgroundVariant &&
+      !hasAuthoredBackgroundVariantGrant(target.name, target.source, currentBackground)
+    ) {
+      unverifiedFeats.add(key)
+      continue
+    }
+    ownedFeats.add(key)
+    if (!rule || !scopedBackgroundVariant) continue
+    const variant =
+      rule.kind === 'strike'
+        ? getSelectedGiantStrike(rule, options)?.name
+        : getSelectedBackgroundSpellVariant(rule, options)
+    if (!variant) continue
+    if (rule.kind === 'moon') {
+      const pool = rule.variants.find(({ name }) => name === variant)?.pool ?? []
+      const validChoice = (reference: string) => {
+        const spell = resolveSpellReference(reference, originLookups?.spellsByKey ?? {})
+        return (
+          spell &&
+          (pool.includes(getSpellReferenceKey(reference))
+            ? spell.level === 1 && isOnExactFeatSpellPool(spell, pool)
+            : spell.level === 0 && isBackgroundFeatSpellListOption(character, spell, 'Wizard'))
+        )
+      }
+      if (options?.spells?.some((reference) => !validChoice(reference))) continue
+    }
+    selectedVariants.set(data, variant)
+  }
+  const featVariantRequirements = new Map<string, boolean | undefined>()
+  for (const [feat, rule] of setupRules) {
+    const printing = getFeatSelectionKey(feat)
+    const [name, source] = [norm(feat.name), norm(feat.source)]
+    for (const variant of rule.variants) {
+      const alias = `${name}|${source}|${name} (${norm(variant.name)})`
+      featVariantRequirements.set(
+        alias,
+        variant.name === selectedVariants.get(feat) ||
+          (unverifiedFeats.has(printing) ? undefined : false),
+      )
+    }
   }
   return {
     earnedFeatures,
     ownedFeats,
     unverifiedFeats,
+    featVariantRequirements,
     hasSpellcastingFeature:
       spellcasting === true || pactMagic === true
         ? true

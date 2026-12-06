@@ -97,6 +97,7 @@ import { getEffectiveRaceSize } from './raceUtils'
 import { isLevelOnlyPreparedCaster, isPreparedCaster } from './spellProfiles.casting'
 import { toClassProfileId } from './spellProfiles.constants'
 import { ensureSpellProfiles } from './spellProfiles.profiles'
+import { isStoneGiantKeenness } from './stoneGiantFeat'
 import { deriveStormAuraActions } from './stormAuraActions'
 
 function isWeapon(item: Equipment): boolean {
@@ -366,6 +367,8 @@ function deriveFeatActions(
   ]
   const seen = new Set<string>()
   return selected.flatMap((feat) => {
+    // The exact printing has a resolved action with its confirmed ability and current authority.
+    if (isStoneGiantKeenness(feat)) return []
     const key = getEntityLookupKey(feat.name, feat.source)
     if (seen.has(key)) return []
     seen.add(key)

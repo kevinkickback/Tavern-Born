@@ -5,7 +5,9 @@ import {
 import {
   getClassicFixedBackgroundFeat,
   getStrixhavenStudentCollege,
+  hasAuthoredBackgroundVariantGrant,
   isAstralDrifterBackground,
+  isBackgroundVariantSetupOwner,
   isClassicBackgroundSetupOwner,
   isSupportedClassicFixedBackgroundFeat,
 } from '@/lib/5etools/classicBackgroundFeatRules'
@@ -23,11 +25,13 @@ import { getCurrentOriginFeatGrants } from './featPrerequisiteEvidence'
 const classicToughRule =
   'Your hit point maximum increases by an amount equal to twice your level when you gain this feat. Whenever you gain a level thereafter, your hit point maximum increases by an additional 2 hit points.'
 
-export function isClassicBackgroundFeatGrant(character: Character, tag: SourceTag) {
+export function isClassicBackgroundFeatGrant(character: Character, name: string, tag: SourceTag) {
   return (
-    character.originSystem === '2014' &&
     tag.sourceType === 'background' &&
-    tag.grantType === 'fixed'
+    tag.grantType === 'fixed' &&
+    (character.originSystem === '2014' ||
+      (!tag.grantVariant &&
+        isBackgroundVariantSetupOwner(name, tag.grantSource, tag.sourceName, tag.sourceRef)))
   )
 }
 
@@ -39,7 +43,7 @@ export function resolveCurrentClassicBackgroundFeat(
   lookups: EntityLookupSet,
 ): Feat5e | undefined {
   if (
-    !isClassicBackgroundFeatGrant(character, tag) ||
+    !isClassicBackgroundFeatGrant(character, name, tag) ||
     !isSupportedClassicFixedBackgroundFeat(name, tag.grantSource)
   )
     return undefined
@@ -52,6 +56,18 @@ export function resolveCurrentClassicBackgroundFeat(
   )
   const [feat] = matches
   if (matches.length !== 1 || feat.sourceIdentityConflict) return undefined
+  if (
+    character.originSystem === '2024' &&
+    !hasAuthoredBackgroundVariantGrant(
+      feat.name,
+      feat.source,
+      resolveBackgroundReference(
+        { name: character.background, source: character.backgroundSource },
+        lookups,
+      ),
+    )
+  )
+    return undefined
   if (
     isClassicBackgroundSetupOwner(name, tag.grantSource, tag.sourceName, tag.sourceRef) &&
     !getClassicBackgroundSetupRule(feat)
@@ -117,7 +133,7 @@ export function isClassicBackgroundSpellFeatGrant(
 ) {
   const feat = normalizeOwnerIdentity(name)
   return (
-    isClassicBackgroundFeatGrant(character, tag) &&
+    isClassicBackgroundFeatGrant(character, name, tag) &&
     ((feat === 'magic initiate' && isAstralDrifterBackground(tag.sourceName, tag.sourceRef)) ||
       (feat === 'strixhaven initiate' &&
         getStrixhavenStudentCollege(tag.sourceName, tag.sourceRef)) ||

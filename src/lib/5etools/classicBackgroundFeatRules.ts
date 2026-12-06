@@ -35,6 +35,48 @@ export function isClassicBackgroundSetupOwner(
   )
 }
 
+export function isGiantStrikeFeat(name?: string, source?: string) {
+  return (
+    normalizeOwnerIdentity(name) === 'strike of the giants' &&
+    normalizeOwnerIdentity(source) === 'bgg'
+  )
+}
+
+export function isBackgroundVariantFeat(name?: string, source?: string) {
+  const key = `${normalizeOwnerIdentity(name)}|${normalizeOwnerIdentity(source)}`
+  return (
+    key === 'initiate of high sorcery|dsotdq' ||
+    key === 'scion of the outer planes|sato' ||
+    isGiantStrikeFeat(name, source)
+  )
+}
+
+export function isBackgroundVariantSetupOwner(
+  name?: string,
+  source?: string,
+  background?: string,
+  backgroundSource?: string,
+) {
+  return (
+    isBackgroundVariantFeat(name, source) &&
+    isClassicBackgroundSetupOwner(name, source, background, backgroundSource)
+  )
+}
+
+export function hasAuthoredBackgroundVariantGrant(
+  name: string,
+  source: string,
+  background: Background5e | undefined,
+) {
+  return (
+    !!background &&
+    isBackgroundVariantSetupOwner(name, source, background.name, background.source) &&
+    getClassicFixedBackgroundFeat(background)?.[
+      `${normalizeOwnerIdentity(name)}|${normalizeOwnerIdentity(source)}`
+    ] === true
+  )
+}
+
 export function isAstralDrifterBackground(name?: string, source?: string) {
   return (
     normalizeOwnerIdentity(name) === 'astral drifter' && normalizeOwnerIdentity(source) === 'aag'

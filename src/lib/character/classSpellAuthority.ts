@@ -127,6 +127,27 @@ function exactSubclassPath(
   )
 }
 
+export function isBackgroundFeatSpellListOption(
+  character: Character,
+  spell: Spell5e,
+  classes: string,
+) {
+  return (
+    !spell.sourceIdentityConflict &&
+    classes
+      .split(';')
+      .some((name) =>
+        hasCurrentClassSpellListRoute(
+          character,
+          { name, source: character.originSystem === '2024' ? 'XPHB' : 'PHB', levels: 1 },
+          spell,
+          {},
+          { directOnly: true, allowOptional: false },
+        ),
+      )
+  )
+}
+
 /** Current list membership, independent of numeric gain/level and every hard selection bound. */
 export function hasCurrentClassSpellListRoute(
   character: Character,

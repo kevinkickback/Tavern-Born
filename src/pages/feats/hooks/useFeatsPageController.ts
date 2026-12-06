@@ -373,7 +373,7 @@ export function useFeatsPageController() {
           .filter((tag) => tag.grantType === 'fixed')
           .map((tag) => {
             const resolved = resolveFixedFeatGrant(feats as Feat5e[], name, tag, rawFeats)
-            const sourceScoped = !!character && isClassicBackgroundFeatGrant(character, tag)
+            const sourceScoped = !!character && isClassicBackgroundFeatGrant(character, name, tag)
             return {
               name: resolved.name,
               source: resolved.source,

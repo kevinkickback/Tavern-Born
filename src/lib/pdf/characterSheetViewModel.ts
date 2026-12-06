@@ -21,7 +21,7 @@ import {
 } from '@/lib/calculations/characterCalculationContext'
 import { getCharacterClassResources } from '@/lib/calculations/classResources'
 import { getEffectiveDefensiveTraits } from '@/lib/calculations/defensiveTraits'
-import type { EffectResolutionContext } from '@/lib/calculations/effects'
+import { type EffectResolutionContext, isCharacterEffectActive } from '@/lib/calculations/effects'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getProficiencyBonus } from '@/lib/calculations/gameRules'
 import { getHitDiceUsedTotal, getHitDiePoolId } from '@/lib/calculations/hitDice'
@@ -60,6 +60,7 @@ import {
   formatRange,
   isRitualSpell,
 } from '@/lib/calculations/spellUtils'
+import { isStoneGiantKeenness } from '@/lib/calculations/stoneGiantFeat'
 import type { AtWillInvocationSpellStatus } from '@/lib/character/atWillInvocationSpells'
 import { getClassChoiceFeatureId, getFeatureOwnerKey } from '@/lib/character/classChoiceIdentity'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceOptions'
@@ -845,18 +846,50 @@ function getSheetFeats(
   {
     giantStrike,
     planarInfusion,
-  }: Pick<CharacterCalculationContext, 'giantStrike' | 'planarInfusion'>,
+    stoneThrow,
+    senses,
+    effects,
+  }: Pick<
+    CharacterCalculationContext,
+    'giantStrike' | 'planarInfusion' | 'stoneThrow' | 'senses' | 'effects'
+  >,
 ): CharacterSheetViewModel['feats'] {
+  const cavernousSight = effects.declarations.find(
+    (effect) =>
+      effect.target.kind === 'sense' &&
+      effect.target.sense === 'darkvision' &&
+      effect.source.kind === 'feat' &&
+      isStoneGiantKeenness(effect.source) &&
+      isCharacterEffectActive(effect, effects.resolutionContext),
+  )
+  const totalDarkvision = senses.find(({ type }) => type.toLowerCase() === 'darkvision')?.range
+  const cavernousSummary =
+    cavernousSight &&
+    (cavernousSight.operation.kind === 'add' || cavernousSight.operation.kind === 'base')
+      ? [
+          `Cavernous Sight: ${cavernousSight.operation.kind === 'add' ? '+' : ''}${cavernousSight.operation.value} ft. darkvision.`,
+          totalDarkvision ? `Effective darkvision ${totalDarkvision} ft.` : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
+      : ''
+  const throwDamage = stoneThrow?.damage?.[0]
+  const throwSummary =
+    stoneThrow?.attackBonus != null && stoneThrow.save && throwDamage
+      ? `Stone Throw: ${formatModifier(stoneThrow.attackBonus)} to hit, ${stoneThrow.range}, ${throwDamage.dice} ${throwDamage.damageType}, DC ${stoneThrow.save.dc} Strength on hit, ${stoneThrow.recharge?.note} per long rest.`
+      : ''
   const selected: CharacterSheetViewModel['feats'] = [
     ...(character.feats ?? []),
     ...(character.specialFeats ?? []),
     ...(character.classFeatChoices ?? []).flatMap((choice) => choice.feats),
-  ].map((feat) => ({
-    ...feat,
-    description:
+  ].map((feat) => {
+    const rules =
       feat.description?.trim() ||
-      renderEntriesToText(resolveFeatReference(feat, sheetLookups)?.entries),
-  }))
+      renderEntriesToText(resolveFeatReference(feat, sheetLookups)?.entries)
+    const summary =
+      isStoneGiantKeenness(feat) && [cavernousSummary, throwSummary].filter(Boolean).join(' ')
+    return { ...feat, description: summary ? `${summary}\n\n${rules}` : rules }
+  })
   const seen = new Set(selected.map(getFeatSelectionKey))
   const catalog = Object.values(sheetLookups.featsByKey ?? {})
   const currentFeats = Object.values(currentLookups.featsByKey ?? {})
@@ -904,7 +937,7 @@ function getSheetFeats(
       const key = getFeatSelectionKey({ name, source: grantSource })
       if (seen.has(key) && key !== liveStrikeKey && key !== liveInfusionKey) continue
       const { feat, source } = resolveFixedFeatGrant(catalog, name, tag)
-      const scoped = isClassicBackgroundFeatGrant(character, tag)
+      const scoped = isClassicBackgroundFeatGrant(character, name, tag)
       const active = scoped
         ? resolveCurrentClassicBackgroundFeat(
             character,

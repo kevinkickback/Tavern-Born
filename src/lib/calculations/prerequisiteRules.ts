@@ -19,6 +19,7 @@ export interface PrereqCharacterSnapshot {
   earnedFeatures?: ReadonlyMap<string, boolean | undefined>
   ownedFeats?: ReadonlySet<string>
   unverifiedFeats?: ReadonlySet<string>
+  featVariantRequirements?: ReadonlyMap<string, boolean | undefined>
   spells?: {
     cantrips?: string[]
     spellsKnown?: string[]
@@ -140,6 +141,9 @@ function checkFeatRuleAlternatives(
       const key = getFeatSelectionKey({ name, source })
       if (character.ownedFeats.has(key)) met = true
       else if (!character.unverifiedFeats?.has(key)) met = false
+    } else if (kind === 'feat' && parts.length === 3) {
+      // 5etools renders the third UID field as display text. Match only aliases with known rules.
+      met = character.featVariantRequirements?.get(parts.map(normalizeOwnerIdentity).join('|'))
     }
     return met === undefined ? unsupported(`required ${kind}: ${name}`) : { met }
   })
