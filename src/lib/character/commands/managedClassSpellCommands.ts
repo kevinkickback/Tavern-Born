@@ -1,4 +1,5 @@
 import {
+  getClassLevelSpellReplacement,
   isCatalogCastingCopyOwner,
   isCatalogDerivedClassSpellSlot,
   isManagedClassSpellSlot,
@@ -139,6 +140,7 @@ export function setManagedClassSpellChoicesCommand(
         (request.slot[1] === 'feature-cantrip' ||
           request.slot[1] === 'feature-prepared' ||
           request.slot[1] === 'subclass-spell-replacement' ||
+          request.slot[1] === 'class-level-spell-replacement' ||
           request.slot[1] === 'class-spellbook-specialty' ||
           getClericArcanaSpellRule(request.slot)) &&
         request.target &&
@@ -185,19 +187,21 @@ export function setManagedClassSpellChoicesCommand(
         throw new RangeError('Only learned spellbook spells have preparation requests here.')
       const sameTarget =
         !!occupied &&
+        !occupied.cleared &&
         !!request.target &&
         getSpellReferenceKey(request.target.name, request.target.source) ===
           getSpellReferenceKey(occupied.target.name, occupied.target.source)
       if (
         !sameTarget &&
         request.target &&
-        isInvocationRitualTranscriptionSlot(request.slot) &&
+        (isInvocationRitualTranscriptionSlot(request.slot) ||
+          request.slot[1] === 'class-level-spell-replacement') &&
         getManagedClassSpellOwnerEntry(request.slot, character.classProgression)?.levels !==
           request.slot[3]
       )
-        throw new RangeError('Transcribe a ritual at the current class level.')
+        throw new RangeError('Make this spell choice at the current class level.')
       const noop = !request.target
-        ? !occupied
+        ? !occupied || !!occupied.cleared
         : sameTarget && request.policy === occupied?.policy && prepare === occupied?.prepare
       const withdraw =
         !!occupied?.prepare && !prepare && sameTarget && request.policy === occupied.policy
@@ -211,7 +215,21 @@ export function setManagedClassSpellChoicesCommand(
       'The spell choice revision limit has been reached; selections can still be cleared.',
     )
   const removed = edits.flatMap((edit) => (edit.occupied && !edit.withdraw ? [edit.occupied] : []))
-  const inverse = removeManagedClassSpellMaterialization(character, removed)
+  const altered = new Set(edits.map(({ id }) => id))
+  const affectedAcquisitions = new Set(
+    removed.map(({ slot }) =>
+      managedClassSpellId(getClassLevelSpellReplacement(slot)?.acquisition ?? slot),
+    ),
+  )
+  const dependent = choices.filter(({ slot }) => {
+    const replacement = getClassLevelSpellReplacement(slot)
+    return (
+      replacement &&
+      !altered.has(managedClassSpellId(slot)) &&
+      affectedAcquisitions.has(managedClassSpellId(replacement.acquisition))
+    )
+  })
+  const inverse = removeManagedClassSpellMaterialization(character, [...removed, ...dependent])
   // Withdrawing a preparation request retains its learned membership/tag even without current sources.
   const withdrawn = edits.filter((edit) => edit.withdraw)
   const spellProfiles = inverse.spells.spellProfiles.map((profile) => {
@@ -255,12 +273,43 @@ export function setManagedClassSpellChoicesCommand(
     ...(allocations ? { managedClassSpellRevision: revision } : {}),
     spells: { ...inverse.spells, spellProfiles },
   }
-  if (getInvalidManagedClassSpellPaths(proposed).length)
-    throw new RangeError('A class already owns that spell choice or its slot is invalid.')
+  if (getInvalidManagedClassSpellPaths(proposed).length) {
+    // If the outgoing spell was learned again later, retain evidence that the later acquisition
+    // was valid. The cleared record supplies no spell and the later choice can go dormant.
+    const cleared = edits.flatMap(({ request, occupied }) =>
+      !request.target && occupied?.slot[1] === 'class-level-spell-replacement'
+        ? [{ ...occupied, cleared: true as const }]
+        : [],
+    )
+    next.push(...cleared)
+    if (!cleared.length || getInvalidManagedClassSpellPaths(proposed).length)
+      throw new RangeError('A class already owns that spell choice or its slot is invalid.')
+  }
   const grants = edits.filter((edit) => edit.request.target && !edit.withdraw)
+  for (const { request } of grants) {
+    if (request.slot[1] === 'class-level-spell-replacement') continue
+    if (
+      next.some(
+        (choice) =>
+          choice.slot[1] === 'class-level-spell-replacement' &&
+          !choice.cleared &&
+          !changed.has(managedClassSpellId(choice.slot)) &&
+          choice.slot[3] === request.slot[3] &&
+          choice.slot[0][1] === request.slot[0][1] &&
+          choice.slot[0][2] === request.slot[0][2] &&
+          getSpellNameKey(choice.target.name) === getSpellNameKey(request.target!.name),
+      )
+    )
+      throw new RangeError('Choose another spell or clear this level’s spell replacement first.')
+  }
   const projected =
     grants.length ||
-    (context?.catalogs && removed.some((choice) => choice.slot[1] === 'subclass-spell-replacement'))
+    (context?.catalogs &&
+      (dependent.length ||
+        removed.some(
+          ({ slot }) =>
+            slot[1] === 'subclass-spell-replacement' || slot[1] === 'class-level-spell-replacement',
+        )))
       ? projectManagedClassSpellState(
           proposed,
           context,
@@ -354,6 +403,7 @@ export function retainEarnedManagedClassSpells(
   const removed = (character.managedClassSpellChoices ?? []).filter((choice) =>
     choice.slot[1] === 'feature-cantrip' ||
     choice.slot[1] === 'feature-prepared' ||
+    choice.slot[1] === 'class-level-spell-replacement' ||
     isCatalogDerivedClassSpellSlot(choice.slot) ||
     getSavantSpellbookGain(choice.slot) ||
     getClericArcanaSpellRule(choice.slot)
@@ -370,15 +420,20 @@ export function retainEarnedManagedClassSpells(
   const inverse = removed.length
     ? removeManagedClassSpellMaterialization(progressed, removed)
     : progressed
+  let retained = removed.length
+    ? character.managedClassSpellChoices?.filter(
+        (choice) => !ids.has(managedClassSpellId(choice.slot)),
+      )
+    : character.managedClassSpellChoices
+  for (const choice of retained ?? []) {
+    if (!choice.cleared) continue
+    const without = retained?.filter((candidate) => candidate !== choice)
+    if (!getInvalidManagedClassSpellPaths({ ...inverse, managedClassSpellChoices: without }).length)
+      retained = without
+  }
   return {
     ...inverse,
-    ...(removed.length
-      ? {
-          managedClassSpellChoices: character.managedClassSpellChoices?.filter(
-            (choice) => !ids.has(managedClassSpellId(choice.slot)),
-          ),
-        }
-      : {}),
+    ...(retained !== character.managedClassSpellChoices && { managedClassSpellChoices: retained }),
     // At exhaustion new allocations already reject; removal must remain available without wrapping.
     managedClassSpellRevision: Math.min(
       (character.managedClassSpellRevision ?? 0) + 1,

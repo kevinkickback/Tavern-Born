@@ -1,13 +1,18 @@
 // @vitest-environment jsdom
 import { PDFDocument, PDFTextField } from '@cantoo/pdf-lib'
 import { expect, test } from 'vitest'
+import { makeClassLevelSpellReplacementSlot } from '@/lib/5etools/classCastingRules'
 import { ensureSpellProfiles } from '@/lib/calculations/spellProfiles.profiles'
 import { setDailyClassSpellPreparedCommand } from '@/lib/character/commands/dailyClassSpellCommands'
 import { setManagedClassSpellChoicesCommand } from '@/lib/character/commands/managedClassSpellCommands'
+import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
-import { makeManagedClassSpellFixtures } from '../fixtures/managedClassSpellFixtures'
+import {
+  authorManagedClassSpellFixture,
+  makeManagedClassSpellFixtures,
+} from '../fixtures/managedClassSpellFixtures'
 import { generateTestCharacterSheet } from '../fixtures/pdfTemplates'
 
 const fixture = makeManagedClassSpellFixtures()
@@ -97,4 +102,49 @@ test.each([
   expect(
     saved.spells.spellProfiles.find((row) => row.className === 'Cleric')?.preparedSpells,
   ).toEqual(['Bless|PHB'])
+})
+
+test('the PDF lists only the current Mystic Arcanum casting note after a level-up replacement', () => {
+  const owner = { name: 'Warlock', source: 'XPHB', levels: 13 }
+  const initial = authorManagedClassSpellFixture(
+    makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: ['XPHB'],
+      classProgression: [owner],
+    }),
+    fixture,
+    [
+      {
+        owner,
+        domain: 'class-arcanum',
+        gain: 11,
+        targets: [{ name: 'Circle of Death', source: 'XPHB' }],
+      },
+    ],
+  )
+  const acquired = getManagedClassSpellSlots(owner).find(
+    (slot) => slot[1] === 'class-arcanum' && slot[3] === 11,
+  )!
+  const result = setManagedClassSpellChoicesCommand(
+    initial,
+    initial.provenance,
+    [
+      {
+        slot: makeClassLevelSpellReplacementSlot(acquired, 'Circle of Death|XPHB', 13),
+        expected: null,
+        expectedEmptyRevision: initial.managedClassSpellRevision,
+        target: { name: 'Eyebite', source: 'XPHB' },
+        policy: 'default',
+      },
+    ],
+    fixture.context,
+  )
+  const saved = characterPersistenceSchema.parse({
+    ...initial,
+    ...result.characterPatch,
+    provenance: result.provenanceUpdate,
+  })
+  const vm = createCharacterSheetViewModel(saved, fixture.lookups, fixture.lookups)
+  expect(vm.featuresSummary).toMatch(/Eyebite .*Mystic Arcanum/)
+  expect(vm.featuresSummary).not.toMatch(/Circle of Death .*Mystic Arcanum/)
 })

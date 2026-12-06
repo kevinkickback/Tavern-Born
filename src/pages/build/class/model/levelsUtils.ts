@@ -7,6 +7,7 @@ export interface SpellGain {
   maxSpellLevel: number
   picksByDomain?: Partial<Record<ManagedClassSpellDomain, number>>
   canSwap: boolean
+  hasClassLevelReplacement?: true
   canTranscribeRituals?: true
   hasTranscribedRituals?: true
   savantSpellbook?: { name: string; count: number; maxSpellLevel: number }
@@ -48,6 +49,7 @@ export function computeLevelDisplayData({
   const spellGain =
     earnedSpells &&
     (earnedSpells.canSwap ||
+      earnedSpells.hasClassLevelReplacement ||
       earnedSpells.canTranscribeRituals ||
       earnedSpells.hasTranscribedRituals ||
       countSpellGainChoices(earnedSpells) > 0)

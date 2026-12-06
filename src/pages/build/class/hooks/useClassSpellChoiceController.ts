@@ -95,6 +95,7 @@ export function getClassSpellGainsByLevel(
   }
   const dabbler = character && getArcaneDabbler(character, entry, catalogs?.classes)
   for (const slot of slots) {
+    if (slot[1] === 'class-level-spell-replacement') continue
     if (
       dabbler &&
       isArcaneDabblerSlot(slot) &&
@@ -169,6 +170,23 @@ export function getClassSpellGainsByLevel(
     gain.picksByDomain[domain] = (gain.picksByDomain[domain] ?? 0) + 1
     if (domain === 'class-cantrip' || domain === 'feature-cantrip') gain.cantrips++
     else gain.spells++
+  }
+  for (const status of calculation?.managedClassSpellStatuses ?? []) {
+    const { slot } = status.choice
+    if (
+      status.choice.cleared ||
+      slot[1] !== 'class-level-spell-replacement' ||
+      slot[0][1] !== normalizeOwnerIdentity(viewingClassData.name) ||
+      slot[0][2] !== normalizeOwnerIdentity(viewingClassData.source)
+    )
+      continue
+    const gain = choices.get(slot[3]) ?? {
+      cantrips: 0,
+      spells: 0,
+      maxSpellLevel: 0,
+      canSwap: false,
+    }
+    choices.set(slot[3], { ...gain, hasClassLevelReplacement: true })
   }
   return choices
 }

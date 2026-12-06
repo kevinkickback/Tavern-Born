@@ -7,6 +7,7 @@ import { getSchoolName } from '@/lib/calculations/spellUtils'
 import {
   allowsManagedSpellListBypass,
   getManagedClassSpellFeatureLabel,
+  getManagedSpellChoicesAtGain,
   managedClassSpellId,
   managedClassSpellUniquenessGroup,
 } from '@/lib/character/managedClassSpellIdentity'
@@ -77,7 +78,7 @@ export function getClassSpellAcquisition(
       const [slot] = slots
       const peerGroup = managedClassSpellUniquenessGroup(slot)
       const peerNames = new Set(
-        choices
+        getManagedSpellChoicesAtGain(choices, slot)
           .filter(
             ({ slot: peer }) =>
               peer[0][1] === slot[0][1] &&

@@ -1,3 +1,7 @@
+import {
+  getSpellReferenceKey,
+  isSourceQualifiedSpellReference,
+} from '@/lib/calculations/spellIdentity'
 import type { CharacterClassEntry } from '@/types/character'
 import type {
   ClassCastingSourceProof,
@@ -11,6 +15,7 @@ import type { CastingProducerRule } from './classCastingStructure'
 import { getClassicSorcererReplacementRule } from './classicSorcererBonusSpells'
 import { getClericArcanaSpellRule } from './clericArcanaSpells'
 import { isArcaneDabblerSlot } from './mysticArcaneDabbler'
+import { OPTIONAL_NATIVE_ROOTS } from './optionalClassNativeRules'
 import { getSavantSpellbookGain } from './savantSpellbookRules'
 import { isSelectedFeatureSpellSlot } from './selectedFeatureSpellIdentity'
 import { getSpellbookSpecialtyRule } from './spellbookSpecialtyRules'
@@ -215,6 +220,7 @@ export function getManagedClassSpellRule(slot: ManagedClassSpellSlot) {
     domain === 'feature-cantrip' ||
     domain === 'feature-prepared' ||
     domain === 'subclass-spell-replacement' ||
+    domain === 'class-level-spell-replacement' ||
     domain === 'class-spellbook-specialty'
   )
     return undefined
@@ -227,6 +233,65 @@ export function getManagedClassSpellRule(slot: ManagedClassSpellSlot) {
     : undefined
 }
 
+export function makeClassLevelSpellReplacementSlot(
+  acquisition: ManagedClassSpellSlot,
+  outgoing: string,
+  level: number,
+  optionalTarget: string | null = null,
+): ManagedClassSpellSlot {
+  return [
+    acquisition[0],
+    'class-level-spell-replacement',
+    JSON.stringify([acquisition, getSpellReferenceKey(outgoing), optionalTarget]),
+    level,
+    0,
+  ]
+}
+
+export function getClassLevelSpellReplacement(slot: ManagedClassSpellSlot) {
+  if (
+    slot[1] !== 'class-level-spell-replacement' ||
+    slot[4] !== 0 ||
+    !Number.isInteger(slot[3]) ||
+    slot[3] > 20
+  )
+    return undefined
+  try {
+    const [acquisition, outgoing, optionalTarget] = JSON.parse(slot[2]) as [
+      ManagedClassSpellSlot,
+      string,
+      string | null,
+    ]
+    if (
+      !Array.isArray(acquisition) ||
+      !Array.isArray(acquisition[0]) ||
+      !same(acquisition[0], slot[0]) ||
+      acquisition[3] >= slot[3] ||
+      typeof outgoing !== 'string' ||
+      !isSourceQualifiedSpellReference(outgoing) ||
+      !getManagedClassSpellRule(acquisition) ||
+      (optionalTarget !== null &&
+        !OPTIONAL_NATIVE_ROOTS.some(
+          (root) =>
+            root.target === optionalTarget &&
+            same(root.owner, acquisition[0]) &&
+            root.level <= slot[3],
+        )) ||
+      !same(
+        makeClassLevelSpellReplacementSlot(acquisition, outgoing, slot[3], optionalTarget),
+        slot,
+      )
+    )
+      return undefined
+    const domain = acquisition[1]
+    if (domain !== 'class-known' && domain !== 'class-cantrip' && domain !== 'class-arcanum')
+      return undefined
+    return { acquisition, outgoing, domain, optionalTarget }
+  } catch {
+    return undefined
+  }
+}
+
 /** Admission checks the feature protocol structurally; it never grants current authority. */
 export const isManagedClassSpellSlot = (slot: ManagedClassSpellSlot) =>
   !!getManagedClassSpellRule(slot) ||
@@ -236,6 +301,7 @@ export const isManagedClassSpellSlot = (slot: ManagedClassSpellSlot) =>
   !!getSavantSpellbookGain(slot) ||
   isSelectedFeatureSpellSlot(slot) ||
   !!getClassicSorcererReplacementRule(slot) ||
+  !!getClassLevelSpellReplacement(slot) ||
   !!getSpellbookSpecialtyRule(slot)
 
 export function getClassSpellProfilePolicy(

@@ -1,7 +1,9 @@
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import {
+  allowsManagedSpellListBypass,
   getManagedClassSpellOwnerEntry,
+  getManagedSpellChoicesAtGain,
   managedClassSpellId,
   managedClassSpellUniquenessGroup,
 } from '@/lib/character/managedClassSpellIdentity'
@@ -13,13 +15,17 @@ export function getCreatorClassSpellStatus(
   character: Character,
   entry: CharacterClassEntry,
   calculation: CharacterCalculationContext,
+  allowSpellListOverrides = false,
 ) {
   const level = entry.levels
   const { spellContext, catalogs, prerequisites } = calculation.classChoices
   const statuses = calculation.managedClassSpellStatuses
   const owned = statuses.filter(
     ({ choice }) =>
-      choice.slot[3] === level && getManagedClassSpellOwnerEntry(choice.slot, [entry]),
+      choice.slot[1] !== 'subclass-spell-replacement' &&
+      choice.slot[1] !== 'class-level-spell-replacement' &&
+      choice.slot[3] === level &&
+      getManagedClassSpellOwnerEntry(choice.slot, [entry]),
   )
   const active = new Set(
     statuses.filter((row) => row.active).map(({ choice }) => managedClassSpellId(choice.slot)),
@@ -37,15 +43,17 @@ export function getCreatorClassSpellStatus(
       const candidates = getManagedClassSpellPool(character, slot, spellContext, statuses)
       pool = new Set(
         candidates.spells
-          .filter((spell) =>
-            candidates.defaultReferences.has(getSpellReferenceKey(spell.name, spell.source)),
+          .filter(
+            (spell) =>
+              (allowSpellListOverrides && allowsManagedSpellListBypass(slot)) ||
+              candidates.defaultReferences.has(getSpellReferenceKey(spell.name, spell.source)),
           )
           .map((spell) => getSpellNameKey(spell.name)),
       )
       groups.set(group, pool)
     }
     const peers = new Set(
-      (character.managedClassSpellChoices ?? [])
+      getManagedSpellChoicesAtGain(character.managedClassSpellChoices ?? [], slot)
         .filter(
           ({ slot: other }) =>
             managedClassSpellId(other) !== id &&

@@ -1,3 +1,13 @@
+import {
+  BookOpen,
+  Heart,
+  type Icon,
+  MagicWand,
+  Medal,
+  Star,
+  TrendUp,
+  WarningCircle,
+} from '@phosphor-icons/react'
 import { useCharacterReadiness } from '@/hooks/character/useCharacterReadiness'
 import { getRequiredChoiceSelectionCount } from '@/lib/5etools/classChoiceNormalization'
 import {
@@ -12,8 +22,11 @@ import { ABILITY_NAMES } from '@/lib/calculations/abilityScores'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getASILevelsFromClass, getProficiencyBonus } from '@/lib/calculations/gameRules'
 import { getSpellProfileDisplayLabel } from '@/lib/calculations/raceDisplay'
-import { getSpellReferenceKey, parseSpellReference } from '@/lib/calculations/spellIdentity'
-import { buildSpellSelectionSourceMap } from '@/lib/calculations/spellProfiles.attribution'
+import {
+  getSpellNameKey,
+  getSpellReferenceKey,
+  parseSpellReference,
+} from '@/lib/calculations/spellIdentity'
 import { getCharacterClassChoices } from '@/lib/character/classChoiceOptions'
 import { refreshClassProficiencyState } from '@/lib/character/classProficiencySelections'
 import { EPIC_BOON_LEVEL } from '@/lib/character/epicBoonSlots'
@@ -35,19 +48,14 @@ import { getGuidedSubclassFeatures } from './guidedSubclassFeatures'
 
 function spellsByOwner(context: CharacterCalculationContext) {
   const { character } = context
-  const spells = new Map<string, { reference: string; detail: string }>()
-  const sources = buildSpellSelectionSourceMap({
-    spellProfiles: character.spells.spellProfiles,
-    ledger: character.provenance,
-    choices: character.managedClassSpellChoices,
-    classProgression: character.classProgression,
-  })
+  const spells = new Map<string, { reference: string; owner: string }>()
   for (const profile of character.spells.spellProfiles) {
     const entry = findClassReference(
       { name: profile.className, source: profile.classSource },
       character.classProgression,
     )
-    const profileLabel = `${profile.className ?? getSpellProfileDisplayLabel(profile)}${profile.classSource ? ` (${profile.classSource})` : ''}`
+    const label = profile.className ?? getSpellProfileDisplayLabel(profile)
+    const owner = profile.classSource ? label + ' (' + profile.classSource + ')' : label
     for (const [status, references] of [
       ['Cantrip', profile.cantrips],
       ['Known', profile.spellsKnown],
@@ -57,13 +65,9 @@ function spellsByOwner(context: CharacterCalculationContext) {
     ] as const) {
       for (const reference of references) {
         const referenceKey = getSpellReferenceKey(reference)
-        const owner = sources.get(`${profile.id}|${reference}`) ?? profileLabel
-        spells.set(JSON.stringify([profile.id, referenceKey, status]), {
-          reference,
-          detail: `${status} · ${owner}`,
-        })
+        spells.set(JSON.stringify([profile.id, referenceKey, status]), { reference, owner })
         if (!entry || profile.type !== 'class') continue
-        const tags = character.provenance.spells[normalizeKey(reference)] ?? []
+        const tags = character.provenance.spells[getSpellNameKey(reference)] ?? []
         for (const tag of tags) {
           const printedOwner =
             tag.sourceType === 'class'
@@ -80,7 +84,6 @@ function spellsByOwner(context: CharacterCalculationContext) {
           ) {
             continue
           }
-          const ownerSource = tag.sourceRef ? ` (${tag.sourceRef})` : ''
           spells.set(
             JSON.stringify([
               profile.id,
@@ -90,7 +93,7 @@ function spellsByOwner(context: CharacterCalculationContext) {
               normalizeOwnerIdentity(tag.sourceRef),
               tag.grantVariant,
             ]),
-            { reference, detail: `Grant from ${tag.sourceName}${ownerSource}` },
+            { reference, owner: printedOwner.name },
           )
         }
       }
@@ -100,7 +103,7 @@ function spellsByOwner(context: CharacterCalculationContext) {
     if (!cast.active || !cast.castOnly) continue
     spells.set(
       JSON.stringify([cast.owner, cast.target, cast.level, getSpellReferenceKey(cast.reference)]),
-      { reference: cast.reference, detail: `Cast only · ${cast.featureName}` },
+      { reference: cast.reference, owner: cast.featureName },
     )
   }
   return spells
@@ -154,19 +157,27 @@ export function GuidedLevelUpReview({
   )
   const oldLevel = getTotalCharacterLevel(character)
   const newLevel = getTotalCharacterLevel(projected)
-  const changes: { key?: string; label: string; from: string | number; to: string | number }[] = []
+  const changes: {
+    key?: string
+    label: string
+    from: string | number
+    to: string | number
+    icon?: Icon
+  }[] = []
   if (!levelPreview) {
     changes.push(
-      { label: 'Character level', from: oldLevel, to: newLevel },
-      { label: `${rules.name} class level`, from: classLevel - 1, to: classLevel },
+      { label: 'Character level', from: oldLevel, to: newLevel, icon: TrendUp },
+      { label: `${rules.name} class level`, from: classLevel - 1, to: classLevel, icon: TrendUp },
     )
-    if (showHitPoints) changes.push({ label: 'Maximum HP', from: previousHP, to: projectedHP })
+    if (showHitPoints)
+      changes.push({ label: 'Maximum HP', from: previousHP, to: projectedHP, icon: Heart })
   }
   const oldProficiency = getProficiencyBonus(oldLevel)
   const newProficiency = getProficiencyBonus(newLevel)
   if (oldProficiency !== newProficiency) {
     changes.push({
       label: 'Proficiency bonus',
+      icon: Medal,
       from: `+${oldProficiency}`,
       to: `+${newProficiency}`,
     })
@@ -174,7 +185,8 @@ export function GuidedLevelUpReview({
   for (const ability of ABILITY_NAMES) {
     const from = before.abilityScores.total[ability]
     const to = after.abilityScores.total[ability]
-    if (from !== to) changes.push({ label: ability[0].toUpperCase() + ability.slice(1), from, to })
+    if (from !== to)
+      changes.push({ label: ability[0].toUpperCase() + ability.slice(1), from, to, icon: TrendUp })
   }
   for (const [label, pool] of [
     ['Spell slots', 'mergedSharedWithUsage'],
@@ -183,7 +195,8 @@ export function GuidedLevelUpReview({
     for (let level = 1; level <= 9; level += 1) {
       const from = before.classCasting.slots[pool][level]?.max ?? 0
       const to = after.classCasting.slots[pool][level]?.max ?? 0
-      if (from !== to) changes.push({ label: `${label} · level ${level}`, from, to })
+      if (from !== to)
+        changes.push({ label: `${label} · level ${level}`, from, to, icon: MagicWand })
     }
   }
 
@@ -370,27 +383,35 @@ export function GuidedLevelUpReview({
   )
   const oldSpells = spellsByOwner(before)
   const newSpells = spellsByOwner(after)
-  const spellChanges = new Map<string, { label: string; details: Set<string> }>()
+  type SpellChange = { name: string; owners: Set<string> }
+  const spellChanges = {
+    Added: new Map<string, SpellChange>(),
+    Removed: new Map<string, SpellChange>(),
+  }
+  const describeSpellChange = ({ name, owners }: SpellChange) =>
+    owners.size ? name + ' · ' + [...owners].join(' / ') : name
   for (const [action, current, other, context] of [
     ['Added', newSpells, oldSpells, after],
     ['Removed', oldSpells, newSpells, before],
   ] as const) {
-    for (const [key, { reference, detail }] of current) {
+    const otherPrintings = new Set(
+      [...other.values()].map(({ reference }) => getSpellReferenceKey(reference)),
+    )
+    for (const [key, { reference, owner }] of current) {
       if (other.has(key)) continue
       const printing = getSpellReferenceKey(reference)
-      const groupKey = `${action}|${printing}`
-      const existing = spellChanges.get(groupKey)
-      if (existing) {
-        existing.details.add(detail)
-      } else {
-        const { name, source } = parseSpellReference(reference)
-        const spellName =
-          resolveSpellReference(reference, context.lookups.primary.spellsByKey ?? {})?.name ?? name
-        spellChanges.set(groupKey, {
-          label: `${action} ${spellName}${source ? ` (${source.toUpperCase()})` : ''}`,
-          details: new Set([detail]),
-        })
+      const change = spellChanges[action].get(printing)
+      if (change) {
+        if (otherPrintings.has(printing)) change.owners.add(owner)
+        continue
       }
+      const { name, source } = parseSpellReference(reference)
+      const spellName =
+        resolveSpellReference(reference, context.lookups.primary.spellsByKey ?? {})?.name ?? name
+      spellChanges[action].set(printing, {
+        name: source ? spellName + ' (' + source.toUpperCase() + ')' : spellName,
+        owners: new Set(otherPrintings.has(printing) ? [owner] : []),
+      })
     }
   }
 
@@ -479,11 +500,18 @@ export function GuidedLevelUpReview({
         value: values.join(', '),
       })
     }
-    for (const [key, { label }] of spellChanges) {
-      rows.push({ key: `spell:${key}`, label, matchLabel: normalizeKey(label) })
+    for (const [action, spells] of Object.entries(spellChanges)) {
+      for (const [printing, change] of spells) {
+        const label = action + ' ' + describeSpellChange(change)
+        rows.push({
+          key: JSON.stringify(['spell', action, printing]),
+          label,
+          matchLabel: normalizeKey(change.name),
+        })
+      }
     }
     return rows.length ? (
-      <dl className={`${guidedLevelSurface} divide-y divide-border text-sm`}>
+      <dl className="divide-y divide-border text-sm">
         {[...new Map(rows.map((row) => [row.key, row])).values()].map(({ key, label, value }) => (
           <div key={key} className={guidedLevelRow}>
             <dt>{label}</dt>
@@ -494,7 +522,7 @@ export function GuidedLevelUpReview({
         ))}
       </dl>
     ) : (
-      <p className="text-sm text-muted-foreground">
+      <p className="px-3 py-2.5 text-sm text-muted-foreground">
         This level has no additional features or choices.
       </p>
     )
@@ -505,9 +533,18 @@ export function GuidedLevelUpReview({
       {changes.length > 0 && (
         <dl className={`${guidedLevelSurface} divide-y divide-border`}>
           {[...new Map(changes.map((change) => [JSON.stringify(change), change]))].map(
-            ([key, { label, from, to }]) => (
+            ([key, { label, from, to, icon: ChangeIcon }]) => (
               <div key={key} className={guidedLevelRow}>
-                <dt>{label}</dt>
+                <dt className="flex items-center gap-2">
+                  {ChangeIcon && (
+                    <ChangeIcon
+                      className="size-4 shrink-0 text-primary"
+                      weight="duotone"
+                      aria-hidden
+                    />
+                  )}
+                  {label}
+                </dt>
                 <dd className="font-semibold tabular-nums text-primary">
                   {from} → {to}
                 </dd>
@@ -519,6 +556,7 @@ export function GuidedLevelUpReview({
       {(subclass || features.length > 0) && (
         <GuidedLevelUpItem
           title="Gained features"
+          icon={<BookOpen className="size-4" weight="duotone" aria-hidden />}
           summary={
             <ul className="list-inside list-disc text-muted-foreground">
               {subclass && (
@@ -536,6 +574,7 @@ export function GuidedLevelUpReview({
       {(chosenOptions.length > 0 || newFeats.length > 0 || disciplineChanges.length > 0) && (
         <GuidedLevelUpItem
           title="Selected options"
+          icon={<Star className="size-4" weight="duotone" aria-hidden />}
           summary={
             <ul className="list-inside list-disc text-muted-foreground">
               {disciplineChanges.map(({ classLevel, from, to }) => (
@@ -562,18 +601,22 @@ export function GuidedLevelUpReview({
           }
         />
       )}
-      {spellChanges.size > 0 && (
+      {(spellChanges.Added.size > 0 || spellChanges.Removed.size > 0) && (
         <GuidedLevelUpItem
           title="Spell changes"
+          icon={<MagicWand className="size-4" weight="duotone" aria-hidden />}
           summary={
-            <ul className="divide-y divide-border">
-              {[...spellChanges].map(([key, { label, details }]) => (
-                <li key={key} className="py-2">
-                  <div className="font-medium">{label}</div>
-                  <div className="text-xs text-muted-foreground">{[...details].join(' / ')}</div>
-                </li>
-              ))}
-            </ul>
+            <dl className="space-y-1 text-muted-foreground">
+              {Object.entries(spellChanges).map(
+                ([action, spells]) =>
+                  spells.size > 0 && (
+                    <div className="flex flex-wrap gap-x-2" key={action}>
+                      <dt className="font-medium text-foreground">{action}</dt>
+                      <dd>{[...spells.values()].map(describeSpellChange).join(', ')}</dd>
+                    </div>
+                  ),
+              )}
+            </dl>
           }
         />
       )}
@@ -581,6 +624,7 @@ export function GuidedLevelUpReview({
         <GuidedLevelUpItem
           warning
           title="New or changed choices"
+          icon={<WarningCircle className="size-4" weight="duotone" aria-hidden />}
           summary={
             <>
               <ul className="list-inside list-disc text-muted-foreground">

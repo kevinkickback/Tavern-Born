@@ -11,6 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { getClassLevelSpellReplacement } from '@/lib/5etools/classCastingRules'
 import { getClassicSorcererReplacementRule } from '@/lib/5etools/classicSorcererBonusSpells'
 import { getClericArcanaSpellRule } from '@/lib/5etools/clericArcanaSpells'
 import { getSavantSpellbookGain } from '@/lib/5etools/savantSpellbookRules'
@@ -34,6 +35,7 @@ import {
   allowsManagedSpellListBypass,
   getManagedClassSpellFeatureLabel,
   getManagedClassSpellOwnerEntry,
+  getManagedSpellChoicesAtGain,
   managedClassSpellId,
   managedClassSpellUniquenessGroup,
 } from '@/lib/character/managedClassSpellIdentity'
@@ -70,6 +72,7 @@ interface Props {
   /** Slots that share an owner, pool and earned level, ready to be filled together. */
   acquisitionSlots?: readonly [ManagedClassSpellSlot, ...ManagedClassSpellSlot[]]
   editSlots?: readonly ManagedClassSpellSlot[]
+  showReplacements?: boolean
   returnFocusRef?: RefObject<HTMLElement | null>
 }
 
@@ -86,6 +89,7 @@ export function ManagedClassSpellsDialog({
   onFinish,
   acquisitionSlots,
   editSlots,
+  showReplacements = true,
   returnFocusRef,
 }: Props) {
   // The opening snapshot owns expected lifetimes until Finish or Cancel.
@@ -102,13 +106,22 @@ export function ManagedClassSpellsDialog({
             effectiveSpellProfiles: context?.independentSpellProfiles,
           }),
           ...statuses
-            .filter(({ choice }) => getManagedClassSpellOwnerEntry(choice.slot, [entry]))
+            .filter(
+              ({ choice }) =>
+                !choice.cleared && getManagedClassSpellOwnerEntry(choice.slot, [entry]),
+            )
             .map(({ choice }) => choice.slot),
         ].map((slot) => [managedClassSpellId(slot), slot]),
       ).values(),
     ]
     const rows = slots
-      .filter((slot) => slot[3] === level)
+      .filter(
+        (slot) =>
+          slot[3] === level &&
+          (showReplacements ||
+            (slot[1] !== 'subclass-spell-replacement' &&
+              slot[1] !== 'class-level-spell-replacement')),
+      )
       .map((slot) => {
         const old = character.managedClassSpellChoices?.find(
           (choice) => managedClassSpellId(choice.slot) === managedClassSpellId(slot),
@@ -116,7 +129,7 @@ export function ManagedClassSpellsDialog({
         return {
           slot,
           old,
-          target: old?.target,
+          target: old?.cleared ? undefined : old?.target,
           policy: old?.policy ?? ('default' as ClassSpellSelectionPolicy),
         }
       })
@@ -129,6 +142,41 @@ export function ManagedClassSpellsDialog({
     }
   })
   const { rows, specialtySlots, bookEdits } = draft
+  const levelReplacementRows = rows.filter(
+    ({ slot }) => slot[1] === 'class-level-spell-replacement',
+  )
+  const levelReplacementGroups = new Map<string, typeof levelReplacementRows>()
+  for (const row of levelReplacementRows) {
+    const label = getManagedClassSpellFeatureLabel(row.slot) ?? 'Replace a spell'
+    levelReplacementGroups.set(label, [...(levelReplacementGroups.get(label) ?? []), row])
+  }
+  const [outgoingSlots, setOutgoingSlots] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      levelReplacementRows.flatMap(({ slot, old }) =>
+        old && !old.cleared
+          ? [
+              [
+                getManagedClassSpellFeatureLabel(slot) ?? 'Replace a spell',
+                managedClassSpellId(slot),
+              ],
+            ]
+          : [],
+      ),
+    ),
+  )
+  const changeOutgoing = (label: string, id: string) => {
+    setOutgoingSlots((current) => ({ ...current, [label]: id }))
+    setDraft((current) => ({
+      ...current,
+      rows: current.rows.map((row) =>
+        row.slot[1] === 'class-level-spell-replacement' &&
+        getManagedClassSpellFeatureLabel(row.slot) === label &&
+        managedClassSpellId(row.slot) !== id
+          ? { ...row, target: undefined }
+          : row,
+      ),
+    }))
+  }
   const [replacementOrdinal, setReplacementOrdinal] = useState(
     () => rows.find((row) => row.slot[1] === 'subclass-spell-replacement' && row.old)?.slot[4],
   )
@@ -224,6 +272,7 @@ export function ManagedClassSpellsDialog({
   const selected = pickerIndex === null ? undefined : rows[pickerIndex]
   const isBookSpecialty = selected?.slot[1] === 'class-spellbook-specialty'
   const isBonusReplacement = selected?.slot[1] === 'subclass-spell-replacement'
+  const isClassLevelReplacement = selected?.slot[1] === 'class-level-spell-replacement'
   const savantGain = selected ? getSavantSpellbookGain(selected.slot) : undefined
   const selectedArcana = selected ? getClericArcanaSpellRule(selected.slot) : undefined
   const allowClassListBypass = !!selected && allowsManagedSpellListBypass(selected.slot)
@@ -246,8 +295,8 @@ export function ManagedClassSpellsDialog({
       selected &&
       (isBookSpecialty
         ? specialtyPools.get(managedClassSpellId(selected.slot))
-        : getManagedClassSpellPool(character, selected.slot, context)),
-    [character, selected, context, isBookSpecialty, specialtyPools],
+        : getManagedClassSpellPool(character, selected.slot, context, statuses)),
+    [character, selected, context, isBookSpecialty, specialtyPools, statuses],
   )
   const transcription =
     selected && isInvocationRitualTranscriptionSlot(selected.slot)
@@ -260,8 +309,12 @@ export function ManagedClassSpellsDialog({
       ? `Add one ${pool.schools.map(getSchoolName).join(' or ')} spell of up to ${getOrdinalForm(savantGain.tier)} level from the Wizard spell list to your spellbook.`
       : undefined
   const scoped = new Set(rows.map((row) => managedClassSpellId(row.slot)))
+  const peerChoices =
+    selected && selected.slot[1] !== 'class-level-spell-replacement'
+      ? getManagedSpellChoicesAtGain(opening.managedClassSpellChoices ?? [], selected.slot)
+      : (opening.managedClassSpellChoices ?? [])
   const peers = new Set([
-    ...(opening.managedClassSpellChoices ?? [])
+    ...peerChoices
       .filter(
         (choice) =>
           !scoped.has(managedClassSpellId(choice.slot)) &&
@@ -387,6 +440,35 @@ export function ManagedClassSpellsDialog({
             </DialogDescription>
           </DialogHeader>
           <div className="max-h-[60vh] space-y-3 overflow-y-auto">
+            {[...levelReplacementGroups].map(([label, options]) => (
+              <label
+                key={label}
+                className="block space-y-1 rounded-lg border p-3 text-sm font-medium"
+              >
+                <span>{label}</span>
+                <select
+                  className="w-full rounded border bg-background p-2 text-sm"
+                  value={outgoingSlots[label] ?? ''}
+                  onChange={(event) => changeOutgoing(label, event.currentTarget.value)}
+                >
+                  <option value="">Keep current choices</option>
+                  {options.map(({ slot }) => {
+                    const swap = getClassLevelSpellReplacement(slot)
+                    if (!swap) return null
+                    const { name, source } = parseSpellReference(swap.outgoing)
+                    const printed = Object.values(context?.spellsByKey ?? {}).find(
+                      (spell) => getSpellReferenceKey(spell.name, spell.source) === swap.outgoing,
+                    )
+                    const id = managedClassSpellId(slot)
+                    return (
+                      <option key={id} value={id}>
+                        {printed?.name ?? name} ({source?.toUpperCase()})
+                      </option>
+                    )
+                  })}
+                </select>
+              </label>
+            ))}
             {replacementOptions.length > 0 && (
               <div className="space-y-1 rounded-lg border p-3">
                 <label className="block text-sm font-medium" htmlFor={bonusSpellId}>
@@ -420,8 +502,16 @@ export function ManagedClassSpellsDialog({
               </div>
             )}
             {rows.map((row, index) => {
-              const replacement = row.slot[1] === 'subclass-spell-replacement'
-              if (replacement && row.slot[4] !== replacementOrdinal) return null
+              const levelReplacement = row.slot[1] === 'class-level-spell-replacement'
+              if (
+                levelReplacement &&
+                outgoingSlots[getManagedClassSpellFeatureLabel(row.slot) ?? 'Replace a spell'] !==
+                  managedClassSpellId(row.slot)
+              )
+                return null
+              const replacement = levelReplacement || row.slot[1] === 'subclass-spell-replacement'
+              if (!levelReplacement && replacement && row.slot[4] !== replacementOrdinal)
+                return null
               const isSpecialty = row.slot[1] === 'class-spellbook-specialty'
               const specialtyPreview = isSpecialty ? bookPreview : undefined
               const slotId = managedClassSpellId(row.slot)
@@ -505,19 +595,21 @@ export function ManagedClassSpellsDialog({
                       )}
                     </div>
                     <div className="flex shrink-0 gap-2">
-                      {(!transcription || row.slot[3] === entry.levels) && (
+                      {((!transcription && !levelReplacement) || row.slot[3] === entry.levels) && (
                         <Button size="sm" variant="outline" onClick={() => openPicker(index)}>
                           {row.target ? 'Change' : 'Choose'}
                         </Button>
                       )}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={!row.target}
-                        onClick={() => update(index, { target: undefined })}
-                      >
-                        Clear
-                      </Button>
+                      {!levelReplacement && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={!row.target}
+                          onClick={() => update(index, { target: undefined })}
+                        >
+                          Clear
+                        </Button>
+                      )}
                     </div>
                   </div>
                 </fieldset>
@@ -538,7 +630,16 @@ export function ManagedClassSpellsDialog({
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button onClick={confirm}>Finish</Button>
+            <Button
+              disabled={levelReplacementRows.some(
+                (row) =>
+                  outgoingSlots[getManagedClassSpellFeatureLabel(row.slot) ?? 'Replace a spell'] ===
+                    managedClassSpellId(row.slot) && !row.target,
+              )}
+              onClick={confirm}
+            >
+              Finish
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -555,7 +656,7 @@ export function ManagedClassSpellsDialog({
           title={
             pickLimit > 1
               ? `Choose up to ${pickLimit} ${pickLabel}s`
-              : isBonusReplacement
+              : isBonusReplacement || isClassLevelReplacement
                 ? 'Choose a replacement spell'
                 : selectedArcana
                   ? `Choose level ${selectedArcana.rank} spell ${selected.slot[4] + 1}`

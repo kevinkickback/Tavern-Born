@@ -573,12 +573,15 @@ test('Guided Level Up requires a manual-rule hit die result and saves only appli
   const openReview = async () => {
     await header.getByRole('button', { name: 'Level up character' }).click()
     await wizard.getByRole('button', { name: 'Next', exact: true }).click()
-    await wizard.getByRole('button', { name: 'Review level' }).click()
     await expect(apply).toBeDisabled()
   }
 
   const before = await savedCharacter()
   await openReview()
+  await wizard.getByRole('button', { name: 'Back', exact: true }).click()
+  await expect(wizard.getByRole('region', { name: 'Level gains', exact: true })).toBeVisible()
+  await wizard.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(result).toBeVisible()
   await result.fill('11')
   await expect(apply).toBeDisabled()
   await result.fill('7')
@@ -682,14 +685,19 @@ test('Guided Level Up previews and requires a subclass before continuing', async
   await expect(wizard.getByText(/Gains at level 3.*Improved Critical/)).toBeVisible()
   await wizard.screenshot({ path: testInfo.outputPath('guided-subclass-picker.png') })
   await expect(next).toBeEnabled()
+  const subclassBounds = await wizard.boundingBox()
   await next.click()
+  await expect(wizard.getByRole('button', { name: 'Apply level' })).toBeInViewport()
+  const reviewBounds = await wizard.boundingBox()
+  expect(reviewBounds?.height).toBe(subclassBounds?.height)
+  expect(reviewBounds?.width).toBe(subclassBounds?.width)
   await wizard.getByRole('button', { name: 'Back', exact: true }).click()
   await changeSubclass.click()
   await expect(champion).toHaveAttribute('aria-pressed', 'true')
   await picker.press('Escape')
   await expect(changeSubclass).toBeFocused()
   await next.click()
-  await wizard.getByRole('button', { name: 'Review level' }).click()
+  await expect(wizard.getByRole('button', { name: 'Apply level' })).toBeVisible()
   expect(
     characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
       .classProgression,

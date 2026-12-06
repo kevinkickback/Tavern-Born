@@ -13,7 +13,10 @@ import type { Spell5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import type { ManagedClassSpellChoice, ManagedClassSpellSlot } from '@/types/classCasting'
 import { type ManagedClassSpellContext, permitted, sources } from './classSpellAuthority'
-import { getManagedClassSpellOwnerEntry } from './managedClassSpellIdentity'
+import {
+  getManagedClassSpellOwnerEntry,
+  getManagedSpellChoicesAtGain,
+} from './managedClassSpellIdentity'
 
 type Rule = NonNullable<ReturnType<typeof getClassicSorcererReplacementRule>>
 const replacementDomain = 'subclass-spell-replacement'
@@ -77,6 +80,7 @@ export function replaySorcererBonusSpellReplacements(
   targets: ReadonlyMap<string, Spell5e | undefined>,
   context?: ManagedClassSpellContext,
   before = 21,
+  knowsOrdinary?: (address: ManagedClassSpellSlot, name: string) => boolean,
 ) {
   const current = new Map<number, ManagedClassSpellChoice>()
   const statuses = new Map<ManagedClassSpellChoice, string | undefined>()
@@ -94,14 +98,13 @@ export function replaySorcererBonusSpellReplacements(
         2 * Math.floor(ordinal / 2) + 1 <= address[3] &&
         getSpellNameKey(current.get(ordinal)?.target.name ?? reference) === name,
     ) ||
-    (character.managedClassSpellChoices ?? []).some(
-      (choice) =>
-        choice.slot[1] === 'class-known' &&
-        choice.slot[0][1] === slot[0][1] &&
-        choice.slot[0][2] === slot[0][2] &&
-        choice.slot[3] <= address[3] &&
-        getSpellNameKey(choice.target.name) === name,
-    )
+    (knowsOrdinary?.(address, name) ??
+      getManagedSpellChoicesAtGain(character.managedClassSpellChoices ?? [], address).some(
+        (choice) =>
+          choice.slot[1] === 'class-known' &&
+          choice.slot[3] <= address[3] &&
+          getSpellNameKey(choice.target.name) === name,
+      ))
   for (const choice of choices) {
     const rule = getClassicSorcererReplacementRule(choice.slot)
     const key = getSpellReferenceKey(choice.target.name, choice.target.source)
@@ -127,10 +130,18 @@ export function getSorcererBonusSpellReplacementPool(
   character: Character,
   slot: ManagedClassSpellSlot,
   context?: ManagedClassSpellContext,
+  knowsOrdinary?: (address: ManagedClassSpellSlot, name: string) => boolean,
 ) {
   const targets = indexSorcererReplacementTargets(context)
   const rule = getClassicSorcererReplacementRule(slot)
-  const prior = replaySorcererBonusSpellReplacements(character, slot, targets, context, slot[3])
+  const prior = replaySorcererBonusSpellReplacements(
+    character,
+    slot,
+    targets,
+    context,
+    slot[3],
+    knowsOrdinary,
+  )
   const allowed = sources(character)
   const spells =
     rule && prior.entry

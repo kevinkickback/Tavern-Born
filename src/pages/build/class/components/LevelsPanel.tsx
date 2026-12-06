@@ -450,7 +450,9 @@ export function BuildClassLevelsPanel({
         row.choice.slot[3] === lv,
     )
     const selectedSpellCount = activeSpellsAtGain.filter(
-      (row) => row.choice.slot[1] !== 'subclass-spell-replacement',
+      (row) =>
+        row.choice.slot[1] !== 'subclass-spell-replacement' &&
+        row.choice.slot[1] !== 'class-level-spell-replacement',
     ).length
     const pendingSpellChoices = spellGain
       ? Math.max(0, countSpellGainChoices(spellGain) - selectedSpellCount)

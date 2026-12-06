@@ -171,7 +171,7 @@ export function ManualEffectsForm({ showHeader = true }: { showHeader?: boolean 
         </header>
       )}
 
-      <section className="grid gap-3 border-y border-border py-4 sm:grid-cols-2">
+      <section className="grid gap-3 border-t border-border py-4 sm:grid-cols-2">
         <div className="space-y-1.5 sm:col-span-2">
           <Label htmlFor={labelId}>What caused it?</Label>
           <Input

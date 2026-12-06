@@ -1,4 +1,7 @@
-import { isManagedClassSpellProfile } from '@/lib/character/managedClassSpellIdentity'
+import {
+  getManagedClassSpellDomain,
+  isManagedClassSpellProfile,
+} from '@/lib/character/managedClassSpellIdentity'
 import type { ManagedClassSpellStatus } from '@/lib/character/managedClassSpells'
 import type { ClassFixedSpellStatus } from '@/lib/character/optionalClassFixedSpells'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
@@ -13,9 +16,10 @@ export function hasActiveMysticArcanum(
 ): boolean {
   const key = getSpellReferenceKey(reference)
   return statuses.some(
-    ({ active, choice }) =>
+    ({ active, choice, supersededAt }) =>
       active &&
-      choice.slot[1] === 'class-arcanum' &&
+      supersededAt === undefined &&
+      getManagedClassSpellDomain(choice.slot) === 'class-arcanum' &&
       isManagedClassSpellProfile(choice.slot, profile) &&
       getSpellReferenceKey(choice.target.name, choice.target.source) === key,
   )
@@ -32,6 +36,7 @@ export function getManagedSpellCastingNotes(
     ...new Set(
       statuses.flatMap((status) =>
         status.active &&
+        status.supersededAt === undefined &&
         status.castingNote &&
         (!profile || isManagedClassSpellProfile(status.choice.slot, profile)) &&
         getSpellReferenceKey(status.choice.target.name, status.choice.target.source) === key

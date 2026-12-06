@@ -56,6 +56,7 @@ export function BuildClassSpellSection({
         spellGain.spellbookSpecialty &&
           `${spellGain.spellbookSpecialty.name} (${spellGain.spellbookSpecialty.count} choices)`,
         spellGain.canSwap && 'Optional bonus spell replacement',
+        spellGain.hasClassLevelReplacement && 'Spell replacement',
         hasRitualBook &&
           (spellGain.canTranscribeRituals ? 'Transcribe rituals' : 'Review transcribed rituals'),
       ]
@@ -65,7 +66,9 @@ export function BuildClassSpellSection({
       ? 'Transcribe rituals you’ve found'
       : spellGain.hasTranscribedRituals
         ? 'Review transcribed rituals'
-        : 'Replace one bonus spell'
+        : spellGain.hasClassLevelReplacement
+          ? 'Review the spell replacement at this level'
+          : 'Replace one bonus spell'
 
   return (
     <RaceChoiceRow
