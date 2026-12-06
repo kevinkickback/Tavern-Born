@@ -1,7 +1,7 @@
 import { getFeatureTypes } from '@/lib/5etools/classData'
 import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSetupRules'
 import { decodeProficiencyOption } from '@/lib/5etools/classProficiencyIdentity'
-import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
+import { type EntityLookupSet, resolveRaceReference } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
@@ -19,6 +19,7 @@ import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoic
 import { getNormalizedItemTraits } from '@/lib/calculations/itemClassification'
 import { hasArmorProficiency } from '@/lib/calculations/itemEquippable'
 import { is2024OriginLanguageChoice, isCommonLanguage } from '@/lib/calculations/languageOrigin'
+import { normalizeRaceSelectionForOriginSystem } from '@/lib/calculations/originSystem'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { formatSpellReference, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { isSpellOnClassList } from '@/lib/calculations/spellProfiles'
@@ -65,8 +66,11 @@ import {
 } from '@/lib/character/toolProficiencyChoices'
 import { getFixedFeatOptionKey } from '@/lib/featGrants'
 import type { ProficiencyBlockDomain } from '@/lib/provenance/applyProficiencyBlocks'
+import { applyRaceGrants } from '@/lib/provenance/applyRaceGrants'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import { emptyProvenance } from '@/lib/provenance/ledger'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import { resolveRaceGrantFilterOptions } from '@/lib/provenance/raceGrantFilterOptions'
 import { isSelectedRaceOwner } from '@/lib/provenance/raceOwnership'
 import type { ChoiceRecord, SourceTag } from '@/lib/provenance/types'
 import type { Feat5e, GameData, Item5e, OptionalFeatureLike, Spell5e } from '@/types/5etools'
@@ -643,6 +647,35 @@ export function getCreatorRaceProficiencyReader(
   }
 }
 
+function getCurrentRaceEquipmentChoices(character: Character, rules: CreatorChoiceCatalog) {
+  const { parentRace, subraceData } = resolveRaceReference(
+    {
+      name: character.race,
+      source: character.raceSource,
+      subraceName: character.subrace,
+      subraceSource: character.subraceSource,
+    },
+    { racesByKey: buildRaceLookup(rules.races) },
+  )
+  if (!parentRace || parentRace.sourceIdentityConflict || subraceData?.sourceIdentityConflict)
+    return []
+  if (character.subrace && !subraceData) return []
+  const { race, subrace } = normalizeRaceSelectionForOriginSystem(
+    parentRace,
+    subraceData,
+    character.originSystem,
+  )
+  if (!race) return []
+  return applyRaceGrants(
+    race,
+    subrace,
+    emptyProvenance(),
+    (domain, fromFilter) => resolveRaceGrantFilterOptions(domain, fromFilter, rules),
+    0,
+    { suppressAbilityGrants: true, suppressLanguageGrants: true },
+  ).choices.filter(({ domain }) => domain === 'armor' || domain === 'weapons')
+}
+
 export function getCreatorChoiceGroups(
   character: Character,
   rules: CreatorChoiceCatalog,
@@ -698,6 +731,12 @@ export function getCreatorChoiceGroups(
     ? new Set(getCurrentWeaponProficiencies(effective, rules.classes).map(normalizeKey))
     : undefined
   const equipment = new Map<string, Item5e[]>()
+  const equipmentChoices =
+    isRace && scopedChoices.some(({ domain }) => domain === 'weapons' || domain === 'armor')
+      ? new Map(
+          getCurrentRaceEquipmentChoices(character, rules).map((choice) => [choice.id, choice]),
+        )
+      : undefined
   if (currentWeapons || scopedChoices.some(({ domain }) => domain === 'armor')) {
     for (const item of [...rules.itemsBase, ...rules.items]) {
       const key = normalizeKey(item.name)
@@ -726,11 +765,13 @@ export function getCreatorChoiceGroups(
     const pool =
       domain === 'tools'
         ? (tools.find((slot) => slot.id === id)?.options ?? [])
-        : choice.optionPool.length
-          ? choice.optionPool
-          : domain === 'skills'
-            ? ALL_SKILLS
-            : []
+        : equipmentChoices && (domain === 'armor' || domain === 'weapons')
+          ? (equipmentChoices.get(id)?.optionPool ?? [])
+          : choice.optionPool.length
+            ? choice.optionPool
+            : domain === 'skills'
+              ? ALL_SKILLS
+              : []
     const current = currentProficiencies(domain)
     const owned = new Set([...current, ...choice.selected].map(normalizeKey))
     const covers = (proficiencies: string[], name: string) => {

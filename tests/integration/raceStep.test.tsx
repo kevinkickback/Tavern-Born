@@ -54,7 +54,9 @@ describe('RaceStep', () => {
           classes: [],
           feats: [],
           items: [],
-          itemsBase: [],
+          itemsBase: available
+            ? [{ name: 'Longsword', source: 'PHB', weaponCategory: 'martial', type: 'M' }]
+            : [],
           languages: [],
           optionalfeatures: [],
           races: [race],

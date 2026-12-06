@@ -221,9 +221,8 @@ export function CharacterCreationWizard({
       resolveRaceGrantFilterOptions(domain, fromFilter, {
         items: wizardData.items,
         itemsBase: wizardData.itemsBase,
-        allowedSources: characterData.allowedSources,
       }),
-    [wizardData.items, wizardData.itemsBase, characterData.allowedSources],
+    [wizardData.items, wizardData.itemsBase],
   )
   const preferNewerPrintingsAvailable = useMemo(() => {
     if (!gameData) return false

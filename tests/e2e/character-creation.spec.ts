@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { PDFDocument, PDFTextField } from '@cantoo/pdf-lib'
-import { expect, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 import { parseBackgrounds, parseFeats, parseItems } from '@/lib/5etools/parsers/basic'
 import { parseRaces } from '@/lib/5etools/parsers/races'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
@@ -2445,6 +2445,156 @@ test('configured Mage of High Sorcery changes its moon and reopens both feat spe
   )
   expect(form.getTextField('SpellcastingAbility 2').getText()).toBe('Wisdom')
 })
+
+for (const [edition, core, raceSource] of [
+  ['2014', 'PHB', 'ERLW'],
+  ['2024', 'XPHB', 'VGM'],
+] as const) {
+  test(`${edition} legacy Hobgoblin uses core martial weapons in Creator, Editor and PDF`, async ({
+    page,
+  }) => {
+    test.skip(!existsSync('data/items-base.json'), 'Configured 5etools data is required')
+    const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+    const races = parseRaces(read('races'), { deferResolutionErrors: true }) as Race5e[]
+    const hobgoblin = races.find(
+      ({ name, source }) => name === 'Hobgoblin' && source === raceSource,
+    )!
+    const itemsBase = (parseItems(read('items-base')) as GameData['itemsBase']).filter(({ name }) =>
+      ['Longsword', 'Rapier', 'Battleaxe', 'Dagger', 'Double-Bladed Scimitar'].includes(name),
+    )
+    const revised = edition === '2024'
+    const coreSource = revised
+      ? { abbreviation: core, name: 'Player’s Handbook (2024)', group: 'core', year: 2024 }
+      : CHARACTER_CREATION_GAME_DATA.sources[0]
+    const gameData: GameData = {
+      ...CHARACTER_CREATION_GAME_DATA,
+      races: [
+        hobgoblin,
+        { name: 'Human', source: core, size: ['M'], speed: 30, ...(revised && { edition: 'one' }) },
+      ],
+      classes: [
+        {
+          name: 'Wizard',
+          source: core,
+          hd: { faces: 6, number: 1 },
+          classFeatures: [],
+          classFeatureRefs: [],
+          ...(revised && { edition: 'one' }),
+        },
+      ],
+      backgrounds: [{ name: 'Acolyte', source: core, ...(revised && { edition: 'one' }) }],
+      itemsBase,
+      sources: [
+        coreSource,
+        {
+          abbreviation: 'ERLW',
+          name: 'Eberron: Rising from the Last War',
+          year: 2019,
+          group: 'setting',
+          hasCharacterOptions: true,
+        },
+        {
+          abbreviation: 'VGM',
+          name: 'Volo’s Guide to Monsters',
+          year: 2016,
+          group: 'supplement',
+          hasCharacterOptions: true,
+        },
+      ],
+    }
+    const name = `Martial Training ${edition}`
+    await page.goto('/')
+    await ensureStartupPromptResolved(page, `hobgoblin-${edition}`, gameData)
+    await page.getByRole('button', { name: 'New Character' }).first().click()
+    const creator = page.getByRole('dialog', { name: 'Create New Character' })
+    const next = creator.getByRole('button', { name: 'Next', exact: true })
+    await creator.getByLabel('Character Name').fill(name)
+    await next.click()
+    if (revised) await creator.getByRole('button', { name: /5\.5e Revised/ }).click()
+    await next.click()
+    for (const source of ['ERLW', 'VGM']) {
+      const book = creator.getByRole('button', { name: new RegExp(source) })
+      if ((await book.getAttribute('aria-pressed')) !== String(source === raceSource))
+        await book.click()
+    }
+    await next.click()
+    await creator.getByRole('button', { name: new RegExp(`Hobgoblin.*${raceSource}`) }).click()
+    const pick = async (scope: Page | Locator, index: number, name: string) => {
+      await scope
+        .getByRole('combobox', {
+          name: new RegExp(`Weapons.*Hobgoblin.*Choice ${index}`, 'i'),
+        })
+        .click()
+      await expect(page.getByRole('option', { name: 'Dagger', exact: true })).toHaveCount(0)
+      if (revised) {
+        await expect(
+          page.getByRole('option', { name: 'Double-Bladed Scimitar', exact: true }),
+        ).toHaveCount(0)
+      }
+      await page.getByRole('option', { name, exact: true }).click()
+    }
+    await pick(creator, 1, 'Longsword')
+    await pick(creator, 2, 'Rapier')
+    for (let step = 0; step < 3; step++) await next.click()
+    await creator.getByRole('tab', { name: 'Standard Array' }).click()
+    await next.click()
+    await creator.getByRole('button', { name: 'Create', exact: true }).click()
+    await expect(creator).toBeHidden()
+    const saved = async () =>
+      characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
+    await expect
+      .poll(async () => (await saved())?.proficiencies.weapons)
+      .toEqual(expect.arrayContaining(['Longsword', 'Rapier']))
+    const initial = await saved()
+    await seedAppState(page, {
+      sourcePath: `hobgoblin-${edition}`,
+      gameData,
+      characters: [
+        {
+          ...initial,
+          provenance: {
+            ...initial.provenance,
+            choices: initial.provenance.choices.map((choice) =>
+              choice.domain === 'weapons' && choice.sourceTag.sourceRef === raceSource
+                ? { ...choice, optionPool: [] }
+                : choice,
+            ),
+          },
+        },
+      ],
+    })
+    await page.reload()
+    await selectCharacterFromHome(page, name)
+    await page.goto('/#/build/race')
+    await pick(page, 1, 'Battleaxe')
+    await page.getByRole('button', { name: 'Save character', exact: true }).click()
+    await expect
+      .poll(async () => (await saved()).proficiencies.weapons)
+      .toEqual(expect.arrayContaining(['Battleaxe', 'Rapier']))
+    await page.getByRole('button', { name: 'Human', exact: true }).click()
+    await page.getByRole('button', { name: 'Hobgoblin', exact: true }).click()
+    await pick(page, 1, 'Battleaxe')
+    await pick(page, 2, 'Rapier')
+    await page.getByRole('button', { name: 'Save character', exact: true }).click()
+    await expect
+      .poll(async () => (await saved()).proficiencies.weapons)
+      .toEqual(expect.arrayContaining(['Battleaxe', 'Rapier']))
+    expect((await saved()).proficiencies.weapons).not.toContain('Longsword')
+    expect((await saved()).raceSource).toBe(raceSource)
+
+    await page.goto(`/#/character-sheet/${edition}/official`)
+    await page.getByRole('button', { name: 'Generate Preview' }).click()
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
+    const output = await PDFDocument.load(readFileSync(await (await download).path()))
+    const text = output
+      .getForm()
+      .getFields()
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+      .join(' ')
+    expect(text).toMatch(/Battleaxe[,\s]+Rapier/i)
+  })
+}
 
 test('Creator can continue when there are fewer legal replacements than overlaps', async ({
   page,
