@@ -40,6 +40,7 @@ import { getReadinessFocus } from '@/lib/navigation/readinessFocus'
 import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
 import { useCharacterStore } from '@/store/characterStore'
+import { BuildHistoryPane } from './BuildHistoryPane'
 
 const BuildChoiceEditor = lazy(() =>
   import('./BuildChoiceEditor').then(({ BuildChoiceEditor }) => ({ default: BuildChoiceEditor })),
@@ -263,8 +264,9 @@ function CharacterBuild({ characterId }: { characterId: string }) {
           compactPane={compactPane}
           onCompactPaneChange={setCompactPane}
           compactLeftLabel="Selections"
-          compactRightLabel="Details"
+          compactRightLabel="History"
           leftCollapseLabel="selections"
+          rightCollapseLabel="history"
           left={
             <section aria-label="Build selections" className="flex min-h-0 flex-1 flex-col">
               <WorkspacePaneHeader
@@ -530,7 +532,7 @@ function CharacterBuild({ characterId }: { characterId: string }) {
               </div>
             </section>
           }
-          right={null}
+          right={<BuildHistoryPane characterId={characterId} />}
         />
       </WorkspaceBody>
       {editing && currentEdit && character && (
