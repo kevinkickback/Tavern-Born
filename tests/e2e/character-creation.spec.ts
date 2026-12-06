@@ -2191,134 +2191,168 @@ test('configured Astral Drifter keeps its locked Cleric setup on a spell sheet f
   await expect(page.getByText('Toll the Dead', { exact: true })).toHaveCount(0)
 })
 
-test('configured Lorehold Student uses the two-cantrip pool and saves its chosen casting ability', async ({
-  page,
-}, info) => {
-  test.skip(!existsSync('data/spells/spells-phb.json'), 'Configured 5etools data is required')
-  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
-  const source = {
-    abbreviation: 'SCC',
-    name: 'Strixhaven: A Curriculum of Chaos',
-    year: 2021,
-    group: 'setting' as const,
-    hasCharacterOptions: true,
-  }
-  const backgrounds = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).filter(
-    ({ name, source }) => name === 'Lorehold Student' && source === 'SCC',
-  )
-  const feats = (parseFeats(read('feats')) as GameData['feats']).filter(
-    ({ name, source }) => name === 'Strixhaven Initiate' && source === 'SCC',
-  )
-  const spells = parseSpells(
-    read('spells/spells-phb').spell.filter(({ name }: { name: string }) =>
-      [
-        'Light',
-        'Sacred Flame',
-        'Thaumaturgy',
-        'Fire Bolt',
-        'Bless',
-        'Magic Missile',
-        'Dissonant Whispers',
-      ].includes(name),
-    ),
-    { sourceLookup: read('generated/gendata-spell-source-lookup') },
-  ) as GameData['spells']
-  const name = 'Lorehold Archivist'
-  const sourcePath = 'lorehold-configured'
-  await page.goto('/')
-  await seedAppState(page, {
-    sourcePath,
-    gameData: {
-      ...CHARACTER_CREATION_GAME_DATA,
-      backgrounds,
-      feats,
-      spells,
-      sources: [...CHARACTER_CREATION_GAME_DATA.sources, source],
-    },
+for (const [edition, core] of [
+  ['2014', 'PHB'],
+  ['2024', 'XPHB'],
+] as const) {
+  test(`${edition} configured Lorehold Student uses the two-cantrip pool and saves its chosen casting ability`, async ({
+    page,
+  }, info) => {
+    test.skip(!existsSync('data/spells/spells-phb.json'), 'Configured 5etools data is required')
+    const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+    const source = {
+      abbreviation: 'SCC',
+      name: 'Strixhaven: A Curriculum of Chaos',
+      year: 2021,
+      group: 'setting' as const,
+      hasCharacterOptions: true,
+    }
+    const backgrounds = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).filter(
+      ({ name, source }) => name === 'Lorehold Student' && source === 'SCC',
+    )
+    const feats = (parseFeats(read('feats')) as GameData['feats']).filter(
+      ({ name, source }) => name === 'Strixhaven Initiate' && source === 'SCC',
+    )
+    const spells = parseSpells(
+      ['phb', 'xphb']
+        .flatMap((source) => read(`spells/spells-${source}`).spell)
+        .filter(({ name }: { name: string }) =>
+          [
+            'Light',
+            'Sacred Flame',
+            'Thaumaturgy',
+            'Fire Bolt',
+            'Bless',
+            'Magic Missile',
+            'Dissonant Whispers',
+          ].includes(name),
+        ),
+      { sourceLookup: read('generated/gendata-spell-source-lookup') },
+    ) as GameData['spells']
+    const name = 'Lorehold Archivist'
+    const sourcePath = `lorehold-configured-${edition}`
+    const revised = edition === '2024'
+    await page.goto('/')
+    await seedAppState(page, {
+      sourcePath,
+      gameData: {
+        ...CHARACTER_CREATION_GAME_DATA,
+        backgrounds,
+        feats,
+        spells,
+        ...(revised && {
+          races: [{ name: 'Human', source: 'XPHB', edition: 'one', size: ['M'], speed: 30 }],
+          classes: CHARACTER_CREATION_GAME_DATA.classes.map((entry) => ({
+            ...entry,
+            source: 'XPHB',
+            edition: 'one',
+          })),
+        }),
+        sources: revised
+          ? [
+              { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+              source,
+            ]
+          : [...CHARACTER_CREATION_GAME_DATA.sources, source],
+      },
+    })
+    await page.reload()
+    await ensureStartupPromptResolved(page, sourcePath)
+    await page.getByRole('button', { name: 'New Character' }).first().click()
+    const creator = page.getByRole('dialog', { name: 'Create New Character' })
+    const next = creator.getByRole('button', { name: 'Next', exact: true })
+    await creator.getByLabel('Character Name').fill(name)
+    await next.click()
+    if (revised) await creator.getByRole('button', { name: /5\.5e Revised/ }).click()
+    await next.click()
+    const book = creator.getByRole('button', { name: /Strixhaven.*SCC/ })
+    await expect(book).toBeVisible()
+    if ((await book.getAttribute('aria-pressed')) === 'false') await book.click()
+    for (let step = 0; step < 3; step++) await next.click()
+    await creator.getByRole('button', { name: 'Configure feat', exact: true }).click()
+    const picker = page.getByRole('dialog', { name: 'Configure: Strixhaven Initiate' })
+    const pickerNext = picker.getByRole('button', { name: 'Next', exact: true })
+    await expect(
+      picker.getByText('Choose 2 Lorehold cantrips', { exact: true }).first(),
+    ).toBeVisible()
+    await expect(picker.getByRole('checkbox')).toHaveCount(3)
+    await picker.getByText('Light', { exact: true }).click()
+    await picker.getByText('Thaumaturgy', { exact: true }).click()
+    await pickerNext.click()
+    await expect(picker.getByText('Dissonant Whispers', { exact: true })).toHaveCount(0)
+    await expect(picker.getByText('Bless', { exact: true })).toBeVisible()
+    await picker.getByText('Magic Missile', { exact: true }).click()
+    await pickerNext.click()
+    await expect(picker.getByRole('button', { name: 'Finish', exact: true })).toBeDisabled()
+    await picker.getByRole('button', { name: 'Charisma', exact: true }).click()
+    await picker.getByRole('button', { name: 'Finish', exact: true }).click()
+    await expect(picker).toBeHidden()
+    await next.click()
+    await creator.getByRole('tab', { name: 'Standard Array' }).click()
+    await next.click()
+    await creator.getByRole('button', { name: 'Create', exact: true }).click()
+    await expect(creator).toBeHidden()
+    await page.reload()
+    await selectCharacterFromHome(page, name)
+    const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+    expect(saved.fixedFeatOptions?.['strixhaven initiate|scc|lorehold']).toEqual({
+      spellcastingAbility: 'cha',
+      spells: [`Light|${core}`, `Thaumaturgy|${core}`, `Magic Missile|${core}`],
+    })
+    expect(saved.history?.entries).toContainEqual(
+      expect.objectContaining({
+        kind: 'feat-setup',
+        owner: 'fixed:lorehold',
+        after: expect.objectContaining({ spellcastingAbility: 'cha' }),
+      }),
+    )
+    await page.goto('/#/feats')
+    await page.getByRole('button', { name: 'Edit Setup', exact: true }).click()
+    await page
+      .getByRole('alertdialog', { name: 'Edit feat setup?' })
+      .getByRole('button', { name: 'Continue', exact: true })
+      .click()
+    await pickerNext.click()
+    await pickerNext.click()
+    await expect(picker.getByRole('button', { name: 'Charisma', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await picker.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.goto('/#/spells')
+    await expect(page.getByText('Charisma', { exact: true })).toBeVisible()
+    await expect(
+      page.getByText(/Cast at level 1 once per long rest.*using any spell slots you have/),
+    ).toBeVisible()
+    await page.goto('/#/build/overview')
+    await page.getByRole('tab', { name: 'Spells', exact: true }).click()
+    await page.getByRole('button', { name: 'Magic Missile', exact: true }).click()
+    await expect(
+      page.getByRole('dialog').getByText(/Once per long rest or with spell slots/),
+    ).toBeVisible()
+    await page.goto(`/#/character-sheet/${edition}/official`)
+    await page.getByRole('button', { name: 'Generate Preview' }).click()
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
+    const pdfPath = info.outputPath('lorehold-student.pdf')
+    await (await download).saveAs(pdfPath)
+    const form = (await PDFDocument.load(readFileSync(pdfPath))).getForm()
+    if (revised) {
+      const printed = form
+        .getFields()
+        .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+      expect(printed).toContainEqual(
+        expect.stringMatching(/Magic Missile · XPHB — Strixhaven Initiate \(Lorehold\).*level 1/),
+      )
+      expect(form.getTextField('Text_230').getText()).toBe('Charisma')
+    } else {
+      expect(form.getTextField('Spellcasting Class 2').getText()).toBe(
+        'Strixhaven Initiate (Lorehold)',
+      )
+      expect(form.getTextField('SpellcastingAbility 2').getText()).toBe('Charisma')
+    }
   })
-  await page.reload()
-  await ensureStartupPromptResolved(page, sourcePath)
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const creator = page.getByRole('dialog', { name: 'Create New Character' })
-  const next = creator.getByRole('button', { name: 'Next', exact: true })
-  await creator.getByLabel('Character Name').fill(name)
-  await next.click()
-  await next.click()
-  const book = creator.getByRole('button', { name: /Strixhaven.*SCC/ })
-  await expect(book).toBeVisible()
-  if ((await book.getAttribute('aria-pressed')) === 'false') await book.click()
-  for (let step = 0; step < 3; step++) await next.click()
-  await creator.getByRole('button', { name: 'Configure feat', exact: true }).click()
-  const picker = page.getByRole('dialog', { name: 'Configure: Strixhaven Initiate' })
-  const pickerNext = picker.getByRole('button', { name: 'Next', exact: true })
-  await expect(
-    picker.getByText('Choose 2 Lorehold cantrips', { exact: true }).first(),
-  ).toBeVisible()
-  await expect(picker.getByRole('checkbox')).toHaveCount(3)
-  await picker.getByText('Light', { exact: true }).click()
-  await picker.getByText('Thaumaturgy', { exact: true }).click()
-  await pickerNext.click()
-  await expect(picker.getByText('Dissonant Whispers', { exact: true })).toHaveCount(0)
-  await expect(picker.getByText('Bless', { exact: true })).toBeVisible()
-  await picker.getByText('Magic Missile', { exact: true }).click()
-  await pickerNext.click()
-  await expect(picker.getByRole('button', { name: 'Finish', exact: true })).toBeDisabled()
-  await picker.getByRole('button', { name: 'Charisma', exact: true }).click()
-  await picker.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect(picker).toBeHidden()
-  await next.click()
-  await creator.getByRole('tab', { name: 'Standard Array' }).click()
-  await next.click()
-  await creator.getByRole('button', { name: 'Create', exact: true }).click()
-  await expect(creator).toBeHidden()
-  await page.reload()
-  await selectCharacterFromHome(page, name)
-  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
-  expect(saved.fixedFeatOptions?.['strixhaven initiate|scc|lorehold']).toEqual({
-    spellcastingAbility: 'cha',
-    spells: ['Light|PHB', 'Thaumaturgy|PHB', 'Magic Missile|PHB'],
-  })
-  expect(saved.history?.entries).toContainEqual(
-    expect.objectContaining({
-      kind: 'feat-setup',
-      owner: 'fixed:lorehold',
-      after: expect.objectContaining({ spellcastingAbility: 'cha' }),
-    }),
-  )
-  await page.goto('/#/feats')
-  await page.getByRole('button', { name: 'Edit Setup', exact: true }).click()
-  await page
-    .getByRole('alertdialog', { name: 'Edit feat setup?' })
-    .getByRole('button', { name: 'Continue', exact: true })
-    .click()
-  await pickerNext.click()
-  await pickerNext.click()
-  await expect(picker.getByRole('button', { name: 'Charisma', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
-  await picker.getByRole('button', { name: 'Close', exact: true }).click()
-  await page.goto('/#/spells')
-  await expect(page.getByText('Charisma', { exact: true })).toBeVisible()
-  await expect(
-    page.getByText(/Cast at level 1 once per long rest.*using any spell slots you have/),
-  ).toBeVisible()
-  await page.goto('/#/build/overview')
-  await page.getByRole('tab', { name: 'Spells', exact: true }).click()
-  await page.getByRole('button', { name: 'Magic Missile', exact: true }).click()
-  await expect(
-    page.getByRole('dialog').getByText(/Once per long rest or with spell slots/),
-  ).toBeVisible()
-  await page.goto('/#/character-sheet/2014/official')
-  await page.getByRole('button', { name: 'Generate Preview' }).click()
-  const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
-  const pdfPath = info.outputPath('lorehold-student.pdf')
-  await (await download).saveAs(pdfPath)
-  const form = (await PDFDocument.load(readFileSync(pdfPath))).getForm()
-  expect(form.getTextField('Spellcasting Class 2').getText()).toBe('Strixhaven Initiate (Lorehold)')
-  expect(form.getTextField('SpellcastingAbility 2').getText()).toBe('Charisma')
-})
+}
 
 for (const [edition, core] of [
   ['2014', 'PHB'],

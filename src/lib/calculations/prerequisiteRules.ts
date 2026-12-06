@@ -1,3 +1,5 @@
+import { isRuneShaperFeat } from '@/lib/5etools/classicBackgroundFeatRules'
+import { isInheritedFeatSpellPrinting } from '@/lib/5etools/inheritedFeatSpellRules'
 import { splitInlineTagSegments } from '@/lib/5etools/inlineTagSegments'
 import { toAbilityName } from '@/lib/calculations/abilityNames'
 import { buildSpellNameKeySet, parseSpellReference } from '@/lib/calculations/spellIdentity'
@@ -27,6 +29,10 @@ export interface PrereqCharacterSnapshot {
     spellsKnown?: string[]
     preparedSpells?: string[]
   }
+}
+
+export function hasStrictFeatPrerequisite(name?: string, source?: string) {
+  return isRuneShaperFeat(name, source) || isInheritedFeatSpellPrinting(name, source)
 }
 
 /** Canonical 5etools pact prerequisite text normalizer (Parser.prereqPactToFull). */

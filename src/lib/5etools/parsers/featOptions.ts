@@ -13,6 +13,7 @@ import {
   getWeaponMasterFeatRule,
 } from '../featProficiencyRules'
 import { isAuditedSkilledFeat, isSkilledFeatTarget } from '../featSkillRules'
+import { getInheritedFeatSpellRule, isInheritedFeatSpellPrinting } from '../inheritedFeatSpellRules'
 import { getStrixhavenSpellRule } from '../strixhavenSpellRules'
 import { asArray, asObject } from './shared'
 
@@ -39,6 +40,7 @@ export type FeatOptionStep =
       /** Raw 5etools filter string, e.g. "level=0|class=Bard" */
       chooseFilter: string
       pool?: readonly string[]
+      requireUniquePrinting?: true
       optionLabels?: Readonly<Record<string, string>>
     }
   | {
@@ -159,7 +161,17 @@ export function deriveFeatOptionSteps(feat: Feat5e): FeatOptionStep[] {
 
   // additionalSpells ────────────────────────────────────────────────────────
   const additionalSpells = feat.additionalSpells as FeatAdditionalSpellEntry[] | undefined
-  if (Array.isArray(additionalSpells) && additionalSpells.length > 0) {
+  if (isInheritedFeatSpellPrinting(feat.name, feat.source)) {
+    const rule = getInheritedFeatSpellRule(feat)
+    if (rule?.kind === 'adept')
+      steps.push({
+        kind: 'spells',
+        label: spellStepLabel(1, rule.filter),
+        count: 1,
+        chooseFilter: rule.filter,
+        requireUniquePrinting: true,
+      })
+  } else if (Array.isArray(additionalSpells) && additionalSpells.length > 0) {
     const namedEntries = additionalSpells.filter(
       (e): e is FeatAdditionalSpellEntry & { name: string } => typeof e.name === 'string',
     )

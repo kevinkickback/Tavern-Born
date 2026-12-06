@@ -2,7 +2,10 @@ import {
   getBackgroundFeatChoice,
   normalizeBackgroundOriginRules,
 } from '@/lib/5etools/backgroundRuleNormalization'
-import { getClassicFixedBackgroundFeat } from '@/lib/5etools/classicBackgroundFeatRules'
+import {
+  getClassicFixedBackgroundFeat,
+  getStrixhavenStudentCollege,
+} from '@/lib/5etools/classicBackgroundFeatRules'
 import { hasRaceAbilityOriginGrants } from '@/lib/provenance/raceOwnership'
 import type { Background5e, Race5e } from '@/types/5etools'
 import type { OriginSystem } from '@/types/character'
@@ -127,11 +130,18 @@ export function normalizeBackgroundForOriginSystem(
 
   const normalizedRules =
     background.normalizedOriginRules ?? normalizeBackgroundOriginRules(background)
+  const strixhavenGrant =
+    getStrixhavenStudentCollege(background.name, background.source) &&
+    getClassicFixedBackgroundFeat(background)
 
   return {
     ...background,
     ability: normalizedRules.ability,
-    feats: alternatives ? [alternatives] : normalizedRules.feats,
+    feats: alternatives
+      ? [alternatives]
+      : strixhavenGrant
+        ? [strixhavenGrant]
+        : normalizedRules.feats,
     ...(normalizedRules.fallbackSource
       ? { _tavernBornOriginFallback: normalizedRules.fallbackSource }
       : {}),

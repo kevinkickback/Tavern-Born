@@ -406,7 +406,7 @@ function canChooseFeatSpells(
 ) {
   if (!steps.length) return true
   const matches = steps.map((step) =>
-    createFeatSpellMatcher(step.chooseFilter, matchesClass, step.pool),
+    createFeatSpellMatcher(step.chooseFilter, matchesClass, step.pool, step.requireUniquePrinting),
   )
   const candidates = spells.filter((spell) => matches.some((match) => match(spell)))
   const { selections } = assignSavedFeatSpells(

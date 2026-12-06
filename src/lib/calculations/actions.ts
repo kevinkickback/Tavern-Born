@@ -15,6 +15,7 @@ import {
 import { findClassReference } from '@/lib/5etools/classReference'
 import { permitsClassRuleSource } from '@/lib/5etools/earnedClassFeatureSource'
 import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
+import { isInheritedFeatSpellPrinting } from '@/lib/5etools/inheritedFeatSpellRules'
 import { getItemPropertyLabel, getItemPropertyUid } from '@/lib/5etools/itemProperties'
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
@@ -62,6 +63,7 @@ import {
 } from '@/lib/character/warlockInvocationSource'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
 import { renderEntriesToText } from '@/lib/entryText'
+import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import type {
   Class5e,
   ClassFeature,
@@ -131,6 +133,7 @@ export interface WeaponActionProjectionContext {
 
 export interface CharacterActionProjectionContext extends WeaponActionProjectionContext {
   featCastings?: readonly ClassicBackgroundFeatCasting[]
+  activeInheritedFeatKeys?: ReadonlySet<string>
   effectiveSpellProfiles?: readonly SpellProfile[]
   managedClassSpellStatuses?: readonly ManagedClassSpellStatus[]
   fixedClassSpellStatuses?: readonly ClassFixedSpellStatus[]
@@ -325,6 +328,7 @@ type RulesTextActionContext = Pick<
   | 'classChoiceFeatureCatalogs'
   | 'classChoicePrerequisites'
   | 'feats'
+  | 'activeInheritedFeatKeys'
   | 'classFeaturesByKey'
   | 'optionalFeaturesByKey'
   | 'allowDeclaredFeatureAction'
@@ -370,6 +374,11 @@ function deriveFeatActions(
   return selected.flatMap((feat) => {
     // The exact printing has a resolved action with its confirmed ability and current authority.
     if (isStoneGiantKeenness(feat)) return []
+    if (
+      isInheritedFeatSpellPrinting(feat.name, feat.source) &&
+      !context.activeInheritedFeatKeys?.has(getFeatSelectionKey(feat))
+    )
+      return []
     const key = getEntityLookupKey(feat.name, feat.source)
     if (seen.has(key)) return []
     seen.add(key)

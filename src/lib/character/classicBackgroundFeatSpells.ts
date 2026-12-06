@@ -3,11 +3,11 @@ import {
   isClassicMagicInitiate,
 } from '@/lib/5etools/astralDrifterSpellRules'
 import {
-  getStrixhavenStudentCollege,
   isAstralDrifterBackground,
   isClassicBackgroundSetupOwner,
   isGiantStrikeFeat,
   isRuneShaperFeat,
+  isStrixhavenBackgroundFeatOwner,
 } from '@/lib/5etools/classicBackgroundFeatRules'
 import {
   getClassicBackgroundSetupRule,
@@ -15,12 +15,19 @@ import {
   getSelectedGiantStrike,
 } from '@/lib/5etools/classicBackgroundSetupRules'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
+import {
+  getInheritedFeatSpellRule,
+  isInheritedFeatSpellPrinting,
+} from '@/lib/5etools/inheritedFeatSpellRules'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { getStrixhavenSpellRule, isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
+import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
 import { getProficiencyBonus } from '@/lib/calculations/gameRules'
 import { checkAllPrerequisites } from '@/lib/calculations/prerequisiteRules'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { getTotalCharacterLevel } from '@/lib/characterUtils'
+import { SELECTED_FEAT_ABILITY_BONUS } from '@/lib/featGrants'
+import { addAbilityBonus } from '@/lib/provenance/ledger'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections, SpellProfile } from '@/types/character'
@@ -32,6 +39,7 @@ import {
 import { isBackgroundFeatSpellListOption as isClassicBackgroundSpellOption } from './classSpellAuthority'
 import {
   type FeatOptionTarget,
+  getFeatOptionGrantName,
   getFeatOptionOwnerKey,
   getFeatOptionSourceTag,
   getFeatSelectionKey,
@@ -42,20 +50,11 @@ import { getSavedFeatOptions, retractFeatOptionsCommand } from './commands/featC
 import { getFeatPrerequisiteEvidence } from './featPrerequisiteEvidence'
 import { getFeatSetupOwners } from './featSetupOwners'
 import { isOnExactFeatSpellPool } from './featSpellChoices'
+import { getEnvoySpells, getInheritedSpellAbility, resolveAdeptSpell } from './inheritedFeatCasting'
 
 export function isClassicBackgroundSpellTarget(character: Character, target: FeatOptionTarget) {
   if (!target.fixedGrant) return false
   const variant = normalizeOwnerIdentity(target.grantVariant)
-  if (character.originSystem !== '2014')
-    return (
-      !variant &&
-      isClassicBackgroundSetupOwner(
-        target.name,
-        target.source,
-        character.background,
-        character.backgroundSource,
-      )
-    )
   return (
     (!variant &&
       isClassicBackgroundSetupOwner(
@@ -64,12 +63,17 @@ export function isClassicBackgroundSpellTarget(character: Character, target: Fea
         character.background,
         character.backgroundSource,
       )) ||
-    (variant === 'cleric' &&
+    (character.originSystem === '2014' &&
+      variant === 'cleric' &&
       isClassicMagicInitiate(target.name, target.source) &&
       isAstralDrifterBackground(character.background, character.backgroundSource)) ||
-    (!!variant &&
-      isStrixhavenInitiate(target.name, target.source) &&
-      getStrixhavenStudentCollege(character.background, character.backgroundSource) === variant)
+    isStrixhavenBackgroundFeatOwner(
+      target.name,
+      target.source,
+      character.background,
+      character.backgroundSource,
+      variant,
+    )
   )
 }
 
@@ -83,7 +87,19 @@ export function isSelectedRuneShaper(target: FeatOptionTarget) {
 }
 
 export function isAuthoredFeatSpellSetupTarget(character: Character, target: FeatOptionTarget) {
-  return isClassicBackgroundSpellTarget(character, target) || isSelectedRuneShaper(target)
+  return (
+    isClassicBackgroundSpellTarget(character, target) ||
+    isSelectedRuneShaper(target) ||
+    isSelectedInheritedSpellFeat(target)
+  )
+}
+
+export function isSelectedInheritedSpellFeat(target: FeatOptionTarget) {
+  return (
+    !!target.selectionKind &&
+    !!getFeatOptionOwnerKey(target) &&
+    isInheritedFeatSpellPrinting(target.name, target.source)
+  )
 }
 
 export function meetsRuneShaperPrerequisite(
@@ -300,12 +316,23 @@ export interface ClassicBackgroundFeatCasting {
   }>
 }
 
-function limitedSpell(reference: string, slots: boolean) {
+function limitedSpell(
+  reference: string,
+  slots: boolean,
+  level = 1,
+  freeCastIgnoresMaterial = false,
+) {
   return {
     reference,
     allowsSpellSlots: slots,
-    note: `Cast at level 1 once per long rest through the feat, without expending a spell slot.${
-      slots ? ' You can also cast it using any spell slots you have.' : ''
+    note: `Cast at level ${level} once per long rest through the feat, without expending a spell slot${
+      freeCastIgnoresMaterial ? ' or using material components' : ''
+    }.${
+      slots
+        ? level === 1
+          ? ' You can also cast it using any spell slots you have.'
+          : ' You can also cast it using an appropriate spell slot.'
+        : ''
     }`,
   }
 }
@@ -387,8 +414,10 @@ export function projectClassicBackgroundFeatSpells(
   character: Character,
   feats: readonly Feat5e[],
   lookups: EntityLookupSet,
+  rawSpellsByKey?: Readonly<Record<string, Spell5e>>,
 ) {
   const castings: ClassicBackgroundFeatCasting[] = []
+  const activeInheritedFeatKeys = new Set<string>()
   let runeShaperProjected = false
   const effects: CharacterEffect[] = []
   let giantStrike: ClassicGiantStrike | undefined
@@ -479,8 +508,81 @@ export function projectClassicBackgroundFeatSpells(
       )
     }
   }
-  const runeCatalog = feats.filter(({ name, source }) => isRuneShaperFeat(name, source))
-  for (const { target, data, options } of getFeatSetupOwners(character, runeCatalog)) {
+  const selectedFeatCatalog = feats.filter(
+    ({ name, source }) =>
+      isRuneShaperFeat(name, source) || isInheritedFeatSpellPrinting(name, source),
+  )
+  const abilityBonuses = character.provenance.abilityBonuses.filter(
+    ({ sourceTag }) =>
+      sourceTag.sourceType !== 'feat' ||
+      !isInheritedFeatSpellPrinting(getFeatOptionGrantName(sourceTag), sourceTag.sourceRef),
+  )
+  if (abilityBonuses.length !== character.provenance.abilityBonuses.length)
+    character = { ...character, provenance: { ...character.provenance, abilityBonuses } }
+  for (const { target, data, options } of getFeatSetupOwners(character, selectedFeatCatalog)) {
+    if (isSelectedInheritedSpellFeat(target)) {
+      const rule = data && getInheritedFeatSpellRule(data)
+      const ability =
+        data && rule && getInheritedSpellAbility(character, data, rule, target, feats, lookups)
+      const selected = rule?.kind === 'adept' && resolveAdeptSpell(rule, options, lookups)
+      const ownsSpell = options && getOwnedFeatSpells(character, target, options)?.length === 1
+      if (options) {
+        character = applyCharacterCommandResult(
+          character,
+          retractFeatOptionsCommand(character, character.provenance, target, options),
+        )
+      }
+      if (data && rule && ability) {
+        activeInheritedFeatKeys.add(getFeatSelectionKey(target))
+        const score =
+          rule.kind === 'envoy' &&
+          options?.abilityScore &&
+          rule.scores.includes(options.abilityScore) &&
+          normalizeAbilityName(options.abilityScore)
+        if (score) {
+          character = {
+            ...character,
+            provenance: addAbilityBonus(character.provenance, {
+              ability: score,
+              value: SELECTED_FEAT_ABILITY_BONUS,
+              sourceTag: getFeatOptionSourceTag(target),
+            }),
+          }
+        }
+        const spells =
+          rule.kind === 'envoy'
+            ? getEnvoySpells(character, rule, lookups, rawSpellsByKey)
+            : selected && ownsSpell
+              ? [{ spell: selected, freeCastIgnoresMaterial: false }]
+              : []
+        if (spells.length) {
+          const spellUses = spells.map(({ spell, freeCastIgnoresMaterial }) =>
+            limitedSpell(
+              `${spell.name}|${spell.source}`,
+              true,
+              spell.level,
+              freeCastIgnoresMaterial,
+            ),
+          )
+          const known = spellUses.map(({ reference }) => reference)
+          castings.push({
+            source: data.source,
+            profile: {
+              id: `feat:${getFeatSelectionKey(target)}:${getFeatOptionOwnerKey(target)}`,
+              type: 'special',
+              label: data.name,
+              castingAbility: ability,
+              cantrips: [],
+              spellsKnown: known,
+              preparedSpells: [],
+              fixedSpells: known,
+            },
+            spellUses,
+          })
+        }
+      }
+      continue
+    }
     if (!options || !isSelectedRuneShaper(target)) continue
     if (
       data &&
@@ -507,5 +609,5 @@ export function projectClassicBackgroundFeatSpells(
       retractFeatOptionsCommand(character, character.provenance, target, options),
     )
   }
-  return { character, castings, effects, giantStrike, planarInfusion }
+  return { character, castings, effects, giantStrike, planarInfusion, activeInheritedFeatKeys }
 }

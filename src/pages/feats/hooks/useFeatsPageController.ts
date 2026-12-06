@@ -9,7 +9,6 @@ import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useClassLookup, useFeatLookup, useSpellLookup } from '@/hooks/data/useGameData'
 import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
 import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
-import { isRuneShaperFeat } from '@/lib/5etools/classicBackgroundFeatRules'
 import { resolveFeatReference } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
@@ -21,6 +20,7 @@ import {
 import {
   buildPrerequisiteSnapshot,
   checkAllPrerequisites,
+  hasStrictFeatPrerequisite,
   type PrereqCharacterSnapshot,
 } from '@/lib/calculations/prerequisites'
 import { getRacialSourceDisplayName } from '@/lib/calculations/raceDisplay'
@@ -458,19 +458,27 @@ export function useFeatsPageController() {
   )
   const bonusModalFeats = useMemo(() => {
     const actor = calculationContext?.character ?? character
-    const ownedRune =
-      actor &&
-      getFeatSetupOwners(actor, []).some(
-        ({ target }) =>
-          target.selectionKind !== 'bonus' && isRuneShaperFeat(target.name, target.source),
-      )
-    const runes = feats.filter(({ name, source }) => isRuneShaperFeat(name, source))
+    const owned = new Set(
+      actor
+        ? getFeatSetupOwners(actor, [])
+            .filter(({ target }) => target.selectionKind !== 'bonus')
+            .map(({ target }) => getFeatSelectionKey(target))
+        : [],
+    )
+    const strict = new Map<string, number>()
+    for (const feat of feats) {
+      if (!hasStrictFeatPrerequisite(feat.name, feat.source)) continue
+      const key = getFeatSelectionKey(feat)
+      strict.set(key, (strict.get(key) ?? 0) + 1)
+    }
     return buildFeatModalFeats({
-      availableFeats: feats.filter(
-        (feat) =>
-          !isRuneShaperFeat(feat.name, feat.source) ||
-          (!ownedRune && runes.length === 1 && !feat.sourceIdentityConflict),
-      ),
+      availableFeats: feats.filter((feat) => {
+        const key = getFeatSelectionKey(feat)
+        return (
+          !strict.has(key) ||
+          (!owned.has(key) && strict.get(key) === 1 && !feat.sourceIdentityConflict)
+        )
+      }),
       selectedFeats: character?.specialFeats ?? [],
       createFallback: (selected) => ({ ...selected, source: selected.source ?? '', entries: [] }),
     })
@@ -525,14 +533,14 @@ export function useFeatsPageController() {
       const previousIds = new Set(
         (bonusDraft.character.specialFeats ?? []).map(getFeatSelectionKey),
       )
-      const addsIneligibleRune = selectedFeats.some(({ name, source }) => {
+      const addsIneligibleFeat = selectedFeats.some(({ name, source }) => {
         const key = getFeatSelectionKey({ name, source })
-        if (!isRuneShaperFeat(name, source) || previousIds.has(key)) return false
+        if (!hasStrictFeatPrerequisite(name, source) || previousIds.has(key)) return false
         const current = bonusModalFeats.find((feat) => getFeatSelectionKey(feat) === key)
         return !current || !checkAllPrerequisites(current, characterSnapshot).met
       })
-      if (addsIneligibleRune) {
-        toast.info('Review the Rune Shaper prerequisite and current feat grants.')
+      if (addsIneligibleFeat) {
+        toast.info('Review the selected feat’s prerequisite and current grants.')
         return
       }
       replaceBonusFeatSelections(selectedFeats)

@@ -48,6 +48,7 @@ import {
 } from '@/lib/character/commands/featCommandIdentity'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
+  commitFeatOptionsCommand,
   editFeatOptionsCommand,
   replaceBonusFeatSelectionsCommand,
   replaceFeatSelectionsCommand,
@@ -2535,6 +2536,165 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     expect(calculate(switchedCollege).featCastings[0]).toBeUndefined()
   })
 
+  it('revised Strixhaven students complete their exact college feat with revised spells', async () => {
+    const allowedSources = ['SCC', 'XPHB']
+    const getCatalog = (sources = allowedSources) =>
+      filterCharacterGameData(gameData, { originSystem: '2024', allowedSources: sources })
+    const catalog = getCatalog()
+    const lookups = buildGameDataLookups(catalog)
+    const calculate = (actor: Character, sources = lookups) =>
+      createCharacterCalculationContext(actor, sources, gameData.lookups)
+    const base = makeCharacterFixture({ originSystem: '2024', allowedSources, background: '' })
+    const feat = catalog.feats.find(
+      ({ name, source }) => name === 'Strixhaven Initiate' && source === 'SCC',
+    )!
+    const targets = [
+      ['Lorehold', ['Light', 'Sacred Flame', 'Thaumaturgy'], 'Magic Missile'],
+      ['Prismari', ['Fire Bolt', 'Prestidigitation', 'Ray of Frost'], 'Bane'],
+      ['Quandrix', ['Druidcraft', 'Guidance', 'Mage Hand'], 'Entangle'],
+      ['Silverquill', ['Sacred Flame', 'Thaumaturgy', 'Vicious Mockery'], 'Bless'],
+      ['Witherbloom', ['Chill Touch', 'Druidcraft', 'Spare the Dying'], 'Magic Missile'],
+    ] as const
+    for (const [college, pool, levelOne] of targets) {
+      const background = catalog.backgrounds.find(
+        ({ name, source }) => name === `${college} Student` && source === 'SCC',
+      )!
+      const variant = college.toLowerCase()
+      const target = {
+        name: feat.name,
+        source: feat.source,
+        fixedGrant: true,
+        grantVariant: variant,
+      }
+      const actor = applyCharacterCommandResult(
+        base,
+        applyBackgroundSelectionCommand(base, base.provenance, background, [], lookups.itemLookup),
+      )
+      const grant = actor.provenance.feats['strixhaven initiate'][0]
+      expect(grant).toMatchObject({
+        sourceName: background.name,
+        grantSource: 'scc',
+        grantVariant: variant,
+      })
+      expect(getStrixhavenSpellRule(feat, variant)?.cantrips.pool.slice().sort()).toEqual(
+        pool.map((name) => `${name.toLowerCase()}|xphb`).sort(),
+      )
+      const choices: FeatOptionSelections = {
+        spellcastingAbility: 'wis',
+        spells: [`${pool[0]}|XPHB`, `${pool[1]}|XPHB`, `${levelOne}|XPHB`],
+      }
+      const authority = {
+        effectiveCharacter: calculate(actor).character,
+        feats: catalog.feats,
+        spells: catalog.spells,
+        lookups,
+      }
+      expect(() =>
+        confirmFeatOptionsCommand(
+          actor,
+          target,
+          {},
+          {
+            ...choices,
+            spells: [`${pool[0]}|PHB`, `${pool[1]}|XPHB`, `${levelOne}|XPHB`],
+          },
+          authority,
+        ),
+      ).toThrow(/Choose two/)
+      let earlier = characterPersistenceSchema.parse({
+        ...actor,
+        provenance: {
+          ...actor.provenance,
+          feats: {
+            ...actor.provenance.feats,
+            'strixhaven initiate': [{ ...grant, grantVariant: undefined }],
+          },
+        },
+      })
+      const oldOptions = {
+        spellcastingClass: 'Prismari 1',
+        spells: ['Dissonant Whispers|XPHB'],
+      } satisfies FeatOptionSelections
+      if (college === 'Lorehold') {
+        earlier = characterPersistenceSchema.parse(
+          applyCharacterCommandResult(
+            earlier,
+            commitFeatOptionsCommand(
+              earlier,
+              earlier.provenance,
+              { name: feat.name, source: feat.source, fixedGrant: true },
+              oldOptions,
+              catalog.spells,
+            ),
+          ),
+        )
+        expect(earlier.fixedFeatOptions?.['strixhaven initiate|scc|']).toEqual(oldOptions)
+        const savedProfiles = earlier.spells.spellProfiles.flatMap(({ cantrips, spellsKnown }) => [
+          ...cantrips,
+          ...spellsKnown,
+        ])
+        expect(savedProfiles).toContain('Dissonant Whispers|XPHB')
+        for (const current of [lookups, buildGameDataLookups(getCatalog(['XPHB']))]) {
+          const effective = calculate(earlier, current).character
+          const spells = effective.spells.spellProfiles.flatMap(({ cantrips, spellsKnown }) => [
+            ...cantrips,
+            ...spellsKnown,
+          ])
+          expect(spells).not.toContain('Dissonant Whispers|XPHB')
+        }
+      }
+      const result = confirmFeatOptionsCommand(earlier, target, {}, choices, authority)
+      const saved = characterPersistenceSchema.parse(
+        JSON.parse(JSON.stringify(applyCharacterCommandResult(earlier, result))),
+      )
+      expect(saved.fixedFeatOptions?.[`strixhaven initiate|scc|${variant}`]).toEqual(choices)
+      expect(saved.provenance.feats['strixhaven initiate']).toEqual([grant])
+      expect(calculate(saved).featCastings[0]).toMatchObject({
+        detail: { sourceName: `Strixhaven Initiate (${college})`, spellcastingAbility: 'wisdom' },
+        spellUses: [{ reference: `${levelOne}|XPHB`, allowsSpellSlots: true }],
+      })
+      expect(
+        calculate(saved, buildGameDataLookups(getCatalog(['XPHB']))).featCastings,
+      ).toHaveLength(0)
+      if (college !== 'Lorehold') continue
+      expect(saved.fixedFeatOptions?.['strixhaven initiate|scc|']).toEqual(oldOptions)
+      expect(saved.spells.spellProfiles.flatMap(({ spellsKnown }) => spellsKnown)).not.toContain(
+        'Dissonant Whispers|XPHB',
+      )
+      const imported = characterPersistenceSchema.parse({
+        ...saved,
+        provenance: {
+          ...saved.provenance,
+          feats: {
+            ...saved.provenance.feats,
+            'strixhaven initiate': [
+              {
+                ...grant,
+                grantVariant: ' LoReHoLd ',
+                sourceName: ' LOREHOLD Student ',
+                sourceRef: ' sCc ',
+              },
+            ],
+          },
+        },
+      })
+      expect(calculate(imported).featCastings[0]).toEqual(calculate(saved).featCastings[0])
+      expect(calculate(imported).character.provenance.feats['strixhaven initiate']).toHaveLength(1)
+      expect(
+        calculate(imported, buildGameDataLookups(getCatalog(['XPHB']))).featCastings,
+      ).toHaveLength(0)
+      const sheet = createCharacterSheetViewModel(saved, gameData.lookups!, lookups)
+      const pdf = await PDFDocument.load(await generateTestCharacterSheet(sheet, '2024-official'))
+      const printed = pdf
+        .getForm()
+        .getFields()
+        .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+        .join(' ')
+        .replace(/\s+/g, ' ')
+      expect(printed).toMatch(/Magic Missile.*Strixhaven Initiate \(Lorehold\).*level 1/i)
+    }
+  }, 20_000)
+
   it.each([
     ['2014', 'PHB'],
     ['2024', 'XPHB'],
@@ -3355,6 +3515,277 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     expect(after.featCastings.some(({ profile }) => profile.label === 'Rune Shaper')).toBe(
       edition === '2024',
     )
+  })
+
+  it.each([
+    ['2014', 'PHB'],
+    ['2024', 'XPHB'],
+  ] as const)('%s inherited feat spells retain their exact prerequisite casting ability', async (edition, core) => {
+    const allowedSources = [core, 'DSotDQ', 'SatO', 'SCC', 'TCE']
+    const catalog = filterCharacterGameData(gameData, { originSystem: edition, allowedSources })
+    const lookups = {
+      ...buildGameDataLookups(catalog),
+      featExpertiseFeats: catalog.feats,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(catalog),
+    }
+    const calculate = (actor: Character, current = lookups) =>
+      createCharacterCalculationContext(actor, current, gameData.lookups)
+    const base = makeCharacterFixture({
+      originSystem: edition,
+      allowedSources,
+      background: '',
+      backgroundSource: undefined,
+      classProgression: [{ name: 'Fighter', source: core, levels: 4 }],
+    })
+    const choose = (name: string, source: string) =>
+      applyCharacterCommandResult(
+        base,
+        applyBackgroundSelectionCommand(
+          base,
+          base.provenance,
+          catalog.backgrounds.find((row) => row.name === name && row.source === source)!,
+          [],
+          lookups.itemLookup,
+        ),
+      )
+    const confirm = (
+      actor: Character,
+      target: Parameters<typeof confirmFeatOptionsCommand>[1],
+      selections: FeatOptionSelections,
+      expected: FeatOptionSelections = {},
+    ) =>
+      characterPersistenceSchema.parse(
+        JSON.parse(
+          JSON.stringify(
+            applyCharacterCommandResult(
+              actor,
+              confirmFeatOptionsCommand(actor, target, expected, selections, {
+                effectiveCharacter: calculate(actor).character,
+                feats: catalog.feats,
+                spells: catalog.spells,
+                lookups,
+              }),
+            ),
+          ),
+        ),
+      )
+    const acquire = (actor: Character, name: string, source: string) =>
+      applyCharacterCommandResult(
+        actor,
+        replaceFeatSelectionsCommand(actor, actor.provenance, [
+          { name, source, className: 'Fighter', classSource: core, classLevel: 4 },
+        ]),
+      )
+    const initiate = { name: 'Initiate of High Sorcery', source: 'DSotDQ', fixedGrant: true }
+    const mage = choose('Mage of High Sorcery', 'DSotDQ')
+    const moons = [
+      [
+        'Nuitari',
+        'Adept of the Black Robes',
+        'False Life',
+        'Hex',
+        edition === '2014' ? 'Blindness/Deafness|PHB' : "Tasha's Mind Whip|TCE",
+      ],
+      [
+        'Lunitari',
+        'Adept of the Red Robes',
+        'Disguise Self',
+        'Feather Fall',
+        edition === '2024' ? 'Blindness/Deafness|XPHB' : 'Invisibility|PHB',
+      ],
+      [
+        'Solinari',
+        'Adept of the White Robes',
+        'Shield',
+        'Detect Evil and Good',
+        'Borrowed Knowledge|SCC',
+      ],
+    ] as const
+    for (const [moon, robe, first, second, spell] of moons) {
+      const options = {
+        featVariant: moon,
+        spellcastingAbility: 'wis',
+        spells: [`Light|${core}`, `${first}|${core}`, `${second}|${core}`],
+      } satisfies FeatOptionSelections
+      const prepared = confirm(mage, initiate, options)
+      const pending = acquire(prepared, robe, 'DSotDQ')
+      const target = { name: robe, source: 'DSotDQ', selectionKind: 'ordinary' as const }
+      expect(() => confirm(pending, target, { spells: [`Shatter|${core}`] })).toThrow(
+        /eligible 2nd-level/,
+      )
+      expect(() => confirm(pending, target, { spells: [`Shield|${core}`] })).toThrow(
+        /eligible 2nd-level/,
+      )
+      expect(() =>
+        confirm(pending, target, { spells: [spell], spellcastingAbility: 'cha' }),
+      ).toThrow()
+      const actor = confirm(pending, target, { spells: [spell] })
+      const casting = (draft: Character, current = lookups) =>
+        calculate(draft, current).featCastings.find(({ profile }) => profile.label === robe)
+      expect(actor.feats[0].options).toEqual({ spells: [spell] })
+      expect(casting(actor)?.profile).toMatchObject({ castingAbility: 'wis', spellsKnown: [spell] })
+      expect(casting(actor)?.spellUses[0]).toMatchObject({
+        reference: spell,
+        allowsSpellSlots: true,
+        note: expect.stringMatching(/level 2 once per long rest.*appropriate spell slot/i),
+      })
+      if (moon !== 'Solinari') continue
+      const sheet = createCharacterSheetViewModel(actor, gameData.lookups!, lookups)
+      expect(sheet.actions).toContainEqual(
+        expect.objectContaining({ name: robe, kind: 'reaction', active: true }),
+      )
+      const adeptPdf = await PDFDocument.load(
+        await generateTestCharacterSheet(sheet, `${edition}-official`),
+      )
+      const adeptText = adeptPdf
+        .getForm()
+        .getFields()
+        .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+        .join(' ')
+        .replace(/\s+/g, ' ')
+      expect(adeptText).toMatch(/Borrowed Knowledge.*Adept of the White Robes.*level 2/i)
+      const established = actor.fixedFeatOptions?.['initiate of high sorcery|dsotdq|']
+      const reapplied = confirm(
+        actor,
+        initiate,
+        { ...options, spellcastingAbility: 'cha' },
+        established,
+      )
+      expect(casting(reapplied)?.profile.castingAbility).toBe('cha')
+      const archived = confirm(
+        actor,
+        initiate,
+        {
+          featVariant: 'Lunitari',
+          spellcastingAbility: 'wis',
+          spells: [`Light|${core}`, `Disguise Self|${core}`, `Feather Fall|${core}`],
+        },
+        established,
+      )
+      expect(casting(archived)).toBeUndefined()
+      expect(archived.feats[0].options).toEqual({ spells: [spell] })
+      expect(
+        createCharacterSheetViewModel(archived, gameData.lookups!, lookups).actions.some(
+          ({ name }) => name === robe,
+        ),
+      ).toBe(false)
+      expect(
+        casting(actor, {
+          ...lookups,
+          spellsByKey: Object.fromEntries(
+            Object.entries(lookups.spellsByKey).filter(([, row]) => row.source !== 'SCC'),
+          ),
+        }),
+      ).toBeUndefined()
+    }
+    const scion = confirm(
+      choose('Gate Warden', 'SatO'),
+      { name: 'Scion of the Outer Planes', source: 'SatO', fixedGrant: true },
+      { featVariant: 'The Outlands', spellcastingAbility: 'int' },
+    )
+    const pendingEnvoy = acquire(scion, 'Outlands Envoy', 'SatO')
+    const envoyCasting = (actor: Character, current = lookups) =>
+      calculate(actor, current).featCastings.find(
+        ({ profile }) => profile.label === 'Outlands Envoy',
+      )
+    expect(envoyCasting(pendingEnvoy)?.profile.spellsKnown).toEqual([
+      `Misty Step|${core}`,
+      `Tongues|${core}`,
+    ])
+    const envoy = confirm(
+      pendingEnvoy,
+      { name: 'Outlands Envoy', source: 'SatO', selectionKind: 'ordinary' },
+      { abilityScore: 'dex' },
+    )
+    expect(calculate(envoy).abilityScores.total.dexterity).toBe(
+      calculate(scion).abilityScores.total.dexterity + 1,
+    )
+    expect(envoyCasting(envoy)?.profile.castingAbility).toBe('int')
+    expect(envoyCasting(envoy)?.spellUses).toMatchObject([
+      { note: expect.stringMatching(/level 2 once per long rest/) },
+      {
+        note: expect.stringMatching(
+          /level 3 once per long rest.*without expending a spell slot or using material components/,
+        ),
+      },
+    ])
+    expect(
+      envoyCasting(envoy, {
+        ...lookups,
+        spellsByKey: Object.fromEntries(
+          Object.entries(lookups.spellsByKey).filter(([, spell]) => spell.name !== 'Tongues'),
+        ),
+      })?.profile.spellsKnown,
+    ).toEqual([`Misty Step|${core}`])
+    const scionTarget = { name: 'Scion of the Outer Planes', source: 'SatO', fixedGrant: true }
+    const establishedScion = { featVariant: 'The Outlands', spellcastingAbility: 'int' } as const
+    const lawful = { featVariant: 'Lawful Outer Plane', spellcastingAbility: 'int' } as const
+    const scionKey = 'scion of the outer planes|sato|'
+    const switched = confirm(envoy, scionTarget, lawful, envoy.fixedFeatOptions?.[scionKey])
+    const staleSlot = characterPersistenceSchema.parse({
+      ...envoy,
+      classProgression: [
+        { name: 'Fighter', source: core, levels: 3 },
+        { name: 'Rogue', source: core, levels: 1 },
+      ],
+    })
+    const duplicate = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        envoy,
+        replaceBonusFeatSelectionsCommand(envoy, envoy.provenance, [
+          { name: 'Outlands Envoy', source: 'SatO' },
+        ]),
+      ),
+    )
+    const withdrawn = filterCharacterGameData(gameData, {
+      originSystem: edition,
+      allowedSources: allowedSources.filter((source) => source !== 'SatO'),
+    })
+    const withdrawnLookups = {
+      ...buildGameDataLookups(withdrawn),
+      featExpertiseFeats: withdrawn.feats,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(withdrawn),
+    }
+    for (const [actor, current] of [
+      [switched, lookups],
+      [staleSlot, lookups],
+      [duplicate, lookups],
+      [envoy, withdrawnLookups],
+    ] as const) {
+      expect(envoyCasting(actor, current)).toBeUndefined()
+      expect(calculate(actor, current).abilityScores.total.dexterity).toBe(
+        calculate(scion).abilityScores.total.dexterity,
+      )
+      expect(actor.feats[0].options).toEqual({ abilityScore: 'dex' })
+    }
+    expect(() =>
+      confirm(
+        staleSlot,
+        { name: 'Outlands Envoy', source: 'SatO', selectionKind: 'ordinary' },
+        { abilityScore: 'str' },
+        { abilityScore: 'dex' },
+      ),
+    ).toThrow(/prerequisite feat/)
+    const restored = confirm(
+      switched,
+      scionTarget,
+      establishedScion,
+      switched.fixedFeatOptions?.[scionKey],
+    )
+    expect(envoyCasting(restored)?.profile.castingAbility).toBe('int')
+    expect(calculate(restored).abilityScores.total.dexterity).toBe(
+      calculate(scion).abilityScores.total.dexterity + 1,
+    )
+    const view = createCharacterSheetViewModel(envoy, gameData.lookups!, lookups)
+    expect(view.spellRows.find(({ name }) => name === 'Tongues')?.components).toMatch(/M/)
+    const print = await PDFDocument.load(
+      await generateTestCharacterSheet(view, `${edition}-official`),
+    )
+    const fields = print
+      .getForm()
+      .getFields()
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+    expect(fields.join(' ').replace(/\s+/g, ' ')).toMatch(/Tongues.*Outlands Envoy.*level 3/i)
   })
 
   it('revised Rune Carver learns exact Rune Shaper spells as proficiency grows', async () => {

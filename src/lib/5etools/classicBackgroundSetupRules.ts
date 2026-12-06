@@ -15,6 +15,7 @@ import {
 import { getClassicSpellReprints } from './classicSpellReprints'
 import { splitInlineTagSegments } from './inlineTagSegments'
 import { asArray, asObject } from './parsers/shared'
+import { isStrixhavenInitiate, projectStrixhavenCantripReprints } from './strixhavenSpellRules'
 
 const dsotdq = 'initiate of high sorcery|dsotdq'
 const scion = 'scion of the outer planes|sato'
@@ -99,7 +100,16 @@ export function projectBackgroundFeatSpellReprints(
   rawSpellsByKey: Readonly<Record<string, Spell5e>>,
 ): Feat5e[] {
   let reprints: ReturnType<typeof getClassicSpellReprints> | undefined
+  const revised = (ref: string) => {
+    reprints ??= getClassicSpellReprints(rawSpellsByKey)
+    const reprint = reprints.byClassic.get(ref)
+    return reprint && !reprint.classic.sourceIdentityConflict
+      ? getSpellReferenceKey(reprint.revised)
+      : ref
+  }
   return feats.map((feat) => {
+    if (isStrixhavenInitiate(feat.name, feat.source))
+      return projectStrixhavenCantripReprints(feat, revised)
     if (
       !isBackgroundVariantFeat(feat.name, feat.source) &&
       !isRuneShaperFeat(feat.name, feat.source)
@@ -107,13 +117,6 @@ export function projectBackgroundFeatSpellReprints(
       return feat
     const rule = readClassicBackgroundSetupRule(feat)
     if (!rule || rule.kind === 'strike') return feat
-    reprints ??= getClassicSpellReprints(rawSpellsByKey)
-    const revised = (ref: string) => {
-      const reprint = reprints?.byClassic.get(ref)
-      return reprint && !reprint.classic.sourceIdentityConflict
-        ? getSpellReferenceKey(reprint.revised)
-        : ref
-    }
     if (rule.kind === 'rune') {
       return {
         ...feat,

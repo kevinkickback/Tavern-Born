@@ -27,6 +27,7 @@ import { getFeatureTypes } from '@/lib/5etools/classData'
 import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSetupRules'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
+import { getInheritedFeatSpellRule } from '@/lib/5etools/inheritedFeatSpellRules'
 import {
   deriveClassicBackgroundSetupSteps,
   deriveFeatOptionSteps,
@@ -65,6 +66,7 @@ import {
   withAdditionalFeatSkillProficiencies,
 } from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
+import { getInheritedSpellAbility, resolveAdeptSpell } from '@/lib/character/inheritedFeatCasting'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { SELECTED_FEAT_ABILITY_BONUS } from '@/lib/featGrants'
 import { normalizeKey } from '@/lib/provenance/normalization'
@@ -165,8 +167,14 @@ const SpellPickStep = memo(function SpellPickStep({
   matchesClass?: (spell: Spell5e, name: string) => boolean
 }) {
   const matches = useMemo(
-    () => createFeatSpellMatcher(step.chooseFilter, matchesClass, step.pool),
-    [step.chooseFilter, matchesClass, step.pool],
+    () =>
+      createFeatSpellMatcher(
+        step.chooseFilter,
+        matchesClass,
+        step.pool,
+        step.requireUniquePrinting,
+      ),
+    [step.chooseFilter, matchesClass, step.pool, step.requireUniquePrinting],
   )
   const options = useMemo(() => {
     const priorReferences = new Set(Object.keys(savedSpells))
@@ -757,6 +765,18 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     arcanaCasting && isArcanaFixedSpellMissing(feat, calculation?.lookups.primary)
   const ownedExpertise = hasExpertiseChoice(feat)
   const { spells, optionalfeatures, languages, feats } = useFilteredGameData()
+  const inheritedRule = optionTarget && getInheritedFeatSpellRule(feat)
+  const inheritedAbility =
+    inheritedRule &&
+    activeCharacter &&
+    getInheritedSpellAbility(
+      activeCharacter,
+      feat,
+      inheritedRule,
+      optionTarget,
+      feats,
+      calculation?.lookups.primary,
+    )
   const rawSpellLookup = useSpellLookup()
   const savedSpells = useMemo(
     () =>
@@ -1067,6 +1087,9 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   )
   const canAdvance =
     !!currentStep &&
+    (!inheritedRule || !!inheritedAbility) &&
+    (inheritedRule?.kind !== 'adept' ||
+      !!resolveAdeptSpell(inheritedRule, buildSelections(), calculation?.lookups.primary)) &&
     validSkilledSelections &&
     (!isLast || validateFeatProficiencySelections(proficiencyPools, buildSelections())) &&
     (!ownedExpertise ||
@@ -1203,6 +1226,13 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           <DialogDescription>
             Step {stepIndex + 1} of {allSteps.length} — complete the choices granted by this feat.
           </DialogDescription>
+          {inheritedRule && (
+            <p className="text-sm text-muted-foreground">
+              {inheritedAbility
+                ? `Uses ${ABILITY_ABBREV_TO_TITLE[inheritedAbility]} from ${inheritedRule.parent.name}.`
+                : `Complete the matching ${inheritedRule.parent.name} setup to configure this feat.`}
+            </p>
+          )}
         </DialogHeader>
 
         {allSteps.length > 1 && (

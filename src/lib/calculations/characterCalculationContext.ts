@@ -222,6 +222,7 @@ export interface CharacterCalculationContext {
   giantStrike: ReturnType<typeof projectClassicBackgroundFeatSpells>['giantStrike']
   stoneThrow?: ReturnType<typeof getStoneThrow>
   planarInfusion: ReturnType<typeof projectClassicBackgroundFeatSpells>['planarInfusion']
+  activeInheritedFeatKeys: ReadonlySet<string>
   initiativeModifier: number
   senses: readonly EffectiveSense[]
   equipment: CharacterEquipmentCalculationState
@@ -569,7 +570,12 @@ export function createCharacterCalculationContext(
     primaryLookups.classChoiceFeatureCatalogs?.featExpertiseFeats ??
     Object.values(primaryLookups.featsByKey ?? {})
   character = projectCurrentClassicBackgroundFeat(character, currentFeats, primaryLookups)
-  const featSpells = projectClassicBackgroundFeatSpells(character, currentFeats, primaryLookups)
+  const featSpells = projectClassicBackgroundFeatSpells(
+    character,
+    currentFeats,
+    primaryLookups,
+    rawLookups.spellsByKey,
+  )
   character = featSpells.character
   let epicBoonSlots = getEpicBoonSlots(
     character,
@@ -906,6 +912,7 @@ export function createCharacterCalculationContext(
       effectResolutionContext,
     ),
     planarInfusion: featSpells.planarInfusion,
+    activeInheritedFeatKeys: featSpells.activeInheritedFeatKeys,
     featCasting: featSpells.castings.length ? featCastings[0] : undefined,
     featCastings,
     classCasting: deriveCurrentClassCasting(

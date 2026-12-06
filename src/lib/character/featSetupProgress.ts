@@ -10,6 +10,7 @@ import {
 } from '@/lib/5etools/featProficiencyRules'
 import { isAuditedSkilledFeat, isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { hasCurrentFeatureSpellSemantics } from '@/lib/5etools/featureSpellSemantics'
+import { getInheritedFeatSpellRule } from '@/lib/5etools/inheritedFeatSpellRules'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import { decodeSelectedFeatureSpellAddress } from '@/lib/5etools/selectedFeatureSpellIdentity'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
@@ -31,6 +32,7 @@ import {
 } from './classicBackgroundFeatAuthority'
 import {
   isClassicBackgroundSpellTarget,
+  isSelectedInheritedSpellFeat,
   isSelectedRuneShaper,
   meetsRuneShaperPrerequisite,
   validateClassicBackgroundSpellSetup,
@@ -45,6 +47,7 @@ import {
 import { getFeatExpertiseOwners } from './featExpertiseSelections'
 import { getResilientSaveGrant } from './featProficiencyChoices'
 import { getFeatSetupOwners } from './featSetupOwners'
+import { getInheritedSpellAbility, hasCompleteInheritedFeatOptions } from './inheritedFeatCasting'
 import { managedClassSpellId } from './managedClassSpellIdentity'
 
 /** Supported Expertise can be configured independently; an options object is not completion. */
@@ -183,6 +186,26 @@ export function getFeatSetupStatus(
       (!saves || !!getResilientSaveGrant(effective, target, options?.abilityScore))
     return { options, saved: !!options, sourceAvailable, applied: complete, complete }
   }
+  if (isSelectedInheritedSpellFeat(target)) {
+    const feat = owner?.data
+    const rule = feat && getInheritedFeatSpellRule(feat)
+    const inherited = !!(
+      feat &&
+      rule &&
+      getInheritedSpellAbility(effective, feat, rule, target, feats, lookups)
+    )
+    const complete = !!rule && hasCompleteInheritedFeatOptions(rule, options, lookups)
+    return {
+      options,
+      saved: !!options,
+      sourceAvailable: !!rule,
+      applied: complete && inherited,
+      complete,
+      suspended: !!rule && !inherited,
+      suspensionReason:
+        rule && `Complete the required ${rule.parent.name} setup with the current sources.`,
+    }
+  }
   const runeShaper = isSelectedRuneShaper(target)
   if (
     runeShaper ||
@@ -215,6 +238,9 @@ export function getFeatSetupStatus(
       applied: complete && !suspended,
       complete,
       suspended,
+      suspensionReason: suspended
+        ? 'The character needs the Spellcasting feature or the Rune Carver background.'
+        : undefined,
     }
   }
   if (

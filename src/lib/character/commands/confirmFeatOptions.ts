@@ -3,6 +3,7 @@ import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
+import { getInheritedFeatSpellRule } from '@/lib/5etools/inheritedFeatSpellRules'
 import { getStrixhavenSpellRule, isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
 import {
   hasCurrentArcanaFeatOwner,
@@ -19,6 +20,7 @@ import {
 } from '@/lib/character/classicBackgroundFeatAuthority'
 import {
   isClassicBackgroundSpellTarget,
+  isSelectedInheritedSpellFeat,
   isSelectedRuneShaper,
   meetsRuneShaperPrerequisite,
   validateClassicBackgroundSpellSetup,
@@ -36,6 +38,10 @@ import {
   getSkilledToolChoices,
   sameSkilledToolChoices,
 } from '@/lib/character/featSkillSelections'
+import {
+  getInheritedSpellAbility,
+  hasCompleteInheritedFeatOptions,
+} from '@/lib/character/inheritedFeatCasting'
 import type { ToolProficiencyPools } from '@/lib/character/toolProficiencyChoices'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
@@ -76,9 +82,10 @@ export function confirmFeatOptionsCommand(
   const skilled = isSkilledFeatTarget(requested)
   const fixed = requested.fixedGrant || requested.grantVariant !== undefined
   const runeShaper = isSelectedRuneShaper(requested)
+  const inherited = isSelectedInheritedSpellFeat(requested)
   const arcana = isArcanaFeatCastingTarget(requested)
   const proficiencyFeat = hasAuditedFeatProficiencyTarget(requested)
-  const needsOwner = fixed || runeShaper || arcana || proficiencyFeat
+  const needsOwner = fixed || runeShaper || inherited || arcana || proficiencyFeat
   const owner = needsOwner ? resolveFeatSetupOwner(character, feats, requested) : undefined
   const authority = skilled
     ? getSkilledSkillAuthority(
@@ -99,6 +106,26 @@ export function confirmFeatOptionsCommand(
     throw new RangeError(
       'This feat changed while setup was open. Reopen it to use the current choices.',
     )
+  if (inherited && Object.keys(selections).length) {
+    const feat = owner?.data
+    const rule = feat && getInheritedFeatSpellRule(feat)
+    const ability =
+      feat && rule && getInheritedSpellAbility(character, feat, rule, target, feats, lookups)
+    if (!rule || !ability)
+      throw new RangeError(
+        'Complete the prerequisite feat’s matching setup with the current sources.',
+      )
+    const field = rule.kind === 'adept' ? 'spells' : 'abilityScore'
+    if (
+      Object.keys(selections).some((key) => key !== field) ||
+      !hasCompleteInheritedFeatOptions(rule, selections, lookups)
+    )
+      throw new RangeError(
+        rule.kind === 'adept'
+          ? 'Choose one eligible 2nd-level spell from the current sources.'
+          : 'Choose the ability score to increase.',
+      )
+  }
   if (
     arcana &&
     Object.keys(selections).length &&

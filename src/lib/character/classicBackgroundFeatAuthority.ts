@@ -8,6 +8,7 @@ import {
   hasAuthoredBackgroundSetupGrant,
   isAstralDrifterBackground,
   isClassicBackgroundSetupOwner,
+  isStrixhavenBackgroundFeatOwner,
   isSupportedClassicFixedBackgroundFeat,
 } from '@/lib/5etools/classicBackgroundFeatRules'
 import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSetupRules'
@@ -19,6 +20,8 @@ import type { SourceTag } from '@/lib/provenance/types'
 import type { Feat5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { isSameGrantSource } from './commands/featCommandIdentity'
+import { applyCharacterCommandResult } from './commands/featCommandSupport'
+import { retractFeatOptionsCommand } from './commands/featCommands'
 import { getCurrentOriginFeatGrants } from './featPrerequisiteEvidence'
 
 const classicToughRule =
@@ -30,7 +33,14 @@ export function isClassicBackgroundFeatGrant(character: Character, name: string,
     tag.grantType === 'fixed' &&
     (character.originSystem === '2014' ||
       (!tag.grantVariant &&
-        isClassicBackgroundSetupOwner(name, tag.grantSource, tag.sourceName, tag.sourceRef)))
+        isClassicBackgroundSetupOwner(name, tag.grantSource, tag.sourceName, tag.sourceRef)) ||
+      isStrixhavenBackgroundFeatOwner(
+        name,
+        tag.grantSource,
+        tag.sourceName,
+        tag.sourceRef,
+        tag.grantVariant,
+      ))
   )
 }
 
@@ -64,6 +74,7 @@ export function resolveCurrentClassicBackgroundFeat(
         { name: character.background, source: character.backgroundSource },
         lookups,
       ),
+      tag.grantVariant,
     )
   )
     return undefined
@@ -96,14 +107,62 @@ export function resolveCurrentClassicBackgroundFeat(
     : undefined
 }
 
-/** Earlier producers could select the background before registering its fixed grant. */
+/** Project current grants for saves made before these background owners were registered. */
 export function projectCurrentClassicBackgroundFeat(
   character: Character,
   feats: readonly Feat5e[],
   lookups: EntityLookupSet,
 ): Character {
-  if (character.originSystem !== '2014' || !character.backgroundSource) return character
+  if (!character.backgroundSource) return character
+  const revisedStrixhaven =
+    character.originSystem === '2024' &&
+    getStrixhavenStudentCollege(character.background, character.backgroundSource)
+  if (character.originSystem === '2024' && !revisedStrixhaven) return character
+  if (revisedStrixhaven) {
+    const name = 'strixhaven initiate'
+    const saved = character.provenance.feats[name] ?? []
+    const noncanonical = saved.filter(
+      (tag) =>
+        tag.sourceType === 'background' &&
+        tag.grantType === 'fixed' &&
+        normalizeOwnerIdentity(tag.sourceName) === normalizeOwnerIdentity(character.background) &&
+        normalizeOwnerIdentity(tag.sourceRef) ===
+          normalizeOwnerIdentity(character.backgroundSource) &&
+        isStrixhavenInitiate(name, tag.grantSource) &&
+        tag.grantVariant !== revisedStrixhaven,
+    )
+    for (const tag of noncanonical) {
+      if (normalizeOwnerIdentity(tag.grantVariant) === revisedStrixhaven) continue
+      character = applyCharacterCommandResult(
+        character,
+        retractFeatOptionsCommand(
+          character,
+          character.provenance,
+          { name, source: tag.grantSource, fixedGrant: true, grantVariant: tag.grantVariant },
+          undefined,
+        ),
+      )
+    }
+    if (noncanonical.length) {
+      let provenance: Character['provenance'] = {
+        ...character.provenance,
+        feats: {
+          ...character.provenance.feats,
+          [name]: saved.filter((tag) => !noncanonical.includes(tag)),
+        },
+      }
+      for (const tag of noncanonical) {
+        if (normalizeOwnerIdentity(tag.grantVariant) !== revisedStrixhaven) continue
+        provenance = addGrant(provenance, 'feats', name, {
+          ...tag,
+          grantVariant: revisedStrixhaven,
+        })
+      }
+      character = { ...character, provenance }
+    }
+  }
   if (
+    !revisedStrixhaven &&
     Object.values(character.provenance.feats).some((tags) =>
       tags.some((tag) => tag.grantType === 'fixed' && tag.sourceType === 'background'),
     )
@@ -119,8 +178,31 @@ export function projectCurrentClassicBackgroundFeat(
     const grant = tags.find((tag) =>
       resolveCurrentClassicBackgroundFeat(character, name, tag, feats, lookups),
     )
-    if (grant)
-      return { ...character, provenance: addGrant(character.provenance, 'feats', name, grant) }
+    if (!grant) continue
+    if (revisedStrixhaven) {
+      const saved = character.provenance.feats[name] ?? []
+      const duplicates = saved.filter(
+        (tag) =>
+          tag.grantType === grant.grantType &&
+          normalizeOwnerIdentity(tag.grantSource) === normalizeOwnerIdentity(grant.grantSource) &&
+          isSameGrantSource(tag, grant),
+      )
+      if (duplicates.length === 1) return character
+      if (duplicates.length > 1) {
+        return {
+          ...character,
+          provenance: {
+            ...character.provenance,
+            feats: {
+              ...character.provenance.feats,
+              [name]: saved.filter((tag) => !duplicates.slice(1).includes(tag)),
+            },
+          },
+        }
+      }
+    }
+    const provenance = addGrant(character.provenance, 'feats', name, grant)
+    return provenance === character.provenance ? character : { ...character, provenance }
   }
   return character
 }

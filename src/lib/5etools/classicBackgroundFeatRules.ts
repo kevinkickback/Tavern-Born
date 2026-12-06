@@ -3,6 +3,7 @@ import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type { Background5e } from '@/types/5etools'
 import { splitInlineTagSegments } from './inlineTagSegments'
 import { asArray, asObject } from './parsers/shared'
+import { isStrixhavenInitiate } from './strixhavenSpellRules'
 
 const supportedFixedFeats = new Set([
   'tough|phb',
@@ -59,13 +60,18 @@ export function hasAuthoredBackgroundSetupGrant(
   name: string,
   source: string,
   background: Background5e | undefined,
+  variant?: string,
 ) {
+  if (!background) return false
+  const owner = getClassicFixedBackgroundFeat(background)
+  const feat = normalizeOwnerIdentity(name)
+  const printing = normalizeOwnerIdentity(source)
   return (
-    !!background &&
-    isClassicBackgroundSetupOwner(name, source, background.name, background.source) &&
-    getClassicFixedBackgroundFeat(background)?.[
-      `${normalizeOwnerIdentity(name)}|${normalizeOwnerIdentity(source)}`
-    ] === true
+    (isStrixhavenBackgroundFeatOwner(name, source, background.name, background.source, variant) &&
+      owner?.[`${feat}; ${normalizeOwnerIdentity(variant)}|${printing}`] === true) ||
+    (!variant &&
+      isClassicBackgroundSetupOwner(name, source, background.name, background.source) &&
+      owner?.[`${feat}|${printing}`] === true)
   )
 }
 
@@ -80,6 +86,19 @@ const strixhavenColleges = ['lorehold', 'prismari', 'quandrix', 'silverquill', '
 export function getStrixhavenStudentCollege(name?: string, source?: string) {
   if (normalizeOwnerIdentity(source) !== 'scc') return undefined
   return strixhavenColleges.find((college) => normalizeOwnerIdentity(name) === `${college} student`)
+}
+
+export function isStrixhavenBackgroundFeatOwner(
+  name?: string,
+  source?: string,
+  background?: string,
+  backgroundSource?: string,
+  variant?: string,
+) {
+  const college = getStrixhavenStudentCollege(background, backgroundSource)
+  return (
+    !!college && college === normalizeOwnerIdentity(variant) && isStrixhavenInitiate(name, source)
+  )
 }
 
 export const isSupportedClassicFixedBackgroundFeat = (name: string, source?: string) =>

@@ -536,9 +536,8 @@ export function validateFeatSetup(
           'blocking',
           'feats',
           suspended ? `Review the ${data.name} prerequisite` : `Finish setting up ${data.name}`,
-          suspended
-            ? 'The character needs the Spellcasting feature or the Rune Carver background.'
-            : 'Follow-up choices for this feat are unfinished.',
+          (suspended && 'suspensionReason' in setup && setup.suspensionReason) ||
+            'Follow-up choices for this feat are unfinished.',
           destination,
         ),
       ]

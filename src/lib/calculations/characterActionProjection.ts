@@ -31,6 +31,7 @@ export function projectCharacterActions(
         ...featCastings.map(({ profile }) => profile),
       ],
       featCastings,
+      activeInheritedFeatKeys: calculation.activeInheritedFeatKeys,
       managedClassSpellStatuses: calculation.managedClassSpellStatuses,
       fixedClassSpellStatuses: calculation.fixedClassSpellStatuses,
       classChoicePrerequisites: classChoices.prerequisites,
