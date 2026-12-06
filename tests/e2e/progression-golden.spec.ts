@@ -324,7 +324,7 @@ async function createCharacter(
       [/^Language Proficiency ·.*Choice 1/, 'Dwarvish'],
       [/^Language Proficiency ·.*Choice 2/, 'Elvish'],
     ] as const) {
-      await dialog.getByRole('combobox', { name: label }).click()
+      await dialog.getByRole('combobox', { name: label, exact: true }).click()
       await page.getByRole('option', { name: pick, exact: true }).click()
     }
   }
