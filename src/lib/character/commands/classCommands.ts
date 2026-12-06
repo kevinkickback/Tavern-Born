@@ -4,6 +4,8 @@ import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
 import { retainEarnedWeaponInscriptions } from '@/lib/5etools/weaponInscriptionIdentity'
 import type { NativeSpellLookups } from '@/lib/calculations/nativeRacialSpellChoices'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
+import { preserveDailyClassSpellIntent } from '@/lib/character/dailyClassSpells'
+import { projectManagedClassSpellState } from '@/lib/character/managedClassSpells'
 /**
  * Class-domain command helpers.
  *
@@ -699,8 +701,22 @@ export function applyClassProgressionUpdate(
     raceResolution,
     spellLookups,
   )
-  characterPatch.spells = native.spells
-  provenanceUpdate = native.provenance
+  const lostLevelSpellSwap = character.managedClassSpellChoices?.some(
+    ({ slot }) =>
+      slot[1] === 'class-level-spell-replacement' &&
+      !native.managedClassSpellChoices?.some(
+        (choice) => JSON.stringify(choice.slot) === JSON.stringify(slot),
+      ),
+  )
+  const materialized =
+    lostLevelSpellSwap && spellLookups?.spellContext
+      ? preserveDailyClassSpellIntent(
+          native,
+          projectManagedClassSpellState(native, spellLookups.spellContext).character,
+        )
+      : native
+  characterPatch.spells = materialized.spells
+  provenanceUpdate = materialized.provenance
 
   return projectProficiencyCommandResult(
     character,

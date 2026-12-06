@@ -268,7 +268,6 @@ test('creates and reloads both rules generations using only the Included SRD', a
       await expectDialogFitsWindow(wizard)
       await expect(wizard.getByRole('button', { name: 'Next' })).toBeInViewport()
       await wizard.getByRole('button', { name: 'Next' }).click()
-      await wizard.getByRole('button', { name: 'Review level' }).click()
       await expect(wizard.getByText('Character level', { exact: true })).toBeVisible()
       await wizard.getByRole('button', { name: 'Apply level' }).click()
       await expect(wizard).toBeHidden()
@@ -526,7 +525,6 @@ test('keeps configured origin choices from Creator through both official PDFs', 
         await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
         await next.click()
       }
-      await wizard.getByRole('button', { name: 'Review level' }).click()
       await wizard.getByRole('button', { name: 'Apply level' }).click()
       await expect(wizard).toBeHidden()
       if (level === 2) {

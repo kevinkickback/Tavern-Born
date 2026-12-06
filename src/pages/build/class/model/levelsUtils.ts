@@ -8,6 +8,7 @@ export interface SpellGain {
   maxSpellLevel: number
   picksByDomain?: Partial<Record<ManagedClassSpellDomain, number>>
   canSwap: boolean
+  hasClassLevelReplacement?: true
   canTranscribeRituals?: true
   hasTranscribedRituals?: true
   savantSpellbook?: { name: string; count: number; maxSpellLevel: number }
@@ -21,13 +22,25 @@ export const countSpellGainChoices = (gain: SpellGain) =>
   (gain.spellbookSpecialty?.count ?? 0)
 
 export function isEarnedSpellChoice(slot: ManagedClassSpellSlot) {
-  return slot[1] !== 'subclass-spell-replacement' && !isInvocationRitualTranscriptionSlot(slot)
+  return (
+    slot[1] !== 'subclass-spell-replacement' &&
+    slot[1] !== 'class-level-spell-replacement' &&
+    !isInvocationRitualTranscriptionSlot(slot)
+  )
 }
 
-export function classSpellPickerLabel(gain: SpellGain | undefined, hasEarnedChoice: boolean) {
+export function classSpellPickerLabel(
+  gain: SpellGain | undefined,
+  hasEarnedChoice: boolean,
+  replacementAction: 'choose' | 'review' | 'separate' = 'choose',
+) {
   if (gain && countSpellGainChoices(gain) === 0) {
     if (gain.canTranscribeRituals || gain.hasTranscribedRituals) return 'Manage rituals'
-    if (gain.canSwap) return 'Choose replacement spell'
+    if (replacementAction !== 'separate' && (gain.canSwap || gain.hasClassLevelReplacement)) {
+      return replacementAction === 'review' && gain.hasClassLevelReplacement
+        ? 'Review spell replacement'
+        : 'Choose replacement spell'
+    }
   }
   return hasEarnedChoice ? 'Change spells' : 'Choose spells'
 }
@@ -61,6 +74,7 @@ export function computeLevelDisplayData({
   const spellGain =
     earnedSpells &&
     (earnedSpells.canSwap ||
+      earnedSpells.hasClassLevelReplacement ||
       earnedSpells.canTranscribeRituals ||
       earnedSpells.hasTranscribedRituals ||
       countSpellGainChoices(earnedSpells) > 0)

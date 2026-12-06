@@ -64,6 +64,10 @@ export function ManualActionsForm({ showHeader = true }: { showHeader?: boolean 
   const [rechargeNote, setRechargeNote] = useState('')
   const [description, setDescription] = useState('')
   const nameId = useId()
+  const timingId = useId()
+  const behaviorId = useId()
+  const saveAbilityId = useId()
+  const restId = useId()
   const attackBonusId = useId()
   const saveDcId = useId()
   const rangeId = useId()
@@ -160,7 +164,7 @@ export function ManualActionsForm({ showHeader = true }: { showHeader?: boolean 
   }
 
   return (
-    <div className="space-y-5">
+    <div className="@container space-y-4">
       {showHeader && (
         <header>
           <h2 className="flex items-center gap-2 font-semibold">
@@ -173,15 +177,15 @@ export function ManualActionsForm({ showHeader = true }: { showHeader?: boolean 
         </header>
       )}
 
-      <section className="grid gap-3 border-y border-border py-4 sm:grid-cols-2">
+      <section className="grid min-w-0 gap-3 border-t border-border pt-4 @xs:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor={nameId}>Name</Label>
           <Input id={nameId} value={name} onChange={(event) => setName(event.target.value)} />
         </div>
         <div className="space-y-1.5">
-          <Label>Timing</Label>
+          <Label htmlFor={timingId}>Timing</Label>
           <Select value={kind} onValueChange={(value) => setKind(value as ActionKind)}>
-            <SelectTrigger className="w-full" aria-label="Action timing">
+            <SelectTrigger id={timingId} className="w-full min-w-0" aria-label="Action timing">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -194,9 +198,13 @@ export function ManualActionsForm({ showHeader = true }: { showHeader?: boolean 
           </Select>
         </div>
         <div className="space-y-1.5">
-          <Label>Attack or save</Label>
+          <Label htmlFor={behaviorId}>Attack or save</Label>
           <Select value={behavior} onValueChange={(value) => setBehavior(value as Behavior)}>
-            <SelectTrigger className="w-full" aria-label="Attack or save behavior">
+            <SelectTrigger
+              id={behaviorId}
+              className="w-full min-w-0"
+              aria-label="Attack or save behavior"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -206,8 +214,12 @@ export function ManualActionsForm({ showHeader = true }: { showHeader?: boolean 
             </SelectContent>
           </Select>
         </div>
+        <div className="space-y-1.5">
+          <Label htmlFor={rangeId}>Range (optional)</Label>
+          <Input id={rangeId} value={range} onChange={(event) => setRange(event.target.value)} />
+        </div>
         {behavior === 'attack' && (
-          <div className="space-y-1.5">
+          <div className="space-y-1.5 @xs:col-start-1">
             <Label htmlFor={attackBonusId}>Attack bonus</Label>
             <Input
               id={attackBonusId}
@@ -218,14 +230,18 @@ export function ManualActionsForm({ showHeader = true }: { showHeader?: boolean 
           </div>
         )}
         {behavior === 'save' && (
-          <div className="grid grid-cols-2 gap-2">
+          <>
             <div className="space-y-1.5">
-              <Label>Save ability</Label>
+              <Label htmlFor={saveAbilityId}>Save ability</Label>
               <Select
                 value={saveAbility}
                 onValueChange={(value) => setSaveAbility(value as AbilityName)}
               >
-                <SelectTrigger className="w-full" aria-label="Save ability">
+                <SelectTrigger
+                  id={saveAbilityId}
+                  className="w-full min-w-0"
+                  aria-label="Save ability"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -247,13 +263,10 @@ export function ManualActionsForm({ showHeader = true }: { showHeader?: boolean 
                 onChange={(event) => setSaveDc(event.target.value)}
               />
             </div>
-          </div>
+          </>
         )}
-        <div className="space-y-1.5">
-          <Label htmlFor={rangeId}>Range (optional)</Label>
-          <Input id={rangeId} value={range} onChange={(event) => setRange(event.target.value)} />
-        </div>
-        <div className="grid grid-cols-3 gap-2 sm:col-span-2">
+        <fieldset className="grid min-w-0 gap-3 border-t border-border pt-2 @xs:col-span-2 @xs:grid-cols-2">
+          <legend className="pr-2 text-xs font-medium text-muted-foreground">Damage</legend>
           <div className="space-y-1.5">
             <Label htmlFor={damageDiceId}>Damage dice</Label>
             <Input
@@ -279,8 +292,11 @@ export function ManualActionsForm({ showHeader = true }: { showHeader?: boolean 
               onChange={(event) => setDamageType(event.target.value)}
             />
           </div>
-        </div>
-        <div className="grid grid-cols-[1fr_7rem] gap-2">
+        </fieldset>
+        <fieldset className="grid min-w-0 gap-3 border-t border-border pt-2 @xs:col-span-2 @xs:grid-cols-2">
+          <legend className="pr-2 text-xs font-medium text-muted-foreground">
+            Resource & recovery
+          </legend>
           <div className="space-y-1.5">
             <Label htmlFor={resourceIdId}>Resource ID</Label>
             <Input
@@ -299,29 +315,29 @@ export function ManualActionsForm({ showHeader = true }: { showHeader?: boolean 
               onChange={(event) => setResourceAmount(event.target.value)}
             />
           </div>
-        </div>
-        <div className="space-y-1.5">
-          <Label>Recovers on</Label>
-          <Select value={rest} onValueChange={(value) => setRest(value as Rest)}>
-            <SelectTrigger className="w-full" aria-label="Recovery rest">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">No automatic rest</SelectItem>
-              <SelectItem value="short">Short rest</SelectItem>
-              <SelectItem value="long">Long rest</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="space-y-1.5 sm:col-span-2">
-          <Label htmlFor={rechargeNoteId}>Recharge note (optional)</Label>
-          <Input
-            id={rechargeNoteId}
-            value={rechargeNote}
-            onChange={(event) => setRechargeNote(event.target.value)}
-          />
-        </div>
-        <div className="space-y-1.5 sm:col-span-2">
+          <div className="space-y-1.5">
+            <Label htmlFor={restId}>Recovers on</Label>
+            <Select value={rest} onValueChange={(value) => setRest(value as Rest)}>
+              <SelectTrigger id={restId} className="w-full min-w-0" aria-label="Recovery rest">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">No automatic rest</SelectItem>
+                <SelectItem value="short">Short rest</SelectItem>
+                <SelectItem value="long">Long rest</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={rechargeNoteId}>Recharge note (optional)</Label>
+            <Input
+              id={rechargeNoteId}
+              value={rechargeNote}
+              onChange={(event) => setRechargeNote(event.target.value)}
+            />
+          </div>
+        </fieldset>
+        <div className="space-y-1.5 @xs:col-span-2">
           <Label htmlFor={descriptionId}>Description</Label>
           <Textarea
             id={descriptionId}
@@ -329,7 +345,7 @@ export function ManualActionsForm({ showHeader = true }: { showHeader?: boolean 
             onChange={(event) => setDescription(event.target.value)}
           />
         </div>
-        <Button type="button" className="sm:col-span-2" onClick={addAction}>
+        <Button type="button" className="@xs:col-span-2" onClick={addAction}>
           <Plus /> Add action
         </Button>
       </section>
@@ -354,8 +370,9 @@ export function ManualActionsList() {
       emptyMessage="No manual actions have been added."
     >
       {manualActions.map((action) => (
-        <MechanicsRow key={action.id} className="flex items-center gap-3">
+        <MechanicsRow key={action.id} className="flex items-start gap-3">
           <Switch
+            className="mt-0.5 shrink-0"
             checked={action.active}
             aria-label={`${action.active ? 'Disable' : 'Enable'} ${action.name}`}
             onCheckedChange={(active) =>
@@ -366,8 +383,26 @@ export function ManualActionsList() {
             <p className="font-medium">{action.name}</p>
             <p className="text-xs text-muted-foreground">
               {ACTION_KINDS.find((option) => option.value === action.kind)?.label}
+              {action.attackBonus !== undefined && (
+                <>
+                  {' '}
+                  · {action.attackBonus >= 0 ? '+' : ''}
+                  {action.attackBonus} to hit
+                </>
+              )}
+              {action.save && (
+                <>
+                  {' '}
+                  · DC {action.save.dc} {action.save.ability && titleCase(action.save.ability)} save
+                </>
+              )}
               {action.range ? ` · ${action.range}` : ''}
             </p>
+            {action.description && (
+              <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+                {action.description}
+              </p>
+            )}
           </div>
           <Button
             type="button"

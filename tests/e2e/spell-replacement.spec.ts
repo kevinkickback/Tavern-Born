@@ -1,12 +1,14 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { PDFDocument, PDFTextField } from '@cantoo/pdf-lib'
 import { expect, type Page, test } from '@playwright/test'
+import { composeGameDataLayers } from '@/lib/5etools/contentLayers'
 import { buildSpellLookup } from '@/lib/5etools/lookups'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
 import type { Spell5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeBundledClassCastingLayer } from '../fixtures/classCastingFixtures'
 import { makeManagedClassSpellBrowserFixtures } from '../fixtures/managedClassSpellBrowserFixtures'
 import { authorManagedClassSpellFixture } from '../fixtures/managedClassSpellFixtures'
 import { readPersistedCharacters, seedAppState, selectCharacterFromHome } from './helpers/startup'
@@ -449,4 +451,154 @@ test('the Editor preserves a configured exact spell through filtering, physical 
   await reopen()
   await expect(unavailable).toHaveCount(0)
   await expect(active).toBeVisible()
+})
+
+test('revised Sorcerer can independently swap a cantrip and a leveled spell at the new level', async ({
+  page,
+}) => {
+  const owner = { name: 'Sorcerer', source: 'XPHB', levels: 2 }
+  const wizardClass = { name: 'Wizard', source: 'XPHB', levels: 1 }
+  const actor = authorManagedClassSpellFixture(
+    makeCharacterFixture({
+      name: 'Level-up spell swaps',
+      originSystem: '2024',
+      allowedSources: ['XPHB'],
+      classProgression: [
+        { ...owner, subclass: 'Draconic Sorcery', subclassSource: 'XPHB' },
+        wizardClass,
+      ],
+    }),
+    fixture,
+    [
+      {
+        owner,
+        domain: 'class-known',
+        gain: 2,
+        targets: [{ name: 'Magic Missile', source: 'XPHB' }],
+      },
+      { owner, domain: 'class-cantrip', gain: 1, targets: [{ name: 'Fire Bolt', source: 'XPHB' }] },
+      {
+        owner: wizardClass,
+        domain: 'class-spellbook',
+        gain: 1,
+        targets: [{ name: 'Magic Missile', source: 'XPHB' }],
+      },
+    ],
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-level-up-spell-swaps',
+    gameData: {
+      ...composeGameDataLayers([
+        makeBundledClassCastingLayer('class/class-sorcerer.json'),
+        makeBundledClassCastingLayer('class/class-wizard.json'),
+      ]),
+      spells: fixture.spells,
+    },
+    characters: [actor],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  const header = page.getByRole('banner')
+  const wizard = page.getByRole('dialog', { name: 'Level up', exact: true })
+  const save = header.getByRole('button', { name: 'Save character', exact: true })
+  const saved = async () =>
+    characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
+  await header.getByRole('button', { name: 'Level up character' }).click()
+  await wizard.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(
+    wizard.getByText('Replace a previously learned spell with a different one.'),
+  ).toBeVisible()
+  const chooseSpell = wizard.getByRole('button', { name: 'Choose spell', exact: true })
+  await chooseSpell.click()
+  const replacements = page.getByRole('dialog', { name: 'Sorcerer spells at level 3' })
+  const outgoing = replacements.getByRole('combobox', { name: 'Replace a spell', exact: true })
+  await expect(outgoing.getByRole('option', { name: 'Select a spell' })).toHaveJSProperty(
+    'disabled',
+    true,
+  )
+  await expect(outgoing.getByRole('option', { name: 'Keep current choices' })).toHaveCount(0)
+  await outgoing.selectOption({ label: 'Magic Missile (XPHB)' })
+  await replacements.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await chooseSpell.click()
+  await expect(outgoing).toHaveValue('')
+  const swap = async (label: string, from: string, to: string) => {
+    await replacements
+      .getByRole('combobox', { name: label, exact: true })
+      .selectOption({ label: from })
+    await replacements
+      .getByRole('group', { name: label, exact: true })
+      .getByRole('button', { name: 'Choose spell', exact: true })
+      .click()
+    const picker = page.getByRole('dialog', { name: 'Choose a replacement spell', exact: true })
+    await expect(picker.getByRole('switch', { name: 'Ignore class restrictions' })).toHaveCount(0)
+    await picker.getByRole('textbox', { name: /Search/ }).fill(to)
+    await picker.getByText(to, { exact: true }).click()
+    await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
+  }
+  await swap('Replace a spell', 'Magic Missile (XPHB)', 'Scorching Ray')
+  const spellRow = replacements.getByRole('group', { name: 'Replace a spell', exact: true })
+  const regularViewport = page.viewportSize()
+  await page.setViewportSize({ width: 400, height: 740 })
+  const clearReplacement = spellRow.getByRole('button', { name: 'Clear replacement' })
+  await expect(clearReplacement).toBeInViewport({ ratio: 1 })
+  await clearReplacement.click()
+  await expect(outgoing).toBeFocused()
+  await expect(outgoing).toHaveValue('')
+  await expect(spellRow).toBeHidden()
+  if (regularViewport) await page.setViewportSize(regularViewport)
+  await swap('Replace a spell', 'Magic Missile (XPHB)', 'Scorching Ray')
+  await swap('Replace a cantrip', 'Fire Bolt (XPHB)', 'Ray of Frost')
+  await replacements.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(replacements).toBeHidden()
+  await wizard.getByRole('button', { name: 'Review level' }).click()
+  await expect(wizard.getByRole('heading', { name: 'New or changed choices' })).toHaveCount(0)
+  const review = wizard
+    .locator('[data-guided-level-item]')
+    .filter({ has: page.getByRole('heading', { name: 'Spell changes', exact: true }) })
+  await expect(review).toContainText('Scorching Ray')
+  await expect(review).toContainText('Ray of Frost')
+  await expect(review).toContainText('Magic Missile (XPHB) · Sorcerer (XPHB)')
+  expect((await saved()).classProgression[0].levels).toBe(2)
+  await wizard.getByRole('button', { name: 'Apply level' }).click()
+  await save.click()
+  await expect.poll(async () => (await saved()).classProgression[0].levels).toBe(3)
+  const raised = await saved()
+  expect(raised.managedClassSpellChoices).toEqual(
+    expect.arrayContaining(actor.managedClassSpellChoices!),
+  )
+  expect(
+    raised.managedClassSpellChoices?.filter(
+      ({ slot }) => slot[1] === 'class-level-spell-replacement',
+    ),
+  ).toHaveLength(2)
+  expect(
+    raised.history?.entries.flatMap((event) =>
+      event.kind === 'managed-spell' ? [event.slot[3]] : [],
+    ),
+  ).toEqual([3, 3])
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  const spells = await openSorcererSpells(page)
+  await expect(spells.getByText('Scorching Ray', { exact: true })).toBeVisible()
+  await expect(spells.getByText('Ray of Frost', { exact: true })).toBeVisible()
+  await expect(spells.getByText('Magic Missile', { exact: true })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  await page
+    .getByRole('group', { name: 'Class level controls' })
+    .getByRole('button', { name: 'Remove a level from Sorcerer' })
+    .click()
+  await page
+    .getByRole('alertdialog', { name: 'Remove Level' })
+    .getByRole('button', { name: 'Remove', exact: true })
+    .click()
+  await save.click()
+  await expect.poll(async () => (await saved()).classProgression[0].levels).toBe(2)
+  expect((await saved()).managedClassSpellChoices).toEqual(actor.managedClassSpellChoices)
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  const restored = await openSorcererSpells(page)
+  await expect(restored.getByText('Magic Missile', { exact: true })).toBeVisible()
+  await expect(restored.getByText('Fire Bolt', { exact: true })).toBeVisible()
+  await expect(restored.getByText('Scorching Ray', { exact: true })).toHaveCount(0)
 })
