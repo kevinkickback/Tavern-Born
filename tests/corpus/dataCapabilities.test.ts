@@ -64,14 +64,17 @@ import {
   resolveFeatChoiceCommand,
 } from '@/lib/character/commands/featCommands'
 import { getFeatLevelUpReplacementChoices } from '@/lib/character/commands/featLevelUpReplacement'
+import { setManagedClassSpellChoiceCommand } from '@/lib/character/commands/managedClassSpellCommands'
 import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
 import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
 import { setProfileSpells } from '@/lib/character/commands/spellCommands'
 import { getMagicInitiateReplacementChoices } from '@/lib/character/coreFeatCasting'
+import { getCurrentEldritchAdepts, getEldritchAdeptOptions } from '@/lib/character/eldritchAdept'
 import { getEpicBoonSlots, replaceEpicBoonSelection } from '@/lib/character/epicBoonSlots'
 import { getFeatProficiencyPickerPools } from '@/lib/character/featProficiencyChoices'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
 import { getFightingInitiateOptions } from '@/lib/character/fightingInitiate'
+import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import { getMartialAdeptOptions } from '@/lib/character/martialAdept'
 import { getMetamagicAdeptOptions } from '@/lib/character/metamagicAdept'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
@@ -1937,6 +1940,376 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       expect.objectContaining({ label: expect.stringContaining('Superior Technique') }),
     )
   })
+
+  it.each([
+    '2014',
+    '2024',
+  ] as const)('casts an Eldritch Adept invocation through its chosen ability and exchanges on an earned gain in %s', (edition) => {
+    const source = edition === '2014' ? 'PHB' : 'XPHB'
+    const base = makeCharacterFixture({
+      originSystem: edition,
+      allowedSources: [source, 'TCE'],
+      classProgression: [{ name: 'Wizard', source, levels: 4 }],
+      race: '',
+      background: '',
+    })
+    const rules = filterCharacterGameData(gameData, base)
+    const catalogs = buildClassChoiceFeatureCatalogs(rules)
+    const lookups = { ...buildGameDataLookups(rules), classChoiceFeatureCatalogs: catalogs }
+    const feat = rules.feats.find(
+      ({ name, source }) => name === 'Eldritch Adept' && source === 'TCE',
+    )!
+    const context = (character: Character) =>
+      createCharacterCalculationContext(character, lookups, gameData.lookups)
+    const selected = applyCharacterCommandResult(
+      base,
+      replaceBonusFeatSelectionsCommand(base, base.provenance, [feat]),
+    )
+    const confirm = (character: Character, choices: FeatOptionSelections) =>
+      applyCharacterCommandResult(
+        character,
+        confirmFeatOptionsCommand(
+          character,
+          { ...character.specialFeats![0], selectionKind: 'bonus' },
+          character.specialFeats?.[0].options ?? {},
+          choices,
+          { effectiveCharacter: character, feats: rules.feats, lookups, catalogs },
+        ),
+      )
+    const available = getEldritchAdeptOptions(selected, feat, catalogs)
+    const armor = available.find(
+      ({ name, source: printing }) => name === 'Armor of Shadows' && printing === source,
+    )!.reference
+    const mask = `Mask of Many Faces|${source}`
+    if (edition === '2024')
+      expect(available.some(({ reference }) => reference === mask)).toBe(false)
+    expect(() =>
+      confirm(selected, { optionalFeatures: [armor], spellcastingAbility: 'str' }),
+    ).toThrow()
+    const trained = characterPersistenceSchema.parse(
+      confirm(selected, {
+        optionalFeatures: [armor],
+        spellcastingAbility: 'wis',
+      }),
+    )
+    expect(() =>
+      confirm(trained, { optionalFeatures: [armor], spellcastingAbility: 'int' }),
+    ).toThrow(/keep the spellcasting ability/i)
+    const cast = (character: Character) =>
+      context(character).featCastings.find(({ profile }) =>
+        profile.label.startsWith('Eldritch Adept'),
+      )
+    if (edition === '2024') {
+      const tome = 'Pact of the Tome|XPHB'
+      const options = { optionalFeatures: [tome], spellcastingAbility: 'cha' as const }
+      expect(() => confirm(selected, options)).toThrow(/eligible Eldritch Invocation/)
+      const cantrips = ['Fire Bolt|XPHB', 'Mage Hand|XPHB', 'Minor Illusion|XPHB']
+      const rituals = ['Detect Magic|XPHB', 'Identify|XPHB']
+      const book = characterPersistenceSchema.parse(
+        confirm(selected, {
+          ...options,
+          optionalFeatureFollowUps: [{ parent: tome, choices: [...cantrips, ...rituals] }],
+        }),
+      )
+      expect(cast(book)?.profile).toMatchObject({
+        castingAbility: 'charisma',
+        cantrips,
+        preparedSpells: rituals,
+      })
+      const chain = confirm(selected, {
+        optionalFeatures: ['Pact of the Chain|XPHB'],
+        spellcastingAbility: 'cha',
+      })
+      expect(cast(chain)?.profile.spellsKnown).toEqual(['Find Familiar|XPHB'])
+      expect(
+        createCharacterSheetViewModel(chain, gameData.lookups!, lookups).spellRows.find(
+          ({ name }) => name === 'Find Familiar',
+        ),
+      ).toMatchObject({ castingTime: 'Magic Action' })
+    } else {
+      const warlock = rules.classes.find(
+        ({ name, source }) => name === 'Warlock' && source === 'PHB',
+      )!
+      const actor = { ...selected, classProgression: [{ name: 'Warlock', source, levels: 3 }] }
+      const boon = getCharacterClassChoices(
+        warlock,
+        undefined,
+        createOptionalClassFeatureActivity(actor, catalogs),
+        catalogs,
+      ).find(({ label }) => label === 'Pact Boon')!
+      const tome = applyCharacterCommandResult(
+        actor,
+        applyClassChoiceSelectionWithGrantsCommand(
+          actor,
+          actor.provenance,
+          boon,
+          [{ entityType: 'optionalFeature', name: 'Pact of the Tome', source }],
+          { classes: rules.classes, catalogs },
+        ),
+      )
+      const parent = 'Book of Ancient Secrets|PHB'
+      const book = confirm(tome, {
+        optionalFeatures: [parent],
+        optionalFeatureFollowUps: [{ parent, choices: ['Detect Magic|PHB', 'Identify|PHB'] }],
+        spellcastingAbility: 'wis',
+      })
+      expect(cast(book)?.profile.spellsKnown).toEqual([])
+      expect(
+        createCharacterSheetViewModel(book, gameData.lookups!, lookups).spellRows.find(
+          ({ name }) => name === 'Identify',
+        ),
+      ).toMatchObject({ prepared: false, castingTime: 'Ritual only' })
+      const classicBlast = 'Agonizing Blast|PHB'
+      expect(
+        getEldritchAdeptOptions(tome, feat, catalogs).map(({ reference }) => reference),
+      ).not.toContain(classicBlast)
+      const slot = getManagedClassSpellSlots(tome.classProgression[0]).find(
+        (slot) => slot[1] === 'class-cantrip',
+      )!
+      const learned = applyCharacterCommandResult(
+        tome,
+        setManagedClassSpellChoiceCommand(
+          tome,
+          tome.provenance,
+          {
+            slot,
+            target: { name: 'Eldritch Blast', source },
+            expected: null,
+            expectedEmptyRevision: tome.managedClassSpellRevision ?? 0,
+            policy: 'default',
+          },
+          context(tome).classChoices.spellContext,
+        ),
+      )
+      expect(
+        getEldritchAdeptOptions(learned, feat, catalogs).map(({ reference }) => reference),
+      ).toContain(classicBlast)
+    }
+    expect(cast(trained)).toMatchObject({
+      profile: { castingAbility: 'wisdom', spellsKnown: [] },
+      spellUses: [
+        expect.objectContaining({
+          reference: `Mage Armor|${source}`,
+          castOnly: true,
+          allowsSpellSlots: false,
+          ...(edition === '2014' && { ignoresMaterial: true }),
+        }),
+      ],
+    })
+    const armorOnSheet = createCharacterSheetViewModel(
+      trained,
+      gameData.lookups!,
+      lookups,
+    ).spellRows.find(({ name }) => name === 'Mage Armor')
+    expect(armorOnSheet?.castingNote).toMatch(/yourself without expending|yourself at will/i)
+    const atGain =
+      edition === '2014'
+        ? trained
+        : {
+            ...trained,
+            classProgression: [...trained.classProgression, { name: 'Warlock', source, levels: 1 }],
+          }
+    const cls = rules.classes.find(
+      ({ name, source: printing }) =>
+        name === (edition === '2014' ? 'Wizard' : 'Warlock') && printing === source,
+    )!
+    const classLevel = edition === '2014' ? 5 : 2
+    const gain = {
+      className: cls.name,
+      classSource: source,
+      classLevel,
+      hitDie: edition === '2014' ? 6 : 8,
+      dieResult: edition === '2014' ? 4 : 5,
+      method: 'average' as const,
+    }
+    if (edition === '2024')
+      expect(
+        getEldritchAdeptOptions(atGain, feat, catalogs).some(({ reference }) => reference === mask),
+      ).toBe(false)
+    const choice = getFeatLevelUpReplacementChoices(atGain, lookups, gain).find(({ label }) =>
+      label.startsWith('Eldritch Adept'),
+    )!
+    expect(choice.groups[0].incoming).toContain(mask)
+    if (edition === '2024') {
+      const invocation = 'Agonizing Blast|XPHB'
+      expect(choice.groups[0].incoming).not.toContain(invocation)
+      const warlock = atGain.classProgression[1]
+      const slot = getManagedClassSpellSlots(warlock).find((slot) => slot[1] === 'class-cantrip')!
+      const learned = applyCharacterCommandResult(
+        atGain,
+        setManagedClassSpellChoiceCommand(
+          atGain,
+          atGain.provenance,
+          {
+            slot,
+            target: { name: 'Eldritch Blast', source },
+            expected: null,
+            expectedEmptyRevision: atGain.managedClassSpellRevision ?? 0,
+            policy: 'default',
+          },
+          context(atGain).classChoices.spellContext,
+        ),
+      )
+      const request = { ownerKey: choice.focusKey, from: armor, to: invocation }
+      expect(() =>
+        advanceClassLevel(learned, cls, gain, context(learned), undefined, undefined, [request]),
+      ).toThrow(/follow-up/)
+      const target = { parent: invocation, choices: ['Eldritch Blast|XPHB'] }
+      const trainedTarget = characterPersistenceSchema.parse(
+        applyCharacterCommandResult(
+          learned,
+          advanceClassLevel(learned, cls, gain, context(learned), undefined, undefined, [
+            { ...request, followUp: target },
+          ]),
+        ),
+      )
+      expect(trainedTarget.specialFeats?.[0].options?.optionalFeatureReplacements).toMatchObject([
+        { classLevel: 2, to: invocation, followUp: target },
+      ])
+      expect(
+        deriveCharacterActions(trainedTarget, {
+          abilityModifiers: context(trainedTarget).abilityScores.modifiers,
+          proficiencyBonus: 3,
+          classChoiceFeatureCatalogs: catalogs,
+        }),
+      ).toContainEqual(
+        expect.objectContaining({
+          name: 'Agonizing Blast — Eldritch Blast (XPHB)',
+          description: expect.stringMatching(/Charisma modifier/i),
+        }),
+      )
+      const later = [3, 4].reduce<Character>(
+        (character, classLevel) =>
+          applyCharacterCommandResult(
+            character,
+            advanceClassLevel(character, cls, { ...gain, classLevel }, context(character)),
+          ),
+        trainedTarget,
+      )
+      const laterSlot = getManagedClassSpellSlots(later.classProgression[1]).find(
+        (slot) => slot[1] === 'class-cantrip' && slot[3] === 4,
+      )!
+      const otherCantrip = applyCharacterCommandResult(
+        later,
+        setManagedClassSpellChoiceCommand(
+          later,
+          later.provenance,
+          {
+            slot: laterSlot,
+            target: { name: 'Chill Touch', source },
+            expected: null,
+            expectedEmptyRevision: later.managedClassSpellRevision ?? 0,
+            policy: 'default',
+          },
+          context(later).classChoices.spellContext,
+        ),
+      )
+      const chosenReference = (character: Character) =>
+        getCurrentEldritchAdepts(character, catalogs)[0]?.setup?.picks[0]?.reference
+      expect(chosenReference(characterPersistenceSchema.parse(otherCantrip))).toBe(invocation)
+      expect(() =>
+        confirm(otherCantrip, {
+          spellcastingAbility: 'wis',
+          optionalFeatures: [invocation],
+          optionalFeatureFollowUps: [{ parent: invocation, choices: ['Chill Touch|XPHB'] }],
+        }),
+      ).toThrow(/eligible Eldritch Invocation/)
+      const backdated = structuredClone(otherCantrip)
+      backdated.specialFeats![0].options!.optionalFeatureReplacements![0].followUp!.choices = [
+        'Chill Touch|XPHB',
+      ]
+      expect(chosenReference(characterPersistenceSchema.parse(backdated))).toBe(armor)
+    }
+    const changed = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        atGain,
+        advanceClassLevel(atGain, cls, gain, context(atGain), undefined, undefined, [
+          { ownerKey: choice.focusKey, from: armor, to: mask },
+        ]),
+      ),
+    )
+    expect(cast(changed)).toMatchObject({
+      profile: { castingAbility: 'wisdom' },
+      spellUses: [
+        expect.objectContaining({ reference: `Disguise Self|${source}`, castOnly: true }),
+      ],
+    })
+    const lowered = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        changed,
+        applyLevelDown(changed, changed.provenance, context(changed), cls),
+      ),
+    )
+    expect(lowered.specialFeats?.[0].options).toEqual(trained.specialFeats?.[0].options)
+  }, 15000)
+
+  it('keeps a nonrepeatable Invocation owned by one current class or feat choice', () => {
+    const actor = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: ['XPHB', 'TCE'],
+      classProgression: [{ name: 'Warlock', source: 'XPHB', levels: 2 }],
+      race: '',
+      background: '',
+    })
+    const rules = filterCharacterGameData(gameData, actor)
+    const catalogs = buildClassChoiceFeatureCatalogs(rules)
+    const lookups = { ...buildGameDataLookups(rules), classChoiceFeatureCatalogs: catalogs }
+    const feat = rules.feats.find(
+      ({ name, source }) => name === 'Eldritch Adept' && source === 'TCE',
+    )!
+    const warlock = rules.classes.find(
+      ({ name, source }) => name === 'Warlock' && source === 'XPHB',
+    )!
+    const selected = applyCharacterCommandResult(
+      actor,
+      replaceBonusFeatSelectionsCommand(actor, actor.provenance, [feat]),
+    )
+    const nativePool = getCharacterClassChoices(
+      warlock,
+      undefined,
+      createOptionalClassFeatureActivity(actor, catalogs),
+      catalogs,
+    ).find(({ label }) => label === 'Eldritch Invocations')!
+    const chooseClass = (character: Character, name: string) =>
+      characterPersistenceSchema.parse(
+        applyCharacterCommandResult(
+          character,
+          applyClassChoiceSelectionWithGrantsCommand(
+            character,
+            character.provenance,
+            nativePool,
+            [{ entityType: 'optionalFeature', name, source: 'XPHB' }],
+            { classes: rules.classes, catalogs, feats: rules.feats },
+            undefined,
+            '',
+          ),
+        ),
+      )
+    const chooseFeat = (character: Character, optionalFeatures: string[]) =>
+      characterPersistenceSchema.parse(
+        applyCharacterCommandResult(
+          character,
+          confirmFeatOptionsCommand(
+            character,
+            { ...character.specialFeats![0], selectionKind: 'bonus' },
+            {},
+            { optionalFeatures, spellcastingAbility: 'wis' },
+            { effectiveCharacter: character, feats: rules.feats, lookups, catalogs },
+          ),
+        ),
+      )
+    const printing = 'Pact of the Chain|XPHB'
+    const classFirst = chooseClass(selected, 'Pact of the Chain')
+    expect(
+      getEldritchAdeptOptions(classFirst, feat, catalogs).map(({ reference }) => reference),
+    ).not.toContain(printing)
+    expect(() => chooseFeat(classFirst, [printing])).toThrow(/eligible Eldritch Invocation/)
+    const featFirst = chooseFeat(selected, [printing])
+    expect(() => chooseClass(featFirst, 'Pact of the Chain')).toThrow(/already have/)
+    expect(
+      chooseClass(featFirst, 'Armor of Shadows').classChoiceSelections?.[0].selected,
+    ).toMatchObject([{ name: 'Armor of Shadows' }])
+  }, 10000)
 
   it('learns and changes the revised Weapon Master property of a proficient base weapon', async () => {
     const source = 'XPHB'

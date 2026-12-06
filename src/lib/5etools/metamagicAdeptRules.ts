@@ -1,6 +1,9 @@
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Feat5e } from '@/types/5etools'
-import { getFixedFeatOptionalFeatureProgression } from './featOptionalFeatureProgression'
+import {
+  getFixedFeatOptionalFeatureProgression,
+  requiresSpellcastingFeature,
+} from './featOptionalFeatureProgression'
 import { asArray, asObject } from './parsers/shared'
 
 export function isMetamagicAdept(feat: { name: string; source?: string }) {
@@ -11,16 +14,9 @@ export function isMetamagicAdept(feat: { name: string; source?: string }) {
 }
 
 export function getMetamagicAdeptRule(feat: Feat5e) {
-  if (!isMetamagicAdept(feat)) return
+  if (!isMetamagicAdept(feat) || !requiresSpellcastingFeature(feat)) return
   const progression = getFixedFeatOptionalFeatureProgression(feat, 'Metamagic', 'MM', 2)
   if (!progression) return
-  const prerequisites = asArray(feat.prerequisite).map(asObject)
-  if (
-    prerequisites.length !== 1 ||
-    Object.keys(prerequisites[0]).length !== 1 ||
-    prerequisites[0].spellcasting2020 !== true
-  )
-    return
   const lists = asArray(feat.entries)
     .map(asObject)
     .filter(({ type }) => type === 'list')

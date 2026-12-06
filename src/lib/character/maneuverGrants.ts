@@ -26,7 +26,7 @@ function projectFollowUp(
   ownerSource: string,
 ) {
   const followUp = getOptionalFeatureFollowUp(character, parent, catalogs)
-  if (!followUp) return []
+  if (followUp?.kind !== 'maneuver') return []
   const setup = resolveOptionalFeatureFollowUp(followUp, choice)
   return [
     {

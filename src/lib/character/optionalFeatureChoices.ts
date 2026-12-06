@@ -3,21 +3,27 @@ import { permitsClassRuleSource } from '@/lib/5etools/earnedClassFeatureSource'
 import { getEntityLookupKey } from '@/lib/5etools/entityIdentity'
 import { getOptionalFeatureFollowUpRule } from '@/lib/5etools/optionalFeatureFollowUpRules'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
+import type { OptionalFeatureLike } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import type { OptionalFeatureFollowUpSelection } from '@/types/feat'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { isPlainSpellReference } from './managedClassSpellIdentity'
+import { getInvocationSpellFollowUp } from './optionalFeatureInvocationFollowUps'
 
 export function getFeatOptionalFeatureOptions(
   character: Character,
   featureType: string,
   catalogs?: ClassChoiceFeatureCatalogs,
+  meetsPrerequisite?: (feature: OptionalFeatureLike) => boolean,
 ) {
   const rows = (catalogs?.optionalFeatures ?? []).flatMap((feature) =>
     feature.source &&
     getFeatureTypes(feature).includes(featureType) &&
     permitsClassRuleSource(character, feature.source) &&
-    !feature.prerequisite?.length &&
+    (feature.prerequisite === undefined ||
+      feature.prerequisite === null ||
+      (Array.isArray(feature.prerequisite) &&
+        (!feature.prerequisite.length || meetsPrerequisite?.(feature)))) &&
     !('sourceIdentityConflict' in feature && feature.sourceIdentityConflict)
       ? [
           {
@@ -67,6 +73,7 @@ export function getOptionalFeatureFollowUp(
   character: Character,
   parent: string,
   catalogs?: ClassChoiceFeatureCatalogs,
+  kind?: 'maneuver' | 'invocation-spells',
 ) {
   if (!isPlainSpellReference(parent)) return
   const key = getSpellReferenceKey(parent)
@@ -82,8 +89,13 @@ export function getOptionalFeatureFollowUp(
   )
     return
   const rule = getOptionalFeatureFollowUpRule(current[0])
-  if (!rule) return
+  if (!rule)
+    return kind !== 'maneuver'
+      ? getInvocationSpellFollowUp(character, current[0], parent, catalogs)
+      : undefined
+  if (kind === 'invocation-spells') return
   return {
+    kind: 'maneuver' as const,
     parent,
     rule,
     pool: getFeatOptionalFeatureOptions(character, rule.featureType, catalogs),
@@ -97,9 +109,30 @@ export function resolveOptionalFeatureFollowUp(
   if (
     !followUp ||
     !choice ||
-    getSpellReferenceKey(followUp.parent) !== getSpellReferenceKey(choice.parent) ||
-    !followUp.rule.abilities.some((ability) => ability === choice.ability)
+    getSpellReferenceKey(followUp.parent) !== getSpellReferenceKey(choice.parent)
   )
     return
+  if (followUp.kind === 'invocation-spells') {
+    const total = followUp.groups.reduce((count, group) => count + group.count, 0)
+    if (
+      choice.ability ||
+      choice.choices.length !== total ||
+      !choice.choices.every(isPlainSpellReference) ||
+      new Set(choice.choices.map(getSpellNameKey)).size !== total
+    )
+      return
+    let start = 0
+    const picks = followUp.groups.flatMap(({ count, pool }) => {
+      const references = choice.choices
+        .slice(start, start + count)
+        .map((ref) => getSpellReferenceKey(ref))
+      start += count
+      return references.flatMap((reference) =>
+        pool.filter((spell) => getSpellReferenceKey(spell.reference) === reference),
+      )
+    })
+    return { complete: picks.length === total, picks }
+  }
+  if (!followUp.rule.abilities.some((ability) => ability === choice.ability)) return
   return resolveFeatOptionalFeatureSelections(choice.choices, followUp.rule.count, followUp.pool)
 }

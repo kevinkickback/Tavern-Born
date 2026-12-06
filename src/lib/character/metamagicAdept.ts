@@ -8,8 +8,8 @@ import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { type FeatOptionClassGain, isAbilityScoreImprovementGain } from './featOptionProgression'
 import { getFeatPrerequisiteEvidence } from './featPrerequisiteEvidence'
 import {
-  getAsiOptionalFeatureReplacementChoices,
   getCurrentOptionalFeatureFeatOwners,
+  getOptionalFeatureReplacementChoices,
   resolveFeatOptionalFeatureProgression,
 } from './optionalFeatSelections'
 import { getFeatOptionalFeatureOptions } from './optionalFeatureChoices'
@@ -80,7 +80,7 @@ export function getMetamagicAdeptReplacementChoices(
   catalogs: ClassChoiceFeatureCatalogs | undefined,
   gain?: FeatOptionClassGain,
 ) {
-  return getAsiOptionalFeatureReplacementChoices(
+  return getOptionalFeatureReplacementChoices(
     character,
     () => getCurrentMetamagicAdepts(character, catalogs),
     getMetamagicAdeptOptions,

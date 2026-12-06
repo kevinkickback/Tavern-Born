@@ -28,6 +28,7 @@ import { getFeatureTypes } from '@/lib/5etools/classData'
 import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSetupRules'
 import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
+import { getFeatOptionalFeatureStorageRule } from '@/lib/5etools/featOptionalFeatureRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { getInheritedFeatSpellRule } from '@/lib/5etools/inheritedFeatSpellRules'
 import {
@@ -65,12 +66,14 @@ import {
   isCoreFeatSpellSetupTarget,
   isRitualBookOnlyEdit,
 } from '@/lib/character/coreFeatCasting'
+import { scopeInvocationFollowUpToExchange } from '@/lib/character/eldritchAdept'
 import { getFeatExpertiseSkillPool } from '@/lib/character/featExpertiseSelections'
 import {
   getCurrentExchangedFeatOptionSetup,
   getFeatOptionalFeaturePool,
   getFeatOptionalFeatureSetup,
 } from '@/lib/character/featOptionalFeatureSetup'
+import { getFeatOptionReplacementFor } from '@/lib/character/featOptionProgression'
 import {
   getFeatProficiencyPickerPools,
   validateFeatProficiencySelections,
@@ -83,7 +86,10 @@ import {
 } from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
 import { getInheritedSpellAbility, resolveAdeptSpell } from '@/lib/character/inheritedFeatCasting'
-import { getOptionalFeatureFollowUp } from '@/lib/character/optionalFeatureChoices'
+import {
+  getOptionalFeatureFollowUp,
+  resolveOptionalFeatureFollowUp,
+} from '@/lib/character/optionalFeatureChoices'
 import { getRevisedMagicInitiateLists } from '@/lib/character/revisedMagicInitiate'
 import {
   findRevisedWeaponMasterChoice,
@@ -890,6 +896,9 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   )
   const [wizard, setWizard] = useState(openingWizard)
   const { steps: allSteps, stepSels, unassignedSpells } = wizard
+  const establishedCastingAbility = getFeatOptionalFeatureStorageRule(feat)?.castingAbilities?.find(
+    (ability) => ability === initialSelections?.spellcastingAbility,
+  )
   const masteryStep = allSteps.findIndex(({ kind }) => kind === 'weaponMastery')
   const weaponMasteryPool = useMemo(
     () =>
@@ -1263,6 +1272,20 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const currentValue = getStepValue(stepSels, stepIndex)
   const optionalFeatureSelections =
     currentStep?.kind === 'optionalFeatures' && Array.isArray(currentValue) ? currentValue : []
+  const currentFollowUps = effectiveCharacter
+    ? optionalFeatureSelections.flatMap((parent) => {
+        const rulesCatalogs = calculation?.classChoices.catalogs
+        const rule = scopeInvocationFollowUpToExchange(
+          effectiveCharacter,
+          getOptionalFeatureFollowUp(effectiveCharacter, parent, rulesCatalogs),
+          repairFollowUp
+            ? getFeatOptionReplacementFor(parent, repairFollowUp.replacements)
+            : undefined,
+          rulesCatalogs,
+        )
+        return rule ? [rule] : []
+      })
+    : []
   const missingOptions = optionalFeatureSelections.filter(
     (ref) =>
       !optionalFeatPool.some(
@@ -1290,6 +1313,15 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     isStepComplete(currentStep, stepSels, stepIndex) &&
     ((currentStep.kind !== 'weaponMastery' && !isLast) || masteryStep < 0 || !!weaponMastery) &&
     missingOptions.length === 0 &&
+    currentFollowUps.every(
+      (rule) =>
+        resolveOptionalFeatureFollowUp(
+          rule,
+          followUps.find(
+            ({ parent }) => getSpellReferenceKey(parent) === getSpellReferenceKey(rule.parent),
+          ),
+        )?.complete,
+    ) &&
     (!isLast ||
       !allSteps.some(({ kind }) => kind === 'optionalFeatures') ||
       (!!effectiveCharacter &&
@@ -1644,30 +1676,24 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
                   )
                 })}
               </div>
-              {effectiveCharacter &&
-                optionalFeatureSelections.map((parent) => {
-                  const followUp = getOptionalFeatureFollowUp(
-                    effectiveCharacter,
-                    parent,
-                    calculation?.classChoices.catalogs,
-                  )
-                  if (!followUp) return null
-                  const key = getSpellReferenceKey(parent)
-                  return (
-                    <OptionalFeatureFollowUpFields
-                      key={key}
-                      label={parseSpellReference(parent).name}
-                      followUp={followUp}
-                      value={followUps.find((row) => getSpellReferenceKey(row.parent) === key)}
-                      onChange={(next) =>
-                        setFollowUps((saved) => [
-                          ...saved.filter((row) => getSpellReferenceKey(row.parent) !== key),
-                          next,
-                        ])
-                      }
-                    />
-                  )
-                })}
+              {currentFollowUps.map((followUp) => {
+                const { parent } = followUp
+                const key = getSpellReferenceKey(parent)
+                return (
+                  <OptionalFeatureFollowUpFields
+                    key={key}
+                    label={parseSpellReference(parent).name}
+                    followUp={followUp}
+                    value={followUps.find((row) => getSpellReferenceKey(row.parent) === key)}
+                    onChange={(next) =>
+                      setFollowUps((saved) => [
+                        ...saved.filter((row) => getSpellReferenceKey(row.parent) !== key),
+                        next,
+                      ])
+                    }
+                  />
+                )
+              })}
             </div>
           )}
           {(currentStep.kind === 'abilityScore' ||
@@ -1684,7 +1710,9 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
                         ? [masteryAbility]
                         : (proficiencyPools.abilities ?? currentStep.from),
                     }
-                  : currentStep
+                  : currentStep.kind === 'spellcastingAbility' && establishedCastingAbility
+                    ? { ...currentStep, from: [establishedCastingAbility] }
+                    : currentStep
               }
               value={typeof currentValue === 'string' ? currentValue : ''}
               onChange={(v) => setSingle(stepIndex, v)}

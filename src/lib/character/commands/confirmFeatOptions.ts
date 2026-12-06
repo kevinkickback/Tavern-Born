@@ -42,6 +42,7 @@ import {
   isRitualBookOnlyEdit,
   resolveCoreFeatSpellCasting,
 } from '@/lib/character/coreFeatCasting'
+import { scopeInvocationFollowUpToExchange } from '@/lib/character/eldritchAdept'
 import { hasCurrentFeatCastingOwner } from '@/lib/character/featCastingOwner'
 import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
 import {
@@ -181,23 +182,26 @@ export function confirmFeatOptionsCommand(
   }
   if (optionalFeatureSetup && Object.keys(selections).length) {
     const rule = owner?.data && getFeatOptionalFeatureSetupRule(owner.data)
+    const rulesCatalogs = catalogs ?? lookups?.classChoiceFeatureCatalogs
+    const repair =
+      owner?.data && current?.optionalFeatureReplacements?.length
+        ? getCurrentExchangedFeatOptionSetup(effectiveCharacter, owner.data, current, rulesCatalogs)
+        : undefined
     if (
       !rule ||
       !owner?.data ||
       !lookups ||
       !hasCurrentFeatCastingOwner(character, owner, lookups) ||
       Object.keys(selections).some((key) => !rule.fields.includes(key)) ||
-      selections.optionalFeatureFollowUps?.some(
-        (choice) =>
-          !resolveOptionalFeatureFollowUp(
-            getOptionalFeatureFollowUp(
-              effectiveCharacter,
-              choice.parent,
-              catalogs ?? lookups.classChoiceFeatureCatalogs,
-            ),
-            choice,
-          )?.complete,
-      ) ||
+      selections.optionalFeatureFollowUps?.some((choice) => {
+        const followUp = scopeInvocationFollowUpToExchange(
+          effectiveCharacter,
+          getOptionalFeatureFollowUp(effectiveCharacter, choice.parent, rulesCatalogs),
+          repair && getFeatOptionReplacementFor(choice.parent, repair.replacements),
+          rulesCatalogs,
+        )
+        return !resolveOptionalFeatureFollowUp(followUp, choice)?.complete
+      }) ||
       !getFeatOptionalFeatureSetup(
         effectiveCharacter,
         owner.data,
@@ -222,12 +226,12 @@ export function confirmFeatOptionsCommand(
       )
     )
       throw new RangeError('Choose a Fighting Style this character does not already have.')
-    const repair = getCurrentExchangedFeatOptionSetup(
-      effectiveCharacter,
-      owner.data,
-      current,
-      catalogs ?? lookups.classChoiceFeatureCatalogs,
+    if (
+      rule.kind === 'invocation' &&
+      rule.abilities.some((ability) => ability === current?.spellcastingAbility) &&
+      selections.spellcastingAbility !== current?.spellcastingAbility
     )
+      throw new RangeError('Keep the spellcasting ability chosen when this feat was learned.')
     if (repair && current?.optionalFeatureReplacements) {
       if (!hasSameFeatOptionReferences(repair.parents, selections.optionalFeatures))
         throw new RangeError('Exchange the parent option through an eligible level-up gain.')

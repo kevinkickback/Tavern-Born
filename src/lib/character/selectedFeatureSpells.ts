@@ -766,7 +766,10 @@ export function getInvocationRitualTranscriptionOffers(
   })
 }
 
-function getIndependentPreparedNames(character: Character, context?: ManagedClassSpellContext) {
+export function getIndependentPreparedNames(
+  character: Character,
+  context?: ManagedClassSpellContext,
+) {
   const profiles = context?.bookPreparationProfiles ?? context?.independentSpellProfiles ?? []
   const revisedPrepared = character.classProgression.filter((entry) =>
     isLevelOnlyPreparedCaster(getCurrentSelectedClass(character, entry, context?.catalogs)),

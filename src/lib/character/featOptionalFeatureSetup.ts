@@ -8,6 +8,7 @@ import type {
   OptionalFeatureReplacement,
 } from '@/types/feat'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
+import { getEldritchAdeptOptions, getEldritchAdeptSelections } from './eldritchAdept'
 import { getFightingInitiateOptions, getFightingInitiateSelections } from './fightingInitiate'
 import { getMartialAdeptOptions, getMartialAdeptSelections } from './martialAdept'
 import { getMetamagicAdeptOptions, getMetamagicAdeptSelections } from './metamagicAdept'
@@ -29,13 +30,16 @@ export function getFeatOptionalFeaturePool(
   feat: Feat5e,
   catalogs?: ClassChoiceFeatureCatalogs,
 ) {
-  switch (getFeatOptionalFeatureKind(feat)) {
+  const kind = getFeatOptionalFeatureKind(feat)
+  switch (kind) {
     case 'maneuvers':
       return getMartialAdeptOptions(character, feat, catalogs)
     case 'metamagic':
       return getMetamagicAdeptOptions(character, feat, catalogs)
     case 'fightingStyle':
       return getFightingInitiateOptions(character, feat, catalogs)
+    case 'invocation':
+      return getEldritchAdeptOptions(character, feat, catalogs)
     default:
       return []
   }
@@ -47,13 +51,18 @@ export function getFeatOptionalFeatureSetup(
   options: FeatOptionSelections | undefined,
   catalogs?: ClassChoiceFeatureCatalogs,
 ): FeatOptionalFeatureSetup | undefined {
-  switch (getFeatOptionalFeatureKind(feat)) {
+  const kind = getFeatOptionalFeatureKind(feat)
+  switch (kind) {
     case 'maneuvers':
       return getMartialAdeptSelections(character, feat, options, catalogs)
     case 'metamagic':
       return getMetamagicAdeptSelections(character, feat, options, catalogs)
+    case 'invocation':
     case 'fightingStyle': {
-      const setup = getFightingInitiateSelections(character, feat, options, catalogs)
+      const setup =
+        kind === 'invocation'
+          ? getEldritchAdeptSelections(character, feat, options, catalogs)
+          : getFightingInitiateSelections(character, feat, options, catalogs)
       if (!setup) return
       const activeFollowUps = setup.picks.flatMap(({ reference }) => {
         const rule = getOptionalFeatureFollowUp(character, reference, catalogs)

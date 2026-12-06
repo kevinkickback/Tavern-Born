@@ -5,8 +5,49 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import type { getOptionalFeatureFollowUp } from '@/lib/character/optionalFeatureChoices'
 import type { OptionalFeatureFollowUpSelection } from '@/types/feat'
+
+function FollowUpPick({
+  label,
+  placeholder,
+  pool,
+  value,
+  selected,
+  onChange,
+}: {
+  label: string
+  placeholder: string
+  pool: readonly { reference: string; name: string; source: string }[]
+  value?: string
+  selected: readonly string[]
+  onChange: (value: string) => void
+}) {
+  const current =
+    value &&
+    pool.find(({ reference }) => getSpellReferenceKey(reference) === getSpellReferenceKey(value))
+  return (
+    <Select value={current ? current.reference : ''} onValueChange={onChange}>
+      <SelectTrigger aria-label={label}>
+        <SelectValue placeholder={placeholder} />
+      </SelectTrigger>
+      <SelectContent>
+        {pool.map(({ name, reference, source }) => (
+          <SelectItem
+            key={reference}
+            value={reference}
+            disabled={selected.some(
+              (other) => other && getSpellNameKey(other) === getSpellNameKey(name),
+            )}
+          >
+            {name} ({source})
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
 
 export function OptionalFeatureFollowUpFields({
   label,
@@ -19,27 +60,47 @@ export function OptionalFeatureFollowUpFields({
   value?: OptionalFeatureFollowUpSelection
   onChange: (value: OptionalFeatureFollowUpSelection) => void
 }) {
-  const { parent, pool, rule } = followUp
+  const { parent } = followUp
   const choices = value?.choices ?? []
   const change = (patch: Partial<Omit<OptionalFeatureFollowUpSelection, 'parent'>>) =>
     onChange({ parent, choices, ability: value?.ability, ...patch })
+  if (followUp.kind === 'invocation-spells') {
+    let start = 0
+    return (
+      <div className="space-y-2">
+        {followUp.groups.flatMap((group) => {
+          const first = start
+          start += group.count
+          return Array.from({ length: group.count }, (_, index) => first + index).map((slot) => (
+            <FollowUpPick
+              key={`${group.label} ${slot + 1}`}
+              label={`${label} ${group.label} ${slot - first + 1}`}
+              placeholder={`Choose ${group.label.toLowerCase()}`}
+              pool={group.pool}
+              value={choices[slot]}
+              selected={choices.filter((_, index) => index !== slot)}
+              onChange={(reference) => {
+                const next = [...choices]
+                next[slot] = reference
+                change({ choices: next })
+              }}
+            />
+          ))
+        })}
+      </div>
+    )
+  }
+  const { pool, rule } = followUp
   return (
     <div className="space-y-2">
-      <Select
-        value={pool.some(({ reference }) => reference === choices[0]) ? choices[0] : ''}
-        onValueChange={(choice) => change({ choices: [choice] })}
-      >
-        <SelectTrigger aria-label={`${label} maneuver`}>
-          <SelectValue placeholder="Choose a maneuver" />
-        </SelectTrigger>
-        <SelectContent>
-          {pool.map(({ name, reference, source }) => (
-            <SelectItem key={reference} value={reference}>
-              {name} ({source})
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <FollowUpPick
+        label={`${label} maneuver`}
+        placeholder="Choose a maneuver"
+        pool={pool}
+        value={choices[0]}
+        selected={[]}
+        onChange={(choice) => change({ choices: [choice] })}
+      />
       <Select
         value={value?.ability}
         onValueChange={(ability) => {

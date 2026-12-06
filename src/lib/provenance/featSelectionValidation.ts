@@ -216,6 +216,8 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
       optionalRule &&
       options?.optionalFeatures?.length === optionalRule.count &&
       optionalRule.maneuverAbility === !!options.maneuverAbility &&
+      (!optionalRule.castingAbilities ||
+        optionalRule.castingAbilities.some((ability) => ability === options.spellcastingAbility)) &&
       !options.optionalFeature &&
       (!options.optionalFeatureFollowUps ||
         (optionalRule.followUps &&

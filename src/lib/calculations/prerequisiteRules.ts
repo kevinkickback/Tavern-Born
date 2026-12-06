@@ -38,7 +38,8 @@ export function hasStrictFeatPrerequisite(name?: string, source?: string) {
   return (
     isRuneShaperFeat(name, source) ||
     isInheritedFeatSpellPrinting(name, source) ||
-    optionalKind === 'fightingStyle'
+    optionalKind === 'fightingStyle' ||
+    optionalKind === 'invocation'
   )
 }
 

@@ -1,5 +1,15 @@
 import { asArray, asObject } from './parsers/shared'
 
+export function requiresSpellcastingFeature(source: { prerequisite?: unknown }) {
+  const entries = asArray(source.prerequisite)
+  const requirement = asObject(entries[0])
+  return (
+    entries.length === 1 &&
+    Object.keys(requirement).length === 1 &&
+    requirement.spellcasting2020 === true
+  )
+}
+
 /** A fixed quantity from one authored optional-feature pool. */
 export function getFixedFeatOptionalFeatureProgression(
   declarationSource: { optionalfeatureProgression?: unknown; sourceIdentityConflict?: boolean },

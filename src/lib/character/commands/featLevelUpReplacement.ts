@@ -2,6 +2,7 @@ import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { classLevelGainKey } from '@/lib/character/classLevelGainHistory'
 import { getMagicInitiateReplacementChoices } from '@/lib/character/coreFeatCasting'
+import { getEldritchAdeptReplacementChoices } from '@/lib/character/eldritchAdept'
 import type { FeatOptionClassGain } from '@/lib/character/featOptionProgression'
 import { getFightingInitiateReplacementChoices } from '@/lib/character/fightingInitiate'
 import { isPlainSpellReference } from '@/lib/character/managedClassSpellIdentity'
@@ -47,6 +48,15 @@ export function getFeatLevelUpReplacementChoices(
         gain,
       ),
     },
+    {
+      name: 'Eldritch Adept',
+      placeholder: 'Choose an Eldritch Invocation',
+      owners: getEldritchAdeptReplacementChoices(
+        character,
+        lookups.classChoiceFeatureCatalogs,
+        gain,
+      ),
+    },
   ]
   return [
     ...getMagicInitiateReplacementChoices(character, lookups).map(
@@ -64,7 +74,7 @@ export function getFeatLevelUpReplacementChoices(
       }),
     ),
     ...optionalFeatureChoices.flatMap(({ name, placeholder, owners, distinctOptions }) =>
-      owners.map(({ label, outgoing, incoming, ...owner }) => ({
+      owners.map(({ label, outgoing, incoming, eligibilityCharacter, ...owner }) => ({
         ...owner,
         label: `${name} (${label})`,
         noun: 'option' as const,
@@ -78,7 +88,7 @@ export function getFeatLevelUpReplacementChoices(
             followUps: new Map(
               incoming.flatMap((reference) => {
                 const followUp = getOptionalFeatureFollowUp(
-                  character,
+                  eligibilityCharacter,
                   reference,
                   lookups.classChoiceFeatureCatalogs,
                 )

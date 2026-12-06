@@ -24,6 +24,7 @@ import type {
   OptionalClassFeatureSourceProof,
   OptionalClassSectionSource,
   OptionalFeatureLike,
+  Spell5e,
   Subclass5e,
   SubclassFeature,
 } from '@/types/5etools'
@@ -51,6 +52,7 @@ export interface ClassChoiceFeatureCatalogs {
   featExpertiseFeats?: readonly Feat5e[]
   featOriginLookups?: Pick<EntityLookupSet, 'racesByKey' | 'backgroundsByKey'>
   optionalFeatures?: readonly OptionalFeatureLike[]
+  spells?: readonly Spell5e[]
   optionalFeatureCandidates?: ReadonlyMap<string, readonly OptionalFeatureLike[]>
   classFeatures: readonly ClassFeature[]
   classFeatureCandidates?: ReadonlyMap<string, readonly ClassFeature[]>
@@ -81,6 +83,7 @@ export type ScopedClassChoiceFeatureCatalogs = Pick<
   | 'classes'
   | 'creatures'
   | 'optionalFeatures'
+  | 'spells'
   | 'optionalFeatureCandidates'
   | 'optionalClassFeatureSources'
   | 'classCastingSources'
@@ -128,6 +131,7 @@ export function scopeClassChoiceFeatureCatalogs(
     featExpertiseFeats: catalogs.featExpertiseFeats,
     featOriginLookups: catalogs.featOriginLookups,
     optionalFeatures: catalogs.optionalFeatures,
+    spells: catalogs.spells,
     optionalFeatureCandidates: catalogs.optionalFeatureCandidates,
     classFeatureCandidates: catalogs.classFeatureCandidates,
     ambiguousClassFeatureTargets: catalogs.ambiguousClassFeatureTargets,
@@ -166,6 +170,7 @@ export function buildClassChoiceFeatureCatalogs(
         | 'itemProperties'
         | 'itemTypes'
         | 'feats'
+        | 'spells'
         | 'races'
         | 'backgrounds'
         | 'optionalfeatures'
@@ -229,6 +234,7 @@ export function buildClassChoiceFeatureCatalogs(
       backgroundsByKey: buildBackgroundLookup(data.backgrounds ?? []),
     },
     optionalFeatures,
+    spells: data.spells,
     optionalFeatureCandidates,
     classFeatureCandidates,
     ambiguousClassFeatureTargets,

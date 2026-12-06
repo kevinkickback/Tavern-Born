@@ -75,6 +75,22 @@ export function getFeatOptionEarnedGains(character: Character) {
   )
 }
 
+export function getClassProgressionAtFeatOptionGain(
+  character: Character,
+  gain: HitPointGain,
+  timeline: NonNullable<ReturnType<typeof getClassLevelTimeline>>,
+) {
+  const past = timeline.slice(0, gain.characterLevel)
+  return character.classProgression.flatMap((entry) => {
+    const levels = past.reduce(
+      (total, step) =>
+        total + Number(step.className === entry.name && step.classSource === entry.source),
+      0,
+    )
+    return levels ? [{ ...entry, levels }] : []
+  })
+}
+
 function replaceOwnedOption(selections: string[], from: string, to: string) {
   const slot = selections.findIndex(
     (reference) => getSpellReferenceKey(reference) === getSpellReferenceKey(from),

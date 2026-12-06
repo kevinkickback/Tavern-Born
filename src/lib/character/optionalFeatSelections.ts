@@ -1,8 +1,9 @@
+import { findClassReference } from '@/lib/5etools/classReference'
 import { permitsClassRuleSource } from '@/lib/5etools/earnedClassFeatureSource'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import type { Feat5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
-import type { FeatOptionSelections } from '@/types/feat'
+import type { FeatOptionSelections, OptionalFeatureReplacement } from '@/types/feat'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { hasCurrentFeatCastingOwner } from './featCastingOwner'
 import {
@@ -24,7 +25,10 @@ export function resolveFeatOptionalFeatureProgression(
   options: FeatOptionSelections | undefined,
   count: number,
   pool: OptionalFeaturePool,
-  canReplace: (gain: FeatOptionClassGain) => boolean,
+  canReplace: (
+    gain: import('@/types/character').HitPointGain,
+    replacement: OptionalFeatureReplacement,
+  ) => boolean,
 ) {
   if (!options) return
   const resolve = (selections: readonly string[]) =>
@@ -34,9 +38,11 @@ export function resolveFeatOptionalFeatureProgression(
     options.optionalFeatures ?? [],
     options.optionalFeatureReplacements,
     (selections) => !!resolve(selections)?.complete,
-    ({ to }, gain) =>
-      canReplace(gain) &&
-      pool.some(({ reference }) => getSpellReferenceKey(reference) === getSpellReferenceKey(to)),
+    (replacement, gain) =>
+      canReplace(gain, replacement) &&
+      pool.some(
+        ({ reference }) => getSpellReferenceKey(reference) === getSpellReferenceKey(replacement.to),
+      ),
   )
   const result = resolve(replay.selections)
   const followUps = new Map(
@@ -69,13 +75,27 @@ export function getCurrentOptionalFeatureFeatOwners(
     .map((owner) => ({ feat, owner }))
 }
 
-export function getAsiOptionalFeatureReplacementChoices(
+function characterAtPendingGain(character: Character, gain: FeatOptionClassGain) {
+  const address = { name: gain.className, source: gain.classSource }
+  const existing = findClassReference(address, character.classProgression)
+  if ((existing?.levels ?? 0) + 1 !== gain.classLevel) return
+  return {
+    ...character,
+    classProgression: existing
+      ? character.classProgression.map((entry) =>
+          entry === existing ? { ...entry, levels: gain.classLevel } : entry,
+        )
+      : [...character.classProgression, { ...address, levels: 1 }],
+  }
+}
+
+export function getOptionalFeatureReplacementChoices(
   character: Character,
   getFeatOwners: () => ReadonlyArray<{
     feat: Feat5e
     owner: ReturnType<typeof getFeatSetupOwners>[number]
     setup?: ReturnType<typeof resolveFeatOptionalFeatureProgression>
-    rule: { exchangeAtAsi: boolean }
+    rule: { exchangeAtAsi?: boolean; exchangeAtAnyGain?: boolean }
   }>,
   getPool: (
     character: Character,
@@ -86,7 +106,10 @@ export function getAsiOptionalFeatureReplacementChoices(
   gain?: FeatOptionClassGain,
   excludeOwnedOptions = false,
 ) {
-  if (!gain || !isAbilityScoreImprovementGain(character, gain, catalogs)) return []
+  if (!gain) return []
+  const advanced = characterAtPendingGain(character, gain)
+  if (!advanced) return []
+  const asi = isAbilityScoreImprovementGain(character, gain, catalogs)
   const owners = getFeatOwners()
   const ownedNames = excludeOwnedOptions
     ? new Set(
@@ -94,9 +117,16 @@ export function getAsiOptionalFeatureReplacementChoices(
       )
     : undefined
   return owners.flatMap(({ feat, owner, setup, rule }) => {
-    if (!rule.exchangeAtAsi || !owner.options || !setup?.complete || !setup.current) return []
+    if (
+      (!rule.exchangeAtAnyGain && !(rule.exchangeAtAsi && asi)) ||
+      !owner.options ||
+      !setup?.complete ||
+      !setup.current
+    )
+      return []
+    const eligibilityCharacter = rule.exchangeAtAnyGain ? advanced : character
     const chosenNames = new Set(setup.picks.map(({ name }) => getSpellNameKey(name)))
-    const incoming = getPool(character, feat, catalogs)
+    const incoming = getPool(eligibilityCharacter, feat, catalogs)
       .filter(
         ({ name }) =>
           !chosenNames.has(getSpellNameKey(name)) && !ownedNames?.has(getSpellNameKey(name)),
@@ -111,6 +141,7 @@ export function getAsiOptionalFeatureReplacementChoices(
             label: owner.label,
             outgoing: setup.picks.map(({ reference }) => reference),
             incoming,
+            eligibilityCharacter,
           },
         ]
       : []

@@ -314,6 +314,8 @@ export interface ClassicBackgroundFeatCasting {
     ritualOnly?: true
     conditional?: true
     ignoresMaterial?: true
+    castOnly?: true
+    castingTime?: string
   }>
 }
 

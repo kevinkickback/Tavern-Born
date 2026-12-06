@@ -16,6 +16,7 @@ import {
   type ClassChoicePrerequisiteContext,
   getEffectiveClassChoiceFeatureRoutes,
 } from '@/lib/character/effectiveClassChoiceFeatures'
+import { getCurrentEldritchAdepts } from '@/lib/character/eldritchAdept'
 import type { Character } from '@/types/character'
 import type { CharacterEffect } from '@/types/effects'
 import { getEffectiveCharacterMovement, getWalkingSpeed } from './movement'
@@ -31,12 +32,11 @@ export function deriveInvocationMovementEffects(
   precedingEffects: readonly CharacterEffect[],
 ): CharacterEffect[] {
   const selections = character.classChoiceSelections ?? []
-  if (!selections.some(({ choiceId }) => isInvocationPoolId(choiceId))) return []
-  const earned = getEffectiveClassChoiceFeatureRoutes(
-    character,
-    catalogs,
-    prerequisites,
-  ).selectedOptions.flatMap(({ choice, selection, option, ambiguousInvocationPool }) => {
+  const earned = (
+    selections.some(({ choiceId }) => isInvocationPoolId(choiceId))
+      ? getEffectiveClassChoiceFeatureRoutes(character, catalogs, prerequisites).selectedOptions
+      : []
+  ).flatMap(({ choice, selection, option, ambiguousInvocationPool }) => {
     if (
       !isInvocationPool(choice) ||
       ambiguousInvocationPool ||
@@ -51,15 +51,27 @@ export function deriveInvocationMovementEffects(
       : getInvocationLeaf(option, catalogs)?.feature
     return Array.isArray(feature?.entries) &&
       feature.entries.some((entry) => typeof entry === 'string' && swimming.test(entry))
-      ? [{ id: getClassChoiceFeatureId(selection, option), feature }]
+      ? [{ id: getClassChoiceFeatureId(selection, option), feature, sourceKind: 'class' as const }]
       : []
   })
-  if (!earned.length) return []
+  const featOptions = getCurrentEldritchAdepts(character, catalogs).flatMap(
+    ({ owner, setup }) =>
+      setup?.picks
+        .filter(({ entries }) =>
+          entries?.some((entry) => typeof entry === 'string' && swimming.test(entry)),
+        )
+        .map((feature) => ({
+          id: owner.focusKey + ':' + feature.reference,
+          feature,
+          sourceKind: 'feat' as const,
+        })) ?? [],
+  )
+  if (!earned.length && !featOptions.length) return []
   const walk = getWalkingSpeed(getEffectiveCharacterMovement(character, precedingEffects))
-  return earned.map(({ id, feature }) => ({
+  return [...earned, ...featOptions].map(({ id, feature, sourceKind }) => ({
     id: id + ':swim',
     label: feature.name,
-    source: { kind: 'class', name: feature.name, source: feature.source, entityId: id },
+    source: { kind: sourceKind, name: feature.name, source: feature.source, entityId: id },
     target: { kind: 'speed', mode: 'swim' },
     operation: { kind: 'minimum', value: walk },
   }))

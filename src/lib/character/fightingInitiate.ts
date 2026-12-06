@@ -11,8 +11,8 @@ import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { getEffectiveClassChoiceFeatureRoutes } from './effectiveClassChoiceFeatures'
 import { type FeatOptionClassGain, isAbilityScoreImprovementGain } from './featOptionProgression'
 import {
-  getAsiOptionalFeatureReplacementChoices,
   getCurrentOptionalFeatureFeatOwners,
+  getOptionalFeatureReplacementChoices,
   resolveFeatOptionalFeatureProgression,
 } from './optionalFeatSelections'
 import { getFeatOptionalFeatureOptions } from './optionalFeatureChoices'
@@ -113,7 +113,7 @@ export function getFightingInitiateReplacementChoices(
   catalogs?: ClassChoiceFeatureCatalogs,
   gain?: FeatOptionClassGain,
 ) {
-  return getAsiOptionalFeatureReplacementChoices(
+  return getOptionalFeatureReplacementChoices(
     character,
     () => getCurrentFightingInitiates(character, catalogs),
     getFightingInitiateOptions,

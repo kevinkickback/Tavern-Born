@@ -898,6 +898,97 @@ test('revised Martial Adept repairs a legacy pick and tracks the separate superi
   await expect(spend).toBeEnabled()
 })
 
+test('Eldritch Adept chooses a book invocation and its source-qualified spell groups', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/optionalfeatures.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const wizard = parseClassDocument(read('class/class-wizard'), 'class/class-wizard.json')
+  const feat = parseFeats(read('feats')).find(
+    ({ name, source }) => name === 'Eldritch Adept' && source === 'TCE',
+  )!
+  const optionalfeatures = parseOptionalFeatures({
+    optionalfeature: read('optionalfeatures').optionalfeature.filter(
+      ({ name, source }: { name: string; source: string }) =>
+        source === 'XPHB' && ['Pact of the Tome', 'Armor of Shadows'].includes(name),
+    ),
+  })
+  const choices = ['Fire Bolt', 'Mage Hand', 'Minor Illusion', 'Detect Magic', 'Identify']
+  const spells = parseSpells(
+    read('spells/spells-xphb').spell.filter(({ name }: { name: string }) => choices.includes(name)),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const actor = makeCharacterFixture({
+    name: 'Eldritch Adept tome',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'TCE'],
+    classProgression: [{ name: 'Wizard', source: 'XPHB', levels: 4 }],
+  })
+  const selected = applyCharacterCommandResult(
+    actor,
+    replaceFeatSelectionsCommand(actor, actor.provenance, [
+      {
+        name: feat.name,
+        source: feat.source,
+        className: 'Wizard',
+        classSource: 'XPHB',
+        classLevel: 4,
+      },
+    ]),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'eldritch-adept-tome',
+    characters: [selected],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      feats: [feat],
+      optionalfeatures,
+      spells,
+      classes: wizard.classes as Class5e[],
+      classFeatures: wizard.classFeatures as ClassFeature[],
+      classCastingSources: wizard.classCastingSources,
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', year: 2024, group: 'core' },
+        {
+          abbreviation: 'TCE',
+          name: 'Tasha’s Cauldron of Everything',
+          year: 2020,
+          group: 'supplement',
+        },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, selected.name)
+  await page.goto('/#/feats')
+  await page.getByRole('button', { name: 'Complete Setup', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Configure: Eldritch Adept' })
+  await setup.getByRole('checkbox', { name: /^Pact of the Tome/ }).check()
+  const next = setup.getByRole('button', { name: 'Next', exact: true })
+  await expect(next).toBeDisabled()
+  for (const [index, choice] of choices.entries()) {
+    const label = index < 3 ? `Cantrip ${index + 1}` : `Ritual ${index - 2}`
+    await setup.getByRole('combobox', { name: `Pact of the Tome ${label}`, exact: true }).click()
+    await page.getByRole('option', { name: `${choice} (XPHB)`, exact: true }).click()
+  }
+  await next.click()
+  await setup.getByRole('button', { name: 'Charisma', exact: true }).click()
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(setup).toBeHidden()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.feats[0].options).toEqual({
+    optionalFeatures: ['Pact of the Tome|XPHB'],
+    spellcastingAbility: 'cha',
+    optionalFeatureFollowUps: [
+      { parent: 'Pact of the Tome|XPHB', choices: choices.map((name) => `${name}|XPHB`) },
+    ],
+  })
+})
+
 test('revised Weapon Master changes the mastered weapon while retaining the ability increase', async ({
   page,
 }) => {

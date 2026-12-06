@@ -414,7 +414,7 @@ export function SpellsPage() {
         const ordinarilyKnown = ordinaryChoices.has(spellKey)
         const limited = featUse(name)
         const castOnly =
-          (!!limited && !prepared) ||
+          (!!limited && !prepared && (limited.castOnly || !limited.castingTime)) ||
           (!ordinarilyKnown && !alwaysPrepared && arcanumChoices.has(spellKey))
         items.push({
           profileId: profile.id,
@@ -434,7 +434,11 @@ export function SpellsPage() {
 
       if (featCasting) {
         for (const use of featCasting.spellUses) {
-          if (!use.conditional) continue
+          if (
+            (!use.conditional && !use.castOnly) ||
+            (use.castOnly && leveled.has(spellIdentity(use.reference)))
+          )
+            continue
           const spell = getSpellByName(use.reference, profile)
           if (!spell) continue
           items.push({

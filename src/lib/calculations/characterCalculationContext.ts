@@ -85,6 +85,7 @@ import {
   getEffectiveClassChoiceFeatureRoutes,
   projectEffectiveClassChoiceFeatures,
 } from '@/lib/character/effectiveClassChoiceFeatures'
+import { getEldritchAdeptCastings } from '@/lib/character/eldritchAdept'
 import {
   type EpicBoonSlot,
   getEpicBoonSlots,
@@ -874,7 +875,12 @@ export function createCharacterCalculationContext(
   if (cavernousSight) sourceEffects.push(cavernousSight)
   const totalLevel = getTotalCharacterLevel(character)
   const effects = getCharacterEffects(character, totalLevel, sourceEffects)
-  const featCastings = [...featSpells.castings, ...arcana.castings, ...coreFeatSpells.castings].map(
+  const featCastings = [
+    ...featSpells.castings,
+    ...arcana.castings,
+    ...coreFeatSpells.castings,
+    ...getEldritchAdeptCastings(character, primaryLookups),
+  ].map(
     (casting): FeatCastingDetail => ({
       ...casting,
       detail: {

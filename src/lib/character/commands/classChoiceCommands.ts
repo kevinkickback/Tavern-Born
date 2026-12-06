@@ -77,6 +77,7 @@ import { buildPrerequisiteSnapshot, checkAllPrerequisites } from '@/lib/calculat
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import {
   getCurrentRevisedAtWillInvocation,
+  isInvocationPool,
   isRevisedAtWillInvocationOption,
 } from '@/lib/character/atWillInvocationRules'
 import {
@@ -123,6 +124,7 @@ import {
   type ClassChoicePrerequisiteContext,
   getEffectiveClassChoiceFeatureRoutes,
 } from '@/lib/character/effectiveClassChoiceFeatures'
+import { getFeatInvocationKeys } from '@/lib/character/eldritchAdept'
 import { isEpicBoonAdvancementChoice } from '@/lib/character/epicBoonSlots'
 import { getFighterStylePair } from '@/lib/character/fighterStyleChoices'
 import { getFightingStyleConflict } from '@/lib/character/fightingInitiate'
@@ -160,6 +162,7 @@ import {
   resolveOptionalFeatureFollowUp,
 } from '@/lib/character/optionalFeatureChoices'
 import {
+  getInvocationOwnershipKey,
   getInvocationRepeatKey,
   getRevisedInvocationSlotPrior,
   getSavedRevisedInvocationOwner,
@@ -1200,6 +1203,14 @@ export function applyClassChoiceSelectionCommand(
     authority?.catalogs,
   )
   if (styleConflict) throw new RangeError(`You already have the ${styleConflict} Fighting Style.`)
+  if (selected.length && isInvocationPool(choice) && authority?.catalogs) {
+    const owned = getFeatInvocationKeys(character, {
+      ...authority.catalogs,
+      featExpertiseFeats: authority.feats ?? authority.catalogs.featExpertiseFeats,
+    })
+    if (selected.some((option) => owned.has(getInvocationOwnershipKey(option))))
+      throw new RangeError('You already have that Eldritch Invocation through a feat.')
+  }
   for (const option of selected) {
     const followUp =
       option.entityType === 'optionalFeature' && option.source
@@ -1207,10 +1218,11 @@ export function applyClassChoiceSelectionCommand(
             character,
             `${option.name}|${option.source}`,
             authority?.catalogs,
+            'maneuver',
           )
         : undefined
     if (
-      followUp
+      followUp?.kind === 'maneuver'
         ? !resolveOptionalFeatureFollowUp(followUp, option.optionalFeatureFollowUp)?.complete
         : option.optionalFeatureFollowUp !== undefined
     )

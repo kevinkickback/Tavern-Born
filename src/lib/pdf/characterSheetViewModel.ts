@@ -83,6 +83,7 @@ import {
 import { getCompanionSelectionStates } from '@/lib/character/companionSelections'
 import { isDeclaredRevisedInvocationOption } from '@/lib/character/declaredInvocationPrerequisites'
 import { getEffectiveClassChoiceFeatureRoutes } from '@/lib/character/effectiveClassChoiceFeatures'
+import { getCurrentEldritchAdepts } from '@/lib/character/eldritchAdept'
 import { getCurrentOriginFeatGrants } from '@/lib/character/featPrerequisiteEvidence'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import {
@@ -726,6 +727,13 @@ function buildSpellRows(
       row.active && row.castOnly ? [[getSpellReferenceKey(row.reference), row.castOnly]] : [],
     ),
   )
+  for (const use of featUses) {
+    if (!use.castOnly || use.conditional) continue
+    references.push(use.reference)
+    const key = getSpellReferenceKey(use.reference)
+    if (!castOnlyRules.has(key))
+      castOnlyRules.set(key, { castingTime: use.castingTime, ignoresMaterial: use.ignoresMaterial })
+  }
   references.push(
     ...fixedCasting.flatMap((row) => (row.active && row.castOnly ? [row.reference] : [])),
   )
@@ -764,9 +772,22 @@ function buildSpellRows(
           ),
         )
       const castOnly = ordinaryKeys.has(key) ? undefined : fixedCast
+      const featTime = matchingFeatUses.find(
+        (use) => !use.conditional && use.castingTime,
+      )?.castingTime
+      const featCastingTime =
+        featTime &&
+        !invocations.length &&
+        knownOwners.every(({ id }) =>
+          matchingFeatUses.some(
+            (use) => use.profileId === id && !use.conditional && use.castingTime === featTime,
+          ),
+        )
+          ? featTime
+          : undefined
       const castingTime = ritualOnly
         ? 'Ritual only'
-        : (castOnly?.castingTime ?? (spell ? formatCastingTime(spell.time) : ''))
+        : (castOnly?.castingTime ?? featCastingTime ?? (spell ? formatCastingTime(spell.time) : ''))
       const duration = castOnly?.duration ?? (spell ? formatDuration(spell.duration) : '')
       const components =
         spell && !castOnly?.ignoresComponents
@@ -931,6 +952,7 @@ function getSheetFeats(
       ...getCurrentMartialAdepts(character, currentLookups.classChoiceFeatureCatalogs),
       ...getCurrentMetamagicAdepts(character, currentLookups.classChoiceFeatureCatalogs),
       ...getCurrentFightingInitiates(character, currentLookups.classChoiceFeatureCatalogs),
+      ...getCurrentEldritchAdepts(character, currentLookups.classChoiceFeatureCatalogs),
     ].map(({ owner, setup }) => [owner.options, setup?.picks.map(({ name }) => name).join(', ')]),
   )
   const selected: CharacterSheetViewModel['feats'] = [

@@ -163,6 +163,12 @@ export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOpt
         label: 'Choose the ability for your maneuver saving throw DC',
         from: rule.abilities,
       })
+    if (rule.kind === 'invocation')
+      steps.push({
+        kind: 'spellcastingAbility',
+        label: 'Choose the invocation’s spellcasting ability',
+        from: [...rule.abilities],
+      })
     return steps
   }
   if (isRevisedWeaponMaster(feat)) {

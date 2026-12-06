@@ -682,6 +682,8 @@ export function commitFeatOptionsCommand(
     if (
       !rule ||
       rule.maneuverAbility !== !!selections.maneuverAbility ||
+      (rule.castingAbilities &&
+        !rule.castingAbilities.some((ability) => ability === selections.spellcastingAbility)) ||
       selections.optionalFeature !== undefined ||
       selections.optionalFeatures?.length !== rule.count ||
       !selections.optionalFeatures.every(isPlainSpellReference) ||
@@ -739,6 +741,13 @@ export function commitFeatOptionsCommand(
   if (!resolved) return { characterPatch: {}, provenanceUpdate: ledger }
   const previous = getSavedFeatOptions(character, ledger, feat)
   if (previous) {
+    const castingAbilities = getFeatOptionalFeatureStorageRule(feat)?.castingAbilities
+    if (
+      Object.keys(selections).length &&
+      castingAbilities?.some((ability) => ability === previous.spellcastingAbility) &&
+      selections.spellcastingAbility !== previous.spellcastingAbility
+    )
+      throw new RangeError('Keep the spellcasting ability chosen when this feat was learned.')
     if (
       isArcaneWarrior(feat.name, feat.source) &&
       previous.arcaneWarriorReplacements?.length &&

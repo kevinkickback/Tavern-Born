@@ -49,6 +49,8 @@ import {
   type ClassChoicePrerequisiteContext,
   getEffectiveClassChoiceFeatureRoutes,
 } from '@/lib/character/effectiveClassChoiceFeatures'
+import { getCurrentEldritchAdepts } from '@/lib/character/eldritchAdept'
+import { getCurrentFightingInitiates } from '@/lib/character/fightingInitiate'
 import type { ManagedClassSpellStatus } from '@/lib/character/managedClassSpells'
 import { getManeuverGrants } from '@/lib/character/maneuverGrants'
 import { getCurrentMetamagicAdepts } from '@/lib/character/metamagicAdept'
@@ -58,6 +60,10 @@ import {
 } from '@/lib/character/optionalClassFeatureActivity'
 import { optionalClassOwner } from '@/lib/character/optionalClassFeatureIdentity'
 import type { ClassFixedSpellStatus } from '@/lib/character/optionalClassFixedSpells'
+import {
+  getOptionalFeatureFollowUp,
+  resolveOptionalFeatureFollowUp,
+} from '@/lib/character/optionalFeatureChoices'
 import {
   findRevisedWeaponMasterChoice,
   getRevisedFeatWeaponMasteries,
@@ -303,7 +309,25 @@ export function deriveSpellActions(
     for (const reference of profile.preparedSpells) addSpell(reference, true)
   }
   for (const uses of featUsesBySpell.values()) {
-    for (const use of uses) if (use.conditional) addSpell(use.reference, false)
+    for (const use of uses) {
+      if (use.conditional) addSpell(use.reference, false)
+      else if (use.castOnly || use.castingTime) {
+        const spell = resolveSpellReference(use.reference, spellsByKey)
+        if (!spell) continue
+        const baseKind = spellActionKind(spell.time[0]?.unit)
+        const featureKind = use.ritualOnly
+          ? 'special'
+          : use.castingTime
+            ? spellActionKind(use.castingTime)
+            : baseKind
+        addSpell(
+          use.reference,
+          true,
+          featureKind === baseKind ? undefined : featureKind,
+          use.ritualOnly,
+        )
+      }
+    }
   }
   for (const status of options.fixedClassSpellStatuses ?? []) {
     if (!status.active || !status.castOnly) continue
@@ -762,6 +786,41 @@ export function deriveCharacterActions(
           }) satisfies CharacterAction,
       ) ?? [],
   )
+  const catalogs = context.classChoiceFeatureCatalogs
+  const learnedOptions = [
+    ...getCurrentFightingInitiates(character, catalogs),
+    ...getCurrentEldritchAdepts(character, catalogs),
+  ].flatMap(
+    ({ owner, setup }) =>
+      setup?.picks.flatMap((option): CharacterAction[] => {
+        const description = renderEntriesToText(option.entries)
+        if (!description) return []
+        const rule = getOptionalFeatureFollowUp(character, option.reference, catalogs)
+        const target =
+          rule?.kind === 'invocation-spells' && rule.usage === 'target'
+            ? resolveOptionalFeatureFollowUp(
+                rule,
+                setup.followUps.get(getSpellReferenceKey(option.reference)),
+              )?.picks[0]
+            : undefined
+        if (rule?.kind === 'invocation-spells' && rule.usage === 'target' && !target) return []
+        return [
+          {
+            id: `feat-option:${encodeURIComponent(owner.focusKey)}:${encodeURIComponent(option.reference)}`,
+            kind: inferRulesTextActionKind(description) ?? 'passive',
+            name:
+              getInvocationCantripLabel({
+                ...option,
+                entityType: 'optionalFeature',
+                invocationCantrip: target,
+              }) ?? option.name,
+            description,
+            active: true,
+            source: { kind: 'feat', name: owner.target.name, source: owner.target.source },
+          },
+        ]
+      }) ?? [],
+  )
   return mergeCharacterActions(
     [
       ...deriveWeaponActions(character, context),
@@ -769,6 +828,7 @@ export function deriveCharacterActions(
       ...deriveRulesTextActions(character, context.race, context),
       ...maneuvers,
       ...metamagic,
+      ...learnedOptions,
     ],
     character.manualActions,
   )
