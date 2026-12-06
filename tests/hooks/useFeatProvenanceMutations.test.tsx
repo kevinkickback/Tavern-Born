@@ -76,7 +76,7 @@ describe('useFeatProvenanceMutations bonus feats', () => {
   test('persists fixed feat options without adding a normal or bonus feat', () => {
     const { result } = renderHook(() => useFeatProvenanceMutations())
     const initial = useCharacterStore.getState().activeCharacter!
-    const target = { name: 'Magic Initiate', source: 'XPHB', grantVariant: 'cleric' }
+    const target = { name: 'Spell Training', source: 'XPHB', grantVariant: 'cleric' }
     act(() =>
       result.current.editFeatWithOptions(target, {}, { spellcastingClass: 'Cleric Spells' }),
     )
@@ -87,7 +87,7 @@ describe('useFeatProvenanceMutations bonus feats', () => {
           ...initial,
           provenance: applyFeatGrantBlocks(
             initial.provenance,
-            [{ 'Magic Initiate; cleric|XPHB': true }],
+            [{ 'Spell Training; cleric|XPHB': true }],
             'background',
             initial.background,
             initial.backgroundSource,
@@ -110,13 +110,13 @@ describe('useFeatProvenanceMutations bonus feats', () => {
     const updated = useCharacterStore.getState().activeCharacter
     expect(updated?.feats).toEqual([])
     expect(updated?.specialFeats).toHaveLength(1)
-    expect(updated?.fixedFeatOptions?.['magic initiate|xphb|cleric']).toEqual({
+    expect(updated?.fixedFeatOptions?.['spell training|xphb|cleric']).toEqual({
       spellcastingClass: 'Cleric Spells',
       spells: ['Guidance|XPHB'],
     })
     expect(updated?.provenance?.spells.guidance?.[0]).toMatchObject({
       sourceType: 'feat',
-      sourceName: 'Magic Initiate; cleric',
+      sourceName: 'Spell Training; cleric',
     })
   })
 })

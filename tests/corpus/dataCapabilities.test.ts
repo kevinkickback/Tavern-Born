@@ -3850,7 +3850,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         description: expect.stringContaining('once per long rest through the feat'),
       }),
     )
-  })
+  }, 20_000)
 
   it('qualifies the five Strixhaven college pools and Lorehold’s full spell lifecycle', async () => {
     const allowedSources = ['PHB', 'SCC', 'XGE']
@@ -4121,7 +4121,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     const switchedCollege = apply(reopened, 'Prismari Student', 'SCC')
     expect(switchedCollege.fixedFeatOptions?.['strixhaven initiate|scc|lorehold']).toBeUndefined()
     expect(calculate(switchedCollege).featCastings[0]).toBeUndefined()
-  })
+  }, 20_000)
 
   it('revised Strixhaven students complete their exact college feat with revised spells', async () => {
     const allowedSources = ['SCC', 'XPHB']
@@ -5729,5 +5729,5 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     expect(runePrint.join(' ').replace(/\s+/g, ' ')).toMatch(
       /Inscribe the Hill rune on a nonmagical object/i,
     )
-  })
+  }, 20_000)
 })

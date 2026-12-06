@@ -11,8 +11,10 @@ import {
 } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { buildClassLookup } from '@/lib/5etools/lookups'
+import { buildClassLookup, buildGameDataLookups, buildSpellLookup } from '@/lib/5etools/lookups'
+import { parseBackgrounds, parseFeats } from '@/lib/5etools/parsers/basic'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
+import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
   replaceBonusFeatSelectionsCommand,
@@ -24,7 +26,7 @@ import { FeatsPage } from '@/pages/feats/FeatsPage'
 import { useFeatsPageController } from '@/pages/feats/hooks/useFeatsPageController'
 import { emptyProvenance, useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { Class5e, ClassFeature, Feat5e, Race5e } from '@/types/5etools'
+import type { Class5e, ClassFeature, Feat5e, GameData, Race5e, Spell5e } from '@/types/5etools'
 import type { FeatOptionSelections } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -37,17 +39,26 @@ const skilledSources = JSON.parse(
 const configurableFeat = skilledSources.find((feat) => feat.source === 'PHB')!
 const configurableFeat2024 = skilledSources.find((feat) => feat.source === 'XPHB')!
 
-const magicInitiate = {
-  name: 'Magic Initiate',
-  source: 'XPHB',
-  category: 'O',
-  entries: ['You gain the following benefits.'],
-  additionalSpells: [
-    { name: 'Cleric Spells' },
-    { name: 'Druid Spells' },
-    { name: 'Wizard Spells' },
-  ],
-} as Feat5e
+const readBundled = (name: string) =>
+  JSON.parse(readFileSync(`resources/srd/data/${name}.json`, 'utf8'))
+const magicInitiate = parseFeats(readBundled('feats')).find(
+  ({ name, source }) => name === 'Magic Initiate' && source === 'XPHB',
+)!
+const acolyte = (parseBackgrounds(readBundled('backgrounds')) as GameData['backgrounds']).find(
+  ({ name, source }) => name === 'Acolyte' && source === 'XPHB',
+)!
+const initiateSpells = parseSpells(
+  readBundled('spells/spells-xphb').spell.filter(({ name }: { name: string }) =>
+    ['Guidance', 'Light', 'Bless'].includes(name),
+  ),
+  { sourceLookup: readBundled('generated/gendata-spell-source-lookup') },
+) as Spell5e[]
+const skilledChoices = { skills: ['Arcana', 'History', 'Survival'] }
+const clericChoices = {
+  spellcastingClass: 'Cleric Spells',
+  spellcastingAbility: 'wis' as const,
+  spells: ['Guidance|XPHB', 'Light|XPHB', 'Bless|XPHB'],
+}
 
 let rawFeatLookup: Record<string, Feat5e> = {}
 let boonData: { classes: Class5e[]; classFeatures: ClassFeature[]; feats: Feat5e[] } | undefined
@@ -55,7 +66,7 @@ let boonData: { classes: Class5e[]; classFeatures: ClassFeature[]; feats: Feat5e
 vi.mock('@/hooks/data/useFilteredGameData', () => ({
   useFilteredGameData: () => ({
     feats: [configurableFeat, configurableFeat2024, magicInitiate, ...(boonData?.feats ?? [])],
-    spells: [],
+    spells: initiateSpells,
     classes: boonData?.classes ?? [],
     classFeatures: boonData?.classFeatures ?? [],
     items: [],
@@ -67,7 +78,7 @@ vi.mock('@/hooks/data/useGameData', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/hooks/data/useGameData')>()),
   useClassLookup: () => buildClassLookup(boonData?.classes ?? []),
   useFeatLookup: () => rawFeatLookup,
-  useSpellLookup: () => ({}),
+  useSpellLookup: () => buildSpellLookup(initiateSpells),
 }))
 
 vi.mock('@/hooks/ui/useAnchoredHintPosition', () => ({
@@ -110,9 +121,11 @@ vi.mock('@/components/modals/FeatOptionsModal', () => ({
         type="button"
         onClick={() =>
           onFinish(
-            fixedSpellcastingClass
-              ? { spellcastingClass: fixedSpellcastingClass }
-              : { skills: ['Arcana'] },
+            !fixedSpellcastingClass
+              ? skilledChoices
+              : feat.source === 'XPHB'
+                ? clericChoices
+                : { spellcastingClass: fixedSpellcastingClass },
           )
         }
       >
@@ -262,9 +275,9 @@ describe('FeatsPage bonus feat configuration', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Finish Setup' }))
     })
 
-    expect(useCharacterStore.getState().activeCharacter?.specialFeats?.[0].options).toEqual({
-      skills: ['Arcana'],
-    })
+    expect(useCharacterStore.getState().activeCharacter?.specialFeats?.[0].options).toEqual(
+      skilledChoices,
+    )
     expect(screen.getByRole('button', { name: 'Edit Setup' }).className).toContain(
       'border-accent/40',
     )
@@ -293,7 +306,7 @@ describe('FeatsPage bonus feat configuration', () => {
       name: 'Skilled',
       source: 'PHB',
       description: '',
-      options: { skills: ['Arcana'] },
+      options: skilledChoices,
     }
     const character = makeCharacterFixture({
       feats: [configuredFeat],
@@ -325,6 +338,12 @@ describe('FeatsPage bonus feat configuration', () => {
   })
 
   test('resolves and configures a parameterized fixed background feat', async () => {
+    const data = makeGameDataFixture({
+      feats: [magicInitiate],
+      backgrounds: [acolyte],
+      spells: initiateSpells,
+    })
+    useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
     const provenance = emptyProvenance()
     provenance.feats['magic initiate'] = [
       {
@@ -372,7 +391,7 @@ describe('FeatsPage bonus feat configuration', () => {
       useCharacterStore.getState().activeCharacter?.fixedFeatOptions?.[
         'magic initiate|xphb|cleric'
       ],
-    ).toEqual({ spellcastingClass: 'Cleric Spells' })
+    ).toEqual(clericChoices)
   })
 
   test.each([

@@ -396,7 +396,7 @@ test('replacing a feat cannot use the ability increase it would remove', () => {
   expect(reopen().feats.map((feat) => feat.name)).toEqual([combat.name])
 })
 
-test('an independent Magic Initiate grant remains when repeated spell-list selection is unavailable', () => {
+test('the earned Epic Boon slot can select Magic Initiate alongside the independent Sage grant', () => {
   const sage = read('backgrounds.json').background.find(
     (row: { name: string; source: string }) => row.name === 'Sage' && row.source === 'XPHB',
   )
@@ -417,9 +417,11 @@ test('an independent Magic Initiate grant remains when repeated spell-list selec
     ),
   }
   const { result } = openClassFeatPicker(character, 'Fighter', 19)
-  expect(result.current.featModalFeats).not.toContain(initiate)
+  expect(result.current.featModalFeats).toContainEqual(initiate)
   act(() => result.current.confirmFeat([initiate]))
-  expect(reopen().feats).toEqual([])
+  expect(reopen().feats).toEqual([
+    expect.objectContaining({ name: 'Magic Initiate', source: 'XPHB', classLevel: 19 }),
+  ])
   expect(reopen().provenance.feats['magic initiate']).toContainEqual(
     expect.objectContaining({
       sourceType: 'background',

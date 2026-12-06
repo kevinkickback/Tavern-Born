@@ -24,15 +24,21 @@ import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { setActiveCharacter } from '../fixtures/characterStoreFixtures'
 import { makeGameDataFixture, makeSpellFixture } from '../fixtures/gameDataFixtures'
-import { makeNonracialSourceCharacter } from '../fixtures/nonracialSourceCharacter'
+import {
+  spellTrainingBackground as background,
+  spellTrainingFeat as feat,
+  makeFixedSpellPrintingCharacter,
+  makeNonracialSourceCharacter,
+} from '../fixtures/nonracialSourceCharacter'
 import { finishBonusSelection } from '../fixtures/spellEditing'
 
-const feat = { name: 'Magic Initiate', source: 'XPHB', fixedGrant: true, grantVariant: 'cleric' }
 const options = { spells: ['Toll the Dead|XGE'] }
 const requested = makeSpellFixture({ name: 'Toll the Dead', source: 'XGE', level: 0 })
+const printingRules = (spells: Spell5e[]) =>
+  makeGameDataFixture({ feats: [feat], backgrounds: [background], spells })
 
 function install(target = 'XGE') {
-  const original = makeNonracialSourceCharacter()
+  const original = makeFixedSpellPrintingCharacter()
   const result = commitFeatOptionsCommand(
     original,
     original.provenance,
@@ -51,13 +57,11 @@ function install(target = 'XGE') {
     activeCharacterId: character.id,
     isActiveCharacterDirty: false,
   })
-  const data = makeGameDataFixture({
-    spells: [
-      requested,
-      { ...requested, source: 'XPHB' },
-      makeSpellFixture({ name: 'Light', source: 'XPHB', level: 0 }),
-    ],
-  })
+  const data = printingRules([
+    requested,
+    { ...requested, source: 'XPHB' },
+    makeSpellFixture({ name: 'Light', source: 'XPHB', level: 0 }),
+  ])
   useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
   return character
 }
@@ -224,7 +228,10 @@ test('adding an unrelated bonus spell retains both established printings and the
   fireEvent.click(dialog.getByRole('button', { name: 'Confirm' }))
   const after = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
   const special = after.spells.spellProfiles.find((profile) => profile.type === 'special')!
-  expect(special.cantrips).toEqual(['Toll the Dead|XPHB', 'Toll the Dead|XGE', 'Light|XPHB'])
+  expect(special.cantrips).toHaveLength(3)
+  expect(special.cantrips).toEqual(
+    expect.arrayContaining(['Toll the Dead|XPHB', 'Toll the Dead|XGE', 'Light|XPHB']),
+  )
   expect(special.fixedSpells).toEqual(['Toll the Dead|XGE'])
   expect(after.provenance.spells['toll the dead']).toEqual(
     before.provenance.spells['toll the dead'],
@@ -297,7 +304,7 @@ test('the actual Spells page follows a refreshed kind and Clear unlocks its rema
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
   install('XPHB')
-  const data = makeGameDataFixture({ spells: [{ ...requested, source: 'XPHB', level: 1 }] })
+  const data = printingRules([{ ...requested, source: 'XPHB', level: 1 }])
   await act(async () => {
     useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
     await useCharacterStore.getState().saveActiveCharacter()

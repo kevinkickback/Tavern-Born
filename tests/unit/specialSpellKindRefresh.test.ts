@@ -18,12 +18,15 @@ import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { selectBonusSpellFixture } from '../fixtures/bonusSpellSelection'
 import { makeSpellFixture } from '../fixtures/gameDataFixtures'
-import { makeNonracialSourceCharacter } from '../fixtures/nonracialSourceCharacter'
+import {
+  makeFixedSpellPrintingCharacter,
+  spellTrainingFeat,
+} from '../fixtures/nonracialSourceCharacter'
 import { createCurrentCharacterSheetViewModel } from '../fixtures/pdfTemplates'
 
 const reference = 'Toll the Dead|XPHB'
 const profileId = 'special:unrestricted'
-const feat = { name: 'Magic Initiate', source: 'XPHB', fixedGrant: true, grantVariant: 'cleric' }
+const feat = spellTrainingFeat
 const options = { spells: [reference] }
 const special = (character: Character) =>
   character.spells.spellProfiles.find((profile) => profile.id === profileId)!
@@ -37,7 +40,7 @@ const metadata = (level: number, source = 'XPHB') =>
   makeSpellFixture({ name: 'Toll the Dead', source, level })
 
 function manual(level = 0): Character {
-  let character: Character = characterPersistenceSchema.parse(makeNonracialSourceCharacter())
+  let character: Character = characterPersistenceSchema.parse(makeFixedSpellPrintingCharacter())
   if (level > 0)
     character = apply(
       character,
@@ -297,7 +300,7 @@ test.each([
   const before = structuredClone(configured)
   for (const conflict of [
     { sourceType: 'background' as const },
-    { sourceName: 'Magic Initiate|other' },
+    { sourceName: `${targetFeat.name}|other` },
     { sourceRef: 'PHB' },
     { grantType: 'fixed' as const },
     { grantVariant: 'wizard' },
@@ -323,7 +326,7 @@ test.each([
     tag.sourceType === 'feat'
       ? {
           ...tag,
-          sourceName: ownerKind === 'fixed' ? ' MAGIC INITIATE; CLERIC ' : ' MAGIC INITIATE ',
+          sourceName: ` ${targetFeat.name.toUpperCase()}${ownerKind === 'fixed' ? '; CLERIC' : ''} `,
           sourceRef: ' xphb ',
           ...(ownerKind === 'fixed' ? { grantVariant: ' FIXED:CLERIC ' } : {}),
         }

@@ -32,8 +32,8 @@ vi.mock('@/hooks/data/useFilteredGameData', () => ({
   }),
 }))
 
-const magicInitiate = {
-  name: 'Magic Initiate',
+const spellTraining = {
+  name: 'Spell Training',
   source: 'XPHB',
   additionalSpells: [
     { name: 'Cleric Spells', known: { _: [{ choose: 'level=0|class=Cleric', count: 2 }] } },
@@ -80,7 +80,7 @@ describe('FeatOptionsModal', () => {
       <FeatOptionsModal
         open
         onOpenChange={vi.fn()}
-        feat={magicInitiate}
+        feat={spellTraining}
         initialSelections={{
           spellcastingClass: 'Wizard Spells',
           spells: ['Mage Hand|PHB', 'Minor Illusion|PHB'],
@@ -110,7 +110,7 @@ describe('FeatOptionsModal', () => {
   })
 
   test('leaves the class selector enabled for a freely selected feat', () => {
-    render(<FeatOptionsModal open onOpenChange={vi.fn()} feat={magicInitiate} onFinish={vi.fn()} />)
+    render(<FeatOptionsModal open onOpenChange={vi.fn()} feat={spellTraining} onFinish={vi.fn()} />)
 
     const selector = screen.getByRole('combobox')
     expect(selector.getAttribute('data-disabled')).toBeNull()
@@ -122,7 +122,7 @@ describe('FeatOptionsModal', () => {
       <FeatOptionsModal
         open
         onOpenChange={vi.fn()}
-        feat={magicInitiate}
+        feat={spellTraining}
         initialSelections={{ spellcastingClass: 'Cleric Spells', spells: ['Light|PHB'] }}
         fixedSpellcastingClass="Cleric Spells"
         onFinish={vi.fn()}
@@ -141,7 +141,7 @@ describe('FeatOptionsModal', () => {
       <FeatOptionsModal
         open
         onOpenChange={vi.fn()}
-        feat={magicInitiate}
+        feat={spellTraining}
         fixedSpellcastingClass="Bard Spells"
         onFinish={vi.fn()}
       />,
@@ -155,7 +155,7 @@ describe('FeatOptionsModal', () => {
       <FeatOptionsModal
         open
         onOpenChange={vi.fn()}
-        feat={magicInitiate}
+        feat={spellTraining}
         initialSelections={{ spellcastingClass: 'Missing Class' }}
         onFinish={vi.fn()}
       />,

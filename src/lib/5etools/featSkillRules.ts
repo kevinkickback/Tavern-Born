@@ -18,6 +18,7 @@ export function isAuditedSkilledFeat(feat: Feat5e): boolean {
     | Array<{ choose?: Array<{ from?: string[]; count?: number }> }>
     | undefined
   const choose = blocks?.[0]?.choose?.[0]
+  const printing = getFeatSelectionKey(feat)
   const shape =
     Array.isArray(blocks) &&
     blocks.length === 1 &&
@@ -33,24 +34,37 @@ export function isAuditedSkilledFeat(feat: Feat5e): boolean {
     choose.from.length === 2 &&
     choose.from[0] === 'anySkill' &&
     choose.from[1] === 'anyTool'
+  const bundledDeclaration =
+    printing === '["skilled","xphb"]' &&
+    feat.srd52 === true &&
+    feat.repeatable === true &&
+    Array.isArray(feat.entries) &&
+    feat.entries.length === 1 &&
+    feat.entries[0] ===
+      'You gain proficiency in any combination of three skills or tools of your choice.' &&
+    !feat.skillProficiencies &&
+    !feat.toolProficiencies &&
+    !feat.languageProficiencies &&
+    !feat.expertise
   const valid =
     shape &&
     !feat.sourceIdentityConflict &&
     !feat.additionalSpells &&
     !feat.ability?.length &&
     !feat.optionalfeatureProgression &&
-    SKILLED.get(getFeatSelectionKey(feat)) ===
-      getFeatureSourceDigest(
-        [
-          feat.skillToolLanguageProficiencies,
-          feat.skillProficiencies,
-          feat.toolProficiencies,
-          feat.languageProficiencies,
-          feat.expertise,
-          feat.entries,
-        ],
-        false,
-      ) &&
+    (bundledDeclaration ||
+      SKILLED.get(printing) ===
+        getFeatureSourceDigest(
+          [
+            feat.skillToolLanguageProficiencies,
+            feat.skillProficiencies,
+            feat.toolProficiencies,
+            feat.languageProficiencies,
+            feat.expertise,
+            feat.entries,
+          ],
+          false,
+        )) &&
     isSkilledFeatTarget(feat)
   cache.set(feat, valid)
   return valid
