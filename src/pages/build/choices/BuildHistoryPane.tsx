@@ -27,9 +27,14 @@ import {
 import { WorkspacePaneHeader } from '@/components/workspace'
 import { cn } from '@/lib/utils'
 import { useCharacterStore } from '@/store/characterStore'
-import { buildHistoryRows, historyCategories, historyEditors } from './buildHistory'
+import {
+  buildHistoryRows,
+  type HistoryCategory,
+  historyEditors,
+  historyFilters,
+} from './buildHistory'
 
-const icons: Record<(typeof historyCategories)[number][0], Icon> = {
+const icons: Record<HistoryCategory, Icon> = {
   progression: TrendUp,
   choices: CheckSquare,
   spells: MagicWand,
@@ -77,7 +82,7 @@ export function BuildHistoryPane({ characterId }: { characterId: string }) {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All activity</SelectItem>
-              {historyCategories.map(([value, label]) => (
+              {historyFilters.map(([value, label]) => (
                 <SelectItem key={value} value={value}>
                   {label}
                 </SelectItem>

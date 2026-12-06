@@ -42,6 +42,14 @@ test('Build History shows individual saved changes in recorded order in the righ
       before: null,
       after: { strength: 2 },
     },
+    {
+      ...event(randomUUID(), '2026-07-01T12:00:00.000Z'),
+      actor: 'player',
+      kind: 'hit-points',
+      ownerLabel: 'Hit Points',
+      before: { current: 8, temporary: 0, initialized: true },
+      after: { current: 5, temporary: 0, initialized: true },
+    },
   ]
   const character = characterPersistenceSchema.parse(
     makeCharacterFixture({
@@ -68,6 +76,7 @@ test('Build History shows individual saved changes in recorded order in the righ
     name: /^Shield Study \(TCE\) became unavailable/,
   })
   await expect(rows).toContainText([
+    'Changed hit points',
     'Changed level 4 ability score improvement',
     'Shield Study (TCE) became unavailable',
     'Fighter reached level 4',
@@ -85,6 +94,13 @@ test('Build History shows individual saved changes in recorded order in the righ
 
   const filter = history.getByRole('combobox', { name: 'Filter history' })
   await filter.click()
+  await expect(page.getByRole('listbox').getByRole('option')).toHaveText([
+    'All activity',
+    'Progression',
+    'Choices',
+    'Spells',
+    'Equipment',
+  ])
   await page.getByRole('option', { name: 'Choices', exact: true }).click()
   await expect(rows).toHaveCount(1)
   await expect(improvement).toBeVisible()
@@ -95,7 +111,9 @@ test('Build History shows individual saved changes in recorded order in the righ
   await expect(history.getByText('No history matches this filter.')).toBeVisible()
   await filter.click()
   await page.getByRole('option', { name: 'All activity', exact: true }).click()
-  await expect(rows).toHaveCount(3)
+  await expect(rows).toHaveCount(4)
+  await expect(history.getByRole('button', { name: /^Changed hit points/ })).toBeVisible()
+  await expect(catalogUpdate).toBeVisible()
 
   await page.setViewportSize({ width: 900, height: 720 })
   await page.getByRole('tab', { name: 'History', exact: true }).click()

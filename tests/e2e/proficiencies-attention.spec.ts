@@ -214,6 +214,7 @@ test('legacy proficiency links open the exact Build decision or the Build page',
   await workspaces.getByRole('tab', { name: 'Selections', exact: true }).click()
   const skillGroup = page.getByRole('button', { name: /^Skill Proficiencies .* required$/ })
   await expect(skillGroup).toHaveAttribute('aria-expanded', 'false')
+  await expect(skillGroup.locator('svg[aria-hidden="true"]')).toHaveCount(2)
   await skillGroup.click()
   await filter.click()
   await expect(filter).toHaveAttribute('aria-expanded', 'true')
@@ -250,9 +251,9 @@ test('legacy proficiency links open the exact Build decision or the Build page',
 
   await groupBy.click()
   await page.getByRole('option', { name: 'Source' }).click()
-  await expect(
-    page.getByRole('button', { name: /^Background: Acolyte .* required$/ }),
-  ).toBeVisible()
+  const sourceGroup = page.getByRole('button', { name: /^Background: Acolyte .* required$/ })
+  await expect(sourceGroup).toBeVisible()
+  await expect(sourceGroup.locator('svg[aria-hidden="true"]')).toHaveCount(2)
   await groupBy.click()
   await page.getByRole('option', { name: 'Choice Type' }).click()
   await filter.click()

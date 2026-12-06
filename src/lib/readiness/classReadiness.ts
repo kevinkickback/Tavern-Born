@@ -131,7 +131,10 @@ function classDecisionKey(
 
 function classBuildChoice(
   entry: CharacterClassEntry,
-  choice: Omit<BuildChoice, 'source' | 'sourceKey' | 'sourceHeading' | 'destination' | 'detail'>,
+  choice: Omit<
+    BuildChoice,
+    keyof ReturnType<typeof buildClassChoiceOwner> | 'destination' | 'detail'
+  >,
   level?: number,
   owner?: BuildClassOwner,
 ): BuildChoice {

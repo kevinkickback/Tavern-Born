@@ -19,16 +19,14 @@ import type {
   PendingPlayerHistoryEntry,
 } from '@/types/characterHistory'
 
-export const historyCategories = [
+export const historyFilters = [
   ['progression', 'Progression'],
   ['choices', 'Choices'],
   ['spells', 'Spells'],
   ['equipment', 'Equipment'],
-  ['play', 'Play'],
-  ['catalog', 'Catalog'],
 ] as const
 
-type Category = (typeof historyCategories)[number][0]
+export type HistoryCategory = (typeof historyFilters)[number][0] | 'play' | 'catalog'
 export const historyEditors = {
   class: { label: 'Class', path: '/build/class' },
   race: { label: 'Race', path: '/build/race' },
@@ -45,7 +43,7 @@ type Editor = keyof typeof historyEditors
 type Entry = PendingCharacterHistoryEntry
 type Change = {
   title: string
-  category: Category
+  category: HistoryCategory
   editor?: Editor
   before: string
   after: string
@@ -170,7 +168,7 @@ function classChoice(value: ClassChoiceHistoryValue | null) {
 
 function present(entry: Entry): Change {
   const change = (
-    category: Category,
+    category: HistoryCategory,
     title: string,
     previous: string,
     next: string,
