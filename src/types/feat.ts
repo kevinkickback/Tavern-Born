@@ -15,6 +15,8 @@ export interface FeatOptionSelections {
   featVariant?: string
   /** Spell names granted by the feat (stored as `name|source` composite keys). */
   spells?: string[]
+  /** Additional exact rituals copied into the classic Ritual Caster's book. */
+  ritualBookSpells?: string[]
   /** Earned replacements for the original Arcane Warrior slots. */
   arcaneWarriorReplacements?: ArcaneWarriorCantripReplacement[]
   /** Skill names granted by the feat. */

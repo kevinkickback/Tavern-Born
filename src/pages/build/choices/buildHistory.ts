@@ -136,6 +136,9 @@ function featSetup(value: FeatSetupHistoryChange['before']) {
     value.spellcastingClass && `Spell list: ${value.spellcastingClass}`,
     value.spellcastingAbility && `Spellcasting: ${ability(value.spellcastingAbility)}`,
     value.spells?.length ? `Spells: ${list(value.spells.map(spellRef))}` : undefined,
+    value.ritualBookSpells?.length
+      ? `Copied rituals: ${list(value.ritualBookSpells.map(spellRef))}`
+      : undefined,
     value.skills?.length ? `Skills: ${labels(value.skills)}` : undefined,
     value.languages?.length ? `Languages: ${labels(value.languages)}` : undefined,
     value.tools?.length ? `Tools: ${labels(value.tools)}` : undefined,

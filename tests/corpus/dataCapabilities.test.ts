@@ -971,6 +971,141 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         }),
       ).toThrow()
       const book = setup(reader, ritual, { spellcastingClass: 'Wizard Spells', spells: rituals })
+      const copiedRitual = uid("Leomund's Tiny Hut")
+      const bookOptions = book.specialFeats?.[0].options
+      if (!bookOptions) throw new Error('Expected the starting rituals to be saved.')
+      const extra = { ...bookOptions, ritualBookSpells: [copiedRitual] }
+      expect(() => setup(book, ritual, extra, bookOptions)).toThrow(/new rituals/)
+      const fifthLevel = {
+        ...book,
+        classProgression: [...book.classProgression, { name: 'Wizard', source, levels: 1 }],
+      }
+      expect(() =>
+        setup(
+          fifthLevel,
+          ritual,
+          { ...bookOptions, ritualBookSpells: ["{@spell Leomund's Tiny Hut|PHB|Display Label}"] },
+          bookOptions,
+        ),
+      ).toThrow(/new rituals/)
+      expect(() =>
+        setup(
+          fifthLevel,
+          ritual,
+          {
+            ...bookOptions,
+            ritualBookSpells: [uid('Speak with Animals')],
+          },
+          bookOptions,
+        ),
+      ).toThrow(/new rituals/)
+      const copied = setup(fifthLevel, ritual, extra, bookOptions)
+      expect(copied.specialFeats?.[0].options?.spells).toEqual(rituals)
+      expect(copied.specialFeats?.[0].options?.ritualBookSpells).toEqual([copiedRitual])
+      const bardBook = {
+        spellcastingClass: 'Bard Spells',
+        spells: [uid('Detect Magic'), uid('Comprehend Languages')],
+      }
+      expect(() =>
+        setup(
+          copied,
+          ritual,
+          { ...bardBook, ritualBookSpells: [copiedRitual] },
+          copied.specialFeats?.[0].options,
+        ),
+      ).toThrow(/new rituals/)
+      expect(
+        setup(copied, ritual, bardBook, copied.specialFeats?.[0].options).specialFeats?.[0].options,
+      ).toEqual(bardBook)
+      expect(context(copied).featCastings[0]?.spellUses).toContainEqual(
+        expect.objectContaining({
+          reference: copiedRitual,
+          allowsSpellSlots: false,
+          ritualOnly: true,
+        }),
+      )
+      for (const edit of [
+        (entries: unknown[]) => entries.slice(0, 2),
+        (entries: unknown[]) =>
+          entries.map((entry) =>
+            typeof entry === 'string'
+              ? entry.replace('must be on the spell list', 'need not be on the spell list')
+              : entry,
+          ),
+      ]) {
+        const withoutCopyRule = catalog.feats.map((feat) =>
+          feat.name === ritual.name && feat.source === source
+            ? { ...feat, entries: edit(feat.entries ?? []) }
+            : feat,
+        )
+        const noCopyRuleLookups = {
+          ...lookups,
+          ...buildGameDataLookups({ ...catalog, feats: withoutCopyRule }),
+          featExpertiseFeats: withoutCopyRule,
+        }
+        expect(
+          createCharacterCalculationContext(copied, noCopyRuleLookups, gameData.lookups)
+            .featCastings[0]?.profile.spellsKnown,
+        ).toEqual(rituals)
+      }
+      const withoutStarter = {
+        ...catalog,
+        spells: catalog.spells.filter(
+          (spell) => spell.name !== 'Find Familiar' || spell.source !== source,
+        ),
+      }
+      const unavailableStarterLookups = { ...lookups, ...buildGameDataLookups(withoutStarter) }
+      const incomplete = createCharacterCalculationContext(
+        copied,
+        unavailableStarterLookups,
+        gameData.lookups,
+      )
+      expect(incomplete.featCastings[0]?.profile.spellsKnown).toEqual([rituals[0], copiedRitual])
+      expect(
+        getFeatSetupStatus(
+          copied,
+          incomplete.character,
+          ritual,
+          catalog.feats,
+          catalogs,
+          unavailableStarterLookups,
+        ).complete,
+      ).toBe(false)
+      const copyRemoval = confirmFeatOptionsCommand(
+        copied,
+        ritual,
+        copied.specialFeats?.[0].options ?? {},
+        bookOptions,
+        {
+          effectiveCharacter: incomplete.character,
+          feats: catalog.feats,
+          spells: withoutStarter.spells,
+          catalogs,
+          lookups: unavailableStarterLookups,
+        },
+      )
+      const partialBook = characterPersistenceSchema.parse(
+        applyCharacterCommandResult(copied, copyRemoval),
+      )
+      expect(partialBook.specialFeats?.[0].options).toEqual(bookOptions)
+      expect(
+        createCharacterCalculationContext(partialBook, unavailableStarterLookups, gameData.lookups)
+          .featCastings[0]?.profile.spellsKnown,
+      ).toEqual([rituals[0]])
+      const reduced = { ...copied, classProgression: book.classProgression }
+      expect(context(reduced).featCastings[0]?.profile.spellsKnown).toEqual(rituals)
+      expect(
+        getFeatSetupStatus(
+          reduced,
+          context(reduced).character,
+          ritual,
+          catalog.feats,
+          catalogs,
+          lookups,
+        ).complete,
+      ).toBe(true)
+      const clearedCopy = setup(reduced, ritual, bookOptions, reduced.specialFeats?.[0].options)
+      expect(clearedCopy.specialFeats?.[0].options?.ritualBookSpells).toBeUndefined()
       const view = createCharacterSheetViewModel(book, gameData.lookups!, lookups)
       expect(view.spellRows).toContainEqual(
         expect.objectContaining({

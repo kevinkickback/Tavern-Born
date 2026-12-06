@@ -16,6 +16,7 @@ import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceM
 import { isAuditedSkilledFeat } from '@/lib/5etools/featSkillRules'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseFeats, parseItems } from '@/lib/5etools/parsers/basic'
+import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { prepareToolProficiencySources } from '@/lib/5etools/toolProficiencySource'
 import { buildClassChoiceOwner } from '@/lib/character/buildChoices'
 import { applyManualProficiencyCommand } from '@/lib/character/commands/equipmentCommands'
@@ -34,7 +35,7 @@ import {
 } from '@/store/characterEditingContext'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { Feat5e, Item5e } from '@/types/5etools'
+import type { Feat5e, Item5e, Spell5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import {
   importActiveCharacter,
@@ -76,6 +77,77 @@ function store(f: ReturnType<typeof fixture>) {
   useGameDataStore.setState({ gameData: f.data })
   setActiveCharacter(f.character)
 }
+
+test.runIf(existsSync('data/spells/spells-phb.json'))(
+  'classic Ritual Caster can copy a ritual without discarding unavailable saved rituals',
+  async () => {
+    const height = vi
+      .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+      .mockImplementation(function (this: HTMLElement) {
+        return this.hasAttribute('data-selection-scroll-container') ? 600 : 160
+      })
+    const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    onTestFinished(() => {
+      height.mockRestore()
+      width.mockRestore()
+    })
+    const read = (path: string) => JSON.parse(readFileSync(`data/${path}.json`, 'utf8'))
+    const feat = parseFeats(read('feats')).find(
+      ({ name, source }) => name === 'Ritual Caster' && source === 'PHB',
+    )!
+    const f = makeClassProficiencyFixture('Rogue', 'PHB', 5)
+    f.data.feats = [feat]
+    f.data.spells = parseSpells(
+      read('spells/spells-phb').spell.filter(({ name }: { name: string }) =>
+        ['Detect Magic', "Leomund's Tiny Hut", "Rary's Telepathic Bond", 'Shield'].includes(name),
+      ),
+      { sourceLookup: read('generated/gendata-spell-source-lookup') },
+    ) as Spell5e[]
+    f.data.lookups = buildGameDataLookups(f.data)
+    const owner = { name: feat.name, source: feat.source, selectionKind: 'bonus' as const }
+    const selected = applyCharacterCommandResult(
+      f.character,
+      replaceBonusFeatSelectionsCommand(f.character, f.character.provenance, [feat]),
+    )
+    const options = {
+      spellcastingClass: 'Wizard Spells',
+      spells: ['Detect Magic|PHB', 'Find Familiar|PHB'],
+      ritualBookSpells: ["Rary's Telepathic Bond|PHB"],
+    }
+    useGameDataStore.setState({ gameData: f.data })
+    setActiveCharacter(selected)
+    const finish = vi.fn()
+    render(
+      <MemoryRouter>
+        <FeatOptionsModal
+          open
+          onOpenChange={() => {}}
+          feat={feat}
+          optionTarget={owner}
+          initialSelections={options}
+          onFinish={finish}
+        />
+      </MemoryRouter>,
+    )
+    const wizard = within(screen.getByRole('dialog', { name: 'Configure: Ritual Caster' }))
+    fireEvent.click(wizard.getByRole('button', { name: 'Next' }))
+    expect((wizard.getByRole('button', { name: 'Finish' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+    expect(wizard.getByText(/Telepathic Bond.*Unavailable/)).toBeTruthy()
+    fireEvent.click(wizard.getByRole('button', { name: 'Choose copied rituals' }))
+    const book = within(screen.getByRole('dialog', { name: 'Copy rituals into your book' }))
+    const tinyHut = await book.findByText("Leomund's Tiny Hut", { exact: true })
+    expect(book.queryByText(/Shield|Telepathic Bond|Find Familiar/)).toBeNull()
+    fireEvent.click(tinyHut)
+    fireEvent.click(book.getByRole('button', { name: 'Confirm' }))
+    fireEvent.click(wizard.getByRole('button', { name: 'Finish' }))
+    expect(finish).toHaveBeenCalledWith({
+      ...options,
+      ritualBookSpells: ["Leomund's Tiny Hut|PHB", "Rary's Telepathic Bond|PHB"],
+    })
+  },
+)
 
 test.runIf(existsSync('data/items-base.json')).each([
   {

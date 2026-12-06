@@ -172,7 +172,7 @@ export function getFeatSetupStatus(
       options,
       saved: options !== undefined,
       sourceAvailable,
-      applied: !!casting,
+      applied: !!casting && (casting.cantrips.length > 0 || casting.leveled.length > 0),
       complete: !!casting?.complete,
     }
   }

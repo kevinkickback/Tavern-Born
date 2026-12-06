@@ -1,4 +1,5 @@
 import { isClassicBackgroundSetupOwner } from '@/lib/5etools/classicBackgroundFeatRules'
+import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
@@ -26,7 +27,9 @@ import {
   validateClassicBackgroundSpellSetup,
 } from '@/lib/character/classicBackgroundFeatSpells'
 import {
+  canConfirmRitualBookCopies,
   isCoreFeatSpellSetupTarget,
+  isRitualBookOnlyEdit,
   resolveCoreFeatSpellCasting,
 } from '@/lib/character/coreFeatCasting'
 import { hasCurrentFeatCastingOwner } from '@/lib/character/featCastingOwner'
@@ -118,10 +121,19 @@ export function confirmFeatOptionsCommand(
     (!owner?.data ||
       !lookups ||
       !hasCurrentFeatCastingOwner(character, owner, lookups) ||
-      !resolveCoreFeatSpellCasting(character, target, owner.data, selections, lookups)?.complete)
+      !canConfirmCoreSpellChoices(character, target, owner.data, current, selections, lookups))
   )
     throw new RangeError(
       'Complete the current spell list, spell and ability choices for this feat.',
+    )
+  if (
+    selections.ritualBookSpells?.length &&
+    (!owner?.data ||
+      !lookups ||
+      !canConfirmRitualBookCopies(character, owner.data, current, selections, lookups))
+  )
+    throw new RangeError(
+      'Choose new rituals from your book’s current spell list within the allowed level.',
     )
   if (inherited && Object.keys(selections).length) {
     const feat = owner?.data
@@ -279,4 +291,21 @@ export function confirmFeatOptionsCommand(
     feats,
   )
   return { ...projected, skilledChange, featSetupChange }
+}
+
+function canConfirmCoreSpellChoices(
+  character: Character,
+  target: FeatOptionTarget,
+  feat: Feat5e,
+  current: FeatOptionSelections | undefined,
+  selections: FeatOptionSelections,
+  lookups: EntityLookupSet,
+) {
+  const casting = resolveCoreFeatSpellCasting(character, target, feat, selections, lookups)
+  return (
+    !!casting &&
+    (casting.complete ||
+      (getCoreFeatSpellKind(feat) === 'classic-ritual' &&
+        isRitualBookOnlyEdit(current, selections)))
+  )
 }

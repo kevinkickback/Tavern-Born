@@ -25,6 +25,7 @@ import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useSkillList, useSpellLookup } from '@/hooks/data/useGameData'
 import { getFeatureTypes } from '@/lib/5etools/classData'
 import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSetupRules'
+import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { getInheritedFeatSpellRule } from '@/lib/5etools/inheritedFeatSpellRules'
@@ -41,7 +42,11 @@ import { isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
 import { ABILITY_ABBREV_TO_TITLE } from '@/lib/calculations/abilityNames'
 import { formatAbilityChoice } from '@/lib/calculations/abilityScoreDisplay'
 import { isCommonLanguage } from '@/lib/calculations/languageOrigin'
-import { getSpellReferenceKey, parseSpellReference } from '@/lib/calculations/spellIdentity'
+import {
+  getSpellNameKey,
+  getSpellReferenceKey,
+  parseSpellReference,
+} from '@/lib/calculations/spellIdentity'
 import { getSchoolName } from '@/lib/calculations/spellUtils'
 import {
   isArcanaFeatCastingTarget,
@@ -57,6 +62,7 @@ import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdent
 import {
   isCoreFeatSpellListOption,
   isCoreFeatSpellSetupTarget,
+  isRitualBookOnlyEdit,
 } from '@/lib/character/coreFeatCasting'
 import { getFeatExpertiseSkillPool } from '@/lib/character/featExpertiseSelections'
 import {
@@ -80,6 +86,7 @@ import { cn } from '@/lib/utils'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import type { Feat5e, Language5e, OptionalFeatureLike, Spell5e } from '@/types/5etools'
 import type { FeatOptionSelections } from '@/types/character'
+import { RitualBookEditor } from './RitualBookEditor'
 
 type StepSelections = Record<number, string | string[]>
 
@@ -825,6 +832,32 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   )
   const [wizard, setWizard] = useState(openingWizard)
   const { steps: allSteps, stepSels, unassignedSpells } = wizard
+  const classicRitualCaster = getCoreFeatSpellKind(feat) === 'classic-ritual'
+  const [ritualBook, setRitualBook] = useState(() => ({
+    spellcastingClass: initialSelections?.spellcastingClass,
+    copies: initialSelections?.ritualBookSpells ?? [],
+  }))
+  const ritualBookList = getStepValue(
+    stepSels,
+    allSteps.findIndex(({ kind }) => kind === 'spellcastingClass'),
+  )
+  const ritualBookListChanged =
+    classicRitualCaster &&
+    ritualBook.copies.length > 0 &&
+    typeof ritualBookList === 'string' &&
+    normalizeKey(ritualBookList) !== normalizeKey(ritualBook.spellcastingClass ?? '')
+  const startingRituals = useMemo(
+    () =>
+      allSteps.flatMap((step, index) =>
+        step.kind === 'spells' && Array.isArray(stepSels[index]) ? stepSels[index] : [],
+      ),
+    [allSteps, stepSels],
+  )
+  const ritualBookOverlap =
+    classicRitualCaster &&
+    ritualBook.copies.some((copy) =>
+      startingRituals.some((start) => getSpellNameKey(copy) === getSpellNameKey(start)),
+    )
   const newSkills = allSteps.flatMap((step, index) =>
     step.kind === 'proficiency' && step.domain === 'skills' && Array.isArray(stepSels[index])
       ? (stepSels[index] as string[]).filter((pick) => !step.includesTools || !isToolPick(pick))
@@ -1096,8 +1129,17 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     if (languages.length > 0) result.languages = languages
     if (tools.length > 0) result.tools = tools
     if (weapons.length > 0) result.weapons = weapons
+    if (classicRitualCaster && ritualBook.copies.length) result.ritualBookSpells = ritualBook.copies
     return result
-  }, [allSteps, stepSels, validatedFixedSpellcastingClass, ownedExpertise, initialSelections])
+  }, [
+    allSteps,
+    stepSels,
+    validatedFixedSpellcastingClass,
+    ownedExpertise,
+    initialSelections,
+    classicRitualCaster,
+    ritualBook.copies,
+  ])
 
   const isLast = stepIndex === allSteps.length - 1
   const stepValue = getStepValue(stepSels, stepIndex)
@@ -1110,6 +1152,8 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     (reference) =>
       !parseSpellReference(reference).source || !resolveSpellReference(reference, rawSpellLookup),
   )
+  const canSaveOnlyBook =
+    isLast && classicRitualCaster && isRitualBookOnlyEdit(initialSelections, buildSelections())
   const canAdvance =
     !!currentStep &&
     (!inheritedRule || !!inheritedAbility) &&
@@ -1129,9 +1173,11 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           ),
       )) &&
     isStepComplete(currentStep, stepSels, stepIndex) &&
-    !hasMissingSpell &&
+    (!hasMissingSpell || canSaveOnlyBook) &&
     (!isLast ||
-      (unassignedSpells.length === 0 &&
+      (!ritualBookListChanged &&
+        !ritualBookOverlap &&
+        unassignedSpells.length === 0 &&
         allSteps.every((step, index) => isStepComplete(step, stepSels, index))))
 
   const handleNext = useCallback(() => {
@@ -1341,6 +1387,27 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
               matchesClass={matchesClass}
             />
           )}
+          {currentStep.kind === 'spells' &&
+            classicRitualCaster &&
+            activeCharacter &&
+            typeof ritualBookList === 'string' && (
+              <RitualBookEditor
+                character={activeCharacter}
+                feat={feat}
+                spellcastingClass={ritualBookList}
+                spells={spells as Spell5e[]}
+                startingSpells={startingRituals}
+                copies={ritualBook.copies}
+                previousListCopies={
+                  normalizeKey(ritualBookList) !==
+                  normalizeKey(initialSelections?.spellcastingClass ?? '')
+                    ? initialSelections?.ritualBookSpells
+                    : undefined
+                }
+                changedList={ritualBookListChanged}
+                onChange={(copies) => setRitualBook({ spellcastingClass: ritualBookList, copies })}
+              />
+            )}
           {currentStep.kind === 'proficiency' && (
             <ProficiencyPickStep
               step={currentStep}

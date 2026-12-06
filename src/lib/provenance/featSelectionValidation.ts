@@ -1,4 +1,5 @@
 import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
+import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
 import { isClassicWeaponMaster, isResilientFeat } from '@/lib/5etools/featProficiencyRules'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
@@ -179,6 +180,15 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
 
   const setupOwners = getFeatSetupOwners(character, [])
   for (const { target, options } of setupOwners) {
+    if (options?.ritualBookSpells?.length) {
+      const references = [...(options.spells ?? []), ...options.ritualBookSpells]
+      if (
+        getCoreFeatSpellKind(target) !== 'classic-ritual' ||
+        new Set(references.map((reference) => getSpellNameKey(reference))).size !==
+          references.length
+      )
+        invalid.push(['provenance', 'spells'])
+    }
     if (!options?.weapons?.length) continue
     const names = options.weapons.map(weaponOptionName)
     const ability = normalizeAbilityName(options.abilityScore ?? '')

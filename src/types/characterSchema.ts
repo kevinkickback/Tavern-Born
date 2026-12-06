@@ -878,6 +878,7 @@ const featSetupHistoryValue = z
     spellcastingAbility: featSpellcastingAbilitySchema.optional(),
     featVariant: featSetupHistoryName.optional(),
     spells: featSetupHistorySpellRefs.optional(),
+    ritualBookSpells: featSetupHistorySpellRefs.optional(),
     skills: orderedChoiceHistorySelection.min(1).optional(),
     languages: orderedChoiceHistorySelection.min(1).optional(),
     tools: orderedChoiceHistorySelection.min(1).optional(),
@@ -1516,6 +1517,7 @@ const featOptionSelectionsSchema = z.object({
   spellcastingAbility: featSpellcastingAbilitySchema.optional(),
   featVariant: z.string().trim().min(1).optional(),
   spells: z.array(z.string()).optional(),
+  ritualBookSpells: z.array(z.string().refine(isPlainSpellReference)).optional(),
   arcaneWarriorReplacements: z
     .array(
       z.object({

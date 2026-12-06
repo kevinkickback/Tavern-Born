@@ -100,16 +100,20 @@ export function featSetupHistoryAddress({ feat, owner, origin, slot }: Address) 
 function optionsValue(options: FeatOptionSelections = {}): Options {
   const names = (values?: string[]) =>
     [...new Set(values?.map(normalizeKey).filter(Boolean))].sort()
-  const spellRefs = new Map(
-    options.spells
-      ?.filter(isSourceQualifiedSpellReference)
-      .map((ref) => formatSpellReference(ref))
-      .filter(isPlainSpellReference)
-      .map((ref) => [getSpellReferenceKey(ref), ref] as const),
-  )
-  const spells = [...spellRefs.entries()]
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-    .map(([, ref]) => ref)
+  const exactSpells = (refs?: string[]) =>
+    [
+      ...new Map(
+        refs
+          ?.filter(isSourceQualifiedSpellReference)
+          .map((ref) => formatSpellReference(ref))
+          .filter(isPlainSpellReference)
+          .map((ref) => [getSpellReferenceKey(ref), ref] as const),
+      ),
+    ]
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([, ref]) => ref)
+  const spells = exactSpells(options.spells)
+  const ritualBookSpells = exactSpells(options.ritualBookSpells)
   const skills = names(options.skills)
   const languages = names(options.languages)
   const tools = names(options.tools)
@@ -123,6 +127,7 @@ function optionsValue(options: FeatOptionSelections = {}): Options {
     ...(options.spellcastingAbility && { spellcastingAbility: options.spellcastingAbility }),
     ...(options.featVariant && { featVariant: normalizeOwnerIdentity(options.featVariant) }),
     ...(spells.length && { spells }),
+    ...(ritualBookSpells.length && { ritualBookSpells }),
     ...(skills.length && { skills }),
     ...(languages.length && { languages }),
     ...(tools.length && { tools }),
@@ -138,8 +143,13 @@ export function sameFeatHistoryOptions(before: Options, after: Options) {
     JSON.stringify({
       ...before,
       spells: before.spells?.map((ref) => getSpellReferenceKey(ref)),
+      ritualBookSpells: before.ritualBookSpells?.map((ref) => getSpellReferenceKey(ref)),
     }) ===
-    JSON.stringify({ ...after, spells: after.spells?.map((ref) => getSpellReferenceKey(ref)) })
+    JSON.stringify({
+      ...after,
+      spells: after.spells?.map((ref) => getSpellReferenceKey(ref)),
+      ritualBookSpells: after.ritualBookSpells?.map((ref) => getSpellReferenceKey(ref)),
+    })
   )
 }
 
