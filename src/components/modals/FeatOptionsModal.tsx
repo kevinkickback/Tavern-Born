@@ -49,8 +49,8 @@ import {
 } from '@/lib/character/arcanaFeatCasting'
 import {
   getClassicRuneCount,
+  isAuthoredFeatSpellSetupTarget,
   isClassicBackgroundSpellOption,
-  isClassicBackgroundSpellTarget,
 } from '@/lib/character/classicBackgroundFeatSpells'
 import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdentity'
 import { getFeatExpertiseSkillPool } from '@/lib/character/featExpertiseSelections'
@@ -735,7 +735,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const fixedBackgroundSpells =
     !!activeCharacter &&
     !!optionTarget &&
-    isClassicBackgroundSpellTarget(activeCharacter, optionTarget)
+    isAuthoredFeatSpellSetupTarget(activeCharacter, optionTarget)
   const additionalClassicCount =
     activeCharacter && fixedBackgroundSpells && getClassicBackgroundSetupRule(feat)
       ? getClassicRuneCount(activeCharacter)

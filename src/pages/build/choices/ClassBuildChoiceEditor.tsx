@@ -406,7 +406,8 @@ function AdvancementEditor({
           title={epicBoon ? 'Choose an Epic Boon or Feat' : 'Choose Feat'}
           initialSelectedIds={controller.featPickerInitialSelectedIds}
           characterSnapshot={controller.featPickerSnapshot}
-          requirePrerequisites={controller.revisedFeatSlot}
+          requirePrerequisites={controller.requireFeatPrerequisites}
+          prerequisiteSnapshotForFeat={controller.prerequisiteSnapshotForFeat}
           onConfirm={controller.confirmFeat}
           onOpenChange={(open) => {
             controller.setFeatPickerOpen(open)

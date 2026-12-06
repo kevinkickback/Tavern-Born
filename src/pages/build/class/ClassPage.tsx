@@ -233,7 +233,8 @@ export function BuildClassPage() {
     editEpicBoonOptions,
     epicBoonAsiPicker,
     asiBefore,
-    revisedFeatSlot,
+    requireFeatPrerequisites,
+    prerequisiteSnapshotForFeat,
     totalAsi: totalASIAcrossClasses,
     usedAsi: usedASI,
     appliedAsiChoicesForClass,
@@ -688,7 +689,8 @@ export function BuildClassPage() {
           classChoiceController.configureSubclass(subclass)
         }}
         characterSnapshot={featPickerSnapshot}
-        requireFeatPrerequisites={revisedFeatSlot}
+        requireFeatPrerequisites={requireFeatPrerequisites}
+        prerequisiteSnapshotForFeat={prerequisiteSnapshotForFeat}
         asiPickerLevel={asiPickerLevel}
         epicBoonAsiPicker={epicBoonAsiPicker}
         asiBefore={asiBefore}

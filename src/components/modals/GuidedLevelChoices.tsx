@@ -693,7 +693,8 @@ export function GuidedLevelChoices({
           maxSelections={1}
           initialSelectedIds={asi.featPickerInitialSelectedIds}
           characterSnapshot={asi.featPickerSnapshot}
-          requirePrerequisites={asi.revisedFeatSlot}
+          requirePrerequisites={asi.requireFeatPrerequisites}
+          prerequisiteSnapshotForFeat={asi.prerequisiteSnapshotForFeat}
           onConfirm={asi.confirmFeat}
         />
       )}

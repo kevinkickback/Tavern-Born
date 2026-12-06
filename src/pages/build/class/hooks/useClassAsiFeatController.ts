@@ -4,6 +4,7 @@ import { useStore } from 'zustand'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceMutations'
 import { isNormallySelectableFeat } from '@/lib/5etools/classData'
+import { isRuneShaperFeat } from '@/lib/5etools/classicBackgroundFeatRules'
 import { findClassReference } from '@/lib/5etools/classReference'
 import { deriveFeatOptionSteps, hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
@@ -27,7 +28,10 @@ import {
 } from '@/lib/character/epicBoonSlots'
 import { getFeatPrerequisiteEvidence } from '@/lib/character/featPrerequisiteEvidence'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
-import { getRevisedClassFeatSlot } from '@/lib/character/revisedClassFeatSlot'
+import {
+  getClassFeatAcquisitionProgression,
+  getRevisedClassFeatSlot,
+} from '@/lib/character/revisedClassFeatSlot'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import {
@@ -416,27 +420,77 @@ export function useClassAsiFeatController({
     feats,
     remainingAsiChoices,
   ])
+  const classicRunePrerequisites = useMemo(() => {
+    if (!character || character.originSystem !== '2014' || !calculationContext || !featPickerLevel)
+      return undefined
+    const owner = findClassReference(
+      { name: viewingClass, source: viewingClassSource },
+      character.classProgression,
+    )
+    if (!owner || featPickerLevel > owner.levels) return undefined
+    const { progression, maximumCharacterLevel } = getClassFeatAcquisitionProgression(
+      character,
+      owner,
+      featPickerLevel,
+    )
+    return {
+      ...featPickerSnapshot,
+      progression,
+      maximumCharacterLevel,
+      ...getFeatPrerequisiteEvidence(
+        calculationContext.character,
+        calculationContext.classChoices.catalogs,
+        feats,
+        {
+          progression,
+          maximumLevel: maximumCharacterLevel,
+          originLookups: calculationContext.lookups.primary,
+        },
+      ),
+    }
+  }, [
+    character,
+    calculationContext,
+    viewingClass,
+    viewingClassSource,
+    featPickerLevel,
+    featPickerSnapshot,
+    feats,
+  ])
+  const prerequisiteSnapshotForFeat = (feat: Feat5e) =>
+    (isRuneShaperFeat(feat.name, feat.source) ? classicRunePrerequisites : undefined) ??
+    featPickerSnapshot
+
   const featModalFeats = useMemo(() => {
     const counts = new Map<string, number>()
-    if (slot)
-      for (const feat of feats) {
-        const key = getFeatSelectionKey(feat)
-        counts.set(key, (counts.get(key) ?? 0) + 1)
-      }
+    for (const feat of feats) {
+      if (!slot && !isRuneShaperFeat(feat.name, feat.source)) continue
+      const key = getFeatSelectionKey(feat)
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    const ownerCharacter = epicFeatPicker
+      ? (withoutEpicPick ?? character)
+      : (calculationContext?.character ?? character)
     const owned = new Set(
-      slot && character
-        ? getFeatSetupOwners(epicFeatPicker ? (withoutEpicPick ?? character) : character, []).map(
-            (owner) => getFeatSelectionKey(owner.target),
-          )
+      ownerCharacter && counts.size
+        ? getFeatSetupOwners(ownerCharacter, []).map((owner) => getFeatSelectionKey(owner.target))
         : [],
     )
     const current = new Set(
       classAsiFeats.filter((feat) => feat.classLevel === featPickerLevel).map(getFeatSelectionKey),
     )
     const available = feats.filter((feat) => {
-      if (!revisedFeatSlot) return isNormallySelectableFeat(feat)
-      if (!slot) return false
       const key = getFeatSelectionKey(feat)
+      if (!revisedFeatSlot) {
+        if (!isNormallySelectableFeat(feat)) return false
+        return (
+          !isRuneShaperFeat(feat.name, feat.source) ||
+          (!feat.sourceIdentityConflict &&
+            counts.get(key) === 1 &&
+            (current.has(key) || !owned.has(key)))
+        )
+      }
+      if (!slot) return false
       return (
         !!feat.source?.trim() &&
         feat.sourceIdentityConflict !== true &&
@@ -487,6 +541,7 @@ export function useClassAsiFeatController({
     slot,
     epicFeatPicker,
     withoutEpicPick,
+    calculationContext,
   ])
   const featPickerInitialSelectedIds = useMemo(() => {
     if (epicFeatPicker) return epicFeatPicker.feat ? [getFeatSelectionKey(epicFeatPicker.feat)] : []
@@ -595,12 +650,16 @@ export function useClassAsiFeatController({
       setFeatPickerLevel(null)
       return
     }
-    if (revisedFeatSlot) {
+    if (revisedFeatSlot || (selected && isRuneShaperFeat(selected.name, selected.source))) {
       if (selectedFeats.length > 1) return
       if (selected) {
         const key = getFeatSelectionKey(selected)
         const live = featModalFeats.find((feat) => getFeatSelectionKey(feat) === key)
-        if (!slot || !live || !checkAllPrerequisites(live, featPickerSnapshot).met) {
+        if (
+          (revisedFeatSlot && !slot) ||
+          !live ||
+          !checkAllPrerequisites(live, prerequisiteSnapshotForFeat(live)).met
+        ) {
           toast.info('Review this slot’s feat prerequisites and try again.')
           return
         }
@@ -722,7 +781,9 @@ export function useClassAsiFeatController({
       epicAsiPicker && epicBoonAsiBefore
         ? { existing: epicAsiPicker.asi?.abilityChanges }
         : undefined,
-    revisedFeatSlot,
+    requireFeatPrerequisites: (feat: Feat5e) =>
+      !!revisedFeatSlot || isRuneShaperFeat(feat.name, feat.source),
+    prerequisiteSnapshotForFeat,
     totalAsi,
     usedAsi:
       (calculationContext?.character.feats.length ?? character?.feats.length ?? 0) +

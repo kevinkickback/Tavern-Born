@@ -19,6 +19,8 @@ import {
 } from '@/lib/character/classicBackgroundFeatAuthority'
 import {
   isClassicBackgroundSpellTarget,
+  isSelectedRuneShaper,
+  meetsRuneShaperPrerequisite,
   validateClassicBackgroundSpellSetup,
 } from '@/lib/character/classicBackgroundFeatSpells'
 import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
@@ -73,9 +75,10 @@ export function confirmFeatOptionsCommand(
     character = projectCurrentClassicBackgroundFeat(character, feats, lookups)
   const skilled = isSkilledFeatTarget(requested)
   const fixed = requested.fixedGrant || requested.grantVariant !== undefined
+  const runeShaper = isSelectedRuneShaper(requested)
   const arcana = isArcanaFeatCastingTarget(requested)
   const proficiencyFeat = hasAuditedFeatProficiencyTarget(requested)
-  const needsOwner = fixed || arcana || proficiencyFeat
+  const needsOwner = fixed || runeShaper || arcana || proficiencyFeat
   const owner = needsOwner ? resolveFeatSetupOwner(character, feats, requested) : undefined
   const authority = skilled
     ? getSkilledSkillAuthority(
@@ -127,13 +130,25 @@ export function confirmFeatOptionsCommand(
   if (
     Object.keys(selections).length &&
     (fixedBackgroundSpells ||
+      runeShaper ||
       (owner?.provider &&
         isClassicBackgroundSpellFeatGrant(character, target.name, owner.provider)))
   ) {
-    const feat =
-      owner?.provider &&
-      lookups &&
-      resolveCurrentClassicBackgroundFeat(character, target.name, owner.provider, feats, lookups)
+    const feat = runeShaper
+      ? owner?.data
+      : owner?.provider &&
+        lookups &&
+        resolveCurrentClassicBackgroundFeat(character, target.name, owner.provider, feats, lookups)
+    if (
+      runeShaper &&
+      feat &&
+      (character.originSystem === '2014' ||
+        (target.selectionKind !== 'ordinary' && current?.spellcastingAbility === undefined)) &&
+      !meetsRuneShaperPrerequisite(character, feat, lookups, catalogs)
+    )
+      throw new RangeError(
+        'Rune Shaper requires the Spellcasting feature or the Rune Carver background.',
+      )
     if (
       !validateClassicBackgroundSpellSetup(
         character,
@@ -152,6 +167,7 @@ export function confirmFeatOptionsCommand(
         )
       }
       if (
+        runeShaper ||
         isClassicBackgroundSetupOwner(
           target.name,
           target.source,

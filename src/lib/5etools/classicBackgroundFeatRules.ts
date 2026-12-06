@@ -51,26 +51,18 @@ export function isBackgroundVariantFeat(name?: string, source?: string) {
   )
 }
 
-export function isBackgroundVariantSetupOwner(
-  name?: string,
-  source?: string,
-  background?: string,
-  backgroundSource?: string,
-) {
-  return (
-    isBackgroundVariantFeat(name, source) &&
-    isClassicBackgroundSetupOwner(name, source, background, backgroundSource)
-  )
+export function isRuneShaperFeat(name?: string, source?: string) {
+  return normalizeOwnerIdentity(name) === 'rune shaper' && normalizeOwnerIdentity(source) === 'bgg'
 }
 
-export function hasAuthoredBackgroundVariantGrant(
+export function hasAuthoredBackgroundSetupGrant(
   name: string,
   source: string,
   background: Background5e | undefined,
 ) {
   return (
     !!background &&
-    isBackgroundVariantSetupOwner(name, source, background.name, background.source) &&
+    isClassicBackgroundSetupOwner(name, source, background.name, background.source) &&
     getClassicFixedBackgroundFeat(background)?.[
       `${normalizeOwnerIdentity(name)}|${normalizeOwnerIdentity(source)}`
     ] === true

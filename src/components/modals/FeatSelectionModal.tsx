@@ -101,7 +101,8 @@ export interface FeatSelectionModalProps {
   title?: string
   initialSelectedIds?: string[]
   characterSnapshot: PrereqCharacterSnapshot
-  requirePrerequisites?: boolean
+  prerequisiteSnapshotForFeat?: (feat: Feat5e) => PrereqCharacterSnapshot
+  requirePrerequisites?: boolean | ((feat: Feat5e) => boolean)
   initialFilters?: ActiveFilters
   swapOnLimit?: boolean
   onConfirm: (selectedFeats: Feat5e[]) => void
@@ -116,6 +117,7 @@ export function FeatSelectionModal({
   title = 'Select Feats',
   initialSelectedIds = [],
   characterSnapshot,
+  prerequisiteSnapshotForFeat,
   requirePrerequisites = false,
   initialFilters,
   swapOnLimit = true,
@@ -133,18 +135,22 @@ export function FeatSelectionModal({
   }, [feats])
 
   const { prereqMap, hasUnmetPrerequisites } = useMemo(() => {
-    const map = new Map<string, { met: boolean; reasons: string[] }>()
+    const map = new Map<string, { met: boolean; reasons: string[]; required: boolean }>()
     let hasUnmet = false
     for (const f of feats) {
-      const result = checkAllPrerequisites(f, characterSnapshot)
+      const result = checkAllPrerequisites(f, prerequisiteSnapshotForFeat?.(f) ?? characterSnapshot)
       map.set(getFeatSelectionKey(f), {
         met: result.met,
         reasons: result.failures,
+        required:
+          typeof requirePrerequisites === 'function'
+            ? requirePrerequisites(f)
+            : requirePrerequisites,
       })
       if (!result.met) hasUnmet = true
     }
     return { prereqMap: map, hasUnmetPrerequisites: hasUnmet }
-  }, [feats, characterSnapshot])
+  }, [feats, characterSnapshot, prerequisiteSnapshotForFeat, requirePrerequisites])
 
   const filterSections: FilterSection[] = useMemo(
     () => [
@@ -241,7 +247,10 @@ export function FeatSelectionModal({
       categories={categories}
       isItemEligible={
         requirePrerequisites
-          ? (feat) => prereqMap.get(getFeatSelectionKey(feat))?.met === true
+          ? (feat) => {
+              const rule = prereqMap.get(getFeatSelectionKey(feat))
+              return !!rule && (!rule.required || rule.met)
+            }
           : undefined
       }
       getConfirmationError={
@@ -254,7 +263,9 @@ export function FeatSelectionModal({
                 [...ids].some(
                   (id) =>
                     !prereqMap.has(id) ||
-                    (!initialSelectedIds.includes(id) && !prereqMap.get(id)?.met),
+                    (!initialSelectedIds.includes(id) &&
+                      prereqMap.get(id)?.required &&
+                      !prereqMap.get(id)?.met),
                 )
               )
                 return 'A selected feat is unavailable or no longer meets its prerequisites.'

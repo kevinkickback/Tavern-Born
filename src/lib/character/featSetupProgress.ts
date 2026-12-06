@@ -31,6 +31,8 @@ import {
 } from './classicBackgroundFeatAuthority'
 import {
   isClassicBackgroundSpellTarget,
+  isSelectedRuneShaper,
+  meetsRuneShaperPrerequisite,
   validateClassicBackgroundSpellSetup,
 } from './classicBackgroundFeatSpells'
 import {
@@ -181,10 +183,16 @@ export function getFeatSetupStatus(
       (!saves || !!getResilientSaveGrant(effective, target, options?.abilityScore))
     return { options, saved: !!options, sourceAvailable, applied: complete, complete }
   }
-  if (owner?.provider && isClassicBackgroundSpellFeatGrant(saved, target.name, owner.provider)) {
-    const feat =
-      lookups &&
-      resolveCurrentClassicBackgroundFeat(saved, target.name, owner.provider, feats, lookups)
+  const runeShaper = isSelectedRuneShaper(target)
+  if (
+    runeShaper ||
+    (owner?.provider && isClassicBackgroundSpellFeatGrant(saved, target.name, owner.provider))
+  ) {
+    const feat = runeShaper
+      ? owner?.data
+      : owner?.provider &&
+        lookups &&
+        resolveCurrentClassicBackgroundFeat(saved, target.name, owner.provider, feats, lookups)
     const complete =
       !!options &&
       validateClassicBackgroundSpellSetup(
@@ -195,7 +203,19 @@ export function getFeatSetupStatus(
         undefined,
         target.grantVariant,
       )
-    return { options, saved: !!options, sourceAvailable: !!feat, applied: complete, complete }
+    const suspended =
+      runeShaper &&
+      saved.originSystem === '2014' &&
+      !!feat &&
+      !meetsRuneShaperPrerequisite(saved, feat, lookups, catalogs)
+    return {
+      options,
+      saved: !!options,
+      sourceAvailable: !!feat,
+      applied: complete && !suspended,
+      complete,
+      suspended,
+    }
   }
   if (
     target.classFeatChoiceId &&

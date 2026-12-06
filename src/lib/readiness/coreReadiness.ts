@@ -24,7 +24,7 @@ import {
   isClassicBackgroundSpellFeatGrant,
   resolveCurrentClassicBackgroundFeat,
 } from '@/lib/character/classicBackgroundFeatAuthority'
-import { isClassicBackgroundSpellTarget } from '@/lib/character/classicBackgroundFeatSpells'
+import { isAuthoredFeatSpellSetupTarget } from '@/lib/character/classicBackgroundFeatSpells'
 import {
   type FeatOptionTarget,
   getFeatOptionOwnerKey,
@@ -474,9 +474,9 @@ export function validateFeatSetup(
         ]
       }
       const data = findFeat(feat.name, feat.source)
-      const complete =
+      const setup =
         (data && hasExpertiseChoice(data)) ||
-        isClassicBackgroundSpellTarget(character, feat.target) ||
+        isAuthoredFeatSpellSetupTarget(character, feat.target) ||
         isArcanaFeatCastingTarget(feat.target) ||
         hasAuditedFeatProficiencyTarget(feat.target)
           ? getFeatSetupStatus(
@@ -486,9 +486,11 @@ export function validateFeatSetup(
               featCatalog,
               undefined,
               originLookups,
-            ).complete
-          : isFeatSetupComplete(data, feat.options)
-      if (!data || !hasFeatOptions(data, isClassicBackgroundSpellTarget(character, feat.target)))
+            )
+          : undefined
+      const suspended = setup && 'suspended' in setup && setup.suspended
+      const complete = (setup?.complete ?? isFeatSetupComplete(data, feat.options)) && !suspended
+      if (!data || !hasFeatOptions(data, isAuthoredFeatSpellSetupTarget(character, feat.target)))
         return []
       const featKey = getEntityLookupKey(data.name, data.source)
       const issueId = featSetupReadinessId(featKey, feat.className, feat.classLevel, feat.ownerKey)
@@ -533,8 +535,10 @@ export function validateFeatSetup(
           issueId,
           'blocking',
           'feats',
-          `Finish setting up ${data.name}`,
-          'Follow-up choices for this feat are unfinished.',
+          suspended ? `Review the ${data.name} prerequisite` : `Finish setting up ${data.name}`,
+          suspended
+            ? 'The character needs the Spellcasting feature or the Rune Carver background.'
+            : 'Follow-up choices for this feat are unfinished.',
           destination,
         ),
       ]

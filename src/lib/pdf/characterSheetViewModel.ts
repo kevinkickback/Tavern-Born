@@ -723,14 +723,18 @@ function buildSpellRows(
         (row) => getSpellReferenceKey(row.reference) === key,
       )
       const spell = invocations[0]?.spell ?? resolveSpellReference(reference, spellsByKey)
-      const featCast = featUses.find((use) => getSpellReferenceKey(use.reference) === key)
+      const matchingFeatUses = featUses.filter((use) => getSpellReferenceKey(use.reference) === key)
+      const featCast = matchingFeatUses.find(({ conditional }) => !conditional)
+      const knownOwners = profiles.filter((profile) =>
+        spellProfileReferences(profile).some((ref) => getSpellReferenceKey(ref) === key),
+      )
       const materialWaived =
-        !!featCast?.ignoresMaterial &&
-        !featCast.allowsSpellSlots &&
-        !profiles.some(
-          (profile) =>
-            profile.id !== featCast?.profileId &&
-            spellProfileReferences(profile).some((ref) => getSpellReferenceKey(ref) === key),
+        knownOwners.length > 0 &&
+        knownOwners.every(({ id }) =>
+          matchingFeatUses.some(
+            ({ profileId, ignoresMaterial, allowsSpellSlots }) =>
+              id === profileId && ignoresMaterial && !allowsSpellSlots,
+          ),
         )
       const castOnly = ordinaryKeys.has(key) ? undefined : castOnlyRules.get(key)
       const castingTime = castOnly?.castingTime ?? (spell ? formatCastingTime(spell.time) : '')
@@ -748,7 +752,7 @@ function buildSpellRows(
       const castingNote = [
         ...getManagedSpellCastingNotes(statuses, reference),
         ...getFixedClassSpellCastingNotes(fixedCasting, reference),
-        ...(featCast ? [featCast.note] : []),
+        ...matchingFeatUses.map(({ note }) => note),
         ...invocations.map(({ featureName, rules }) => `${featureName}: ${rules}`),
       ].join(' ')
       return {
@@ -780,11 +784,17 @@ function buildSpellRows(
         ritual: castOnly?.castingTime
           ? /^Ritual(?: only)?$/i.test(castOnly.castingTime)
           : (!featCast ||
-              featCast.allowsSpellSlots ||
-              profiles.some(
-                (profile) =>
-                  profile.id !== featCast?.profileId &&
-                  spellProfileReferences(profile).some((ref) => getSpellReferenceKey(ref) === key),
+              knownOwners.some(
+                ({ id, preparedSpells, alwaysPreparedSpells }) =>
+                  !matchingFeatUses.some(
+                    ({ profileId, conditional }) => profileId === id && !conditional,
+                  ) ||
+                  (matchingFeatUses.some(
+                    ({ profileId, allowsSpellSlots }) => profileId === id && allowsSpellSlots,
+                  ) &&
+                    [...preparedSpells, ...(alwaysPreparedSpells ?? [])].some(
+                      (reference) => getSpellReferenceKey(reference) === key,
+                    )),
               )) &&
             isRitualSpell(spell),
         material:

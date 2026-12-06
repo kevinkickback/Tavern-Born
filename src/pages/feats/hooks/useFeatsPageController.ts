@@ -9,6 +9,7 @@ import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useClassLookup, useFeatLookup, useSpellLookup } from '@/hooks/data/useGameData'
 import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
 import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
+import { isRuneShaperFeat } from '@/lib/5etools/classicBackgroundFeatRules'
 import { resolveFeatReference } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
@@ -19,6 +20,7 @@ import {
 } from '@/lib/calculations/featChoices'
 import {
   buildPrerequisiteSnapshot,
+  checkAllPrerequisites,
   type PrereqCharacterSnapshot,
 } from '@/lib/calculations/prerequisites'
 import { getRacialSourceDisplayName } from '@/lib/calculations/raceDisplay'
@@ -27,7 +29,7 @@ import {
   isClassicBackgroundFeatGrant,
   resolveCurrentClassicBackgroundFeat,
 } from '@/lib/character/classicBackgroundFeatAuthority'
-import { isClassicBackgroundSpellTarget } from '@/lib/character/classicBackgroundFeatSpells'
+import { isAuthoredFeatSpellSetupTarget } from '@/lib/character/classicBackgroundFeatSpells'
 import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdentity'
 import {
   getFeatOptionOwnerKey,
@@ -235,7 +237,7 @@ export function useFeatsPageController() {
       if (
         character &&
         (options?.expertiseSkill !== undefined ||
-          isClassicBackgroundSpellTarget(character, { ...ref, ...owner }) ||
+          isAuthoredFeatSpellSetupTarget(character, { ...ref, ...owner }) ||
           isArcanaCastingFeat(ref.name, ref.source) ||
           hasAuditedFeatProficiencyTarget(ref) ||
           (data && hasExpertiseChoice(data)) ||
@@ -454,15 +456,25 @@ export function useFeatsPageController() {
     () => (character?.specialFeats ?? []).map(getFeatSelectionKey),
     [character?.specialFeats],
   )
-  const bonusModalFeats = useMemo(
-    () =>
-      buildFeatModalFeats({
-        availableFeats: feats as Feat5e[],
-        selectedFeats: character?.specialFeats ?? [],
-        createFallback: (selected) => ({ ...selected, source: selected.source ?? '', entries: [] }),
-      }),
-    [feats, character?.specialFeats],
-  )
+  const bonusModalFeats = useMemo(() => {
+    const actor = calculationContext?.character ?? character
+    const ownedRune =
+      actor &&
+      getFeatSetupOwners(actor, []).some(
+        ({ target }) =>
+          target.selectionKind !== 'bonus' && isRuneShaperFeat(target.name, target.source),
+      )
+    const runes = feats.filter(({ name, source }) => isRuneShaperFeat(name, source))
+    return buildFeatModalFeats({
+      availableFeats: feats.filter(
+        (feat) =>
+          !isRuneShaperFeat(feat.name, feat.source) ||
+          (!ownedRune && runes.length === 1 && !feat.sourceIdentityConflict),
+      ),
+      selectedFeats: character?.specialFeats ?? [],
+      createFallback: (selected) => ({ ...selected, source: selected.source ?? '', entries: [] }),
+    })
+  }, [feats, character, calculationContext])
 
   const handleRemoveFeat = useCallback(
     (featName: string, featSource: string) => {
@@ -513,6 +525,16 @@ export function useFeatsPageController() {
       const previousIds = new Set(
         (bonusDraft.character.specialFeats ?? []).map(getFeatSelectionKey),
       )
+      const addsIneligibleRune = selectedFeats.some(({ name, source }) => {
+        const key = getFeatSelectionKey({ name, source })
+        if (!isRuneShaperFeat(name, source) || previousIds.has(key)) return false
+        const current = bonusModalFeats.find((feat) => getFeatSelectionKey(feat) === key)
+        return !current || !checkAllPrerequisites(current, characterSnapshot).met
+      })
+      if (addsIneligibleRune) {
+        toast.info('Review the Rune Shaper prerequisite and current feat grants.')
+        return
+      }
       replaceBonusFeatSelections(selectedFeats)
       setFeatView((view) => (view === 'character' ? 'bonus' : view))
       const newlyAdded = selectedFeats.find(
@@ -520,7 +542,7 @@ export function useFeatsPageController() {
       )
       if (newlyAdded) setFeatOptionsTarget({ ...newlyAdded, selectionKind: 'bonus' })
     },
-    [bonusDraft, replaceBonusFeatSelections],
+    [bonusDraft, bonusModalFeats, characterSnapshot, replaceBonusFeatSelections],
   )
   const handleRemoveBonusFeat = useCallback(
     (featName: string, featSource: string) => {

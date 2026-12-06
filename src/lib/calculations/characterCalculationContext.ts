@@ -233,9 +233,9 @@ export interface CharacterCalculationContext {
   }
 }
 
-type FeatCastingDetail = NonNullable<
-  ReturnType<typeof projectClassicBackgroundFeatSpells>['casting']
-> & {
+type FeatCastingDetail = ReturnType<
+  typeof projectClassicBackgroundFeatSpells
+>['castings'][number] & {
   detail: SpellcastingNumbers & { sourceName: string; source: string }
 }
 
@@ -859,10 +859,7 @@ export function createCharacterCalculationContext(
   if (cavernousSight) sourceEffects.push(cavernousSight)
   const totalLevel = getTotalCharacterLevel(character)
   const effects = getCharacterEffects(character, totalLevel, sourceEffects)
-  const featCastings = [
-    ...(featSpells.casting ? [featSpells.casting] : []),
-    ...arcana.castings,
-  ].map(
+  const featCastings = [...featSpells.castings, ...arcana.castings].map(
     (casting): FeatCastingDetail => ({
       ...casting,
       detail: {
@@ -909,7 +906,7 @@ export function createCharacterCalculationContext(
       effectResolutionContext,
     ),
     planarInfusion: featSpells.planarInfusion,
-    featCasting: featSpells.casting ? featCastings[0] : undefined,
+    featCasting: featSpells.castings.length ? featCastings[0] : undefined,
     featCastings,
     classCasting: deriveCurrentClassCasting(
       character,

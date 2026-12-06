@@ -1,5 +1,5 @@
 import { projectBackgroundFeatReprints } from '@/lib/5etools/backgroundRuleNormalization'
-import { projectBackgroundVariantSpellReprints } from '@/lib/5etools/classicBackgroundSetupRules'
+import { projectBackgroundFeatSpellReprints } from '@/lib/5etools/classicBackgroundSetupRules'
 import { createEmptyGameData } from '@/lib/5etools/emptyGameData'
 import { DataFilter } from '@/lib/5etools/filters'
 import { buildLegacySubclassChoiceCatalogs } from '@/lib/5etools/legacySubclassChoices'
@@ -159,7 +159,7 @@ export function filterGameData(
     }),
     feats:
       originSystem === '2024'
-        ? projectBackgroundVariantSpellReprints(
+        ? projectBackgroundFeatSpellReprints(
             filteredFeats,
             gameData.lookups?.spellsByKey ?? buildSpellLookup(spells),
           )

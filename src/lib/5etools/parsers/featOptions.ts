@@ -4,6 +4,7 @@ import {
   getArcanaCastingFeatRule,
   isArcanaCastingFeat,
 } from '../arcanaFeatSpellRules'
+import { isRuneShaperFeat } from '../classicBackgroundFeatRules'
 import { getClassicBackgroundSetupRule } from '../classicBackgroundSetupRules'
 import { getFeatSkillChoiceBlocks, hasExpertiseChoice } from '../featExpertiseRules'
 import {
@@ -374,7 +375,8 @@ export function deriveClassicBackgroundSetupSteps(
 /** True if the feat requires follow-up selections after being chosen. */
 export function hasFeatOptions(feat: Feat5e, fixedClassic = false): boolean {
   return (
-    (fixedClassic && !!getClassicBackgroundSetupRule(feat)) ||
+    ((fixedClassic || isRuneShaperFeat(feat.name, feat.source)) &&
+      !!getClassicBackgroundSetupRule(feat)) ||
     deriveFeatOptionSteps(feat).length > 0
   )
 }

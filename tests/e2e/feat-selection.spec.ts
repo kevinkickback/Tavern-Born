@@ -632,6 +632,128 @@ test('2024 High Sorcery makes only the completed moon available in the ASI picke
   }
 })
 
+for (const [edition, core] of [
+  ['2014', 'PHB'],
+  ['2024', 'XPHB'],
+] as const) {
+  test(`${edition} Wizard earns Rune Shaper and keeps its spellcasting separate from High Sorcery`, async ({
+    page,
+  }) => {
+    test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+    const read = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
+    const classPath = 'resources/srd/data/class/class-wizard.json'
+    const wizard = parseClassDocument(read(classPath), classPath)
+    const background = (
+      parseBackgrounds(read('data/backgrounds.json')) as GameData['backgrounds']
+    ).find(({ name, source }) => name === 'Mage of High Sorcery' && source === 'DSotDQ')!
+    const feats = (parseFeats(read('data/feats.json')) as Feat5e[]).filter(
+      ({ name, source }) =>
+        (name === 'Rune Shaper' && source === 'BGG') ||
+        (name === 'Initiate of High Sorcery' && source === 'DSotDQ'),
+    )
+    const spells = parseSpells(
+      ['phb', 'xphb']
+        .flatMap((source) => read(`data/spells/spells-${source}.json`).spell)
+        .filter(({ name }: { name: string }) =>
+          ['Light', 'Disguise Self', 'Feather Fall', 'Comprehend Languages'].includes(name),
+        ),
+      { sourceLookup: read('data/generated/gendata-spell-source-lookup.json') },
+    ) as GameData['spells']
+    const base = makeCharacterFixture({
+      name: `Rune Shaper Wizard ${edition}`,
+      originSystem: edition,
+      allowedSources: [core, 'BGG', 'DSotDQ'],
+      classProgression: [{ name: 'Wizard', source: core, levels: 4 }],
+    })
+    const character = applyCharacterCommandResult(
+      base,
+      applyBackgroundSelectionCommand(base, base.provenance, background, [], new Map()),
+    )
+    await page.goto('/')
+    await seedAppState(page, {
+      sourcePath: `rune-shaper-asi-${edition}`,
+      characters: [character],
+      gameData: {
+        ...MINIMAL_GAME_DATA,
+        backgrounds: [background],
+        feats,
+        spells,
+        classes: wizard.classes as Class5e[],
+        classFeatures: wizard.classFeatures as ClassFeature[],
+        classCastingSources: wizard.classCastingSources,
+        sources: [
+          ...MINIMAL_GAME_DATA.sources,
+          {
+            abbreviation: 'BGG',
+            name: 'Bigby Presents: Glory of the Giants',
+            year: 2023,
+            group: 'supplement',
+            hasCharacterOptions: true,
+          },
+          {
+            abbreviation: 'DSotDQ',
+            name: 'Dragonlance: Shadow of the Dragon Queen',
+            year: 2022,
+            group: 'adventure',
+            hasCharacterOptions: true,
+          },
+        ],
+      },
+    })
+    await page.reload()
+    await selectCharacterFromHome(page, character.name)
+    await page.goto('/#/feats')
+    await page.getByRole('button', { name: 'Complete Setup', exact: true }).click()
+    const moon = page.getByRole('dialog', { name: 'Configure: Initiate of High Sorcery' })
+    const next = moon.getByRole('button', { name: 'Next', exact: true })
+    await moon.getByRole('combobox').click()
+    await page.getByRole('option', { name: 'Lunitari', exact: true }).click()
+    await next.click()
+    await moon.getByText('Light', { exact: true }).click()
+    await next.click()
+    await moon.getByText('Disguise Self', { exact: true }).click()
+    await moon.getByText('Feather Fall', { exact: true }).click()
+    await next.click()
+    await moon.getByRole('button', { name: 'Intelligence', exact: true }).click()
+    await moon.getByRole('button', { name: 'Finish', exact: true }).click()
+    await expect(moon).toBeHidden()
+    await page.getByRole('button', { name: 'Add Feat', exact: true }).click()
+    await page.getByRole('button', { name: 'Choose an ASI Feat' }).click()
+    const picker = page.getByRole('dialog', { name: /Select ASI Feat · Wizard · Level 4/ })
+    await picker.locator('button[aria-pressed]').filter({ hasText: 'Rune Shaper' }).click()
+    await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
+    const runes = page.getByRole('dialog', { name: 'Configure: Rune Shaper' })
+    await runes.getByRole('checkbox', { name: /^Enemy · Disguise Self/ }).check()
+    await runes.getByRole('button', { name: 'Next', exact: true }).click()
+    await runes.getByRole('button', { name: 'Charisma', exact: true }).click()
+    await runes.getByRole('button', { name: 'Finish', exact: true }).click()
+    await expect(runes).toBeHidden()
+    const save = page.getByRole('button', { name: 'Save character', exact: true })
+    await save.click()
+    await expect(save).toBeDisabled()
+    await page.reload()
+    await selectCharacterFromHome(page, character.name)
+    const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+    expect(saved.feats).toContainEqual(
+      expect.objectContaining({
+        name: 'Rune Shaper',
+        source: 'BGG',
+        className: 'Wizard',
+        classSource: core,
+        classLevel: 4,
+        options: { spellcastingAbility: 'cha', spells: [`Disguise Self|${core}`] },
+      }),
+    )
+    await page.goto('/#/spells')
+    await expect(page.getByText('Comprehend Languages', { exact: true })).toBeVisible()
+    await expect(page.getByText(/Inscribe the Enemy rune on a nonmagical object/)).toBeVisible()
+    await expect(
+      page.getByText('Initiate of High Sorcery (Lunitari)', { exact: true }).first(),
+    ).toBeVisible()
+    await expect(page.getByText('Rune Shaper', { exact: true }).first()).toBeVisible()
+  })
+}
+
 test('feat tiles align with different sources, tags and setup actions', async ({ page }, info) => {
   const fighterPath = 'resources/srd/data/class/class-fighter.json'
   const fighter = parseClassDocument(JSON.parse(readFileSync(fighterPath, 'utf8')), fighterPath)

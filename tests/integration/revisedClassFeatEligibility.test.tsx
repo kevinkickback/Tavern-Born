@@ -1,13 +1,14 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import { DataFilter } from '@/lib/5etools/filters'
 import { buildClassLookup, buildGameDataLookups } from '@/lib/5etools/lookups'
-import { parseFeats } from '@/lib/5etools/parsers/basic'
+import { parseBackgrounds, parseFeats } from '@/lib/5etools/parsers/basic'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { checkAllPrerequisites } from '@/lib/calculations/prerequisiteRules'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
+import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { replaceFeatSelectionsCommand } from '@/lib/character/commands/featCommands'
 import { getRevisedClassFeatSlot } from '@/lib/character/revisedClassFeatSlot'
@@ -16,7 +17,7 @@ import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { useClassAsiFeatController } from '@/pages/build/class/hooks/useClassAsiFeatController'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { Class5e, ClassFeature, Feat5e } from '@/types/5etools'
+import type { Background5e, Class5e, ClassFeature, Feat5e } from '@/types/5etools'
 import type { Character, HitPointGain } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -90,6 +91,48 @@ function reopen() {
     JSON.parse(JSON.stringify(useCharacterStore.getState().activeCharacter)),
   )
 }
+
+test.runIf(existsSync('data/feats.json'))(
+  'classic Rune Carver cannot spend an ASI on its fixed Rune Shaper',
+  () => {
+    const data = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+    const feat = (parseFeats(data('feats')) as Feat5e[]).find(
+      ({ name, source }) => name === 'Rune Shaper' && source === 'BGG',
+    )!
+    const background = (parseBackgrounds(data('backgrounds')) as Background5e[]).find(
+      ({ name, source }) => name === 'Rune Carver' && source === 'BGG',
+    )!
+    const base = makeCharacterFixture({
+      originSystem: '2014',
+      allowedSources: ['PHB', 'BGG'],
+      classProgression: [{ name: 'Fighter', source: 'PHB', levels: 4 }],
+    })
+    const character = applyCharacterCommandResult(
+      base,
+      applyBackgroundSelectionCommand(base, base.provenance, background, [], new Map()),
+    )
+    const classLookup = loadClassFeatCatalog(character)
+    const rules = {
+      ...useGameDataStore.getState().gameData!,
+      feats: [feat],
+      backgrounds: [background],
+    }
+    useGameDataStore.setState({ gameData: { ...rules, lookups: buildGameDataLookups(rules) } })
+    const { result } = renderHook(() =>
+      useClassAsiFeatController({
+        character: useCharacterStore((state) => state.activeCharacter),
+        viewingClass: 'Fighter',
+        viewingClassSource: 'PHB',
+        classLookup,
+        feats: [feat],
+        initialFeatPickerLevel: 4,
+      }),
+    )
+    expect(result.current.featModalFeats).not.toContainEqual(feat)
+    act(() => result.current.confirmFeat([feat]))
+    expect(reopen().feats).toEqual([])
+  },
+)
 
 test.each([
   ['Ranger', true],

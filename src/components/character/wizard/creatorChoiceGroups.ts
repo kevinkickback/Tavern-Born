@@ -35,8 +35,8 @@ import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeat
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
 import {
   getClassicRuneCount,
+  isAuthoredFeatSpellSetupTarget,
   isClassicBackgroundSpellOption,
-  isClassicBackgroundSpellTarget,
 } from '@/lib/character/classicBackgroundFeatSpells'
 import { getClassProficiencyWorkflow } from '@/lib/character/classProficiencyWorkflow'
 import type { ClassChoiceAuthority } from '@/lib/character/commands/classChoiceCommands'
@@ -431,7 +431,7 @@ export function getCreatorFeatSetupStatus(
   if (
     !setup.complete ||
     !setup.options ||
-    isClassicBackgroundSpellTarget(character, target) ||
+    isAuthoredFeatSpellSetupTarget(character, target) ||
     isArcanaFeatCastingTarget(target) ||
     (target.classFeatChoiceId &&
       hasClassFeatSpellSetup(character, target.classFeatChoiceId, target.name, target.source))
@@ -463,7 +463,7 @@ export function hasReachableFeatSetup(
       backgroundsByKey: buildBackgroundLookup(rules.backgrounds),
     },
   }
-  const fixedBackgroundSpells = isClassicBackgroundSpellTarget(character, target)
+  const fixedBackgroundSpells = isAuthoredFeatSpellSetupTarget(character, target)
   const arcanaCasting = isArcanaFeatCastingTarget(target)
   const setup = getCreatorFeatSetupStatus(
     character,
@@ -853,7 +853,7 @@ export function getCreatorChoiceGroups(
     ({ target, data, provider }) =>
       target.fixedGrant &&
       data &&
-      hasFeatOptions(data, isClassicBackgroundSpellTarget(character, target)) &&
+      hasFeatOptions(data, isAuthoredFeatSpellSetupTarget(character, target)) &&
       !!provider &&
       isCreatorChoiceOwner(provider, character, scope),
   )

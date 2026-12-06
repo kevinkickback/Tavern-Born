@@ -39,7 +39,7 @@ import { getCharacterClassChoices } from '@/lib/character/classChoiceOptions'
 import { advanceClassLevel } from '@/lib/character/commands/advanceClassLevel'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
-import { applyLevelDown } from '@/lib/character/commands/classCommands'
+import { applyClassProgressionUpdate, applyLevelDown } from '@/lib/character/commands/classCommands'
 import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
 import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
 import {
@@ -486,7 +486,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       }),
     )
     expect(sheet.spellRows).toContainEqual(
-      expect.objectContaining({ name: 'Find Familiar', material: true }),
+      expect.objectContaining({ name: 'Find Familiar', ritual: true, material: true }),
     )
     expect(sheet.actions).toContainEqual(
       expect.objectContaining({
@@ -2153,7 +2153,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     const reopened = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(setup)))
     expect(reopened.provenance.feats['magic initiate']).toEqual([grant])
     expect(reopened.fixedFeatOptions?.['magic initiate|phb|cleric']).toEqual(options)
-    expect(calculate(reopened).featCasting).toMatchObject({
+    expect(calculate(reopened).featCastings[0]).toMatchObject({
       detail: { spellcastingAbility: 'wisdom', spellSaveDC: 13, spellAttackBonus: 5 },
       profile: {
         cantrips: ['Guidance|PHB', 'Toll the Dead|XGE'],
@@ -2168,9 +2168,9 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       ],
     })
     const missingSpell = calculate(reopened, current(['AAG', 'PHB']))
-    expect(missingSpell.featCasting?.profile.cantrips).toEqual(['Guidance|PHB'])
+    expect(missingSpell.featCastings[0]?.profile.cantrips).toEqual(['Guidance|PHB'])
     const missingBackground = calculate(reopened, current(['PHB', 'XGE']))
-    expect(missingBackground.featCasting).toBeUndefined()
+    expect(missingBackground.featCastings[0]).toBeUndefined()
     expect(
       missingBackground.character.spells.spellProfiles.flatMap(({ spellsKnown }) => spellsKnown),
     ).not.toContain('Bless|PHB')
@@ -2178,21 +2178,21 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       calculate(reopened, {
         ...catalog,
         feats: catalog.feats.filter(({ name }) => name !== 'Magic Initiate'),
-      }).featCasting,
+      }).featCastings[0],
     ).toBeUndefined()
-    expect(calculate(reopened).featCasting?.profile.cantrips).toContain('Toll the Dead|XGE')
+    expect(calculate(reopened).featCastings[0]?.profile.cantrips).toContain('Toll the Dead|XGE')
     const replacement = {
       ...options,
       spells: ['Guidance|PHB', 'Toll the Dead|XGE', 'Cure Wounds|PHB'],
     }
     const edited = applyCharacterCommandResult(reopened, confirm(reopened, replacement, options))
-    expect(calculate(edited).featCasting?.spellUses[0]?.reference).toBe('Cure Wounds|PHB')
+    expect(calculate(edited).featCastings[0]?.spellUses[0]?.reference).toBe('Cure Wounds|PHB')
     expect(edited.provenance.spells.bless).toBeUndefined()
     const clearedWhileUnavailable = applyCharacterCommandResult(
       reopened,
       confirm(reopened, {}, options, current(['PHB', 'XGE'])),
     )
-    expect(calculate(clearedWhileUnavailable).featCasting).toBeUndefined()
+    expect(calculate(clearedWhileUnavailable).featCastings[0]).toBeUndefined()
 
     const withIndependentSpell = applyCharacterCommandResult(
       astral,
@@ -2231,7 +2231,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     const replaced = apply(both, 'Wildspacer', 'AAG')
     expect(replaced.fixedFeatOptions?.['magic initiate|phb|cleric']).toBeUndefined()
     expect(replaced.provenance.feats['magic initiate']).toBeUndefined()
-    expect(calculate(replaced).featCasting).toBeUndefined()
+    expect(calculate(replaced).featCastings[0]).toBeUndefined()
     expect(replaced.spells.spellProfiles.flatMap(({ spellsKnown }) => spellsKnown)).toContain(
       'Bless|PHB',
     )
@@ -2401,17 +2401,17 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     expect(reopened.fixedFeatOptions?.['strixhaven initiate|scc|lorehold']).toEqual(options)
     const active = calculate(reopened)
     expect(active.abilityScores.total.charisma).toBe(16)
-    expect(active.featCasting?.detail).toMatchObject({
+    expect(active.featCastings[0]?.detail).toMatchObject({
       sourceName: 'Strixhaven Initiate (Lorehold)',
       spellcastingAbility: 'charisma',
       spellSaveDC: 13,
       spellAttackBonus: 5,
     })
     expect(active.classCasting.slots).toEqual(calculate(base).classCasting.slots)
-    expect(active.featCasting?.spellUses[0]?.note).toMatch(
+    expect(active.featCastings[0]?.spellUses[0]?.note).toMatch(
       /once per long rest.*any spell slots you have/,
     )
-    expect(calculate(reopened, rules(['PHB', 'XGE'])).featCasting).toBeUndefined()
+    expect(calculate(reopened, rules(['PHB', 'XGE'])).featCastings[0]).toBeUndefined()
     expect(() => confirm(priorSave, options, {}, rules(['PHB', 'XGE']))).toThrow(/current rules/)
     const changedAbility = confirm(reopened, { ...options, spellcastingAbility: 'wis' }, options)
     expect(changedAbility.featSetupChange).toMatchObject({
@@ -2426,15 +2426,15 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       reopened,
       confirm(reopened, { ...expandedPick, spells: [...expandedPick.spells] }, options),
     )
-    expect(calculate(updated, rules(['PHB', 'SCC'])).featCasting?.spellUses[0]).toBeUndefined()
-    expect(calculate(updated).featCasting?.spellUses[0]?.reference).toBe('Absorb Elements|XGE')
+    expect(calculate(updated, rules(['PHB', 'SCC'])).featCastings[0]?.spellUses[0]).toBeUndefined()
+    expect(calculate(updated).featCastings[0]?.spellUses[0]?.reference).toBe('Absorb Elements|XGE')
     const clericPick: FeatOptionSelections = {
       spellcastingAbility: 'wis',
       spells: ['Sacred Flame|PHB', 'Thaumaturgy|PHB', 'Bless|PHB'],
     }
     expect(
-      calculate(applyCharacterCommandResult(priorSave, confirm(priorSave, clericPick))).featCasting
-        ?.spellUses[0]?.reference,
+      calculate(applyCharacterCommandResult(priorSave, confirm(priorSave, clericPick)))
+        .featCastings[0]?.spellUses[0]?.reference,
     ).toBe('Bless|PHB')
 
     const manual = applyCharacterCommandResult(
@@ -2525,14 +2525,14 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       const result = confirmFeatOptionsCommand(selected, currentTarget, {}, choices, authority)
       const saved = characterPersistenceSchema.parse(applyCharacterCommandResult(selected, result))
       expect(saved.fixedFeatOptions?.[`strixhaven initiate|scc|${variant}`]).toEqual(choices)
-      expect(calculate(saved).featCasting).toMatchObject({
+      expect(calculate(saved).featCastings[0]).toMatchObject({
         detail: { sourceName: `Strixhaven Initiate (${college})`, spellcastingAbility: 'wisdom' },
         spellUses: [{ reference: spellReference, allowsSpellSlots: true }],
       })
     }
     const switchedCollege = apply(reopened, 'Prismari Student', 'SCC')
     expect(switchedCollege.fixedFeatOptions?.['strixhaven initiate|scc|lorehold']).toBeUndefined()
-    expect(calculate(switchedCollege).featCasting).toBeUndefined()
+    expect(calculate(switchedCollege).featCastings[0]).toBeUndefined()
   })
 
   it.each([
@@ -2964,8 +2964,8 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         moonNames.map((_, position) => (position === index ? 'met' : 'unmet')),
       )
       expect(status(calculate(saved).character, moonNames, 'DSotDQ')[index]).toBe('met')
-      expect(calculate(saved).featCasting?.profile.cantrips).toEqual([`Light|${core}`])
-      expect(calculate(saved).featCasting?.spellUses.map(({ reference }) => reference)).toEqual(
+      expect(calculate(saved).featCastings[0]?.profile.cantrips).toEqual([`Light|${core}`])
+      expect(calculate(saved).featCastings[0]?.spellUses.map(({ reference }) => reference)).toEqual(
         selected,
       )
       if (moon !== 'Solinari') continue
@@ -3010,7 +3010,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       }
       const withdrawn = lookup(filtered([core, 'SatO']))
       expect(status(saved, moonNames, 'DSotDQ', withdrawn)[index]).not.toBe('met')
-      expect(calculate(saved, withdrawn).featCasting).toBeUndefined()
+      expect(calculate(saved, withdrawn).featCastings[0]).toBeUndefined()
     }
 
     const scion = 'Scion of the Outer Planes'
@@ -3114,7 +3114,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         planeNames.map((_, position) => (position === index ? 'met' : 'unmet')),
       )
       const context = calculate(saved)
-      expect(context.featCasting?.profile.cantrips).toEqual([`${cantrip}|${core}`])
+      expect(context.featCastings[0]?.profile.cantrips).toEqual([`${cantrip}|${core}`])
       expect(context.effects.declarations).toContainEqual(
         expect.objectContaining({ target: { kind: 'damage-resistance', damageType } }),
       )
@@ -3132,6 +3132,358 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       expect(text).toMatch(/Scion of the Outer Planes \(The Outlands\).*psychic resistance/i)
       expect(text).toContain(cantrip)
     }
+  })
+
+  it.each([
+    ['2014', 'PHB'],
+    ['2024', 'XPHB'],
+  ] as const)('%s ordinary Rune Shaper preserves separate moon and rune casting rules', async (edition, core) => {
+    const allowedSources = [core, 'BGG', 'DSotDQ']
+    const catalog = filterCharacterGameData(gameData, { originSystem: edition, allowedSources })
+    const catalogs = buildClassChoiceFeatureCatalogs(catalog)
+    const lookups = {
+      ...buildGameDataLookups(catalog),
+      featExpertiseFeats: catalog.feats,
+      classChoiceFeatureCatalogs: catalogs,
+    }
+    const calculate = (actor: Character) =>
+      createCharacterCalculationContext(actor, lookups, gameData.lookups)
+    const feat = catalog.feats.find(
+      ({ name, source }) => name === 'Rune Shaper' && source === 'BGG',
+    )!
+    const eligibility = (actor: Character) =>
+      checkAllPrerequisites(
+        feat,
+        buildPrerequisiteSnapshot({
+          character: actor,
+          featCatalog: catalog.feats,
+          featOriginLookups: lookups,
+          classChoiceFeatureCatalogs: catalogs,
+        }),
+      ).status
+    const base = makeCharacterFixture({
+      originSystem: edition,
+      allowedSources,
+      background: '',
+      backgroundSource: undefined,
+      classProgression: [{ name: 'Wizard', source: core, levels: 9 }],
+    })
+    const fighter: Character = {
+      ...base,
+      classProgression: [{ name: 'Fighter', source: core, levels: 9 }],
+    }
+    const warlock: Character = {
+      ...base,
+      classProgression: [{ name: 'Warlock', source: core, levels: 9 }],
+    }
+    const choose = (actor: Character, name: string, source: string) =>
+      applyCharacterCommandResult(
+        actor,
+        applyBackgroundSelectionCommand(
+          actor,
+          actor.provenance,
+          catalog.backgrounds.find((row) => row.name === name && row.source === source)!,
+          [],
+          lookups.itemLookup,
+        ),
+      )
+    expect(eligibility(base)).toBe('met')
+    expect(eligibility(fighter)).toBe('unmet')
+    expect(eligibility(warlock)).toBe('unmet')
+    expect(eligibility(choose(fighter, 'Rune Carver', 'BGG'))).toBe('met')
+    expect(eligibility({ ...fighter, background: 'Rune Carver', backgroundSource: 'PHB' })).toBe(
+      'unmet',
+    )
+
+    const config = (
+      actor: Character,
+      target: Parameters<typeof confirmFeatOptionsCommand>[1],
+      options: FeatOptionSelections,
+    ) =>
+      applyCharacterCommandResult(
+        actor,
+        confirmFeatOptionsCommand(actor, target, {}, options, {
+          effectiveCharacter: calculate(actor).character,
+          feats: catalog.feats,
+          spells: catalog.spells,
+          lookups,
+          catalogs,
+        }),
+      )
+    const bonus = applyCharacterCommandResult(
+      fighter,
+      replaceBonusFeatSelectionsCommand(fighter, fighter.provenance, [feat]),
+    )
+    expect(() =>
+      config(
+        bonus,
+        { name: feat.name, source: feat.source, selectionKind: 'bonus' },
+        { spellcastingAbility: 'cha', spells: [`Fog Cloud|${core}`, `Goodberry|${core}`] },
+      ),
+    ).toThrow(/requires the Spellcasting feature/)
+    const moon = config(
+      choose(base, 'Mage of High Sorcery', 'DSotDQ'),
+      { name: 'Initiate of High Sorcery', source: 'DSotDQ', fixedGrant: true },
+      {
+        featVariant: 'Lunitari',
+        spellcastingAbility: 'int',
+        spells: [`Light|${core}`, `Disguise Self|${core}`, `Feather Fall|${core}`],
+      },
+    )
+    const earned = applyCharacterCommandResult(
+      moon,
+      replaceFeatSelectionsCommand(moon, moon.provenance, [
+        {
+          name: feat.name,
+          source: feat.source,
+          className: 'Wizard',
+          classSource: core,
+          classLevel: 4,
+        },
+      ]),
+    )
+    const target = { name: feat.name, source: feat.source, selectionKind: 'ordinary' as const }
+    expect(() =>
+      config(earned, target, {
+        spellcastingAbility: 'cha',
+        spells: [`Disguise Self|${core}`, `Shield|${core}`],
+      }),
+    ).toThrow()
+    const choices = {
+      spellcastingAbility: 'cha' as const,
+      spells: [`Disguise Self|${core}`, `Chromatic Orb|${core}`],
+    }
+    const setup = config(earned, target, choices)
+    const saved = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(setup)))
+    const context = calculate(saved)
+    const known = context.featCastings.map(({ profile }) => [
+      profile.label,
+      profile.castingAbility,
+      profile.spellsKnown,
+    ])
+    expect(known).toEqual(
+      expect.arrayContaining([
+        [
+          'Initiate of High Sorcery (Lunitari)',
+          'int',
+          [`Disguise Self|${core}`, `Feather Fall|${core}`],
+        ],
+        ['Rune Shaper', 'cha', [`Comprehend Languages|${core}`]],
+      ]),
+    )
+    const view = createCharacterSheetViewModel(saved, gameData.lookups!, lookups)
+    expect(view.spellcastingSources).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          sourceName: 'Initiate of High Sorcery (Lunitari)',
+          spellcastingAbility: 'intelligence',
+        }),
+        expect.objectContaining({ sourceName: 'Rune Shaper', spellcastingAbility: 'charisma' }),
+      ]),
+    )
+    expect(view.actions.find(({ name }) => name === 'Disguise Self')).toMatchObject({
+      active: true,
+      description: expect.stringMatching(
+        /Initiate of High Sorcery[\s\S]*Enemy rune|Enemy rune[\s\S]*Initiate of High Sorcery/,
+      ),
+    })
+    expect(view.actions.find(({ name }) => name === 'Chromatic Orb')).toMatchObject({
+      active: false,
+    })
+    expect(view.spellRows.find(({ name }) => name === 'Comprehend Languages')?.ritual).toBe(false)
+    const pdf = await PDFDocument.load(
+      await generateTestCharacterSheet(view, `${edition}-official`),
+    )
+    const text = pdf
+      .getForm()
+      .getFields()
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+    expect(text).toContain('Initiate of High Sorcery (Lunitari)')
+    expect(text).toMatch(/Disguise Self.*Rune Shaper.*Enemy rune/i)
+    const removed = applyCharacterCommandResult(
+      saved,
+      replaceFeatSelectionsCommand(saved, saved.provenance, []),
+    )
+    expect(calculate(removed).featCastings.map(({ profile }) => profile.label)).toEqual([
+      'Initiate of High Sorcery (Lunitari)',
+    ])
+    const early = { ...saved, classProgression: [{ ...saved.classProgression[0], levels: 8 }] }
+    expect(
+      getFeatSetupStatus(
+        early,
+        calculate(early).character,
+        target,
+        catalog.feats,
+        catalogs,
+        lookups,
+      ).complete,
+    ).toBe(false)
+    const mixed = makeCharacterFixture({
+      originSystem: edition,
+      allowedSources,
+      classProgression: [
+        { name: 'Fighter', source: core, levels: 9 },
+        { name: 'Wizard', source: core, levels: 1 },
+      ],
+    })
+    const learned = config(
+      applyCharacterCommandResult(
+        mixed,
+        replaceFeatSelectionsCommand(mixed, mixed.provenance, [
+          {
+            name: feat.name,
+            source: feat.source,
+            className: 'Fighter',
+            classSource: core,
+            classLevel: 4,
+          },
+        ]),
+      ),
+      target,
+      choices,
+    )
+    const retrained = applyCharacterCommandResult(
+      learned,
+      applyClassProgressionUpdate(learned, learned.provenance, [learned.classProgression[0]]),
+    )
+    const after = calculate(retrained)
+    expect(
+      getFeatSetupStatus(retrained, after.character, target, catalog.feats, catalogs, lookups),
+    ).toMatchObject({ complete: true, applied: edition === '2024', suspended: edition === '2014' })
+    expect(after.featCastings.some(({ profile }) => profile.label === 'Rune Shaper')).toBe(
+      edition === '2024',
+    )
+  })
+
+  it('revised Rune Carver learns exact Rune Shaper spells as proficiency grows', async () => {
+    const edition = '2024'
+    const allowedSources = ['XPHB', 'BGG']
+    const rules = (sources = allowedSources) =>
+      filterCharacterGameData(gameData, { originSystem: edition, allowedSources: sources })
+    const catalog = rules()
+    const lookup = (source = catalog) => ({
+      ...buildGameDataLookups(source),
+      featExpertiseFeats: source.feats,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(source),
+    })
+    const currentLookups = lookup()
+    const calculate = (actor: Character, current = currentLookups) =>
+      createCharacterCalculationContext(actor, current, gameData.lookups)
+    const coreBackground = catalog.backgrounds.find(
+      ({ name, source }) => name === 'Soldier' && source === 'XPHB',
+    )!
+    const background = catalog.backgrounds.find(
+      ({ name, source }) => name === 'Rune Carver' && source === 'BGG',
+    )!
+    const shaper = catalog.feats.find(
+      ({ name, source }) => name === 'Rune Shaper' && source === 'BGG',
+    )!
+    const target = { name: shaper.name, source: shaper.source, fixedGrant: true }
+    const base = makeCharacterFixture({
+      originSystem: edition,
+      allowedSources,
+      background: '',
+      backgroundSource: undefined,
+      classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 1 }],
+    })
+    const withBackground = (actor: Character, backgroundRow: typeof background) =>
+      applyCharacterCommandResult(
+        actor,
+        applyBackgroundSelectionCommand(
+          actor,
+          actor.provenance,
+          backgroundRow,
+          [],
+          currentLookups.itemLookup,
+        ),
+      )
+    const atLevel = (actor: Character, levels: number): Character => ({
+      ...actor,
+      classProgression: [{ name: 'Fighter', source: 'XPHB', levels }],
+    })
+    const carver = withBackground(base, background)
+    expect(hasReachableFeatSetup(carver, carver, target, shaper, catalog)).toBe(true)
+    const confirm = (
+      actor: Character,
+      spells: string[],
+      ability: FeatOptionSelections['spellcastingAbility'] = 'wis',
+    ) => {
+      const prior = actor.fixedFeatOptions?.['rune shaper|bgg|'] ?? {}
+      const applied = applyCharacterCommandResult(
+        actor,
+        confirmFeatOptionsCommand(
+          actor,
+          target,
+          prior,
+          { spells, spellcastingAbility: ability },
+          {
+            effectiveCharacter: calculate(actor).character,
+            feats: catalog.feats,
+            spells: catalog.spells,
+            lookups: currentLookups,
+          },
+        ),
+      )
+      return characterPersistenceSchema.parse(JSON.parse(JSON.stringify(applied)))
+    }
+    const setup = (actor: Character) =>
+      getFeatSetupStatus(
+        actor,
+        calculate(actor).character,
+        target,
+        catalog.feats,
+        undefined,
+        currentLookups,
+      )
+    const fog = 'Fog Cloud|XPHB'
+    const berry = 'Goodberry|XPHB'
+    const orb = 'Chromatic Orb|XPHB'
+    expect(() => confirm(carver, ['Fog Cloud|PHB'])).toThrow()
+    expect(() => confirm(carver, [fog, berry])).toThrow()
+    const first = confirm(carver, [fog])
+    expect(calculate(first).featCastings[0]?.profile).toMatchObject({
+      castingAbility: 'wis',
+      spellsKnown: ['Comprehend Languages|XPHB'],
+    })
+    expect(setup(atLevel(first, 8)).complete).toBe(true)
+    expect(setup(atLevel(first, 9)).complete).toBe(false)
+    expect(calculate(atLevel(first, 9)).featCastings[0]?.spellUses).toMatchObject([
+      { reference: 'Comprehend Languages|XPHB', allowsSpellSlots: true },
+      { reference: fog, conditional: true, allowsSpellSlots: true },
+    ])
+    const second = confirm(atLevel(first, 9), [fog, berry], 'int')
+    expect(setup(atLevel(second, 16)).complete).toBe(true)
+    expect(setup(atLevel(second, 17)).complete).toBe(false)
+    const third = confirm(atLevel(second, 17), [fog, berry, orb], 'cha')
+    expect(setup(atLevel(third, 20)).complete).toBe(true)
+    expect(
+      calculate(third).featCastings[0]?.spellUses.find(({ reference }) => reference === orb),
+    ).toMatchObject({
+      reference: orb,
+      conditional: true,
+      allowsSpellSlots: true,
+      note: expect.stringMatching(
+        /Dragon rune.*long rest.*without a spell slot or material components/i,
+      ),
+    })
+    expect(calculate(third, lookup(rules(['XPHB']))).featCastings[0]).toBeUndefined()
+    expect(calculate(withBackground(third, coreBackground)).featCastings[0]).toBeUndefined()
+    const view = createCharacterSheetViewModel(third, gameData.lookups!, currentLookups)
+    expect(view.spellRows.find(({ name }) => name === 'Comprehend Languages')?.ritual).toBe(false)
+    expect(view.actions).toContainEqual(
+      expect.objectContaining({ name: 'Chromatic Orb', active: false }),
+    )
+    const pdf = await PDFDocument.load(await generateTestCharacterSheet(view, '2024-official'))
+    const text = pdf
+      .getForm()
+      .getFields()
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+    expect(text).toMatch(/Comprehend Languages/)
+    expect(text).toMatch(/Chromatic Orb.*Dragon rune/)
   })
 
   it('qualifies the fixed moon, plane, strike and rune choices on their exact background owners', async () => {
@@ -3204,7 +3556,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       }),
     )
     expect(
-      context(mageConfigured).featCasting?.spellUses.map(({ reference }) => reference),
+      context(mageConfigured).featCastings[0]?.spellUses.map(({ reference }) => reference),
     ).toEqual(['Shield|PHB', 'Detect Evil and Good|PHB'])
     expect(context(mageConfigured).classCasting.slots).toEqual(context(base).classCasting.slots)
     expect(view(mageConfigured).actions).toEqual(
@@ -3217,7 +3569,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         expect.objectContaining({ name: 'Detect Evil and Good', active: true }),
       ]),
     )
-    expect(context(mageConfigured, ['PHB']).featCasting).toBeUndefined()
+    expect(context(mageConfigured, ['PHB']).featCastings[0]).toBeUndefined()
     const noSolinariSpells = {
       ...catalog,
       spells: catalog.spells.filter(
@@ -3254,7 +3606,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     const scion = reopen(confirm(gate, 'Scion of the Outer Planes', 'SatO', planar))
     const philosopher = background(scion, 'Planar Philosopher', 'SatO')
     for (const character of [scion, philosopher]) {
-      expect(context(character).featCasting?.profile.cantrips).toEqual(['Minor Illusion|PHB'])
+      expect(context(character).featCastings[0]?.profile.cantrips).toEqual(['Minor Illusion|PHB'])
       expect(context(character).effects.declarations).toContainEqual(
         expect.objectContaining({
           target: { kind: 'damage-resistance', damageType: 'poison' },
@@ -3267,8 +3619,8 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         }),
       )
     }
-    expect(context(background(philosopher, 'Acolyte', 'PHB')).featCasting).toBeUndefined()
-    expect(context(scion, ['PHB']).featCasting).toBeUndefined()
+    expect(context(background(philosopher, 'Acolyte', 'PHB')).featCastings[0]).toBeUndefined()
+    expect(context(scion, ['PHB']).featCastings[0]).toBeUndefined()
 
     const giant = background(base, 'Giant Foundling', 'BGG')
     expect(() =>
@@ -3301,9 +3653,11 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       confirm(carver, 'Rune Shaper', 'BGG', { ...runes, spells: [...runes.spells, 'Shield|PHB'] }),
     ).toThrow(/required feat choices/)
     const shaper = reopen(confirm(carver, 'Rune Shaper', 'BGG', runes))
-    expect(context(shaper).featCasting?.profile.spellsKnown).toEqual(['Comprehend Languages|PHB'])
+    expect(context(shaper).featCastings[0]?.profile.spellsKnown).toEqual([
+      'Comprehend Languages|PHB',
+    ])
     expect(
-      context(shaper).featCasting?.spellUses.map(({ reference, conditional }) => [
+      context(shaper).featCastings[0]?.spellUses.map(({ reference, conditional }) => [
         reference,
         conditional,
       ]),

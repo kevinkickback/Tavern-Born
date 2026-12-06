@@ -32,6 +32,7 @@ import {
   WorkspacePage,
   WorkspacePaneHeader,
 } from '@/components/workspace'
+import { isRuneShaperFeat } from '@/lib/5etools/classicBackgroundFeatRules'
 import { getClassFeatureSpellSemantics } from '@/lib/5etools/featureSpellSemantics'
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
@@ -885,6 +886,7 @@ export function FeatsPage() {
         maxSelections={Number.POSITIVE_INFINITY}
         initialSelectedIds={bonusInitialSelectedIds}
         characterSnapshot={characterSnapshot}
+        requirePrerequisites={({ name, source }) => isRuneShaperFeat(name, source)}
         onConfirm={handleBonusModalConfirm}
       />
 

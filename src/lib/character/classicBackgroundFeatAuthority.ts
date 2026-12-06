@@ -5,9 +5,8 @@ import {
 import {
   getClassicFixedBackgroundFeat,
   getStrixhavenStudentCollege,
-  hasAuthoredBackgroundVariantGrant,
+  hasAuthoredBackgroundSetupGrant,
   isAstralDrifterBackground,
-  isBackgroundVariantSetupOwner,
   isClassicBackgroundSetupOwner,
   isSupportedClassicFixedBackgroundFeat,
 } from '@/lib/5etools/classicBackgroundFeatRules'
@@ -31,7 +30,7 @@ export function isClassicBackgroundFeatGrant(character: Character, name: string,
     tag.grantType === 'fixed' &&
     (character.originSystem === '2014' ||
       (!tag.grantVariant &&
-        isBackgroundVariantSetupOwner(name, tag.grantSource, tag.sourceName, tag.sourceRef)))
+        isClassicBackgroundSetupOwner(name, tag.grantSource, tag.sourceName, tag.sourceRef)))
   )
 }
 
@@ -58,7 +57,7 @@ export function resolveCurrentClassicBackgroundFeat(
   if (matches.length !== 1 || feat.sourceIdentityConflict) return undefined
   if (
     character.originSystem === '2024' &&
-    !hasAuthoredBackgroundVariantGrant(
+    !hasAuthoredBackgroundSetupGrant(
       feat.name,
       feat.source,
       resolveBackgroundReference(

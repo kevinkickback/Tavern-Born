@@ -1,4 +1,7 @@
-import { FeatSelectionModal } from '@/components/modals/FeatSelectionModal'
+import {
+  FeatSelectionModal,
+  type FeatSelectionModalProps,
+} from '@/components/modals/FeatSelectionModal'
 import { SubclassSelectionModal } from '@/components/modals/SubclassSelectionModal'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { getAbilityScoreCap } from '@/lib/calculations/gameRules'
@@ -39,7 +42,8 @@ interface BuildClassModalsProps {
   onFeatPickerOpenChange: (open: boolean) => void
   featModalFeats: Feat5e[]
   featPickerReplacesAsi?: boolean
-  requireFeatPrerequisites?: boolean
+  requireFeatPrerequisites?: FeatSelectionModalProps['requirePrerequisites']
+  prerequisiteSnapshotForFeat?: FeatSelectionModalProps['prerequisiteSnapshotForFeat']
   featPickerInitialSelectedIds: string[]
   onFeatConfirm: (selectedFeats: Feat5e[]) => void
 }
@@ -115,6 +119,7 @@ export function BuildClassModals(props: BuildClassModalsProps) {
         initialSelectedIds={props.featPickerInitialSelectedIds}
         characterSnapshot={props.characterSnapshot}
         requirePrerequisites={props.requireFeatPrerequisites}
+        prerequisiteSnapshotForFeat={props.prerequisiteSnapshotForFeat}
         onConfirm={props.onFeatConfirm}
       />
     </>

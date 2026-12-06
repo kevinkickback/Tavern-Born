@@ -1,3 +1,4 @@
+import { splitInlineTagSegments } from '@/lib/5etools/inlineTagSegments'
 import { toAbilityName } from '@/lib/calculations/abilityNames'
 import { buildSpellNameKeySet, parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { getTotalClassLevels } from '@/lib/characterUtils'
@@ -13,6 +14,7 @@ export interface PrereqCharacterSnapshot {
   hasSpellcastingFeature?: boolean
   race?: string
   raceSource?: string
+  selectedBackground?: { name: string; source: string } | null
   abilityScores?: Partial<Record<AbilityName, number>>
   features?: Array<{ name: string }>
   /** Verified named gains, independent of display or manually entered features. */
@@ -172,6 +174,43 @@ function checkReferenceAlternatives(
   )
 }
 
+function checkBackgroundPrerequisite(
+  value: unknown,
+  current: PrereqCharacterSnapshot['selectedBackground'],
+): PrereqResult {
+  if (current === undefined || !Array.isArray(value) || !value.length)
+    return unsupported('background requirement')
+  return anyPrerequisite(
+    value.map((reference): PrereqResult => {
+      if (
+        !isRecord(reference) ||
+        !isNamedReference(reference) ||
+        typeof reference.name !== 'string'
+      )
+        return unsupported('background requirement')
+      let source = typeof reference.source === 'string' ? reference.source : undefined
+      if ('displayEntry' in reference && typeof reference.displayEntry === 'string') {
+        const segments = splitInlineTagSegments(reference.displayEntry)
+        const tag = segments.length === 1 ? segments[0].tag : undefined
+        if (
+          tag?.name !== 'background' ||
+          !tag.fields[1]?.trim() ||
+          normalizeOwnerIdentity(tag.fields[0]) !== normalizeOwnerIdentity(reference.name) ||
+          (source && normalizeOwnerIdentity(source) !== normalizeOwnerIdentity(tag.fields[1]))
+        )
+          return unsupported('background requirement')
+        source = tag.fields[1]
+      }
+      if (!source) return unsupported('background requirement')
+      return current &&
+        normalizeOwnerIdentity(current.name) === normalizeOwnerIdentity(reference.name) &&
+        normalizeOwnerIdentity(current.source) === normalizeOwnerIdentity(source)
+        ? { met: true }
+        : { met: false, reason: `Requires the ${reference.name} background` }
+    }),
+  )
+}
+
 function checkAbilityPrerequisite(
   value: unknown,
   character: PrereqCharacterSnapshot,
@@ -282,6 +321,8 @@ const CHECKED_PREREQUISITE_KEYS = new Set([
   'class',
   'spellcasting',
   'spellcasting2020',
+  'spellcastingFeature',
+  'background',
   'spell',
   'pact',
   'patron',
@@ -333,6 +374,11 @@ export function checkPrerequisite(
     if (!result.met && result.status !== 'unsupported') return result
     if (result.status === 'unsupported') reviewReasons.push('class requirement')
   }
+  if (prereq.background !== undefined) {
+    const result = checkBackgroundPrerequisite(prereq.background, character.selectedBackground)
+    if (!result.met && result.status !== 'unsupported') return result
+    if (result.status === 'unsupported') reviewReasons.push('background requirement')
+  }
   if (prereq.spellcasting !== undefined && prereq.spellcasting !== true)
     reviewReasons.push('spellcasting requirement')
   if (prereq.spellcasting === true) {
@@ -359,6 +405,12 @@ export function checkPrerequisite(
       reviewReasons.push('Spellcasting or Pact Magic feature')
     else if (!character.hasSpellcastingFeature)
       return { met: false, reason: 'Requires the Spellcasting or Pact Magic feature' }
+  }
+  if (prereq.spellcastingFeature !== undefined) {
+    const hasSpellcasting = character.earnedFeatures?.get('spellcasting')
+    if (prereq.spellcastingFeature !== true || hasSpellcasting === undefined)
+      reviewReasons.push('Spellcasting feature')
+    else if (!hasSpellcasting) return { met: false, reason: 'Requires the Spellcasting feature' }
   }
   for (const kind of ['feature', 'feat'] as const) {
     if (prereq[kind] === undefined) continue

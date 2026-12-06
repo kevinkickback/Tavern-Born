@@ -7,7 +7,11 @@ import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { AdditionalSpellBlock } from '@/types/additionalSpells'
 import type { FeatOptionSelections } from '@/types/character'
 import { parseAdditionalSpellBlocks } from './additionalSpells'
-import { isBackgroundVariantFeat, isGiantStrikeFeat } from './classicBackgroundFeatRules'
+import {
+  isBackgroundVariantFeat,
+  isGiantStrikeFeat,
+  isRuneShaperFeat,
+} from './classicBackgroundFeatRules'
 import { getClassicSpellReprints } from './classicSpellReprints'
 import { splitInlineTagSegments } from './inlineTagSegments'
 import { asArray, asObject } from './parsers/shared'
@@ -37,8 +41,9 @@ const lunarUsage =
 
 type GiantStrikeRule = Extract<ReturnType<typeof getClassicBackgroundSetupRule>, { kind: 'strike' }>
 type SetupRule = NonNullable<ReturnType<typeof readClassicBackgroundSetupRule>>
-type SpellVariantRule = Extract<SetupRule, { kind: 'moon' | 'plane' }>
-const revisedVariantRule = Symbol('revised background variant spell rule')
+type SpellSetupRule = Exclude<SetupRule, { kind: 'strike' }>
+type SpellVariantRule = Exclude<SpellSetupRule, { kind: 'rune' }>
+const revisedSpellSetupRule = Symbol('revised background feat spell rule')
 
 export function getSelectedGiantStrike(rule: GiantStrikeRule, options?: FeatOptionSelections) {
   if (
@@ -84,20 +89,24 @@ export function getSelectedBackgroundSpellVariant(
 
 export function getClassicBackgroundSetupRule(feat: Feat5e): SetupRule | undefined {
   return (
-    (feat as Feat5e & { [revisedVariantRule]?: SpellVariantRule })[revisedVariantRule] ??
+    (feat as Feat5e & { [revisedSpellSetupRule]?: SpellSetupRule })[revisedSpellSetupRule] ??
     readClassicBackgroundSetupRule(feat)
   )
 }
 
-export function projectBackgroundVariantSpellReprints(
+export function projectBackgroundFeatSpellReprints(
   feats: Feat5e[],
   rawSpellsByKey: Readonly<Record<string, Spell5e>>,
 ): Feat5e[] {
   let reprints: ReturnType<typeof getClassicSpellReprints> | undefined
   return feats.map((feat) => {
-    if (!isBackgroundVariantFeat(feat.name, feat.source)) return feat
+    if (
+      !isBackgroundVariantFeat(feat.name, feat.source) &&
+      !isRuneShaperFeat(feat.name, feat.source)
+    )
+      return feat
     const rule = readClassicBackgroundSetupRule(feat)
-    if (rule?.kind !== 'moon' && rule?.kind !== 'plane') return feat
+    if (!rule || rule.kind === 'strike') return feat
     reprints ??= getClassicSpellReprints(rawSpellsByKey)
     const revised = (ref: string) => {
       const reprint = reprints?.byClassic.get(ref)
@@ -105,9 +114,19 @@ export function projectBackgroundVariantSpellReprints(
         ? getSpellReferenceKey(reprint.revised)
         : ref
     }
+    if (rule.kind === 'rune') {
+      return {
+        ...feat,
+        [revisedSpellSetupRule]: {
+          ...rule,
+          fixedReference: revised(rule.fixedReference),
+          runes: rule.runes.map((row) => ({ ...row, reference: revised(row.reference) })),
+        } satisfies SpellSetupRule,
+      }
+    }
     return {
       ...feat,
-      [revisedVariantRule]:
+      [revisedSpellSetupRule]:
         rule.kind === 'moon'
           ? {
               ...rule,

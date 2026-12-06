@@ -3,9 +3,9 @@ import {
   getClassFeatureReferenceLevel,
 } from '@/lib/5etools/classFeatureIdentity'
 import {
-  hasAuthoredBackgroundVariantGrant,
+  hasAuthoredBackgroundSetupGrant,
   isBackgroundVariantFeat,
-  isBackgroundVariantSetupOwner,
+  isClassicBackgroundSetupOwner,
 } from '@/lib/5etools/classicBackgroundFeatRules'
 import {
   getClassicBackgroundSetupRule,
@@ -128,6 +128,7 @@ type FeatEvidence = Pick<
   | 'unverifiedFeats'
   | 'featVariantRequirements'
   | 'hasSpellcastingFeature'
+  | 'selectedBackground'
 >
 
 interface FeatEvidenceContext {
@@ -236,10 +237,10 @@ export function getFeatPrerequisiteEvidence(
     }),
   )
   const selectedVariants = new Map<Feat5e, string>()
-  const currentBackground = setupFeats.length
+  const currentBackground = originLookups?.backgroundsByKey
     ? resolveBackgroundReference(
         { name: character.background, source: character.backgroundSource },
-        originLookups ?? {},
+        originLookups,
       )
     : undefined
   const origins = getCurrentOriginFeatGrants(character, originLookups)
@@ -319,7 +320,8 @@ export function getFeatPrerequisiteEvidence(
     const scopedBackgroundVariant =
       provider?.sourceType === 'background' &&
       !target.grantVariant &&
-      isBackgroundVariantSetupOwner(
+      isBackgroundVariantFeat(target.name, target.source) &&
+      isClassicBackgroundSetupOwner(
         target.name,
         target.source,
         provider.sourceName,
@@ -327,7 +329,7 @@ export function getFeatPrerequisiteEvidence(
       )
     if (
       scopedBackgroundVariant &&
-      !hasAuthoredBackgroundVariantGrant(target.name, target.source, currentBackground)
+      !hasAuthoredBackgroundSetupGrant(target.name, target.source, currentBackground)
     ) {
       unverifiedFeats.add(key)
       continue
@@ -372,6 +374,11 @@ export function getFeatPrerequisiteEvidence(
     ownedFeats,
     unverifiedFeats,
     featVariantRequirements,
+    selectedBackground: originLookups?.backgroundsByKey
+      ? currentBackground && !currentBackground.sourceIdentityConflict
+        ? { name: currentBackground.name, source: currentBackground.source }
+        : null
+      : undefined,
     hasSpellcastingFeature:
       spellcasting === true || pactMagic === true
         ? true

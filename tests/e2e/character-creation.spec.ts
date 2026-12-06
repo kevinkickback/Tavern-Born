@@ -2484,6 +2484,86 @@ for (const [edition, core] of [
   })
 }
 
+test('2024 Rune Carver chooses a named rune and its casting ability in Creator', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/spells/spells-xphb.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const backgrounds = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).filter(
+    ({ name, source }) => name === 'Rune Carver' && source === 'BGG',
+  )
+  const feats = (parseFeats(read('feats')) as GameData['feats']).filter(
+    ({ name, source }) => name === 'Rune Shaper' && source === 'BGG',
+  )
+  const spells = parseSpells(
+    ['phb', 'xphb']
+      .flatMap((source) => read(`spells/spells-${source}`).spell)
+      .filter(({ name }: { name: string }) =>
+        ['Comprehend Languages', 'Fog Cloud', 'Goodberry'].includes(name),
+      ),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const gameData: GameData = {
+    ...CHARACTER_CREATION_GAME_DATA,
+    backgrounds,
+    feats,
+    spells,
+    races: [{ name: 'Human', source: 'XPHB', edition: 'one', size: ['M'], speed: 30 }],
+    classes: CHARACTER_CREATION_GAME_DATA.classes.map((entry) => ({
+      ...entry,
+      source: 'XPHB',
+      edition: 'one',
+    })),
+    sources: [
+      { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+      {
+        abbreviation: 'BGG',
+        name: 'Bigby Presents: Glory of the Giants',
+        group: 'supplement',
+        year: 2023,
+        hasCharacterOptions: true,
+      },
+    ],
+  }
+  const name = 'Revised Rune Carver'
+  await page.goto('/')
+  await ensureStartupPromptResolved(page, 'rune-carver-configured', gameData)
+  await page.getByRole('button', { name: 'New Character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create New Character' })
+  const next = creator.getByRole('button', { name: 'Next', exact: true })
+  await creator.getByLabel('Character Name').fill(name)
+  await next.click()
+  await creator.getByRole('button', { name: /5\.5e Revised/ }).click()
+  await next.click()
+  const book = creator.getByRole('button', { name: /Glory of the Giants.*BGG/ })
+  if ((await book.getAttribute('aria-pressed')) === 'false') await book.click()
+  for (let step = 0; step < 3; step++) await next.click()
+  await creator.getByRole('button', { name: 'Configure feat', exact: true }).click()
+  const runes = page.getByRole('dialog', { name: 'Configure: Rune Shaper' })
+  await expect(runes.getByText('Choose 1 rune', { exact: true })).toBeVisible()
+  await runes.getByRole('checkbox', { name: /^Cloud · Fog Cloud/ }).check()
+  await runes.getByRole('button', { name: 'Next', exact: true }).click()
+  await runes.getByRole('button', { name: 'Charisma', exact: true }).click()
+  await runes.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(runes).toBeHidden()
+  await next.click()
+  await creator.getByRole('tab', { name: 'Standard Array' }).click()
+  await next.click()
+  await creator.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(creator).toBeHidden()
+  await page.reload()
+  await selectCharacterFromHome(page, name)
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.fixedFeatOptions?.['rune shaper|bgg|']).toEqual({
+    spellcastingAbility: 'cha',
+    spells: ['Fog Cloud|XPHB'],
+  })
+  await page.goto('/#/spells')
+  await expect(page.getByText('Comprehend Languages', { exact: true })).toBeVisible()
+  await expect(page.getByText('Fog Cloud', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Inscribe the Cloud rune on a nonmagical object/)).toBeVisible()
+})
+
 for (const [edition, core, raceSource] of [
   ['2014', 'PHB', 'ERLW'],
   ['2024', 'XPHB', 'VGM'],
