@@ -580,8 +580,9 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
             </p>
           )}
           {!invalidated && !atLevelCap && hasClass && step === 'setup' && (
-            <div className="space-y-4">
+            <div className="flex max-h-full flex-col gap-4">
               <Tabs
+                className="shrink-0"
                 value={mode}
                 onValueChange={(value) => {
                   const nextMode = value === 'multiclass' ? 'multiclass' : 'advance'
@@ -664,8 +665,8 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
                   )}
                 </TabsContent>
               </Tabs>
-              <div className="space-y-2">
-                <h3 id={gainsId} className="font-semibold">
+              <div className="flex min-h-16 flex-col gap-2">
+                <h3 id={gainsId} className="shrink-0 font-semibold">
                   Level gains
                 </h3>
                 <section
@@ -673,7 +674,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
                   aria-labelledby={gainsId}
                   // biome-ignore lint/a11y/noNoninteractiveTabindex: The scrollable gains preview needs keyboard access.
                   tabIndex={0}
-                  className="h-[clamp(7rem,28dvh,13rem)] overflow-y-auto rounded-lg border border-border bg-workspace-pane [scrollbar-gutter:stable]"
+                  className="overflow-y-auto rounded-lg border border-border bg-workspace-pane [scrollbar-gutter:stable]"
                 >
                   {selected && preview && character && setupCharacter && setupContext ? (
                     <GuidedLevelUpReview
@@ -697,55 +698,57 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
                 </section>
               </div>
               {disciplines && (
-                <GuidedLevelUpItem
-                  title="Known discipline"
-                  summary={
-                    <div className="space-y-2">
-                      <Select
-                        value={disciplineFrom || 'keep'}
-                        onValueChange={(value) => {
-                          setDisciplineFrom(value === 'keep' ? '' : value)
-                          setDisciplineTo('')
-                        }}
-                      >
-                        <SelectTrigger aria-label="Discipline to replace">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="keep">Keep current disciplines</SelectItem>
-                          {disciplines.outgoing.map((slot) => (
-                            <SelectItem
-                              key={getMysticDisciplineSlotKey(slot)}
-                              value={getMysticDisciplineSlotKey(slot)}
-                            >
-                              {slot.current.name} ({slot.current.source})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {disciplineFrom && (
-                        <Select value={disciplineTo} onValueChange={setDisciplineTo}>
-                          <SelectTrigger aria-label="New discipline">
-                            <SelectValue placeholder="Choose a discipline" />
+                <div className="shrink-0">
+                  <GuidedLevelUpItem
+                    title="Known discipline"
+                    summary={
+                      <div className="space-y-2">
+                        <Select
+                          value={disciplineFrom || 'keep'}
+                          onValueChange={(value) => {
+                            setDisciplineFrom(value === 'keep' ? '' : value)
+                            setDisciplineTo('')
+                          }}
+                        >
+                          <SelectTrigger aria-label="Discipline to replace">
+                            <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {disciplines.incoming.map((row) => {
-                              const key = getPsionicKey(row.name, row.source)
-                              return (
-                                <SelectItem key={key} value={key}>
-                                  {row.name} ({row.source})
-                                </SelectItem>
-                              )
-                            })}
+                            <SelectItem value="keep">Keep current disciplines</SelectItem>
+                            {disciplines.outgoing.map((slot) => (
+                              <SelectItem
+                                key={getMysticDisciplineSlotKey(slot)}
+                                value={getMysticDisciplineSlotKey(slot)}
+                              >
+                                {slot.current.name} ({slot.current.source})
+                              </SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
-                      )}
-                    </div>
-                  }
-                />
+                        {disciplineFrom && (
+                          <Select value={disciplineTo} onValueChange={setDisciplineTo}>
+                            <SelectTrigger aria-label="New discipline">
+                              <SelectValue placeholder="Choose a discipline" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {disciplines.incoming.map((row) => {
+                                const key = getPsionicKey(row.name, row.source)
+                                return (
+                                  <SelectItem key={key} value={key}>
+                                    {row.name} ({row.source})
+                                  </SelectItem>
+                                )
+                              })}
+                            </SelectContent>
+                          </Select>
+                        )}
+                      </div>
+                    }
+                  />
+                </div>
               )}
               {editingSession && editKey !== editingSession.key && (
-                <p className="text-xs text-muted-foreground">
+                <p className="shrink-0 text-xs text-muted-foreground">
                   Continuing with a different class or discipline starts a new set of choices.
                 </p>
               )}

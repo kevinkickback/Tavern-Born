@@ -1,4 +1,5 @@
 import { BookOpen, Heart, type Icon, MagicWand, Medal, Star, TrendUp } from '@phosphor-icons/react'
+import { getCreatorFeatSetupStatus } from '@/components/character/wizard/creatorChoiceGroups'
 import { getRequiredChoiceSelectionCount } from '@/lib/5etools/classChoiceNormalization'
 import {
   getSelectedSubclassData,
@@ -7,6 +8,7 @@ import {
 } from '@/lib/5etools/classData'
 import { getClassFeatureIdentity } from '@/lib/5etools/classFeatureIdentity'
 import { findClassReference } from '@/lib/5etools/classReference'
+import { deriveFeatOptionSteps, hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { ABILITY_NAMES } from '@/lib/calculations/abilityScores'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
@@ -17,14 +19,21 @@ import {
   getSpellReferenceKey,
   parseSpellReference,
 } from '@/lib/calculations/spellIdentity'
-import { getCharacterClassChoices } from '@/lib/character/classChoiceOptions'
+import { buildProvenanceLabels } from '@/lib/character/buildChoices'
+import {
+  createClassChoiceCatalogs,
+  getCharacterClassChoices,
+} from '@/lib/character/classChoiceOptions'
+import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
 import { refreshClassProficiencyState } from '@/lib/character/classProficiencySelections'
 import { EPIC_BOON_LEVEL } from '@/lib/character/epicBoonSlots'
+import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { resolveAvailableHistoricalChoices } from '@/lib/character/historicalProficiencyChoices'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { optionalClassOwner } from '@/lib/character/optionalClassFeatureIdentity'
 import { getEffectiveMaxHP, getTotalCharacterLevel } from '@/lib/characterUtils'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import { validateClassChoices } from '@/lib/readiness/classReadiness'
 import { getClassSpellGainsByLevel } from '@/pages/build/class/hooks/useClassSpellChoiceController'
 import { getLevelUpProgressionChanges } from '@/pages/build/class/model/levelUpProgression'
 import {
@@ -97,6 +106,11 @@ function spellsByOwner(context: CharacterCalculationContext) {
     )
   }
   return spells
+}
+
+function countChoices(count: number, label: string, feature?: string) {
+  if (count <= 0) return undefined
+  return count + ' ' + label + (count === 1 ? '' : 's') + (feature ? ' (' + feature + ')' : '')
 }
 
 export function GuidedLevelUpReview({
@@ -216,6 +230,35 @@ export function GuidedLevelUpReview({
     : []
   const gainedFeatures = [...activeClassFeatures, ...subclassFeatures]
   const features = gainedFeatures.map((feature) => `${feature.name} (${feature.source})`)
+  const boon =
+    classLevel === EPIC_BOON_LEVEL && entry
+      ? after.classChoices.epicBoonSlots.find((slot) => findClassReference(entry, [slot.owner]))
+      : undefined
+  const hasAsi = getASILevelsFromClass(currentRules).includes(classLevel)
+  const earnedChoices = (() => {
+    if (!currentRules) return []
+    const choiceActor = catalogs
+      ? refreshClassProficiencyState(after.character, catalogs.classes ?? [], {
+          ...catalogs,
+          featExpertiseFeats: after.classChoices.feats,
+        })
+      : after.character
+    const activity = createOptionalClassFeatureActivity(choiceActor, catalogs)
+    const available = resolveAvailableHistoricalChoices(
+      choiceActor,
+      getCharacterClassChoices(currentRules, currentSubclass, activity, catalogs),
+    )
+    return available.flatMap((choice) => {
+      if (choice.id === boon?.choiceId) return []
+      const gains = getClassChoiceGainCount(choice, classLevel)
+      return choice.level === classLevel || gains
+        ? [{ choice, count: gains ?? getRequiredChoiceSelectionCount(choice, classLevel) }]
+        : []
+    })
+  })()
+  const spells = getClassSpellGainsByLevel(after.character, after, currentRules, currentSubclass, {
+    unselectedOnly: !levelPreview,
+  }).get(classLevel)
   const levelChoices: {
     key?: string
     label: string
@@ -240,49 +283,24 @@ export function GuidedLevelUpReview({
         detail: subclass ? `${subclass.name} (${subclass.source})` : 'Choose a subclass',
       })
     }
-    const boon =
-      classLevel === EPIC_BOON_LEVEL && entry
-        ? after.classChoices.epicBoonSlots.find((slot) => findClassReference(entry, [slot.owner]))
-        : undefined
     if (boon) levelChoices.push({ label: 'Epic Boon', detail: 'Choose a boon' })
-    else if (getASILevelsFromClass(currentRules).includes(classLevel)) {
+    else if (hasAsi) {
       levelChoices.push({ label: 'Ability Score Improvement', detail: 'Ability scores or feat' })
     }
-    if (currentRules) {
-      const choiceActor = catalogs
-        ? refreshClassProficiencyState(after.character, catalogs.classes ?? [], {
-            ...catalogs,
-            featExpertiseFeats: after.classChoices.feats,
-          })
-        : after.character
-      const activity = createOptionalClassFeatureActivity(choiceActor, catalogs)
-      const available = resolveAvailableHistoricalChoices(
-        choiceActor,
-        getCharacterClassChoices(currentRules, currentSubclass, activity, catalogs),
-      )
-      for (const choice of available) {
-        if (choice.id === boon?.choiceId) continue
-        const gains = getClassChoiceGainCount(choice, classLevel)
-        if (choice.level !== classLevel && !gains) continue
-        const count = gains ?? getRequiredChoiceSelectionCount(choice, classLevel)
-        const invocations =
-          choice.source.kind === 'optional-feature-progression' &&
-          choice.optionFilter?.featureTypes?.join() === 'EI'
-        levelChoices.push({
-          key: choice.id,
-          label: choice.label,
-          detail: count > 1 ? `${count} choices` : 'Choose an option',
-          related: invocations ? ['Invocations', 'Invocations Known'] : undefined,
-          count,
-          feature: { name: choice.owner.featureName, source: choice.owner.featureSource },
-        })
-      }
-      const spells = getClassSpellGainsByLevel(
-        after.character,
-        after,
-        currentRules,
-        currentSubclass,
-      ).get(classLevel)
+    for (const { choice, count } of earnedChoices) {
+      const invocations =
+        choice.source.kind === 'optional-feature-progression' &&
+        choice.optionFilter?.featureTypes?.join() === 'EI'
+      levelChoices.push({
+        key: choice.id,
+        label: choice.label,
+        detail: count > 1 ? count + ' choices' : 'Choose an option',
+        related: invocations ? ['Invocations', 'Invocations Known'] : undefined,
+        count,
+        feature: { name: choice.owner.featureName, source: choice.owner.featureSource },
+      })
+    }
+    if (spells) {
       const cantrips = spells?.picksByDomain?.['class-cantrip'] ?? 0
       const featureCantrips = (spells?.cantrips ?? 0) - cantrips
       const spellbook = spells?.picksByDomain?.['class-spellbook'] ?? 0
@@ -507,6 +525,110 @@ export function GuidedLevelUpReview({
     )
   }
 
+  const openChoices = new Map<string, string>()
+  const featCatalog =
+    after.classChoices.feats ?? Object.values(after.lookups.primary.featsByKey ?? {})
+  if (entry && (earnedChoices.length || hasAsi || boon)) {
+    const earnedCounts = new Map(earnedChoices.map(({ choice, count }) => [choice.id, count]))
+    validateClassChoices(
+      projected,
+      after,
+      {
+        ...createClassChoiceCatalogs(catalogs),
+        feats: featCatalog,
+        weaponProficiencies: after.character.proficiencies.weapons,
+      },
+      ({ editor, label, required, status, progress }) => {
+        if (!required || status === 'complete' || !editor || !('entry' in editor)) return
+        if (!findClassReference(entry, [editor.entry])) return
+        if (editor.kind === 'advancement' && editor.level === classLevel) {
+          openChoices.set('advancement', boon ? 'Epic Boon' : 'Ability scores or feat')
+        }
+        if (
+          editor.kind !== 'class-choice' ||
+          (editor.level !== undefined && editor.level !== classLevel)
+        )
+          return
+        const earned = earnedCounts.get(editor.id)
+        if (!earned) return
+        const remaining = progress
+          ? Math.min(earned, progress.required - progress.selected)
+          : earned
+        if (remaining > 0)
+          openChoices.set(editor.id, label + ' · ' + countChoices(remaining, 'choice'))
+      },
+    )
+  }
+  if (entry) {
+    const existingChoices = new Set(character.provenance.choices.map(({ id }) => id))
+    for (const { id, domain, sourceTag, chooseCount, selected } of projected.provenance.choices) {
+      if (existingChoices.has(id) || domain === 'abilityBonuses' || domain === 'equipment') continue
+      const owner =
+        sourceTag.sourceType === 'class'
+          ? entry
+          : sourceTag.sourceType === 'subclass'
+            ? { name: entry.subclass, source: entry.subclassSource }
+            : undefined
+      if (
+        !owner?.name ||
+        normalizeOwnerIdentity(owner.name) !== normalizeOwnerIdentity(sourceTag.sourceName) ||
+        normalizeOwnerIdentity(owner.source) !== normalizeOwnerIdentity(sourceTag.sourceRef)
+      )
+        continue
+      const remaining = chooseCount - selected.length
+      if (remaining > 0)
+        openChoices.set(
+          id,
+          buildProvenanceLabels[domain] + ' · ' + countChoices(remaining, 'choice'),
+        )
+    }
+  }
+  const existingFeatOwners = new Set(
+    getFeatSetupOwners(character, featCatalog).map(({ focusKey }) => focusKey),
+  )
+  for (const { focusKey, target, data } of getFeatSetupOwners(projected, featCatalog)) {
+    if (!data || existingFeatOwners.has(focusKey) || !hasFeatOptions(data)) continue
+    if (
+      target.classFeatChoiceId &&
+      hasClassFeatSpellSetup(projected, target.classFeatChoiceId, target.name, target.source)
+    )
+      continue
+    const setup = getCreatorFeatSetupStatus(
+      projected,
+      after.character,
+      target,
+      data,
+      featCatalog,
+      catalogs,
+      after.lookups.primary,
+    )
+    if (!setup.sourceAvailable || setup.complete) continue
+    const detail = setup.options
+      ? 'Options to finish'
+      : deriveFeatOptionSteps(data)
+          .map(({ label }) => label)
+          .join(', ')
+    openChoices.set(focusKey, target.name + ' · ' + detail)
+  }
+  const spellbook = spells?.picksByDomain?.['class-spellbook'] ?? 0
+  const arcanum = spells?.picksByDomain?.['class-arcanum'] ?? 0
+  const remainingSpells = [
+    countChoices(spells?.cantrips ?? 0, 'cantrip'),
+    countChoices(spellbook, 'spellbook spell'),
+    countChoices(arcanum, 'Mystic Arcanum choice'),
+    countChoices((spells?.spells ?? 0) - spellbook - arcanum, 'spell'),
+    countChoices(
+      spells?.savantSpellbook?.count ?? 0,
+      'spellbook spell',
+      spells?.savantSpellbook?.name,
+    ),
+    countChoices(
+      spells?.spellbookSpecialty?.count ?? 0,
+      'spellbook choice',
+      spells?.spellbookSpecialty?.name,
+    ),
+  ].filter(Boolean)
+
   return (
     <div className="space-y-4 text-sm">
       {changes.length > 0 && (
@@ -550,6 +672,19 @@ export function GuidedLevelUpReview({
           }
         />
       )}
+      {openChoices.size > 0 && (
+        <GuidedLevelUpItem
+          title="Choices gained"
+          icon={<Star className="size-4" weight="duotone" aria-hidden />}
+          summary={
+            <ul className="list-inside list-disc text-muted-foreground">
+              {[...openChoices].map(([key, label]) => (
+                <li key={key}>{label}</li>
+              ))}
+            </ul>
+          }
+        />
+      )}
       {(chosenOptions.length > 0 || newFeats.length > 0 || disciplineChanges.length > 0) && (
         <GuidedLevelUpItem
           title="Selected options"
@@ -580,12 +715,20 @@ export function GuidedLevelUpReview({
           }
         />
       )}
-      {(spellChanges.Added.size > 0 || spellChanges.Removed.size > 0) && (
+      {(remainingSpells.length > 0 ||
+        spellChanges.Added.size > 0 ||
+        spellChanges.Removed.size > 0) && (
         <GuidedLevelUpItem
           title="Spell changes"
           icon={<MagicWand className="size-4" weight="duotone" aria-hidden />}
           summary={
             <dl className="space-y-1 text-muted-foreground">
+              {remainingSpells.length > 0 && (
+                <div className="flex flex-wrap gap-x-2">
+                  <dt className="font-medium text-foreground">Still to choose</dt>
+                  <dd>{remainingSpells.join(', ')}</dd>
+                </div>
+              )}
               {Object.entries(spellChanges).map(
                 ([action, spells]) =>
                   spells.size > 0 && (

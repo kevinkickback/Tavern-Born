@@ -16,6 +16,14 @@ export const buildProficiencyChoiceTypes = {
   'skill-or-language': 'Skills or Languages',
 } as const satisfies Record<ClassProficiencyChoiceDomain | 'armor' | 'weapons', string>
 
+export const buildProvenanceLabels = {
+  ...buildProficiencyChoiceTypes,
+  feats: 'Feat Selection',
+  spells: 'Spell Selection',
+  features: 'Feature Selection',
+  featOptions: 'Feat Options',
+} as const
+
 export type BuildChoiceEditor =
   | { kind: 'proficiency'; id: string; scope?: 'race' | 'background' | 'class' }
   | { kind: 'granted-feat'; id: string; scope: 'race' | 'background' | 'class' }

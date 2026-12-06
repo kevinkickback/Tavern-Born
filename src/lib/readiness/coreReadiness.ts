@@ -14,7 +14,7 @@ import {
   buildChoiceKey,
   buildChoiceOwner,
   buildChoiceSource,
-  buildProficiencyChoiceTypes,
+  buildProvenanceLabels,
   type CollectBuildChoice,
 } from '@/lib/character/buildChoices'
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
@@ -151,14 +151,6 @@ export function validateBaseScores(character: Character): CharacterReadinessIssu
   }
   return []
 }
-
-const buildProvenanceLabels = {
-  ...buildProficiencyChoiceTypes,
-  feats: 'Feat Selection',
-  spells: 'Spell Selection',
-  features: 'Feature Selection',
-  featOptions: 'Feat Options',
-} as const
 
 function isUnavailableExactOriginFeatChoice(
   character: Character,

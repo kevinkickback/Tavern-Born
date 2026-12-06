@@ -14,7 +14,10 @@ import {
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { scopeClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { getFeatureOwnerKey } from '@/lib/character/classChoiceIdentity'
-import { getManagedClassSpellFeatureLabel } from '@/lib/character/managedClassSpellIdentity'
+import {
+  getManagedClassSpellFeatureLabel,
+  managedClassSpellId,
+} from '@/lib/character/managedClassSpellIdentity'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import {
   getInvocationRitualTranscriptionOffers,
@@ -31,6 +34,7 @@ export function getClassSpellGainsByLevel(
   calculation: CharacterCalculationContext | null,
   viewingClassData: Class5e | undefined,
   viewingSubclassData?: Subclass5e,
+  { unselectedOnly = false } = {},
 ) {
   const choices = new Map<number, SpellGain>()
   if (!viewingClassData) return choices
@@ -94,8 +98,16 @@ export function getClassSpellGainsByLevel(
     }
   }
   const dabbler = character && getArcaneDabbler(character, entry, catalogs?.classes)
+  const selectedIds = unselectedOnly
+    ? new Set(
+        calculation?.managedClassSpellStatuses.flatMap(({ active, choice }) =>
+          active ? [managedClassSpellId(choice.slot)] : [],
+        ),
+      )
+    : undefined
   for (const slot of slots) {
-    if (slot[1] === 'class-level-spell-replacement') continue
+    if (slot[1] === 'class-level-spell-replacement' || selectedIds?.has(managedClassSpellId(slot)))
+      continue
     if (
       dabbler &&
       isArcaneDabblerSlot(slot) &&
