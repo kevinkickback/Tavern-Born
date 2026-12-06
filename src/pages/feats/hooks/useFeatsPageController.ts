@@ -13,6 +13,7 @@ import { resolveFeatReference } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
+import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import {
   buildFeatModalFeats,
   resolveCurrentOriginFeatChoicePool,
@@ -242,6 +243,7 @@ export function useFeatsPageController() {
           isCoreFeatSpellSetupTarget(character, { ...ref, ...owner }) ||
           isArcanaCastingFeat(ref.name, ref.source) ||
           hasAuditedFeatProficiencyTarget(ref) ||
+          isRevisedWeaponMaster(ref) ||
           (data && hasExpertiseChoice(data)) ||
           hasClassFeatSpellSetup(character, owner.classFeatChoiceId, ref.name, ref.source))
       )

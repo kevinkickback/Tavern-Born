@@ -57,6 +57,10 @@ import {
 import { optionalClassOwner } from '@/lib/character/optionalClassFeatureIdentity'
 import type { ClassFixedSpellStatus } from '@/lib/character/optionalClassFixedSpells'
 import {
+  findRevisedWeaponMasterChoice,
+  getRevisedFeatWeaponMasteries,
+} from '@/lib/character/revisedWeaponMaster'
+import {
   getClassicPassiveInvocationName,
   isBladeDependentInvocation,
   isPactBladeOption,
@@ -791,6 +795,7 @@ export function deriveWeaponActions(
     context.classChoicePrerequisites,
   ).masteredWeapons
   const masteredWeapons = new Set([...masteryChoices.values()].flatMap((keys) => [...keys]))
+  const featMasteredWeapons = getRevisedFeatWeaponMasteries(character, catalogs)
   const battleReady = hasTceBattleReady(character, catalogs?.classes)
   const itemSources = resolveItemReferences(weapons, context.itemLookup)
   return weapons.map((item, index) => {
@@ -825,10 +830,24 @@ export function deriveWeaponActions(
     const generatedBase = !printing?.sourceIdentityConflict
       ? printing?.magicVariantGenerated?.base
       : undefined
+    const authoredBase =
+      character.originSystem === '2024' &&
+      !generatedBase &&
+      printing &&
+      typeof printing.baseItem === 'string' &&
+      item.source &&
+      !printing.sourceIdentityConflict &&
+      permitsClassRuleSource(character, printing.source) &&
+      getItemTypeCodes(printing.type).some((type) => type === 'M' || type === 'R')
+        ? findRevisedWeaponMasterChoice(printing.baseItem, catalogs?.itemsBase ?? [])
+        : undefined
     const proficient =
       isProficientWithWeapon(weaponProficiencies, item) ||
       (!!generatedBase &&
-        isProficientWithWeapon(weaponProficiencies, { ...item, ...generatedBase }))
+        isProficientWithWeapon(weaponProficiencies, { ...item, ...generatedBase })) ||
+      (!!authoredBase &&
+        !authoredBase.sourceIdentityConflict &&
+        isProficientWithWeapon(weaponProficiencies, authoredBase))
     const baseAttackBonus =
       context.abilityModifiers[ability] + (proficient ? context.proficiencyBonus : 0)
     const attackBonus = Math.trunc(
@@ -861,17 +880,16 @@ export function deriveWeaponActions(
           row.scfType === focusType &&
           !row.sourceIdentityConflict,
       )
-    const masteryName = generatedBase?.name ?? (focusStaff ? 'Quarterstaff' : item.name)
-    const masterySource = generatedBase?.source ?? item.source
-    const masteryItem =
+    const masteryName =
+      generatedBase?.name ?? authoredBase?.name ?? (focusStaff ? 'Quarterstaff' : item.name)
+    const masterySource = generatedBase?.source ?? authoredBase?.source ?? item.source
+    const masteryKey =
       masterySource &&
-      masteredWeapons.has(
-        getClassChoiceOptionKey({
-          entityType: 'item',
-          name: masteryName,
-          source: masterySource,
-        }),
-      )
+      getClassChoiceOptionKey({ entityType: 'item', name: masteryName, source: masterySource })
+    const usesClassMastery = !!masteryKey && masteredWeapons.has(masteryKey)
+    const usesFeatMastery = !!masteryKey && featMasteredWeapons.has(masteryKey)
+    const masteryItem =
+      usesClassMastery || usesFeatMastery
         ? context.classChoiceFeatureCatalogs?.itemsBase?.find(
             (row) =>
               row.name === masteryName &&
@@ -879,12 +897,13 @@ export function deriveWeaponActions(
               !row.sourceIdentityConflict,
           )
         : undefined
-    const masteryReferences = masteryItem
-      ? generatedBase
-        ? printing?.mastery
-        : masteryItem.mastery
-      : undefined
-    const mastery = (masteryReferences ?? []).flatMap((reference) => {
+    const masteryReferences = new Set([
+      ...(usesClassMastery && masteryItem
+        ? ((generatedBase ? printing?.mastery : masteryItem.mastery) ?? [])
+        : []),
+      ...(usesFeatMastery ? (masteryItem?.mastery ?? []) : []),
+    ])
+    const mastery = [...masteryReferences].flatMap((reference) => {
       const parsed = parseMasteryReference(reference)
       return parsed ? [parsed] : []
     })

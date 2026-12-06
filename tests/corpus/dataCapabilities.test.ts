@@ -57,6 +57,7 @@ import { applyCharacterCommandResult } from '@/lib/character/commands/featComman
 import {
   commitFeatOptionsCommand,
   editFeatOptionsCommand,
+  getSavedFeatOptions,
   replaceBonusFeatSelectionsCommand,
   replaceFeatSelectionsCommand,
   resolveFeatChoiceCommand,
@@ -70,6 +71,7 @@ import { getFeatProficiencyPickerPools } from '@/lib/character/featProficiencyCh
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { getRevisedMagicInitiateLists } from '@/lib/character/revisedMagicInitiate'
+import { getRevisedWeaponMasterPool } from '@/lib/character/revisedWeaponMaster'
 import { getSkillExpertiseChoices } from '@/lib/character/skillExpertiseChoices'
 import { buildCompendiumEntries, filterCompendiumEntries } from '@/lib/compendiumEntries'
 import { renderEntriesToText } from '@/lib/entryText'
@@ -1320,6 +1322,215 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       const restored = changeQuickRitualUse(spent, spentRitual)
       expect(context({ ...spent, ...restored.patch }).quickRitual?.used).toBe(false)
     }
+  })
+
+  it('learns and changes the revised Weapon Master property of a proficient base weapon', async () => {
+    const source = 'XPHB'
+    const actor = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: [source, 'XDMG'],
+      background: '',
+      race: '',
+      equipment: [],
+      classProgression: [{ name: 'Monk', source, levels: 4 }],
+      proficiencies: { ...makeCharacterFixture().proficiencies, weapons: ['Simple weapons'] },
+    })
+    const catalog = filterCharacterGameData(gameData, actor)
+    const makeLookups = (rules: GameData) => ({
+      ...buildGameDataLookups(rules),
+      featExpertiseFeats: rules.feats,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(rules),
+    })
+    const lookups = makeLookups(catalog)
+    const feat = catalog.feats.find((row) => row.name === 'Weapon Master' && row.source === source)!
+    expect(deriveFeatOptionSteps(feat).map(({ kind }) => kind)).toContain('weaponMastery')
+    const output = (character: Character, current = lookups) =>
+      createCharacterSheetViewModel(character, gameData.lookups!, current)
+    const picks = getRevisedWeaponMasterPool(actor, lookups.classChoiceFeatureCatalogs)
+    expect(picks.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(['Quarterstaff', 'Dagger']),
+    )
+    expect(picks.some(({ name }) => ['Greatsword', 'Staff', 'Wooden Staff'].includes(name))).toBe(
+      false,
+    )
+    const selected = applyCharacterCommandResult(
+      actor,
+      replaceFeatSelectionsCommand(actor, actor.provenance, [
+        {
+          name: feat.name,
+          source,
+          className: 'Monk',
+          classSource: source,
+          classLevel: 4,
+        },
+      ]),
+    )
+    const target = { ...selected.feats[0], selectionKind: 'ordinary' as const }
+    const equipped = applyCharacterCommandResult(
+      selected,
+      addManualEquipmentBatchCommand(selected, selected.provenance, [
+        catalog.items.find(
+          (row) => row.name === 'Quarterstaff of the Acrobat' && row.source === 'XDMG',
+        )!,
+        catalog.itemsBase.find((row) => row.name === 'Dagger' && row.source === source)!,
+      ]),
+    )
+    const confirm = (character: Character, options: FeatOptionSelections) => {
+      const expected = getSavedFeatOptions(character, character.provenance, target)
+      const result = confirmFeatOptionsCommand(character, target, expected ?? {}, options, {
+        effectiveCharacter: createCharacterCalculationContext(character, lookups, gameData.lookups)
+          .character,
+        feats: catalog.feats,
+        spells: catalog.spells,
+        catalogs: lookups.classChoiceFeatureCatalogs,
+        lookups,
+      })
+      return characterPersistenceSchema.parse({
+        ...applyCharacterCommandResult(character, result),
+        history: appendCharacterHistory(
+          character.history,
+          captureFeatSetupHistory(result.featSetupChange),
+        ),
+      })
+    }
+    const legacy = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        equipped,
+        commitFeatOptionsCommand(equipped, equipped.provenance, target, { abilityScore: 'dex' }),
+      ),
+    )
+    const status = (character: Character) =>
+      getFeatSetupStatus(
+        character,
+        character,
+        target,
+        catalog.feats,
+        lookups.classChoiceFeatureCatalogs,
+        lookups,
+      )
+    expect(status(legacy)).toMatchObject({ saved: true, sourceAvailable: true, complete: false })
+    expect(() =>
+      confirm(legacy, { abilityScore: 'dex', weaponMastery: `Greatsword|${source}` }),
+    ).toThrow(/proficient/)
+    const staff = confirm(legacy, { abilityScore: 'dex', weaponMastery: `Quarterstaff|${source}` })
+    expect(
+      characterPersistenceSchema.safeParse({
+        ...staff,
+        fixedFeatOptions: { 'alert|xphb': { weaponMastery: `Dagger|${source}` } },
+      }).success,
+    ).toBe(false)
+    expect(
+      characterPersistenceSchema.safeParse({
+        ...staff,
+        feats: [
+          { ...staff.feats[0], options: { ...staff.feats[0].options, abilityScore: 'Dexterity' } },
+        ],
+      }).success,
+    ).toBe(false)
+    expect(status(staff).complete).toBe(true)
+    expect(staff.proficiencies.weapons).toEqual(actor.proficiencies.weapons)
+    expect(staff.feats[0].options).toEqual({
+      abilityScore: 'dex',
+      weaponMastery: `Quarterstaff|${source}`,
+    })
+    expect(output(staff).weaponRows).toContainEqual(
+      expect.objectContaining({
+        name: 'Quarterstaff of the Acrobat',
+        notes: expect.stringContaining('Topple'),
+      }),
+    )
+    expect(output(staff).weaponRows.find(({ name }) => name === 'Dagger')?.notes).not.toContain(
+      'Nick',
+    )
+    const pdf = await PDFDocument.load(
+      await generateTestCharacterSheet(output(staff), '2024-official'),
+    )
+    const fields = pdf
+      .getForm()
+      .getFields()
+      .filter((field) => field instanceof PDFTextField)
+    expect(fields.some((field) => field.getText()?.includes('Topple'))).toBe(true)
+    expect(() =>
+      confirm(staff, { abilityScore: 'str', weaponMastery: `Dagger|${source}` }),
+    ).toThrow(/ability/)
+    const dagger = confirm(staff, { abilityScore: 'dex', weaponMastery: `Dagger|${source}` })
+    expect(output(dagger).weaponRows).toContainEqual(
+      expect.objectContaining({
+        name: 'Dagger',
+        notes: expect.stringContaining('Nick'),
+      }),
+    )
+    expect(
+      output(dagger).weaponRows.find(({ name }) => name === 'Quarterstaff of the Acrobat')?.notes,
+    ).not.toContain('Topple')
+    expect(dagger.provenance.abilityBonuses).toEqual(staff.provenance.abilityBonuses)
+    expect(dagger.history?.entries.filter(({ kind }) => kind === 'feat-setup')).toHaveLength(2)
+    const withoutProficiency = {
+      ...dagger,
+      proficiencies: { ...dagger.proficiencies, weapons: [] },
+    }
+    expect(status(withoutProficiency).complete).toBe(false)
+    expect(
+      output(withoutProficiency).weaponRows.find(({ name }) => name === 'Dagger')?.notes,
+    ).not.toContain('Nick')
+    const withoutFeat = makeLookups({
+      ...catalog,
+      feats: catalog.feats.filter((row) => row !== feat),
+    })
+    expect(
+      output(dagger, withoutFeat).weaponRows.find(({ name }) => name === 'Dagger')?.notes,
+    ).not.toContain('Nick')
+    expect(output(dagger).weaponRows.find(({ name }) => name === 'Dagger')?.notes).toContain('Nick')
+    const fighter = catalog.classes.find((row) => row.name === 'Fighter' && row.source === source)!
+    const fighterContext = createCharacterCalculationContext(dagger, lookups, gameData.lookups)
+    const multiclass = applyCharacterCommandResult(
+      dagger,
+      advanceClassLevel(
+        dagger,
+        fighter,
+        {
+          className: fighter.name,
+          classSource: source,
+          classLevel: 1,
+          hitDie: 10,
+          dieResult: 6,
+          method: 'average',
+        },
+        fighterContext,
+      ),
+    )
+    const catalogs = lookups.classChoiceFeatureCatalogs
+    const mastery = getCharacterClassChoices(
+      fighter,
+      undefined,
+      createOptionalClassFeatureActivity(multiclass, catalogs),
+      catalogs,
+    ).find(({ optionFilter }) => optionFilter?.requiresMastery)!
+    const overlap = applyCharacterCommandResult(
+      multiclass,
+      applyClassChoiceSelectionWithGrantsCommand(
+        multiclass,
+        multiclass.provenance,
+        mastery,
+        [{ entityType: 'item', name: 'Dagger', source }],
+        { catalogs, classes: catalog.classes },
+      ),
+    )
+    expect(
+      output(overlap)
+        .weaponRows.find(({ name }) => name === 'Dagger')
+        ?.notes.match(/\bNick\b/g),
+    ).toHaveLength(1)
+    const retracted = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        overlap,
+        replaceFeatSelectionsCommand(overlap, overlap.provenance, []),
+      ),
+    )
+    expect(retracted.feats).toEqual([])
+    expect(output(retracted).weaponRows.find(({ name }) => name === 'Dagger')?.notes).toContain(
+      'Nick',
+    )
   })
 
   it('keeps earned revised Magic Initiate copies independent and reserves the Sage list', async () => {

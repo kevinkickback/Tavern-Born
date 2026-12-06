@@ -33,6 +33,8 @@ export interface FeatOptionSelections {
   tools?: string[]
   /** Source-qualified selections of named weapon kinds. */
   weapons?: string[]
+  /** Exact base weapon kind whose mastery property the revised Weapon Master feat unlocks. */
+  weaponMastery?: string
   /** Ability score key targeted (e.g. "str"), for feats with a single +1 to choose. */
   abilityScore?: string
   /** Optional feature name chosen (e.g. a Fighting Style name). */

@@ -1,6 +1,7 @@
 import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
 import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
 import { isClassicWeaponMaster, isResilientFeat } from '@/lib/5etools/featProficiencyRules'
+import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
@@ -203,6 +204,7 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
   const setupOwners = getFeatSetupOwners(character, [])
   const earnedMagicInitiateGains = getMagicInitiateEarnedGains(character)
   const validMagicInitiateProgression = new Set<FeatOptionSelections>()
+  const validWeaponMasteries = new Set<FeatOptionSelections>()
   for (const { target, options } of setupOwners) {
     if (
       options?.magicInitiateReplacements?.length &&
@@ -231,6 +233,24 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
         })
       )
         validMagicInitiateProgression.add(options)
+    }
+    if (options?.weaponMastery !== undefined) {
+      const ability = normalizeAbilityName(options.abilityScore ?? '')
+      const tag = getFeatOptionSourceTag(target)
+      if (
+        character.originSystem === '2024' &&
+        isRevisedWeaponMaster(target) &&
+        !!exactStartingItemUid(options.weaponMastery) &&
+        (options.abilityScore === 'str' || options.abilityScore === 'dex') &&
+        character.provenance.abilityBonuses.filter(
+          (bonus) =>
+            bonus.ability === ability &&
+            bonus.value === 1 &&
+            bonus.sourceTag.grantType === 'choice' &&
+            isSameFeatOptionSource(bonus.sourceTag, tag),
+        ).length === 1
+      )
+        validWeaponMasteries.add(options)
     }
     if (options?.ritualBookSpells?.length) {
       const references = [...(options.spells ?? []), ...options.ritualBookSpells]
@@ -268,24 +288,26 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
     )
       invalid.push(['provenance', 'proficiencies', 'weapons'])
   }
-  const checkReplacements = (options: FeatOptionSelections | undefined, path: Path) => {
+  const checkNativeOptions = (options: FeatOptionSelections | undefined, path: Path) => {
     if (options?.magicInitiateReplacements?.length && !validMagicInitiateProgression.has(options))
       invalid.push([...path, 'magicInitiateReplacements'])
+    if (options?.weaponMastery !== undefined && !validWeaponMasteries.has(options))
+      invalid.push([...path, 'weaponMastery'])
   }
   for (const field of ['feats', 'specialFeats'] as const)
     character[field]?.forEach(({ options }, index) => {
-      checkReplacements(options, [field, index, 'options'])
+      checkNativeOptions(options, [field, index, 'options'])
     })
   character.classFeatChoices?.forEach((choice, index) => {
     choice.feats.forEach(({ options }, featIndex) => {
-      checkReplacements(options, ['classFeatChoices', index, 'feats', featIndex, 'options'])
+      checkNativeOptions(options, ['classFeatChoices', index, 'feats', featIndex, 'options'])
     })
   })
   for (const [key, options] of Object.entries(character.fixedFeatOptions ?? {}))
-    checkReplacements(options, ['fixedFeatOptions', key])
+    checkNativeOptions(options, ['fixedFeatOptions', key])
   character.provenance.choices.forEach((choice, index) => {
     choice.selectedRefs?.forEach(({ options }, refIndex) => {
-      checkReplacements(options, [
+      checkNativeOptions(options, [
         'provenance',
         'choices',
         index,

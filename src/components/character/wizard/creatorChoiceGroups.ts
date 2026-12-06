@@ -14,6 +14,7 @@ import {
   type FeatOptionStep,
   hasFeatOptions,
 } from '@/lib/5etools/parsers/featOptions'
+import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getNormalizedItemTraits } from '@/lib/calculations/itemClassification'
@@ -62,6 +63,7 @@ import {
 } from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
 import { getLanguageChoiceOptions } from '@/lib/character/languageChoices'
+import { getRevisedWeaponMasterPool } from '@/lib/character/revisedWeaponMaster'
 import {
   buildToolChoiceSlots,
   buildToolSubtypeOptionsByKind,
@@ -479,8 +481,12 @@ export function hasReachableFeatSetup(
     feat,
     rules.feats,
     catalogs,
-    fixedBackgroundSpells || arcanaCasting || coreSpellSetup
-      ? (lookups ?? { ...catalogs.featOriginLookups, spellsByKey: buildSpellLookup(rules.spells) })
+    fixedBackgroundSpells || arcanaCasting || coreSpellSetup || isRevisedWeaponMaster(target)
+      ? (lookups ?? {
+          ...catalogs.featOriginLookups,
+          classChoiceFeatureCatalogs: catalogs,
+          spellsByKey: buildSpellLookup(rules.spells),
+        })
       : undefined,
   )
   if (!setup.sourceAvailable || setup.complete) return false
@@ -595,6 +601,8 @@ export function hasReachableFeatSetup(
           return (rules.optionalfeatures as OptionalFeatureLike[]).some((feature) =>
             getFeatureTypes(feature).includes(step.featureType),
           )
+        case 'weaponMastery':
+          return getRevisedWeaponMasterPool(effective, catalogs).length > 0
         case 'featVariant':
           return step.options.some((variant) =>
             canChooseFeatSpells(

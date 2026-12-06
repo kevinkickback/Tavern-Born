@@ -143,6 +143,7 @@ function featSetup(value: FeatSetupHistoryChange['before']) {
     value.languages?.length ? `Languages: ${labels(value.languages)}` : undefined,
     value.tools?.length ? `Tools: ${labels(value.tools)}` : undefined,
     value.weapons?.length ? `Weapons: ${list(value.weapons.map(spellRef))}` : undefined,
+    value.weaponMastery && `Mastered weapon: ${spellRef(value.weaponMastery)}`,
     value.abilityScore && `${ability(value.abilityScore)} +1`,
     value.savingThrow && `Saving throw proficiency: ${ability(value.savingThrow)}`,
     value.optionalFeature,

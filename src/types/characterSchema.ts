@@ -896,6 +896,7 @@ const featSetupHistoryValue = z
     languages: orderedChoiceHistorySelection.min(1).optional(),
     tools: orderedChoiceHistorySelection.min(1).optional(),
     weapons: featSetupHistorySpellRefs.optional(),
+    weaponMastery: nonBlankHistoryText.refine((value) => !!exactStartingItemUid(value)).optional(),
     abilityScore: z.enum(ABILITY_NAMES).optional(),
     savingThrow: z.enum(ABILITY_NAMES).optional(),
     optionalFeature: featSetupHistoryName.optional(),
@@ -1602,6 +1603,10 @@ const featOptionSelectionsSchema = z.object({
   weapons: z
     .array(z.string().refine((value) => !!exactStartingItemUid(value)))
     .max(4)
+    .optional(),
+  weaponMastery: z
+    .string()
+    .refine((value) => !!exactStartingItemUid(value))
     .optional(),
   abilityScore: z.string().optional(),
   optionalFeature: z.string().optional(),

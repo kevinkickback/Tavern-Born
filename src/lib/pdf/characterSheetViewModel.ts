@@ -9,7 +9,9 @@ import {
 } from '@/lib/5etools/entityResolvers'
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getItemRulesEntries } from '@/lib/5etools/itemTypeEntries'
+import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
+import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { getNativeWarlockPatronFeatureOwner } from '@/lib/5etools/warlockPatronFeatureSource'
 import { type AbilityName, formatModifier } from '@/lib/calculations/abilityScores'
 import { computeEffectiveCharacterArmorClass } from '@/lib/calculations/armorClass'
@@ -62,7 +64,11 @@ import {
 } from '@/lib/calculations/spellUtils'
 import { isStoneGiantKeenness } from '@/lib/calculations/stoneGiantFeat'
 import type { AtWillInvocationSpellStatus } from '@/lib/character/atWillInvocationSpells'
-import { getClassChoiceFeatureId, getFeatureOwnerKey } from '@/lib/character/classChoiceIdentity'
+import {
+  getClassChoiceFeatureId,
+  getClassChoiceOptionKey,
+  getFeatureOwnerKey,
+} from '@/lib/character/classChoiceIdentity'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceOptions'
 import { effectiveDeclaredEntries } from '@/lib/character/classFeatureActivityView'
 import {
@@ -91,6 +97,7 @@ import {
 import type { ClassFixedSpellStatus } from '@/lib/character/optionalClassFixedSpells'
 import { CUSTOM_ORGANIZATION_KEY, getOrganizationKey } from '@/lib/character/organizationConstants'
 import { getRangerCompanion } from '@/lib/character/rangerCompanion'
+import { getRevisedFeatWeaponMasteries } from '@/lib/character/revisedWeaponMaster'
 import { getTceCompanions } from '@/lib/character/tceCompanions'
 import { isBladeDependentInvocation } from '@/lib/character/warlockInvocationSource'
 import {
@@ -909,6 +916,10 @@ function getSheetFeats(
       : ''
   const isRepeatInitiate = (feat: { name: string; source?: string }) =>
     character.originSystem === '2024' && isRevisedMagicInitiate(feat)
+  const masteredWeapons = getRevisedFeatWeaponMasteries(
+    character,
+    currentLookups.classChoiceFeatureCatalogs,
+  )
   const selected: CharacterSheetViewModel['feats'] = [
     ...(character.feats ?? []),
     ...(character.specialFeats ?? []),
@@ -921,7 +932,15 @@ function getSheetFeats(
         renderEntriesToText(resolveFeatReference(feat, sheetLookups)?.entries)
       const summary =
         isStoneGiantKeenness(feat) && [cavernousSummary, throwSummary].filter(Boolean).join(' ')
-      return { ...feat, description: summary ? `${summary}\n\n${rules}` : rules }
+      const weapon =
+        isRevisedWeaponMaster(feat) &&
+        feat.options?.weaponMastery &&
+        exactStartingItemUid(feat.options.weaponMastery)
+      const selectedBenefit =
+        weapon && masteredWeapons.has(getClassChoiceOptionKey({ entityType: 'item', ...weapon }))
+          ? weapon.name
+          : undefined
+      return { ...feat, description: summary ? `${summary}\n\n${rules}` : rules, selectedBenefit }
     })
   const seen = new Set(selected.map(getFeatSelectionKey))
   const catalog = Object.values(sheetLookups.featsByKey ?? {})

@@ -13,7 +13,12 @@ import { isAuditedSkilledFeat, isSkilledFeatTarget } from '@/lib/5etools/featSki
 import { hasCurrentFeatureSpellSemantics } from '@/lib/5etools/featureSpellSemantics'
 import { getInheritedFeatSpellRule } from '@/lib/5etools/inheritedFeatSpellRules'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
+import {
+  getRevisedWeaponMasterRule,
+  isRevisedWeaponMaster,
+} from '@/lib/5etools/revisedWeaponMasterRules'
 import { decodeSelectedFeatureSpellAddress } from '@/lib/5etools/selectedFeatureSpellIdentity'
+import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
 import { normalizeKey } from '@/lib/provenance/normalization'
 import type { Feat5e } from '@/types/5etools'
@@ -52,6 +57,7 @@ import { getResilientSaveGrant } from './featProficiencyChoices'
 import { getFeatSetupOwners } from './featSetupOwners'
 import { getInheritedSpellAbility, hasCompleteInheritedFeatOptions } from './inheritedFeatCasting'
 import { managedClassSpellId } from './managedClassSpellIdentity'
+import { validateRevisedWeaponMasterOption } from './revisedWeaponMaster'
 
 /** Supported Expertise can be configured independently; an options object is not completion. */
 export function isFeatSetupComplete(
@@ -60,6 +66,15 @@ export function isFeatSetupComplete(
   expertiseApplied = true,
 ): boolean {
   if (!options) return false
+  if (feat && isRevisedWeaponMaster(feat)) {
+    const rule = getRevisedWeaponMasterRule(feat)
+    return (
+      !!rule &&
+      rule.from.includes(options.abilityScore ?? '') &&
+      !!options.weaponMastery &&
+      !!exactStartingItemUid(options.weaponMastery)
+    )
+  }
   if (feat && isArcanaCastingFeat(feat.name, feat.source)) {
     const steps = deriveFeatOptionSteps(feat)
     return (
@@ -157,6 +172,28 @@ export function getFeatSetupStatus(
       getFeatOptionOwnerKey(row.target) === getFeatOptionOwnerKey(target),
   )
   const options = owner?.options
+  if (isRevisedWeaponMaster(target)) {
+    const feat = owner?.data
+    const sourceAvailable = !!(
+      owner &&
+      feat &&
+      getRevisedWeaponMasterRule(feat) &&
+      lookups &&
+      hasCurrentFeatCastingOwner(saved, owner, lookups)
+    )
+    const complete = !!(
+      sourceAvailable &&
+      feat &&
+      isFeatSetupComplete(feat, options) &&
+      validateRevisedWeaponMasterOption(
+        feat,
+        effective,
+        options?.weaponMastery,
+        catalogs ?? lookups?.classChoiceFeatureCatalogs,
+      )
+    )
+    return { options, saved: options !== undefined, sourceAvailable, applied: complete, complete }
+  }
   if (isCoreFeatSpellSetupTarget(saved, target)) {
     const sourceAvailable = !!(
       owner?.data &&

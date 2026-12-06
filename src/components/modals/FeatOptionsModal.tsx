@@ -78,6 +78,10 @@ import {
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
 import { getInheritedSpellAbility, resolveAdeptSpell } from '@/lib/character/inheritedFeatCasting'
 import { getRevisedMagicInitiateLists } from '@/lib/character/revisedMagicInitiate'
+import {
+  findRevisedWeaponMasterChoice,
+  getRevisedWeaponMasterPool,
+} from '@/lib/character/revisedWeaponMaster'
 import { getTotalCharacterLevel } from '@/lib/characterUtils'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { SELECTED_FEAT_ABILITY_BONUS } from '@/lib/featGrants'
@@ -105,6 +109,7 @@ function isStepComplete(step: FeatOptionStep, stepSels: StepSelections, idx: num
     case 'spellcastingAbility':
       return typeof val === 'string' && step.from.includes(val)
     case 'abilityScore':
+    case 'weaponMastery':
     case 'optionalFeature':
     case 'expertise':
       return typeof val === 'string' && val.length > 0
@@ -619,6 +624,9 @@ function seedStepSelections(
       case 'abilityScore':
         if (init.abilityScore) result[i] = init.abilityScore
         break
+      case 'weaponMastery':
+        if (init.weaponMastery) result[i] = init.weaponMastery
+        break
       case 'optionalFeature':
         if (init.optionalFeature) result[i] = init.optionalFeature
         break
@@ -833,6 +841,20 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   )
   const [wizard, setWizard] = useState(openingWizard)
   const { steps: allSteps, stepSels, unassignedSpells } = wizard
+  const masteryStep = allSteps.findIndex(({ kind }) => kind === 'weaponMastery')
+  const effectiveCharacter = calculation?.character ?? activeCharacter
+  const weaponMasteryPool = useMemo(
+    () =>
+      masteryStep >= 0 && effectiveCharacter
+        ? getRevisedWeaponMasterPool(effectiveCharacter, calculation?.classChoices.catalogs)
+        : [],
+    [effectiveCharacter, calculation?.classChoices.catalogs, masteryStep],
+  )
+  const weaponMastery = findRevisedWeaponMasterChoice(
+    String(stepSels[masteryStep] ?? ''),
+    weaponMasteryPool,
+  )
+  const masteryAbility = initialSelections?.weaponMastery && initialSelections.abilityScore
   const classicRitualCaster = getCoreFeatSpellKind(feat) === 'classic-ritual'
   const [ritualBook, setRitualBook] = useState(() => ({
     spellcastingClass: initialSelections?.spellcastingClass,
@@ -1121,6 +1143,9 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
         case 'abilityScore':
           if (typeof val === 'string') result.abilityScore = val
           break
+        case 'weaponMastery':
+          if (typeof val === 'string') result.weaponMastery = val
+          break
         case 'optionalFeature':
           if (typeof val === 'string') result.optionalFeature = val
           break
@@ -1193,6 +1218,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           ),
       )) &&
     isStepComplete(currentStep, stepSels, stepIndex) &&
+    ((currentStep.kind !== 'weaponMastery' && !isLast) || masteryStep < 0 || !!weaponMastery) &&
     (!hasMissingSpell || canSaveOnlyBook) &&
     (!isLast ||
       (!ritualBookListChanged &&
@@ -1238,6 +1264,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       ['Languages', initialSelections?.languages?.join(', ')],
       ['Tools', initialSelections?.tools?.join(', ')],
       ['Weapons', initialSelections?.weapons?.join(', ')],
+      ['Mastered weapon', initialSelections?.weaponMastery],
       [
         'Ability score',
         initialSelections?.abilityScore
@@ -1443,12 +1470,53 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
               weaponNames={proficiencyPools.weapons}
             />
           )}
+          {currentStep.kind === 'weaponMastery' && (
+            <div className="space-y-2">
+              <p className="text-sm text-muted-foreground">
+                You can change this weapon after a Long Rest.
+              </p>
+              {currentValue && !weaponMastery && (
+                <p role="status" className="text-sm">
+                  The saved weapon is currently unavailable.
+                </p>
+              )}
+              <Select
+                value={weaponMastery ? `${weaponMastery.name}|${weaponMastery.source}` : ''}
+                onValueChange={(reference) => setSingle(stepIndex, reference)}
+                disabled={!weaponMasteryPool.length}
+              >
+                <SelectTrigger aria-label="Mastered weapon">
+                  <SelectValue
+                    placeholder={
+                      weaponMasteryPool.length ? 'Choose a weapon' : 'No eligible weapons available'
+                    }
+                  />
+                </SelectTrigger>
+                <SelectContent>
+                  {weaponMasteryPool.map((item) => {
+                    const reference = `${item.name}|${item.source}`
+                    return (
+                      <SelectItem key={reference} value={reference}>
+                        {item.name} ({item.source}) · {item.mastery?.[0].split('|')[0]}
+                      </SelectItem>
+                    )
+                  })}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
           {(currentStep.kind === 'abilityScore' || currentStep.kind === 'spellcastingAbility') && (
             <AbilityScoreStep
               feat={feat}
               step={
-                currentStep.kind === 'abilityScore' && proficiencyPools.abilities
-                  ? { ...currentStep, from: proficiencyPools.abilities }
+                currentStep.kind === 'abilityScore' &&
+                (masteryAbility || proficiencyPools.abilities)
+                  ? {
+                      ...currentStep,
+                      from: masteryAbility
+                        ? [masteryAbility]
+                        : (proficiencyPools.abilities ?? currentStep.from),
+                    }
                   : currentStep
               }
               value={typeof currentValue === 'string' ? currentValue : ''}

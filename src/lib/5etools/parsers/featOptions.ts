@@ -21,6 +21,7 @@ import {
 } from '../featProficiencyRules'
 import { isAuditedSkilledFeat, isSkilledFeatTarget } from '../featSkillRules'
 import { getInheritedFeatSpellRule, isInheritedFeatSpellPrinting } from '../inheritedFeatSpellRules'
+import { getRevisedWeaponMasterRule, isRevisedWeaponMaster } from '../revisedWeaponMasterRules'
 import { getStrixhavenSpellRule } from '../strixhavenSpellRules'
 import { asArray, asObject } from './shared'
 
@@ -64,6 +65,7 @@ export type FeatOptionStep =
   | { kind: 'spellcastingAbility'; label: string; from: string[] }
   | { kind: 'featVariant'; label: string; options: string[] }
   | { kind: 'optionalFeature'; label: string; featureType: string; count: number }
+  | { kind: 'weaponMastery'; label: string }
   | { kind: 'expertise'; label: string }
 
 // ── Filter parser ─────────────────────────────────────────────────────────────
@@ -143,6 +145,15 @@ function spellStepLabel(count: number, filter: string): string {
  * Returns [] for feats with no follow-up choices required.
  */
 export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOptionStep[] {
+  if (isRevisedWeaponMaster(feat)) {
+    const rule = getRevisedWeaponMasterRule(feat)
+    return rule
+      ? [
+          { kind: 'weaponMastery', label: 'Choose a proficient weapon to master' },
+          { kind: 'abilityScore', label: 'Choose an ability score to increase', from: rule.from },
+        ]
+      : []
+  }
   if (getCoreFeatSpellKind(feat)) {
     const rule = getCoreFeatSpellRule(feat)
     if (!rule) return []

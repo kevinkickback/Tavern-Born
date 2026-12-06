@@ -1,5 +1,6 @@
 import { normalizedChoiceIdPart } from '@/lib/5etools/classChoiceId'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
+import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
 import {
   formatSpellReference,
@@ -120,6 +121,7 @@ function optionsValue(options: FeatOptionSelections = {}): Options {
   const languages = names(options.languages)
   const tools = names(options.tools)
   const weapons = [...new Set(options.weapons?.map((ref) => getSpellReferenceKey(ref)))].sort()
+  const weaponMastery = options.weaponMastery && exactStartingItemUid(options.weaponMastery)
   const abilityScore = options.abilityScore && normalizeAbilityName(options.abilityScore)
   const spellcastingClass = normalizeOwnerIdentity(options.spellcastingClass)
   const optionalFeature = normalizeOwnerIdentity(options.optionalFeature)
@@ -134,6 +136,7 @@ function optionsValue(options: FeatOptionSelections = {}): Options {
     ...(languages.length && { languages }),
     ...(tools.length && { tools }),
     ...(weapons.length && { weapons }),
+    ...(weaponMastery && { weaponMastery: `${weaponMastery.name}|${weaponMastery.source}` }),
     ...(abilityScore && { abilityScore }),
     ...(optionalFeature && { optionalFeature }),
     ...(expertiseSkill && { expertiseSkill }),
@@ -146,11 +149,13 @@ export function sameFeatHistoryOptions(before: Options, after: Options) {
       ...before,
       spells: before.spells?.map((ref) => getSpellReferenceKey(ref)),
       ritualBookSpells: before.ritualBookSpells?.map((ref) => getSpellReferenceKey(ref)),
+      weaponMastery: before.weaponMastery && getSpellReferenceKey(before.weaponMastery),
     }) ===
     JSON.stringify({
       ...after,
       spells: after.spells?.map((ref) => getSpellReferenceKey(ref)),
       ritualBookSpells: after.ritualBookSpells?.map((ref) => getSpellReferenceKey(ref)),
+      weaponMastery: after.weaponMastery && getSpellReferenceKey(after.weaponMastery),
     })
   )
 }

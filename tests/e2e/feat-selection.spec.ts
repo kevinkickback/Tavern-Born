@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
-import { parseBackgrounds, parseFeats } from '@/lib/5etools/parsers/basic'
+import { parseBackgrounds, parseFeats, parseItems } from '@/lib/5etools/parsers/basic'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { parseRaces } from '@/lib/5etools/parsers/races'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
@@ -803,6 +803,84 @@ for (const [edition, core] of [
     await expect(page.getByText('Rune Shaper', { exact: true }).first()).toBeVisible()
   })
 }
+
+test('revised Weapon Master changes the mastered weapon while retaining the ability increase', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+  const source = 'XPHB'
+  const load = (file: string) => JSON.parse(readFileSync(file, 'utf8'))
+  const monk = parseClassDocument(load('data/class/class-monk.json'), 'class/class-monk.json')
+  const weaponMaster = parseFeats(load('data/feats.json')).find(
+    ({ name, source: printing }) => name === 'Weapon Master' && printing === source,
+  )!
+  const itemsBase = (parseItems(load('data/items-base.json')) as GameData['itemsBase']).filter(
+    ({ name, source: printing }) =>
+      printing === source && ['Quarterstaff', 'Dagger', 'Greatsword'].includes(name),
+  )
+  const character = makeCharacterFixture({
+    name: 'Weapon Master setup',
+    originSystem: '2024',
+    allowedSources: [source],
+    classProgression: [{ name: 'Monk', source, levels: 4 }],
+    proficiencies: { ...makeCharacterFixture().proficiencies, weapons: ['Simple weapons'] },
+  })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'revised-weapon-master-setup',
+    characters: [character],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      feats: [weaponMaster],
+      itemsBase,
+      classes: monk.classes as Class5e[],
+      classFeatures: monk.classFeatures as ClassFeature[],
+      sources: [
+        { abbreviation: source, name: 'Player’s Handbook (2024)', year: 2024, group: 'core' },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.goto('/#/feats')
+  await page.getByRole('button', { name: 'Add Feat', exact: true }).click()
+  await page.getByRole('button', { name: 'Choose an ASI Feat' }).click()
+  const picker = page.getByRole('dialog', { name: /Select ASI Feat · Monk · Level 4/ })
+  await picker.locator('button[aria-pressed]').filter({ hasText: 'Weapon Master' }).click()
+  await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Configure: Weapon Master' })
+  const chooseWeapon = async (name: RegExp) => {
+    await setup.getByRole('combobox', { name: 'Mastered weapon' }).click()
+    await expect(page.getByRole('option', { name: /Greatsword/ })).toHaveCount(0)
+    await page.getByRole('option', { name }).click()
+    await setup.getByRole('button', { name: 'Next', exact: true }).click()
+  }
+  await expect(setup.getByText('You can change this weapon after a Long Rest.')).toBeVisible()
+  await chooseWeapon(/^Quarterstaff/)
+  await setup.getByRole('button', { name: 'Dexterity', exact: true }).click()
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(setup).toBeHidden()
+  const tile = page.locator('[data-slot="feat-tile"]').filter({ hasText: 'Weapon Master' })
+  await expect(tile).toContainText('Mastered Quarterstaff')
+  await page.getByRole('button', { name: 'Edit Setup', exact: true }).click()
+  await page
+    .getByRole('alertdialog', { name: 'Edit feat setup?' })
+    .getByRole('button', { name: 'Continue' })
+    .click()
+  await chooseWeapon(/^Dagger/)
+  await expect(setup.getByRole('button', { name: 'Strength', exact: true })).toHaveCount(0)
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(setup).toBeHidden()
+  await expect(tile).toContainText('Mastered Dagger')
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.feats[0]?.options).toEqual({
+    abilityScore: 'dex',
+    weaponMastery: `Dagger|${source}`,
+  })
+})
 
 test('revised Magic Initiate can use a second earned slot and remove just that copy', async ({
   page,

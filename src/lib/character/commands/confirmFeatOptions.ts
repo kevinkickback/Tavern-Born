@@ -5,6 +5,10 @@ import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { getInheritedFeatSpellRule } from '@/lib/5etools/inheritedFeatSpellRules'
+import {
+  getRevisedWeaponMasterRule,
+  isRevisedWeaponMaster,
+} from '@/lib/5etools/revisedWeaponMasterRules'
 import { getStrixhavenSpellRule, isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
 import {
   hasCurrentArcanaFeatOwner,
@@ -51,6 +55,7 @@ import {
   hasCompleteInheritedFeatOptions,
 } from '@/lib/character/inheritedFeatCasting'
 import { hasSameMagicInitiateFoundation } from '@/lib/character/magicInitiateProgression'
+import { validateRevisedWeaponMasterOption } from '@/lib/character/revisedWeaponMaster'
 import type { ToolProficiencyPools } from '@/lib/character/toolProficiencyChoices'
 import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
 import type { Feat5e, Spell5e } from '@/types/5etools'
@@ -96,11 +101,19 @@ export function confirmFeatOptionsCommand(
   const arcana = isArcanaFeatCastingTarget(requested)
   const coreSpellSetup = isCoreFeatSpellSetupTarget(character, requested)
   const proficiencyFeat = hasAuditedFeatProficiencyTarget(requested)
+  const weaponMastery = isRevisedWeaponMaster(requested)
   const nativeHuman = character.provenance.choices.some(
     (choice) => choice.id === requested.provenanceChoiceId && isRevisedHumanFeatAddress(choice),
   )
   const needsOwner =
-    fixed || runeShaper || inherited || arcana || coreSpellSetup || proficiencyFeat || nativeHuman
+    fixed ||
+    runeShaper ||
+    inherited ||
+    arcana ||
+    coreSpellSetup ||
+    proficiencyFeat ||
+    nativeHuman ||
+    weaponMastery
   const owner = needsOwner ? resolveFeatSetupOwner(character, feats, requested) : undefined
   const authority = skilled
     ? getSkilledSkillAuthority(
@@ -121,6 +134,29 @@ export function confirmFeatOptionsCommand(
     throw new RangeError(
       'This feat changed while setup was open. Reopen it to use the current choices.',
     )
+  if (weaponMastery && Object.keys(selections).length) {
+    const rule = owner?.data && getRevisedWeaponMasterRule(owner.data)
+    if (
+      !rule?.from.includes(selections.abilityScore ?? '') ||
+      Object.keys(selections).some((key) => key !== 'abilityScore' && key !== 'weaponMastery') ||
+      !owner?.data ||
+      !lookups ||
+      !hasCurrentFeatCastingOwner(character, owner, lookups) ||
+      !validateRevisedWeaponMasterOption(
+        owner.data,
+        effectiveCharacter,
+        selections.weaponMastery,
+        catalogs ?? lookups.classChoiceFeatureCatalogs,
+      )
+    )
+      throw new RangeError(
+        'Choose Strength or Dexterity and a currently proficient weapon with a mastery property.',
+      )
+    if (current?.weaponMastery && current.abilityScore !== selections.abilityScore)
+      throw new RangeError(
+        'Changing the mastered weapon keeps the original ability score increase.',
+      )
+  }
   if (
     nativeHuman &&
     Object.keys(selections).length &&

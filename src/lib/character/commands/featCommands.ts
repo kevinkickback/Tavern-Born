@@ -5,6 +5,7 @@ import {
 } from '@/lib/5etools/arcanaFeatSpellRules'
 import { isClassicWeaponMaster, isResilientFeat } from '@/lib/5etools/featProficiencyRules'
 import { buildSpellLookup } from '@/lib/5etools/lookups'
+import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
@@ -667,6 +668,16 @@ export function commitFeatOptionsCommand(
     throw new RangeError('Replace Magic Initiate spells through Level Up.')
   if (selections.weapons?.length && !isClassicWeaponMaster(feat))
     throw new RangeError('Weapon proficiency choices require the classic Weapon Master feat.')
+  if (
+    selections.weaponMastery !== undefined &&
+    (character.originSystem !== '2024' ||
+      !isRevisedWeaponMaster(feat) ||
+      !['str', 'dex'].includes(selections.abilityScore ?? '') ||
+      !exactStartingItemUid(selections.weaponMastery))
+  )
+    throw new RangeError(
+      'A mastered weapon requires the revised Weapon Master feat and its ability score increase.',
+    )
   const expertiseSkill = normalizeKey(selections.expertiseSkill)
   if (typeof selections.expertiseSkill === 'string') {
     if (!ALL_SKILLS.includes(expertiseSkill))

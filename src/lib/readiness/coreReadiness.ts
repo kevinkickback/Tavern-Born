@@ -4,6 +4,7 @@ import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRu
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
+import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
 import { isPointBuyComplete } from '@/lib/calculations/abilityScoreMethods'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
@@ -483,7 +484,8 @@ export function validateFeatSetup(
         isAuthoredFeatSpellSetupTarget(character, feat.target) ||
         isCoreFeatSpellSetupTarget(character, feat.target) ||
         isArcanaFeatCastingTarget(feat.target) ||
-        hasAuditedFeatProficiencyTarget(feat.target)
+        hasAuditedFeatProficiencyTarget(feat.target) ||
+        isRevisedWeaponMaster(feat.target)
           ? getFeatSetupStatus(
               character,
               character,
