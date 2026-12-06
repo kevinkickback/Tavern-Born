@@ -10,6 +10,7 @@ import {
   isSourceQualifiedSpellReference,
 } from '@/lib/calculations/spellIdentity'
 import { SPECIAL_SPELL_PROFILE_ID } from '@/lib/calculations/spellProfiles.constants'
+import { classLevelGainKey } from '@/lib/character/classLevelGainHistory'
 import {
   getFeatOptionGrantName,
   getFeatOptionSourceTag,
@@ -20,12 +21,14 @@ import {
   isSameGrantSource,
 } from '@/lib/character/commands/featCommandIdentity'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
+import { getMagicInitiateEarnedGains } from '@/lib/character/magicInitiateProgression'
 import type { Character, FeatOptionSelections } from '@/types/character'
 import {
   getEarnedMagicInitiateId,
   getFeatSelectionKey,
   getSelectedFeatOwnerKey,
   hasEarnedMagicInitiateId,
+  isRevisedMagicInitiate,
 } from './featSelectionIdentity'
 import { normalizeKey, normalizeOwnerIdentity } from './normalization'
 import { hasInvalidRevisedRacialFeatGrants } from './revisedHumanFeatIdentity'
@@ -198,7 +201,37 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
   }
 
   const setupOwners = getFeatSetupOwners(character, [])
+  const earnedMagicInitiateGains = getMagicInitiateEarnedGains(character)
+  const validMagicInitiateProgression = new Set<FeatOptionSelections>()
   for (const { target, options } of setupOwners) {
+    if (
+      options?.magicInitiateReplacements?.length &&
+      character.originSystem === '2024' &&
+      isRevisedMagicInitiate(target)
+    ) {
+      const ordered = options.magicInitiateReplacements
+        .map((row) => ({
+          row,
+          gain: earnedMagicInitiateGains.get(classLevelGainKey(row)),
+        }))
+        .sort((left, right) => (left.gain?.characterLevel ?? 0) - (right.gain?.characterLevel ?? 0))
+      const spells = new Set(options.spells?.map((ref) => getSpellReferenceKey(ref)))
+      const spellNames = new Set(options.spells?.map((ref) => getSpellNameKey(ref)))
+      if (
+        ordered.every(({ row, gain }) => {
+          const { from, to } = row
+          const fromKey = getSpellReferenceKey(from)
+          const toKey = getSpellReferenceKey(to)
+          if (!gain || !spells.has(fromKey) || spellNames.has(getSpellNameKey(to))) return false
+          spells.delete(fromKey)
+          spells.add(toKey)
+          spellNames.delete(getSpellNameKey(from))
+          spellNames.add(getSpellNameKey(to))
+          return true
+        })
+      )
+        validMagicInitiateProgression.add(options)
+    }
     if (options?.ritualBookSpells?.length) {
       const references = [...(options.spells ?? []), ...options.ritualBookSpells]
       if (
@@ -235,6 +268,33 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
     )
       invalid.push(['provenance', 'proficiencies', 'weapons'])
   }
+  const checkReplacements = (options: FeatOptionSelections | undefined, path: Path) => {
+    if (options?.magicInitiateReplacements?.length && !validMagicInitiateProgression.has(options))
+      invalid.push([...path, 'magicInitiateReplacements'])
+  }
+  for (const field of ['feats', 'specialFeats'] as const)
+    character[field]?.forEach(({ options }, index) => {
+      checkReplacements(options, [field, index, 'options'])
+    })
+  character.classFeatChoices?.forEach((choice, index) => {
+    choice.feats.forEach(({ options }, featIndex) => {
+      checkReplacements(options, ['classFeatChoices', index, 'feats', featIndex, 'options'])
+    })
+  })
+  for (const [key, options] of Object.entries(character.fixedFeatOptions ?? {}))
+    checkReplacements(options, ['fixedFeatOptions', key])
+  character.provenance.choices.forEach((choice, index) => {
+    choice.selectedRefs?.forEach(({ options }, refIndex) => {
+      checkReplacements(options, [
+        'provenance',
+        'choices',
+        index,
+        'selectedRefs',
+        refIndex,
+        'options',
+      ])
+    })
+  })
   const seenExpertiseGrants = new Set<string>()
   const seenLinkedGrants = new Set<string>()
   const inspect = (tag: SourceTag, domain: string, key: string, path: Path) => {

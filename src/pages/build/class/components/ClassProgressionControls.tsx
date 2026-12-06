@@ -3,6 +3,7 @@ import { type ReactNode, useId, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ArcaneWarriorReplacementFields } from '@/components/character/ArcaneWarriorReplacementFields'
 import { ClassToAddSelect } from '@/components/character/ClassToAddSelect'
+import { MagicInitiateReplacementFields } from '@/components/character/MagicInitiateReplacementFields'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -55,6 +56,8 @@ import {
   type LevelUpHitPointChoice,
 } from '@/lib/character/commands/classCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import type { MagicInitiateReplacementRequest } from '@/lib/character/commands/magicInitiateReplacement'
+import { getMagicInitiateReplacementChoices } from '@/lib/character/coreFeatCasting'
 import {
   getMysticDisciplineReplacementOptions,
   getMysticDisciplineSlotKey,
@@ -116,6 +119,7 @@ export function ClassProgressionControls({
   const [disciplineFrom, setDisciplineFrom] = useState('')
   const [disciplineTo, setDisciplineTo] = useState('')
   const [arcaneReplacement, setArcaneReplacement] = useState<ArcaneWarriorReplacementRequest>()
+  const [magicInitiate, setMagicInitiate] = useState<MagicInitiateReplacementRequest[]>([])
   const controlsRef = useRef<HTMLFieldSetElement>(null)
   const dialogOpener = useRef<HTMLButtonElement>(null)
   const ignoreRestrictionsId = useId()
@@ -123,6 +127,10 @@ export function ClassProgressionControls({
 
   if (!character || !calculationContext || !entry) return children({})
   const cantripOptions = getArcaneWarriorReplacementOptions(
+    character,
+    calculationContext.lookups.primary,
+  )
+  const magicInitiateOptions = getMagicInitiateReplacementChoices(
     character,
     calculationContext.lookups.primary,
   )
@@ -218,12 +226,25 @@ export function ClassProgressionControls({
     hpChoice: LevelUpHitPointChoice,
     replacement?: Omit<MysticDisciplineReplacement, 'classLevel'>,
     cantripReplacement?: ArcaneWarriorReplacementRequest,
+    magicInitiateReplacements: readonly MagicInitiateReplacementRequest[] = [],
   ) => {
     if (
       !resolvePendingClass(pending, useGameDataStore.getState().gameData?.classes ?? allClasses)
     ) {
       toast.error('Restore the current class and subclass rules before adding a level.')
       return
+    }
+    if (
+      magicInitiateReplacements.length &&
+      !hasCurrentCharacterSourceContext(
+        useCharacterStore.getState().activeCharacter,
+        character,
+        useGameDataStore.getState().gameData,
+        sourceData,
+      )
+    ) {
+      toast.error('The character or spell sources changed. Review the choices before confirming.')
+      return false
     }
     if (pending.kind === 'existing') {
       const targetIndex = classProgression.findIndex(
@@ -259,6 +280,7 @@ export function ClassProgressionControls({
           calculationContext,
           replacement,
           cantripReplacement,
+          magicInitiateReplacements,
         )
         commitProgression(applyCharacterCommandResult(character, result))
       } catch (error) {
@@ -279,6 +301,7 @@ export function ClassProgressionControls({
         calculationContext,
         undefined,
         cantripReplacement,
+        magicInitiateReplacements,
       )
       commitProgression(applyCharacterCommandResult(character, result))
       toast.success(`Added ${pending.className} (level 1).`)
@@ -302,7 +325,11 @@ export function ClassProgressionControls({
       pending.classLevel,
     )
   const beginLevelUp = (pending: PendingLevelUp) => {
-    if (!cantripOptions.length && (pending.kind !== 'existing' || !replacementOptions(pending))) {
+    if (
+      !cantripOptions.length &&
+      !magicInitiateOptions.length &&
+      (pending.kind !== 'existing' || !replacementOptions(pending))
+    ) {
       const dieResult = Math.floor(pending.hitDie / 2) + 1
       commitLevelUp(pending, {
         className: pending.className,
@@ -317,6 +344,7 @@ export function ClassProgressionControls({
     setDisciplineFrom('')
     setDisciplineTo('')
     setArcaneReplacement(undefined)
+    setMagicInitiate([])
     setPendingLevelUp(pending)
   }
 
@@ -402,7 +430,8 @@ export function ClassProgressionControls({
   )
   const replacementReady =
     (!disciplineFrom || (!!outgoing?.current.source && !!incoming)) &&
-    (!arcaneReplacement || !!arcaneReplacement.to)
+    (!arcaneReplacement || !!arcaneReplacement.to) &&
+    magicInitiate.every(({ to }) => !!to)
   const validHpDieResult =
     pendingLevelUp != null &&
     !!resolvePendingClass(pendingLevelUp) &&
@@ -467,6 +496,7 @@ export function ClassProgressionControls({
       },
       replacement,
       arcaneReplacement,
+      magicInitiate,
     )
     if (committed) setPendingLevelUp(null)
   }
@@ -683,6 +713,13 @@ export function ClassProgressionControls({
                     onChange={setArcaneReplacement}
                   />
                 </div>
+              )}
+              {magicInitiateOptions.length > 0 && (
+                <MagicInitiateReplacementFields
+                  options={magicInitiateOptions}
+                  value={magicInitiate}
+                  onChange={setMagicInitiate}
+                />
               )}
 
               <div className="rounded-md border border-border bg-workspace-pane p-4 text-center">

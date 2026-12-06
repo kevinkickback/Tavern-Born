@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { ArcaneWarriorReplacementFields } from '@/components/character/ArcaneWarriorReplacementFields'
 import { ClassToAddSelect } from '@/components/character/ClassToAddSelect'
+import { MagicInitiateReplacementFields } from '@/components/character/MagicInitiateReplacementFields'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -51,6 +52,8 @@ import {
 } from '@/lib/character/commands/classCommands'
 import type { CharacterCommandResult } from '@/lib/character/commands/commandResult'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import type { MagicInitiateReplacementRequest } from '@/lib/character/commands/magicInitiateReplacement'
+import { getMagicInitiateReplacementChoices } from '@/lib/character/coreFeatCasting'
 import {
   getMysticDisciplineReplacementOptions,
   getMysticDisciplineSlotKey,
@@ -165,6 +168,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
   const [disciplineFrom, setDisciplineFrom] = useState('')
   const [disciplineTo, setDisciplineTo] = useState('')
   const [arcaneReplacement, setArcaneReplacement] = useState<ArcaneWarriorReplacementRequest>()
+  const [magicInitiate, setMagicInitiate] = useState<MagicInitiateReplacementRequest[]>([])
   const rollId = useId()
   const ignoreRequirementsId = useId()
   const hasClass = !!character && getCharacterClassEntries(character).length > 0
@@ -236,6 +240,13 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
         : [],
     [before, character],
   )
+  const magicInitiateOptions = useMemo(
+    () =>
+      character && before
+        ? getMagicInitiateReplacementChoices(character, before.lookups.primary)
+        : [],
+    [before, character],
+  )
   const outgoing = disciplines?.outgoing.find(
     (slot) => getMysticDisciplineSlotKey(slot) === disciplineFrom,
   )
@@ -244,7 +255,8 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
   )
   const replacementReady =
     (!disciplineFrom || !!(outgoing?.current.source && incoming)) &&
-    (!arcaneReplacement || !!arcaneReplacement.to)
+    (!arcaneReplacement || !!arcaneReplacement.to) &&
+    magicInitiate.every(({ to }) => !!to)
   const draft = useMemo(() => {
     if (
       !character ||
@@ -282,6 +294,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
         before,
         replacement,
         arcaneReplacement?.to ? arcaneReplacement : undefined,
+        magicInitiate.filter(({ to }) => !!to),
       )
       const leveled = applyCharacterCommandResult(character, gain)
       const progression = getCharacterClassEntries(leveled)
@@ -401,6 +414,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
     gainMethod,
     hitDie,
     invalidated,
+    magicInitiate,
     incoming,
     raw,
     outgoing,
@@ -419,6 +433,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
           disciplineFrom,
           disciplineTo,
           arcaneReplacement,
+          magicInitiate,
         ])
       : undefined
   const editor =
@@ -460,6 +475,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
     setDisciplineFrom('')
     setDisciplineTo('')
     setArcaneReplacement(undefined)
+    setMagicInitiate([])
   }
 
   const nextStep = () => {
@@ -724,6 +740,18 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
                       options={cantripOptions}
                       value={arcaneReplacement}
                       onChange={setArcaneReplacement}
+                    />
+                  }
+                />
+              )}
+              {selected && magicInitiateOptions.length > 0 && (
+                <GuidedLevelUpItem
+                  title="Magic Initiate spell replacements"
+                  summary={
+                    <MagicInitiateReplacementFields
+                      options={magicInitiateOptions}
+                      value={magicInitiate}
+                      onChange={setMagicInitiate}
                     />
                   }
                 />

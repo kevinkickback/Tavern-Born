@@ -24,6 +24,7 @@ import {
   getClassFeatChoiceId,
   hasClassFeatSpellSetup,
 } from '@/lib/character/classFeatChoices'
+import { hasSameMagicInitiateFoundation } from '@/lib/character/magicInitiateProgression'
 import {
   getSavedRevisedMagicInitiateOwners,
   revisedMagicInitiateListCount,
@@ -662,6 +663,8 @@ export function commitFeatOptionsCommand(
 ): CharacterCommandResult {
   if (selections.arcaneWarriorReplacements !== undefined)
     throw new RangeError('Replace Arcane Warrior cantrips through Level Up.')
+  if (selections.magicInitiateReplacements !== undefined)
+    throw new RangeError('Replace Magic Initiate spells through Level Up.')
   if (selections.weapons?.length && !isClassicWeaponMaster(feat))
     throw new RangeError('Weapon proficiency choices require the classic Weapon Master feat.')
   const expertiseSkill = normalizeKey(selections.expertiseSkill)
@@ -695,6 +698,8 @@ export function commitFeatOptionsCommand(
       Object.keys(selections).length
     )
       selections = { ...selections, arcaneWarriorReplacements: previous.arcaneWarriorReplacements }
+    if (previous.magicInitiateReplacements && hasSameMagicInitiateFoundation(previous, selections))
+      selections = { ...selections, magicInitiateReplacements: previous.magicInitiateReplacements }
     const retracted = retractFeatOptionsCommand(character, ledger, feat, previous)
     return commitResolvedFeatOptions(
       applyResult(character, retracted),

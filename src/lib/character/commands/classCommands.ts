@@ -30,11 +30,17 @@ import { reconcileHitDiceUsed } from '@/lib/calculations/hitDice'
 import { reconcileSkillExpertise } from '@/lib/calculations/skills'
 import { toClassProfileId } from '@/lib/calculations/spellProfiles.constants'
 import { retainArcaneWarriorReplacements } from '@/lib/character/arcanaFeatCasting'
+import { classLevelGainKey, retainClassLevelGains } from '@/lib/character/classLevelGainHistory'
 import {
   replaceFeatSelectionsCommand,
   retractFeatOptionsCommand,
 } from '@/lib/character/commands/featCommands'
 import { retainEarnedManagedClassSpells } from '@/lib/character/commands/managedClassSpellCommands'
+import {
+  getMagicInitiateAcquisitionDeadlines,
+  getMagicInitiateEarnedGains,
+  retainMagicInitiateReplacements,
+} from '@/lib/character/magicInitiateProgression'
 import type { ManagedClassSpellContext } from '@/lib/character/managedClassSpells'
 import { retainMysticDisciplineReplacements } from '@/lib/character/mysticDisciplineHistory'
 import { verifyMysticDisciplineReplacement } from '@/lib/character/mysticDisciplineReplacement'
@@ -87,6 +93,11 @@ import type { CharacterCommandResult } from './commandResult'
 import { reconcileExpertiseOwnership } from './expertiseCommands'
 import { getFeatSelectionKey } from './featCommandIdentity'
 import { applyCharacterCommandResult } from './featCommandSupport'
+import {
+  type MagicInitiateReplacementRequest,
+  storeMagicInitiateReplacements,
+  verifyMagicInitiateReplacements,
+} from './magicInitiateReplacement'
 import { projectProficiencyCommandResult } from './proficiencyProjection'
 
 export interface ClassSelectionEntity {
@@ -616,23 +627,11 @@ export function applyClassProgressionUpdate(
     }
   }
 
-  const newTotalLevel = nextProgression.reduce((sum, entry) => sum + entry.levels, 0)
-  const previousTotalLevel = previousProgression.reduce((sum, entry) => sum + entry.levels, 0)
-  const retainedHitPointGains = (character.hitPointGains ?? []).filter((gain) => {
-    const matchingEntry = nextProgression.find(
-      (entry) => entry.name === gain.className && entry.source === gain.classSource,
-    )
-    return matchingEntry != null && gain.classLevel <= matchingEntry.levels
-  })
-  const hitPointGains =
-    newTotalLevel < previousTotalLevel
-      ? retainedHitPointGains
-          .sort((a, b) => a.characterLevel - b.characterLevel)
-          .map((gain, index, gains) => ({
-            ...gain,
-            characterLevel: newTotalLevel - gains.length + index + 1,
-          }))
-      : retainedHitPointGains
+  const hitPointGains = retainClassLevelGains(
+    character,
+    nextProgression,
+    getMagicInitiateAcquisitionDeadlines(character),
+  )
   const classChoiceSelections = reconcileClassChoiceSelections(
     character.classChoiceSelections,
     nextProgression,
@@ -667,10 +666,14 @@ export function applyClassProgressionUpdate(
   })
   provenanceUpdate = applyAsiChoices(provenanceUpdate, asiChoices)
 
-  const removedGain = retainedHitPointGains.length !== (character.hitPointGains?.length ?? 0)
+  const removedGain = hitPointGains.length !== (character.hitPointGains?.length ?? 0)
+  const retainedMagicInitiateGains = new Map(
+    hitPointGains.map((gain) => [classLevelGainKey(gain), gain.characterLevel]),
+  )
   const retainFeat = <T extends Feat>(feat: T): T => {
-    if (!isArcaneWarrior(feat.name, feat.source)) return feat
-    const options = retainArcaneWarriorReplacements(feat.options, hitPointGains)
+    const options = isArcaneWarrior(feat.name, feat.source)
+      ? retainArcaneWarriorReplacements(feat.options, hitPointGains)
+      : retainMagicInitiateReplacements(feat.options, retainedMagicInitiateGains)
     return options === feat.options ? feat : { ...feat, options }
   }
   const characterPatch: Partial<Character> = {
@@ -697,6 +700,35 @@ export function applyClassProgressionUpdate(
     managedClassSpellRevision: workingCharacter.managedClassSpellRevision,
     proficiencies: classChoiceGrants.proficiencies,
     abilityScores: workingCharacter.abilityScores,
+  }
+  if (removedGain) {
+    const retainOptions = (options: Feat['options']) =>
+      retainMagicInitiateReplacements(options, retainedMagicInitiateGains)
+    if (workingCharacter.fixedFeatOptions) {
+      characterPatch.fixedFeatOptions = Object.fromEntries(
+        Object.entries(workingCharacter.fixedFeatOptions).map(([key, options]) => [
+          key,
+          retainOptions(options) ?? options,
+        ]),
+      )
+    }
+    provenanceUpdate = {
+      ...provenanceUpdate,
+      choices: provenanceUpdate.choices.map((choice) => {
+        if (
+          choice.domain !== 'feats' ||
+          !choice.selectedRefs?.some((ref) => ref.options?.magicInitiateReplacements?.length)
+        )
+          return choice
+        return {
+          ...choice,
+          selectedRefs: choice.selectedRefs.map((ref) => ({
+            ...ref,
+            options: retainOptions(ref.options),
+          })),
+        }
+      }),
+    }
   }
   if (
     character.initialClass &&
@@ -744,6 +776,7 @@ export function applyLevelUp(
   calculationContext: CharacterCalculationContext,
   disciplineReplacement?: Omit<MysticDisciplineReplacement, 'classLevel'>,
   arcaneWarriorReplacement?: ArcaneWarriorReplacementRequest,
+  magicInitiateReplacements: readonly MagicInitiateReplacementRequest[] = [],
 ): ClassCommandResult {
   const characterLevel = nextProgression.reduce((sum, entry) => sum + entry.levels, 0)
   const targetEntry = nextProgression.find(
@@ -819,6 +852,12 @@ export function applyLevelUp(
         hpChoice,
       )
     : undefined
+  const magicInitiate = verifyMagicInitiateReplacements(
+    character,
+    calculationContext.lookups.primary,
+    magicInitiateReplacements,
+    hpChoice,
+  )
 
   const progressionResult = applyClassProgressionUpdate(
     character,
@@ -851,6 +890,18 @@ export function applyLevelUp(
     Object.assign(progressionResult.characterPatch, saved.characterPatch)
     Object.assign(projectedCharacter, saved.characterPatch, { provenance: saved.provenanceUpdate })
     progressionResult.provenanceUpdate = saved.provenanceUpdate
+  }
+  if (magicInitiate.length) {
+    if (!getMagicInitiateEarnedGains(projectedCharacter).has(classLevelGainKey(gain)))
+      throw new RangeError(
+        'Restore the recorded level gains before replacing a Magic Initiate spell.',
+      )
+    const { feats, specialFeats, classFeatChoices, fixedFeatOptions, provenance } =
+      storeMagicInitiateReplacements(projectedCharacter, magicInitiate)
+    const patch = { feats, specialFeats, classFeatChoices, fixedFeatOptions }
+    Object.assign(progressionResult.characterPatch, patch)
+    Object.assign(projectedCharacter, patch, { provenance })
+    progressionResult.provenanceUpdate = provenance
   }
   if (replacement) {
     const mysticDisciplineReplacements = [

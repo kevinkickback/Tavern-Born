@@ -1537,6 +1537,18 @@ const featureSchema = z.object({
   level: finiteInteger().optional(),
 })
 
+const magicInitiateReplacementSchema = z
+  .object({
+    className: z.string().min(1),
+    classSource: z.string().min(1),
+    classLevel: finiteInteger().min(1).max(20),
+    spellLevel: z.union([z.literal(0), z.literal(1)]),
+    from: z.string().refine(isPlainSpellReference),
+    to: z.string().refine(isPlainSpellReference),
+  })
+  .strict()
+  .refine(({ from, to }) => getSpellNameKey(from) !== getSpellNameKey(to))
+
 const featOptionSelectionsSchema = z.object({
   spellcastingClass: z.string().optional(),
   spellcastingAbility: featSpellcastingAbilitySchema.optional(),
@@ -1553,6 +1565,23 @@ const featOptionSelectionsSchema = z.object({
         to: z.string().refine(isPlainSpellReference),
       }),
     )
+    .max(19)
+    .refine(
+      (rows) =>
+        new Set(
+          rows.map(({ className, classSource, classLevel }) =>
+            JSON.stringify([
+              normalizeOwnerIdentity(className),
+              normalizeOwnerIdentity(classSource),
+              classLevel,
+            ]),
+          ),
+        ).size === rows.length,
+    )
+    .optional(),
+  magicInitiateReplacements: z
+    .array(magicInitiateReplacementSchema)
+    .min(1)
     .max(19)
     .refine(
       (rows) =>

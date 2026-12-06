@@ -21,6 +21,20 @@ export function getSavedRevisedMagicInitiateOwners(character: Character) {
   ]
 }
 
+export function hasMagicInitiateSpellChange(feat: Feat5e) {
+  if (getCoreFeatSpellRule(feat)?.kind !== 'revised-initiate') return false
+  const declarations = asArray(feat.entries)
+    .map(asObject)
+    .filter(({ type, name }) => type === 'entries' && name === 'Spell Change')
+  if (declarations.length !== 1) return false
+  const entries = asArray(declarations[0].entries)
+  return (
+    entries.length === 1 &&
+    entries[0] ===
+      'Whenever you gain a new level, you can replace one of the spells you chose for this feat with a different spell of the same level from the chosen spell list.'
+  )
+}
+
 function hasAuthoredRepeat(feat: Feat5e) {
   if (feat.repeatable !== true) return false
   const declaration = asArray(feat.entries)

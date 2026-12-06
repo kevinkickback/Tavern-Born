@@ -13,6 +13,7 @@ import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { hasUniqueSpellRouteSource } from '@/lib/5etools/spellRouteSources'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
 import {
+  formatSpellReference,
   getSpellNameKey,
   getSpellReferenceKey,
   isSourceQualifiedSpellReference,
@@ -34,8 +35,9 @@ import {
 } from './commands/featCommandIdentity'
 import { hasCurrentFeatCastingOwner } from './featCastingOwner'
 import { getFeatSetupOwners } from './featSetupOwners'
+import { replayMagicInitiateSpells } from './magicInitiateProgression'
 import { isPlainSpellReference } from './managedClassSpellIdentity'
-import { getRevisedMagicInitiateLists } from './revisedMagicInitiate'
+import { getRevisedMagicInitiateLists, hasMagicInitiateSpellChange } from './revisedMagicInitiate'
 
 export function isCoreFeatSpellListOption(
   character: Character,
@@ -179,7 +181,7 @@ export function resolveCoreFeatSpellCasting(
   const allowed = new Set<string>([
     'spells',
     isRevisedRitual ? 'abilityScore' : 'spellcastingClass',
-    ...(isRevisedInitiate ? ['spellcastingAbility'] : []),
+    ...(isRevisedInitiate ? ['spellcastingAbility', 'magicInitiateReplacements'] : []),
     ...(rule.kind === 'classic-ritual' ? ['ritualBookSpells'] : []),
   ])
   if (Object.keys(options).some((key) => !allowed.has(key))) return
@@ -239,8 +241,18 @@ export function resolveCoreFeatSpellCasting(
   const choices = list?.spellChoices ?? []
   const classicRitual = rule.kind === 'classic-ritual'
   if (classicRitual && references.length !== 2) return
+  const canSwap = isRevisedInitiate && hasMagicInitiateSpellChange(feat)
+  const replacement = canSwap
+    ? replayMagicInitiateSpells(character, options, (reference) => {
+        const spell = resolveExact(reference)
+        if (!spell) return undefined
+        return choices.some((choice) => matchesCoreFeatChoice(character, feat, spell, choice))
+          ? spell.level
+          : null
+      })
+    : undefined
   const matched = choices.map(() => [] as string[])
-  for (const reference of references) {
+  for (const reference of replacement ? replacement.available : references) {
     const spell = resolveExact(reference)
     const chosen = spell
       ? choices.findIndex((choice) => matchesCoreFeatChoice(character, feat, spell, choice))
@@ -271,6 +283,7 @@ export function resolveCoreFeatSpellCasting(
     cantrips: choices.flatMap((choice, index) => (choice.isCantrip ? matched[index] : [])),
     leveled,
     complete,
+    canReplace: replacement?.current === true && complete,
   }
 }
 
@@ -285,6 +298,48 @@ export function isCoreFeatSpellSetupTarget(character: Character, target: FeatOpt
       normalizeOwnerIdentity(character.backgroundSource) === 'aag'
     )
   )
+}
+
+export function getMagicInitiateReplacementChoices(character: Character, lookups: EntityLookupSet) {
+  if (character.originSystem !== '2024') return []
+  const feats = (lookups.featExpertiseFeats ?? Object.values(lookups.featsByKey ?? {})).filter(
+    (feat) => getCoreFeatSpellKind(feat) === 'revised-initiate',
+  )
+  if (feats.length !== 1 || !hasMagicInitiateSpellChange(feats[0])) return []
+  const [feat] = feats
+  const spells = Object.values(lookups.spellsByKey ?? {})
+  return getFeatSetupOwners(character, feats).flatMap((owner) => {
+    const { target, options, focusKey } = owner
+    if (!options || !owner.data || !hasCurrentFeatCastingOwner(character, owner, lookups)) return []
+    const casting = resolveCoreFeatSpellCasting(character, target, feat, options, lookups)
+    if (!casting || !('spellList' in casting) || !casting.spellList || !casting.canReplace)
+      return []
+    const { spellList } = casting
+    const names = new Set(
+      [...casting.cantrips, ...casting.leveled].map((ref) => getSpellNameKey(ref)),
+    )
+    const optionsByLevel = ([0, 1] as const)
+      .map((spellLevel) => {
+        const incoming = [
+          ...new Set(
+            spells
+              .filter(
+                (spell) =>
+                  spell.level === spellLevel &&
+                  !names.has(getSpellNameKey(spell.name)) &&
+                  isCoreFeatSpellListOption(character, feat, spell, spellList),
+              )
+              .map(({ name, source }) => formatSpellReference(name, source)),
+          ),
+        ].sort()
+        const outgoing = spellLevel === 0 ? casting.cantrips : casting.leveled
+        return { spellLevel, incoming, outgoing }
+      })
+      .filter(({ incoming }) => incoming.length > 0)
+    return optionsByLevel.length
+      ? [{ target, options, focusKey, list: spellList, optionsByLevel }]
+      : []
+  })
 }
 
 export function projectCoreFeatSpells(

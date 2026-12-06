@@ -11,6 +11,7 @@ export function advanceClassLevel(
   context: CharacterCalculationContext,
   replacement?: Parameters<typeof applyLevelUp>[5],
   arcaneWarriorReplacement?: Parameters<typeof applyLevelUp>[6],
+  magicInitiateReplacements?: Parameters<typeof applyLevelUp>[7],
 ) {
   const progression = getCharacterClassEntries(character)
   const matches = (entry: { name: string; source: string }) =>
@@ -26,6 +27,7 @@ export function advanceClassLevel(
       context,
       replacement,
       arcaneWarriorReplacement,
+      magicInitiateReplacements,
     )
   }
   if (hitPoints.classLevel !== 1 || !progression.length || !matches(rules)) {
@@ -53,6 +55,7 @@ export function advanceClassLevel(
     context,
     undefined,
     arcaneWarriorReplacement,
+    magicInitiateReplacements,
   )
   return { ...gain, characterPatch: { ...multiclass.characterPatch, ...gain.characterPatch } }
 }

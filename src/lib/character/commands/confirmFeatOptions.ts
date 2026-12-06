@@ -50,6 +50,7 @@ import {
   getInheritedSpellAbility,
   hasCompleteInheritedFeatOptions,
 } from '@/lib/character/inheritedFeatCasting'
+import { hasSameMagicInitiateFoundation } from '@/lib/character/magicInitiateProgression'
 import type { ToolProficiencyPools } from '@/lib/character/toolProficiencyChoices'
 import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
 import type { Feat5e, Spell5e } from '@/types/5etools'
@@ -312,7 +313,17 @@ function canConfirmCoreSpellChoices(
   selections: FeatOptionSelections,
   lookups: EntityLookupSet,
 ) {
-  const casting = resolveCoreFeatSpellCasting(character, target, feat, selections, lookups)
+  const magicInitiateReplacements =
+    current?.magicInitiateReplacements && hasSameMagicInitiateFoundation(current, selections)
+      ? current.magicInitiateReplacements
+      : undefined
+  const casting = resolveCoreFeatSpellCasting(
+    character,
+    target,
+    feat,
+    magicInitiateReplacements ? { ...selections, magicInitiateReplacements } : selections,
+    lookups,
+  )
   return (
     !!casting &&
     (casting.complete ||

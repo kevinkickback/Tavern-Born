@@ -21,6 +21,7 @@ import type {
   PendingPlayerHistoryEntry,
 } from '@/types/characterHistory'
 import { getClassAdvancementHistorySlot } from './characterFeatHistory'
+import { classLevelGainKey } from './classLevelGainHistory'
 import { type FeatOptionTarget, getFeatOptionOwnerKey } from './commands/featCommandIdentity'
 import { getResilientSaveGrant } from './featProficiencyChoices'
 import { getFeatSetupOwners, resolveFeatSetupOwner } from './featSetupOwners'
@@ -200,6 +201,34 @@ export function captureFeatSetupHistory(
         },
       ]
     : []
+}
+
+export function captureMagicInitiateProgressionHistory(previous: Character, next: Character) {
+  const beforeOwners = new Map(
+    getFeatSetupOwners(previous, []).map((owner) => [owner.focusKey, owner]),
+  )
+  return getFeatSetupOwners(next, []).flatMap((owner) => {
+    const past = beforeOwners.get(owner.focusKey)?.options?.magicInitiateReplacements ?? []
+    const current = owner.options?.magicInitiateReplacements ?? []
+    if (!past.length && !current.length) return []
+    const address = featAddress(next, owner.target)
+    if (!address) return []
+    const before = new Set(past.map(classLevelGainKey))
+    const after = new Set(current.map(classLevelGainKey))
+    return [
+      ...current.filter((row) => !before.has(classLevelGainKey(row))),
+      ...past
+        .filter((row) => !after.has(classLevelGainKey(row)))
+        .map((row) => ({ ...row, from: row.to, to: row.from })),
+    ].flatMap(({ from, to }) =>
+      captureFeatSetupHistory({
+        ...address,
+        ownerLabel: owner.label,
+        before: { spells: [from] },
+        after: { spells: [to] },
+      }),
+    )
+  })
 }
 
 export function retainCreatorFeatSetupHistory(

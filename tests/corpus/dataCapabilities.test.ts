@@ -36,6 +36,7 @@ import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { toClassProfileId } from '@/lib/calculations/spellProfiles.constants'
 import { getArcaneWarriorReplacementOptions } from '@/lib/character/arcanaFeatCasting'
 import { captureFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
+import { captureProgressionHistory } from '@/lib/character/characterProgressionHistory'
 import { changeQuickRitualUse } from '@/lib/character/characterRuntimeHistory'
 import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
@@ -63,6 +64,7 @@ import {
 import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
 import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
 import { setProfileSpells } from '@/lib/character/commands/spellCommands'
+import { getMagicInitiateReplacementChoices } from '@/lib/character/coreFeatCasting'
 import { getEpicBoonSlots, replaceEpicBoonSelection } from '@/lib/character/epicBoonSlots'
 import { getFeatProficiencyPickerPools } from '@/lib/character/featProficiencyChoices'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
@@ -1646,6 +1648,299 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         provenance: { ...reopened.provenance, feats: {} },
       }).success,
     ).toBe(false)
+  })
+
+  it('validates same-rank revised Magic Initiate replacements per owner and actual gain', () => {
+    const source = 'XPHB'
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: [source],
+      race: '',
+      background: '',
+      classProgression: [{ name: 'Fighter', source, levels: 4 }],
+    })
+    const catalog = filterCharacterGameData(gameData, base)
+    const lookups = {
+      ...buildGameDataLookups(catalog),
+      featExpertiseFeats: catalog.feats,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(catalog),
+    }
+    const magic = catalog.feats.find(
+      ({ name, source }) => name === 'Magic Initiate' && source === 'XPHB',
+    )!
+    const fighter = catalog.classes.find(
+      ({ name, source }) => name === 'Fighter' && source === 'XPHB',
+    )!
+    const sage = catalog.backgrounds.find(
+      ({ name, source }) => name === 'Sage' && source === 'XPHB',
+    )!
+    const calculate = (actor: Character, current = lookups) =>
+      createCharacterCalculationContext(actor, current, gameData.lookups)
+    const scholar = applyCharacterCommandResult(
+      base,
+      applyBackgroundSelectionCommand(base, base.provenance, sage, [], lookups.itemLookup),
+    )
+    const owner = {
+      name: magic.name,
+      source,
+      className: 'Fighter',
+      classSource: source,
+      classLevel: 4,
+    }
+    const selected = applyCharacterCommandResult(
+      scholar,
+      replaceFeatSelectionsCommand(scholar, scholar.provenance, [owner]),
+    )
+    const configure = (actor: Character, target: FeatOptionTarget, picks: FeatOptionSelections) =>
+      applyCharacterCommandResult(
+        actor,
+        confirmFeatOptionsCommand(actor, target, {}, picks, {
+          feats: catalog.feats,
+          spells: catalog.spells,
+          lookups,
+          catalogs: lookups.classChoiceFeatureCatalogs,
+          effectiveCharacter: calculate(actor).character,
+        }),
+      )
+    const druid = configure(
+      selected,
+      { ...selected.feats[0], selectionKind: 'ordinary' },
+      {
+        spellcastingClass: 'Druid Spells',
+        spellcastingAbility: 'wis',
+        spells: ['Druidcraft|XPHB', 'Guidance|XPHB', 'Goodberry|XPHB'],
+      },
+    )
+    const trained = configure(
+      druid,
+      { name: magic.name, source, fixedGrant: true, grantVariant: 'wizard' },
+      {
+        spellcastingClass: 'Wizard Spells',
+        spellcastingAbility: 'cha',
+        spells: ['Fire Bolt|XPHB', 'Mage Hand|XPHB', 'Magic Missile|XPHB'],
+      },
+    )
+    const options = getMagicInitiateReplacementChoices(trained, lookups)
+    const druidChoice = options.find(({ list }) => list === 'Druid')!
+    const wizardChoice = options.find(({ list }) => list === 'Wizard')!
+    const cantrip = {
+      ownerKey: druidChoice.focusKey,
+      from: 'Druidcraft|XPHB',
+      to: 'Shillelagh|XPHB',
+    }
+    const spell = { ownerKey: wizardChoice.focusKey, from: 'Magic Missile|XPHB', to: 'Shield|XPHB' }
+    const gain = (actor: Character, level: number, changes: (typeof cantrip)[] = []) => {
+      const leveled = applyCharacterCommandResult(
+        actor,
+        advanceClassLevel(
+          actor,
+          fighter,
+          {
+            className: 'Fighter',
+            classSource: source,
+            classLevel: level,
+            hitDie: 10,
+            dieResult: 6,
+            method: 'average',
+          },
+          calculate(actor),
+          undefined,
+          undefined,
+          changes,
+        ),
+      )
+      return characterPersistenceSchema.parse({
+        ...leveled,
+        history: appendCharacterHistory(actor.history, captureProgressionHistory(actor, leveled)),
+      })
+    }
+    expect(() => gain(trained, 5, [{ ...cantrip, to: 'Entangle|XPHB' }])).toThrow(/same level/)
+    expect(() => gain(trained, 5, [cantrip, cantrip])).toThrow(/at most one spell/)
+    expect(() => gain(trained, 6, [cantrip])).toThrow(/exactly one/)
+    const fifth = gain(trained, 5, [cantrip, spell])
+    expect(characterPersistenceSchema.safeParse({ ...fifth, hitPointGains: [] }).success).toBe(
+      false,
+    )
+    const [fifthGain] = fifth.hitPointGains!
+    for (const invalidHistory of [
+      [{ ...fifthGain, characterLevel: 7 }],
+      [fifthGain, fifthGain],
+      [fifthGain, { ...fifthGain, className: 'Rogue', classLevel: 1 }],
+    ]) {
+      expect(
+        characterPersistenceSchema.safeParse({ ...fifth, hitPointGains: invalidHistory }).success,
+      ).toBe(false)
+    }
+    const [gainedFeat] = fifth.feats
+    const [replacement] = gainedFeat.options!.magicInitiateReplacements!
+    for (const invalidReplacement of [
+      { ...replacement, to: 'Guidance|PHB' },
+      { ...replacement, classLevel: 3 },
+      { ...replacement, classLevel: 7 },
+    ]) {
+      const hitPointGains = [fifthGain]
+      if (invalidReplacement.classLevel !== 5) {
+        hitPointGains.push({
+          ...fifthGain,
+          classLevel: invalidReplacement.classLevel,
+          characterLevel: invalidReplacement.classLevel,
+        })
+      }
+      expect(
+        characterPersistenceSchema.safeParse({
+          ...fifth,
+          hitPointGains,
+          feats: [
+            {
+              ...gainedFeat,
+              options: { ...gainedFeat.options, magicInitiateReplacements: [invalidReplacement] },
+            },
+          ],
+        }).success,
+      ).toBe(false)
+    }
+    const rogue = catalog.classes.find((row) => row.name === 'Rogue' && row.source === source)!
+    const multiclass = applyCharacterCommandResult(
+      trained,
+      advanceClassLevel(
+        trained,
+        rogue,
+        {
+          className: rogue.name,
+          classSource: source,
+          classLevel: 1,
+          hitDie: 8,
+          dieResult: 5,
+          method: 'average',
+        },
+        calculate(trained),
+        undefined,
+        undefined,
+        [cantrip],
+      ),
+    )
+    expect(characterPersistenceSchema.safeParse(multiclass).success).toBe(true)
+    const priorAcquisition = {
+      ...multiclass,
+      classProgression: [
+        ...trained.classProgression,
+        { name: 'Rogue', source, levels: 2 },
+        { name: 'Wizard', source, levels: 1 },
+      ],
+      hitPointGains: [
+        { ...fifthGain, classLevel: 3, characterLevel: 5 },
+        { ...multiclass.hitPointGains![0], classLevel: 2, characterLevel: 6 },
+      ],
+      feats: [
+        {
+          ...gainedFeat,
+          options: {
+            ...gainedFeat.options,
+            magicInitiateReplacements: [{ ...replacement, className: 'Rogue', classLevel: 2 }],
+          },
+        },
+      ],
+    }
+    expect(characterPersistenceSchema.safeParse(priorAcquisition).success).toBe(false)
+    const sparse = gain(
+      {
+        ...multiclass,
+        hitPointGains: [
+          { ...fifthGain, classLevel: 2, characterLevel: 2 },
+          ...multiclass.hitPointGains!,
+        ],
+      },
+      5,
+      [{ ...cantrip, from: 'Guidance|XPHB', to: 'Thorn Whip|XPHB' }],
+    )
+    const sparseLowered = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        sparse,
+        applyLevelDown(sparse, sparse.provenance, calculate(sparse), rogue),
+      ),
+    )
+    expect(
+      sparseLowered.hitPointGains?.map(({ classLevel, characterLevel }) => [
+        classLevel,
+        characterLevel,
+      ]),
+    ).toEqual([
+      [2, 2],
+      [5, 5],
+    ])
+    expect(sparseLowered.feats[0].options?.magicInitiateReplacements?.map(({ to }) => to)).toEqual([
+      'Thorn Whip|XPHB',
+    ])
+    expect(
+      characterPersistenceSchema.safeParse({
+        ...multiclass,
+        hitPointGains: multiclass.hitPointGains?.map((row) => ({ ...row, characterLevel: 3 })),
+      }).success,
+    ).toBe(false)
+    const multiclassWithTwoSwaps = gain(gain(multiclass, 5), 6, [
+      { ...cantrip, from: 'Shillelagh|XPHB', to: 'Thorn Whip|XPHB' },
+    ])
+    expect(
+      characterPersistenceSchema.safeParse({
+        ...multiclassWithTwoSwaps,
+        hitPointGains: multiclassWithTwoSwaps.hitPointGains?.map((row) =>
+          row.className === 'Fighter' ? { ...row, characterLevel: 13 - row.characterLevel } : row,
+        ),
+      }).success,
+    ).toBe(false)
+    expect(fifth.feats[0].options?.spells).toEqual(trained.feats[0].options?.spells)
+    expect(fifth.history?.entries.filter(({ kind }) => kind === 'feat-setup')).toHaveLength(2)
+    const casting = (actor: Character) =>
+      calculate(actor).featCastings.map(({ profile }) => ({
+        ability: profile.castingAbility,
+        cantrips: profile.cantrips,
+        prepared: profile.preparedSpells,
+      }))
+    expect(casting(fifth)).toEqual([
+      {
+        ability: 'wis',
+        cantrips: ['Shillelagh|XPHB', 'Guidance|XPHB'],
+        prepared: ['Goodberry|XPHB'],
+      },
+      { ability: 'cha', cantrips: ['Fire Bolt|XPHB', 'Mage Hand|XPHB'], prepared: ['Shield|XPHB'] },
+    ])
+    const withoutShield = {
+      ...lookups,
+      spellsByKey: buildGameDataLookups({
+        ...catalog,
+        spells: catalog.spells.filter(({ name, source }) => name !== 'Shield' || source !== 'XPHB'),
+      }).spellsByKey,
+    }
+    expect(
+      calculate(fifth, withoutShield).featCastings.map(({ profile }) => profile.preparedSpells[0]),
+    ).toEqual(['Goodberry|XPHB', 'Magic Missile|XPHB'])
+    const withRevisedShield = {
+      ...lookups,
+      spellsByKey: buildGameDataLookups({
+        ...catalog,
+        spells: catalog.spells.map((row) =>
+          row.name === 'Shield' && row.source === 'XPHB' ? { ...row, level: 2 } : row,
+        ),
+      }).spellsByKey,
+    }
+    expect(
+      calculate(fifth, withRevisedShield).featCastings.map(
+        ({ profile }) => profile.preparedSpells[0],
+      ),
+    ).toEqual(['Goodberry|XPHB', 'Magic Missile|XPHB'])
+    expect(
+      getMagicInitiateReplacementChoices(fifth, withRevisedShield).map(({ list }) => list),
+    ).toEqual(['Druid'])
+    const sixth = gain(fifth, 6, [{ ...cantrip, from: 'Goodberry|XPHB', to: 'Entangle|XPHB' }])
+    expect(casting(sixth)[0].prepared).toEqual(['Entangle|XPHB'])
+    const lowered = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        sixth,
+        applyLevelDown(sixth, sixth.provenance, calculate(sixth), fighter),
+      ),
+    )
+    expect(casting(lowered)).toEqual(casting(fifth))
+    expect(casting(gain(lowered, 6))).toEqual(casting(fifth))
   })
 
   it('offers one sourced feat or Dark Gift per revised background and projects the saved choice', async () => {

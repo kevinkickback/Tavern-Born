@@ -6,6 +6,10 @@ export interface ArcaneWarriorCantripReplacement {
   to: string
 }
 
+export interface MagicInitiateSpellReplacement extends ArcaneWarriorCantripReplacement {
+  spellLevel: 0 | 1
+}
+
 export interface FeatOptionSelections {
   /** Spellcaster class name chosen (e.g. "Wizard"), when the feat keys off a class list. */
   spellcastingClass?: string
@@ -19,6 +23,8 @@ export interface FeatOptionSelections {
   ritualBookSpells?: string[]
   /** Earned replacements for the original Arcane Warrior slots. */
   arcaneWarriorReplacements?: ArcaneWarriorCantripReplacement[]
+  /** Optional swaps made at actual level gains for this revised Magic Initiate copy. */
+  magicInitiateReplacements?: MagicInitiateSpellReplacement[]
   /** Skill names granted by the feat. */
   skills?: string[]
   /** Language names granted by the feat. */

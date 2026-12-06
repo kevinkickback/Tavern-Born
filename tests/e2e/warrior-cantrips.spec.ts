@@ -4,6 +4,11 @@ import { parseFeats } from '@/lib/5etools/parsers/basic'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { ensureSpellProfiles } from '@/lib/calculations/spellProfiles.profiles'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import {
+  editFeatOptionsCommand,
+  replaceFeatSelectionsCommand,
+} from '@/lib/character/commands/featCommands'
 import type { GameData } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
@@ -137,6 +142,129 @@ test('Arcane Warrior replaces one cantrip per level through Guided and direct ad
   await expect(page.getByRole('button', { name: 'Mage Hand', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Fire Bolt', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Chill Touch', exact: true })).toHaveCount(0)
+})
+
+test('revised Magic Initiate replaces a cantrip and a first-level spell on separate level gains', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/class/class-fighter.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const doc = parseClassDocument(read('class/class-fighter'))
+  const fighter = (doc.classes as GameData['classes']).find(({ source }) => source === 'XPHB')!
+  const feat = parseFeats(read('feats')).find(
+    ({ name, source }) => name === 'Magic Initiate' && source === 'XPHB',
+  )!
+  const picks = ['Druidcraft', 'Guidance', 'Shillelagh', 'Goodberry', 'Entangle']
+  const spells = parseSpells(
+    read('spells/spells-xphb').spell.filter(({ name }: { name: string }) => picks.includes(name)),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const gameData = makeGameDataFixture({
+    classes: [fighter],
+    classFeatures: doc.classFeatures as GameData['classFeatures'],
+    feats: [feat],
+    spells,
+    sources: [
+      { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+    ],
+  })
+  const base = makeCharacterFixture({
+    name: 'Magic Initiate Level Gains',
+    originSystem: '2024',
+    allowedSources: ['XPHB'],
+    race: '',
+    background: '',
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 4 }],
+  })
+  const owned = applyCharacterCommandResult(
+    base,
+    replaceFeatSelectionsCommand(base, base.provenance, [
+      {
+        name: feat.name,
+        source: feat.source,
+        className: 'Fighter',
+        classSource: 'XPHB',
+        classLevel: 4,
+      },
+    ]),
+  )
+  const original = {
+    spellcastingClass: 'Druid Spells',
+    spellcastingAbility: 'wis' as const,
+    spells: ['Druidcraft|XPHB', 'Guidance|XPHB', 'Goodberry|XPHB'],
+  }
+  const character = characterPersistenceSchema.parse(
+    applyCharacterCommandResult(
+      owned,
+      editFeatOptionsCommand(
+        owned,
+        owned.provenance,
+        { ...owned.feats[0], selectionKind: 'ordinary' },
+        {},
+        original,
+        spells,
+      ),
+    ),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-revised-magic-initiate-gain',
+    gameData,
+    characters: [character],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  const replace = async (from: string, to: string, forbidden: string) => {
+    await page
+      .getByRole('combobox', { name: 'Magic Initiate (Druid) spell to replace', exact: true })
+      .click()
+    await page.getByRole('option', { name: `${from} (XPHB)`, exact: true }).click()
+    await page
+      .getByRole('combobox', { name: 'New Magic Initiate (Druid) spell', exact: true })
+      .click()
+    await expect(
+      page.getByRole('option', { name: `${forbidden} (XPHB)`, exact: true }),
+    ).toHaveCount(0)
+    await page.getByRole('option', { name: `${to} (XPHB)`, exact: true }).click()
+  }
+  await page.getByRole('button', { name: 'Level up character' }).click()
+  await replace('Druidcraft', 'Shillelagh', 'Entangle')
+  const guided = page.getByRole('dialog', { name: 'Level Up', exact: true })
+  await guided.getByRole('button', { name: 'Next', exact: true }).click()
+  await guided.getByRole('button', { name: 'Review level' }).click()
+  await guided.getByRole('button', { name: 'Apply level' }).click()
+  await expect(guided).toBeHidden()
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  await page.getByRole('button', { name: 'Add a level to Fighter', exact: true }).first().click()
+  await replace('Goodberry', 'Entangle', 'Druidcraft')
+  await page.getByRole('button', { name: 'Confirm Level Up', exact: true }).click()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.feats[0].options).toMatchObject({
+    ...original,
+    magicInitiateReplacements: [
+      expect.objectContaining({
+        classLevel: 5,
+        spellLevel: 0,
+        from: 'Druidcraft|XPHB',
+        to: 'Shillelagh|XPHB',
+      }),
+      expect.objectContaining({
+        classLevel: 6,
+        spellLevel: 1,
+        from: 'Goodberry|XPHB',
+        to: 'Entangle|XPHB',
+      }),
+    ],
+  })
+  await page.goto('/')
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('link', { name: 'Spells', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Shillelagh', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Entangle', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Goodberry', exact: true })).toHaveCount(0)
 })
 
 for (const [name, source] of [
