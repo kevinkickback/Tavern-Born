@@ -120,9 +120,9 @@ async function createCharacter(page: Page, options: CharacterOptions) {
     await page.getByRole('option', { name: language, exact: true }).click()
   }
   if (options.revised) {
-    await dialog.getByRole('combobox', { name: 'Background ability bonus +2' }).click()
+    await dialog.getByRole('combobox', { name: 'Background ability bonus +2', exact: true }).click()
     await page.getByRole('option', { name: 'STR', exact: true }).click()
-    await dialog.getByRole('combobox', { name: 'Background ability bonus +1' }).click()
+    await dialog.getByRole('combobox', { name: 'Background ability bonus +1', exact: true }).click()
     await page.getByRole('option', { name: 'CON', exact: true }).click()
     const tool = dialog.getByRole('combobox', { name: /^Tool Proficiency ·/ })
     await tool.click()

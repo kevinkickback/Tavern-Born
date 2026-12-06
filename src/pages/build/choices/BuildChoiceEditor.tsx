@@ -14,8 +14,10 @@ import { useLanguageChoiceMutations } from '@/hooks/character/useLanguageChoiceM
 import { useRaceProvenanceMutations } from '@/hooks/character/useRaceProvenanceMutations'
 import { useSpellProvenanceMutations } from '@/hooks/character/useSpellProvenanceMutations'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
-import { hasFlexibleRaceOriginAsi } from '@/lib/calculations/abilityScores'
-import { isFixedBackgroundAbilityBlock } from '@/lib/calculations/originAbilityChoices'
+import {
+  getOtherRaceAbilityChoices,
+  isFixedBackgroundAbilityBlock,
+} from '@/lib/calculations/originAbilityChoices'
 import { normalizeBackgroundForOriginSystem } from '@/lib/calculations/originSystem'
 import { getAvailableSubraces, mergeRaceWithSubrace } from '@/lib/calculations/raceUtils'
 import type { BuildChoiceEditor as Editor } from '@/lib/character/buildChoices'
@@ -345,22 +347,29 @@ function OriginBuildChoiceEditor({
           />
         )
         break
-      default:
+      default: {
+        const active = character.raceAsiBlockIndex === 1 ? 1 : 0
+        const otherChoices = getOtherRaceAbilityChoices(normalized.race, normalized.subrace, active)
         controls = (
           <RacialAbilityBonusPanel
             layout="inline"
             data={raceAsiData}
-            onlyIndex={editor.index}
-            distribution={character.raceAsiBlockIndex === 1 ? 1 : 0}
+            onlyIndex={otherChoices ? undefined : editor.index}
             selections={calculation.character.raceAsiChoices ?? []}
             onChoicesChange={race.applyRaceAsiChoices}
-            onDistributionChange={
-              hasFlexibleRaceOriginAsi(normalized.race, normalized.subrace)
-                ? (value) => race.applyRaceAsiDistribution(parentRace, subraceData, value)
+            distribution={
+              otherChoices
+                ? {
+                    active,
+                    otherChoices,
+                    onChange: (value) =>
+                      race.applyRaceAsiDistribution(parentRace, subraceData, value),
+                  }
                 : undefined
             }
           />
         )
+      }
     }
   }
   return (

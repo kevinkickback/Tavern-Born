@@ -8,6 +8,89 @@ import {
   selectCharacterFromHome,
 } from './helpers/startup'
 
+test('stat dialogs keep their frame and footer stable while long content scrolls', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const actor = makeCharacterFixture({ name: 'Compact stats layout' })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'compact-stat-dialogs',
+    gameData: MINIMAL_GAME_DATA,
+    characters: [actor],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await page.setViewportSize({ width: 480, height: 480 })
+
+  const stats = page.getByRole('complementary', { name: 'Manual Adjustments' })
+  for (const [name, tabs, options, field, fixedToggle, fixedField] of [
+    [
+      'Manage hit points',
+      ['Level log', 'Manual changes'],
+      'More HP options',
+      'Set maximum HP directly',
+      'Keep maximum HP fixed',
+      'Fixed maximum HP',
+    ],
+    [
+      'Manage armor class',
+      ['Manual changes'],
+      'More AC options',
+      'Set armor class directly',
+      'Keep Armor Class fixed',
+      'Fixed Armor Class',
+    ],
+    ['Manage movement', [], 'Exact movement overrides', 'Burrow'],
+  ] as const) {
+    const trigger = stats.getByRole('button', { name, exact: true })
+    await trigger.click()
+    const dialog = page.getByRole('dialog', { name, exact: true })
+    const footer = dialog.getByRole('button', { name: 'Cancel', exact: true })
+    await expect(footer).toBeInViewport()
+    await dialog.evaluate(async (element) => {
+      await Promise.all(element.getAnimations().map((animation) => animation.finished))
+    })
+    const frame = await dialog.boundingBox()
+    const footerBox = await footer.boundingBox()
+    for (const tab of tabs) {
+      await dialog.getByRole('tab', { name: tab, exact: true }).click()
+      expect(await dialog.boundingBox()).toEqual(frame)
+      expect(await footer.boundingBox()).toEqual(footerBox)
+    }
+    const placeholder = dialog.getByText('None yet.', { exact: true })
+    await expect(placeholder).toBeVisible()
+    const summary = dialog.getByText(options, { exact: true })
+    await summary.click()
+    const override = dialog.getByRole('spinbutton', { name: field, exact: true })
+    await override.scrollIntoViewIfNeeded()
+    await expect(override).toBeInViewport()
+    expect(await dialog.boundingBox()).toEqual(frame)
+    expect(await footer.boundingBox()).toEqual(footerBox)
+    await page.setViewportSize({ width: 720, height: 640 })
+    await summary.click()
+    await summary.click()
+    const scrollRange = () =>
+      override.evaluate((input) => {
+        for (let parent = input.parentElement; parent; parent = parent.parentElement) {
+          if (getComputedStyle(parent).overflowY === 'auto')
+            return parent.scrollHeight - parent.clientHeight
+        }
+        throw new Error('Missing stat dialog scroll area')
+      })
+    await expect.poll(scrollRange).toBe(0)
+    await expect(placeholder).toBeInViewport()
+    if (fixedToggle && fixedField) {
+      await dialog.getByRole('switch', { name: fixedToggle }).click()
+      await expect(dialog.getByRole('spinbutton', { name: fixedField })).toBeInViewport()
+      await expect.poll(scrollRange).toBe(0)
+    }
+    await page.setViewportSize({ width: 480, height: 480 })
+    await page.keyboard.press('Escape')
+    await expect(trigger).toBeFocused()
+  }
+})
+
 test('Overview loads live character details and saves level changes', async ({ page }) => {
   await page.setViewportSize({ width: 1672, height: 1110 })
   const actor = makeCharacterFixture({

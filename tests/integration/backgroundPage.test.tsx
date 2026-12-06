@@ -464,33 +464,42 @@ describe('BackgroundPage', () => {
     await user.click(screen.getByRole('button', { name: /Fixture Background$/ }))
 
     const options = within(screen.getByRole('region', { name: 'Background Options' }))
-    const rulesSummary = screen.getByText(/Choose 3 abilities from STR, DEX, CON/)
-    const abilityOffers = rulesSummary.textContent
-    expect(options.queryByText(rulesSummary.textContent!)).toBeNull()
+    const rulesSummary = () => document.querySelector('[data-slot="ability-bonus-alternatives"]')
+    const abilityOffers = rulesSummary()?.textContent
+    expect(abilityOffers).toContain('2 abilities from STR, DEX, CON (+2 and +1')
+    expect(abilityOffers).toContain('3 abilities from STR, DEX, CON (+1 each)')
+    expect(abilityOffers).not.toContain('Choose')
+    expect(options.queryByText(abilityOffers!)).toBeNull()
     expect(options.getByRole('heading', { name: 'Ability Score Improvement' })).toBeTruthy()
     expect(options.queryByRole('combobox', { name: /Language Proficiency/ })).toBeNull()
-    const distribution = options.getByRole('group', { name: 'Background bonus distribution' })
+    const distribution = within(
+      options.getByRole('radiogroup', { name: 'Background bonus distribution' }),
+    )
+    expect(distribution.getByRole('radio', { name: '+2 / +1' })).toHaveProperty('checked', true)
+    const evenControls = within(
+      distribution.getByRole('group', { name: '+1 / +1 / +1' }),
+    ).getAllByRole('combobox')
+    expect(evenControls).toHaveLength(3)
+    expect(evenControls.every((control) => control.hasAttribute('disabled'))).toBe(true)
     await user.click(options.getByRole('combobox', { name: 'Background ability bonus +2' }))
     await user.click(screen.getByRole('option', { name: 'STR' }))
     expect(options.queryByText('Complete')).toBeNull()
     await user.click(options.getByRole('combobox', { name: 'Background ability bonus +1' }))
     await user.click(screen.getByRole('option', { name: 'DEX' }))
     expect(options.getByText('Complete')).toBeTruthy()
-    expect(screen.getByText(/Choose 3 abilities from STR, DEX, CON/).textContent).toBe(
-      abilityOffers,
-    )
+    expect(rulesSummary()?.textContent).toBe(abilityOffers)
     expect(screen.queryByText('STR +2 · DEX +1')).toBeNull()
 
-    await user.click(within(distribution).getByRole('button', { name: '+1 / +1 / +1' }))
+    await user.click(distribution.getByRole('radio', { name: '+1 / +1 / +1' }))
     expect(useCharacterStore.getState().activeCharacter?.backgroundAsiChoices).toEqual([
       'strength',
       'dexterity',
       'constitution',
     ])
-    expect(screen.getByText(/Choose 3 abilities from STR, DEX, CON/).textContent).toBe(
-      abilityOffers,
-    )
-    expect(options.queryByRole('combobox', { name: /Background ability bonus/ })).toBeNull()
+    expect(rulesSummary()?.textContent).toBe(abilityOffers)
+    expect(
+      distribution.getAllByRole('combobox').every((control) => control.hasAttribute('disabled')),
+    ).toBe(true)
     expect(screen.queryByTestId('feat-options-modal')).toBeNull()
     expect(screen.queryByText('Current Bonuses')).toBeNull()
     expect(screen.queryByText('Provided by background')).toBeNull()

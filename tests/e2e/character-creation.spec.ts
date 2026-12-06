@@ -1543,6 +1543,12 @@ test('edits race options in the responsive Race step and saves the latest draft'
           level: 0,
           classes: { fromClassList: [{ name: 'Wizard', source: 'PHB' }] },
         }),
+        makeSpellFixture({
+          name: 'Mage Hand',
+          source: 'PHB',
+          level: 0,
+          classes: { fromClassList: [{ name: 'Wizard', source: 'PHB' }] },
+        }),
       ],
       languages: [
         ...CHARACTER_CREATION_GAME_DATA.languages,
@@ -1596,7 +1602,7 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await expect
     .poll(() => description.evaluate((section) => section.scrollHeight - section.clientHeight))
     .toBe(0)
-  await expect(description.getByText(/^CON \+1 · Choose 1 ability/)).toBeVisible()
+  await expect(description.getByText(/^CON \+1 · 1 ability/)).toBeVisible()
   await expect(description.getByText(/^Common,/)).toBeVisible()
   await expect(description.getByText('Perception', { exact: true })).toBeVisible()
   await expect(description.getByText('Cold', { exact: true })).toBeVisible()
@@ -1647,27 +1653,40 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await expect(next).toBeEnabled()
   const spellButton = choices.getByRole('button', { name: /(?:Choose|Change) .*spell choice 1/ })
   const picker = page.getByRole('dialog', { name: 'Choose racial cantrips' })
-  const chooseLight = async () => {
+  const pickCantrip = async (name: string) => {
     await spellButton.click()
     await picker
       .getByRole('button')
-      .filter({ has: page.getByText('Light', { exact: true }) })
+      .filter({ has: page.getByText(name, { exact: true }) })
       .click()
-    await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
   }
-  await chooseLight()
-  const spellPill = choices.getByRole('button', { name: 'Remove Light from Trailborn cantrips' })
+  const confirmCantrip = picker.getByRole('button', { name: 'Confirm', exact: true })
+  await pickCantrip('Light')
+  await confirmCantrip.click()
+  const spellPill = choices.getByText('Light', { exact: true })
   await expect(spellPill).toBeVisible()
   await expect(spellButton).toBeVisible()
-  await expect(spellPill).toHaveAccessibleDescription('Source PHB')
+  await expect(
+    choices.getByRole('button', { name: 'Remove Light from Trailborn cantrips' }),
+  ).toHaveCount(0)
   await expect(
     spellPill.locator('xpath=ancestor::section[1]').getByText('Complete', { exact: true }),
   ).toBeVisible()
-  await spellPill.click()
+  await pickCantrip('Mage Hand')
+  await picker.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(spellPill).toBeVisible()
+  await pickCantrip('Mage Hand')
+  await confirmCantrip.click()
   await expect(spellPill).toHaveCount(0)
+  const mageHand = choices.getByText('Mage Hand', { exact: true })
+  await expect(mageHand).toBeVisible()
+  await pickCantrip('Mage Hand')
+  await confirmCantrip.click()
+  await expect(mageHand).toHaveCount(0)
   await expect(castingAbility).toHaveText('Intelligence')
   await expect(next).toBeEnabled()
-  await chooseLight()
+  await pickCantrip('Light')
+  await confirmCantrip.click()
   await castingAbility.click()
   await page.getByRole('option', { name: 'Clear selection', exact: true }).click()
   await expect(castingAbility).toBeVisible()
@@ -1820,7 +1839,8 @@ test('edits race options in the responsive Race step and saves the latest draft'
     created.history?.entries.filter(({ kind }) => kind === 'racial-spell-choice'),
   ).toMatchObject([
     { context: trailbornOwner, ownerType: 'race', before: [], after: ['Light|PHB'] },
-    { context: trailbornOwner, ownerType: 'race', before: ['Light|PHB'], after: [] },
+    { context: trailbornOwner, ownerType: 'race', before: ['Light|PHB'], after: ['Mage Hand|PHB'] },
+    { context: trailbornOwner, ownerType: 'race', before: ['Mage Hand|PHB'], after: [] },
     { context: trailbornOwner, ownerType: 'race', before: [], after: ['Light|PHB'] },
   ])
   expect(
@@ -1996,17 +2016,18 @@ test('Creator can replace one spell granted by a background feat without clearin
   await picker.getByRole('button', { name: 'Finish', exact: true }).click()
   await expect(picker).toBeHidden()
   await expect(row.getByText('Complete', { exact: true })).toBeVisible()
-  await row.getByRole('button', { name: 'Remove Light', exact: true }).click()
-  await expect(row.getByRole('button', { name: 'Remove Light', exact: true })).toHaveCount(0)
-  await expect(row.getByRole('button', { name: 'Remove Guidance', exact: true })).toBeVisible()
-  await expect(row.getByText('Complete', { exact: true })).toHaveCount(0)
+  await expect(row.getByRole('button', { name: /^Remove (Light|Guidance)$/ })).toHaveCount(0)
+  await expect(row.getByText('Light', { exact: true })).toBeVisible()
+  await expect(row.getByText('Guidance', { exact: true })).toBeVisible()
   const edit = row.getByRole('button', { name: 'Edit feat options' })
   await expect(next).toBeEnabled()
   await edit.click()
+  await picker.getByText('Light', { exact: true }).click()
   await picker.getByText('Sacred Flame', { exact: true }).click()
   await picker.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect(row.getByRole('button', { name: 'Remove Sacred Flame', exact: true })).toBeVisible()
-  await expect(row.getByRole('button', { name: 'Remove Guidance', exact: true })).toBeVisible()
+  await expect(row.getByText('Light', { exact: true })).toHaveCount(0)
+  await expect(row.getByText('Sacred Flame', { exact: true })).toBeVisible()
+  await expect(row.getByText('Guidance', { exact: true })).toBeVisible()
   await expect(row.getByText('Complete', { exact: true })).toBeVisible()
   await next.click()
   await creator.getByRole('tab', { name: 'Standard Array' }).click()
@@ -2022,16 +2043,10 @@ test('Creator can replace one spell granted by a background feat without clearin
       feat,
       owner: 'fixed:',
       before: { spells: ['Guidance|XPHB', 'Light|XPHB'] },
-      after: { spells: ['Guidance|XPHB'] },
-    },
-    {
-      feat,
-      owner: 'fixed:',
-      before: { spells: ['Guidance|XPHB'] },
       after: { spells: ['Guidance|XPHB', 'Sacred Flame|XPHB'] },
     },
   ])
-  expect(new Set(entries?.map(({ operationId }) => operationId)).size).toBe(3)
+  expect(new Set(entries?.map(({ operationId }) => operationId)).size).toBe(2)
   for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
     const restored = prepareCharacterImport(
       file.text,
@@ -2812,10 +2827,13 @@ test('revised background bonuses update review, starting HP, and the saved chara
   }
   await expect(dialog.getByText('Magic Initiate (Cleric)', { exact: true })).toBeVisible()
   await expect(next).toBeEnabled()
-  await dialog.getByRole('button', { name: '+1 / +1 / +1', exact: true }).click()
+  await dialog.getByRole('radio', { name: '+1 / +1 / +1', exact: true }).click()
   const improvement = dialog.getByRole('group', { name: 'Ability Score Improvement' })
   await expect(improvement.getByText('Complete', { exact: true })).toBeVisible()
-  await expect(improvement.getByRole('combobox')).toHaveCount(0)
+  const evenBonuses = improvement.getByRole('group', { name: '+1 / +1 / +1', exact: true })
+  await expect(evenBonuses.getByRole('combobox')).toHaveCount(3)
+  const largerBonus = improvement.getByRole('combobox', { name: 'Background ability bonus +2' })
+  await expect(largerBonus).toBeDisabled()
   await dialog.getByRole('button', { name: 'Complete setup', exact: true }).click()
   const originFeat = page.getByRole('dialog', { name: 'Configure: Magic Initiate', exact: true })
   await expect(originFeat).toBeVisible()
@@ -2826,13 +2844,16 @@ test('revised background bonuses update review, starting HP, and the saved chara
   await dialog.getByRole('button', { name: /5.5e Revised/ }).click()
   for (let step = 0; step < 4; step++) await next.click()
   await expect(dialog.getByRole('heading', { name: 'Choose a background' })).toBeVisible()
-  await expect(dialog.getByRole('combobox', { name: 'Background ability bonus +2' })).toBeVisible()
-  await dialog.getByRole('button', { name: '+2 / +1', exact: true }).click()
-  await dialog.getByRole('combobox', { name: 'Background ability bonus +2' }).click()
+  await expect(largerBonus).toBeVisible()
+  await dialog.getByRole('radio', { name: '+2 / +1', exact: true }).click()
+  await expect(evenBonuses.getByRole('combobox').first()).toBeDisabled()
+  await largerBonus.click()
   await page.getByRole('option', { name: 'INT', exact: true }).click()
   await expect(next).toBeEnabled()
   await expect(dialog.getByRole('alert')).toHaveCount(0)
-  await dialog.getByRole('combobox', { name: 'Background ability bonus +1' }).click()
+  await improvement
+    .getByRole('combobox', { name: 'Background ability bonus +1', exact: true })
+    .click()
   await expect(page.getByRole('option', { name: 'INT', exact: true })).toHaveAttribute(
     'data-disabled',
     '',

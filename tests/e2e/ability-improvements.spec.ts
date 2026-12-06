@@ -61,7 +61,13 @@ test('Ability Scores applies class improvements to totals and keeps Class in syn
 
   const improvements = page.getByRole('region', { name: 'Ability Score Improvements' })
   await expect(improvements.getByText('1 ASI slot available')).toBeVisible()
-  await improvements.getByRole('button', { name: 'Add improvement' }).click()
+  const addImprovement = improvements.getByRole('button', { name: 'Add improvement' })
+  const sectionBox = (await improvements.boundingBox())!
+  const buttonBox = (await addImprovement.boundingBox())!
+  expect(sectionBox.y + sectionBox.height - buttonBox.y - buttonBox.height).toBeGreaterThanOrEqual(
+    12,
+  )
+  await addImprovement.click()
   const picker = page.getByRole('dialog', { name: 'Ability Score Improvement — Fighter · Level 4' })
   await picker.getByRole('button', { name: /^STR\b/ }).click()
   await picker.getByRole('button', { name: 'Assign', exact: true }).click()

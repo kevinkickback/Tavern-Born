@@ -23,9 +23,12 @@ import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useSkillList, useSkillToAbilityMap } from '@/hooks/data/useGameData'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import type { AbilityScoreMethod } from '@/lib/calculations/abilityScoreMethods'
-import { type AbilityName, hasFlexibleRaceOriginAsi } from '@/lib/calculations/abilityScores'
+import type { AbilityName } from '@/lib/calculations/abilityScores'
 import { getAbilityScoreCap } from '@/lib/calculations/gameRules'
-import { isFixedBackgroundAbilityBlock } from '@/lib/calculations/originAbilityChoices'
+import {
+  getOtherRaceAbilityChoices,
+  isFixedBackgroundAbilityBlock,
+} from '@/lib/calculations/originAbilityChoices'
 import {
   findFocusedProvenanceChoice,
   getReadinessFocus,
@@ -110,9 +113,10 @@ export function BuildAbilityScoresPage() {
   } = useTotalAbilityScores(character)
 
   const raceAsiChoices: string[][] = projectedRaceAsiChoices ?? EMPTY_RACE_ASI_CHOICES
-  const isLineageRaceAsiFallback = hasFlexibleRaceOriginAsi(
+  const otherRaceAbilityChoices = getOtherRaceAbilityChoices(
     normalizedRaceSelection.race,
     normalizedRaceSelection.subrace,
+    raceAsiBlockIndex,
   )
   const backgroundAbilityEntity = useMemo(
     () =>
@@ -267,10 +271,14 @@ export function BuildAbilityScoresPage() {
                     <RacialAbilityBonusPanel
                       data={raceAsiData}
                       selections={raceAsiChoices}
-                      distribution={raceAsiBlockIndex}
-                      onDistributionChange={
-                        isLineageRaceAsiFallback && selectedRace
-                          ? (value) => applyRaceAsiDistribution(selectedRace, subraceData, value)
+                      distribution={
+                        otherRaceAbilityChoices && selectedRace
+                          ? {
+                              active: raceAsiBlockIndex,
+                              otherChoices: otherRaceAbilityChoices,
+                              onChange: (value) =>
+                                applyRaceAsiDistribution(selectedRace, subraceData, value),
+                            }
                           : undefined
                       }
                       onChoicesChange={applyRaceAsiChoices}

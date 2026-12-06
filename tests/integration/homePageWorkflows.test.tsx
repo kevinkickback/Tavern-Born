@@ -156,7 +156,7 @@ describe('home page integration workflows', () => {
       sessionBundledSource: null,
       protectCatalog,
     })
-    useAppPreferencesStore.setState({ characterViewMode: 'gallery' })
+    useAppPreferencesStore.setState({ characterViewMode: 'gallery', favoriteCharacterIds: [] })
   })
 
   afterEach(() => {
@@ -292,6 +292,7 @@ describe('home page integration workflows', () => {
     const user = userEvent.setup()
     const first = makeCharacterFixture({ id: 'first', name: 'First' })
     useCharacterStore.setState({ characters: [first] })
+    useAppPreferencesStore.getState().toggleCharacterFavorite(first.id)
     let rejectDelete: (error: Error) => void = () => undefined
     const deletion = vi
       .spyOn(useCharacterStore.getState(), 'deleteCharacters')
@@ -317,12 +318,14 @@ describe('home page integration workflows', () => {
     expect(toast.error).toHaveBeenCalledWith('Storage unavailable')
     expect(screen.getByText('Delete character?')).toBeTruthy()
     expect(useCharacterStore.getState().characters).toEqual([first])
+    expect(useAppPreferencesStore.getState().favoriteCharacterIds).toEqual([first.id])
     expect(isConfirmationDismissed('delete-character')).toBe(false)
     await user.click(screen.getByRole('button', { name: 'Delete character' }))
     await waitFor(() => expect(screen.queryByText('Delete character?')).toBeNull())
     expect(deletion).toHaveBeenCalledTimes(2)
     expect(toast.success).toHaveBeenCalledWith('Character deleted')
     expect(useCharacterStore.getState().characters).toEqual([])
+    expect(useAppPreferencesStore.getState().favoriteCharacterIds).toEqual([])
     expect(isConfirmationDismissed('delete-character')).toBe(true)
   })
 
@@ -677,7 +680,7 @@ describe('home page integration workflows', () => {
     await user.click(views.getByRole('button', { name: 'List view' }))
 
     expect(useAppPreferencesStore.getState().characterViewMode).toBe('list')
-    expect(screen.getByRole('button', { name: 'Actions for Alpha' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Favorite Alpha' })).toBeTruthy()
     expect(screen.getByText('Dragonborn (Draconblood: Brass) · Fighter')).toBeTruthy()
     expect(useCharacterStore.getState().characters[0].subrace).toBe(
       'Dragonborn (Draconblood; Brass)',

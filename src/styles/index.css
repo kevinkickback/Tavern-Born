@@ -160,6 +160,46 @@
 }
 
 @layer components {
+  .character-card-favorite::after {
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    padding: 1px;
+    border-radius: inherit;
+    pointer-events: none;
+    content: "";
+    opacity: 0;
+    background: linear-gradient(105deg, transparent 36%, #e9a822 47%, #fff0b3 52%, transparent 64%);
+    background-size: 240% 100%;
+    background-repeat: no-repeat;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .character-card-favorite::after {
+      animation: character-favorite-shine 14s ease-in-out infinite;
+    }
+  }
+
+  @keyframes character-favorite-shine {
+    0%,
+    4% {
+      opacity: 0;
+      background-position: 100% 0;
+    }
+    8% {
+      opacity: 1;
+    }
+    17%,
+    100% {
+      opacity: 0;
+      background-position: 0 0;
+    }
+  }
+
   .dialog-viewport {
     display: flex;
     flex-direction: column;

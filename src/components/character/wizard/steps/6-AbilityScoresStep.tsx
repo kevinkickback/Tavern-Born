@@ -6,12 +6,9 @@ import {
 import { Tabs } from '@/components/ui/tabs'
 import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
 import type { AbilityScoreMethod } from '@/lib/calculations/abilityScoreMethods'
-import {
-  type AbilityName,
-  type BackgroundAbilityData,
-  hasFlexibleRaceOriginAsi,
-} from '@/lib/calculations/abilityScores'
+import type { AbilityName, BackgroundAbilityData } from '@/lib/calculations/abilityScores'
 import { getAbilityScoreCap } from '@/lib/calculations/gameRules'
+import { getOtherRaceAbilityChoices } from '@/lib/calculations/originAbilityChoices'
 import { projectDraftAbilityBonuses } from '../projectDraftAbilityBonuses'
 import type { CharacterWizardData, StepProps } from '../types'
 
@@ -29,6 +26,11 @@ export function AbilityScoresStep({
   const method = data.abilityScoreMethod
   const { abilityBonuses, raceAsiData, raceSelection, showRaceOriginBonuses } =
     projectDraftAbilityBonuses(data, raceResolution, backgroundAbilityData)
+  const otherAbilityChoices = getOtherRaceAbilityChoices(
+    raceSelection.race,
+    raceSelection.subrace,
+    data.raceAsiBlockIndex,
+  )
 
   const setAllScores = (next: CharacterWizardData['abilityScores']) => {
     onChange({ abilityScores: next })
@@ -62,10 +64,14 @@ export function AbilityScoresStep({
               <RacialAbilityBonusPanel
                 data={raceAsiData}
                 selections={data.raceAsiChoices}
-                distribution={data.raceAsiBlockIndex}
-                onDistributionChange={
-                  hasFlexibleRaceOriginAsi(raceSelection.race, raceSelection.subrace)
-                    ? (value) => onChange({ raceAsiBlockIndex: value, raceAsiChoices: [] })
+                distribution={
+                  otherAbilityChoices
+                    ? {
+                        active: data.raceAsiBlockIndex,
+                        otherChoices: otherAbilityChoices,
+                        onChange: (value) =>
+                          onChange({ raceAsiBlockIndex: value, raceAsiChoices: [] }),
+                      }
                     : undefined
                 }
                 onChoicesChange={(raceAsiChoices) => onChange({ raceAsiChoices })}
