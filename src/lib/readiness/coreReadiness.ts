@@ -1,9 +1,9 @@
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
+import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
-import { isMartialAdept } from '@/lib/5etools/martialAdeptRules'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
@@ -487,7 +487,7 @@ export function validateFeatSetup(
         isArcanaFeatCastingTarget(feat.target) ||
         hasAuditedFeatProficiencyTarget(feat.target) ||
         isRevisedWeaponMaster(feat.target) ||
-        isMartialAdept(feat.target)
+        getFeatOptionalFeatureKind(feat.target)
           ? getFeatSetupStatus(
               character,
               character,
@@ -507,7 +507,8 @@ export function validateFeatSetup(
       const exactOwner = resolveFeatSetupOwner(character, featCatalog, feat.target)
       const destination = exactOwner ? featSetupOwnerTarget(exactOwner) : '/feats?view=character'
       if (collect && owner && feat.target.source?.trim()) {
-        const options = feat.options
+        const currentSelections = setup && 'currentSelections' in setup && setup.currentSelections
+        const options = feat.options && { ...feat.options, ...(currentSelections || {}) }
         collect({
           id: JSON.stringify(['feat-setup', featKey, owner]),
           issueIds: [issueId],

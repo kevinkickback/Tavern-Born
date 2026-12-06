@@ -2,6 +2,7 @@ import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
 import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
 import { isClassicWeaponMaster, isResilientFeat } from '@/lib/5etools/featProficiencyRules'
 import { isMartialAdept } from '@/lib/5etools/martialAdeptRules'
+import { isMetamagicAdept } from '@/lib/5etools/metamagicAdeptRules'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
@@ -12,7 +13,6 @@ import {
   isSourceQualifiedSpellReference,
 } from '@/lib/calculations/spellIdentity'
 import { SPECIAL_SPELL_PROFILE_ID } from '@/lib/calculations/spellProfiles.constants'
-import { classLevelGainKey } from '@/lib/character/classLevelGainHistory'
 import {
   getFeatOptionGrantName,
   getFeatOptionSourceTag,
@@ -22,8 +22,11 @@ import {
   isSameFeatOptionSource,
   isSameGrantSource,
 } from '@/lib/character/commands/featCommandIdentity'
+import {
+  getFeatOptionEarnedGains,
+  hasValidFeatOptionProgression,
+} from '@/lib/character/featOptionProgression'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
-import { getMagicInitiateEarnedGains } from '@/lib/character/magicInitiateProgression'
 import type { Character, FeatOptionSelections } from '@/types/character'
 import {
   getEarnedMagicInitiateId,
@@ -203,47 +206,43 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
   }
 
   const setupOwners = getFeatSetupOwners(character, [])
-  const earnedMagicInitiateGains = getMagicInitiateEarnedGains(character)
+  const earnedOptionGains = getFeatOptionEarnedGains(character)
   const validMagicInitiateProgression = new Set<FeatOptionSelections>()
   const validWeaponMasteries = new Set<FeatOptionSelections>()
-  const validManeuvers = new Set<FeatOptionSelections>()
+  const validOptionalFeatures = new Set<FeatOptionSelections>()
+  const validOptionalProgression = new Set<FeatOptionSelections>()
   for (const { target, options } of setupOwners) {
     if (
-      isMartialAdept(target) &&
       options?.optionalFeatures?.length === 2 &&
-      options.maneuverAbility &&
+      (isMartialAdept(target)
+        ? !!options.maneuverAbility
+        : isMetamagicAdept(target) && !options.maneuverAbility) &&
       !options.optionalFeature &&
       new Set(options.optionalFeatures.map(getSpellNameKey)).size === 2
     )
-      validManeuvers.add(options)
+      validOptionalFeatures.add(options)
     if (
       options?.magicInitiateReplacements?.length &&
       character.originSystem === '2024' &&
-      isRevisedMagicInitiate(target)
-    ) {
-      const ordered = options.magicInitiateReplacements
-        .map((row) => ({
-          row,
-          gain: earnedMagicInitiateGains.get(classLevelGainKey(row)),
-        }))
-        .sort((left, right) => (left.gain?.characterLevel ?? 0) - (right.gain?.characterLevel ?? 0))
-      const spells = new Set(options.spells?.map((ref) => getSpellReferenceKey(ref)))
-      const spellNames = new Set(options.spells?.map((ref) => getSpellNameKey(ref)))
-      if (
-        ordered.every(({ row, gain }) => {
-          const { from, to } = row
-          const fromKey = getSpellReferenceKey(from)
-          const toKey = getSpellReferenceKey(to)
-          if (!gain || !spells.has(fromKey) || spellNames.has(getSpellNameKey(to))) return false
-          spells.delete(fromKey)
-          spells.add(toKey)
-          spellNames.delete(getSpellNameKey(from))
-          spellNames.add(getSpellNameKey(to))
-          return true
-        })
+      isRevisedMagicInitiate(target) &&
+      hasValidFeatOptionProgression(
+        options.spells,
+        options.magicInitiateReplacements,
+        earnedOptionGains,
       )
-        validMagicInitiateProgression.add(options)
-    }
+    )
+      validMagicInitiateProgression.add(options)
+    if (
+      options?.optionalFeatureReplacements?.length &&
+      isMetamagicAdept(target) &&
+      validOptionalFeatures.has(options) &&
+      hasValidFeatOptionProgression(
+        options.optionalFeatures,
+        options.optionalFeatureReplacements,
+        earnedOptionGains,
+      )
+    )
+      validOptionalProgression.add(options)
     if (options?.weaponMastery !== undefined) {
       const ability = normalizeAbilityName(options.abilityScore ?? '')
       const tag = getFeatOptionSourceTag(target)
@@ -301,12 +300,14 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
   const checkNativeOptions = (options: FeatOptionSelections | undefined, path: Path) => {
     if (options?.magicInitiateReplacements?.length && !validMagicInitiateProgression.has(options))
       invalid.push([...path, 'magicInitiateReplacements'])
+    if (options?.optionalFeatureReplacements?.length && !validOptionalProgression.has(options))
+      invalid.push([...path, 'optionalFeatureReplacements'])
     if (options?.weaponMastery !== undefined && !validWeaponMasteries.has(options))
       invalid.push([...path, 'weaponMastery'])
     if (
       options &&
       (options.optionalFeatures !== undefined || options.maneuverAbility !== undefined) &&
-      !validManeuvers.has(options)
+      !validOptionalFeatures.has(options)
     )
       invalid.push([...path, 'optionalFeatures'])
   }

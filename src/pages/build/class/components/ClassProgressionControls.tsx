@@ -3,7 +3,7 @@ import { type ReactNode, useId, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ArcaneWarriorReplacementFields } from '@/components/character/ArcaneWarriorReplacementFields'
 import { ClassToAddSelect } from '@/components/character/ClassToAddSelect'
-import { MagicInitiateReplacementFields } from '@/components/character/MagicInitiateReplacementFields'
+import { FeatLevelUpReplacementFields } from '@/components/character/FeatLevelUpReplacementFields'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,8 +56,8 @@ import {
   type LevelUpHitPointChoice,
 } from '@/lib/character/commands/classCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
-import type { MagicInitiateReplacementRequest } from '@/lib/character/commands/magicInitiateReplacement'
-import { getMagicInitiateReplacementChoices } from '@/lib/character/coreFeatCasting'
+import type { FeatLevelUpReplacementRequest } from '@/lib/character/commands/featLevelUpReplacement'
+import { getFeatLevelUpReplacementChoices } from '@/lib/character/commands/featLevelUpReplacement'
 import {
   getMysticDisciplineReplacementOptions,
   getMysticDisciplineSlotKey,
@@ -119,7 +119,7 @@ export function ClassProgressionControls({
   const [disciplineFrom, setDisciplineFrom] = useState('')
   const [disciplineTo, setDisciplineTo] = useState('')
   const [arcaneReplacement, setArcaneReplacement] = useState<ArcaneWarriorReplacementRequest>()
-  const [magicInitiate, setMagicInitiate] = useState<MagicInitiateReplacementRequest[]>([])
+  const [featReplacements, setFeatReplacements] = useState<FeatLevelUpReplacementRequest[]>([])
   const controlsRef = useRef<HTMLFieldSetElement>(null)
   const dialogOpener = useRef<HTMLButtonElement>(null)
   const ignoreRestrictionsId = useId()
@@ -130,10 +130,9 @@ export function ClassProgressionControls({
     character,
     calculationContext.lookups.primary,
   )
-  const magicInitiateOptions = getMagicInitiateReplacementChoices(
-    character,
-    calculationContext.lookups.primary,
-  )
+  const replacementsForGain = (pending: PendingLevelUp) =>
+    getFeatLevelUpReplacementChoices(character, calculationContext.lookups.primary, pending)
+  const featReplacementOptions = pendingLevelUp ? replacementsForGain(pendingLevelUp) : []
 
   const focusLevelControl = (opener: HTMLButtonElement | null) => {
     if (opener?.isConnected && !opener.disabled) opener.focus()
@@ -226,7 +225,7 @@ export function ClassProgressionControls({
     hpChoice: LevelUpHitPointChoice,
     replacement?: Omit<MysticDisciplineReplacement, 'classLevel'>,
     cantripReplacement?: ArcaneWarriorReplacementRequest,
-    magicInitiateReplacements: readonly MagicInitiateReplacementRequest[] = [],
+    featReplacements: readonly FeatLevelUpReplacementRequest[] = [],
   ) => {
     if (
       !resolvePendingClass(pending, useGameDataStore.getState().gameData?.classes ?? allClasses)
@@ -235,7 +234,7 @@ export function ClassProgressionControls({
       return
     }
     if (
-      magicInitiateReplacements.length &&
+      featReplacements.length &&
       !hasCurrentCharacterSourceContext(
         useCharacterStore.getState().activeCharacter,
         character,
@@ -280,7 +279,7 @@ export function ClassProgressionControls({
           calculationContext,
           replacement,
           cantripReplacement,
-          magicInitiateReplacements,
+          featReplacements,
         )
         commitProgression(applyCharacterCommandResult(character, result))
       } catch (error) {
@@ -301,7 +300,7 @@ export function ClassProgressionControls({
         calculationContext,
         undefined,
         cantripReplacement,
-        magicInitiateReplacements,
+        featReplacements,
       )
       commitProgression(applyCharacterCommandResult(character, result))
       toast.success(`Added ${pending.className} (level 1).`)
@@ -327,7 +326,7 @@ export function ClassProgressionControls({
   const beginLevelUp = (pending: PendingLevelUp) => {
     if (
       !cantripOptions.length &&
-      !magicInitiateOptions.length &&
+      !replacementsForGain(pending).length &&
       (pending.kind !== 'existing' || !replacementOptions(pending))
     ) {
       const dieResult = Math.floor(pending.hitDie / 2) + 1
@@ -344,7 +343,7 @@ export function ClassProgressionControls({
     setDisciplineFrom('')
     setDisciplineTo('')
     setArcaneReplacement(undefined)
-    setMagicInitiate([])
+    setFeatReplacements([])
     setPendingLevelUp(pending)
   }
 
@@ -431,7 +430,7 @@ export function ClassProgressionControls({
   const replacementReady =
     (!disciplineFrom || (!!outgoing?.current.source && !!incoming)) &&
     (!arcaneReplacement || !!arcaneReplacement.to) &&
-    magicInitiate.every(({ to }) => !!to)
+    featReplacements.every(({ to }) => !!to)
   const validHpDieResult =
     pendingLevelUp != null &&
     !!resolvePendingClass(pendingLevelUp) &&
@@ -496,7 +495,7 @@ export function ClassProgressionControls({
       },
       replacement,
       arcaneReplacement,
-      magicInitiate,
+      featReplacements,
     )
     if (committed) setPendingLevelUp(null)
   }
@@ -714,11 +713,11 @@ export function ClassProgressionControls({
                   />
                 </div>
               )}
-              {magicInitiateOptions.length > 0 && (
-                <MagicInitiateReplacementFields
-                  options={magicInitiateOptions}
-                  value={magicInitiate}
-                  onChange={setMagicInitiate}
+              {featReplacementOptions.length > 0 && (
+                <FeatLevelUpReplacementFields
+                  options={featReplacementOptions}
+                  value={featReplacements}
+                  onChange={setFeatReplacements}
                 />
               )}
 

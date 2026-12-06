@@ -6,6 +6,7 @@ import {
 import { isClassicWeaponMaster, isResilientFeat } from '@/lib/5etools/featProficiencyRules'
 import { buildSpellLookup } from '@/lib/5etools/lookups'
 import { isMartialAdept } from '@/lib/5etools/martialAdeptRules'
+import { isMetamagicAdept } from '@/lib/5etools/metamagicAdeptRules'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
@@ -26,7 +27,10 @@ import {
   getClassFeatChoiceId,
   hasClassFeatSpellSetup,
 } from '@/lib/character/classFeatChoices'
-import { hasSameMagicInitiateFoundation } from '@/lib/character/magicInitiateProgression'
+import {
+  hasSameFeatOptionReferences,
+  hasSameMagicInitiateFoundation,
+} from '@/lib/character/featOptionProgression'
 import { isPlainSpellReference } from '@/lib/character/managedClassSpellIdentity'
 import {
   getSavedRevisedMagicInitiateOwners,
@@ -668,17 +672,20 @@ export function commitFeatOptionsCommand(
     throw new RangeError('Replace Arcane Warrior cantrips through Level Up.')
   if (selections.magicInitiateReplacements !== undefined)
     throw new RangeError('Replace Magic Initiate spells through Level Up.')
+  if (selections.optionalFeatureReplacements !== undefined)
+    throw new RangeError('Exchange your feat’s options through Level Up.')
   if (
     (selections.optionalFeatures !== undefined || selections.maneuverAbility !== undefined) &&
-    (!isMartialAdept(feat) ||
-      !selections.maneuverAbility ||
+    (!(isMartialAdept(feat)
+      ? !!selections.maneuverAbility
+      : isMetamagicAdept(feat) && !selections.maneuverAbility) ||
       selections.optionalFeature !== undefined ||
       selections.optionalFeatures?.length !== 2 ||
       !selections.optionalFeatures.every(isPlainSpellReference) ||
       new Set(selections.optionalFeatures.map(getSpellNameKey)).size !== 2)
   )
     throw new RangeError(
-      'Two distinct maneuvers and their saving throw ability require Martial Adept.',
+      'Choose two different options for the current feat and complete its associated setup.',
     )
   if (selections.weapons?.length && !isClassicWeaponMaster(feat))
     throw new RangeError('Weapon proficiency choices require the classic Weapon Master feat.')
@@ -725,6 +732,14 @@ export function commitFeatOptionsCommand(
       selections = { ...selections, arcaneWarriorReplacements: previous.arcaneWarriorReplacements }
     if (previous.magicInitiateReplacements && hasSameMagicInitiateFoundation(previous, selections))
       selections = { ...selections, magicInitiateReplacements: previous.magicInitiateReplacements }
+    if (
+      previous.optionalFeatureReplacements &&
+      hasSameFeatOptionReferences(previous.optionalFeatures, selections.optionalFeatures)
+    )
+      selections = {
+        ...selections,
+        optionalFeatureReplacements: previous.optionalFeatureReplacements,
+      }
     const retracted = retractFeatOptionsCommand(character, ledger, feat, previous)
     return commitResolvedFeatOptions(
       applyResult(character, retracted),

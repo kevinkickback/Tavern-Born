@@ -51,6 +51,7 @@ import {
 } from '@/lib/character/effectiveClassChoiceFeatures'
 import type { ManagedClassSpellStatus } from '@/lib/character/managedClassSpells'
 import { getCurrentMartialAdepts } from '@/lib/character/martialAdept'
+import { getCurrentMetamagicAdepts } from '@/lib/character/metamagicAdept'
 import {
   createOptionalClassFeatureActivity,
   getActiveOptionalClassFeatureDeclarations,
@@ -746,12 +747,34 @@ export function deriveCharacterActions(
           })
         : [],
   )
+  const metamagic = getCurrentMetamagicAdepts(
+    character,
+    context.classChoiceFeatureCatalogs,
+  ).flatMap(
+    ({ owner, setup, label }) =>
+      setup?.picks.map(
+        (feature) =>
+          ({
+            id: `feat:metamagic-adept:${encodeURIComponent(owner.focusKey)}:${encodeURIComponent(getSpellReferenceKey(feature.reference))}`,
+            kind: 'special',
+            name: feature.name,
+            description: renderEntriesToText(feature.entries),
+            active: true,
+            source: {
+              kind: 'feat',
+              name: [owner.target.name, label].filter(Boolean).join(' · '),
+              source: owner.target.source,
+            },
+          }) satisfies CharacterAction,
+      ) ?? [],
+  )
   return mergeCharacterActions(
     [
       ...deriveWeaponActions(character, context),
       ...deriveSpellActions(character, context.spellsByKey ?? {}, context),
       ...deriveRulesTextActions(character, context.race, context),
       ...maneuvers,
+      ...metamagic,
     ],
     character.manualActions,
   )

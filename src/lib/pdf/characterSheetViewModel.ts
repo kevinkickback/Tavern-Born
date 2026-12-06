@@ -10,6 +10,7 @@ import {
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getItemRulesEntries } from '@/lib/5etools/itemTypeEntries'
 import { isMartialAdept } from '@/lib/5etools/martialAdeptRules'
+import { isMetamagicAdept } from '@/lib/5etools/metamagicAdeptRules'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
@@ -92,6 +93,7 @@ import {
 import { isManagedClassSpellProfile } from '@/lib/character/managedClassSpellIdentity'
 import type { ManagedClassSpellStatus } from '@/lib/character/managedClassSpells'
 import { getCurrentMartialAdepts } from '@/lib/character/martialAdept'
+import { getCurrentMetamagicAdepts } from '@/lib/character/metamagicAdept'
 import {
   createOptionalClassFeatureActivity,
   getActiveOptionalClassFeatureDeclarations,
@@ -923,10 +925,11 @@ function getSheetFeats(
     character,
     currentLookups.classChoiceFeatureCatalogs,
   )
-  const maneuvers = new Map(
-    getCurrentMartialAdepts(character, currentLookups.classChoiceFeatureCatalogs).map(
-      ({ owner, setup }) => [owner.options, setup?.picks.map(({ name }) => name).join(', ')],
-    ),
+  const optionalFeatBenefits = new Map(
+    [
+      ...getCurrentMartialAdepts(character, currentLookups.classChoiceFeatureCatalogs),
+      ...getCurrentMetamagicAdepts(character, currentLookups.classChoiceFeatureCatalogs),
+    ].map(({ owner, setup }) => [owner.options, setup?.picks.map(({ name }) => name).join(', ')]),
   )
   const selected: CharacterSheetViewModel['feats'] = [
     ...(character.feats ?? []),
@@ -944,11 +947,13 @@ function getSheetFeats(
         isRevisedWeaponMaster(feat) &&
         feat.options?.weaponMastery &&
         exactStartingItemUid(feat.options.weaponMastery)
-      const selectedBenefit = isMartialAdept(feat)
-        ? maneuvers.get(feat.options)
-        : weapon && masteredWeapons.has(getClassChoiceOptionKey({ entityType: 'item', ...weapon }))
-          ? weapon.name
-          : undefined
+      const selectedBenefit =
+        isMartialAdept(feat) || isMetamagicAdept(feat)
+          ? optionalFeatBenefits.get(feat.options)
+          : weapon &&
+              masteredWeapons.has(getClassChoiceOptionKey({ entityType: 'item', ...weapon }))
+            ? weapon.name
+            : undefined
       return { ...feat, description: summary ? `${summary}\n\n${rules}` : rules, selectedBenefit }
     })
   const seen = new Set(selected.map(getFeatSelectionKey))

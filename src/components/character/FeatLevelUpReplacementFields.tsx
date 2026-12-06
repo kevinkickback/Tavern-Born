@@ -6,28 +6,28 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { parseSpellReference } from '@/lib/calculations/spellIdentity'
-import type { MagicInitiateReplacementRequest } from '@/lib/character/commands/magicInitiateReplacement'
-import type { getMagicInitiateReplacementChoices } from '@/lib/character/coreFeatCasting'
+import type {
+  FeatLevelUpReplacementRequest,
+  getFeatLevelUpReplacementChoices,
+} from '@/lib/character/commands/featLevelUpReplacement'
 
-function spellLabel(reference: string) {
+function referenceLabel(reference: string) {
   const { name, source } = parseSpellReference(reference)
   return `${name} (${source})`
 }
 
-export function MagicInitiateReplacementFields({
+export function FeatLevelUpReplacementFields({
   options,
   value,
   onChange,
 }: {
-  options: ReturnType<typeof getMagicInitiateReplacementChoices>
-  value: readonly MagicInitiateReplacementRequest[]
-  onChange: (next: MagicInitiateReplacementRequest[]) => void
+  options: ReturnType<typeof getFeatLevelUpReplacementChoices>
+  value: readonly FeatLevelUpReplacementRequest[]
+  onChange: (next: FeatLevelUpReplacementRequest[]) => void
 }) {
-  return options.map(({ focusKey, list, optionsByLevel }) => {
+  return options.map(({ focusKey, label, noun, groups }) => {
     const selected = value.find(({ ownerKey }) => ownerKey === focusKey)
-    const rank = optionsByLevel.find(
-      ({ outgoing }) => !!selected && outgoing.includes(selected.from),
-    )
+    const group = groups.find(({ outgoing }) => !!selected && outgoing.includes(selected.from))
     const update = (from?: string, to = '') =>
       onChange([
         ...value.filter(({ ownerKey }) => ownerKey !== focusKey),
@@ -35,36 +35,36 @@ export function MagicInitiateReplacementFields({
       ])
     return (
       <div className="space-y-2" key={focusKey}>
-        <p className="text-sm font-medium">Magic Initiate ({list})</p>
+        <p className="text-sm font-medium">{label}</p>
         <Select
           value={selected?.from ?? 'keep'}
           onValueChange={(from) => update(from === 'keep' ? undefined : from)}
         >
-          <SelectTrigger aria-label={`Magic Initiate (${list}) spell to replace`}>
+          <SelectTrigger aria-label={`${label} ${noun} to replace`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="keep">Keep current spells</SelectItem>
-            {optionsByLevel.flatMap(({ outgoing }) =>
+            <SelectItem value="keep">
+              Keep current {noun === 'spell' ? 'spells' : 'options'}
+            </SelectItem>
+            {groups.flatMap(({ outgoing }) =>
               outgoing.map((reference) => (
                 <SelectItem key={reference} value={reference}>
-                  {spellLabel(reference)}
+                  {referenceLabel(reference)}
                 </SelectItem>
               )),
             )}
           </SelectContent>
         </Select>
-        {selected && rank && (
+        {selected && group && (
           <Select value={selected.to} onValueChange={(to) => update(selected.from, to)}>
-            <SelectTrigger aria-label={`New Magic Initiate (${list}) spell`}>
-              <SelectValue
-                placeholder={rank.spellLevel === 0 ? 'Choose a cantrip' : 'Choose a level 1 spell'}
-              />
+            <SelectTrigger aria-label={`New ${label} ${noun}`}>
+              <SelectValue placeholder={group.placeholder} />
             </SelectTrigger>
             <SelectContent>
-              {rank.incoming.map((reference) => (
+              {group.incoming.map((reference) => (
                 <SelectItem key={reference} value={reference}>
-                  {spellLabel(reference)}
+                  {referenceLabel(reference)}
                 </SelectItem>
               ))}
             </SelectContent>

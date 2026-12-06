@@ -1,4 +1,4 @@
-export interface ArcaneWarriorCantripReplacement {
+export interface FeatOptionReplacement {
   className: string
   classSource: string
   classLevel: number
@@ -6,7 +6,9 @@ export interface ArcaneWarriorCantripReplacement {
   to: string
 }
 
-export interface MagicInitiateSpellReplacement extends ArcaneWarriorCantripReplacement {
+export type ArcaneWarriorCantripReplacement = FeatOptionReplacement
+
+export interface MagicInitiateSpellReplacement extends FeatOptionReplacement {
   spellLevel: 0 | 1
 }
 
@@ -40,6 +42,8 @@ export interface FeatOptionSelections {
   /** Optional feature name chosen (e.g. a Fighting Style name). */
   optionalFeature?: string
   optionalFeatures?: string[]
+  /** Exchanges granted by an authored level-up event for this feat's optional choices. */
+  optionalFeatureReplacements?: FeatOptionReplacement[]
   maneuverAbility?: 'str' | 'dex'
   /** Chosen skill, or null when its authored Expertise choice is empty but sibling skills remain. */
   expertiseSkill?: string | null

@@ -3,10 +3,10 @@ import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSe
 import { decodeProficiencyOption } from '@/lib/5etools/classProficiencyIdentity'
 import { type EntityLookupSet, resolveRaceReference } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
+import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { buildBackgroundLookup, buildRaceLookup, buildSpellLookup } from '@/lib/5etools/lookups'
-import { isMartialAdept } from '@/lib/5etools/martialAdeptRules'
 import {
   deriveClassicBackgroundSetupSteps,
   deriveFeatOptionSteps,
@@ -54,6 +54,7 @@ import {
   isCoreFeatSpellSetupTarget,
 } from '@/lib/character/coreFeatCasting'
 import { getFeatExpertiseSkillPool } from '@/lib/character/featExpertiseSelections'
+import { getFeatOptionalFeaturePool } from '@/lib/character/featOptionalFeatureSetup'
 import { getFeatProficiencyPickerPools } from '@/lib/character/featProficiencyChoices'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
@@ -64,7 +65,6 @@ import {
 } from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
 import { getLanguageChoiceOptions } from '@/lib/character/languageChoices'
-import { getMartialAdeptOptions } from '@/lib/character/martialAdept'
 import { getRevisedWeaponMasterPool } from '@/lib/character/revisedWeaponMaster'
 import {
   buildToolChoiceSlots,
@@ -487,7 +487,7 @@ export function hasReachableFeatSetup(
       arcanaCasting ||
       coreSpellSetup ||
       isRevisedWeaponMaster(target) ||
-      isMartialAdept(target)
+      getFeatOptionalFeatureKind(target)
       ? (lookups ?? {
           ...catalogs.featOriginLookups,
           classChoiceFeatureCatalogs: catalogs,
@@ -609,10 +609,10 @@ export function hasReachableFeatSetup(
           )
         case 'weaponMastery':
           return getRevisedWeaponMasterPool(effective, catalogs).length > 0
-        case 'maneuvers':
+        case 'optionalFeatures':
           return (
             new Set(
-              getMartialAdeptOptions(effective, feat, catalogs).map(({ name }) =>
+              getFeatOptionalFeaturePool(effective, feat, catalogs).map(({ name }) =>
                 normalizeKey(name),
               ),
             ).size >= step.count

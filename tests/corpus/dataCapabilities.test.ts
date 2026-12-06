@@ -63,6 +63,7 @@ import {
   replaceFeatSelectionsCommand,
   resolveFeatChoiceCommand,
 } from '@/lib/character/commands/featCommands'
+import { getFeatLevelUpReplacementChoices } from '@/lib/character/commands/featLevelUpReplacement'
 import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
 import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
 import { setProfileSpells } from '@/lib/character/commands/spellCommands'
@@ -71,6 +72,7 @@ import { getEpicBoonSlots, replaceEpicBoonSelection } from '@/lib/character/epic
 import { getFeatProficiencyPickerPools } from '@/lib/character/featProficiencyChoices'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
 import { getMartialAdeptOptions } from '@/lib/character/martialAdept'
+import { getMetamagicAdeptOptions } from '@/lib/character/metamagicAdept'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { getRevisedMagicInitiateLists } from '@/lib/character/revisedMagicInitiate'
 import { getRevisedWeaponMasterPool } from '@/lib/character/revisedWeaponMaster'
@@ -1366,7 +1368,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       ({ name, source }) => name === 'Martial Adept' && source === 'PHB',
     )!
     expect(deriveFeatOptionSteps(feat).map(({ kind }) => kind)).toEqual([
-      'maneuvers',
+      'optionalFeatures',
       'maneuverAbility',
     ])
     const selected = applyCharacterCommandResult(
@@ -1613,6 +1615,172 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     ).not.toContainEqual(expect.objectContaining({ label: 'Superiority Die (d6)' }))
     expect(trained.history?.entries.some(({ kind }) => kind === 'feat-setup')).toBe(true)
   }, 12_000)
+
+  it.each([
+    '2014',
+    '2024',
+  ] as const)('learns distinct Metamagic Adept options with points restricted to Metamagic in %s', (edition) => {
+    const source = edition === '2014' ? 'PHB' : 'XPHB'
+    const actor = makeCharacterFixture({
+      originSystem: edition,
+      allowedSources: [source, 'TCE'],
+      race: '',
+      background: '',
+      classProgression: [{ name: 'Sorcerer', source, levels: 4 }],
+    })
+    const rules = filterCharacterGameData(gameData, actor)
+    const lookups = {
+      ...buildGameDataLookups(rules),
+      featExpertiseFeats: rules.feats,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(rules),
+    }
+    const feat = rules.feats.find(
+      ({ name, source }) => name === 'Metamagic Adept' && source === 'TCE',
+    )!
+    const configuredOptions = getMetamagicAdeptOptions(
+      actor,
+      feat,
+      lookups.classChoiceFeatureCatalogs,
+    )
+    const find = (name: string) =>
+      configuredOptions.find((row) => row.name === name && row.source === source)!.reference
+    const options = { optionalFeatures: [find('Quickened Spell'), find('Extended Spell')] }
+    const prepare = (character: Character) =>
+      applyCharacterCommandResult(
+        character,
+        replaceBonusFeatSelectionsCommand(character, character.provenance, [feat]),
+      )
+    const confirm = (selected: Character, choices: FeatOptionSelections) => {
+      const result = confirmFeatOptionsCommand(
+        selected,
+        { ...selected.specialFeats![0], selectionKind: 'bonus' },
+        {},
+        choices,
+        {
+          effectiveCharacter: selected,
+          feats: rules.feats,
+          lookups,
+          catalogs: lookups.classChoiceFeatureCatalogs,
+        },
+      )
+      return characterPersistenceSchema.parse(applyCharacterCommandResult(selected, result))
+    }
+    expect(() =>
+      confirm(
+        prepare({ ...actor, classProgression: [{ name: 'Fighter', source, levels: 4 }] }),
+        options,
+      ),
+    ).toThrow(/Spellcasting or Pact Magic/)
+    expect(() =>
+      confirm(prepare(actor), {
+        optionalFeatures: [options.optionalFeatures[0], options.optionalFeatures[0]],
+      }),
+    ).toThrow(/two different/)
+    const trained = confirm(prepare(actor), options)
+    expect(trained.specialFeats?.[0].options).toEqual(options)
+    const sheet = createCharacterSheetViewModel(trained, gameData.lookups!, lookups)
+    expect(sheet.feats).toContainEqual(
+      expect.objectContaining({
+        name: 'Metamagic Adept',
+        selectedBenefit: 'Quickened Spell, Extended Spell',
+      }),
+    )
+    expect(sheet.classResourceRows).toContainEqual(
+      expect.objectContaining({
+        label: 'Metamagic Sorcery Points',
+        max: 2,
+        used: 0,
+        recovery: 'Restores all points on a long rest',
+        usageText: 'Spend on Metamagic.',
+      }),
+    )
+    expect(sheet.classResourceRows).toContainEqual(
+      expect.objectContaining({ label: 'Sorcery Points', max: 4, used: 0 }),
+    )
+    const actions = deriveCharacterActions(trained, {
+      abilityModifiers: {
+        strength: 0,
+        dexterity: 0,
+        constitution: 0,
+        intelligence: 0,
+        wisdom: 0,
+        charisma: 0,
+      },
+      proficiencyBonus: 2,
+      classChoiceFeatureCatalogs: lookups.classChoiceFeatureCatalogs,
+    })
+    expect(
+      actions.filter(({ source }) => source.name === 'Metamagic Adept').map(({ name }) => name),
+    ).toEqual(['Quickened Spell', 'Extended Spell'])
+    const sorcerer = rules.classes.find(
+      ({ name, source: printing }) => name === 'Sorcerer' && printing === source,
+    )!
+    const gain = (classLevel: number) => ({
+      className: sorcerer.name,
+      classSource: source,
+      classLevel,
+      hitDie: 6,
+      dieResult: 4,
+      method: 'average' as const,
+    })
+    const context = (character: Character) =>
+      createCharacterCalculationContext(character, lookups, gameData.lookups)
+    const seventh = { ...trained, classProgression: [{ name: sorcerer.name, source, levels: 7 }] }
+    const incoming = find('Subtle Spell')
+    expect(getFeatLevelUpReplacementChoices(trained, lookups, gain(5))).toEqual([])
+    const [exchange] = getFeatLevelUpReplacementChoices(seventh, lookups, gain(8))
+    const request = { ownerKey: exchange.focusKey, from: options.optionalFeatures[0], to: incoming }
+    expect(() =>
+      advanceClassLevel(trained, sorcerer, gain(5), context(trained), undefined, undefined, [
+        request,
+      ]),
+    ).toThrow(/class gain/)
+    const levelUp = applyCharacterCommandResult(
+      seventh,
+      advanceClassLevel(seventh, sorcerer, gain(8), context(seventh), undefined, undefined, [
+        request,
+      ]),
+    )
+    const advanced = characterPersistenceSchema.parse({
+      ...levelUp,
+      history: appendCharacterHistory(seventh.history, captureProgressionHistory(seventh, levelUp)),
+    })
+    expect(advanced.specialFeats?.[0].options?.optionalFeatures).toEqual(options.optionalFeatures)
+    expect(advanced.specialFeats?.[0].options?.optionalFeatureReplacements).toEqual([
+      {
+        className: sorcerer.name,
+        classSource: source,
+        classLevel: 8,
+        from: request.from,
+        to: request.to,
+      },
+    ])
+    expect(advanced.history?.entries.some(({ kind }) => kind === 'feat-setup')).toBe(true)
+    const portrayal = (character: Character) =>
+      createCharacterSheetViewModel(character, gameData.lookups!, lookups).feats.find(
+        ({ name }) => name === feat.name,
+      )?.selectedBenefit
+    expect(portrayal(advanced)).toBe('Subtle Spell, Extended Spell')
+    const readiness = getCharacterReadiness(advanced, {
+      includeBuildChoices: true,
+      featsByKey: lookups.featsByKey,
+      calculation: context(advanced),
+    })
+    expect(
+      readiness.buildChoices?.find(({ label }) => label === 'Metamagic Adept Options'),
+    ).toMatchObject({
+      status: 'complete',
+      selected: [incoming, options.optionalFeatures[1]],
+    })
+    const lowered = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        advanced,
+        applyLevelDown(advanced, advanced.provenance, context(advanced), sorcerer),
+      ),
+    )
+    expect(lowered.specialFeats?.[0].options).toEqual(options)
+    expect(portrayal(lowered)).toBe('Quickened Spell, Extended Spell')
+  })
 
   it('learns and changes the revised Weapon Master property of a proficient base weapon', async () => {
     const source = 'XPHB'

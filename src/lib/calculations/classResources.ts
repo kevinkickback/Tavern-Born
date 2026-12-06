@@ -42,6 +42,7 @@ import { getStandardSubclassResources } from '@/lib/5etools/standardSubclassReso
 import { getAuthoredSubclassResource } from '@/lib/5etools/subclassResourceCasting'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { getMartialAdeptResources } from '@/lib/character/martialAdept'
+import { getMetamagicAdeptResources } from '@/lib/character/metamagicAdept'
 import { getTotalCharacterLevel } from '@/lib/characterUtils'
 import type { Class5e } from '@/types/5etools'
 import type { AbilityScores, Character, CharacterClassEntry } from '@/types/character'
@@ -267,5 +268,9 @@ export function getCharacterClassResources(
       ]
     })
   })
-  return [...resources, ...getMartialAdeptResources(character, catalogs)]
+  return [
+    ...resources,
+    ...getMartialAdeptResources(character, catalogs),
+    ...getMetamagicAdeptResources(character, catalogs),
+  ]
 }

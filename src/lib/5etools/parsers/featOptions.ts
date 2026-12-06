@@ -15,6 +15,10 @@ import {
 } from '../coreFeatSpellRules'
 import { getFeatSkillChoiceBlocks, hasExpertiseChoice } from '../featExpertiseRules'
 import {
+  getFeatOptionalFeatureKind,
+  getFeatOptionalFeatureSetupRule,
+} from '../featOptionalFeatureRules'
+import {
   getFeatToolChoiceRule,
   getResilientFeatRule,
   getWeaponMasterFeatRule,
@@ -65,7 +69,7 @@ export type FeatOptionStep =
   | { kind: 'spellcastingAbility'; label: string; from: string[] }
   | { kind: 'featVariant'; label: string; options: string[] }
   | { kind: 'optionalFeature'; label: string; featureType: string; count: number }
-  | { kind: 'maneuvers'; label: string; count: number }
+  | { kind: 'optionalFeatures'; label: string; count: number }
   | { kind: 'maneuverAbility'; label: string; from: readonly string[] }
   | { kind: 'weaponMastery'; label: string }
   | { kind: 'expertise'; label: string }
@@ -147,18 +151,19 @@ function spellStepLabel(count: number, filter: string): string {
  * Returns [] for feats with no follow-up choices required.
  */
 export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOptionStep[] {
-  if (isMartialAdept(feat)) {
-    const rule = getMartialAdeptRule(feat)
-    return rule
-      ? [
-          { kind: 'maneuvers', label: 'Choose two maneuvers', count: rule.count },
-          {
-            kind: 'maneuverAbility',
-            label: 'Choose the ability for your maneuver saving throw DC',
-            from: rule.abilities,
-          },
-        ]
-      : []
+  if (getFeatOptionalFeatureKind(feat)) {
+    const rule = getFeatOptionalFeatureSetupRule(feat)
+    if (!rule) return []
+    const steps: FeatOptionStep[] = [
+      { kind: 'optionalFeatures', label: rule.label, count: rule.count },
+    ]
+    if (rule.kind === 'maneuvers')
+      steps.push({
+        kind: 'maneuverAbility',
+        label: 'Choose the ability for your maneuver saving throw DC',
+        from: rule.abilities,
+      })
+    return steps
   }
   if (isRevisedWeaponMaster(feat)) {
     const rule = getRevisedWeaponMasterRule(feat)
@@ -508,5 +513,3 @@ export function deriveSpellStepsForClass(
     label: spellStepLabel(count, chooseFilter),
   }))
 }
-
-import { getMartialAdeptRule, isMartialAdept } from '@/lib/5etools/martialAdeptRules'

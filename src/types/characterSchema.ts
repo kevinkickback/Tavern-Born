@@ -1540,16 +1540,16 @@ const featureSchema = z.object({
   level: finiteInteger().optional(),
 })
 
-const magicInitiateReplacementSchema = z
-  .object({
-    className: z.string().min(1),
-    classSource: z.string().min(1),
-    classLevel: finiteInteger().min(1).max(20),
-    spellLevel: z.union([z.literal(0), z.literal(1)]),
-    from: z.string().refine(isPlainSpellReference),
-    to: z.string().refine(isPlainSpellReference),
-  })
-  .strict()
+const featOptionReplacementSchema = z.strictObject({
+  className: z.string().min(1),
+  classSource: z.string().min(1),
+  classLevel: finiteInteger().min(1).max(20),
+  from: z.string().refine(isPlainSpellReference),
+  to: z.string().refine(isPlainSpellReference),
+})
+
+const magicInitiateReplacementSchema = featOptionReplacementSchema
+  .extend({ spellLevel: z.union([z.literal(0), z.literal(1)]) })
   .refine(({ from, to }) => getSpellNameKey(from) !== getSpellNameKey(to))
 
 const featOptionSelectionsSchema = z.object({
@@ -1613,6 +1613,27 @@ const featOptionSelectionsSchema = z.object({
   abilityScore: z.string().optional(),
   optionalFeature: z.string().optional(),
   optionalFeatures: z.array(z.string().refine(isPlainSpellReference)).optional(),
+  optionalFeatureReplacements: z
+    .array(
+      featOptionReplacementSchema.refine(
+        ({ from, to }) => getSpellNameKey(from) !== getSpellNameKey(to),
+      ),
+    )
+    .min(1)
+    .max(19)
+    .refine(
+      (rows) =>
+        new Set(
+          rows.map(({ className, classSource, classLevel }) =>
+            JSON.stringify([
+              normalizeOwnerIdentity(className),
+              normalizeOwnerIdentity(classSource),
+              classLevel,
+            ]),
+          ),
+        ).size === rows.length,
+    )
+    .optional(),
   maneuverAbility: z.enum(['str', 'dex']).optional(),
   expertiseSkill: z
     .string()

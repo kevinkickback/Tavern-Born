@@ -4,6 +4,10 @@ import { getCoreFeatSpellRule } from '@/lib/5etools/coreFeatSpellRules'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import {
+  getFeatOptionalFeatureKind,
+  getFeatOptionalFeatureSetupRule,
+} from '@/lib/5etools/featOptionalFeatureRules'
+import {
   getFeatToolChoiceRule,
   getResilientFeatRule,
   getWeaponMasterFeatRule,
@@ -12,7 +16,6 @@ import {
 import { isAuditedSkilledFeat, isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { hasCurrentFeatureSpellSemantics } from '@/lib/5etools/featureSpellSemantics'
 import { getInheritedFeatSpellRule } from '@/lib/5etools/inheritedFeatSpellRules'
-import { getMartialAdeptRule, isMartialAdept } from '@/lib/5etools/martialAdeptRules'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import {
   getRevisedWeaponMasterRule,
@@ -54,11 +57,11 @@ import {
 import { isCoreFeatSpellSetupTarget, resolveCoreFeatSpellCasting } from './coreFeatCasting'
 import { hasCurrentFeatCastingOwner } from './featCastingOwner'
 import { getFeatExpertiseOwners } from './featExpertiseSelections'
+import { getFeatOptionalFeatureSetup } from './featOptionalFeatureSetup'
 import { getResilientSaveGrant } from './featProficiencyChoices'
 import { getFeatSetupOwners } from './featSetupOwners'
 import { getInheritedSpellAbility, hasCompleteInheritedFeatOptions } from './inheritedFeatCasting'
 import { managedClassSpellId } from './managedClassSpellIdentity'
-import { getMartialAdeptSelections } from './martialAdept'
 import { validateRevisedWeaponMasterOption } from './revisedWeaponMaster'
 
 /** Supported Expertise can be configured independently; an options object is not completion. */
@@ -68,9 +71,14 @@ export function isFeatSetupComplete(
   expertiseApplied = true,
 ): boolean {
   if (!options) return false
-  if (feat && isMartialAdept(feat)) {
-    const rule = getMartialAdeptRule(feat)
-    return !!rule && !!options.maneuverAbility && options.optionalFeatures?.length === rule.count
+  if (feat && getFeatOptionalFeatureKind(feat)) {
+    const rule = getFeatOptionalFeatureSetupRule(feat)
+    return (
+      !!rule &&
+      options.optionalFeatures?.length === rule.count &&
+      (rule.kind !== 'maneuvers' ||
+        rule.abilities.some((ability) => ability === options.maneuverAbility))
+    )
   }
   if (feat && isRevisedWeaponMaster(feat)) {
     const rule = getRevisedWeaponMasterRule(feat)
@@ -200,18 +208,18 @@ export function getFeatSetupStatus(
     )
     return { options, saved: options !== undefined, sourceAvailable, applied: complete, complete }
   }
-  if (isMartialAdept(target)) {
+  if (getFeatOptionalFeatureKind(target)) {
     const feat = owner?.data
     const sourceAvailable = !!(
       owner &&
       feat &&
-      getMartialAdeptRule(feat) &&
+      getFeatOptionalFeatureSetupRule(feat) &&
       lookups &&
       hasCurrentFeatCastingOwner(saved, owner, lookups)
     )
     const selection =
       sourceAvailable && feat
-        ? getMartialAdeptSelections(
+        ? getFeatOptionalFeatureSetup(
             effective,
             feat,
             options,
@@ -224,6 +232,9 @@ export function getFeatSetupStatus(
       sourceAvailable,
       applied: !!selection?.picks.length,
       complete: !!selection?.complete,
+      currentSelections: selection && {
+        optionalFeatures: selection.picks.map(({ reference }) => reference),
+      },
     }
   }
   if (isCoreFeatSpellSetupTarget(saved, target)) {
@@ -243,6 +254,10 @@ export function getFeatSetupStatus(
       sourceAvailable,
       applied: !!casting && (casting.cantrips.length > 0 || casting.leveled.length > 0),
       complete: !!casting?.complete,
+      currentSelections:
+        casting && options?.magicInitiateReplacements?.length
+          ? { spells: [...casting.cantrips, ...casting.leveled] }
+          : undefined,
     }
   }
   if (isArcanaFeatCastingTarget(target)) {

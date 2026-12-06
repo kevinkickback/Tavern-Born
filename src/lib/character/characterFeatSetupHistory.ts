@@ -213,31 +213,37 @@ export function captureFeatSetupHistory(
     : []
 }
 
-export function captureMagicInitiateProgressionHistory(previous: Character, next: Character) {
+export function captureFeatOptionProgressionHistory(previous: Character, next: Character) {
   const beforeOwners = new Map(
     getFeatSetupOwners(previous, []).map((owner) => [owner.focusKey, owner]),
   )
   return getFeatSetupOwners(next, []).flatMap((owner) => {
-    const past = beforeOwners.get(owner.focusKey)?.options?.magicInitiateReplacements ?? []
-    const current = owner.options?.magicInitiateReplacements ?? []
-    if (!past.length && !current.length) return []
+    const beforeOptions = beforeOwners.get(owner.focusKey)?.options
     const address = featAddress(next, owner.target)
     if (!address) return []
-    const before = new Set(past.map(classLevelGainKey))
-    const after = new Set(current.map(classLevelGainKey))
-    return [
-      ...current.filter((row) => !before.has(classLevelGainKey(row))),
-      ...past
-        .filter((row) => !after.has(classLevelGainKey(row)))
-        .map((row) => ({ ...row, from: row.to, to: row.from })),
-    ].flatMap(({ from, to }) =>
-      captureFeatSetupHistory({
-        ...address,
-        ownerLabel: owner.label,
-        before: { spells: [from] },
-        after: { spells: [to] },
-      }),
-    )
+    const groups = [
+      ['spells', 'magicInitiateReplacements'],
+      ['optionalFeatures', 'optionalFeatureReplacements'],
+    ] as const
+    return groups.flatMap(([field, replacementField]) => {
+      const past = beforeOptions?.[replacementField] ?? []
+      const current = owner.options?.[replacementField] ?? []
+      const before = new Set(past.map(classLevelGainKey))
+      const after = new Set(current.map(classLevelGainKey))
+      return [
+        ...current.filter((row) => !before.has(classLevelGainKey(row))),
+        ...past
+          .filter((row) => !after.has(classLevelGainKey(row)))
+          .map((row) => ({ ...row, from: row.to, to: row.from })),
+      ].flatMap(({ from, to }) =>
+        captureFeatSetupHistory({
+          ...address,
+          ownerLabel: owner.label,
+          before: { [field]: [from] },
+          after: { [field]: [to] },
+        }),
+      )
+    })
   })
 }
 

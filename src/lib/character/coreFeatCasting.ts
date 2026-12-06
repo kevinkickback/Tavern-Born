@@ -34,8 +34,8 @@ import {
   getFeatSelectionKey,
 } from './commands/featCommandIdentity'
 import { hasCurrentFeatCastingOwner } from './featCastingOwner'
+import { replayMagicInitiateSpells } from './featOptionProgression'
 import { getFeatSetupOwners } from './featSetupOwners'
-import { replayMagicInitiateSpells } from './magicInitiateProgression'
 import { isPlainSpellReference } from './managedClassSpellIdentity'
 import { getRevisedMagicInitiateLists, hasMagicInitiateSpellChange } from './revisedMagicInitiate'
 

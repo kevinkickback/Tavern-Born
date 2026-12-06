@@ -11,8 +11,8 @@ import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
 import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
 import { resolveFeatReference } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
+import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
-import { isMartialAdept } from '@/lib/5etools/martialAdeptRules'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import {
@@ -245,7 +245,7 @@ export function useFeatsPageController() {
           isArcanaCastingFeat(ref.name, ref.source) ||
           hasAuditedFeatProficiencyTarget(ref) ||
           isRevisedWeaponMaster(ref) ||
-          isMartialAdept(ref) ||
+          getFeatOptionalFeatureKind(ref) ||
           (data && hasExpertiseChoice(data)) ||
           hasClassFeatSpellSetup(character, owner.classFeatChoiceId, ref.name, ref.source))
       )

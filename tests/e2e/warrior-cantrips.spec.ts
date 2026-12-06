@@ -1,12 +1,13 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { expect, type Page, test } from '@playwright/test'
-import { parseFeats } from '@/lib/5etools/parsers/basic'
+import { parseFeats, parseOptionalFeatures } from '@/lib/5etools/parsers/basic'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { ensureSpellProfiles } from '@/lib/calculations/spellProfiles.profiles'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
   editFeatOptionsCommand,
+  replaceBonusFeatSelectionsCommand,
   replaceFeatSelectionsCommand,
 } from '@/lib/character/commands/featCommands'
 import type { GameData } from '@/types/5etools'
@@ -265,6 +266,108 @@ test('revised Magic Initiate replaces a cantrip and a first-level spell on separ
   await expect(page.getByRole('button', { name: 'Shillelagh', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Entangle', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Goodberry', exact: true })).toHaveCount(0)
+})
+
+test('Metamagic Adept exchanges a stored option at an earned ASI through Class', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/optionalfeatures.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const { classes, classFeatures, classCastingSources } = parseClassDocument(
+    read('class/class-sorcerer'),
+    'class/class-sorcerer.json',
+  )
+  const sorcerer = (classes as GameData['classes']).find(({ source }) => source === 'XPHB')!
+  const fighter = (
+    parseClassDocument(read('class/class-fighter')).classes as GameData['classes']
+  ).find(({ source }) => source === 'XPHB')!
+  const feat = parseFeats(read('feats')).find(
+    ({ name, source }) => name === 'Metamagic Adept' && source === 'TCE',
+  )!
+  const gameData = makeGameDataFixture({
+    classes: [sorcerer, fighter],
+    classFeatures: classFeatures as GameData['classFeatures'],
+    classCastingSources,
+    feats: [feat],
+    optionalfeatures: parseOptionalFeatures(read('optionalfeatures')),
+    sources: [
+      { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+      {
+        abbreviation: 'TCE',
+        name: 'Tasha’s Cauldron of Everything',
+        group: 'supplement',
+        year: 2020,
+      },
+    ],
+  })
+  const base = makeCharacterFixture({
+    name: 'Metamagic Adept ASI',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'TCE'],
+    race: '',
+    background: '',
+    classProgression: [{ name: 'Sorcerer', source: 'XPHB', levels: 7 }],
+  })
+  const selected = applyCharacterCommandResult(
+    base,
+    replaceBonusFeatSelectionsCommand(base, base.provenance, [feat]),
+  )
+  const character = characterPersistenceSchema.parse(
+    applyCharacterCommandResult(
+      selected,
+      editFeatOptionsCommand(
+        selected,
+        selected.provenance,
+        { ...selected.specialFeats![0], selectionKind: 'bonus' },
+        {},
+        { optionalFeatures: ['Quickened Spell|XPHB', 'Extended Spell|XPHB'] },
+      ),
+    ),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-metamagic-adept-asi',
+    gameData,
+    characters: [character],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  await page.getByRole('button', { name: 'Multiclass', exact: true }).click()
+  const addClass = page.getByRole('dialog', { name: 'Multiclass', exact: true })
+  await addClass.getByRole('switch', { name: 'Ignore requirements' }).click()
+  await addClass.getByRole('combobox', { name: 'Class to add' }).click()
+  await page.getByRole('option', { name: 'Fighter (XPHB)', exact: true }).click()
+  await addClass.getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(addClass).toBeHidden()
+  const classesForCharacter = page.getByRole('combobox', { name: 'Switch class' })
+  await classesForCharacter.click()
+  await page.getByRole('option', { name: 'Sorcerer · Level 7', exact: true }).click()
+  await page.getByRole('button', { name: 'Add a level to Sorcerer', exact: true }).first().click()
+  await page.getByRole('combobox', { name: /Metamagic Adept.*option to replace/ }).click()
+  await page.getByRole('option', { name: 'Quickened Spell (XPHB)', exact: true }).click()
+  await page.getByRole('combobox', { name: /New Metamagic Adept.*option/ }).click()
+  await expect(
+    page.getByRole('option', { name: 'Extended Spell (XPHB)', exact: true }),
+  ).toHaveCount(0)
+  await page.getByRole('option', { name: 'Subtle Spell (XPHB)', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm Level Up', exact: true }).click()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.specialFeats?.[0].options).toEqual({
+    optionalFeatures: ['Quickened Spell|XPHB', 'Extended Spell|XPHB'],
+    optionalFeatureReplacements: [
+      {
+        className: 'Sorcerer',
+        classSource: 'XPHB',
+        classLevel: 8,
+        from: 'Quickened Spell|XPHB',
+        to: 'Subtle Spell|XPHB',
+      },
+    ],
+  })
 })
 
 for (const [name, source] of [

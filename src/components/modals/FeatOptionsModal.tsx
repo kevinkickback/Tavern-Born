@@ -66,6 +66,10 @@ import {
 } from '@/lib/character/coreFeatCasting'
 import { getFeatExpertiseSkillPool } from '@/lib/character/featExpertiseSelections'
 import {
+  getFeatOptionalFeaturePool,
+  getFeatOptionalFeatureSetup,
+} from '@/lib/character/featOptionalFeatureSetup'
+import {
   getFeatProficiencyPickerPools,
   validateFeatProficiencySelections,
 } from '@/lib/character/featProficiencyChoices'
@@ -77,7 +81,6 @@ import {
 } from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
 import { getInheritedSpellAbility, resolveAdeptSpell } from '@/lib/character/inheritedFeatCasting'
-import { getMartialAdeptOptions, getMartialAdeptSelections } from '@/lib/character/martialAdept'
 import { getRevisedMagicInitiateLists } from '@/lib/character/revisedMagicInitiate'
 import {
   findRevisedWeaponMasterChoice,
@@ -119,7 +122,7 @@ function isStepComplete(step: FeatOptionStep, stepSels: StepSelections, idx: num
       const arr = Array.isArray(val) ? val : []
       return new Set(arr.map((reference) => getSpellReferenceKey(reference))).size === step.count
     }
-    case 'maneuvers':
+    case 'optionalFeatures':
       return Array.isArray(val) && new Set(val.map(getSpellNameKey)).size === step.count
     case 'proficiency': {
       const arr = Array.isArray(val) ? val : []
@@ -637,7 +640,7 @@ function seedStepSelections(
       case 'optionalFeature':
         if (init.optionalFeature) result[i] = init.optionalFeature
         break
-      case 'maneuvers':
+      case 'optionalFeatures':
         if (init.optionalFeatures) result[i] = [...init.optionalFeatures]
         break
       case 'maneuverAbility':
@@ -838,10 +841,10 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   )
 
   const effectiveCharacter = calculation?.character ?? activeCharacter
-  const maneuvers = useMemo(
+  const optionalFeatPool = useMemo(
     () =>
       effectiveCharacter
-        ? getMartialAdeptOptions(effectiveCharacter, feat, calculation?.classChoices.catalogs)
+        ? getFeatOptionalFeaturePool(effectiveCharacter, feat, calculation?.classChoices.catalogs)
         : [],
     [calculation?.classChoices.catalogs, effectiveCharacter, feat],
   )
@@ -852,7 +855,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       (() => {
         const saved = initialSelections?.optionalFeature
         if (!saved || initialSelections.optionalFeatures) return initialSelections
-        const legacy = maneuvers.filter(
+        const legacy = optionalFeatPool.filter(
           ({ name }) => getSpellNameKey(name) === getSpellNameKey(saved),
         )
         return legacy.length === 1
@@ -1178,7 +1181,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
         case 'optionalFeature':
           if (typeof val === 'string') result.optionalFeature = val
           break
-        case 'maneuvers':
+        case 'optionalFeatures':
           if (Array.isArray(val)) result.optionalFeatures = val
           break
         case 'maneuverAbility':
@@ -1235,11 +1238,11 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const canSaveOnlyBook =
     isLast && classicRitualCaster && isRitualBookOnlyEdit(initialSelections, buildSelections())
   const currentValue = getStepValue(stepSels, stepIndex)
-  const maneuverSelections =
-    currentStep?.kind === 'maneuvers' && Array.isArray(currentValue) ? currentValue : []
-  const missingManeuvers = maneuverSelections.filter(
+  const optionalFeatureSelections =
+    currentStep?.kind === 'optionalFeatures' && Array.isArray(currentValue) ? currentValue : []
+  const missingOptions = optionalFeatureSelections.filter(
     (ref) =>
-      !maneuvers.some(
+      !optionalFeatPool.some(
         ({ reference }) => getSpellReferenceKey(reference) === getSpellReferenceKey(ref),
       ),
   )
@@ -1263,11 +1266,11 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       )) &&
     isStepComplete(currentStep, stepSels, stepIndex) &&
     ((currentStep.kind !== 'weaponMastery' && !isLast) || masteryStep < 0 || !!weaponMastery) &&
-    missingManeuvers.length === 0 &&
+    missingOptions.length === 0 &&
     (!isLast ||
-      !allSteps.some(({ kind }) => kind === 'maneuverAbility') ||
+      !allSteps.some(({ kind }) => kind === 'optionalFeatures') ||
       (!!effectiveCharacter &&
-        !!getMartialAdeptSelections(
+        !!getFeatOptionalFeatureSetup(
           effectiveCharacter,
           feat,
           buildSelections(),
@@ -1327,7 +1330,10 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           : undefined,
       ],
       ['Optional feature', initialSelections?.optionalFeature],
-      ['Maneuvers', initialSelections?.optionalFeatures?.join(', ')],
+      [
+        initialSelections?.maneuverAbility ? 'Maneuvers' : 'Options',
+        initialSelections?.optionalFeatures?.join(', '),
+      ],
       ['Selected benefit', initialSelections?.featVariant],
       ['Expertise', initialSelections?.expertiseSkill],
     ].filter(([, value]) => value)
@@ -1558,10 +1564,10 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
               </Select>
             </div>
           )}
-          {currentStep.kind === 'maneuvers' && (
+          {currentStep.kind === 'optionalFeatures' && (
             <div className="space-y-3">
               <p className="text-sm text-muted-foreground">{currentStep.label}</p>
-              {missingManeuvers.map((reference) => (
+              {missingOptions.map((reference) => (
                 <Button
                   type="button"
                   key={reference}
@@ -1569,22 +1575,22 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
                   variant="ghost"
                   onClick={() => toggleMulti(stepIndex, reference, currentStep.count)}
                 >
-                  Remove unavailable maneuver {reference}
+                  Remove unavailable option {reference}
                 </Button>
               ))}
-              {!maneuvers.length && (
+              {!optionalFeatPool.length && (
                 <p role="status" className="text-sm">
-                  No maneuvers are available in the current sources.
+                  No options are available in the current sources.
                 </p>
               )}
               <div className="max-h-64 overflow-y-auto divide-y divide-border rounded-md border">
-                {maneuvers.map((feature) => {
-                  const saved = maneuverSelections.find(
+                {optionalFeatPool.map((feature) => {
+                  const saved = optionalFeatureSelections.find(
                     (reference) =>
                       getSpellReferenceKey(reference) === getSpellReferenceKey(feature.reference),
                   )
                   const checked = !!saved
-                  const taken = maneuverSelections.some(
+                  const taken = optionalFeatureSelections.some(
                     (ref) => getSpellNameKey(ref) === getSpellNameKey(feature.reference),
                   )
                   return (
@@ -1596,7 +1602,8 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
                         type="checkbox"
                         checked={checked}
                         disabled={
-                          !checked && (taken || maneuverSelections.length >= currentStep.count)
+                          !checked &&
+                          (taken || optionalFeatureSelections.length >= currentStep.count)
                         }
                         onChange={() =>
                           toggleMulti(stepIndex, saved ?? feature.reference, currentStep.count)

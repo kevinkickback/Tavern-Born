@@ -1,17 +1,15 @@
-import { getFeatureTypes } from '@/lib/5etools/classData'
 import { formatClassResourceRecovery } from '@/lib/5etools/classRuleNormalization'
-import { permitsClassRuleSource } from '@/lib/5etools/earnedClassFeatureSource'
-import { getEntityLookupKey } from '@/lib/5etools/entityIdentity'
 import { getMartialAdeptRule, isMartialAdept } from '@/lib/5etools/martialAdeptRules'
-import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
-import { normalizeOwnerIdentity as normalize } from '@/lib/provenance/normalization'
 import type { Feat5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import type { FeatOptionSelections } from '@/types/feat'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { hasCurrentFeatCastingOwner } from './featCastingOwner'
 import { getFeatSetupOwners } from './featSetupOwners'
-import { isPlainSpellReference } from './managedClassSpellIdentity'
+import {
+  getFeatOptionalFeatureOptions,
+  resolveFeatOptionalFeatureSelections,
+} from './optionalFeatSelections'
 
 export function getMartialAdeptOptions(
   character: Character,
@@ -19,33 +17,7 @@ export function getMartialAdeptOptions(
   catalogs?: ClassChoiceFeatureCatalogs,
 ) {
   const rule = getMartialAdeptRule(feat)
-  if (!rule) return []
-  const rows = (catalogs?.optionalFeatures ?? []).flatMap((feature) =>
-    feature.source &&
-    permitsClassRuleSource(character, feature.source) &&
-    getFeatureTypes(feature).includes(rule.featureType) &&
-    !feature.prerequisite?.length &&
-    !('sourceIdentityConflict' in feature && feature.sourceIdentityConflict)
-      ? [
-          {
-            ...feature,
-            source: feature.source,
-            reference: getEntityLookupKey(feature.name, feature.source),
-          },
-        ]
-      : [],
-  )
-  const counts = new Map<string, number>()
-  for (const { reference } of rows) {
-    const key = normalize(reference)
-    counts.set(key, (counts.get(key) ?? 0) + 1)
-  }
-  return rows
-    .filter(({ reference }) => counts.get(normalize(reference)) === 1)
-    .sort(
-      (left, right) =>
-        left.name.localeCompare(right.name) || left.source.localeCompare(right.source),
-    )
+  return rule ? getFeatOptionalFeatureOptions(character, rule.featureType, catalogs) : []
 }
 
 export function getMartialAdeptSelections(
@@ -56,25 +28,18 @@ export function getMartialAdeptSelections(
 ) {
   const rule = getMartialAdeptRule(feat)
   const ability = options?.maneuverAbility
-  if (
-    !rule ||
-    (ability !== 'str' && ability !== 'dex') ||
-    options?.optionalFeatures?.length !== rule.count ||
-    !options.optionalFeatures.every(isPlainSpellReference) ||
-    new Set(options.optionalFeatures.map(getSpellNameKey)).size !== rule.count
+  if (!rule || (ability !== 'str' && ability !== 'dex')) return
+  const resolved = resolveFeatOptionalFeatureSelections(
+    options?.optionalFeatures,
+    rule.count,
+    getMartialAdeptOptions(character, feat, catalogs),
   )
-    return
-  const pool = getMartialAdeptOptions(character, feat, catalogs)
-  const picks = options.optionalFeatures.flatMap((reference) =>
-    pool.filter(
-      (feature) => getSpellReferenceKey(feature.reference) === getSpellReferenceKey(reference),
-    ),
+  return (
+    resolved && {
+      ...resolved,
+      ability: ability === 'str' ? ('strength' as const) : ('dexterity' as const),
+    }
   )
-  return {
-    complete: picks.length === rule.count,
-    ability: ability === 'str' ? ('strength' as const) : ('dexterity' as const),
-    picks,
-  }
 }
 
 export function getCurrentMartialAdepts(
