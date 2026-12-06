@@ -137,7 +137,7 @@ export function GeneralPanel({ pendingUpdate, deferredUpdateNotice }: GeneralPan
   const updateAction = pendingUpdate
     ? pendingUpdate.installing
       ? 'Preparing to restart…'
-      : 'Install Update'
+      : 'Install update'
     : upToDate
       ? 'Up to Date'
       : 'Check Now'
@@ -152,7 +152,7 @@ export function GeneralPanel({ pendingUpdate, deferredUpdateNotice }: GeneralPan
         <div className="space-y-4">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <p className="text-sm font-medium">Automatically Check for Updates</p>
+              <p className="text-sm font-medium">Automatically check for updates</p>
               <p className="text-xs text-muted-foreground mt-0.5">
                 Check for new releases when Tavern Born starts and notify you when one is available.
               </p>

@@ -86,7 +86,7 @@ describe('data source switching', () => {
     await user.click(details)
     expect(details.closest('details')?.open).toBe(true)
     expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Add Additional Content' }).disabled,
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Add additional content' }).disabled,
     ).toBe(false)
   })
 
@@ -165,7 +165,7 @@ describe('data source switching', () => {
     vi.stubGlobal('electronAPI', { selectFolder })
     render(<DataSourceConfigurator selectorOnly />)
     await user.click(screen.getByRole('tab', { name: 'This Computer' }))
-    const select = screen.getByRole('button', { name: 'Select Folder' })
+    const select = screen.getByRole('button', { name: 'Browse folders' })
     await user.click(select)
     expect(
       (await screen.findByText(previousError)).querySelector('svg[aria-hidden="true"]'),
@@ -216,7 +216,7 @@ describe('data source switching', () => {
     expect(prepareCatalogMock).toHaveBeenCalledTimes(2)
     expect(apply).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: 'Add Additional Content' }))
+    await user.click(screen.getByRole('button', { name: 'Add additional content' }))
     expect(apply).toHaveBeenCalledOnce()
   })
 
@@ -233,7 +233,7 @@ describe('data source switching', () => {
     vi.stubGlobal('electronAPI', { selectFolder, discardLocalDataRoot })
     render(<DataSourceConfigurator selectorOnly />)
     await user.click(screen.getByRole('tab', { name: 'This Computer' }))
-    await user.click(screen.getByRole('button', { name: 'Select Folder' }))
+    await user.click(screen.getByRole('button', { name: 'Browse folders' }))
     await user.click(screen.getByRole('tab', { name: 'Online' }))
     await act(async () => choose('/unused'))
     expect((screen.getByRole('textbox', { name: 'Web Address' }) as HTMLInputElement).value).toBe(
@@ -263,14 +263,13 @@ describe('data source switching', () => {
     render(<DataSourceConfigurator />)
 
     const change = () =>
-      user.click(screen.getByRole('button', { name: 'Change Additional Content' }))
+      user.click(screen.getByRole('button', { name: 'Change additional content' }))
     const input = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement
     await change()
     expect(screen.getByRole('tab', { name: tab }).getAttribute('aria-selected')).toBe('true')
     expect(input(field).value).toBe(path)
     expect(
-      (screen.getByRole('button', { name: 'Add Additional Content' }) as HTMLButtonElement)
-        .disabled,
+      (screen.getByRole('button', { name: 'Apply source change' }) as HTMLButtonElement).disabled,
     ).toBe(true)
 
     await user.click(
@@ -333,14 +332,14 @@ describe('data source switching', () => {
     })
     useGameDataStore.setState({ dataSourceConfig: active, gameData })
     const chooseFolder = async () => {
-      await user.click(screen.getByRole('button', { name: 'Change Additional Content' }))
-      await user.click(screen.getByRole('button', { name: 'Select Folder' }))
+      await user.click(screen.getByRole('button', { name: 'Change additional content' }))
+      await user.click(screen.getByRole('button', { name: 'Browse folders' }))
       await screen.findByText('Compatible game data found')
     }
 
     const settings = render(<DataSourceConfigurator />)
     await chooseFolder()
-    await user.click(screen.getByRole('button', { name: 'Add Additional Content' }))
+    await user.click(screen.getByRole('button', { name: 'Apply source change' }))
     await screen.findByText('Game data update')
     expect(approveLocalDataRoot).not.toHaveBeenCalled()
     expect(useGameDataStore.getState().dataSourceConfig).toBe(active)
@@ -432,10 +431,10 @@ describe('data source switching', () => {
     })
 
     render(<DataSourceConfigurator />)
-    await user.click(screen.getByRole('button', { name: 'Add Additional Content' }))
+    await user.click(screen.getByRole('button', { name: 'Add additional content' }))
     await user.click(screen.getByRole('tab', { name: 'This Computer' }))
     await user.click(screen.getByRole('button', { name: 'Cancel' }))
-    await user.click(screen.getByRole('button', { name: 'Add Additional Content' }))
+    await user.click(screen.getByRole('button', { name: 'Add additional content' }))
     expect(screen.getByRole('tab', { name: 'This Computer' }).getAttribute('aria-selected')).toBe(
       'true',
     )
@@ -445,7 +444,7 @@ describe('data source switching', () => {
       'https://backup.example.test/rules',
     )
     await waitFor(() => expect(prepareCatalogMock).toHaveBeenCalledTimes(1))
-    await user.click(screen.getByRole('button', { name: 'Add Additional Content' }))
+    await user.click(screen.getByRole('button', { name: 'Add additional content' }))
 
     await waitFor(() => expect(screen.getByText('Online Additional Content')).toBeTruthy())
     const gameDataState = useGameDataStore.getState()

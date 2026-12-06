@@ -104,7 +104,7 @@ export const FeatDetailCard = memo(function FeatDetailCard({
       : undefined
   const needsSetup = optionsPending && !!featData
   const setup = needsSetup ? onCompleteSetup : optionsConfigured ? onEditSetup : undefined
-  const setupLabel = needsSetup ? 'Complete Setup' : 'Edit Setup'
+  const setupLabel = needsSetup ? 'Complete setup' : 'Edit feat options'
 
   return (
     <div
@@ -155,7 +155,7 @@ export const FeatDetailCard = memo(function FeatDetailCard({
                 {needsSetup ? (
                   <>
                     <SlidersHorizontal aria-hidden />
-                    Setup
+                    {setupLabel}
                   </>
                 ) : (
                   <PencilSimple aria-hidden />
@@ -168,8 +168,8 @@ export const FeatDetailCard = memo(function FeatDetailCard({
                 size="icon"
                 className="pointer-events-auto size-7 text-muted-foreground hover:text-primary"
                 onClick={onReplace}
-                title="Replace feat"
-                aria-label={`Replace ${feat.name}`}
+                title="Change feat"
+                aria-label={`Change ${feat.name}`}
               >
                 <ArrowsClockwise aria-hidden />
               </Button>

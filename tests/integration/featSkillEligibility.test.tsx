@@ -253,8 +253,8 @@ test('Build advancement publishes Skilled setup and its history only after Done 
     )
   }
   const chooseSkills = async () => {
-    fireEvent.click(screen.getByRole('button', { name: /^Choose$/ }))
-    const picker = within(await screen.findByRole('dialog', { name: 'Choose Feat' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Choose feat' }))
+    const picker = within(await screen.findByRole('dialog', { name: 'Choose a feat' }))
     fireEvent.click(await picker.findByText('Skilled', { selector: 'span', exact: true }))
     fireEvent.click(picker.getByRole('button', { name: 'Confirm' }))
     const setup = within(await screen.findByRole('dialog', { name: 'Configure: Skilled' }))
@@ -271,7 +271,7 @@ test('Build advancement publishes Skilled setup and its history only after Done 
 
   open()
   await chooseSkills()
-  fireEvent.click(screen.getByRole('button', { name: 'Done' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
   expect(active().feats[0].options?.skills).toEqual(['acrobatics', 'athletics', 'deception'])
   expect(useCharacterStore.getState().characters[0].history).toBeUndefined()
   await act(async () => useCharacterStore.getState().saveActiveCharacter())

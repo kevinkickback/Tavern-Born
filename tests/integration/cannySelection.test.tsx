@@ -94,7 +94,7 @@ async function open(label: 'Canny expertise' | 'Canny languages') {
   await screen.findByRole('region', { name: 'Level 1 options' })
 
   const card = await screen.findByRole('group', { name: label })
-  fireEvent.click(within(card).getByRole('button', { name: /Choose|Edit/ }))
+  fireEvent.click(within(card).getByRole('button', { name: /Choose|Change/ }))
   await screen.findByRole('dialog')
 }
 async function option(name: string) {
@@ -210,7 +210,7 @@ test('Overview routes the real Canny requirement to shared picker and strictly s
   fireEvent.click(await screen.findByRole('button', { name: /^View all \d+ actions$/ }))
   const allActions = await screen.findByRole('dialog', { name: 'Character setup' })
   fireEvent.click(within(allActions).getByRole('link', { name: /^Finish Canny expertise/ }))
-  const select = await screen.findByRole('button', { name: 'Select Canny expertise' })
+  const select = await screen.findByRole('button', { name: 'Choose Canny expertise' })
   await waitFor(() => expect(document.activeElement).toBe(select))
   fireEvent.click(select)
   await screen.findByRole('heading', { name: 'Choose Canny expertise' })

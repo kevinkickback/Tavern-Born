@@ -61,12 +61,12 @@ test('Ability Scores applies class improvements to totals and keeps Class in syn
 
   const improvements = page.getByRole('region', { name: 'Ability Score Improvements' })
   await expect(improvements.getByText('1 ASI slot available')).toBeVisible()
-  await improvements.getByRole('button', { name: 'Add Improvement' }).click()
+  await improvements.getByRole('button', { name: 'Add improvement' }).click()
   const picker = page.getByRole('dialog', { name: 'Ability Score Improvement — Fighter · Level 4' })
   await picker.getByRole('button', { name: /^STR\b/ }).click()
   await picker.getByRole('button', { name: 'Assign', exact: true }).click()
   await expect(improvements.getByText('STR +2')).toBeVisible()
-  await expect(improvements.getByRole('button', { name: 'Add Improvement' })).toHaveCount(0)
+  await expect(improvements.getByRole('button', { name: 'Add improvement' })).toHaveCount(0)
   await expect(improvements.getByText('All earned ASI slots are in use.')).toHaveCount(0)
   const strength = page.getByRole('button', { name: 'Show strength details' })
   await expect(strength.getByText('Bonus +2')).toBeVisible()
@@ -80,9 +80,9 @@ test('Ability Scores applies class improvements to totals and keeps Class in syn
   await abilityScores.click()
 
   await improvements.getByRole('button', { name: /Remove Fighter · Level 4 improvement/ }).click()
-  const remove = page.getByRole('alertdialog', { name: 'Remove Ability Score Improvement?' })
+  const remove = page.getByRole('alertdialog', { name: 'Remove ability score improvement?' })
   await expect(remove.getByText(/frees the ASI slot at Fighter · Level 4/)).toBeVisible()
-  await remove.getByRole('button', { name: 'Remove Improvement', exact: true }).click()
+  await remove.getByRole('button', { name: 'Remove improvement', exact: true }).click()
   await expect(improvements.getByText('1 ASI slot available')).toBeVisible()
   await expect(strength.getByText('Bonus +2')).toHaveCount(0)
   await classPage.click()
@@ -216,7 +216,7 @@ test('Class replaces an applied improvement only when the alternate choice is co
   const read = async () =>
     characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
   const save = page.getByRole('button', { name: 'Save character', exact: true })
-  const feat = page.getByRole('dialog', { name: 'Select Feats' })
+  const feat = page.getByRole('dialog', { name: 'Choose a feat' })
   const confirm = feat.getByRole('button', { name: 'Confirm', exact: true })
   await expect(type).toHaveText('Ability Score Increase')
   await chooseType('Take a Feat')

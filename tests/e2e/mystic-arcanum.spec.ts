@@ -12,7 +12,11 @@ async function openSetup(page: Page) {
   const section = page
     .getByRole('region', { name: 'Level 13 options' })
     .getByRole('group', { name: 'Spell Selection', exact: true })
-  await section.getByRole('button', { name: /^(Choose|Edit)$/ }).click()
+  await section
+    .getByRole('button', {
+      name: /^(Choose spells|Change spells|Manage rituals|Choose replacement spell)$/,
+    })
+    .click()
   return page.getByRole('dialog', { name: 'Warlock spells at level 13', exact: true })
 }
 
@@ -51,7 +55,7 @@ for (const source of ['PHB', 'XPHB'] as const) {
     await picker.getByRole('textbox', { name: /Search/ }).fill('Finger of Death')
     await picker.getByText('Finger of Death', { exact: true }).click()
     await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
-    await draft.getByRole('button', { name: 'Finish', exact: true }).click()
+    await draft.getByRole('button', { name: 'Apply spell choices', exact: true }).click()
     await expect(draft).toHaveCount(0)
     await page.getByRole('link', { name: 'Spells', exact: true }).click()
     await expect(
@@ -118,7 +122,7 @@ for (const source of ['PHB', 'XPHB'] as const) {
       .getByRole('group', { name: 'Mystic Arcanum 1', exact: true })
       .getByRole('button', { name: 'Clear', exact: true })
       .click()
-    await draft.getByRole('button', { name: 'Finish', exact: true }).click()
+    await draft.getByRole('button', { name: 'Apply spell choices', exact: true }).click()
     await page.getByRole('button', { name: 'Save character', exact: true }).click()
     await expect
       .poll(

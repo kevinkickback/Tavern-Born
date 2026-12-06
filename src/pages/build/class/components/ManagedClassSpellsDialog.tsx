@@ -383,7 +383,7 @@ export function ManagedClassSpellsDialog({
               {entry.name} spells at level {level}
             </DialogTitle>
             <DialogDescription>
-              Choose each spell. Save these changes together with Finish.
+              Choose each spell, then apply your choices together.
             </DialogDescription>
           </DialogHeader>
           <div className="max-h-[60vh] space-y-3 overflow-y-auto">
@@ -538,7 +538,7 @@ export function ManagedClassSpellsDialog({
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button onClick={confirm}>Finish</Button>
+            <Button onClick={confirm}>Apply spell choices</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -146,6 +146,19 @@ const choiceSourceIcons: Record<BuildChoice['sourceType'], Icon> = {
 const sessionViews = new Map<string, View>()
 const noChoices: readonly BuildChoice[] = []
 
+function choiceAction(choice: BuildChoice) {
+  const kind = choice.editor?.kind
+  if (kind === 'feat-setup') {
+    return choice.status === 'complete' ? 'Edit feat options' : 'Complete setup'
+  }
+  if (kind === 'race-ability' || kind === 'background-ability') {
+    return choice.selected.length > 0 ? 'Reassign' : 'Assign'
+  }
+  const hasChoice =
+    choice.status === 'complete' || (choice.selected.length > 0 && choice.status !== 'incomplete')
+  return hasChoice ? 'Change' : 'Choose'
+}
+
 function groupKey(choice: BuildChoice, groupBy: GroupBy) {
   return groupBy === 'source' ? `source:${choice.sourceKey}` : `type:${choice.type}`
 }
@@ -489,10 +502,7 @@ function CharacterBuild({ characterId }: { characterId: string }) {
                         <ul className="@container divide-y divide-border/80">
                           {group.rows.map((choice) => {
                             const descriptionId = `${rowDescriptionPrefix}-${encodeURIComponent(choice.id)}`
-                            const action =
-                              choice.selected.length || choice.status === 'complete'
-                                ? 'Change'
-                                : 'Select'
+                            const action = choiceAction(choice)
                             return (
                               <li
                                 key={choice.id}
@@ -555,7 +565,11 @@ function CharacterBuild({ characterId }: { characterId: string }) {
                                     size="sm"
                                     type="button"
                                     variant="outline"
-                                    aria-label={`${action} ${choice.label}`}
+                                    aria-label={
+                                      choice.editor.kind === 'feat-setup'
+                                        ? `${action} for ${choice.label}`
+                                        : `${action} ${choice.label}`
+                                    }
                                     aria-describedby={descriptionId}
                                     onClick={() => {
                                       setLeftCollapsed(false)

@@ -47,10 +47,10 @@ export function BuildOverviewPage() {
         position={levelUpHint.position}
         width={320}
         onDismiss={levelUpHint.dismiss}
-        dismissLabel="Dismiss Level Up hint"
+        dismissLabel="Dismiss level up hint"
         dismissOnReferenceAction
       >
-        Level Up is available on any of the editor pages. Use it for guided character advancement.
+        Level up is available on any of the editor pages. Use it for guided character advancement.
       </AnchoredHint>
       <WorkspaceBody className="overview-stable-scroll bg-workspace-pane p-4">
         <div className="@container mx-auto w-full max-w-7xl">

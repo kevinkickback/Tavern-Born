@@ -77,7 +77,7 @@ test.each([
   f.character = { ...f.character, ...setup.characterPatch, provenance: setup.provenanceUpdate }
   const owner = getFeatSetupOwners(f.character, f.data.feats).find((row) => row.view === 'bonus')!
   mount(f, featSetupOwnerTarget(owner))
-  fireEvent.click(screen.getByRole('button', { name: 'Edit Setup' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Edit feat options' }))
   fireEvent.click(
     within(screen.getByRole('alertdialog', { name: 'Edit feat setup?' })).getByRole('button', {
       name: 'Continue',
@@ -100,7 +100,7 @@ test.each([
   expect(active().proficiencies.expertise).toEqual(['arcana'])
 })
 
-test('partial Complete Setup offers deliberate full Clear without inventing or removing underlying proficiency', async () => {
+test('partial Complete setup offers deliberate full Clear without inventing or removing underlying proficiency', async () => {
   const f = fixture()
   const data = f.data.feats.find((feat) => feat.name === 'Skill Expert' && feat.source === 'TCE')!
   const setup = commitFeatOptionsCommand(
@@ -112,7 +112,7 @@ test('partial Complete Setup offers deliberate full Clear without inventing or r
   f.character = { ...f.character, ...setup.characterPatch, provenance: setup.provenanceUpdate }
   const owner = getFeatSetupOwners(f.character, f.data.feats).find((row) => row.view === 'bonus')!
   mount(f, featSetupOwnerTarget(owner))
-  fireEvent.click(screen.getByRole('button', { name: 'Complete Setup' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Complete setup' }))
   fireEvent.click(modal().getByRole('button', { name: 'Clear saved setup' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(active().specialFeats![0].options).toEqual({})

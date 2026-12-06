@@ -144,8 +144,8 @@ describe('app header character summary', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.queryByRole('button', { name: /Manage Armor Class/i })).toBeNull()
-    expect(screen.queryByRole('button', { name: /Manage Hit Points/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Manage armor class/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Manage hit points/i })).toBeNull()
   })
 
   test('keeps rest controls out of the builder header', () => {

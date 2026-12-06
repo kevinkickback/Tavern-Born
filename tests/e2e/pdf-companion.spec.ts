@@ -135,7 +135,7 @@ test('2014 MPMB export fills the active creature companion page', async ({ page 
   await page.getByRole('button', { name: 'Character Sheet' }).click()
   await page.getByRole('link', { name: '5e (2014) MorePurpleMoreBetter' }).click()
   await expect(page.getByText('MorePurpleMoreBetter (2014)', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  await page.getByRole('button', { name: 'Generate preview' }).click()
   await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({ timeout: 30_000 })
 
   const downloadPromise = page.waitForEvent('download')
@@ -154,14 +154,14 @@ test('2014 MPMB export fills the active creature companion page', async ({ page 
 
   await page.getByRole('link', { name: '5e (2014) Wizards of the Coast' }).click()
   await expect(page.getByText('Wizards of the Coast (2014)', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: 'Optional Pages', exact: true }).click()
+  await page.getByRole('button', { name: 'Optional pages', exact: true }).click()
   await expect(page.getByRole('menuitemcheckbox', { name: 'Companion pages' })).toHaveAttribute(
     'aria-checked',
     'true',
   )
   await page.getByRole('menuitemcheckbox', { name: 'Notes page' }).click()
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  await page.getByRole('button', { name: 'Generate preview' }).click()
   await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({ timeout: 30_000 })
   const officialDownloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download PDF' }).click()

@@ -18,6 +18,8 @@ describe('GenericEquipmentSelect', () => {
       />,
     )
 
-    expect(screen.getByRole('button', { name: 'Equipment choice 1 specific item' })).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: 'Choose Equipment choice 1 specific item' }),
+    ).toBeTruthy()
   })
 })

@@ -82,7 +82,7 @@ test('portrait preview enlarges the complete card when its pane expands', async 
     1,
   )
 
-  const resetView = page.getByRole('button', { name: 'Reset View' })
+  const resetView = page.getByRole('button', { name: 'Reset view' })
   await expect(resetView).toBeVisible()
   const controls = page.locator('[data-slot="portrait-image-controls"]')
   await expect
@@ -168,7 +168,7 @@ test('portrait PDF framing survives save and is embedded separately from the car
       pdfPortraitTransform: { zoom: 105, panX: 5, panY: 0 },
     })
   await page.goto('/#/character-sheet/2014/official')
-  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  await page.getByRole('button', { name: 'Generate preview' }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download PDF', exact: true }).click({ timeout: 45_000 })
   const filename = await (await download).path()

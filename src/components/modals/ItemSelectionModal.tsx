@@ -337,7 +337,7 @@ export function ItemSelectionModal({
   textContext,
   open,
   onOpenChange,
-  title = 'Add Item',
+  title = 'Add item',
   items,
   onConfirm,
   onManageSources,

@@ -122,7 +122,7 @@ test.each([
       target: { value: name },
     })
 
-  fireEvent.click(row().getByRole('button', { name: /^Choose$/ }))
+  fireEvent.click(row().getByRole('button', { name: 'Choose a boon or feat' }))
   await screen.findByRole('dialog')
   search('Ability Score Improvement')
   expect(dialog().queryByText('Ability Score Improvement', { selector: 'span' })).toBeNull()
@@ -141,20 +141,20 @@ test.each([
   expect(reopen().classChoiceSelections ?? []).toEqual([])
   expect(row().getByText('Complete')).toBeTruthy()
 
-  fireEvent.click(row().getByRole('button', { name: 'Ability Score Improvement' }))
+  fireEvent.click(row().getByRole('button', { name: 'Assign bonuses' }))
   expect((await dialog().findByRole('button', { name: /^STR / })).hasAttribute('disabled')).toBe(
     true,
   )
   fireEvent.click(dialog().getByRole('button', { name: 'Cancel' }))
   expect(reopen().feats[0].name).toBe(combat.name)
 
-  fireEvent.click(row().getByRole('button', { name: 'Replace with Feat' }))
+  fireEvent.click(row().getByRole('button', { name: 'Change feat' }))
   search(alert.name)
   fireEvent.click(await dialog().findByText(alert.name, { selector: 'span' }))
   fireEvent.click(dialog().getByRole('button', { name: 'Confirm' }))
   expect(reopen().feats.map((feat) => feat.name)).toEqual([alert.name])
 
-  fireEvent.click(row().getByRole('button', { name: 'Ability Score Improvement' }))
+  fireEvent.click(row().getByRole('button', { name: 'Assign bonuses' }))
   fireEvent.click(await dialog().findByRole('button', { name: /^\+1 \/ \+1/ }))
   fireEvent.click(dialog().getByRole('button', { name: /^STR / }))
   fireEvent.click(dialog().getByRole('button', { name: /^WIS / }))
@@ -169,7 +169,7 @@ test.each([
     useGameDataStore.setState({ gameData: { ...data, classes: [], classFeatures: [] } })
   })
   expect(row().getByText(/This Epic Boon is unavailable/)).toBeDefined()
-  expect(row().queryByRole('button', { name: 'Ability Score Improvement' })).toBeNull()
+  expect(row().queryByRole('button', { name: 'Reassign bonuses' })).toBeNull()
   fireEvent.click(row().getByRole('button', { name: 'Clear Epic Boon' }))
   expect(reopen().asiChoices).toEqual([])
 })

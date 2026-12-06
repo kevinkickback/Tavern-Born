@@ -50,8 +50,8 @@ async function expectDialogFitsWindow(dialog: Locator) {
 }
 
 async function createCharacter(page: Page, options: CharacterOptions) {
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Create new character' })
   await dialog.getByLabel('Character Name').fill(options.name)
   await dialog.getByRole('button', { name: 'Next' }).click()
   await dialog.getByRole('button', { name: options.ruleset }).click()
@@ -188,7 +188,7 @@ test('creates and reloads both rules generations using only the Included SRD', a
       await expect(welcomeHeading).toBeVisible({
         timeout: 60_000,
       })
-      await page.getByRole('button', { name: 'Get Started' }).dispatchEvent('click')
+      await page.getByRole('button', { name: 'Get started' }).dispatchEvent('click')
       await expect(welcomeHeading).toBeHidden()
     })
 
@@ -205,8 +205,8 @@ test('creates and reloads both rules generations using only the Included SRD', a
       await page.getByRole('slider').press('End')
       await expect(page.getByText(/^120% — /)).toBeVisible()
       await page.getByRole('button', { name: 'Characters', exact: true }).click()
-      await page.getByRole('button', { name: 'New Character' }).first().click()
-      const dialog = page.getByRole('dialog', { name: 'Create New Character' })
+      await page.getByRole('button', { name: 'Create character' }).first().click()
+      const dialog = page.getByRole('dialog', { name: 'Create new character' })
       await expectDialogFitsWindow(dialog)
       await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeInViewport()
       await dialog.getByLabel('Character Name').fill('Windowed draft')
@@ -252,9 +252,9 @@ test('creates and reloads both rules generations using only the Included SRD', a
     await test.step('edit, save, and reload the revised character', async () => {
       await openCharacter(page, 'SRD Revised')
       const adjustments = page.getByRole('complementary', { name: 'Manual Adjustments' })
-      const movement = adjustments.getByRole('button', { name: 'Manage Movement' })
+      const movement = adjustments.getByRole('button', { name: 'Manage movement' })
       await movement.click()
-      const dialog = page.getByRole('dialog', { name: 'Manage Movement', exact: true })
+      const dialog = page.getByRole('dialog', { name: 'Manage movement', exact: true })
       const mode = dialog.getByRole('combobox', { name: 'Mode' })
       await expect(mode).toBeInViewport()
       await mode.click()
@@ -264,7 +264,7 @@ test('creates and reloads both rules generations using only the Included SRD', a
       await expect(dialog).toBeHidden()
       await expect(movement).toBeFocused()
       await page.getByRole('banner').getByRole('button', { name: 'Level up character' }).click()
-      const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
+      const wizard = page.getByRole('dialog', { name: 'Level up', exact: true })
       await expectDialogFitsWindow(wizard)
       await expect(wizard.getByRole('button', { name: 'Next' })).toBeInViewport()
       await wizard.getByRole('button', { name: 'Next' }).click()
@@ -319,7 +319,7 @@ test('creates and reloads both rules generations using only the Included SRD', a
     await test.step('generate the revised character sheet preview', async () => {
       await page.getByRole('button', { name: 'Character Sheet' }).click()
       await page.getByRole('link', { name: '5.5e (2024) Wizards of the Coast' }).click()
-      await page.getByRole('button', { name: 'Generate Preview' }).click()
+      await page.getByRole('button', { name: 'Generate preview' }).click()
       await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({
         timeout: 60_000,
       })
@@ -349,7 +349,7 @@ test('creates and reloads both rules generations using only the Included SRD', a
       const confirmation = page.getByRole('alertdialog', { name: 'Save changes before closing?' })
       await expectDialogFitsWindow(confirmation)
       const windowClosed = page.waitForEvent('close')
-      await confirmation.getByRole('button', { name: 'Save & Close' }).click()
+      await confirmation.getByRole('button', { name: 'Save & close' }).click()
       await windowClosed
 
       if (child.exitCode === null && child.signalCode === null) {
@@ -401,13 +401,13 @@ test('keeps configured origin choices from Creator through both official PDFs', 
     }, dataRoot)
     const page = await app.firstWindow()
     page.setDefaultTimeout(20_000)
-    await page.getByRole('button', { name: 'Get Started' }).click({ timeout: 60_000 })
+    await page.getByRole('button', { name: 'Get started' }).click({ timeout: 60_000 })
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await page.getByRole('link', { name: 'Game Data', exact: true }).click()
-    const add = page.getByRole('button', { name: 'Add Additional Content', exact: true })
+    const add = page.getByRole('button', { name: 'Add additional content', exact: true })
     await add.click()
     await page.getByRole('tab', { name: 'This Computer' }).click()
-    await page.getByRole('button', { name: 'Select Folder' }).click()
+    await page.getByRole('button', { name: 'Browse folders' }).click()
     await expect(page.getByText(/^Found /)).toBeVisible({ timeout: 60_000 })
     await add.click()
     await expect(page.getByTestId('game-data-status')).toHaveText('Additional Content Loaded', {
@@ -418,7 +418,7 @@ test('keeps configured origin choices from Creator through both official PDFs', 
 
     const name = 'Aarakocra Origin Journey'
     const chooseRuinedFeat = async (name: string, source = 'XPHB') => {
-      const picker = page.getByRole('dialog', { name: 'Select Feats', exact: true })
+      const picker = page.getByRole('dialog', { name: 'Choose a feat', exact: true })
       const otherPrinting = source === 'PHB' ? 'XPHB' : 'PHB'
       await expect(
         picker.getByRole('button', {
@@ -503,17 +503,20 @@ test('keeps configured origin choices from Creator through both official PDFs', 
     const spells = page.getByRole('link', { name: 'Spells', exact: true })
     const racial = page.getByRole('tab', { name: /^Racial/ })
     const racialSpells = page.getByRole('region', { name: 'Racial spells', exact: true })
+    const racialCasting = page
+      .getByText('Racial Spellcasting', { exact: true })
+      .locator('../..')
+      .filter({ has: page.getByText('Aarakocra', { exact: true }) })
+    const wisdom = racialCasting.getByText('Wisdom', { exact: true })
     await spells.click()
     await racial.click()
-    await expect(page.getByRole('combobox', { name: 'Aarakocra casting ability' })).toHaveText(
-      'Wisdom',
-    )
+    await expect(wisdom).toBeVisible()
     const gust = racialSpells.getByText(/^Gust of Wind$/i)
     await expect(gust).toHaveCount(0)
 
     for (const level of [2, 3]) {
       await page.getByRole('banner').getByRole('button', { name: 'Level up character' }).click()
-      const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
+      const wizard = page.getByRole('dialog', { name: 'Level up', exact: true })
       const next = wizard.getByRole('button', { name: 'Next', exact: true })
       await next.click()
       if (level === 3) {
@@ -545,9 +548,7 @@ test('keeps configured origin choices from Creator through both official PDFs', 
     await openCharacter(page, name)
     await spells.click()
     await racial.click()
-    await expect(page.getByRole('combobox', { name: 'Aarakocra casting ability' })).toHaveText(
-      'Wisdom',
-    )
+    await expect(wisdom).toBeVisible()
     await racialSpells
       .getByRole('region', { name: 'Level 2', exact: true })
       .getByRole('button', { name: 'Gust of Wind', exact: true })
@@ -562,9 +563,9 @@ test('keeps configured origin choices from Creator through both official PDFs', 
     const exportSheet = async (template: string, filename: string, verifyRecovery = false) => {
       await page.getByRole('button', { name: 'Character Sheet' }).click()
       await page.getByRole('link', { name: template }).click()
-      await page.getByRole('button', { name: 'Generate Preview' }).click()
+      await page.getByRole('button', { name: 'Generate preview' }).click()
       const pdfPath = testInfo.outputPath(filename)
-      const download = page.getByRole('button', { name: 'Download PDF', exact: true })
+      const download = page.getByRole('button', { name: 'Save PDF', exact: true })
       const saved = page.getByText('Character sheet PDF saved.', { exact: true }).last()
       if (verifyRecovery) {
         const invalidPayload = await page.evaluate(async () => {

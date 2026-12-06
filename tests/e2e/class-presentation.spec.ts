@@ -82,7 +82,7 @@ test('@focused Class header, level filter and replacement choices preserve indep
   await page.getByRole('button', { name: 'Characters', exact: true }).click()
   await selectCharacterFromHome(page, capped.name)
   await page.getByRole('button', { name: 'Level up character' }).click()
-  const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
+  const wizard = page.getByRole('dialog', { name: 'Level up', exact: true })
   await expect(
     wizard.getByText(
       'This character has reached level 20. To remove a level, use the level controls on the Class page.',

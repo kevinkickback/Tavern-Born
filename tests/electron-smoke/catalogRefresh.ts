@@ -123,19 +123,19 @@ test('reports a moved local folder and keeps the accepted catalog', async ({
       dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [path] })
     }, root)
     const page = await app.firstWindow()
-    await page.getByRole('button', { name: 'Get Started' }).click({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Get started' }).click({ timeout: 30_000 })
     await page.getByRole('button', { name: 'Settings' }).click()
     await page.getByRole('link', { name: 'Game Data', exact: true }).click()
-    await page.getByRole('button', { name: 'Add Additional Content' }).click()
+    await page.getByRole('button', { name: 'Add additional content' }).click()
     await page.getByRole('tab', { name: 'This Computer' }).click()
-    await page.getByRole('button', { name: 'Select Folder' }).click()
+    await page.getByRole('button', { name: 'Browse folders' }).click()
     await expect(page.getByText('Found 1 feat.')).toBeVisible()
-    await page.getByRole('button', { name: 'Add Additional Content' }).click()
+    await page.getByRole('button', { name: 'Add additional content' }).click()
     await expect(page.getByTestId('game-data-status')).toHaveText('Additional Content Loaded')
     const accepted = await catalogStamp(page)
 
     await rename(root, testInfo.outputPath('moved-rules'))
-    await page.getByRole('button', { name: 'Check for Updates' }).click()
+    await page.getByRole('button', { name: 'Check for updates' }).click()
     await expect(
       page.getByText('The selected data folder is unavailable.', { exact: true }),
     ).toBeVisible()
@@ -178,16 +178,16 @@ test('records exact spell withdrawal and restoration only on approved catalog ac
     )
     const page = await app.firstWindow()
     page.setDefaultTimeout(10_000)
-    await page.getByRole('button', { name: 'Get Started' }).click({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Get started' }).click({ timeout: 30_000 })
     const openSettings = async () => {
       await page.getByRole('button', { name: 'Settings' }).click()
       await page.getByRole('link', { name: 'Game Data', exact: true }).click()
     }
     await openSettings()
-    await page.getByRole('button', { name: 'Add Additional Content' }).click()
+    await page.getByRole('button', { name: 'Add additional content' }).click()
     await page.getByLabel('Web Address').fill(source)
     await expect(page.getByText(/Found .*1 spell/)).toBeVisible()
-    await page.getByRole('button', { name: 'Add Additional Content' }).click()
+    await page.getByRole('button', { name: 'Add additional content' }).click()
     await expect(page.getByTestId('game-data-status')).toHaveText('Additional Content Loaded')
 
     const wizard = { name: 'Wizard', source: 'PHB', levels: 1 }
@@ -242,7 +242,7 @@ test('records exact spell withdrawal and restoration only on approved catalog ac
         (_electron, available) => Reflect.get(globalThis, 'setMindSliverAvailable')(available),
         available,
       )
-      await page.getByRole('button', { name: 'Check for Updates' }).click()
+      await page.getByRole('button', { name: 'Check for updates' }).click()
       await expect(apply).toBeVisible()
       expect(await catalogStamp(page)).toEqual(before)
       const [staged] = (await readPersistedCharacters(page)) as Array<typeof character>
@@ -334,10 +334,10 @@ test('imports verified working content and keeps it when a strict refresh fails'
       })
     }, source)
     const page = await app.firstWindow()
-    await page.getByRole('button', { name: 'Get Started' }).click({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Get started' }).click({ timeout: 30_000 })
     await page.getByRole('button', { name: 'Settings' }).click()
     await page.getByRole('link', { name: 'Game Data', exact: true }).click()
-    await page.getByRole('button', { name: 'Add Additional Content' }).click()
+    await page.getByRole('button', { name: 'Add additional content' }).click()
     await page.getByLabel('Web Address').fill(source)
     await expect(page.getByText('Found 1 class and 1 feat.')).toBeVisible()
     const includedFeat = page.getByText('1 feat', { exact: true })
@@ -356,7 +356,7 @@ test('imports verified working content and keeps it when a strict refresh fails'
     await page.getByRole('button', { name: 'Import working content' }).click()
     await expect(status).toHaveText('Additional Content Loaded')
     const accepted = await catalogStamp(page)
-    await page.getByRole('button', { name: 'Check for Updates' }).click()
+    await page.getByRole('button', { name: 'Check for updates' }).click()
     await expect(page.getByText('Source check failed', { exact: true })).toBeVisible()
     await expect(page.getByText(/Broken Order \(TEST\) needs the spell Absent Spell/)).toBeVisible()
     expect(await catalogStamp(page)).toEqual(accepted)
@@ -425,7 +425,7 @@ test('opens the wizard and a saved Builder character during catalog refresh', as
       { fixtureKey, source, unreachable, original, updated },
     )
 
-    await page.getByRole('button', { name: 'Get Started' }).click({ timeout: 30_000 })
+    await page.getByRole('button', { name: 'Get started' }).click({ timeout: 30_000 })
     const status = page.getByTestId('game-data-status')
     await expect(status).toHaveText('SRD Content Only')
     expect(
@@ -470,7 +470,7 @@ test('opens the wizard and a saved Builder character during catalog refresh', as
 
     await page.getByRole('button', { name: 'Settings' }).click()
     await page.getByRole('link', { name: 'Game Data', exact: true }).click()
-    await page.getByRole('button', { name: 'Add Additional Content' }).click()
+    await page.getByRole('button', { name: 'Add additional content' }).click()
     const address = page.getByLabel('Web Address')
     await address.fill(unreachable)
     await expect(page.getByText(/Couldn’t (check|find) game data at this address/)).toBeVisible()
@@ -478,18 +478,18 @@ test('opens the wizard and a saved Builder character during catalog refresh', as
     await expect(failedFile).toBeHidden()
     await page.getByText('Show details', { exact: true }).click()
     await expect(failedFile).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Add Additional Content' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Add additional content' })).toBeDisabled()
     await expect(status).toHaveText('SRD Content Only')
     await address.fill(source)
     await expect(page.getByText('Found 1 spell.')).toBeVisible()
     await expect(page.getByText('1 spell', { exact: true })).toBeHidden()
     await page.getByText('Show details', { exact: true }).click()
     await expect(page.getByText('1 spell', { exact: true })).toBeVisible()
-    await page.getByRole('button', { name: 'Add Additional Content' }).click()
+    await page.getByRole('button', { name: 'Add additional content' }).click()
     await expect(status).toHaveText('Additional Content Loaded', { timeout: 30_000 })
 
     const accepted = await catalogStamp(page)
-    await page.getByRole('button', { name: 'Check for Updates' }).click()
+    await page.getByRole('button', { name: 'Check for updates' }).click()
     await expect(page.getByText('Game data is up to date')).toBeVisible()
     expect(await catalogStamp(page)).toEqual(accepted)
 
@@ -500,7 +500,7 @@ test('opens the wizard and a saved Builder character during catalog refresh', as
     await page.reload()
     // The recent successful check is still fresh. Trigger a refresh without waiting a day.
     await expect(status).toHaveText('Additional Content Loaded')
-    await page.getByRole('button', { name: 'Check for Updates' }).click()
+    await page.getByRole('button', { name: 'Check for updates' }).click()
     await expect(status).toHaveText('Checking for game data updates')
     await app.evaluate(
       (_electron, key) => (Reflect.get(globalThis, key) as RefreshFixture).requested,
@@ -509,8 +509,8 @@ test('opens the wizard and a saved Builder character during catalog refresh', as
     await page.getByRole('button', { name: 'Characters' }).click()
 
     const wizardStarted = performance.now()
-    await page.getByRole('button', { name: 'New Character' }).first().click()
-    const wizard = page.getByRole('dialog', { name: 'Create New Character' })
+    await page.getByRole('button', { name: 'Create character' }).first().click()
+    const wizard = page.getByRole('dialog', { name: 'Create new character' })
     await expect(wizard.getByLabel('Character Name')).toBeEditable()
     const wizardMs = performance.now() - wizardStarted
     await expect(status).toHaveText('Checking for game data updates')

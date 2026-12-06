@@ -84,8 +84,8 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
   await expect(page.getByText('5.0 / 150 lb')).toBeVisible()
   await expect(page.getByText('0 / 3')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Add Item' }).click()
-  const addItemDialog = page.getByRole('dialog', { name: 'Add Item' })
+  await page.getByRole('button', { name: 'Add item' }).click()
+  const addItemDialog = page.getByRole('dialog', { name: 'Add item' })
   await expect(addItemDialog.getByText('Potion of Healing')).toBeVisible()
   await expect(addItemDialog.getByText('Spell Scroll (1st Level)')).toBeVisible()
   await expect(addItemDialog.getByText('+1 Wand of the War Mage')).toBeVisible()

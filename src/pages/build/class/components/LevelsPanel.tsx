@@ -62,6 +62,7 @@ import type { ClassChoiceDiagnostic, NormalizedCharacterChoice } from '@/types/c
 import {
   computeLevelDisplayData,
   countSpellGainChoices,
+  isEarnedSpellChoice,
   type SpellGain,
 } from '../model/levelsUtils'
 import { BuildClassAsiSection } from './AsiSection'
@@ -442,13 +443,13 @@ export function BuildClassLevelsPanel({
       (diagnostic) => (diagnostic.level ?? 1) === lv,
     )
 
-    const activeSpellsAtGain = managedSpellStatuses.filter(
+    const savedSpellsAtGain = managedSpellStatuses.filter(
       (row) =>
-        row.active &&
         row.choice.slot[0][1] === viewingClass.trim().toLowerCase() &&
         row.choice.slot[0][2] === viewingClassSource?.trim().toLowerCase() &&
         row.choice.slot[3] === lv,
     )
+    const activeSpellsAtGain = savedSpellsAtGain.filter((row) => row.active)
     const selectedSpellCount = activeSpellsAtGain.filter(
       (row) => row.choice.slot[1] !== 'subclass-spell-replacement',
     ).length
@@ -797,6 +798,9 @@ export function BuildClassLevelsPanel({
                 level={lv}
                 spellGain={spellGain}
                 chosenNames={spellSelectionsByLevel.get(lv) ?? []}
+                hasEarnedChoice={savedSpellsAtGain.some(({ choice }) =>
+                  isEarnedSpellChoice(choice.slot),
+                )}
                 unavailableCount={
                   (spellSelectionsByLevel.get(lv)?.length ?? 0) - activeSpellsAtGain.length
                 }
@@ -963,7 +967,7 @@ export function BuildClassLevelsPanel({
               <Sword className="h-8 w-8 opacity-30" weight="duotone" />
               <p className="text-sm">No class selected</p>
               <Button size="sm" onClick={onOpenClassPicker}>
-                Choose a Class
+                Choose a class
               </Button>
             </div>
           ) : ruleFeatures.length ? (

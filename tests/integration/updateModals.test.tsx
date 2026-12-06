@@ -40,7 +40,7 @@ describe('update modals', () => {
       ),
     ).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Download' })).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Open Download Page' }))
+    await user.click(screen.getByRole('button', { name: 'Open download page' }))
     expect(onOpenDownloadPage).toHaveBeenCalledTimes(1)
   })
 
@@ -266,14 +266,14 @@ describe('update modals', () => {
       />,
     )
 
-    await user.click(screen.getByRole('button', { name: 'Open Download Page' }))
+    await user.click(screen.getByRole('button', { name: 'Open download page' }))
     await waitFor(() =>
       expect(reportError).toHaveBeenCalledWith('Could not open the download page', {
         description: 'Browser unavailable',
       }),
     )
     expect(onOpenChange).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Open Download Page' }))
+    await user.click(screen.getByRole('button', { name: 'Open download page' }))
     expect(onOpenDownloadPage).toHaveBeenCalledTimes(2)
     expect(reportError).toHaveBeenCalledTimes(1)
   })

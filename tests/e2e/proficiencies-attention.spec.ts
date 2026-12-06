@@ -201,7 +201,7 @@ test('legacy proficiency links open the exact Build decision or the Build page',
       page.locator('main').evaluate(({ scrollWidth, clientWidth }) => scrollWidth - clientWidth),
     )
     .toBeLessThanOrEqual(1)
-  const language = page.getByRole('button', { name: 'Select Languages', exact: true })
+  const language = page.getByRole('button', { name: 'Choose Languages', exact: true })
   await expect(language).toBeFocused()
   await expect(language).toHaveAccessibleDescription('Acolyte (PHB)')
   const workspaces = page.getByRole('tablist', { name: 'Workspace pane' })
@@ -243,8 +243,8 @@ test('legacy proficiency links open the exact Build decision or the Build page',
       .filter({ hasText: 'Languages' })
       .getByText('0 / 1 required', { exact: true }),
   ).toBeVisible()
-  await picker.getByRole('button', { name: 'Done' }).click()
-  const skills = page.getByRole('button', { name: 'Select Skill Proficiencies', exact: true })
+  await picker.getByRole('button', { name: 'Apply' }).click()
+  const skills = page.getByRole('button', { name: 'Choose Skill Proficiencies', exact: true })
   await expect(skills).toBeFocused()
   await expect(language).toHaveCount(0)
   await page.getByRole('button', { name: 'Save character' }).click()
@@ -286,7 +286,7 @@ test('legacy proficiency links open the exact Build decision or the Build page',
   await first.click()
   await page.getByRole('option', { name: 'Dwarvish' }).click()
   await expect(second).toHaveText('Gnomish')
-  await picker.getByRole('button', { name: 'Done' }).click()
+  await picker.getByRole('button', { name: 'Apply' }).click()
   await expect(search).toBeFocused()
   await page.getByRole('button', { name: 'Save character' }).click()
   await search.fill('dwarvish')

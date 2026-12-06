@@ -54,7 +54,7 @@ export function ChoiceDialog({
             </Button>
           )}
           <Button type="button" size="sm" onClick={onDone ?? onClose}>
-            Done
+            {onDone ? 'Apply' : 'Done'}
           </Button>
         </DialogFooter>
       </DialogContent>

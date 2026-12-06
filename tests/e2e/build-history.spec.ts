@@ -186,7 +186,7 @@ test('Build History shows a race edit immediately and clears only the discarded 
   await page.getByRole('heading', { level: 3, name: neighbor.name, exact: true }).click()
   await page
     .getByRole('alertdialog', { name: 'Save changes before switching?' })
-    .getByRole('button', { name: 'Discard & Switch' })
+    .getByRole('button', { name: 'Discard & switch' })
     .click()
   await expect(page.getByRole('banner').getByText(neighbor.name, { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Editor', exact: true }).click()

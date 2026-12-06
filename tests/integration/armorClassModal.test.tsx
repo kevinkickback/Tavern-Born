@@ -75,10 +75,10 @@ describe('ArmorClassModal', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Manual changes' }))
     await user.click(screen.getByText('More AC options'))
-    const directAC = screen.getByLabelText('Set Armor Class directly')
+    const directAC = screen.getByLabelText('Set armor class directly')
     await user.clear(directAC)
     await user.type(directAC, '18')
-    await user.click(screen.getByRole('button', { name: 'Set Armor Class' }))
+    await user.click(screen.getByRole('button', { name: 'Set armor class' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(useCharacterStore.getState().activeCharacter?.armorClassAdjustments).toEqual([
@@ -220,10 +220,10 @@ describe('ArmorClassModal', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Manual changes' }))
     await user.click(screen.getByText('More AC options'))
-    const directArmorClass = screen.getByLabelText('Set Armor Class directly')
+    const directArmorClass = screen.getByLabelText('Set armor class directly')
     await user.clear(directArmorClass)
     await user.type(directArmorClass, '18')
-    await user.click(screen.getByRole('button', { name: 'Set Armor Class' }))
+    await user.click(screen.getByRole('button', { name: 'Set armor class' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(useCharacterStore.getState().activeCharacter?.armorClassAdjustments).toEqual([

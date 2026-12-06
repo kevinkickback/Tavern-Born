@@ -39,7 +39,7 @@ export function UnsupportedCharactersDialog({
         </p>
         <AlertDialogFooter>
           <Button variant="outline" onClick={onExport}>
-            <DownloadSimple /> Download Backup
+            <DownloadSimple /> Download backup
           </Button>
           <AlertDialogAction
             disabled={isPending}

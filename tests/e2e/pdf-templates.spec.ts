@@ -87,7 +87,7 @@ async function exportTemplate(page: Page, template: TemplateCase, outputDirector
       path: path.join(outputDirectory, 'pages-hint.png'),
       animations: 'disabled',
     })
-    await page.getByRole('button', { name: 'Optional Pages', exact: true }).click()
+    await page.getByRole('button', { name: 'Optional pages', exact: true }).click()
     await page.keyboard.press('Escape')
     await expect(hint).toHaveCount(0)
   } else {
@@ -138,7 +138,7 @@ async function exportTemplate(page: Page, template: TemplateCase, outputDirector
     if (viewport) await page.setViewportSize(viewport)
   }
   await page.getByRole('button', { name: 'Done', exact: true }).click()
-  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  await page.getByRole('button', { name: 'Generate preview' }).click()
   await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({ timeout: 45_000 })
   await expect
     .poll(() => page.locator('canvas').count())
@@ -258,7 +258,7 @@ test('MPMB preview and download honor the three image modes', async ({ page }, i
     }
     await dialog.getByRole('button', { name: 'Done' }).click()
     await expect(page.getByRole('button', { name: 'Download PDF' })).toBeDisabled()
-    await page.getByRole('button', { name: 'Generate Preview' }).click()
+    await page.getByRole('button', { name: 'Generate preview' }).click()
     const detailsPage = page.locator('canvas').nth(3)
     await expect(detailsPage).toBeAttached({ timeout: 30_000 })
     const pixels = await detailsPage.evaluate((node: HTMLCanvasElement, points) => {
@@ -350,7 +350,7 @@ for (const edition of ['2014', '2024'] as const) {
     const open = page.getByRole('button', { name: 'Customize PDF' })
     const dialog = page.getByRole('dialog', { name: 'Customize PDF' })
     const ability = dialog.getByRole('combobox', { name: 'Spellcasting ability' })
-    const generate = page.getByRole('button', { name: 'Generate Preview' })
+    const generate = page.getByRole('button', { name: 'Generate preview' })
     const downloadButton = page.getByRole('button', { name: 'Download PDF', exact: true })
     await open.click()
     await expect(ability).toHaveCount(0)
@@ -476,7 +476,7 @@ test('@focused exports every official and custom character-sheet template', asyn
       if (template.id.startsWith('2024')) {
         // Both templates already retain native unknown levels and secondary casting in notes.
         const addedPages = 1
-        await page.getByRole('button', { name: 'Optional Pages', exact: true }).click()
+        await page.getByRole('button', { name: 'Optional pages', exact: true }).click()
         await expect(page.getByRole('menuitemcheckbox')).toHaveCount(2)
         await expect(
           page.getByRole('menuitemcheckbox', { name: 'Companion pages' }),
@@ -488,7 +488,7 @@ test('@focused exports every official and custom character-sheet template', asyn
         await page.getByRole('menuitemcheckbox', { name: 'Companion pages' }).click()
         await page.keyboard.press('Escape')
         await expect(page.getByRole('button', { name: 'Download PDF' })).toBeDisabled()
-        await page.getByRole('button', { name: 'Generate Preview' }).click()
+        await page.getByRole('button', { name: 'Generate preview' }).click()
         await expect(page.locator('canvas')).toHaveCount(pagesBeforeCompanion + addedPages, {
           timeout: 45_000,
         })
@@ -514,10 +514,10 @@ test('@focused exports every official and custom character-sheet template', asyn
           doc.getForm().getTextField('P5.ASnotes.Notes.Left').acroField.getWidgets()[0].P(),
         ).toBe(doc.getPage(3).ref)
         if (template.id === '2024-official') {
-          await page.getByRole('button', { name: 'Optional Pages', exact: true }).click()
+          await page.getByRole('button', { name: 'Optional pages', exact: true }).click()
           await page.getByRole('menuitemcheckbox', { name: 'Notes page' }).click()
           await page.keyboard.press('Escape')
-          await page.getByRole('button', { name: 'Generate Preview' }).click()
+          await page.getByRole('button', { name: 'Generate preview' }).click()
           const omissionTitle = 'Additional spellcasting abilities left out of this PDF'
           const notes = page.locator('details').filter({ hasText: omissionTitle })
           await expect(notes.locator('summary')).toBeVisible()
@@ -532,7 +532,7 @@ test('@focused exports every official and custom character-sheet template', asyn
       }
       if (template.id === '2014-official' || template.id === '2014-custom') {
         const official = template.id === '2014-official'
-        await page.getByRole('button', { name: 'Optional Pages', exact: true }).click()
+        await page.getByRole('button', { name: 'Optional pages', exact: true }).click()
         if (!official)
           await expect(
             page.getByRole('menuitemcheckbox', { name: 'Companion page' }),
@@ -554,7 +554,7 @@ test('@focused exports every official and custom character-sheet template', asyn
           await page.getByRole('menuitemcheckbox', { name: 'Notes page' }).click()
         await page.keyboard.press('Escape')
         await expect(page.getByRole('button', { name: 'Download PDF' })).toBeDisabled()
-        await page.getByRole('button', { name: 'Generate Preview' }).click()
+        await page.getByRole('button', { name: 'Generate preview' }).click()
         await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({
           timeout: 45_000,
         })

@@ -189,7 +189,7 @@ export function ArmorClassModal({ open, onOpenChange, trigger }: ArmorClassModal
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Shield className="size-5 text-primary" weight="fill" />
-            Manage Armor Class
+            Manage armor class
           </DialogTitle>
           <DialogDescription>
             Review every active source and add manual bonuses or penalties without losing equipment
@@ -331,7 +331,7 @@ export function ArmorClassModal({ open, onOpenChange, trigger }: ArmorClassModal
               <div className="space-y-5 border-t border-border p-3">
                 <section className="space-y-2">
                   <div>
-                    <h4 className="text-sm font-medium">Set Armor Class directly</h4>
+                    <h4 className="text-sm font-medium">Set armor class directly</h4>
                     <p className="text-xs text-muted-foreground">
                       Equipment and Dexterity changes will still update your Armor Class.
                     </p>
@@ -339,14 +339,14 @@ export function ArmorClassModal({ open, onOpenChange, trigger }: ArmorClassModal
                   <div className="flex gap-2">
                     <Input
                       id={directArmorClassId}
-                      aria-label="Set Armor Class directly"
+                      aria-label="Set armor class directly"
                       type="number"
                       min={0}
                       value={directArmorClass}
                       onChange={(event) => setDirectArmorClass(event.target.value)}
                     />
                     <Button type="button" variant="outline" onClick={applyDirectArmorClass}>
-                      Set Armor Class
+                      Set armor class
                     </Button>
                   </div>
                 </section>

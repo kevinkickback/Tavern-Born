@@ -54,7 +54,7 @@ async function open() {
     if (level.getAttribute('data-state') === 'closed') fireEvent.click(level)
   }
   const card = await screen.findByRole('group', { name: 'Storm Aura' })
-  fireEvent.click(within(card).getByRole('button', { name: 'Edit' }))
+  fireEvent.click(within(card).getByRole('button', { name: 'Change' }))
   await screen.findByRole('dialog')
 }
 function row(name: string) {
