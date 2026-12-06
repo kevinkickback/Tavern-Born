@@ -857,6 +857,263 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     }
   })
 
+  it.each([
+    ['2014', 'PHB'],
+    ['2024', 'XPHB'],
+  ] as const)('%s validates core feat casting lists, ritual facets and spell preparation', (originSystem, source) => {
+    const catalog = filterCharacterGameData(gameData, { allowedSources: [source], originSystem })
+    const catalogs = buildClassChoiceFeatureCatalogs(catalog)
+    const lookups = {
+      ...buildGameDataLookups(catalog),
+      featExpertiseFeats: catalog.feats,
+      classChoiceFeatureCatalogs: catalogs,
+    }
+    const base = makeCharacterFixture({
+      originSystem,
+      allowedSources: [source],
+      race: '',
+      background: '',
+      classProgression: [{ name: 'Fighter', source, levels: 4 }],
+    })
+    const context = (actor: Character) =>
+      createCharacterCalculationContext(actor, lookups, gameData.lookups)
+    const target = (name: string) => ({ name, source, selectionKind: 'bonus' as const })
+    const select = (name: string, actor = base) =>
+      applyCharacterCommandResult(
+        actor,
+        replaceBonusFeatSelectionsCommand(actor, actor.provenance, [target(name)]),
+      )
+    const setup = (
+      actor: Character,
+      feat: FeatOptionTarget,
+      options: FeatOptionSelections,
+      expected: FeatOptionSelections = {},
+    ) =>
+      characterPersistenceSchema.parse(
+        applyCharacterCommandResult(
+          actor,
+          confirmFeatOptionsCommand(actor, feat, expected, options, {
+            effectiveCharacter: context(actor).character,
+            feats: catalog.feats,
+            spells: catalog.spells,
+            catalogs,
+            lookups,
+          }),
+        ),
+      )
+    const uid = (name: string) => `${name}|${source}`
+    const classic = originSystem === '2014'
+    const initiate = target('Magic Initiate')
+    const caster = select(initiate.name)
+    const wizardSpells = [uid('Fire Bolt'), uid('Mage Hand'), uid('Magic Missile')]
+    const options = { spellcastingClass: 'Wizard Spells', spells: wizardSpells }
+    const choices: FeatOptionSelections = classic
+      ? options
+      : { ...options, spellcastingAbility: 'wis' }
+    expect(() =>
+      setup(caster, initiate, {
+        ...choices,
+        spells: [uid('Eldritch Blast'), ...wizardSpells.slice(1)],
+      }),
+    ).toThrow()
+    expect(() =>
+      setup(caster, initiate, { ...choices, spells: wizardSpells.slice(0, 2) }),
+    ).toThrow()
+    if (!classic) expect(() => setup(caster, initiate, options)).toThrow()
+    const configured = setup(caster, initiate, choices)
+    expect(context(configured).featCastings).toMatchObject([
+      {
+        profile: {
+          castingAbility: classic ? 'int' : 'wis',
+          cantrips: wizardSpells.slice(0, 2),
+          preparedSpells: classic ? [] : wizardSpells.slice(2),
+        },
+        spellUses: [{ reference: uid('Magic Missile'), allowsSpellSlots: !classic }],
+      },
+    ])
+    const removed = setup(configured, initiate, {}, configured.specialFeats?.[0].options)
+    expect(context(removed).featCastings).toHaveLength(0)
+
+    const ritual = target('Ritual Caster')
+    const reader = select(ritual.name)
+    if (classic) {
+      const sorcerer = select(
+        initiate.name,
+        makeCharacterFixture({
+          originSystem,
+          allowedSources: [source],
+          race: '',
+          background: '',
+          classProgression: [{ name: 'Sorcerer', source, levels: 4 }],
+        }),
+      )
+      const trained = setup(sorcerer, initiate, {
+        ...choices,
+        spellcastingClass: 'Sorcerer Spells',
+      })
+      expect(context(trained).featCastings[0]?.spellUses[0]?.allowsSpellSlots).toBe(true)
+      const sniper = target('Spell Sniper')
+      const shot = select(sniper.name)
+      expect(() =>
+        setup(shot, sniper, { spellcastingClass: 'Wizard Spells', spells: [uid('Acid Splash')] }),
+      ).toThrow()
+      expect(
+        context(
+          setup(shot, sniper, { spellcastingClass: 'Wizard Spells', spells: [uid('Fire Bolt')] }),
+        ).featCastings[0]?.profile.cantrips,
+      ).toEqual([uid('Fire Bolt')])
+
+      const rituals = [uid('Detect Magic'), uid('Find Familiar')]
+      expect(() =>
+        setup(reader, ritual, {
+          spellcastingClass: 'Wizard Spells',
+          spells: [rituals[0], uid('Shield')],
+        }),
+      ).toThrow()
+      const book = setup(reader, ritual, { spellcastingClass: 'Wizard Spells', spells: rituals })
+      const view = createCharacterSheetViewModel(book, gameData.lookups!, lookups)
+      expect(view.spellRows).toContainEqual(
+        expect.objectContaining({
+          name: 'Find Familiar',
+          castingTime: 'Ritual only',
+          castOnly: true,
+          ritual: true,
+          prepared: false,
+        }),
+      )
+      expect(view.actions).toContainEqual(
+        expect.objectContaining({
+          name: 'Detect Magic',
+          kind: 'special',
+          description: expect.stringContaining('10 minutes longer'),
+        }),
+      )
+      const addedInitiate = applyCharacterCommandResult(
+        book,
+        replaceBonusFeatSelectionsCommand(book, book.provenance, [ritual, initiate]),
+      )
+      const both = setup(addedInitiate, initiate, {
+        spellcastingClass: 'Wizard Spells',
+        spells: [...wizardSpells.slice(0, 2), rituals[0]],
+      })
+      expect(
+        createCharacterSheetViewModel(both, gameData.lookups!, lookups).actions,
+      ).toContainEqual(
+        expect.objectContaining({ name: 'Detect Magic', kind: 'action', active: true }),
+      )
+      const warlockClass = catalog.classes.find(
+        ({ name, source }) => name === 'Warlock' && source === 'PHB',
+      )!
+      const warlock = setup(
+        select(
+          ritual.name,
+          makeCharacterFixture({
+            originSystem,
+            allowedSources: [source],
+            race: '',
+            background: '',
+            classProgression: [{ name: warlockClass.name, source, levels: 4 }],
+          }),
+        ),
+        ritual,
+        { spellcastingClass: 'Wizard Spells', spells: rituals },
+      )
+      const invocation = getCharacterClassChoices(
+        warlockClass,
+        undefined,
+        createOptionalClassFeatureActivity(warlock, catalogs),
+        catalogs,
+      ).find(({ label }) => label === 'Eldritch Invocations')!
+      const eldritchSight = applyCharacterCommandResult(
+        warlock,
+        applyClassChoiceSelectionWithGrantsCommand(
+          warlock,
+          warlock.provenance,
+          invocation,
+          [{ entityType: 'optionalFeature', name: 'Eldritch Sight', source }],
+          {
+            classes: catalog.classes,
+            feats: catalog.feats,
+            catalogs,
+            spellContext: context(warlock).classChoices.spellContext,
+          },
+        ),
+      )
+      expect(
+        createCharacterSheetViewModel(eldritchSight, gameData.lookups!, lookups).spellRows,
+      ).toContainEqual(
+        expect.objectContaining({
+          name: 'Detect Magic',
+          castingTime: 'Action',
+          prepared: true,
+          ritual: true,
+          castingNote: expect.stringContaining('Eldritch Sight'),
+        }),
+      )
+    } else {
+      const sage = catalog.backgrounds.find(
+        (background) => background.name === 'Sage' && background.source === source,
+      )!
+      const scholar = applyCharacterCommandResult(
+        base,
+        applyBackgroundSelectionCommand(base, base.provenance, sage, [], lookups.itemLookup),
+      )
+      const fixed = { name: initiate.name, source, fixedGrant: true, grantVariant: 'wizard' }
+      const wrongList: FeatOptionSelections = {
+        spellcastingClass: 'Cleric Spells',
+        spellcastingAbility: 'cha',
+        spells: ['Guidance|XPHB', 'Sacred Flame|XPHB', 'Bless|XPHB'],
+      }
+      expect(() => setup(scholar, fixed, wrongList)).toThrow()
+      expect(context(setup(scholar, fixed, choices)).featCastings[0]?.profile.castingAbility).toBe(
+        'wis',
+      )
+
+      const rituals = [uid('Detect Magic'), uid('Alarm')]
+      const prepared = { abilityScore: 'wis', spells: rituals }
+      const apprentice = setup(reader, ritual, prepared)
+      const veteran = { ...apprentice, classProgression: [{ name: 'Fighter', source, levels: 5 }] }
+      expect(
+        getFeatSetupStatus(
+          veteran,
+          context(veteran).character,
+          ritual,
+          catalog.feats,
+          catalogs,
+          lookups,
+        ),
+      ).toMatchObject({ applied: true, complete: false })
+      expect(context(veteran).featCastings[0]?.profile.preparedSpells).toEqual(rituals)
+      const complete = setup(
+        veteran,
+        ritual,
+        { ...prepared, spells: [...rituals, uid('Speak with Animals')] },
+        veteran.specialFeats?.[0].options,
+      )
+      expect(context(complete).featCastings[0]?.profile.alwaysPreparedSpells).toEqual([
+        ...rituals,
+        uid('Speak with Animals'),
+      ])
+      const afterLevelLoss = { ...complete, classProgression: base.classProgression }
+      const withdrawn = {
+        ...lookups,
+        spellsByKey: Object.fromEntries(
+          Object.entries(lookups.spellsByKey ?? {}).filter(
+            ([, spell]) => spell.name !== 'Speak with Animals' || spell.source !== source,
+          ),
+        ),
+      }
+      expect(
+        createCharacterCalculationContext(afterLevelLoss, withdrawn, gameData.lookups)
+          .featCastings[0]?.profile.alwaysPreparedSpells,
+      ).toEqual(rituals)
+      expect(
+        createCharacterCalculationContext(complete, withdrawn, gameData.lookups).featCastings[0]
+          ?.profile.alwaysPreparedSpells,
+      ).toEqual(rituals)
+    }
+  })
+
   it('offers one sourced feat or Dark Gift per revised background and projects the saved choice', async () => {
     const owners = [
       ['Haunted One', 'RHW', 'Survivor'],

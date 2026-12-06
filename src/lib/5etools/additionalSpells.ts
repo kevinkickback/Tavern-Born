@@ -24,7 +24,7 @@ export interface AdditionalSpellChoiceDescriptor {
   source: AdditionalSpellGrant['source']
   usage: string
   dailyUses?: number | 'pb'
-  filter?: { level: number; classes: string[]; ritual?: true }
+  filter?: { level: number; classes: string[]; ritual?: true; spellAttack?: true }
   pool?: string[]
 }
 
@@ -39,6 +39,12 @@ export interface ParsedAdditionalSpellBlock {
 }
 
 const rankedExpansionKey = /^s[0-9]$/
+
+interface NativeSpellParseOptions {
+  filterLevelDefault?: number
+  allowRitual?: true
+  allowSpellAttack?: true
+}
 
 export function getUnnamedRankedExpansion(blocks: unknown) {
   if (!Array.isArray(blocks) || blocks.length !== 1) return undefined
@@ -83,11 +89,13 @@ export function parseAdditionalSpellFilter(
   filter: string,
   levelDefault?: number,
   allowRitual?: true,
+  allowSpellAttack?: true,
 ): NonNullable<AdditionalSpellChoiceDescriptor['filter']> {
   let level = 0
   let hasLevel = false
   const classes: string[] = []
   let ritual: true | undefined
+  let spellAttack: true | undefined
 
   for (const segment of filter.split('|')) {
     const [key, value, extra] = segment.split('=')
@@ -114,6 +122,13 @@ export function parseAdditionalSpellFilter(
       !ritual
     ) {
       ritual = true
+    } else if (
+      allowSpellAttack &&
+      k === 'spell attack' &&
+      !spellAttack &&
+      value.trim().toLowerCase() === 'm;r;o'
+    ) {
+      spellAttack = true
     } else throw new Error('Unsupported native spell filter field: ' + key)
   }
 
@@ -121,15 +136,14 @@ export function parseAdditionalSpellFilter(
     if (levelDefault === undefined) throw new Error('An explicit spell filter level is required.')
     level = levelDefault
   }
-  return { level, classes, ...(ritual && { ritual }) }
+  return { level, classes, ...(ritual && { ritual }), ...(spellAttack && { spellAttack }) }
 }
 
 function parseSchedule(
   entries: AdditionalSpellSchedule | undefined,
   ability: string | undefined,
   source: AdditionalSpellGrant['source'],
-  levelDefault?: number,
-  allowRitual?: true,
+  { filterLevelDefault, allowRitual, allowSpellAttack }: NativeSpellParseOptions,
 ) {
   const grants: AdditionalSpellGrant[] = []
   const choices: AdditionalSpellChoiceDescriptor[] = []
@@ -190,7 +204,12 @@ function parseSchedule(
           throw new Error('Invalid native spell choice count.')
         let target: Pick<AdditionalSpellChoiceDescriptor, 'isCantrip' | 'filter' | 'pool'>
         if (typeof item.choose === 'string') {
-          const filter = parseAdditionalSpellFilter(item.choose, levelDefault, allowRitual)
+          const filter = parseAdditionalSpellFilter(
+            item.choose,
+            filterLevelDefault,
+            allowRitual,
+            allowSpellAttack,
+          )
           target = { isCantrip: filter.level === 0, filter }
         } else if (item.choose && Array.isArray(item.choose.from)) {
           const parsed = item.choose.from.map(parseNativeSpellToken)
@@ -267,8 +286,7 @@ function parseAbilityField(abilityField: string | { choose: string[] } | undefin
  */
 function parseBlock(
   block: AdditionalSpellBlock,
-  levelDefault?: number,
-  allowRitual?: true,
+  options: NativeSpellParseOptions,
 ): ParsedAdditionalSpellBlock {
   requireRecord(block, 'block', ['name', 'ability', 'known', 'innate', 'prepared', 'expanded'])
   if (block.name !== undefined && (typeof block.name !== 'string' || !block.name.trim()))
@@ -277,9 +295,9 @@ function parseBlock(
   const resolvedAbility = ability
 
   const schedules = [
-    parseSchedule(block.known, resolvedAbility, 'known', levelDefault, allowRitual),
-    parseSchedule(block.innate, resolvedAbility, 'innate', levelDefault, allowRitual),
-    parseSchedule(block.prepared, resolvedAbility, 'prepared', levelDefault, allowRitual),
+    parseSchedule(block.known, resolvedAbility, 'known', options),
+    parseSchedule(block.innate, resolvedAbility, 'innate', options),
+    parseSchedule(block.prepared, resolvedAbility, 'prepared', options),
   ]
   if (block.expanded !== undefined) requireRecord(block.expanded, 'expanded list')
   const expanded = Object.entries(block.expanded ?? {}).flatMap(([key, references]) => {
@@ -310,11 +328,9 @@ function parseBlock(
  */
 export function parseAdditionalSpellBlocks(
   additionalSpells: AdditionalSpellBlock[] | undefined,
-  options: { filterLevelDefault?: number; allowRitual?: true } = {},
+  options: NativeSpellParseOptions = {},
 ): ParsedAdditionalSpellBlock[] {
   if (additionalSpells === undefined) return []
   if (!Array.isArray(additionalSpells)) throw new Error('Invalid native spell blocks.')
-  return additionalSpells.map((block) =>
-    parseBlock(block, options.filterLevelDefault, options.allowRitual),
-  )
+  return additionalSpells.map((block) => parseBlock(block, options))
 }

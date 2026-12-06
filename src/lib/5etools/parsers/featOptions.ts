@@ -6,6 +6,13 @@ import {
 } from '../arcanaFeatSpellRules'
 import { isRuneShaperFeat } from '../classicBackgroundFeatRules'
 import { getClassicBackgroundSetupRule } from '../classicBackgroundSetupRules'
+import {
+  coreFeatCastingAbilities,
+  formatCoreFeatSpellFilter,
+  getCoreFeatSpellKind,
+  getCoreFeatSpellRule,
+  getPreparedRitualPickCount,
+} from '../coreFeatSpellRules'
 import { getFeatSkillChoiceBlocks, hasExpertiseChoice } from '../featExpertiseRules'
 import {
   getFeatToolChoiceRule,
@@ -62,12 +69,16 @@ export type FeatOptionStep =
 // ── Filter parser ─────────────────────────────────────────────────────────────
 
 /** Parse a 5etools spell-filter string into structured components. */
-export function parseFeatSpellFilter(filter: string): {
+interface FeatSpellFilter {
   level?: number[]
   school?: string[]
   className?: string
-} {
-  const result: { level?: number[]; school?: string[]; className?: string } = {}
+  ritual?: true
+  spellAttack?: true
+}
+
+export function parseFeatSpellFilter(filter: string): FeatSpellFilter {
+  const result: FeatSpellFilter = {}
   for (const part of filter.split('|')) {
     if (part.startsWith('level=')) {
       result.level = part
@@ -79,6 +90,10 @@ export function parseFeatSpellFilter(filter: string): {
       result.school = part.slice(7).split(';')
     } else if (part.startsWith('class=')) {
       result.className = part.slice(6)
+    } else if (part === 'components & miscellaneous=ritual') {
+      result.ritual = true
+    } else if (part === 'spell attack=m;r;o') {
+      result.spellAttack = true
     }
   }
   return result
@@ -114,6 +129,10 @@ function spellStepLabel(count: number, filter: string): string {
   const parsed = parseFeatSpellFilter(filter)
   const levelText = parsed.level?.map((l) => (l === 0 ? 'cantrip' : `${l}st-level`)).join('/')
   const classText = parsed.className ? ` ${parsed.className}` : ''
+  if (parsed.ritual)
+    return `Choose ${count}${classText} 1st-level ritual spell${count !== 1 ? 's' : ''}`
+  if (parsed.spellAttack)
+    return `Choose ${count}${classText} attack cantrip${count !== 1 ? 's' : ''}`
   return `Choose ${count}${classText} ${levelText ?? 'spell'}${count !== 1 ? 's' : ''}`
 }
 
@@ -123,7 +142,45 @@ function spellStepLabel(count: number, filter: string): string {
  * Derive wizard steps from a feat's structured 5etools fields.
  * Returns [] for feats with no follow-up choices required.
  */
-export function deriveFeatOptionSteps(feat: Feat5e): FeatOptionStep[] {
+export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOptionStep[] {
+  if (getCoreFeatSpellKind(feat)) {
+    const rule = getCoreFeatSpellRule(feat)
+    if (!rule) return []
+    if (rule.kind === 'revised-ritual') {
+      const count = getPreparedRitualPickCount(rule, Math.max(1, characterLevel))
+      const chooseFilter = formatCoreFeatSpellFilter(rule.spellChoices[0])
+      return [
+        {
+          kind: 'abilityScore',
+          label: 'Choose an ability to increase and use for these spells',
+          from: [...coreFeatCastingAbilities],
+        },
+        {
+          kind: 'spells',
+          label: spellStepLabel(count, chooseFilter),
+          count,
+          chooseFilter,
+          requireUniquePrinting: true,
+        },
+      ]
+    }
+    return [
+      {
+        kind: 'spellcastingClass',
+        label: 'Choose a spell list',
+        classOptions: rule.lists.map(({ label, ability }) => ({ name: label, ability })),
+      },
+      ...(rule.kind === 'revised-initiate'
+        ? [
+            {
+              kind: 'spellcastingAbility' as const,
+              label: 'Choose a spellcasting ability',
+              from: [...coreFeatCastingAbilities],
+            },
+          ]
+        : []),
+    ]
+  }
   if (isSkilledFeatTarget(feat))
     return isAuditedSkilledFeat(feat)
       ? [
@@ -400,7 +457,21 @@ export function hasFeatOptions(feat: Feat5e, fixedClassic = false): boolean {
 export function deriveSpellStepsForClass(
   feat: Feat5e,
   className: string,
-): Array<{ count: number; chooseFilter: string; label: string }> {
+): Array<Omit<Extract<FeatOptionStep, { kind: 'spells' }>, 'kind'>> {
+  if (getCoreFeatSpellKind(feat)) {
+    const rule = getCoreFeatSpellRule(feat)
+    if (!rule || rule.kind === 'revised-ritual') return []
+    const list = rule.lists.find(({ label }) => label === className)
+    return (list?.spellChoices ?? []).map((choice) => {
+      const chooseFilter = formatCoreFeatSpellFilter(choice)
+      return {
+        count: choice.count,
+        chooseFilter,
+        label: spellStepLabel(choice.count, chooseFilter),
+        requireUniquePrinting: true,
+      }
+    })
+  }
   const additionalSpells = feat.additionalSpells as FeatAdditionalSpellEntry[] | undefined
   if (!Array.isArray(additionalSpells)) return []
   const entry = additionalSpells.find((e) => e.name === className)

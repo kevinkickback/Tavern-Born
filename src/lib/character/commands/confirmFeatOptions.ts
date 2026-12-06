@@ -25,6 +25,11 @@ import {
   meetsRuneShaperPrerequisite,
   validateClassicBackgroundSpellSetup,
 } from '@/lib/character/classicBackgroundFeatSpells'
+import {
+  isCoreFeatSpellSetupTarget,
+  resolveCoreFeatSpellCasting,
+} from '@/lib/character/coreFeatCasting'
+import { hasCurrentFeatCastingOwner } from '@/lib/character/featCastingOwner'
 import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
 import {
   getFeatProficiencyPickerPools,
@@ -84,8 +89,9 @@ export function confirmFeatOptionsCommand(
   const runeShaper = isSelectedRuneShaper(requested)
   const inherited = isSelectedInheritedSpellFeat(requested)
   const arcana = isArcanaFeatCastingTarget(requested)
+  const coreSpellSetup = isCoreFeatSpellSetupTarget(character, requested)
   const proficiencyFeat = hasAuditedFeatProficiencyTarget(requested)
-  const needsOwner = fixed || runeShaper || inherited || arcana || proficiencyFeat
+  const needsOwner = fixed || runeShaper || inherited || arcana || coreSpellSetup || proficiencyFeat
   const owner = needsOwner ? resolveFeatSetupOwner(character, feats, requested) : undefined
   const authority = skilled
     ? getSkilledSkillAuthority(
@@ -105,6 +111,17 @@ export function confirmFeatOptionsCommand(
   if (!target || JSON.stringify(current ?? {}) !== JSON.stringify(expected))
     throw new RangeError(
       'This feat changed while setup was open. Reopen it to use the current choices.',
+    )
+  if (
+    coreSpellSetup &&
+    Object.keys(selections).length &&
+    (!owner?.data ||
+      !lookups ||
+      !hasCurrentFeatCastingOwner(character, owner, lookups) ||
+      !resolveCoreFeatSpellCasting(character, target, owner.data, selections, lookups)?.complete)
+  )
+    throw new RangeError(
+      'Complete the current spell list, spell and ability choices for this feat.',
     )
   if (inherited && Object.keys(selections).length) {
     const feat = owner?.data

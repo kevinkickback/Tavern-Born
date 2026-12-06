@@ -7,7 +7,7 @@ export function getAdditionalSpellChoiceKey(choice: {
   source?: 'known' | 'innate' | 'prepared'
   usage?: string
   dailyUses?: number | 'pb'
-  filter?: { level: number; classes: string[]; ritual?: true }
+  filter?: { level: number; classes: string[]; ritual?: true; spellAttack?: true }
   pool?: string[]
 }): string {
   return JSON.stringify([
@@ -22,6 +22,7 @@ export function getAdditionalSpellChoiceKey(choice: {
           choice.filter.level,
           [...new Set(choice.filter.classes.map((name) => name.trim().toLowerCase()))].sort(),
           ...(choice.filter.ritual ? ['ritual'] : []),
+          ...(choice.filter.spellAttack ? ['spell attack'] : []),
         ]
       : null,
     choice.pool

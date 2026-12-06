@@ -1,0 +1,207 @@
+import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import type { Feat5e, Spell5e } from '@/types/5etools'
+import type { AdditionalSpellBlock } from '@/types/additionalSpells'
+import {
+  type AdditionalSpellChoiceDescriptor,
+  type ParsedAdditionalSpellBlock,
+  parseAdditionalSpellBlocks,
+} from './additionalSpells'
+import { asArray, asObject } from './parsers/shared'
+
+const classicLists = {
+  Bard: 'cha',
+  Cleric: 'wis',
+  Druid: 'wis',
+  Sorcerer: 'cha',
+  Warlock: 'cha',
+  Wizard: 'int',
+} as const
+const revisedLists = ['Cleric', 'Druid', 'Wizard'] as const
+const ritualThresholds = [1, 5, 9, 13, 17]
+export const coreFeatCastingAbilities = ['int', 'wis', 'cha'] as const
+type CastingAbility = (typeof coreFeatCastingAbilities)[number]
+type SpellList = keyof typeof classicLists
+
+type CoreFeatSpellKind =
+  | 'classic-initiate'
+  | 'revised-initiate'
+  | 'spell-sniper'
+  | 'classic-ritual'
+  | 'revised-ritual'
+type NamedSpellFeat = Exclude<CoreFeatSpellKind, 'revised-ritual'>
+type SpellChoice = AdditionalSpellChoiceDescriptor & {
+  filter: NonNullable<AdditionalSpellChoiceDescriptor['filter']>
+}
+
+export interface CoreFeatSpellList {
+  name: SpellList
+  label: string
+  ability?: CastingAbility
+  spellChoices: SpellChoice[]
+}
+
+export function formatCoreFeatSpellFilter({ filter }: SpellChoice) {
+  return [
+    `level=${filter.level}`,
+    filter.classes.length ? `class=${filter.classes.join(';')}` : '',
+    filter.ritual ? 'components & miscellaneous=ritual' : '',
+    filter.spellAttack ? 'spell attack=m;r;o' : '',
+  ]
+    .filter(Boolean)
+    .join('|')
+}
+
+export function hasAuthoredSpellAttack(spell: Spell5e) {
+  return (
+    Array.isArray(spell.spellAttack) &&
+    spell.spellAttack.some((kind) => ['M', 'R', 'O'].includes(String(kind).toUpperCase()))
+  )
+}
+
+export function getPreparedRitualPickCount(
+  rule: Extract<CoreFeatSpellRule, { kind: 'revised-ritual' }>,
+  characterLevel: number,
+) {
+  return rule.spellChoices.reduce(
+    (count, choice) => count + (characterLevel >= choice.level ? choice.count : 0),
+    0,
+  )
+}
+
+type CoreFeatSpellRule =
+  | { kind: NamedSpellFeat; lists: CoreFeatSpellList[] }
+  | { kind: 'revised-ritual'; spellChoices: SpellChoice[] }
+
+export function getCoreFeatSpellKind(feat: { name: string; source?: string }) {
+  switch (`${normalizeOwnerIdentity(feat.name)}|${normalizeOwnerIdentity(feat.source)}`) {
+    case 'magic initiate|phb':
+      return 'classic-initiate'
+    case 'magic initiate|xphb':
+      return 'revised-initiate'
+    case 'spell sniper|phb':
+      return 'spell-sniper'
+    case 'ritual caster|phb':
+      return 'classic-ritual'
+    case 'ritual caster|xphb':
+      return 'revised-ritual'
+  }
+}
+
+function hasCastingAbilityChoices(values: readonly unknown[]) {
+  return (
+    values.length === coreFeatCastingAbilities.length &&
+    coreFeatCastingAbilities.every((ability) => values.includes(ability))
+  )
+}
+
+function hasOnlySpellChoices(
+  block: ParsedAdditionalSpellBlock,
+): block is Omit<ParsedAdditionalSpellBlock, 'choices'> & { choices: SpellChoice[] } {
+  return (
+    !block.grants.length &&
+    !block.expanded?.length &&
+    block.choices.every((choice) => !!choice.filter && !choice.pool)
+  )
+}
+
+function matchesChoice(
+  choice: SpellChoice | undefined,
+  source: SpellChoice['source'],
+  spellLevel: number,
+  count: number,
+  facet?: 'ritual' | 'spellAttack',
+) {
+  return (
+    !!choice &&
+    choice.source === source &&
+    choice.filter.level === spellLevel &&
+    choice.count === count &&
+    choice.filter.ritual === (facet === 'ritual' ? true : undefined) &&
+    choice.filter.spellAttack === (facet === 'spellAttack' ? true : undefined) &&
+    choice.usage === (source === 'innate' ? 'daily:1' : 'direct') &&
+    choice.dailyUses === (source === 'innate' ? 1 : undefined)
+  )
+}
+
+function readSpellList(
+  kind: NamedSpellFeat,
+  name: SpellList,
+  block: ParsedAdditionalSpellBlock,
+): CoreFeatSpellList | undefined {
+  const label = `${name} Spells`
+  const ability = kind === 'revised-initiate' ? undefined : classicLists[name]
+  if (
+    block.name !== label ||
+    block.ability !== ability ||
+    (kind === 'revised-initiate'
+      ? !hasCastingAbilityChoices(block.abilityOptions ?? [])
+      : block.abilityOptions !== undefined) ||
+    !hasOnlySpellChoices(block) ||
+    !block.choices.every(
+      ({ level, filter }) =>
+        level === 0 && filter.classes.length === 1 && filter.classes[0] === name,
+    )
+  )
+    return
+  const [first, second] = block.choices
+  const matches =
+    kind === 'spell-sniper'
+      ? block.choices.length === 1 && matchesChoice(first, 'known', 0, 1, 'spellAttack')
+      : kind === 'classic-ritual'
+        ? block.choices.length === 1 && matchesChoice(first, 'innate', 1, 2, 'ritual')
+        : block.choices.length === 2 &&
+          matchesChoice(first, 'known', 0, 2) &&
+          matchesChoice(second, 'innate', 1, 1)
+  if (matches) return { name, label, ability, spellChoices: block.choices }
+}
+
+/** Use only the currently offered exact printing and its audited spell declarations. */
+export function getCoreFeatSpellRule(feat: Feat5e): CoreFeatSpellRule | undefined {
+  const kind = getCoreFeatSpellKind(feat)
+  if (!kind || feat.sourceIdentityConflict) return
+  let blocks: ParsedAdditionalSpellBlock[]
+  try {
+    blocks = parseAdditionalSpellBlocks(feat.additionalSpells as AdditionalSpellBlock[], {
+      ...(kind === 'spell-sniper' && { allowSpellAttack: true }),
+      ...((kind === 'revised-ritual' || kind === 'classic-ritual') && { allowRitual: true }),
+    })
+  } catch {
+    return
+  }
+  if (kind === 'revised-ritual') {
+    const [block] = blocks
+    const abilities = asArray(feat.ability).map(asObject)
+    const increase = asObject(abilities[0]?.choose)
+    if (
+      blocks.length === 1 &&
+      block &&
+      !block.name &&
+      !block.ability &&
+      !block.abilityOptions &&
+      abilities.length === 1 &&
+      Object.keys(abilities[0]).length === 1 &&
+      Object.keys(increase).length === 1 &&
+      hasCastingAbilityChoices(asArray(increase.from)) &&
+      hasOnlySpellChoices(block) &&
+      block.choices.length === ritualThresholds.length &&
+      block.choices.every(
+        (choice, index) =>
+          choice.level === ritualThresholds[index] &&
+          !choice.filter.classes.length &&
+          matchesChoice(choice, 'prepared', 1, index === 0 ? 2 : 1, 'ritual'),
+      )
+    )
+      return { kind, spellChoices: block.choices }
+    return
+  }
+
+  const names =
+    kind === 'revised-initiate' ? revisedLists : (Object.keys(classicLists) as SpellList[])
+  if (blocks.length !== names.length) return
+  const lists = names.flatMap((name) => {
+    const block = blocks.find((entry) => entry.name === `${name} Spells`)
+    const list = block && readSpellList(kind, name, block)
+    return list ? [list] : []
+  })
+  if (lists.length === names.length) return { kind, lists }
+}

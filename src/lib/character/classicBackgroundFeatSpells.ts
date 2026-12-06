@@ -311,6 +311,7 @@ export interface ClassicBackgroundFeatCasting {
     reference: string
     note: string
     allowsSpellSlots: boolean
+    ritualOnly?: true
     conditional?: true
     ignoresMaterial?: true
   }>

@@ -1,5 +1,5 @@
 import type { ProvenanceLedger, SpellSourceTag } from '@/lib/provenance/types'
-import type { SpellProfile } from '@/types/character'
+import type { Character, SpellProfile } from '@/types/character'
 import { getSpellNameKey, getSpellReferenceKey } from './spellIdentity'
 import { SPECIAL_SPELL_PROFILE_ID } from './spellProfiles.constants'
 
@@ -44,6 +44,29 @@ export function removeUnsupportedSpecialSpells(
       ),
     }
   })
+}
+
+/** Suppress superseded grants in a calculation while retaining independent spell owners. */
+export function removeProjectedSpellGrants(
+  character: Character,
+  remove: (tag: SpellSourceTag) => boolean,
+): Character {
+  const before = character.provenance.spells
+  if (!Object.values(before).some((tags) => tags.some(remove))) return character
+  const spells = Object.fromEntries(
+    Object.entries(before).flatMap(([name, tags]) => {
+      const retained = tags.filter((tag) => !remove(tag))
+      return retained.length ? [[name, retained]] : []
+    }),
+  )
+  return {
+    ...character,
+    provenance: { ...character.provenance, spells },
+    spells: {
+      ...character.spells,
+      spellProfiles: removeUnsupportedSpecialSpells(character.spells.spellProfiles, before, spells),
+    },
+  }
 }
 
 /** A fixed grant protects its exact target, not every printing with the same name. */

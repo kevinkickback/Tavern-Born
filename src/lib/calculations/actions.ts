@@ -234,7 +234,12 @@ export function deriveSpellActions(
 
   const spellStates = new Map<
     string,
-    { reference: string; active: boolean; featureKind?: CharacterAction['kind'] }
+    {
+      reference: string
+      active: boolean
+      ritualOnly: boolean
+      featureKind?: CharacterAction['kind']
+    }
   >()
   const spellKey = (reference: string) => {
     const spell = resolveSpellReference(reference, spellsByKey)
@@ -252,12 +257,21 @@ export function deriveSpellActions(
       featUsesBySpell.set(key, uses)
     }
   }
-  const addSpell = (reference: string, active: boolean, featureKind?: CharacterAction['kind']) => {
+  const addSpell = (
+    reference: string,
+    active: boolean,
+    featureKind?: CharacterAction['kind'],
+    ritualOnly = false,
+  ) => {
     if (!getSpellNameKey(reference)) return
     const key = featureKind ? `${spellKey(reference)}:feature:${featureKind}` : spellKey(reference)
     const existing = spellStates.get(key)
-    if (existing) existing.active ||= active
-    else spellStates.set(key, { reference, active, featureKind })
+    if (!existing) {
+      spellStates.set(key, { reference, active, featureKind, ritualOnly: active && ritualOnly })
+    } else if (active) {
+      existing.ritualOnly = (!existing.active || existing.ritualOnly) && ritualOnly
+      existing.active = true
+    }
   }
   for (const profile of profiles) {
     const preparedKeys = new Set(
@@ -266,14 +280,18 @@ export function deriveSpellActions(
     const requiresPreparation = preparationRequiredByProfile.get(profile.id) ?? true
     for (const reference of profile.cantrips) addSpell(reference, true)
     for (const reference of profile.spellsKnown) {
+      const featUse = featUsesBySpell
+        .get(spellKey(reference))
+        ?.find((use) => use.profileId === profile.id)
       addSpell(
         reference,
         !!profile.alwaysPrepared ||
-          featUsesBySpell.get(spellKey(reference))?.some((use) => use.profileId === profile.id) ===
-            true ||
+          !!featUse ||
           !requiresPreparation ||
           preparedKeys.has(spellKey(reference)) ||
           hasActiveMysticArcanum(options.managedClassSpellStatuses ?? [], reference, profile),
+        undefined,
+        featUse?.ritualOnly,
       )
     }
     for (const reference of profile.preparedSpells) addSpell(reference, true)
@@ -291,7 +309,7 @@ export function deriveSpellActions(
     addSpell(status.reference, true, kind === baseKind ? undefined : kind)
   }
 
-  return [...spellStates.values()].flatMap(({ reference, active, featureKind }) => {
+  return [...spellStates.values()].flatMap(({ reference, active, featureKind, ritualOnly }) => {
     const spell = resolveSpellReference(reference, spellsByKey)
     if (!spell) return []
     const featUses = featUsesBySpell.get(spellKey(reference)) ?? []
@@ -299,7 +317,7 @@ export function deriveSpellActions(
       {
         id: `spell:${encodeURIComponent(`${spell.name}|${spell.source}`)}${featureKind ? `:feature:${featureKind}` : ''}`,
         name: spell.name,
-        kind: featureKind ?? spellActionKind(spell.time[0]?.unit),
+        kind: featureKind ?? (ritualOnly ? 'special' : spellActionKind(spell.time[0]?.unit)),
         description: [
           ...getManagedSpellCastingNotes(options.managedClassSpellStatuses ?? [], reference),
           ...getFixedClassSpellCastingNotes(options.fixedClassSpellStatuses ?? [], reference),

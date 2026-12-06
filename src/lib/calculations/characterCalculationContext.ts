@@ -77,6 +77,7 @@ import { getFeatOptionGrantName } from '@/lib/character/commands/featCommandIden
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { retractFeatOptionsCommand } from '@/lib/character/commands/featCommands'
 import { deriveConditionalProficiencyNotes } from '@/lib/character/conditionalProficiencyNotes'
+import { projectCoreFeatSpells } from '@/lib/character/coreFeatCasting'
 import type { DailyClassSpellStatus } from '@/lib/character/dailyClassSpells'
 import { projectDeclaredInvocationSpells } from '@/lib/character/declaredInvocationSpells'
 import {
@@ -759,7 +760,8 @@ export function createCharacterCalculationContext(
     prerequisites,
   )
   const arcana = projectArcanaFeatSpells(character, currentFeats, primaryLookups)
-  character = arcana.character
+  const coreFeatSpells = projectCoreFeatSpells(arcana.character, currentFeats, primaryLookups)
+  character = coreFeatSpells.character
   // Skill modifiers and explanatory notes do not feed back into ability or prerequisite calculations.
   const orderSkillEffects = CLASS_ORDERS.flatMap((order): CharacterEffect[] => {
     const current = getCurrentClassOrder(character, order, choiceCatalogs)
@@ -865,7 +867,7 @@ export function createCharacterCalculationContext(
   if (cavernousSight) sourceEffects.push(cavernousSight)
   const totalLevel = getTotalCharacterLevel(character)
   const effects = getCharacterEffects(character, totalLevel, sourceEffects)
-  const featCastings = [...featSpells.castings, ...arcana.castings].map(
+  const featCastings = [...featSpells.castings, ...arcana.castings, ...coreFeatSpells.castings].map(
     (casting): FeatCastingDetail => ({
       ...casting,
       detail: {

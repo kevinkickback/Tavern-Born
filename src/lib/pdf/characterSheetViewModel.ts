@@ -728,6 +728,15 @@ function buildSpellRows(
       const knownOwners = profiles.filter((profile) =>
         spellProfileReferences(profile).some((ref) => getSpellReferenceKey(ref) === key),
       )
+      const hasFeatRitual = matchingFeatUses.some(({ ritualOnly }) => ritualOnly)
+      const fixedCast = castOnlyRules.get(key)
+      const ritualOnly =
+        hasFeatRitual &&
+        !invocations.length &&
+        (!fixedCast || /^Ritual(?: only)?$/i.test(fixedCast.castingTime ?? '')) &&
+        knownOwners.every(({ id }) =>
+          matchingFeatUses.some(({ profileId, ritualOnly }) => profileId === id && ritualOnly),
+        )
       const materialWaived =
         knownOwners.length > 0 &&
         knownOwners.every(({ id }) =>
@@ -736,8 +745,10 @@ function buildSpellRows(
               id === profileId && ignoresMaterial && !allowsSpellSlots,
           ),
         )
-      const castOnly = ordinaryKeys.has(key) ? undefined : castOnlyRules.get(key)
-      const castingTime = castOnly?.castingTime ?? (spell ? formatCastingTime(spell.time) : '')
+      const castOnly = ordinaryKeys.has(key) ? undefined : fixedCast
+      const castingTime = ritualOnly
+        ? 'Ritual only'
+        : (castOnly?.castingTime ?? (spell ? formatCastingTime(spell.time) : ''))
       const duration = castOnly?.duration ?? (spell ? formatDuration(spell.duration) : '')
       const components =
         spell && !castOnly?.ignoresComponents
@@ -759,7 +770,7 @@ function buildSpellRows(
         id: key,
         name: spell?.name ?? fallbackName,
         // Keep a cast-only route distinct from an ordinary prepared or learned spell.
-        prepared: prepared.has(key) || invocations.length > 0,
+        prepared: !ritualOnly && (prepared.has(key) || invocations.length > 0),
         ...((castOnlyRules.has(key) || (featCast && spell?.level !== 0)) && {
           castOnly: true as const,
         }),
@@ -781,22 +792,24 @@ function buildSpellRows(
           .filter(Boolean)
           .join('; '),
         concentration: spell?.duration.some((duration) => duration.concentration) ?? false,
-        ritual: castOnly?.castingTime
-          ? /^Ritual(?: only)?$/i.test(castOnly.castingTime)
-          : (!featCast ||
-              knownOwners.some(
-                ({ id, preparedSpells, alwaysPreparedSpells }) =>
-                  !matchingFeatUses.some(
-                    ({ profileId, conditional }) => profileId === id && !conditional,
-                  ) ||
-                  (matchingFeatUses.some(
-                    ({ profileId, allowsSpellSlots }) => profileId === id && allowsSpellSlots,
-                  ) &&
-                    [...preparedSpells, ...(alwaysPreparedSpells ?? [])].some(
-                      (reference) => getSpellReferenceKey(reference) === key,
-                    )),
-              )) &&
-            isRitualSpell(spell),
+        ritual:
+          hasFeatRitual ||
+          (castOnly?.castingTime
+            ? /^Ritual(?: only)?$/i.test(castOnly.castingTime)
+            : (!featCast ||
+                knownOwners.some(
+                  ({ id, preparedSpells, alwaysPreparedSpells }) =>
+                    !matchingFeatUses.some(
+                      ({ profileId, conditional }) => profileId === id && !conditional,
+                    ) ||
+                    (matchingFeatUses.some(
+                      ({ profileId, allowsSpellSlots }) => profileId === id && allowsSpellSlots,
+                    ) &&
+                      [...preparedSpells, ...(alwaysPreparedSpells ?? [])].some(
+                        (reference) => getSpellReferenceKey(reference) === key,
+                      )),
+                )) &&
+              isRitualSpell(spell)),
         material:
           !castOnly?.ignoresComponents &&
           !castOnly?.ignoresMaterial &&

@@ -1,5 +1,6 @@
 import { parseAdditionalSpellBlocks } from '@/lib/5etools/additionalSpells'
 import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
+import { getCoreFeatSpellRule } from '@/lib/5etools/coreFeatSpellRules'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import {
@@ -44,6 +45,8 @@ import {
   getFeatSelectionKey,
   isSameFeatOptionSource,
 } from './commands/featCommandIdentity'
+import { isCoreFeatSpellSetupTarget, resolveCoreFeatSpellCasting } from './coreFeatCasting'
+import { hasCurrentFeatCastingOwner } from './featCastingOwner'
 import { getFeatExpertiseOwners } from './featExpertiseSelections'
 import { getResilientSaveGrant } from './featProficiencyChoices'
 import { getFeatSetupOwners } from './featSetupOwners'
@@ -154,6 +157,25 @@ export function getFeatSetupStatus(
       getFeatOptionOwnerKey(row.target) === getFeatOptionOwnerKey(target),
   )
   const options = owner?.options
+  if (isCoreFeatSpellSetupTarget(saved, target)) {
+    const sourceAvailable = !!(
+      owner?.data &&
+      lookups &&
+      getCoreFeatSpellRule(owner.data) &&
+      hasCurrentFeatCastingOwner(saved, owner, lookups)
+    )
+    const casting =
+      sourceAvailable && owner?.data
+        ? resolveCoreFeatSpellCasting(saved, target, owner.data, options, lookups)
+        : undefined
+    return {
+      options,
+      saved: options !== undefined,
+      sourceAvailable,
+      applied: !!casting,
+      complete: !!casting?.complete,
+    }
+  }
   if (isArcanaFeatCastingTarget(target)) {
     const sourceAvailable =
       !!owner?.data &&

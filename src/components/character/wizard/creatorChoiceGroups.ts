@@ -47,6 +47,10 @@ import {
   isSameGrantSource,
 } from '@/lib/character/commands/featCommandIdentity'
 import { getFeatChoiceSelectedRefs } from '@/lib/character/commands/featCommandSupport'
+import {
+  isCoreFeatSpellListOption,
+  isCoreFeatSpellSetupTarget,
+} from '@/lib/character/coreFeatCasting'
 import { getFeatExpertiseSkillPool } from '@/lib/character/featExpertiseSelections'
 import { getFeatProficiencyPickerPools } from '@/lib/character/featProficiencyChoices'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
@@ -64,7 +68,8 @@ import {
   canChooseConcreteTool,
   type ToolProficiencyPools,
 } from '@/lib/character/toolProficiencyChoices'
-import { getFixedFeatOptionKey } from '@/lib/featGrants'
+import { getTotalCharacterLevel } from '@/lib/characterUtils'
+import { getFixedFeatOptionKey, getFixedSpellcastingClass } from '@/lib/featGrants'
 import type { ProficiencyBlockDomain } from '@/lib/provenance/applyProficiencyBlocks'
 import { applyRaceGrants } from '@/lib/provenance/applyRaceGrants'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
@@ -432,6 +437,7 @@ export function getCreatorFeatSetupStatus(
     !setup.complete ||
     !setup.options ||
     isAuthoredFeatSpellSetupTarget(character, target) ||
+    isCoreFeatSpellSetupTarget(character, target) ||
     isArcanaFeatCastingTarget(target) ||
     (target.classFeatChoiceId &&
       hasClassFeatSpellSetup(character, target.classFeatChoiceId, target.name, target.source))
@@ -465,6 +471,7 @@ export function hasReachableFeatSetup(
   }
   const fixedBackgroundSpells = isAuthoredFeatSpellSetupTarget(character, target)
   const arcanaCasting = isArcanaFeatCastingTarget(target)
+  const coreSpellSetup = isCoreFeatSpellSetupTarget(character, target)
   const setup = getCreatorFeatSetupStatus(
     character,
     effective,
@@ -472,7 +479,7 @@ export function hasReachableFeatSetup(
     feat,
     rules.feats,
     catalogs,
-    fixedBackgroundSpells || arcanaCasting
+    fixedBackgroundSpells || arcanaCasting || coreSpellSetup
       ? (lookups ?? { ...catalogs.featOriginLookups, spellsByKey: buildSpellLookup(rules.spells) })
       : undefined,
   )
@@ -498,12 +505,17 @@ export function hasReachableFeatSetup(
       )
     : fixedBackgroundSpells && target.grantVariant && isStrixhavenInitiate(feat.name, feat.source)
       ? deriveStrixhavenFeatSteps(feat, target.grantVariant)
-      : deriveFeatOptionSteps(feat)
+      : deriveFeatOptionSteps(feat, getTotalCharacterLevel(character))
   const matchesClass = fixedBackgroundSpells
     ? (spell: Spell5e, name: string) => isClassicBackgroundSpellOption(character, spell, name)
     : arcanaCasting
       ? (spell: Spell5e, name: string) => isArcanaFeatSpellListOption(character, spell, name)
-      : undefined
+      : coreSpellSetup
+        ? (spell: Spell5e, name: string) => isCoreFeatSpellListOption(character, feat, spell, name)
+        : undefined
+  const fixedList = target.fixedGrant
+    ? getFixedSpellcastingClass(feat, target.grantVariant)
+    : undefined
   const skillPool = isSkilledFeatTarget(target)
     ? getSkilledSkillPool(character, effective, target, rules.feats)
     : ALL_SKILLS
@@ -542,6 +554,7 @@ export function hasReachableFeatSetup(
           return step.classOptions.some(
             ({ name }) =>
               (!fixedBackgroundSpells || name === 'Cleric Spells') &&
+              (!fixedList || name === fixedList) &&
               canChooseFeatSpells(
                 deriveSpellStepsForClass(feat, name).map((pick) => ({ ...pick, kind: 'spells' })),
                 rules.spells,

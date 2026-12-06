@@ -3235,3 +3235,92 @@ test('revised background bonuses update review, starting HP, and the saved chara
       },
     })
 })
+
+test('revised Sage fixes the Magic Initiate list and saves a separate casting ability', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/spells/spells-xphb.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const background = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).find(
+    ({ name, source }) => name === 'Sage' && source === 'XPHB',
+  )!
+  const feat = parseFeats(read('feats')).find(
+    ({ name, source }) => name === 'Magic Initiate' && source === 'XPHB',
+  )!
+  const spells = parseSpells(
+    read('spells/spells-xphb').spell.filter(({ name }: { name: string }) =>
+      [
+        'Fire Bolt',
+        'Mage Hand',
+        'Magic Missile',
+        'Eldritch Blast',
+        'Sacred Flame',
+        'Bless',
+      ].includes(name),
+    ),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const sourcePath = 'revised-sage-magic-initiate'
+  const name = 'Sage With Wisdom'
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath,
+    gameData: {
+      ...CHARACTER_CREATION_GAME_DATA,
+      backgrounds: [background],
+      feats: [feat],
+      spells,
+      races: [{ name: 'Human', source: 'XPHB', edition: 'one', size: ['M'], speed: 30 }],
+      classes: CHARACTER_CREATION_GAME_DATA.classes.map((entry) => ({
+        ...entry,
+        source: 'XPHB',
+        edition: 'one',
+      })),
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+      ],
+    },
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, sourcePath)
+  await page.getByRole('button', { name: 'New Character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create New Character' })
+  const next = creator.getByRole('button', { name: 'Next', exact: true })
+  await creator.getByLabel('Character Name').fill(name)
+  await next.click()
+  await creator.getByRole('button', { name: /5\.5e Revised/ }).click()
+  await next.click()
+  for (let step = 0; step < 3; step++) await next.click()
+  await creator.getByRole('button', { name: 'Configure feat', exact: true }).click()
+  const picker = page.getByRole('dialog', { name: 'Configure: Magic Initiate' })
+  const pickerNext = picker.getByRole('button', { name: 'Next', exact: true })
+  await expect(picker.getByRole('combobox')).toHaveCount(0)
+  await expect(picker.getByRole('checkbox', { name: /Eldritch Blast|Sacred Flame/ })).toHaveCount(0)
+  await picker.getByRole('checkbox', { name: /^Fire Bolt/ }).click()
+  await picker.getByRole('checkbox', { name: /^Mage Hand/ }).click()
+  await pickerNext.click()
+  await expect(picker.getByRole('checkbox', { name: /^Bless/ })).toHaveCount(0)
+  await picker.getByRole('checkbox', { name: /^Magic Missile/ }).click()
+  await pickerNext.click()
+  const finish = picker.getByRole('button', { name: 'Finish', exact: true })
+  await expect(finish).toBeDisabled()
+  await picker.getByRole('button', { name: 'Wisdom', exact: true }).click()
+  await finish.click()
+  await expect(picker).toBeHidden()
+  await next.click()
+  await creator.getByRole('tab', { name: 'Standard Array' }).click()
+  await next.click()
+  await creator.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(creator).toBeHidden()
+  await page.reload()
+  await selectCharacterFromHome(page, name)
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.fixedFeatOptions?.['magic initiate|xphb|wizard']).toEqual({
+    spellcastingClass: 'Wizard Spells',
+    spellcastingAbility: 'wis',
+    spells: ['Fire Bolt|XPHB', 'Mage Hand|XPHB', 'Magic Missile|XPHB'],
+  })
+  await page.goto('/#/spells')
+  await expect(page.getByText('Wisdom', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Cast once per long rest without a spell slot/)).toBeVisible()
+})

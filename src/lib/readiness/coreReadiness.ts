@@ -29,6 +29,7 @@ import {
   type FeatOptionTarget,
   getFeatOptionOwnerKey,
 } from '@/lib/character/commands/featCommandIdentity'
+import { isCoreFeatSpellSetupTarget } from '@/lib/character/coreFeatCasting'
 import { featSetupOwnerTarget, resolveFeatSetupOwner } from '@/lib/character/featSetupOwners'
 import { getFeatSetupStatus, isFeatSetupComplete } from '@/lib/character/featSetupProgress'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
@@ -477,6 +478,7 @@ export function validateFeatSetup(
       const setup =
         (data && hasExpertiseChoice(data)) ||
         isAuthoredFeatSpellSetupTarget(character, feat.target) ||
+        isCoreFeatSpellSetupTarget(character, feat.target) ||
         isArcanaFeatCastingTarget(feat.target) ||
         hasAuditedFeatProficiencyTarget(feat.target)
           ? getFeatSetupStatus(

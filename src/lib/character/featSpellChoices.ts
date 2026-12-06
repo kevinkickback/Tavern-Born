@@ -1,8 +1,10 @@
+import { hasAuthoredSpellAttack } from '@/lib/5etools/coreFeatSpellRules'
 import { type FeatOptionStep, parseFeatSpellFilter } from '@/lib/5etools/parsers/featOptions'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { hasUniqueSpellRouteSource } from '@/lib/5etools/spellRouteSources'
 import { getSpellReferenceKey, parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { isSpellOnClassList } from '@/lib/calculations/spellProfiles'
+import { isRitualSpell } from '@/lib/calculations/spellUtils'
 import type { Spell5e } from '@/types/5etools'
 
 export function isOnExactFeatSpellPool(spell: Spell5e, pool: readonly string[]) {
@@ -23,6 +25,8 @@ export function createFeatSpellMatcher(
   return (spell) =>
     (!parsed.level || parsed.level.includes(spell.level)) &&
     (!parsed.school || parsed.school.includes(spell.school)) &&
+    (!parsed.ritual || isRitualSpell(spell)) &&
+    (!parsed.spellAttack || hasAuthoredSpellAttack(spell)) &&
     (!requireUniquePrinting ||
       (!spell.sourceIdentityConflict && hasUniqueSpellRouteSource(spell))) &&
     (!pool || isOnExactFeatSpellPool(spell, pool)) &&

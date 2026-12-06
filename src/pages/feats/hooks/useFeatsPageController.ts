@@ -36,6 +36,7 @@ import {
   getFeatSelectionKey,
   isFeatOptionTargetActive,
 } from '@/lib/character/commands/featCommandIdentity'
+import { isCoreFeatSpellSetupTarget } from '@/lib/character/coreFeatCasting'
 import { projectEpicBoonSlots } from '@/lib/character/epicBoonSlots'
 import { getFeatSetupFocusKey, getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { getFeatSetupStatus, isFeatSetupComplete } from '@/lib/character/featSetupProgress'
@@ -238,6 +239,7 @@ export function useFeatsPageController() {
         character &&
         (options?.expertiseSkill !== undefined ||
           isAuthoredFeatSpellSetupTarget(character, { ...ref, ...owner }) ||
+          isCoreFeatSpellSetupTarget(character, { ...ref, ...owner }) ||
           isArcanaCastingFeat(ref.name, ref.source) ||
           hasAuditedFeatProficiencyTarget(ref) ||
           (data && hasExpertiseChoice(data)) ||
