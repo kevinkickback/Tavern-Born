@@ -1,3 +1,4 @@
+import { isArcaneWarrior } from '@/lib/5etools/arcanaFeatSpellRules'
 import { resolveClassProgressionRules } from '@/lib/5etools/classData'
 import { findClassReference } from '@/lib/5etools/classReference'
 import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
@@ -28,6 +29,7 @@ import {
 import { reconcileHitDiceUsed } from '@/lib/calculations/hitDice'
 import { reconcileSkillExpertise } from '@/lib/calculations/skills'
 import { toClassProfileId } from '@/lib/calculations/spellProfiles.constants'
+import { retainArcaneWarriorReplacements } from '@/lib/character/arcanaFeatCasting'
 import {
   replaceFeatSelectionsCommand,
   retractFeatOptionsCommand,
@@ -64,12 +66,18 @@ import type {
   Character,
   CharacterClassEntry,
   ClassFeatChoice,
+  Feat,
   HitPointGain,
   HitPointGainMethod,
   MysticDisciplineReplacement,
   StartingEquipmentItemChoices,
 } from '@/types/character'
 import type { ClassChoiceFeatureCatalogs } from '../classChoiceFeatureCatalogs'
+import {
+  type ArcaneWarriorReplacementRequest,
+  storeArcaneWarriorReplacement,
+  verifyArcaneWarriorReplacement,
+} from './arcaneWarriorReplacement'
 import {
   reconcileClassChoiceSelectionGrants,
   reconcileClassChoiceSelections,
@@ -659,6 +667,12 @@ export function applyClassProgressionUpdate(
   })
   provenanceUpdate = applyAsiChoices(provenanceUpdate, asiChoices)
 
+  const removedGain = retainedHitPointGains.length !== (character.hitPointGains?.length ?? 0)
+  const retainFeat = <T extends Feat>(feat: T): T => {
+    if (!isArcaneWarrior(feat.name, feat.source)) return feat
+    const options = retainArcaneWarriorReplacements(feat.options, hitPointGains)
+    return options === feat.options ? feat : { ...feat, options }
+  }
   const characterPatch: Partial<Character> = {
     classProgression: nextProgression,
     ...(equipment !== workingCharacter.equipment && { equipment }),
@@ -666,8 +680,14 @@ export function applyClassProgressionUpdate(
     hitDiceUsed: reconcileHitDiceUsed(character.hitDiceUsed, nextProgression),
     hitPointGains,
     hitPointLevelOverrides: retainHitPointLevelOverrides(character, nextProgression),
-    feats: workingCharacter.feats,
-    classFeatChoices: retainedClassFeatChoices,
+    feats: removedGain ? workingCharacter.feats.map(retainFeat) : workingCharacter.feats,
+    ...(removedGain && { specialFeats: workingCharacter.specialFeats?.map(retainFeat) }),
+    classFeatChoices: removedGain
+      ? retainedClassFeatChoices.map((choice) => ({
+          ...choice,
+          feats: choice.feats.map(retainFeat),
+        }))
+      : retainedClassFeatChoices,
     classChoiceSelections,
     mysticDisciplineReplacements,
     asiChoices,
@@ -723,6 +743,7 @@ export function applyLevelUp(
   hpChoice: LevelUpHitPointChoice,
   calculationContext: CharacterCalculationContext,
   disciplineReplacement?: Omit<MysticDisciplineReplacement, 'classLevel'>,
+  arcaneWarriorReplacement?: ArcaneWarriorReplacementRequest,
 ): ClassCommandResult {
   const characterLevel = nextProgression.reduce((sum, entry) => sum + entry.levels, 0)
   const targetEntry = nextProgression.find(
@@ -790,6 +811,14 @@ export function applyLevelUp(
         disciplineReplacement,
       )
     : undefined
+  const arcaneReplacement = arcaneWarriorReplacement
+    ? verifyArcaneWarriorReplacement(
+        character,
+        calculationContext.lookups.primary,
+        arcaneWarriorReplacement,
+        hpChoice,
+      )
+    : undefined
 
   const progressionResult = applyClassProgressionUpdate(
     character,
@@ -817,6 +846,12 @@ export function applyLevelUp(
   ].sort((a, b) => a.characterLevel - b.characterLevel)
   const projectedCharacter = applyCharacterCommandResult(character, progressionResult)
   projectedCharacter.hitPointGains = hitPointGains
+  if (arcaneReplacement) {
+    const saved = storeArcaneWarriorReplacement(projectedCharacter, arcaneReplacement)
+    Object.assign(progressionResult.characterPatch, saved.characterPatch)
+    Object.assign(projectedCharacter, saved.characterPatch, { provenance: saved.provenanceUpdate })
+    progressionResult.provenanceUpdate = saved.provenanceUpdate
+  }
   if (replacement) {
     const mysticDisciplineReplacements = [
       ...(projectedCharacter.mysticDisciplineReplacements ?? []),

@@ -1511,6 +1511,30 @@ const featOptionSelectionsSchema = z.object({
   spellcastingAbility: featSpellcastingAbilitySchema.optional(),
   featVariant: z.string().trim().min(1).optional(),
   spells: z.array(z.string()).optional(),
+  arcaneWarriorReplacements: z
+    .array(
+      z.object({
+        className: z.string().min(1),
+        classSource: z.string().min(1),
+        classLevel: finiteInteger().min(1).max(20),
+        from: z.string().refine(isPlainSpellReference),
+        to: z.string().refine(isPlainSpellReference),
+      }),
+    )
+    .max(19)
+    .refine(
+      (rows) =>
+        new Set(
+          rows.map(({ className, classSource, classLevel }) =>
+            JSON.stringify([
+              normalizeOwnerIdentity(className),
+              normalizeOwnerIdentity(classSource),
+              classLevel,
+            ]),
+          ),
+        ).size === rows.length,
+    )
+    .optional(),
   skills: z.array(z.string()).optional(),
   languages: z.array(z.string()).optional(),
   tools: z.array(z.string()).optional(),

@@ -1,3 +1,11 @@
+export interface ArcaneWarriorCantripReplacement {
+  className: string
+  classSource: string
+  classLevel: number
+  from: string
+  to: string
+}
+
 export interface FeatOptionSelections {
   /** Spellcaster class name chosen (e.g. "Wizard"), when the feat keys off a class list. */
   spellcastingClass?: string
@@ -7,6 +15,8 @@ export interface FeatOptionSelections {
   featVariant?: string
   /** Spell names granted by the feat (stored as `name|source` composite keys). */
   spells?: string[]
+  /** Earned replacements for the original Arcane Warrior slots. */
+  arcaneWarriorReplacements?: ArcaneWarriorCantripReplacement[]
   /** Skill names granted by the feat. */
   skills?: string[]
   /** Language names granted by the feat. */

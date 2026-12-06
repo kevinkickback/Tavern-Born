@@ -33,15 +33,19 @@ import {
 } from '@/lib/calculations/itemClassification'
 import { buildPrerequisiteSnapshot } from '@/lib/calculations/prerequisites'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
+import { getArcaneWarriorReplacementOptions } from '@/lib/character/arcanaFeatCasting'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { getCharacterClassChoices } from '@/lib/character/classChoiceOptions'
+import { advanceClassLevel } from '@/lib/character/commands/advanceClassLevel'
 import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
+import { applyLevelDown } from '@/lib/character/commands/classCommands'
 import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
 import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
   replaceBonusFeatSelectionsCommand,
+  replaceFeatSelectionsCommand,
   resolveFeatChoiceCommand,
 } from '@/lib/character/commands/featCommands'
 import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
@@ -304,6 +308,132 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     ])
     expect(calculate(replaced).featCastings).toHaveLength(1)
 
+    const replacementRequest = {
+      ownerKey: `class:${style.id}`,
+      from: 'Fire Bolt|XPHB',
+      to: 'Mage Hand|XPHB',
+    }
+    const fighterGain = {
+      className: 'Fighter',
+      classSource: 'XPHB',
+      classLevel: 2,
+      hitDie: 10,
+      dieResult: 6,
+      method: 'average' as const,
+    }
+    const warriorCasting = (actor: Character, catalogLookups = lookups) =>
+      createCharacterCalculationContext(actor, catalogLookups, gameData.lookups).featCastings.find(
+        ({ profile }) => profile.label === warrior.name,
+      )?.profile
+    expect(() =>
+      advanceClassLevel(character, fighter, fighterGain, calculate(character), undefined, {
+        ...replacementRequest,
+        to: 'Guidance|XPHB',
+      }),
+    ).toThrow(/different Wizard cantrip/)
+    const oneSwap = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        character,
+        advanceClassLevel(
+          character,
+          fighter,
+          fighterGain,
+          calculate(character),
+          undefined,
+          replacementRequest,
+        ),
+      ),
+    )
+    expect(warriorCasting(oneSwap)).toMatchObject({
+      cantrips: ['Mage Hand|XPHB', 'Chill Touch|XPHB'],
+      castingAbility: 'int',
+    })
+    const priorWarriorOptions =
+      oneSwap.classFeatChoices?.find(({ id }) => id === style.id)?.feats[0]?.options ?? {}
+    const correctedBase = confirm(
+      oneSwap,
+      warrior,
+      {
+        spellcastingAbility: 'int',
+        spells: ['Chill Touch|XPHB', 'Ray of Frost|XPHB'],
+      },
+      priorWarriorOptions,
+    )
+    expect(warriorCasting(correctedBase)?.cantrips).toEqual([
+      'Chill Touch|XPHB',
+      'Ray of Frost|XPHB',
+    ])
+    expect(
+      calculate(oneSwap).featCastings.find(({ profile }) => profile.label === overload.name)
+        ?.profile.cantrips,
+    ).toEqual(['Fire Bolt|XPHB'])
+    const wizard = catalog.classes.find(
+      ({ name, source }) => name === 'Wizard' && source === 'XPHB',
+    )!
+    const twice = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        oneSwap,
+        advanceClassLevel(
+          oneSwap,
+          wizard,
+          {
+            className: wizard.name,
+            classSource: wizard.source,
+            classLevel: 1,
+            hitDie: 6,
+            dieResult: 4,
+            method: 'average',
+          },
+          calculate(oneSwap),
+          undefined,
+          {
+            ...replacementRequest,
+            from: 'Chill Touch|XPHB',
+            to: 'Fire Bolt|XPHB',
+          },
+        ),
+      ),
+    )
+    expect(warriorCasting(twice)?.cantrips).toEqual(['Mage Hand|XPHB', 'Fire Bolt|XPHB'])
+    const withoutMageHand = {
+      ...lookups,
+      spellsByKey: buildGameDataLookups({
+        ...catalog,
+        spells: catalog.spells.filter(
+          ({ name, source }) => name !== 'Mage Hand' || source !== 'XPHB',
+        ),
+      }).spellsByKey,
+    }
+    expect(warriorCasting(twice, withoutMageHand)?.cantrips).toEqual([
+      'Fire Bolt|XPHB',
+      'Chill Touch|XPHB',
+    ])
+    expect(getArcaneWarriorReplacementOptions(twice, withoutMageHand)).toEqual([])
+    const undone = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        twice,
+        applyLevelDown(twice, twice.provenance, calculate(twice), wizard),
+      ),
+    )
+    expect(warriorCasting(undone)?.cantrips).toEqual(['Mage Hand|XPHB', 'Chill Touch|XPHB'])
+    const regained = applyCharacterCommandResult(
+      undone,
+      advanceClassLevel(
+        undone,
+        wizard,
+        {
+          className: wizard.name,
+          classSource: wizard.source,
+          classLevel: 1,
+          hitDie: 6,
+          dieResult: 4,
+          method: 'average',
+        },
+        calculate(undone),
+      ),
+    )
+    expect(warriorCasting(regained)?.cantrips).toEqual(['Mage Hand|XPHB', 'Chill Touch|XPHB'])
+
     const undertaker = fixed('Arcane Undertaker')
     let recruit = background(base, 'Covenant of the Grave Recruit')
     expect(() =>
@@ -366,6 +496,61 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       createCharacterCalculationContext(trainer, buildGameDataLookups(primary), gameData.lookups)
         .featCastings,
     ).toEqual([])
+
+    const warlike = {
+      name: 'Warlike Familiar',
+      source: 'AU',
+      className: 'Fighter',
+      classSource: 'XPHB',
+      classLevel: 4,
+    }
+    const fourthLevel = {
+      ...trainer,
+      classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 4 }],
+    }
+    const selectedFamiliar = applyCharacterCommandResult(
+      fourthLevel,
+      replaceFeatSelectionsCommand(fourthLevel, fourthLevel.provenance, [warlike]),
+    )
+    const configuredFamiliar = confirm(
+      selectedFamiliar,
+      { ...warlike, selectionKind: 'ordinary' },
+      { abilityScore: 'str' },
+    )
+    const warlikeCasting = (actor: Character) =>
+      calculate(actor).featCastings.find(({ profile }) => profile.label === warlike.name)
+    expect(configuredFamiliar.feats[0].options).toEqual({ abilityScore: 'str' })
+    expect(calculate(configuredFamiliar).abilityScores.total.strength).toBe(11)
+    expect(warlikeCasting(configuredFamiliar)).toMatchObject({
+      profile: { castingAbility: 'int', alwaysPreparedSpells: ['Battle Familiar|AU'] },
+      spellUses: [
+        {
+          reference: 'Battle Familiar|AU',
+          allowsSpellSlots: true,
+          note: expect.stringContaining('once per long rest without a spell slot'),
+        },
+      ],
+    })
+    const battleRow = createCharacterSheetViewModel(
+      configuredFamiliar,
+      gameData.lookups!,
+      lookups,
+    ).spellRows.find(({ name }) => name === 'Battle Familiar')
+    expect(battleRow?.material).toBe(true)
+    const changedFriend = confirm(
+      configuredFamiliar,
+      friend,
+      { spellcastingAbility: 'cha' },
+      { spellcastingAbility: 'int' },
+    )
+    expect(warlikeCasting(changedFriend)?.profile.castingAbility).toBe('cha')
+    const lostFriend = background(changedFriend, 'Crucible Storm Chaser')
+    expect(warlikeCasting(lostFriend)).toBeUndefined()
+    expect(calculate(lostFriend).abilityScores.total.strength).toBe(11)
+    const restoredFriend = confirm(background(lostFriend, 'Familiar Trainer'), friend, {
+      spellcastingAbility: 'wis',
+    })
+    expect(warlikeCasting(restoredFriend)?.profile.castingAbility).toBe('wis')
   })
 
   it('offers one sourced feat or Dark Gift per revised background and projects the saved choice', async () => {

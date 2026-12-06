@@ -4,6 +4,20 @@ import { asArray, asObject } from './parsers/shared'
 
 export const ARCANA_CASTING_ABILITIES = ['int', 'wis', 'cha'] as const
 
+function hasDailyPreparedSpell(preparedRules: unknown, reference: string) {
+  const prepared = asObject(preparedRules)
+  const always = asObject(prepared._)
+  const daily = asObject(always.daily)
+  const spells = asArray(daily['1'])
+  return (
+    Object.keys(prepared).length === 1 &&
+    Object.keys(always).length === 1 &&
+    Object.keys(daily).length === 1 &&
+    spells.length === 1 &&
+    spells[0] === reference
+  )
+}
+
 const fixedCantrips = new Map([
   ['arcane artist', 'minor illusion'],
   ['arcane eloquence', 'vicious mockery'],
@@ -62,19 +76,11 @@ export function getArcanaCastingFeatRule(feat: Feat5e) {
       return { kind: 'cantrip' as const, reference: `${fixed}|xphb` }
     return
   }
-  const prepared = asObject(block.prepared)
-  const always = asObject(prepared._)
-  const daily = asObject(always.daily)
-  const spells = asArray(daily['1'])
   const prose = asArray(feat.entries)
     .map(asObject)
     .filter(({ name }) => name === 'Faithful Companion')
   if (
-    Object.keys(prepared).length === 1 &&
-    Object.keys(always).length === 1 &&
-    Object.keys(daily).length === 1 &&
-    spells.length === 1 &&
-    spells[0] === 'find familiar|xphb' &&
+    hasDailyPreparedSpell(block.prepared, 'find familiar|xphb') &&
     prose.length === 1 &&
     asArray(prose[0].entries).some(
       (entry) =>
@@ -84,5 +90,60 @@ export function getArcanaCastingFeatRule(feat: Feat5e) {
         entry.includes('using any spell slots you have'),
     )
   )
-    return { kind: 'prepared' as const, reference: spells[0] }
+    return { kind: 'prepared' as const, reference: 'find familiar|xphb' }
+}
+
+export function isWarlikeFamiliar(name?: string, source?: string) {
+  return norm(name) === 'warlike familiar' && norm(source) === 'au'
+}
+
+export function isArcaneWarrior(name?: string, source?: string) {
+  return norm(name) === 'arcane warrior' && norm(source) === 'au'
+}
+
+export function hasArcaneWarriorReplacementRule(feat: Feat5e) {
+  return (
+    isArcaneWarrior(feat.name, feat.source) &&
+    getArcanaCastingFeatRule(feat)?.kind === 'choice' &&
+    asArray(feat.entries).includes(
+      'Whenever you gain a level, you can replace one of these cantrips with another Wizard cantrip.',
+    )
+  )
+}
+
+export function getWarlikeFamiliarSpellRule(feat: Feat5e) {
+  if (!isWarlikeFamiliar(feat.name, feat.source) || feat.sourceIdentityConflict) return
+  const [block, ...extra] = asArray(feat.additionalSpells).map(asObject)
+  const [prerequisite, ...otherPrerequisites] = asArray(feat.prerequisite).map(asObject)
+  const provider = asArray(prerequisite?.feat)
+  const reference = 'battle familiar|au'
+  const feature = asArray(feat.entries)
+    .map(asObject)
+    .filter(({ name }) => name === 'Battle Familiar')
+  if (
+    block &&
+    !extra.length &&
+    Object.keys(block).length === 2 &&
+    block.ability === 'inherit' &&
+    hasDailyPreparedSpell(block.prepared, reference) &&
+    prerequisite &&
+    !otherPrerequisites.length &&
+    Object.keys(prerequisite).length === 2 &&
+    prerequisite.level === 4 &&
+    provider.length === 1 &&
+    provider[0] === 'familiar friend|au' &&
+    feature.length === 1 &&
+    asArray(feature[0].entries).some(
+      (entry) =>
+        typeof entry === 'string' &&
+        entry.includes('always have the {@spell Battle Familiar|AU}') &&
+        entry.includes('cast it once without a spell slot') &&
+        entry.includes('finish a {@variantrule Long Rest|XPHB}') &&
+        entry.includes('using any spell slots you have of the appropriate level') &&
+        entry.includes(
+          'the one chosen for the Faithful Companion benefit of your Familiar Friend feat',
+        ),
+    )
+  )
+    return { reference, level: 2 }
 }

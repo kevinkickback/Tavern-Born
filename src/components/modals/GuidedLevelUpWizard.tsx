@@ -2,6 +2,7 @@ import { Heart, Scroll, Sword, Users } from '@phosphor-icons/react'
 import { useId, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useStore } from 'zustand'
+import { ArcaneWarriorReplacementFields } from '@/components/character/ArcaneWarriorReplacementFields'
 import { ClassToAddSelect } from '@/components/character/ClassToAddSelect'
 import { Button } from '@/components/ui/button'
 import {
@@ -40,8 +41,10 @@ import {
   rollDie,
 } from '@/lib/calculations/gameRules'
 import { isSubclassEligible } from '@/lib/calculations/subclassEligibility'
+import { getArcaneWarriorReplacementOptions } from '@/lib/character/arcanaFeatCasting'
 import { captureProgressionHistory } from '@/lib/character/characterProgressionHistory'
 import { advanceClassLevel } from '@/lib/character/commands/advanceClassLevel'
+import type { ArcaneWarriorReplacementRequest } from '@/lib/character/commands/arcaneWarriorReplacement'
 import {
   getClassProgressionRestriction,
   selectSubclass,
@@ -161,6 +164,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
   const subclassTrigger = useRef<HTMLButtonElement>(null)
   const [disciplineFrom, setDisciplineFrom] = useState('')
   const [disciplineTo, setDisciplineTo] = useState('')
+  const [arcaneReplacement, setArcaneReplacement] = useState<ArcaneWarriorReplacementRequest>()
   const rollId = useId()
   const ignoreRequirementsId = useId()
   const hasClass = !!character && getCharacterClassEntries(character).length > 0
@@ -225,13 +229,22 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
         : undefined,
     [before, character, mode, selected],
   )
+  const cantripOptions = useMemo(
+    () =>
+      character && before
+        ? getArcaneWarriorReplacementOptions(character, before.lookups.primary)
+        : [],
+    [before, character],
+  )
   const outgoing = disciplines?.outgoing.find(
     (slot) => getMysticDisciplineSlotKey(slot) === disciplineFrom,
   )
   const incoming = disciplines?.incoming.find(
     (row) => getPsionicKey(row.name, row.source) === disciplineTo,
   )
-  const replacementReady = !disciplineFrom || !!(outgoing?.current.source && incoming)
+  const replacementReady =
+    (!disciplineFrom || !!(outgoing?.current.source && incoming)) &&
+    (!arcaneReplacement || !!arcaneReplacement.to)
   const draft = useMemo(() => {
     if (
       !character ||
@@ -268,6 +281,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
         },
         before,
         replacement,
+        arcaneReplacement?.to ? arcaneReplacement : undefined,
       )
       const leveled = applyCharacterCommandResult(character, gain)
       const progression = getCharacterClassEntries(leveled)
@@ -378,6 +392,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
       }
     }
   }, [
+    arcaneReplacement,
     atLevelCap,
     before,
     character,
@@ -403,6 +418,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
           preview.selectedSubclass && getSubclassSelectionKey(preview.selectedSubclass),
           disciplineFrom,
           disciplineTo,
+          arcaneReplacement,
         ])
       : undefined
   const editor =
@@ -443,6 +459,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
     setSubclass('')
     setDisciplineFrom('')
     setDisciplineTo('')
+    setArcaneReplacement(undefined)
   }
 
   const nextStep = () => {
@@ -699,9 +716,21 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
                   }
                 />
               )}
+              {selected && cantripOptions.length > 0 && (
+                <GuidedLevelUpItem
+                  title="Arcane Warrior cantrip"
+                  summary={
+                    <ArcaneWarriorReplacementFields
+                      options={cantripOptions}
+                      value={arcaneReplacement}
+                      onChange={setArcaneReplacement}
+                    />
+                  }
+                />
+              )}
               {editingSession && editKey !== editingSession.key && (
                 <p className="text-xs text-muted-foreground">
-                  Continuing with a different class or discipline starts a new set of choices.
+                  Changing the class or a replacement starts a new set of choices.
                 </p>
               )}
             </div>

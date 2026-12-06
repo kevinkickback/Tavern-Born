@@ -1,8 +1,14 @@
+import { existsSync, readFileSync } from 'node:fs'
 import { expect, type Page, test } from '@playwright/test'
+import { parseFeats } from '@/lib/5etools/parsers/basic'
+import { parseClassDocument } from '@/lib/5etools/parsers/classes'
+import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { ensureSpellProfiles } from '@/lib/calculations/spellProfiles.profiles'
+import type { GameData } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 import { makeWarriorSpellFixtures } from '../fixtures/warriorSpellFixtures'
 import {
   ensureStartupPromptResolved,
@@ -19,6 +25,119 @@ async function openSetup(page: Page, name: string) {
   await section.getByRole('button', { name: /^(Choose|Edit)$/ }).click()
   return page.getByRole('dialog', { name: `${name} spells at level 2`, exact: true })
 }
+
+test('Arcane Warrior replaces one cantrip per level through Guided and direct advancement', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/class/class-fighter.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const doc = parseClassDocument(read('class/class-fighter'))
+  const fighter = (doc.classes as GameData['classes']).find(({ source }) => source === 'XPHB')!
+  const warrior = parseFeats(read('feats')).find(
+    ({ name, source }) => name === 'Arcane Warrior' && source === 'AU',
+  )!
+  const cantrips = ['Fire Bolt', 'Chill Touch', 'Mage Hand']
+  const gameData = makeGameDataFixture({
+    classes: [fighter],
+    classFeatures: doc.classFeatures as GameData['classFeatures'],
+    feats: [warrior],
+    spells: parseSpells(
+      read('spells/spells-xphb').spell.filter(({ name }: { name: string }) =>
+        cantrips.includes(name),
+      ),
+      { sourceLookup: read('generated/gendata-spell-source-lookup') },
+    ) as GameData['spells'],
+    sources: [
+      { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+      { abbreviation: 'AU', name: 'Arcana Unleashed', group: 'supplement', year: 2026 },
+    ],
+  })
+  const base = makeCharacterFixture({
+    name: 'Arcane Warrior Level Gains',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'AU'],
+    race: '',
+    background: '',
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 1 }],
+  })
+  const sourcePath = 'e2e-configured-arcane-warrior-levels'
+  await page.goto('/')
+  await ensureStartupPromptResolved(page, sourcePath, gameData)
+  await seedAppState(page, {
+    sourcePath,
+    gameData,
+    characters: [base],
+    activeCharacterId: base.id,
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, base.name)
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  await page
+    .getByRole('group', { name: 'Fighting Style', exact: true })
+    .getByRole('button', { name: 'Choose', exact: true })
+    .click()
+  const stylePicker = page.getByRole('dialog', { name: 'Choose Fighting Style', exact: true })
+  await stylePicker.getByText(warrior.name, { exact: true }).click()
+  await stylePicker.getByRole('button', { name: 'Confirm', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Configure: Arcane Warrior', exact: true })
+  for (const name of ['Fire Bolt', 'Chill Touch'])
+    await setup.getByRole('checkbox', { name: new RegExp(`^${name}`) }).check()
+  await setup.getByRole('button', { name: 'Next', exact: true }).click()
+  await setup.getByRole('button', { name: 'Wisdom', exact: true }).click()
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(setup).toBeHidden()
+
+  const chooseReplacement = async (from: string, to: string) => {
+    await page.getByRole('combobox', { name: 'Arcane Warrior cantrip to replace' }).click()
+    await page.getByRole('option', { name: `${from} (XPHB)`, exact: true }).click()
+    await page.getByRole('combobox', { name: 'New Arcane Warrior cantrip' }).click()
+    await page.getByRole('option', { name: `${to} (XPHB)`, exact: true }).click()
+  }
+  await page.getByRole('button', { name: 'Level up character' }).click()
+  await chooseReplacement('Fire Bolt', 'Mage Hand')
+  const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
+  await wizard.getByRole('button', { name: 'Next', exact: true }).click()
+  await wizard.getByRole('button', { name: 'Review level' }).click()
+  await wizard.getByRole('button', { name: 'Apply level' }).click()
+  await expect(wizard).toBeHidden()
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  await page.getByRole('button', { name: 'Add a level to Fighter', exact: true }).first().click()
+  await chooseReplacement('Chill Touch', 'Fire Bolt')
+  await page.getByRole('button', { name: 'Confirm Level Up', exact: true }).click()
+  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+  const savedOptions = async () =>
+    characterPersistenceSchema
+      .array()
+      .parse(await readPersistedCharacters(page))[0]
+      ?.classFeatChoices?.flatMap(({ feats }) => feats)
+      .find(({ name, source }) => name === warrior.name && source === warrior.source)?.options
+  await expect.poll(savedOptions).toMatchObject({
+    spells: ['Fire Bolt|XPHB', 'Chill Touch|XPHB'],
+    spellcastingAbility: 'wis',
+    arcaneWarriorReplacements: [
+      {
+        className: 'Fighter',
+        classSource: 'XPHB',
+        classLevel: 2,
+        from: 'Fire Bolt|XPHB',
+        to: 'Mage Hand|XPHB',
+      },
+      {
+        className: 'Fighter',
+        classSource: 'XPHB',
+        classLevel: 3,
+        from: 'Chill Touch|XPHB',
+        to: 'Fire Bolt|XPHB',
+      },
+    ],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, base.name)
+  await page.getByRole('link', { name: 'Spells', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Mage Hand', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Fire Bolt', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Chill Touch', exact: true })).toHaveCount(0)
+})
 
 for (const [name, source] of [
   ['Ranger', 'PHB'],

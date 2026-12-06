@@ -1,4 +1,8 @@
-import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
+import {
+  isArcanaCastingFeat,
+  isArcaneWarrior,
+  isWarlikeFamiliar,
+} from '@/lib/5etools/arcanaFeatSpellRules'
 import { buildSpellLookup } from '@/lib/5etools/lookups'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
@@ -588,6 +592,8 @@ export function commitFeatOptionsCommand(
   selections: FeatOptionSelections,
   allSpells?: Spell5e[],
 ): CharacterCommandResult {
+  if (selections.arcaneWarriorReplacements !== undefined)
+    throw new RangeError('Replace Arcane Warrior cantrips through Level Up.')
   const expertiseSkill = normalizeKey(selections.expertiseSkill)
   if (typeof selections.expertiseSkill === 'string') {
     if (!ALL_SKILLS.includes(expertiseSkill))
@@ -606,12 +612,19 @@ export function commitFeatOptionsCommand(
     (feat.selectionKind && getRepeatedFeatOptionDomains(selections).length > 0)
   )
     return { characterPatch: {}, provenanceUpdate: ledger }
-  const resolved = isArcanaCastingFeat(feat.name, feat.source)
-    ? [] // Derived casting profiles own these spells.
-    : resolveFeatOptionSpells(character, ledger, feat, selections, allSpells)
+  const resolved =
+    isArcanaCastingFeat(feat.name, feat.source) || isWarlikeFamiliar(feat.name, feat.source)
+      ? [] // Derived casting profiles own these spells.
+      : resolveFeatOptionSpells(character, ledger, feat, selections, allSpells)
   if (!resolved) return { characterPatch: {}, provenanceUpdate: ledger }
   const previous = getSavedFeatOptions(character, ledger, feat)
   if (previous) {
+    if (
+      isArcaneWarrior(feat.name, feat.source) &&
+      previous.arcaneWarriorReplacements?.length &&
+      Object.keys(selections).length
+    )
+      selections = { ...selections, arcaneWarriorReplacements: previous.arcaneWarriorReplacements }
     const retracted = retractFeatOptionsCommand(character, ledger, feat, previous)
     return commitResolvedFeatOptions(
       applyResult(character, retracted),
