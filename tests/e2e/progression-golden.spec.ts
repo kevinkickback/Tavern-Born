@@ -635,6 +635,47 @@ test('Guided Level Up requires a manual-rule hit die result and saves only appli
   expect(history[3]).toMatchObject({ entry: 'gain', level: 3, after: { dieResult: roll } })
 })
 
+test('Guided Level Up arranges four classes in two columns on a narrow window', async ({
+  page,
+}) => {
+  const classes = ['Fighter', 'Rogue', 'Cleric', 'Barbarian'].map((name) =>
+    makeClassFixture({ name, source: 'PHB', hd: { number: 1, faces: 8 } }),
+  )
+  const character = makeCharacterFixture({
+    name: 'Four-class character',
+    initialClass: { name: 'Fighter', source: 'PHB' },
+    classProgression: classes.map(({ name, source }) => ({ name, source, levels: 1 })),
+  })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-guided-class-columns',
+    gameData: { ...MINIMAL_GAME_DATA, classes },
+    characters: [character],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('banner').getByRole('button', { name: 'Level up character' }).click()
+  const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
+  await page.setViewportSize({ width: 400, height: 740 })
+  const classButtons = wizard
+    .getByRole('group', { name: 'Classes', exact: true })
+    .getByRole('button')
+  await expect(classButtons).toHaveCount(4)
+  const positions = await classButtons.evaluateAll((buttons) =>
+    buttons.map((button) => {
+      const { x, y } = button.getBoundingClientRect()
+      return { x, y }
+    }),
+  )
+  expect(positions[0].y).toBe(positions[1].y)
+  expect(positions[0].x).toBeLessThan(positions[1].x)
+  expect(positions[2].y).toBeGreaterThan(positions[0].y)
+  expect(positions[2].x).toBe(positions[0].x)
+  const barbarian = wizard.getByRole('button', { name: /^Barbarian / })
+  await barbarian.click()
+  await expect(barbarian).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('Guided Level Up previews and requires a subclass before continuing', async ({
   page,
 }, testInfo) => {

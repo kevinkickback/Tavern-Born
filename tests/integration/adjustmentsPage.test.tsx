@@ -78,6 +78,8 @@ describe('AdjustmentsPage', () => {
       manualEffects,
       sourceEffects,
     ])
+    expect(sourceEffects.classList.contains('bg-primary/10')).toBe(true)
+    expect(manualEffects.classList.contains('bg-primary/10')).toBe(true)
     expect(sourceEffects.getAttribute('aria-expanded')).toBe('true')
     expect(manualEffects.getAttribute('aria-expanded')).toBe('true')
     await user.click(sourceEffects)

@@ -673,10 +673,11 @@ export function GuidedLevelChoices({
       {replacementSlots.length > 0 && (
         <GuidedLevelUpItem
           title="Spell replacement"
+          detail="Replace a previously learned spell with a different one."
           icon={<MagicWand className="size-4" weight="duotone" aria-hidden />}
         >
           <Button size="sm" variant="outline" onClick={() => setSpellPicker('replacement')}>
-            Replace a spell
+            Choose spell
           </Button>
         </GuidedLevelUpItem>
       )}

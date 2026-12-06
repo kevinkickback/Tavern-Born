@@ -89,8 +89,14 @@ function ClassLevelTargets({
   onSelect: (key: string) => void
 }) {
   const selectedKey = selected && classKey(selected)
+  const twoColumns = candidates.length >= 4
   return (
-    <fieldset className="grid max-h-56 min-w-0 gap-1.5 overflow-y-auto px-0.5 py-0.5">
+    <fieldset
+      className={cn(
+        'grid max-h-56 min-w-0 gap-1.5 overflow-y-auto px-0.5 py-0.5',
+        twoColumns && 'grid-cols-2',
+      )}
+    >
       <legend className="sr-only">Classes</legend>
       {candidates.map(({ entry }) => {
         const key = classKey(entry)
@@ -101,12 +107,21 @@ function ClassLevelTargets({
             <span className="grid size-9 shrink-0 place-items-center rounded-md border border-primary/20 bg-primary/10 text-primary">
               {icon ? <img src={icon} alt="" className="size-5" /> : <Sword className="size-4" />}
             </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold">{entry.name}</span>
-              <span className="block text-xs text-muted-foreground">{entry.source}</span>
-            </span>
-            <span className="shrink-0 text-xs font-semibold tabular-nums text-primary">
-              Level {entry.levels} → {entry.levels + 1}
+            <span
+              className={cn(
+                'flex min-w-0 flex-1',
+                twoColumns ? 'flex-col items-start' : 'items-center justify-between gap-2',
+              )}
+            >
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold wrap-anywhere">{entry.name}</span>
+                <span className="block text-xs text-muted-foreground wrap-anywhere">
+                  {entry.source}
+                </span>
+              </span>
+              <span className="shrink-0 text-xs font-semibold tabular-nums text-primary">
+                Level {entry.levels} → {entry.levels + 1}
+              </span>
             </span>
           </>
         )

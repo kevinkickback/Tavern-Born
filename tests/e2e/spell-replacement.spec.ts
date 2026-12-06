@@ -502,15 +502,29 @@ test('revised Sorcerer can independently swap a cantrip and a leveled spell at t
     characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
   await header.getByRole('button', { name: 'Level up character' }).click()
   await wizard.getByRole('button', { name: 'Next', exact: true }).click()
-  await wizard.getByRole('button', { name: 'Replace a spell', exact: true }).click()
+  await expect(
+    wizard.getByText('Replace a previously learned spell with a different one.'),
+  ).toBeVisible()
+  const chooseSpell = wizard.getByRole('button', { name: 'Choose spell', exact: true })
+  await chooseSpell.click()
   const replacements = page.getByRole('dialog', { name: 'Sorcerer spells at level 3' })
+  const outgoing = replacements.getByRole('combobox', { name: 'Replace a spell', exact: true })
+  await expect(outgoing.getByRole('option', { name: 'Select a spell' })).toHaveJSProperty(
+    'disabled',
+    true,
+  )
+  await expect(outgoing.getByRole('option', { name: 'Keep current choices' })).toHaveCount(0)
+  await outgoing.selectOption({ label: 'Magic Missile (XPHB)' })
+  await replacements.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await chooseSpell.click()
+  await expect(outgoing).toHaveValue('')
   const swap = async (label: string, from: string, to: string) => {
     await replacements
       .getByRole('combobox', { name: label, exact: true })
       .selectOption({ label: from })
     await replacements
       .getByRole('group', { name: label, exact: true })
-      .getByRole('button', { name: 'Choose', exact: true })
+      .getByRole('button', { name: 'Choose spell', exact: true })
       .click()
     const picker = page.getByRole('dialog', { name: 'Choose a replacement spell', exact: true })
     await expect(picker.getByRole('switch', { name: 'Ignore class restrictions' })).toHaveCount(0)
@@ -519,10 +533,22 @@ test('revised Sorcerer can independently swap a cantrip and a leveled spell at t
     await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
   }
   await swap('Replace a spell', 'Magic Missile (XPHB)', 'Scorching Ray')
+  const spellRow = replacements.getByRole('group', { name: 'Replace a spell', exact: true })
+  const regularViewport = page.viewportSize()
+  await page.setViewportSize({ width: 400, height: 740 })
+  const clearReplacement = spellRow.getByRole('button', { name: 'Clear replacement' })
+  await expect(clearReplacement).toBeInViewport({ ratio: 1 })
+  await clearReplacement.click()
+  await expect(outgoing).toBeFocused()
+  await expect(outgoing).toHaveValue('')
+  await expect(spellRow).toBeHidden()
+  if (regularViewport) await page.setViewportSize(regularViewport)
+  await swap('Replace a spell', 'Magic Missile (XPHB)', 'Scorching Ray')
   await swap('Replace a cantrip', 'Fire Bolt (XPHB)', 'Ray of Frost')
   await replacements.getByRole('button', { name: 'Finish', exact: true }).click()
   await expect(replacements).toBeHidden()
   await wizard.getByRole('button', { name: 'Review level' }).click()
+  await expect(wizard.getByRole('heading', { name: 'New or changed choices' })).toHaveCount(0)
   const review = wizard
     .locator('[data-guided-level-item]')
     .filter({ has: page.getByRole('heading', { name: 'Spell changes', exact: true }) })

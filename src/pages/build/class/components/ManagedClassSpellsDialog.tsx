@@ -1,5 +1,5 @@
 import { Check } from '@phosphor-icons/react'
-import { type RefObject, useId, useMemo, useState } from 'react'
+import { type RefObject, useId, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { SpellSelectionModal } from '@/components/modals/SpellSelectionModal'
 import { Button } from '@/components/ui/button'
@@ -95,6 +95,8 @@ export function ManagedClassSpellsDialog({
   // The opening snapshot owns expected lifetimes until Finish or Cancel.
   const [opening] = useState(() => character)
   const bonusSpellId = useId()
+  const bonusOutgoingSelect = useRef<HTMLSelectElement>(null)
+  const outgoingSelects = useRef<Record<string, HTMLSelectElement | null>>({})
   const [finish] = useState(() => onFinish)
   const [draft, setDraft] = useState(() => {
     const offered = acquisitionSlots ?? editSlots
@@ -180,6 +182,17 @@ export function ManagedClassSpellsDialog({
   const [replacementOrdinal, setReplacementOrdinal] = useState(
     () => rows.find((row) => row.slot[1] === 'subclass-spell-replacement' && row.old)?.slot[4],
   )
+  const changeBonusOutgoing = (ordinal: number | undefined) => {
+    setReplacementOrdinal(ordinal)
+    setDraft((current) => ({
+      ...current,
+      rows: current.rows.map((row) =>
+        row.slot[1] === 'subclass-spell-replacement' && row.slot[4] !== ordinal
+          ? { ...row, target: undefined }
+          : row,
+      ),
+    }))
+  }
   const replacementOptions = rows.flatMap((row) => {
     const rule = getClassicSorcererReplacementRule(row.slot)
     if (!rule) return []
@@ -448,10 +461,15 @@ export function ManagedClassSpellsDialog({
                 <span>{label}</span>
                 <select
                   className="w-full rounded border bg-background p-2 text-sm"
+                  ref={(select) => {
+                    outgoingSelects.current[label] = select
+                  }}
                   value={outgoingSlots[label] ?? ''}
                   onChange={(event) => changeOutgoing(label, event.currentTarget.value)}
                 >
-                  <option value="">Keep current choices</option>
+                  <option value="" disabled>
+                    Select a spell
+                  </option>
                   {options.map(({ slot }) => {
                     const swap = getClassLevelSpellReplacement(slot)
                     if (!swap) return null
@@ -476,23 +494,14 @@ export function ManagedClassSpellsDialog({
                 </label>
                 <select
                   id={bonusSpellId}
+                  ref={bonusOutgoingSelect}
                   className="w-full rounded border bg-background p-2 text-sm"
                   value={replacementOrdinal ?? ''}
-                  onChange={(event) => {
-                    const value = event.currentTarget.value
-                    const ordinal = value === '' ? undefined : Number(value)
-                    setReplacementOrdinal(ordinal)
-                    setDraft((current) => ({
-                      ...current,
-                      rows: current.rows.map((row) =>
-                        row.slot[1] === 'subclass-spell-replacement' && row.slot[4] !== ordinal
-                          ? { ...row, target: undefined }
-                          : row,
-                      ),
-                    }))
-                  }}
+                  onChange={(event) => changeBonusOutgoing(Number(event.currentTarget.value))}
                 >
-                  <option value="">Keep current bonus spells</option>
+                  <option value="" disabled>
+                    Select a spell
+                  </option>
                   {replacementOptions.map(({ ordinal, name }) => (
                     <option key={ordinal} value={ordinal}>
                       Replace {name}
@@ -563,7 +572,12 @@ export function ManagedClassSpellsDialog({
                   className={cn('rounded-lg border p-3', chosen && 'border-success/60')}
                   aria-label={`${kind} ${position}`}
                 >
-                  <div className="flex items-start justify-between gap-3">
+                  <div
+                    className={cn(
+                      'flex items-start justify-between gap-3',
+                      replacement && 'flex-wrap',
+                    )}
+                  >
                     <div className="min-w-0">
                       <p className="text-xs text-muted-foreground">
                         {featureNames.get(row.slot[2]) ?? featureLabel ?? kind} {position}
@@ -594,13 +608,35 @@ export function ManagedClassSpellsDialog({
                         </p>
                       )}
                     </div>
-                    <div className="flex shrink-0 gap-2">
+                    <div
+                      className={cn(
+                        'flex gap-2',
+                        replacement ? 'max-w-full flex-wrap' : 'shrink-0',
+                      )}
+                    >
                       {((!transcription && !levelReplacement) || row.slot[3] === entry.levels) && (
                         <Button size="sm" variant="outline" onClick={() => openPicker(index)}>
                           {row.target ? 'Change' : 'Choose'}
+                          {replacement && ' spell'}
                         </Button>
                       )}
-                      {!levelReplacement && (
+                      {replacement ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            if (levelReplacement) {
+                              outgoingSelects.current[kind]?.focus()
+                              changeOutgoing(kind, '')
+                            } else {
+                              bonusOutgoingSelect.current?.focus()
+                              changeBonusOutgoing(undefined)
+                            }
+                          }}
+                        >
+                          Clear replacement
+                        </Button>
+                      ) : (
                         <Button
                           size="sm"
                           variant="ghost"

@@ -317,6 +317,7 @@ export function ManualEffectsList() {
   return (
     <MechanicsList
       title="Manual effects"
+      accent
       count={manualEffects.length}
       emptyMessage="No manual effects have been added."
     >

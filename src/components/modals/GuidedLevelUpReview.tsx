@@ -1,14 +1,4 @@
-import {
-  BookOpen,
-  Heart,
-  type Icon,
-  MagicWand,
-  Medal,
-  Star,
-  TrendUp,
-  WarningCircle,
-} from '@phosphor-icons/react'
-import { useCharacterReadiness } from '@/hooks/character/useCharacterReadiness'
+import { BookOpen, Heart, type Icon, MagicWand, Medal, Star, TrendUp } from '@phosphor-icons/react'
 import { getRequiredChoiceSelectionCount } from '@/lib/5etools/classChoiceNormalization'
 import {
   getSelectedSubclassData,
@@ -132,17 +122,6 @@ export function GuidedLevelUpReview({
   levelPreview?: boolean
   showHitPoints?: boolean
 }) {
-  const beforeReadiness = useCharacterReadiness(levelPreview ? null : character)
-  const afterReadiness = useCharacterReadiness(levelPreview ? null : projected)
-  const previousIssues = new Map(beforeReadiness?.blockingIssues.map((issue) => [issue.id, issue]))
-  const newIssues =
-    afterReadiness?.blockingIssues.filter((issue) => {
-      const previous = previousIssues.get(issue.id)
-      return (
-        !previous || previous.title !== issue.title || previous.explanation !== issue.explanation
-      )
-    }) ?? []
-  const stillOpen = (afterReadiness?.blockingIssues.length ?? 0) - newIssues.length
   const previousHP = getEffectiveMaxHP(
     character,
     before.classes,
@@ -619,33 +598,6 @@ export function GuidedLevelUpReview({
             </dl>
           }
         />
-      )}
-      {newIssues.length > 0 && (
-        <GuidedLevelUpItem
-          warning
-          title="New or changed choices"
-          icon={<WarningCircle className="size-4" weight="duotone" aria-hidden />}
-          summary={
-            <>
-              <ul className="list-inside list-disc text-muted-foreground">
-                {newIssues.map((issue) => (
-                  <li key={issue.id}>
-                    <span className="font-medium">{issue.title}</span> · {issue.explanation}
-                  </li>
-                ))}
-              </ul>
-              <p className="mt-2 text-xs text-muted-foreground">
-                These choices can be completed in the Editor after applying.
-              </p>
-            </>
-          }
-        />
-      )}
-      {stillOpen > 0 && (
-        <p className="text-xs text-muted-foreground">
-          {stillOpen} {stillOpen === 1 ? 'item was' : 'items were'} already pending before this
-          level.
-        </p>
       )}
     </div>
   )
