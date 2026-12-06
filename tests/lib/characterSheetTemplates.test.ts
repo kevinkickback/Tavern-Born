@@ -17,11 +17,8 @@ describe('character sheet template registry', () => {
       '2024-official',
       '2024-custom',
     ])
-    expect(readdirSync(join(process.cwd(), 'public', 'pdf')).sort()).toEqual([
-      '2014',
-      '2024_Beaoudix_Character_Sheet.pdf',
-      '2024_Official_Character_Sheet.pdf',
-    ])
+    expect(readdirSync(join(process.cwd(), 'public', 'pdf')).sort()).toEqual(['2014', '2024'])
+    expect(readdirSync('public/pdf/2024').sort()).toEqual(['beaoudix-main.pdf', 'wotc-main.pdf'])
     expect(readdirSync('public/pdf/2014').sort()).toEqual([
       'mpmb-companion.pdf',
       'mpmb-main.pdf',

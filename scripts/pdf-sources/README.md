@@ -24,9 +24,12 @@ node scripts/prepare-2014-pdf-modules.mjs
 node scripts/prepare-2024-pdf-modules.mjs
 ```
 
-The first command splits six 2014 modules. The second preserves both core pages of each 2024
-layout. Both rebuild page/form relationships and prune unused fonts, thumbnails, and authoring
-metadata. The 2024 step also verifies lossless image recompression. Never flatten forms, rasterize
+The first command splits six modules into [`public/pdf/2014/`](../../public/pdf/2014/). The
+second preserves both core pages of each 2024 layout in
+[`wotc-main.pdf`](../../public/pdf/2024/wotc-main.pdf) and
+[`beaoudix-main.pdf`](../../public/pdf/2024/beaoudix-main.pdf). Both rebuild page/form
+relationships and prune unused fonts, thumbnails, and authoring metadata. The 2024 step also
+verifies lossless image recompression. Never flatten forms, rasterize
 artwork, resize images, or reduce print quality to satisfy a size budget.
 
 Run the PDF field, assembly, and saved-output tests in `tests/lib/` and the
