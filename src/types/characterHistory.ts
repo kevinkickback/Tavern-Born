@@ -393,6 +393,7 @@ type AdjustmentHistoryValue = Omit<HitPointAdjustment, 'id' | 'createdAt'>
 type DieHistoryValue = { hitDie: number; dieResult: number; method: HitPointGainMethod }
 
 export type RuntimeHistoryChange = { ownerLabel: string } & (
+  | { kind: 'quick-ritual'; before: boolean; after: boolean; spell?: string }
   | { kind: 'hit-points'; before: HitPointHistoryValue; after: HitPointHistoryValue }
   | { kind: 'hit-point-limit'; before: number | null; after: number | null }
   | {

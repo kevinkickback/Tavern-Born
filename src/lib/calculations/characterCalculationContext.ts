@@ -100,6 +100,7 @@ import {
   projectManagedClassSpellState,
 } from '@/lib/character/managedClassSpells'
 import type { ClassFixedSpellStatus } from '@/lib/character/optionalClassFixedSpells'
+import { deriveQuickRitual, type QuickRitual } from '@/lib/character/quickRitual'
 import { refreshRaceAbilityState } from '@/lib/character/raceAbilityState'
 import {
   deriveRacialDefenseEffects,
@@ -218,6 +219,7 @@ export interface CharacterCalculationContext {
   fixedClassSpellStatuses: readonly ClassFixedSpellStatus[]
   atWillInvocationSpellStatuses: readonly AtWillInvocationSpellStatus[]
   classCasting: ReturnType<typeof deriveCurrentClassCasting>
+  quickRitual?: QuickRitual
   featCasting?: FeatCastingDetail
   featCastings: FeatCastingDetail[]
   giantStrike: ReturnType<typeof projectClassicBackgroundFeatSpells>['giantStrike']
@@ -885,6 +887,15 @@ export function createCharacterCalculationContext(
     }),
   )
 
+  const classCasting = deriveCurrentClassCasting(
+    character,
+    choiceCatalogs,
+    abilityScores.total,
+    effects,
+    effectResolutionContext,
+    dailyIntentSource,
+  )
+
   return {
     character,
     lookups: { primary: primaryLookups, raw: rawLookups, rawItemsAuthoritative },
@@ -917,13 +928,14 @@ export function createCharacterCalculationContext(
     activeInheritedFeatKeys: featSpells.activeInheritedFeatKeys,
     featCasting: featSpells.castings.length ? featCastings[0] : undefined,
     featCastings,
-    classCasting: deriveCurrentClassCasting(
+    classCasting,
+    quickRitual: deriveQuickRitual(
       character,
-      choiceCatalogs,
-      abilityScores.total,
-      effects,
-      effectResolutionContext,
-      dailyIntentSource,
+      currentFeats,
+      primaryLookups,
+      featCastings.map(({ profile }) => profile),
+      classCasting.details,
+      managedSpells.statuses,
     ),
     initiativeModifier: Math.trunc(
       resolveNumericEffect(

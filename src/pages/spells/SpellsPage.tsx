@@ -84,6 +84,7 @@ import type { Spell5e } from '@/types/5etools'
 import type { RaceSpellChoice } from '@/types/character'
 import { NoCharCard } from '../_shared'
 import { NativeRacialSpellControls } from './components/NativeRacialSpellControls'
+import { QuickRitualControl } from './components/QuickRitualControl'
 import { type ClassSpellOffer, getClassSpellAcquisition } from './spellAcquisition'
 import { ALL_SPELL_FILTERS } from './spellFilters'
 
@@ -880,7 +881,15 @@ export function SpellsPage() {
                   counts={spellCountsByView}
                   onChange={setSelectedSpellView}
                 />
-                <SpellAddButton offers={offers} addButtonRef={addButtonRef} />
+                <div className="flex items-center gap-2">
+                  {calculationContext?.quickRitual && (
+                    <QuickRitualControl
+                      character={character}
+                      ritual={calculationContext.quickRitual}
+                    />
+                  )}
+                  <SpellAddButton offers={offers} addButtonRef={addButtonRef} />
+                </div>
               </WorkspacePaneHeader>
               <SpellListHeader
                 total={spellCountsByView[spellView] ?? 0}

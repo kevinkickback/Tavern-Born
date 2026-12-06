@@ -307,6 +307,8 @@ export interface Character {
   ritualCasting?: boolean
   /** Current usage counts for class resources, keyed by stable ID. Label/max are derived. */
   classResources?: Record<string, number>
+  /** Whether this character has spent Ritual Caster's single Quick Ritual use. */
+  quickRitualUsed?: true
 
   /** User-authored typed effects; source-derived effects are projected from game data at runtime. */
   manualEffects?: CharacterEffect[]

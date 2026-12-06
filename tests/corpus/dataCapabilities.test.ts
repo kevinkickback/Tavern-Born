@@ -33,7 +33,10 @@ import {
 } from '@/lib/calculations/itemClassification'
 import { buildPrerequisiteSnapshot, checkAllPrerequisites } from '@/lib/calculations/prerequisites'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
+import { toClassProfileId } from '@/lib/calculations/spellProfiles.constants'
 import { getArcaneWarriorReplacementOptions } from '@/lib/character/arcanaFeatCasting'
+import { changeQuickRitualUse } from '@/lib/character/characterRuntimeHistory'
+import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { getCharacterClassChoices } from '@/lib/character/classChoiceOptions'
 import { advanceClassLevel } from '@/lib/character/commands/advanceClassLevel'
@@ -41,6 +44,7 @@ import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgr
 import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
 import { applyClassProgressionUpdate, applyLevelDown } from '@/lib/character/commands/classCommands'
 import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
+import { setDailyClassSpellPreparedCommand } from '@/lib/character/commands/dailyClassSpellCommands'
 import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
 import {
   type FeatOptionTarget,
@@ -1246,6 +1250,70 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         createCharacterCalculationContext(complete, withdrawn, gameData.lookups).featCastings[0]
           ?.profile.alwaysPreparedSpells,
       ).toEqual(rituals)
+      const druid = select(
+        ritual.name,
+        makeCharacterFixture({
+          originSystem,
+          allowedSources: [source],
+          race: '',
+          background: '',
+          classProgression: [{ name: 'Druid', source, levels: 5 }],
+        }),
+      )
+      const waterBreathing = uid('Water Breathing')
+      const druidContext = context(druid)
+      const withDailyRitual = applyCharacterCommandResult(
+        druid,
+        setDailyClassSpellPreparedCommand(
+          druid,
+          druid.provenance,
+          toClassProfileId('Druid', source),
+          waterBreathing,
+          true,
+          {
+            ...druidContext.classChoices.spellContext,
+            abilityScores: druidContext.abilityScores.total,
+          },
+        ),
+      )
+      expect(context(withDailyRitual).quickRitual?.spells.map(({ name }) => name)).toContain(
+        'Water Breathing',
+      )
+      const withBoth = setup(withDailyRitual, ritual, {
+        ...prepared,
+        spells: [...rituals, uid('Find Familiar')],
+      })
+      const ready = context(withBoth).quickRitual
+      if (!ready) throw new Error('Expected an active Quick Ritual feature.')
+      expect(ready.spells.map(({ name }) => name)).toEqual(
+        expect.arrayContaining(['Water Breathing', 'Find Familiar', 'Alarm']),
+      )
+      expect(() => changeQuickRitualUse(withBoth, ready, uid('Detect Poison and Disease'))).toThrow(
+        /currently prepared ritual/,
+      )
+      expect(() => changeQuickRitualUse(withBoth, ready, `${waterBreathing}|PHB`)).toThrow(
+        /currently prepared ritual/,
+      )
+      const cast = changeQuickRitualUse(withBoth, ready, waterBreathing)
+      const spent = characterPersistenceSchema.parse({
+        ...withBoth,
+        ...cast.patch,
+        history: appendCharacterHistory(withBoth.history, cast.events),
+      })
+      const spentRitual = context(spent).quickRitual
+      if (!spentRitual) throw new Error('Expected to retain the used Quick Ritual.')
+      expect(spentRitual.used).toBe(true)
+      expect(changeQuickRitualUse(spent, spentRitual, uid('Find Familiar')).events).toEqual([])
+      expect(context(spent).classCasting.slots).toEqual(context(withBoth).classCasting.slots)
+      expect(spent.spells).toEqual(withBoth.spells)
+      expect(createCharacterSheetViewModel(spent, gameData.lookups!, lookups).feats).toContainEqual(
+        expect.objectContaining({
+          name: 'Ritual Caster',
+          description: expect.stringContaining('Quick Ritual: Use spent.'),
+        }),
+      )
+      const restored = changeQuickRitualUse(spent, spentRitual)
+      expect(context({ ...spent, ...restored.patch }).quickRitual?.used).toBe(false)
     }
   })
 

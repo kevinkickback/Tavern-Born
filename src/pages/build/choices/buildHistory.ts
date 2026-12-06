@@ -505,6 +505,14 @@ function present(entry: Entry): Change {
         `${entry.after} remaining`,
         'resources',
       )
+    case 'quick-ritual':
+      return change(
+        'play',
+        entry.after ? 'Used Quick Ritual' : 'Restored Quick Ritual',
+        entry.before ? 'Used' : 'Available',
+        entry.spell ? `Used on ${spellRef(entry.spell)}` : 'Available',
+        'spells',
+      )
     case 'catalog-spell-status': {
       const showsPreparation =
         entry.slot[1] === 'class-spellbook' || entry.before.prepared || entry.after.prepared

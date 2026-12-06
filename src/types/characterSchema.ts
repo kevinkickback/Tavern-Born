@@ -641,6 +641,16 @@ const runtimePoolHistoryEntry = playerHistoryBase
     { message: 'Resource history requires a change to the addressed pool.' },
   )
 
+const quickRitualHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('quick-ritual'),
+    before: z.boolean(),
+    after: z.boolean(),
+    spell: z.string().refine(isPlainSpellReference).optional(),
+  })
+  .strict()
+  .refine(({ before, after, spell }) => before !== after && after === !!spell)
+
 const choiceHistoryOwner = z
   .object({
     className: nonBlankHistoryText,
@@ -1135,6 +1145,7 @@ const characterHistorySchema = z
             hitPointAdjustmentHistoryEntry,
             hitPointDieHistoryEntry,
             runtimePoolHistoryEntry,
+            quickRitualHistoryEntry,
             classChoiceHistoryEntry,
             classAdoptionHistoryEntry,
             mysticReplacementHistoryEntry,
@@ -2191,6 +2202,7 @@ export const characterSchema = z
     hitDiceUsed: z.record(z.string(), finiteInteger().min(0)).optional(),
     ritualCasting: z.boolean().optional(),
     classResources: z.record(z.string(), finiteInteger().min(0)).optional(),
+    quickRitualUsed: z.literal(true).optional(),
     manualEffects: z.array(characterEffectSchema).optional(),
     suppressedEffectIds: z.array(z.string().min(1)).optional(),
     effectFlags: z.record(z.string(), z.boolean()).optional(),

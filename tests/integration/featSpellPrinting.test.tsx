@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -72,6 +73,84 @@ afterEach(() => {
   })
   useGameDataStore.setState({ gameData: null })
 })
+
+test.runIf(existsSync('data/feats.json'))(
+  'Spells spends one shared Quick Ritual use and restores it after a long rest',
+  async () => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(600)
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+    Element.prototype.hasPointerCapture = () => false
+    Element.prototype.setPointerCapture = () => undefined
+    Element.prototype.releasePointerCapture = () => undefined
+    Element.prototype.scrollIntoView = () => undefined
+    const ritual = parseFeats(JSON.parse(readFileSync('data/feats.json', 'utf8'))).find(
+      ({ name, source }) => name === 'Ritual Caster' && source === 'XPHB',
+    )!
+    const spells = parseSpells({
+      spell: ['Alarm', 'Detect Magic', 'Comprehend Languages'].map((name) => ({
+        ...makeSpellFixture({ name, source: 'XPHB', level: 1 }),
+        meta: { ritual: true },
+        time: [{ number: 1, unit: 'minute' }],
+      })),
+    }) as Spell5e[]
+    const data = makeGameDataFixture({ feats: [ritual], spells })
+    const lookups = buildGameDataLookups(data)
+    const base = makeCharacterFixture({ originSystem: '2024', allowedSources: ['XPHB'] })
+    const selected = applyCharacterCommandResult(
+      base,
+      replaceBonusFeatSelectionsCommand(base, base.provenance, [ritual]),
+    )
+    const character = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        selected,
+        confirmFeatOptionsCommand(
+          selected,
+          { ...ritual, selectionKind: 'bonus' },
+          {},
+          { abilityScore: 'wis', spells: ['Alarm|XPHB', 'Detect Magic|XPHB'] },
+          { effectiveCharacter: selected, feats: [ritual], spells, lookups },
+        ),
+      ),
+    )
+    setActiveCharacter(character)
+    useGameDataStore.setState({ gameData: { ...data, lookups } })
+    const user = userEvent.setup()
+    render(
+      <TooltipProvider>
+        <MemoryRouter initialEntries={['/spells?view=bonus']}>
+          <SpellsPage />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
+    await user.click(screen.getByRole('button', { name: /^Add spells/ }))
+    const addSpells = within(screen.getByRole('dialog'))
+    await user.type(
+      addSpells.getByRole('textbox', { name: 'Search add bonus spells' }),
+      'Comprehend',
+    )
+    await user.click(addSpells.getByText('Comprehend Languages'))
+    await user.click(addSpells.getByRole('button', { name: 'Confirm' }))
+    const spellsBeforeUse = useCharacterStore.getState().activeCharacter?.spells
+    await user.click(screen.getByRole('button', { name: 'Quick Ritual' }))
+    expect(
+      (screen.getByRole('button', { name: 'Use Quick Ritual' }) as HTMLButtonElement).disabled,
+    ).toBe(true)
+    await user.click(screen.getByRole('combobox', { name: 'Prepared ritual' }))
+    expect(screen.getByRole('option', { name: /Comprehend Languages/ })).toBeTruthy()
+    await user.click(screen.getByRole('option', { name: /Alarm.*1 minute/ }))
+    await user.click(screen.getByRole('button', { name: 'Use Quick Ritual' }))
+    expect(
+      characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter),
+    ).toMatchObject({ quickRitualUsed: true, spells: spellsBeforeUse })
+    await user.click(screen.getByRole('button', { name: 'Quick Ritual' }))
+    expect(screen.getByText('Your Quick Ritual use has been spent.')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Restore after Long Rest' }))
+    expect(useCharacterStore.getState().activeCharacter?.quickRitualUsed).toBeUndefined()
+    await user.click(screen.getByRole('button', { name: 'Quick Ritual' }))
+    await user.click(screen.getByRole('combobox', { name: 'Prepared ritual' }))
+    expect(screen.getByRole('option', { name: /Detect Magic/ })).toBeTruthy()
+  },
+)
 
 test.runIf(existsSync('data/feats.json'))(
   'Familiar Friend shows its prepared spell and both casting modes in the Editor',

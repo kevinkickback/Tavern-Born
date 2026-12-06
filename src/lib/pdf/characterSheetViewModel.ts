@@ -870,11 +870,12 @@ function getSheetFeats(
     giantStrike,
     planarInfusion,
     stoneThrow,
+    quickRitual,
     senses,
     effects,
   }: Pick<
     CharacterCalculationContext,
-    'giantStrike' | 'planarInfusion' | 'stoneThrow' | 'senses' | 'effects'
+    'giantStrike' | 'planarInfusion' | 'stoneThrow' | 'quickRitual' | 'senses' | 'effects'
   >,
 ): CharacterSheetViewModel['feats'] {
   const cavernousSight = effects.declarations.find(
@@ -1037,6 +1038,14 @@ function getSheetFeats(
         },
         !!feat,
       )
+    }
+  }
+  if (quickRitual) {
+    const key = getFeatSelectionKey({ name: 'Ritual Caster', source: 'XPHB' })
+    const caster = selected.find((feat) => getFeatSelectionKey(feat) === key)
+    if (caster) {
+      const status = quickRitual.used ? 'Use spent.' : '1 use available.'
+      caster.description = `Quick Ritual: ${status}\n\n${caster.description}`
     }
   }
   return selected
