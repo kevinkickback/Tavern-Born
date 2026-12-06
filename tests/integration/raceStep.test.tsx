@@ -309,7 +309,7 @@ describe('RaceStep', () => {
   test('lists both flexible bonuses and ordinary child grants alongside the current choice', () => {
     const child = { name: 'Child', source: 'TEST', ability: [{ con: 1 }] } as Race5e
     const parent = { name: 'Parent', source: 'TEST', lineage: true, subraces: [child] } as Race5e
-    const { getByText, getByRole } = render(
+    const { container, getByRole } = render(
       <RaceStep
         recursiveLookup={buildRecursiveLookup({})}
         data={{
@@ -325,9 +325,9 @@ describe('RaceStep', () => {
         races={[parent]}
       />,
     )
-    expect(getByText('or', { exact: true }).parentElement?.textContent).toMatch(
-      /CON \+1 · 1 ability .* or CON \+1 · 3 abilities/,
-    )
+    expect(
+      container.querySelector('[data-slot="ability-bonus-alternatives"]')?.textContent,
+    ).toMatch(/CON \+1 · 1 ability .* or CON \+1 · 3 abilities/)
     expect(
       getByRole('region', { name: 'Race Options' }).contains(
         getByRole('combobox', { name: 'Racial ability bonus +1, group 1, choice 1' }),

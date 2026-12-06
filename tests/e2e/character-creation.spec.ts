@@ -2809,10 +2809,13 @@ test('revised background bonuses update review, starting HP, and the saved chara
   }
   await expect(dialog.getByText('Magic Initiate (Cleric)', { exact: true })).toBeVisible()
   await expect(next).toBeEnabled()
-  await dialog.getByRole('button', { name: '+1 / +1 / +1', exact: true }).click()
+  await dialog.getByRole('radio', { name: '+1 / +1 / +1', exact: true }).click()
   const improvement = dialog.getByRole('group', { name: 'Ability Score Improvement' })
   await expect(improvement.getByText('Complete', { exact: true })).toBeVisible()
-  await expect(improvement.getByRole('combobox')).toHaveCount(0)
+  const evenBonuses = improvement.getByRole('group', { name: '+1 / +1 / +1', exact: true })
+  await expect(evenBonuses.getByRole('combobox')).toHaveCount(3)
+  const largerBonus = improvement.getByRole('combobox', { name: 'Background ability bonus +2' })
+  await expect(largerBonus).toBeDisabled()
   await dialog.getByRole('button', { name: 'Complete setup', exact: true }).click()
   const originFeat = page.getByRole('dialog', { name: 'Configure: Magic Initiate', exact: true })
   await expect(originFeat).toBeVisible()
@@ -2823,13 +2826,16 @@ test('revised background bonuses update review, starting HP, and the saved chara
   await dialog.getByRole('button', { name: /5.5e Revised/ }).click()
   for (let step = 0; step < 4; step++) await next.click()
   await expect(dialog.getByRole('heading', { name: 'Choose a background' })).toBeVisible()
-  await expect(dialog.getByRole('combobox', { name: 'Background ability bonus +2' })).toBeVisible()
-  await dialog.getByRole('button', { name: '+2 / +1', exact: true }).click()
-  await dialog.getByRole('combobox', { name: 'Background ability bonus +2' }).click()
+  await expect(largerBonus).toBeVisible()
+  await dialog.getByRole('radio', { name: '+2 / +1', exact: true }).click()
+  await expect(evenBonuses.getByRole('combobox').first()).toBeDisabled()
+  await largerBonus.click()
   await page.getByRole('option', { name: 'INT', exact: true }).click()
   await expect(next).toBeEnabled()
   await expect(dialog.getByRole('alert')).toHaveCount(0)
-  await dialog.getByRole('combobox', { name: 'Background ability bonus +1' }).click()
+  await improvement
+    .getByRole('combobox', { name: 'Background ability bonus +1', exact: true })
+    .click()
   await expect(page.getByRole('option', { name: 'INT', exact: true })).toHaveAttribute(
     'data-disabled',
     '',

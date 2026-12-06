@@ -24,14 +24,23 @@ test('stat dialogs keep their frame and footer stable while long content scrolls
   await page.setViewportSize({ width: 480, height: 480 })
 
   const stats = page.getByRole('complementary', { name: 'Manual Adjustments' })
-  for (const [name, tabs, options, field] of [
+  for (const [name, tabs, options, field, fixedToggle, fixedField] of [
     [
       'Manage hit points',
       ['Level log', 'Manual changes'],
       'More HP options',
       'Set maximum HP directly',
+      'Keep maximum HP fixed',
+      'Fixed maximum HP',
     ],
-    ['Manage armor class', ['Manual changes'], 'More AC options', 'Set armor class directly'],
+    [
+      'Manage armor class',
+      ['Manual changes'],
+      'More AC options',
+      'Set armor class directly',
+      'Keep Armor Class fixed',
+      'Fixed Armor Class',
+    ],
     ['Manage movement', [], 'Exact movement overrides', 'Burrow'],
   ] as const) {
     const trigger = stats.getByRole('button', { name, exact: true })
@@ -49,30 +58,34 @@ test('stat dialogs keep their frame and footer stable while long content scrolls
       expect(await dialog.boundingBox()).toEqual(frame)
       expect(await footer.boundingBox()).toEqual(footerBox)
     }
-    await dialog.getByText(options, { exact: true }).click()
+    const placeholder = dialog.getByText('None yet.', { exact: true })
+    await expect(placeholder).toBeVisible()
+    const summary = dialog.getByText(options, { exact: true })
+    await summary.click()
     const override = dialog.getByRole('spinbutton', { name: field, exact: true })
     await override.scrollIntoViewIfNeeded()
     await expect(override).toBeInViewport()
     expect(await dialog.boundingBox()).toEqual(frame)
     expect(await footer.boundingBox()).toEqual(footerBox)
-    if (name !== 'Manage armor class') {
-      await page.setViewportSize({ width: 720, height: 640 })
-      const scrollRange = () =>
-        override.evaluate((input) => {
-          for (let parent = input.parentElement; parent; parent = parent.parentElement) {
-            if (getComputedStyle(parent).overflowY === 'auto')
-              return parent.scrollHeight - parent.clientHeight
-          }
-          throw new Error('Missing stat dialog scroll area')
-        })
-      await expect.poll(scrollRange).toBeLessThanOrEqual(1)
-      if (name === 'Manage hit points') {
-        await dialog.getByRole('switch', { name: 'Keep maximum HP fixed' }).click()
-        await expect(dialog.getByRole('spinbutton', { name: 'Fixed maximum HP' })).toBeInViewport()
-        await expect.poll(scrollRange).toBeLessThanOrEqual(1)
-      }
-      await page.setViewportSize({ width: 480, height: 480 })
+    await page.setViewportSize({ width: 720, height: 640 })
+    await summary.click()
+    await summary.click()
+    const scrollRange = () =>
+      override.evaluate((input) => {
+        for (let parent = input.parentElement; parent; parent = parent.parentElement) {
+          if (getComputedStyle(parent).overflowY === 'auto')
+            return parent.scrollHeight - parent.clientHeight
+        }
+        throw new Error('Missing stat dialog scroll area')
+      })
+    await expect.poll(scrollRange).toBe(0)
+    await expect(placeholder).toBeInViewport()
+    if (fixedToggle && fixedField) {
+      await dialog.getByRole('switch', { name: fixedToggle }).click()
+      await expect(dialog.getByRole('spinbutton', { name: fixedField })).toBeInViewport()
+      await expect.poll(scrollRange).toBe(0)
     }
+    await page.setViewportSize({ width: 480, height: 480 })
     await page.keyboard.press('Escape')
     await expect(trigger).toBeFocused()
   }

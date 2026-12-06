@@ -309,7 +309,7 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent className="flex h-[42rem] max-h-full flex-col overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-xl sm:p-6">
+      <DialogContent className="flex h-[42rem] max-h-full flex-col gap-3 overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-xl sm:px-6">
         <DialogHeader className="shrink-0 pr-6">
           <DialogTitle className="flex items-center gap-2">
             <Heart className="size-5 text-red-500" weight="fill" />
@@ -570,13 +570,12 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
             </section>
 
             <section className="space-y-2">
-              <div className="flex items-baseline justify-between gap-2">
-                <h3 className="text-sm font-semibold">Manual changes</h3>
-                {adjustments.length === 0 && (
-                  <p className="text-xs text-muted-foreground">None yet.</p>
-                )}
-              </div>
-              {adjustments.length > 0 && (
+              <h3 className="text-sm font-semibold">Manual changes</h3>
+              {adjustments.length === 0 ? (
+                <p className="rounded-md border border-dashed border-border px-3 py-1.5 text-center text-sm text-muted-foreground">
+                  None yet.
+                </p>
+              ) : (
                 <div className="divide-y divide-border overflow-hidden rounded-md border border-border bg-workspace-pane">
                   {adjustments.map((adjustment) => {
                     const amount = parseInteger(adjustment.amount)

@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { useRetainedToolProficiencyPools } from '@/hooks/data/useGameData'
 import { getAsiDisplay } from '@/lib/calculations/abilityScoreDisplay'
 import { getRaceAbilityData, hasFlexibleRaceOriginAsi } from '@/lib/calculations/abilityScores'
+import { getOtherRaceAbilityChoices } from '@/lib/calculations/originAbilityChoices'
 import {
   normalizeRaceSelectionForOriginSystem,
   usesRaceOriginBenefits,
@@ -252,6 +253,7 @@ export function RaceStep({
   )
     .map((index) => getAsiDisplay(parent, index, undefined, child).join(' · '))
     .filter(Boolean)
+  const otherAbilityChoices = getOtherRaceAbilityChoices(parent, child, data.raceAsiBlockIndex)
   const facts = [
     {
       label: 'Ability Scores',
@@ -413,10 +415,14 @@ export function RaceStep({
                   layout="inline"
                   data={asi}
                   selections={data.raceAsiChoices}
-                  distribution={data.raceAsiBlockIndex}
-                  onDistributionChange={
-                    hasFlexibleRaceOriginAsi(parent, child)
-                      ? (value) => onChange({ raceAsiBlockIndex: value, raceAsiChoices: [] })
+                  distribution={
+                    otherAbilityChoices
+                      ? {
+                          active: data.raceAsiBlockIndex,
+                          otherChoices: otherAbilityChoices,
+                          onChange: (value) =>
+                            onChange({ raceAsiBlockIndex: value, raceAsiChoices: [] }),
+                        }
                       : undefined
                   }
                   onChoicesChange={(raceAsiChoices) => onChange({ raceAsiChoices })}

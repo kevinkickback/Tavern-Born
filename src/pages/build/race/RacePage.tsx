@@ -53,8 +53,8 @@ import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { featCategoryToFull } from '@/lib/5etools/classData'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { getAsiDisplay } from '@/lib/calculations/abilityScoreDisplay'
-import { hasFlexibleRaceOriginAsi } from '@/lib/calculations/abilityScores'
 import { resolveFeatChoicePool } from '@/lib/calculations/featChoices'
+import { getOtherRaceAbilityChoices } from '@/lib/calculations/originAbilityChoices'
 import { normalizeRaceSelectionForOriginSystem } from '@/lib/calculations/originSystem'
 import { buildPrerequisiteSnapshot } from '@/lib/calculations/prerequisites'
 import { getSubraceDisplayName } from '@/lib/calculations/raceDisplay'
@@ -176,9 +176,11 @@ export function BuildRacePage() {
   const sizeOptions = getRaceSizeOptions(displayRace)
   const canChooseSize = Boolean(catalogRace) && hasResolvedRaceSelection && sizeOptions.length > 1
   const raceAsiData = calculationContext?.abilityScores.raceAsiData
-  const flexibleRaceAsi = hasFlexibleRaceOriginAsi(
+  const raceAsiBlockIndex = character?.raceAsiBlockIndex === 1 ? 1 : 0
+  const otherRaceAbilityChoices = getOtherRaceAbilityChoices(
     calculationContext?.abilityScores.normalizedRaceSelection.race,
     calculationContext?.abilityScores.normalizedRaceSelection.subrace,
+    raceAsiBlockIndex,
   )
   const canChooseAsi =
     hasResolvedRaceSelection &&
@@ -201,7 +203,7 @@ export function BuildRacePage() {
       return undefined
     return { ...groups, choices, fixedFeatOwners }
   }, [calculationContext, rules, retainedToolPools, selectedRace, selectedSubrace])
-  const abilityOffers = (flexibleRaceAsi ? ([0, 1] as const) : ([0] as const))
+  const abilityOffers = (otherRaceAbilityChoices ? ([0, 1] as const) : ([0] as const))
     .map((index) =>
       getAsiDisplay(normalizedSelection.race, index, undefined, normalizedSelection.subrace).join(
         ' · ',
@@ -559,11 +561,14 @@ export function BuildRacePage() {
                       layout="inline"
                       data={raceAsiData}
                       selections={calculationContext?.character.raceAsiChoices ?? []}
-                      distribution={character.raceAsiBlockIndex === 1 ? 1 : 0}
-                      onDistributionChange={
-                        flexibleRaceAsi && selectedRace
-                          ? (value) =>
-                              applyRaceAsiDistribution(selectedRace, selectedSubrace, value)
+                      distribution={
+                        otherRaceAbilityChoices && selectedRace
+                          ? {
+                              active: raceAsiBlockIndex,
+                              otherChoices: otherRaceAbilityChoices,
+                              onChange: (value) =>
+                                applyRaceAsiDistribution(selectedRace, selectedSubrace, value),
+                            }
                           : undefined
                       }
                       onChoicesChange={applyRaceAsiChoices}

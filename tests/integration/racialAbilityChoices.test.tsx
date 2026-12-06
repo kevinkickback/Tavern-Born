@@ -266,7 +266,7 @@ test('the ability page offers only explicit Custom Lineage slots and commits a v
       <BuildAbilityScoresPage />
     </MemoryRouter>,
   )
-  expect.soft(screen.queryByRole('group', { name: 'Racial bonus distribution' })).toBeNull()
+  expect.soft(screen.queryByRole('radiogroup', { name: 'Racial bonus distribution' })).toBeNull()
   const section = screen.getByRole('heading', { name: 'Racial bonuses' }).closest('section')!
   expect.soft(within(section).getAllByRole('combobox')).toHaveLength(1)
   await user.click(within(section).getAllByRole('combobox')[0])
@@ -354,12 +354,12 @@ test.each([
       <BuildAbilityScoresPage />
     </MemoryRouter>,
   )
-  const activeButton = screen.getByRole('button', {
+  const activeRadio = screen.getByRole('radio', {
     name: mode === 0 ? '+2 / +1' : '+1 / +1 / +1',
   })
   const user = userEvent.setup()
-  await user.click(activeButton)
-  await user.click(activeButton)
+  await user.click(activeRadio)
+  await user.click(activeRadio)
   await user.keyboard('[Space]')
   expect.soft(useCharacterStore.getState().activeCharacter).toBe(character)
   expect(useCharacterStore.getState().hasUnsavedChanges()).toBe(dirty)
@@ -373,16 +373,32 @@ test('Builder distribution changes publish only coherent choices and provenance'
       <BuildAbilityScoresPage />
     </MemoryRouter>,
   )
+  const distribution = within(screen.getByRole('radiogroup', { name: 'Racial bonus distribution' }))
+  const largerRadio = distribution.getByRole('radio', { name: '+2 / +1' })
+  const evenRadio = distribution.getByRole('radio', { name: '+1 / +1 / +1' })
+  const largerControls = within(distribution.getByRole('group', { name: '+2 / +1' })).getAllByRole(
+    'combobox',
+  )
+  const evenControls = within(
+    distribution.getByRole('group', { name: '+1 / +1 / +1' }),
+  ).getAllByRole('combobox')
+  expect(largerControls.map((control) => control.textContent)).toEqual(['STR', 'DEX'])
+  expect(evenControls).toHaveLength(3)
+  expect(evenControls.every((control) => control.hasAttribute('disabled'))).toBe(true)
+  largerRadio.focus()
   const snapshots: Character[] = []
   const unsubscribe = useCharacterStore.subscribe((state, previous) => {
     if (state.activeCharacter && state.activeCharacter !== previous.activeCharacter)
       snapshots.push(structuredClone(state.activeCharacter))
   })
   try {
-    await userEvent.setup().click(screen.getByRole('button', { name: '+1 / +1 / +1' }))
+    await userEvent.setup().keyboard('{ArrowDown}')
+    expect(evenRadio).toHaveProperty('checked', true)
   } finally {
     unsubscribe()
   }
+  expect(largerControls.every((control) => control.hasAttribute('disabled'))).toBe(true)
+  expect(evenControls.every((control) => !control.hasAttribute('disabled'))).toBe(true)
   expect(snapshots).toHaveLength(1)
   for (const snapshot of snapshots) {
     expect(snapshot.raceAsiBlockIndex).toBe(1)
@@ -460,7 +476,7 @@ test.each([
   ).toEqual({ strength: 2, dexterity: 1, constitution: 1 })
   act(() => install([parent]))
   expect(screen.getByTestId('race-ability-choices')).toBeTruthy()
-  await userEvent.setup().click(screen.getByRole('button', { name: '+1 / +1 / +1' }))
+  await userEvent.setup().click(screen.getByRole('radio', { name: '+1 / +1 / +1' }))
   const edited = characterPersistenceSchema.parse(
     JSON.parse(JSON.stringify(useCharacterStore.getState().activeCharacter)),
   )
@@ -492,7 +508,7 @@ test('Builder offers the flexible distribution owned by a complete version of an
       <BuildAbilityScoresPage />
     </MemoryRouter>,
   )
-  await userEvent.setup().click(screen.getByRole('button', { name: '+1 / +1 / +1' }))
+  await userEvent.setup().click(screen.getByRole('radio', { name: '+1 / +1 / +1' }))
   const edited = characterPersistenceSchema.parse(useCharacterStore.getState().activeCharacter)
   expect(edited.raceAsiBlockIndex).toBe(1)
   expect(
@@ -552,7 +568,7 @@ test.each([
   try {
     await userEvent
       .setup()
-      .click(screen.getByRole('button', { name: mode === 0 ? '+1 / +1 / +1' : '+2 / +1' }))
+      .click(screen.getByRole('radio', { name: mode === 0 ? '+1 / +1 / +1' : '+2 / +1' }))
   } finally {
     unsubscribe()
   }

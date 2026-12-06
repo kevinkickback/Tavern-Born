@@ -154,7 +154,7 @@ export function MovementModal({ open, onOpenChange, trigger }: MovementModalProp
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent className="flex h-[42rem] max-h-full flex-col overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-2xl sm:p-6">
+      <DialogContent className="flex h-[42rem] max-h-full flex-col gap-3 overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-2xl sm:px-6">
         <DialogHeader className="shrink-0 pr-6">
           <DialogTitle className="flex items-center gap-2">
             <Lightning className="size-5 text-primary" weight="fill" />
@@ -165,7 +165,7 @@ export function MovementModal({ open, onOpenChange, trigger }: MovementModalProp
           </DialogDescription>
         </DialogHeader>
 
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-1">
+        <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain p-1">
           <section className="rounded-lg border border-border bg-workspace-pane px-4 py-2.5 text-center">
             <p className="text-sm text-muted-foreground">Effective movement</p>
             <p className="mt-1 text-lg font-semibold text-primary">
@@ -225,13 +225,12 @@ export function MovementModal({ open, onOpenChange, trigger }: MovementModalProp
           </section>
 
           <section className="space-y-2">
-            <div className="flex items-baseline justify-between gap-2">
-              <h3 className="text-sm font-semibold">Manual changes</h3>
-              {adjustments.length === 0 && (
-                <p className="text-xs text-muted-foreground">None yet.</p>
-              )}
-            </div>
-            {adjustments.length > 0 && (
+            <h3 className="text-sm font-semibold">Manual changes</h3>
+            {adjustments.length === 0 ? (
+              <p className="rounded-md border border-dashed border-border px-3 py-1.5 text-center text-sm text-muted-foreground">
+                None yet.
+              </p>
+            ) : (
               <div className="divide-y divide-border overflow-hidden rounded-md border border-border bg-workspace-pane">
                 {adjustments.map((adjustment) => {
                   const amount = parseInteger(adjustment.amount) ?? 0

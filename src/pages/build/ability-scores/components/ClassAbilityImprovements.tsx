@@ -192,6 +192,7 @@ export function ClassAbilityImprovements({
       <AbilityBonusSection
         title="Ability Score Improvements"
         icon={<SlidersHorizontal className="size-4" />}
+        className={applied.length === 0 ? 'pb-3' : undefined}
         actions={
           available.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">

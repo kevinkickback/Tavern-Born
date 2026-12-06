@@ -620,13 +620,15 @@ describe('Race page summary', () => {
       </TooltipProvider>,
     )
     const offers = 'CON +1 · 1 ability (+2) · 1 ability (+1) or CON +1 · 3 abilities (+1 each)'
-    const alternatives = () => screen.getByText('or', { exact: true }).parentElement!
-    const distribution = within(screen.getByRole('group', { name: 'Racial bonus distribution' }))
+    const alternatives = () => document.querySelector('[data-slot="ability-bonus-alternatives"]')!
+    const distribution = within(
+      screen.getByRole('radiogroup', { name: 'Racial bonus distribution' }),
+    )
     expect(alternatives().textContent).toBe(offers)
     expect(
       Array.from(alternatives().querySelectorAll('strong'), (bonus) => bonus.textContent),
     ).toEqual(['+1', '+2', '+1', '+1', '+1'])
-    await userEvent.setup().click(distribution.getByRole('button', { name: '+1 / +1 / +1' }))
+    await userEvent.setup().click(distribution.getByRole('radio', { name: '+1 / +1 / +1' }))
     expect(useCharacterStore.getState().activeCharacter?.raceAsiBlockIndex).toBe(1)
     expect(alternatives().textContent).toBe(offers)
   })
