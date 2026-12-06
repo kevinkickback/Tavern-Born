@@ -901,6 +901,10 @@ const featSetupHistoryValue = z
     savingThrow: z.enum(ABILITY_NAMES).optional(),
     optionalFeature: featSetupHistoryName.optional(),
     optionalFeatures: featSetupHistorySpellRefs.optional(),
+    optionalFeatureFollowUps: z
+      .array(z.lazy(() => optionalFeatureFollowUpSchema))
+      .min(1)
+      .optional(),
     maneuverAbility: z.enum(['str', 'dex']).optional(),
     expertiseSkill: nonBlankHistoryText.refine((value) => ALL_SKILLS.includes(value)).optional(),
   })
@@ -1473,24 +1477,43 @@ const classChoiceIdSchema = z
   .min(1)
   .refine((id) => !isEpicBoonMirrorId(id), 'Epic Boons require the level-19 advancement slot.')
 
-const characterClassChoiceOptionSchema = z.object({
-  entityType: z.enum([
-    'classFeature',
-    'subclassFeature',
-    'feat',
-    'item',
-    'optionalFeature',
-    'psionic',
-    'creature',
-    'featureOption',
-    'proficiency',
-  ]),
-  name: z.string().min(1),
-  source: z.string().optional(),
-  ref: z.string().min(1).optional(),
-  invocationCantrip: managedClassSpellChoiceSchema.shape.target.optional(),
-  slotLevel: historyClassLevel,
+const exactOptionReferenceSchema = z.string().refine(isPlainSpellReference)
+const optionalFeatureFollowUpSchema = z.strictObject({
+  parent: exactOptionReferenceSchema,
+  choices: z
+    .array(exactOptionReferenceSchema)
+    .min(1)
+    .refine((choices) => new Set(choices.map(getSpellNameKey)).size === choices.length),
+  ability: z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha']).optional(),
 })
+
+const characterClassChoiceOptionSchema = z
+  .object({
+    entityType: z.enum([
+      'classFeature',
+      'subclassFeature',
+      'feat',
+      'item',
+      'optionalFeature',
+      'psionic',
+      'creature',
+      'featureOption',
+      'proficiency',
+    ]),
+    name: z.string().min(1),
+    source: z.string().optional(),
+    ref: z.string().min(1).optional(),
+    invocationCantrip: managedClassSpellChoiceSchema.shape.target.optional(),
+    optionalFeatureFollowUp: optionalFeatureFollowUpSchema.optional(),
+    slotLevel: historyClassLevel,
+  })
+  .refine(
+    (row) =>
+      !row.optionalFeatureFollowUp ||
+      (row.entityType === 'optionalFeature' &&
+        getSpellReferenceKey(row.optionalFeatureFollowUp.parent) ===
+          getSpellReferenceKey(`${row.name}|${row.source}`)),
+  )
 
 const characterClassChoiceSelectionSchema = z.object({
   choiceId: classChoiceIdSchema,
@@ -1612,12 +1635,24 @@ const featOptionSelectionsSchema = z.object({
     .optional(),
   abilityScore: z.string().optional(),
   optionalFeature: z.string().optional(),
-  optionalFeatures: z.array(z.string().refine(isPlainSpellReference)).optional(),
+  optionalFeatures: z.array(exactOptionReferenceSchema).optional(),
+  optionalFeatureFollowUps: z
+    .array(optionalFeatureFollowUpSchema)
+    .min(1)
+    .refine(
+      (rows) =>
+        new Set(rows.map(({ parent }) => getSpellReferenceKey(parent))).size === rows.length,
+    )
+    .optional(),
   optionalFeatureReplacements: z
     .array(
-      featOptionReplacementSchema.refine(
-        ({ from, to }) => getSpellNameKey(from) !== getSpellNameKey(to),
-      ),
+      featOptionReplacementSchema
+        .extend({ followUp: optionalFeatureFollowUpSchema.optional() })
+        .refine(
+          ({ from, to, followUp }) =>
+            getSpellNameKey(from) !== getSpellNameKey(to) &&
+            (!followUp || getSpellReferenceKey(followUp.parent) === getSpellReferenceKey(to)),
+        ),
     )
     .min(1)
     .max(19)

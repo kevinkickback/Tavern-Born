@@ -3,10 +3,9 @@ import {
   isArcaneWarrior,
   isWarlikeFamiliar,
 } from '@/lib/5etools/arcanaFeatSpellRules'
+import { getFeatOptionalFeatureStorageRule } from '@/lib/5etools/featOptionalFeatureRules'
 import { isClassicWeaponMaster, isResilientFeat } from '@/lib/5etools/featProficiencyRules'
 import { buildSpellLookup } from '@/lib/5etools/lookups'
-import { isMartialAdept } from '@/lib/5etools/martialAdeptRules'
-import { isMetamagicAdept } from '@/lib/5etools/metamagicAdeptRules'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
@@ -675,18 +674,34 @@ export function commitFeatOptionsCommand(
   if (selections.optionalFeatureReplacements !== undefined)
     throw new RangeError('Exchange your feat’s options through Level Up.')
   if (
-    (selections.optionalFeatures !== undefined || selections.maneuverAbility !== undefined) &&
-    (!(isMartialAdept(feat)
-      ? !!selections.maneuverAbility
-      : isMetamagicAdept(feat) && !selections.maneuverAbility) ||
+    selections.optionalFeatures !== undefined ||
+    selections.maneuverAbility !== undefined ||
+    selections.optionalFeatureFollowUps !== undefined
+  ) {
+    const rule = getFeatOptionalFeatureStorageRule(feat)
+    if (
+      !rule ||
+      rule.maneuverAbility !== !!selections.maneuverAbility ||
       selections.optionalFeature !== undefined ||
-      selections.optionalFeatures?.length !== 2 ||
+      selections.optionalFeatures?.length !== rule.count ||
       !selections.optionalFeatures.every(isPlainSpellReference) ||
-      new Set(selections.optionalFeatures.map(getSpellNameKey)).size !== 2)
-  )
-    throw new RangeError(
-      'Choose two different options for the current feat and complete its associated setup.',
+      new Set(selections.optionalFeatures.map(getSpellNameKey)).size !== rule.count ||
+      (selections.optionalFeatureFollowUps !== undefined &&
+        (!rule.followUps ||
+          new Set(
+            selections.optionalFeatureFollowUps.map(({ parent }) => getSpellReferenceKey(parent)),
+          ).size !== selections.optionalFeatureFollowUps.length ||
+          selections.optionalFeatureFollowUps.some(
+            ({ parent }) =>
+              !selections.optionalFeatures?.some(
+                (reference) => getSpellReferenceKey(reference) === getSpellReferenceKey(parent),
+              ),
+          )))
     )
+      throw new RangeError(
+        'Choose the required number of different current feat options and complete their setup.',
+      )
+  }
   if (selections.weapons?.length && !isClassicWeaponMaster(feat))
     throw new RangeError('Weapon proficiency choices require the classic Weapon Master feat.')
   if (
@@ -732,14 +747,14 @@ export function commitFeatOptionsCommand(
       selections = { ...selections, arcaneWarriorReplacements: previous.arcaneWarriorReplacements }
     if (previous.magicInitiateReplacements && hasSameMagicInitiateFoundation(previous, selections))
       selections = { ...selections, magicInitiateReplacements: previous.magicInitiateReplacements }
-    if (
-      previous.optionalFeatureReplacements &&
-      hasSameFeatOptionReferences(previous.optionalFeatures, selections.optionalFeatures)
-    )
+    if (previous.optionalFeatureReplacements?.length && Object.keys(selections).length) {
+      if (!hasSameFeatOptionReferences(previous.optionalFeatures, selections.optionalFeatures))
+        throw new RangeError('Exchange the parent option through an eligible level-up gain.')
       selections = {
         ...selections,
         optionalFeatureReplacements: previous.optionalFeatureReplacements,
       }
+    }
     const retracted = retractFeatOptionsCommand(character, ledger, feat, previous)
     return commitResolvedFeatOptions(
       applyResult(character, retracted),

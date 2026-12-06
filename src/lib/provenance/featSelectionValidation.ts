@@ -1,8 +1,7 @@
 import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
 import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
+import { getFeatOptionalFeatureStorageRule } from '@/lib/5etools/featOptionalFeatureRules'
 import { isClassicWeaponMaster, isResilientFeat } from '@/lib/5etools/featProficiencyRules'
-import { isMartialAdept } from '@/lib/5etools/martialAdeptRules'
-import { isMetamagicAdept } from '@/lib/5etools/metamagicAdeptRules'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
@@ -212,13 +211,20 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
   const validOptionalFeatures = new Set<FeatOptionSelections>()
   const validOptionalProgression = new Set<FeatOptionSelections>()
   for (const { target, options } of setupOwners) {
+    const optionalRule = getFeatOptionalFeatureStorageRule(target)
     if (
-      options?.optionalFeatures?.length === 2 &&
-      (isMartialAdept(target)
-        ? !!options.maneuverAbility
-        : isMetamagicAdept(target) && !options.maneuverAbility) &&
+      optionalRule &&
+      options?.optionalFeatures?.length === optionalRule.count &&
+      optionalRule.maneuverAbility === !!options.maneuverAbility &&
       !options.optionalFeature &&
-      new Set(options.optionalFeatures.map(getSpellNameKey)).size === 2
+      (!options.optionalFeatureFollowUps ||
+        (optionalRule.followUps &&
+          options.optionalFeatureFollowUps.every(({ parent }) =>
+            options.optionalFeatures?.some(
+              (ref) => getSpellReferenceKey(ref) === getSpellReferenceKey(parent),
+            ),
+          ))) &&
+      new Set(options.optionalFeatures.map(getSpellNameKey)).size === optionalRule.count
     )
       validOptionalFeatures.add(options)
     if (
@@ -234,7 +240,9 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
       validMagicInitiateProgression.add(options)
     if (
       options?.optionalFeatureReplacements?.length &&
-      isMetamagicAdept(target) &&
+      optionalRule?.exchange &&
+      (optionalRule.followUps ||
+        options.optionalFeatureReplacements.every(({ followUp }) => !followUp)) &&
       validOptionalFeatures.has(options) &&
       hasValidFeatOptionProgression(
         options.optionalFeatures,
@@ -306,7 +314,9 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
       invalid.push([...path, 'weaponMastery'])
     if (
       options &&
-      (options.optionalFeatures !== undefined || options.maneuverAbility !== undefined) &&
+      (options.optionalFeatures !== undefined ||
+        options.maneuverAbility !== undefined ||
+        options.optionalFeatureFollowUps !== undefined) &&
       !validOptionalFeatures.has(options)
     )
       invalid.push([...path, 'optionalFeatures'])

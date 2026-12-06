@@ -1,4 +1,5 @@
 import { isRuneShaperFeat } from '@/lib/5etools/classicBackgroundFeatRules'
+import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRules'
 import { isInheritedFeatSpellPrinting } from '@/lib/5etools/inheritedFeatSpellRules'
 import { splitInlineTagSegments } from '@/lib/5etools/inlineTagSegments'
 import { toAbilityName } from '@/lib/calculations/abilityNames'
@@ -14,6 +15,7 @@ export interface PrereqCharacterSnapshot {
   /** Upper bound when only part of the progression at a class gain can be verified. */
   maximumCharacterLevel?: number
   hasSpellcastingFeature?: boolean
+  weaponProficiencyCategories?: ReadonlySet<string>
   race?: string
   raceSource?: string
   selectedBackground?: { name: string; source: string } | null
@@ -32,7 +34,12 @@ export interface PrereqCharacterSnapshot {
 }
 
 export function hasStrictFeatPrerequisite(name?: string, source?: string) {
-  return isRuneShaperFeat(name, source) || isInheritedFeatSpellPrinting(name, source)
+  const optionalKind = name && getFeatOptionalFeatureKind({ name, source })
+  return (
+    isRuneShaperFeat(name, source) ||
+    isInheritedFeatSpellPrinting(name, source) ||
+    optionalKind === 'fightingStyle'
+  )
 }
 
 /** Canonical 5etools pact prerequisite text normalizer (Parser.prereqPactToFull). */
@@ -334,6 +341,7 @@ const CHECKED_PREREQUISITE_KEYS = new Set([
   'patron',
   'feature',
   'feat',
+  'proficiency',
   'note',
 ])
 
@@ -384,6 +392,27 @@ export function checkPrerequisite(
     const result = checkBackgroundPrerequisite(prereq.background, character.selectedBackground)
     if (!result.met && result.status !== 'unsupported') return result
     if (result.status === 'unsupported') reviewReasons.push('background requirement')
+  }
+  if (prereq.proficiency !== undefined) {
+    const categories = character.weaponProficiencyCategories
+    const requirements = prereq.proficiency
+    if (
+      !categories ||
+      !Array.isArray(requirements) ||
+      !requirements.length ||
+      !requirements.every(
+        (requirement) =>
+          isRecord(requirement) &&
+          Object.keys(requirement).length === 1 &&
+          (requirement.weapon === 'simple' || requirement.weapon === 'martial'),
+      )
+    )
+      reviewReasons.push('proficiency requirement')
+    else if (!requirements.some(({ weapon }) => categories.has(weapon)))
+      return {
+        met: false,
+        reason: `Requires proficiency with a ${requirements.map(({ weapon }) => weapon).join(' or ')} weapon`,
+      }
   }
   if (prereq.spellcasting !== undefined && prereq.spellcasting !== true)
     reviewReasons.push('spellcasting requirement')

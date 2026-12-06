@@ -12,6 +12,16 @@ export interface MagicInitiateSpellReplacement extends FeatOptionReplacement {
   spellLevel: 0 | 1
 }
 
+export interface OptionalFeatureFollowUpSelection {
+  parent: string
+  choices: string[]
+  ability?: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
+}
+
+export interface OptionalFeatureReplacement extends FeatOptionReplacement {
+  followUp?: OptionalFeatureFollowUpSelection
+}
+
 export interface FeatOptionSelections {
   /** Spellcaster class name chosen (e.g. "Wizard"), when the feat keys off a class list. */
   spellcastingClass?: string
@@ -42,8 +52,9 @@ export interface FeatOptionSelections {
   /** Optional feature name chosen (e.g. a Fighting Style name). */
   optionalFeature?: string
   optionalFeatures?: string[]
+  optionalFeatureFollowUps?: OptionalFeatureFollowUpSelection[]
   /** Exchanges granted by an authored level-up event for this feat's optional choices. */
-  optionalFeatureReplacements?: FeatOptionReplacement[]
+  optionalFeatureReplacements?: OptionalFeatureReplacement[]
   maneuverAbility?: 'str' | 'dex'
   /** Chosen skill, or null when its authored Expertise choice is empty but sibling skills remain. */
   expertiseSkill?: string | null

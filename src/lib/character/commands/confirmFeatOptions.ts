@@ -14,6 +14,7 @@ import {
   isRevisedWeaponMaster,
 } from '@/lib/5etools/revisedWeaponMasterRules'
 import { getStrixhavenSpellRule, isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
+import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import {
   hasCurrentArcanaFeatOwner,
   isArcanaFeatCastingTarget,
@@ -34,6 +35,7 @@ import {
   meetsRuneShaperPrerequisite,
   validateClassicBackgroundSpellSetup,
 } from '@/lib/character/classicBackgroundFeatSpells'
+import { classLevelGainKey } from '@/lib/character/classLevelGainHistory'
 import {
   canConfirmRitualBookCopies,
   isCoreFeatSpellSetupTarget,
@@ -42,8 +44,15 @@ import {
 } from '@/lib/character/coreFeatCasting'
 import { hasCurrentFeatCastingOwner } from '@/lib/character/featCastingOwner'
 import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
-import { getFeatOptionalFeatureSetup } from '@/lib/character/featOptionalFeatureSetup'
-import { hasSameMagicInitiateFoundation } from '@/lib/character/featOptionProgression'
+import {
+  getCurrentExchangedFeatOptionSetup,
+  getFeatOptionalFeatureSetup,
+} from '@/lib/character/featOptionalFeatureSetup'
+import {
+  getFeatOptionReplacementFor,
+  hasSameFeatOptionReferences,
+  hasSameMagicInitiateFoundation,
+} from '@/lib/character/featOptionProgression'
 import {
   getFeatProficiencyPickerPools,
   validateFeatProficiencySelections,
@@ -56,10 +65,15 @@ import {
   getSkilledToolChoices,
   sameSkilledToolChoices,
 } from '@/lib/character/featSkillSelections'
+import { getCurrentFightingInitiates } from '@/lib/character/fightingInitiate'
 import {
   getInheritedSpellAbility,
   hasCompleteInheritedFeatOptions,
 } from '@/lib/character/inheritedFeatCasting'
+import {
+  getOptionalFeatureFollowUp,
+  resolveOptionalFeatureFollowUp,
+} from '@/lib/character/optionalFeatureChoices'
 import { validateRevisedWeaponMasterOption } from '@/lib/character/revisedWeaponMaster'
 import type { ToolProficiencyPools } from '@/lib/character/toolProficiencyChoices'
 import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
@@ -68,6 +82,7 @@ import type { Character, FeatOptionSelections } from '@/types/character'
 import type { FeatOptionTarget } from './featCommandIdentity'
 import { applyCharacterCommandResult } from './featCommandSupport'
 import { commitFeatOptionsCommand, getSavedFeatOptions } from './featCommands'
+import { storeFeatOptionSelections } from './featOptionState'
 import { projectProficiencyCommandResult } from './proficiencyProjection'
 
 interface FeatOptionAuthority {
@@ -172,6 +187,17 @@ export function confirmFeatOptionsCommand(
       !lookups ||
       !hasCurrentFeatCastingOwner(character, owner, lookups) ||
       Object.keys(selections).some((key) => !rule.fields.includes(key)) ||
+      selections.optionalFeatureFollowUps?.some(
+        (choice) =>
+          !resolveOptionalFeatureFollowUp(
+            getOptionalFeatureFollowUp(
+              effectiveCharacter,
+              choice.parent,
+              catalogs ?? lookups.classChoiceFeatureCatalogs,
+            ),
+            choice,
+          )?.complete,
+      ) ||
       !getFeatOptionalFeatureSetup(
         effectiveCharacter,
         owner.data,
@@ -180,6 +206,61 @@ export function confirmFeatOptionsCommand(
       )?.complete
     )
       throw new RangeError(rule?.error ?? 'Choose options from the current feat printing.')
+    if (
+      rule.kind === 'fightingStyle' &&
+      getCurrentFightingInitiates(
+        effectiveCharacter,
+        catalogs ?? lookups.classChoiceFeatureCatalogs,
+      ).some(
+        ({ owner: other, setup }) =>
+          other.focusKey !== owner.focusKey &&
+          setup?.picks.some(({ name }) =>
+            selections.optionalFeatures?.some(
+              (reference) => getSpellNameKey(reference) === getSpellNameKey(name),
+            ),
+          ),
+      )
+    )
+      throw new RangeError('Choose a Fighting Style this character does not already have.')
+    const repair = getCurrentExchangedFeatOptionSetup(
+      effectiveCharacter,
+      owner.data,
+      current,
+      catalogs ?? lookups.classChoiceFeatureCatalogs,
+    )
+    if (repair && current?.optionalFeatureReplacements) {
+      if (!hasSameFeatOptionReferences(repair.parents, selections.optionalFeatures))
+        throw new RangeError('Exchange the parent option through an eligible level-up gain.')
+      const replacements = [...current.optionalFeatureReplacements]
+      const foundation = new Map(
+        current.optionalFeatureFollowUps?.map((row) => [getSpellReferenceKey(row.parent), row]),
+      )
+      for (const followUp of selections.optionalFeatureFollowUps ?? []) {
+        const key = getSpellReferenceKey(followUp.parent)
+        const active = getFeatOptionReplacementFor(followUp.parent, repair.replacements)
+        const index = active
+          ? replacements.findIndex((row) => classLevelGainKey(row) === classLevelGainKey(active))
+          : -1
+        if (index < 0) foundation.set(key, followUp)
+        else replacements[index] = { ...replacements[index], followUp }
+      }
+      const result = storeFeatOptionSelections(character, character.provenance, target, {
+        ...current,
+        ...(foundation.size && { optionalFeatureFollowUps: [...foundation.values()] }),
+        optionalFeatureReplacements: replacements,
+      })
+      const featSetupChange = describeFeatSetupHistory(
+        character,
+        applyCharacterCommandResult(character, result),
+        target,
+        feats,
+        {
+          before: { optionalFeatures: repair.parents, optionalFeatureFollowUps: repair.followUps },
+          after: selections,
+        },
+      )
+      return { ...result, skilledChange: undefined, featSetupChange }
+    }
   }
   if (
     nativeHuman &&

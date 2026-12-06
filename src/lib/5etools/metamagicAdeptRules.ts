@@ -1,5 +1,6 @@
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Feat5e } from '@/types/5etools'
+import { getFixedFeatOptionalFeatureProgression } from './featOptionalFeatureProgression'
 import { asArray, asObject } from './parsers/shared'
 
 export function isMetamagicAdept(feat: { name: string; source?: string }) {
@@ -10,26 +11,14 @@ export function isMetamagicAdept(feat: { name: string; source?: string }) {
 }
 
 export function getMetamagicAdeptRule(feat: Feat5e) {
-  if (!isMetamagicAdept(feat) || feat.sourceIdentityConflict) return
+  if (!isMetamagicAdept(feat)) return
+  const progression = getFixedFeatOptionalFeatureProgression(feat, 'Metamagic', 'MM', 2)
+  if (!progression) return
   const prerequisites = asArray(feat.prerequisite).map(asObject)
   if (
     prerequisites.length !== 1 ||
     Object.keys(prerequisites[0]).length !== 1 ||
     prerequisites[0].spellcasting2020 !== true
-  )
-    return
-  const progressions = asArray(feat.optionalfeatureProgression).map(asObject)
-  const declaration = progressions[0]
-  const types = asArray(declaration?.featureType)
-  const field = asObject(declaration?.progression)
-  const count = field['*']
-  if (
-    progressions.length !== 1 ||
-    declaration.name !== 'Metamagic' ||
-    types.length !== 1 ||
-    types[0] !== 'MM' ||
-    Object.keys(field).length !== 1 ||
-    count !== 2
   )
     return
   const lists = asArray(feat.entries)
@@ -51,8 +40,7 @@ export function getMetamagicAdeptRule(feat: Feat5e) {
   )
     return
   return {
-    featureType: types[0],
-    count,
+    ...progression,
     exchangeAtAsi: choices.includes(
       'Whenever you reach a level that grants the Ability Score Improvement feature, you can replace one of these Metamagic options with another one from the sorcerer class.',
     ),

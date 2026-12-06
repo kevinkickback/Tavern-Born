@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, Check, MagicWand } from '@phosphor-icons/react'
 import { memo, useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { useStore } from 'zustand'
+import { OptionalFeatureFollowUpFields } from '@/components/character/OptionalFeatureFollowUpFields'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -66,6 +67,7 @@ import {
 } from '@/lib/character/coreFeatCasting'
 import { getFeatExpertiseSkillPool } from '@/lib/character/featExpertiseSelections'
 import {
+  getCurrentExchangedFeatOptionSetup,
   getFeatOptionalFeaturePool,
   getFeatOptionalFeatureSetup,
 } from '@/lib/character/featOptionalFeatureSetup'
@@ -81,6 +83,7 @@ import {
 } from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
 import { getInheritedSpellAbility, resolveAdeptSpell } from '@/lib/character/inheritedFeatCasting'
+import { getOptionalFeatureFollowUp } from '@/lib/character/optionalFeatureChoices'
 import { getRevisedMagicInitiateLists } from '@/lib/character/revisedMagicInitiate'
 import {
   findRevisedWeaponMasterChoice,
@@ -849,10 +852,23 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     [calculation?.classChoices.catalogs, effectiveCharacter, feat],
   )
   const [stepIndex, setStepIndex] = useState(0)
+  const repairFollowUp =
+    effectiveCharacter &&
+    getCurrentExchangedFeatOptionSetup(
+      effectiveCharacter,
+      feat,
+      initialSelections,
+      calculation?.classChoices.catalogs,
+    )
+  const [followUps, setFollowUps] = useState(
+    repairFollowUp ? repairFollowUp.followUps : (initialSelections?.optionalFeatureFollowUps ?? []),
+  )
   const [openingWizard] = useState(() =>
     initWizardState(
       feat,
       (() => {
+        if (repairFollowUp)
+          return { ...initialSelections, optionalFeatures: repairFollowUp.parents }
         const saved = initialSelections?.optionalFeature
         if (!saved || initialSelections.optionalFeatures) return initialSelections
         const legacy = optionalFeatPool.filter(
@@ -1213,6 +1229,12 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     if (tools.length > 0) result.tools = tools
     if (weapons.length > 0) result.weapons = weapons
     if (classicRitualCaster && ritualBook.copies.length) result.ritualBookSpells = ritualBook.copies
+    const currentFollowUps = followUps.filter(({ parent }) =>
+      result.optionalFeatures?.some(
+        (reference) => getSpellReferenceKey(reference) === getSpellReferenceKey(parent),
+      ),
+    )
+    if (currentFollowUps.length) result.optionalFeatureFollowUps = currentFollowUps
     return result
   }, [
     allSteps,
@@ -1221,6 +1243,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     ownedExpertise,
     initialSelections,
     classicRitualCaster,
+    followUps,
     ritualBook.copies,
   ])
 
@@ -1567,6 +1590,11 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           {currentStep.kind === 'optionalFeatures' && (
             <div className="space-y-3">
               <p className="text-sm text-muted-foreground">{currentStep.label}</p>
+              {repairFollowUp && (
+                <p className="text-sm text-muted-foreground">
+                  Exchange this option at an eligible level gain.
+                </p>
+              )}
               {missingOptions.map((reference) => (
                 <Button
                   type="button"
@@ -1602,8 +1630,9 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
                         type="checkbox"
                         checked={checked}
                         disabled={
-                          !checked &&
-                          (taken || optionalFeatureSelections.length >= currentStep.count)
+                          !!repairFollowUp ||
+                          (!checked &&
+                            (taken || optionalFeatureSelections.length >= currentStep.count))
                         }
                         onChange={() =>
                           toggleMulti(stepIndex, saved ?? feature.reference, currentStep.count)
@@ -1615,6 +1644,30 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
                   )
                 })}
               </div>
+              {effectiveCharacter &&
+                optionalFeatureSelections.map((parent) => {
+                  const followUp = getOptionalFeatureFollowUp(
+                    effectiveCharacter,
+                    parent,
+                    calculation?.classChoices.catalogs,
+                  )
+                  if (!followUp) return null
+                  const key = getSpellReferenceKey(parent)
+                  return (
+                    <OptionalFeatureFollowUpFields
+                      key={key}
+                      label={parseSpellReference(parent).name}
+                      followUp={followUp}
+                      value={followUps.find((row) => getSpellReferenceKey(row.parent) === key)}
+                      onChange={(next) =>
+                        setFollowUps((saved) => [
+                          ...saved.filter((row) => getSpellReferenceKey(row.parent) !== key),
+                          next,
+                        ])
+                      }
+                    />
+                  )
+                })}
             </div>
           )}
           {(currentStep.kind === 'abilityScore' ||

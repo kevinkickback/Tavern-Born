@@ -26,6 +26,16 @@ afterEach(() => {
 
 test('Class adopts source-backed Fighting Style Options, uses the existing picker, and reopens book details', async () => {
   const { data } = makeOptionalClassSectionData()
+  const { data: maneuverData } = makeOptionalDeclarationCatalog('class/class-fighter.json', [
+    'class',
+    'fighter',
+    'phb',
+  ])
+  const trip = (maneuverData.optionalfeatures as Array<{ name: string; source: string }>).find(
+    ({ name, source }) => name === 'Trip Attack' && source === 'PHB',
+  )
+  expect(trip).toBeDefined()
+  data.optionalfeatures.push(trip)
   data.lookups = buildGameDataLookups(data)
   useGameDataStore.setState({ gameData: data })
   setActiveCharacter(
@@ -79,24 +89,46 @@ test('Class adopts source-backed Fighting Style Options, uses the existing picke
   fireEvent.click(within(style).getByRole('button', { name: 'Choose' }))
   const dialog = within(await screen.findByRole('dialog'))
   fireEvent.change(dialog.getByPlaceholderText('Search available options'), {
-    target: { value: 'Interception' },
+    target: { value: 'Superior Technique' },
   })
-  fireEvent.click(await dialog.findByRole('button', { name: /^Interception\b/ }))
+  fireEvent.click(await dialog.findByRole('button', { name: /^Superior Technique\b/ }))
   const confirm = dialog.getByText('Confirm', { selector: 'button' })
+  expect((confirm as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.keyDown(dialog.getByRole('combobox', { name: 'Superior Technique maneuver' }), {
+    key: 'ArrowDown',
+  })
+  fireEvent.click(await screen.findByRole('option', { name: 'Trip Attack (PHB)' }))
+  fireEvent.keyDown(
+    dialog.getByRole('combobox', { name: 'Superior Technique maneuver save DC ability' }),
+    {
+      key: 'ArrowDown',
+    },
+  )
+  fireEvent.click(await screen.findByRole('option', { name: 'Strength' }))
   fireEvent.click(within(confirm.parentElement!).getByRole('button', { name: 'Confirm' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   const selected = useCharacterStore.getState().activeCharacter!
-  expect(selected.features.some((row) => row.name === 'Interception')).toBe(true)
+  expect(selected.features.some((row) => row.name === 'Superior Technique')).toBe(true)
   expect(
     characterPersistenceSchema.parse(JSON.parse(JSON.stringify(selected)))
       .classChoiceSelections?.[0].selected,
-  ).toMatchObject([{ name: 'Interception', source: 'TCE' }])
+  ).toMatchObject([
+    {
+      name: 'Superior Technique',
+      source: 'TCE',
+      optionalFeatureFollowUp: {
+        parent: 'Superior Technique|TCE',
+        choices: ['Trip Attack|PHB'],
+        ability: 'str',
+      },
+    },
+  ])
   fireEvent.click(section.getByRole('button', { name: 'Remove Fighting Style Options' }))
   await waitFor(() =>
     expect(
       useCharacterStore
         .getState()
-        .activeCharacter?.features.some((row) => row.name === 'Interception'),
+        .activeCharacter?.features.some((row) => row.name === 'Superior Technique'),
     ).toBe(false),
   )
   expect(useCharacterStore.getState().activeCharacter?.classChoiceSelections).toEqual(

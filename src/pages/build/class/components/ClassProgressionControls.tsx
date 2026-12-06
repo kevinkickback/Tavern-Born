@@ -57,7 +57,10 @@ import {
 } from '@/lib/character/commands/classCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import type { FeatLevelUpReplacementRequest } from '@/lib/character/commands/featLevelUpReplacement'
-import { getFeatLevelUpReplacementChoices } from '@/lib/character/commands/featLevelUpReplacement'
+import {
+  getFeatLevelUpReplacementChoices,
+  isFeatLevelUpReplacementComplete,
+} from '@/lib/character/commands/featLevelUpReplacement'
 import {
   getMysticDisciplineReplacementOptions,
   getMysticDisciplineSlotKey,
@@ -430,7 +433,9 @@ export function ClassProgressionControls({
   const replacementReady =
     (!disciplineFrom || (!!outgoing?.current.source && !!incoming)) &&
     (!arcaneReplacement || !!arcaneReplacement.to) &&
-    featReplacements.every(({ to }) => !!to)
+    featReplacements.every((request) =>
+      isFeatLevelUpReplacementComplete(request, featReplacementOptions),
+    )
   const validHpDieResult =
     pendingLevelUp != null &&
     !!resolvePendingClass(pendingLevelUp) &&

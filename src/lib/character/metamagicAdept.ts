@@ -1,23 +1,18 @@
 import { formatClassResourceRecovery } from '@/lib/5etools/classRuleNormalization'
 import { permitsClassRuleSource } from '@/lib/5etools/earnedClassFeatureSource'
 import { getMetamagicAdeptRule, isMetamagicAdept } from '@/lib/5etools/metamagicAdeptRules'
-import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import type { Feat5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import type { FeatOptionSelections } from '@/types/feat'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
-import { hasCurrentFeatCastingOwner } from './featCastingOwner'
-import {
-  type FeatOptionClassGain,
-  isAbilityScoreImprovementGain,
-  replayFeatOptionReplacements,
-} from './featOptionProgression'
+import { type FeatOptionClassGain, isAbilityScoreImprovementGain } from './featOptionProgression'
 import { getFeatPrerequisiteEvidence } from './featPrerequisiteEvidence'
-import { getFeatSetupOwners } from './featSetupOwners'
 import {
-  getFeatOptionalFeatureOptions,
-  resolveFeatOptionalFeatureSelections,
+  getAsiOptionalFeatureReplacementChoices,
+  getCurrentOptionalFeatureFeatOwners,
+  resolveFeatOptionalFeatureProgression,
 } from './optionalFeatSelections'
+import { getFeatOptionalFeatureOptions } from './optionalFeatureChoices'
 
 export function getMetamagicAdeptOptions(
   character: Character,
@@ -39,51 +34,45 @@ export function getMetamagicAdeptSelections(
   catalogs?: ClassChoiceFeatureCatalogs,
 ) {
   const rule = getMetamagicAdeptRule(feat)
-  if (!rule || !options) return
+  if (!rule) return
   const pool = getMetamagicAdeptOptions(character, feat, catalogs)
-  const resolve = (selections: readonly string[]) =>
-    resolveFeatOptionalFeatureSelections(selections, rule.count, pool)
-  const replay = replayFeatOptionReplacements(
+  return resolveFeatOptionalFeatureProgression(
     character,
-    options.optionalFeatures ?? [],
-    options.optionalFeatureReplacements,
-    (selections) => !!resolve(selections)?.complete,
-    ({ to }, gain) =>
-      rule.exchangeAtAsi &&
-      isAbilityScoreImprovementGain(character, gain, catalogs) &&
-      pool.some(({ reference }) => getSpellReferenceKey(reference) === getSpellReferenceKey(to)),
+    options,
+    rule.count,
+    pool,
+    (gain) => rule.exchangeAtAsi && isAbilityScoreImprovementGain(character, gain, catalogs),
   )
-  const result = resolve(replay.selections)
-  return result && { ...result, current: replay.current }
 }
 
 export function getCurrentMetamagicAdepts(
   character: Character,
   catalogs?: ClassChoiceFeatureCatalogs,
 ) {
-  const feats = catalogs?.featExpertiseFeats?.filter(isMetamagicAdept) ?? []
-  if (feats.length !== 1 || !permitsClassRuleSource(character, feats[0].source)) return []
-  const [feat] = feats
-  const rule = getMetamagicAdeptRule(feat)
-  const evidence = getFeatPrerequisiteEvidence(character, catalogs, [])
-  if (!rule || evidence.hasSpellcastingFeature !== true) return []
-  const owners = getFeatSetupOwners(character, feats).filter((owner) =>
-    hasCurrentFeatCastingOwner(character, owner, {
-      ...catalogs?.featOriginLookups,
-      classChoiceFeatureCatalogs: catalogs,
-    }),
+  const owners = getCurrentOptionalFeatureFeatOwners(character, isMetamagicAdept, catalogs)
+  if (
+    !owners.length ||
+    getFeatPrerequisiteEvidence(character, catalogs, []).hasSpellcastingFeature !== true
   )
-  return owners.map((owner) => ({
-    rule,
-    owner,
-    label:
-      owners.length > 1
-        ? owner.target.className && owner.target.classLevel
-          ? `${owner.target.className} ${owner.target.classLevel}`
-          : owner.label
-        : undefined,
-    setup: getMetamagicAdeptSelections(character, feat, owner.options, catalogs),
-  }))
+    return []
+  return owners.flatMap(({ feat, owner }) => {
+    const rule = getMetamagicAdeptRule(feat)
+    if (!rule) return []
+    return [
+      {
+        feat,
+        rule,
+        owner,
+        label:
+          owners.length > 1
+            ? owner.target.className && owner.target.classLevel
+              ? `${owner.target.className} ${owner.target.classLevel}`
+              : owner.label
+            : undefined,
+        setup: getMetamagicAdeptSelections(character, feat, owner.options, catalogs),
+      },
+    ]
+  })
 }
 
 export function getMetamagicAdeptReplacementChoices(
@@ -91,27 +80,13 @@ export function getMetamagicAdeptReplacementChoices(
   catalogs: ClassChoiceFeatureCatalogs | undefined,
   gain?: FeatOptionClassGain,
 ) {
-  if (!gain || !isAbilityScoreImprovementGain(character, gain, catalogs)) return []
-  return getCurrentMetamagicAdepts(character, catalogs).flatMap(({ owner, setup, rule }) => {
-    if (!rule.exchangeAtAsi || !owner.data || !owner.options || !setup?.complete || !setup.current)
-      return []
-    const chosenNames = new Set(setup.picks.map(({ name }) => getSpellNameKey(name)))
-    const incoming = getMetamagicAdeptOptions(character, owner.data, catalogs)
-      .filter(({ name }) => !chosenNames.has(getSpellNameKey(name)))
-      .map(({ reference }) => reference)
-    return incoming.length
-      ? [
-          {
-            target: owner.target,
-            options: owner.options,
-            focusKey: owner.focusKey,
-            label: owner.label,
-            outgoing: setup.picks.map(({ reference }) => reference),
-            incoming,
-          },
-        ]
-      : []
-  })
+  return getAsiOptionalFeatureReplacementChoices(
+    character,
+    () => getCurrentMetamagicAdepts(character, catalogs),
+    getMetamagicAdeptOptions,
+    catalogs,
+    gain,
+  )
 }
 
 export function getMetamagicAdeptResources(

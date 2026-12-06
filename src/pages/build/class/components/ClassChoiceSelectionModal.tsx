@@ -1,6 +1,7 @@
 import { Warning } from '@phosphor-icons/react'
 import { memo, type ReactNode, useCallback, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { OptionalFeatureFollowUpFields } from '@/components/character/OptionalFeatureFollowUpFields'
 import { GameContent } from '@/components/editor/GameContent'
 import {
   type ActiveFilters,
@@ -39,10 +40,12 @@ import {
   isClassChoiceOptionEligibleInDraft,
   retainsInvocationWithoutPrerequisite,
 } from '@/lib/character/classChoiceOptions'
+import { resolveOptionalFeatureFollowUp } from '@/lib/character/optionalFeatureChoices'
 import { getInvocationRepeatKey } from '@/lib/character/warlockInvocationChoices'
 import { withStableContentKeys } from '@/lib/renderer/stableContentKeys'
 import { cn } from '@/lib/utils'
 import type { NormalizedCharacterChoice } from '@/types/classRules'
+import type { OptionalFeatureFollowUpSelection } from '@/types/feat'
 import { FavoredEnemySetup, type FavoredEnemySetupProps } from './FavoredEnemySetup'
 
 const ENTITY_LABELS = {
@@ -384,6 +387,9 @@ export function ClassChoiceSelectionModal({
   enemySetup,
 }: ClassChoiceSelectionModalProps) {
   const [editingHistory, setEditingHistory] = useState(false)
+  const [followUps, setFollowUps] = useState<Record<string, OptionalFeatureFollowUpSelection>>({})
+  const getFollowUpChoice = (option: ClassChoiceOptionView) =>
+    followUps[getOptionSelectionKey(option)] ?? option.reference.optionalFeatureFollowUp
   const replaceLanguages =
     startLanguageReplacement && choice.proficiencyDomain === 'languages' && !removalOnly
   const invocationCantrips = isRevisedInvocationPoolId(choice.id)
@@ -759,9 +765,37 @@ export function ClassChoiceSelectionModal({
           'Intelligence is your psionic ability. Edit these choices to correct setup. These controls do not perform level-up replacements or spend psi points.'
         ) : undefined
       }
+      renderSelectionDetails={
+        !removalOnly
+          ? (selected) =>
+              selected.map((option) => {
+                if (!option.followUp) return null
+                const key = getOptionSelectionKey(option)
+                return (
+                  <OptionalFeatureFollowUpFields
+                    key={key}
+                    label={option.reference.name}
+                    followUp={option.followUp}
+                    value={getFollowUpChoice(option)}
+                    onChange={(next) => setFollowUps((saved) => ({ ...saved, [key]: next }))}
+                  />
+                )
+              })
+          : undefined
+      }
       getConfirmationError={(ids) => {
         if (retainsInvocationWithoutPrerequisite(options, new Set(initialSelectedIds), ids))
           return 'Remove the dependent Invocations before replacing their prerequisite.'
+        if (
+          !removalOnly &&
+          options.some(
+            (option) =>
+              ids.has(getOptionSelectionKey(option)) &&
+              option.followUp &&
+              !resolveOptionalFeatureFollowUp(option.followUp, getFollowUpChoice(option))?.complete,
+          )
+        )
+          return 'Complete the follow-up for the selected optional feature.'
         return [...ids].some(
           (id) =>
             !options.some(
@@ -778,7 +812,21 @@ export function ClassChoiceSelectionModal({
       canSelect={canSelect}
       initialSelectedIds={replaceLanguages ? [] : initialSelectedIds}
       initialPriorityIds={initialSelectedIds}
-      onConfirm={(_ids, selected) => onConfirm(selected)}
+      onConfirm={(_ids, selected) =>
+        onConfirm(
+          selected.map((option) =>
+            option.followUp
+              ? {
+                  ...option,
+                  reference: {
+                    ...option.reference,
+                    optionalFeatureFollowUp: getFollowUpChoice(option),
+                  },
+                }
+              : option,
+          ),
+        )
+      }
     />
   )
 }

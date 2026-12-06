@@ -71,6 +71,7 @@ import { getMagicInitiateReplacementChoices } from '@/lib/character/coreFeatCast
 import { getEpicBoonSlots, replaceEpicBoonSelection } from '@/lib/character/epicBoonSlots'
 import { getFeatProficiencyPickerPools } from '@/lib/character/featProficiencyChoices'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
+import { getFightingInitiateOptions } from '@/lib/character/fightingInitiate'
 import { getMartialAdeptOptions } from '@/lib/character/martialAdept'
 import { getMetamagicAdeptOptions } from '@/lib/character/metamagicAdept'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
@@ -1780,6 +1781,161 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     )
     expect(lowered.specialFeats?.[0].options).toEqual(options)
     expect(portrayal(lowered)).toBe('Quickened Spell, Extended Spell')
+  })
+
+  it.each([
+    '2014',
+    '2024',
+  ] as const)('sets up and exchanges a Fighting Style with an owned maneuver follow-up in %s', (edition) => {
+    const source = edition === '2014' ? 'PHB' : 'XPHB'
+    const actor = makeCharacterFixture({
+      originSystem: edition,
+      allowedSources: [source, 'TCE'],
+      race: '',
+      background: '',
+      classProgression: [{ name: 'Fighter', source, levels: 3 }],
+      proficiencies: { ...makeCharacterFixture().proficiencies, weapons: ['Rapier'] },
+    })
+    const rules = filterCharacterGameData(gameData, actor)
+    const catalogs = buildClassChoiceFeatureCatalogs(rules)
+    const lookups = { ...buildGameDataLookups(rules), classChoiceFeatureCatalogs: catalogs }
+    const feat = rules.feats.find(
+      ({ name, source }) => name === 'Fighting Initiate' && source === 'TCE',
+    )!
+    const fighter = rules.classes.find(
+      ({ name, source: printing }) => name === 'Fighter' && printing === source,
+    )!
+    const selected = applyCharacterCommandResult(
+      actor,
+      replaceBonusFeatSelectionsCommand(actor, actor.provenance, [feat]),
+    )
+    const confirm = (character: Character, choices: FeatOptionSelections) =>
+      characterPersistenceSchema.parse(
+        applyCharacterCommandResult(
+          character,
+          confirmFeatOptionsCommand(
+            character,
+            { ...character.specialFeats![0], selectionKind: 'bonus' },
+            character.specialFeats?.[0].options ?? {},
+            choices,
+            { effectiveCharacter: character, feats: rules.feats, lookups, catalogs },
+          ),
+        ),
+      )
+    const pool = getFightingInitiateOptions(selected, feat, catalogs)
+    const from = pool.find(({ name }) => name === 'Blind Fighting')!.reference
+    const to = pool.find(({ name }) => name === 'Superior Technique')!.reference
+    expect(() =>
+      confirm(
+        { ...selected, proficiencies: { ...selected.proficiencies, weapons: ['Dagger'] } },
+        { optionalFeatures: [from] },
+      ),
+    ).toThrow(/martial weapon/)
+    expect(() => confirm(selected, { optionalFeatures: [to] })).toThrow()
+    const trained = confirm(selected, { optionalFeatures: [from] })
+    const gain = {
+      className: fighter.name,
+      classSource: source,
+      classLevel: 4,
+      hitDie: 10,
+      method: 'average' as const,
+      dieResult: 6,
+    }
+    const context = (character: Character) =>
+      createCharacterCalculationContext(character, lookups, gameData.lookups)
+    const [choice] = getFeatLevelUpReplacementChoices(trained, lookups, gain)
+    const request = { ownerKey: choice.focusKey, from, to }
+    const flatStyle = pool.find(({ name }) => name === 'Interception')!.reference
+    const flatExchange = applyCharacterCommandResult(
+      trained,
+      advanceClassLevel(trained, fighter, gain, context(trained), undefined, undefined, [
+        { ...request, to: flatStyle },
+      ]),
+    )
+    expect(() => confirm(flatExchange, { optionalFeatures: [from] })).toThrow(
+      /eligible level-up gain/,
+    )
+    expect(
+      confirm(flatExchange, { optionalFeatures: [flatStyle] }).specialFeats?.[0].options,
+    ).toEqual(flatExchange.specialFeats?.[0].options)
+    expect(() =>
+      advanceClassLevel(trained, fighter, gain, context(trained), undefined, undefined, [request]),
+    ).toThrow(/follow-up/)
+    const followUp = { parent: to, choices: [`Trip Attack|${source}`], ability: 'dex' as const }
+    const levelUp = applyCharacterCommandResult(
+      trained,
+      advanceClassLevel(trained, fighter, gain, context(trained), undefined, undefined, [
+        { ...request, followUp },
+      ]),
+    )
+    const advanced = characterPersistenceSchema.parse({
+      ...levelUp,
+      history: appendCharacterHistory(trained.history, captureProgressionHistory(trained, levelUp)),
+    })
+    expect(advanced.specialFeats?.[0].options?.optionalFeatureReplacements).toMatchObject([
+      { classLevel: 4, from, to, followUp },
+    ])
+    expect(advanced.history?.entries).toContainEqual(
+      expect.objectContaining({
+        kind: 'feat-setup',
+        after: { optionalFeatures: [to], optionalFeatureFollowUps: [followUp] },
+      }),
+    )
+    const sheet = createCharacterSheetViewModel(advanced, gameData.lookups!, lookups)
+    expect(sheet.classResourceRows).toContainEqual(
+      expect.objectContaining({
+        label: 'Superiority Die (d6) · Superior Technique · Fighting Initiate',
+        max: 1,
+      }),
+    )
+    const actions = deriveCharacterActions(advanced, {
+      abilityModifiers: {
+        strength: 1,
+        dexterity: 3,
+        constitution: 0,
+        intelligence: 0,
+        wisdom: 0,
+        charisma: 0,
+      },
+      proficiencyBonus: 2,
+      classChoiceFeatureCatalogs: catalogs,
+    })
+    expect(actions).toContainEqual(
+      expect.objectContaining({
+        name: 'Trip Attack',
+        save: { dc: 13 },
+        source: expect.objectContaining({ name: 'Superior Technique · Fighting Initiate' }),
+      }),
+    )
+    const repaired = confirm(advanced, {
+      optionalFeatures: [to],
+      optionalFeatureFollowUps: [{ ...followUp, ability: 'str' }],
+    })
+    expect(repaired.specialFeats?.[0].options).toEqual({
+      optionalFeatures: [from],
+      optionalFeatureReplacements: [
+        {
+          className: fighter.name,
+          classSource: source,
+          classLevel: 4,
+          from,
+          to,
+          followUp: { ...followUp, ability: 'str' },
+        },
+      ],
+    })
+    const lowered = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        repaired,
+        applyLevelDown(repaired, repaired.provenance, context(repaired), fighter),
+      ),
+    )
+    expect(lowered.specialFeats?.[0].options).toEqual({ optionalFeatures: [from] })
+    expect(
+      createCharacterSheetViewModel(lowered, gameData.lookups!, lookups).classResourceRows,
+    ).not.toContainEqual(
+      expect.objectContaining({ label: expect.stringContaining('Superior Technique') }),
+    )
   })
 
   it('learns and changes the revised Weapon Master property of a proficient base weapon', async () => {

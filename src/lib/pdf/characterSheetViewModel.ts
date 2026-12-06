@@ -7,10 +7,9 @@ import {
   resolveClassReference,
   resolveFeatReference,
 } from '@/lib/5etools/entityResolvers'
+import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRules'
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getItemRulesEntries } from '@/lib/5etools/itemTypeEntries'
-import { isMartialAdept } from '@/lib/5etools/martialAdeptRules'
-import { isMetamagicAdept } from '@/lib/5etools/metamagicAdeptRules'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
@@ -90,8 +89,10 @@ import {
   getFeatureOptionSelectionStates,
   summarizeFeatureOptionSelectionGroups,
 } from '@/lib/character/featureOptionSelections'
+import { getCurrentFightingInitiates } from '@/lib/character/fightingInitiate'
 import { isManagedClassSpellProfile } from '@/lib/character/managedClassSpellIdentity'
 import type { ManagedClassSpellStatus } from '@/lib/character/managedClassSpells'
+import { getManeuverGrants } from '@/lib/character/maneuverGrants'
 import { getCurrentMartialAdepts } from '@/lib/character/martialAdept'
 import { getCurrentMetamagicAdepts } from '@/lib/character/metamagicAdept'
 import {
@@ -929,6 +930,7 @@ function getSheetFeats(
     [
       ...getCurrentMartialAdepts(character, currentLookups.classChoiceFeatureCatalogs),
       ...getCurrentMetamagicAdepts(character, currentLookups.classChoiceFeatureCatalogs),
+      ...getCurrentFightingInitiates(character, currentLookups.classChoiceFeatureCatalogs),
     ].map(({ owner, setup }) => [owner.options, setup?.picks.map(({ name }) => name).join(', ')]),
   )
   const selected: CharacterSheetViewModel['feats'] = [
@@ -947,13 +949,11 @@ function getSheetFeats(
         isRevisedWeaponMaster(feat) &&
         feat.options?.weaponMastery &&
         exactStartingItemUid(feat.options.weaponMastery)
-      const selectedBenefit =
-        isMartialAdept(feat) || isMetamagicAdept(feat)
-          ? optionalFeatBenefits.get(feat.options)
-          : weapon &&
-              masteredWeapons.has(getClassChoiceOptionKey({ entityType: 'item', ...weapon }))
-            ? weapon.name
-            : undefined
+      const selectedBenefit = getFeatOptionalFeatureKind(feat)
+        ? optionalFeatBenefits.get(feat.options)
+        : weapon && masteredWeapons.has(getClassChoiceOptionKey({ entityType: 'item', ...weapon }))
+          ? weapon.name
+          : undefined
       return { ...feat, description: summary ? `${summary}\n\n${rules}` : rules, selectedBenefit }
     })
   const seen = new Set(selected.map(getFeatSelectionKey))
@@ -1356,6 +1356,14 @@ export function projectCharacterSheetViewModel(
       return { text: description ? `${name}: ${description}` : name, compactText: name }
     },
   )
+  for (const { picks, source } of getManeuverGrants(
+    character,
+    primaryLookups.classChoiceFeatureCatalogs,
+  )) {
+    if (!picks.length || source.kind !== 'class') continue
+    const text = `${source.name}: ${picks.map(({ name }) => name).join(', ')}`
+    optionalClassFeatureSummaries.push({ text, compactText: text })
+  }
   const isDetailedInvocation = (choiceId: string, option: NormalizedChoiceOptionReference) =>
     isBladeDependentInvocation(choiceId, option) ||
     isDeclaredRevisedInvocationOption(choiceId, option, primaryLookups.classChoiceFeatureCatalogs)

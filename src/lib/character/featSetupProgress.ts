@@ -60,6 +60,7 @@ import { getFeatExpertiseOwners } from './featExpertiseSelections'
 import { getFeatOptionalFeatureSetup } from './featOptionalFeatureSetup'
 import { getResilientSaveGrant } from './featProficiencyChoices'
 import { getFeatSetupOwners } from './featSetupOwners'
+import { getCurrentFightingInitiates } from './fightingInitiate'
 import { getInheritedSpellAbility, hasCompleteInheritedFeatOptions } from './inheritedFeatCasting'
 import { managedClassSpellId } from './managedClassSpellIdentity'
 import { validateRevisedWeaponMasterOption } from './revisedWeaponMaster'
@@ -208,7 +209,8 @@ export function getFeatSetupStatus(
     )
     return { options, saved: options !== undefined, sourceAvailable, applied: complete, complete }
   }
-  if (getFeatOptionalFeatureKind(target)) {
+  const optionalKind = getFeatOptionalFeatureKind(target)
+  if (optionalKind) {
     const feat = owner?.data
     const sourceAvailable = !!(
       owner &&
@@ -226,14 +228,26 @@ export function getFeatSetupStatus(
             catalogs ?? lookups?.classChoiceFeatureCatalogs,
           )
         : undefined
+    const fightingStyle =
+      optionalKind === 'fightingStyle' && owner
+        ? getCurrentFightingInitiates(
+            effective,
+            catalogs ?? lookups?.classChoiceFeatureCatalogs,
+          ).find((row) => row.owner.focusKey === owner.focusKey)?.setup
+        : undefined
+    const activePicks = fightingStyle?.picks ?? selection?.picks
     return {
       options,
       saved: options !== undefined,
       sourceAvailable,
-      applied: !!selection?.picks.length,
-      complete: !!selection?.complete,
+      applied: !!activePicks?.length,
+      complete: !!selection?.complete && (fightingStyle?.complete ?? true),
       currentSelections: selection && {
-        optionalFeatures: selection.picks.map(({ reference }) => reference),
+        optionalFeatures: activePicks?.map(({ reference }) => reference) ?? [],
+        ...(activePicks?.length &&
+          selection.activeFollowUps && {
+            optionalFeatureFollowUps: selection.activeFollowUps,
+          }),
       },
     }
   }

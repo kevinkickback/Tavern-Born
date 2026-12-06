@@ -50,7 +50,7 @@ import {
   getEffectiveClassChoiceFeatureRoutes,
 } from '@/lib/character/effectiveClassChoiceFeatures'
 import type { ManagedClassSpellStatus } from '@/lib/character/managedClassSpells'
-import { getCurrentMartialAdepts } from '@/lib/character/martialAdept'
+import { getManeuverGrants } from '@/lib/character/maneuverGrants'
 import { getCurrentMetamagicAdepts } from '@/lib/character/metamagicAdept'
 import {
   createOptionalClassFeatureActivity,
@@ -722,30 +722,24 @@ export function deriveCharacterActions(
   character: Character,
   context: CharacterActionProjectionContext,
 ): CharacterAction[] {
-  const maneuvers = getCurrentMartialAdepts(character, context.classChoiceFeatureCatalogs).flatMap(
-    ({ owner, setup, label }) =>
-      setup
-        ? setup.picks.map((feature) => {
-            const description = renderEntriesToText(feature.entries)
-            return {
-              id: `feat:martial-adept:${encodeURIComponent(owner.focusKey)}:${encodeURIComponent(getSpellReferenceKey(feature.reference))}`,
-              kind: inferRulesTextActionKind(description) ?? 'special',
-              name: feature.name,
-              description,
-              active: true,
-              source: {
-                kind: 'feat',
-                name: [owner.target.name, label].filter(Boolean).join(' · '),
-                source: owner.target.source,
-              },
-              ...(/saving throw/i.test(description) && {
-                save: {
-                  dc: 8 + context.proficiencyBonus + context.abilityModifiers[setup.ability],
-                },
-              }),
-            } satisfies CharacterAction
-          })
-        : [],
+  const maneuvers = getManeuverGrants(character, context.classChoiceFeatureCatalogs).flatMap(
+    ({ actionPrefix, picks, ability, source }) =>
+      picks.map((feature) => {
+        const description = renderEntriesToText(feature.entries)
+        return {
+          id: `${actionPrefix}:${encodeURIComponent(getSpellReferenceKey(feature.reference))}`,
+          kind: inferRulesTextActionKind(description) ?? 'special',
+          name: feature.name,
+          description,
+          active: true,
+          source,
+          ...(/saving throw/i.test(description) && {
+            save: {
+              dc: 8 + context.proficiencyBonus + context.abilityModifiers[ability],
+            },
+          }),
+        } satisfies CharacterAction
+      }),
   )
   const metamagic = getCurrentMetamagicAdepts(
     character,

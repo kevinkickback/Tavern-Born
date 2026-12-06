@@ -1,62 +1,118 @@
-import { getFeatureTypes } from '@/lib/5etools/classData'
 import { permitsClassRuleSource } from '@/lib/5etools/earnedClassFeatureSource'
-import { getEntityLookupKey } from '@/lib/5etools/entityIdentity'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
+import type { Feat5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
+import type { FeatOptionSelections } from '@/types/feat'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
-import { isPlainSpellReference } from './managedClassSpellIdentity'
+import { hasCurrentFeatCastingOwner } from './featCastingOwner'
+import {
+  type FeatOptionClassGain,
+  isAbilityScoreImprovementGain,
+  replayFeatOptionReplacements,
+} from './featOptionProgression'
+import { getFeatSetupOwners } from './featSetupOwners'
 
-export function getFeatOptionalFeatureOptions(
+import {
+  type getFeatOptionalFeatureOptions,
+  resolveFeatOptionalFeatureSelections,
+} from './optionalFeatureChoices'
+
+type OptionalFeaturePool = ReturnType<typeof getFeatOptionalFeatureOptions>
+
+export function resolveFeatOptionalFeatureProgression(
   character: Character,
-  featureType: string,
-  catalogs?: ClassChoiceFeatureCatalogs,
+  options: FeatOptionSelections | undefined,
+  count: number,
+  pool: OptionalFeaturePool,
+  canReplace: (gain: FeatOptionClassGain) => boolean,
 ) {
-  const rows = (catalogs?.optionalFeatures ?? []).flatMap((feature) =>
-    feature.source &&
-    getFeatureTypes(feature).includes(featureType) &&
-    permitsClassRuleSource(character, feature.source) &&
-    !feature.prerequisite?.length &&
-    !('sourceIdentityConflict' in feature && feature.sourceIdentityConflict)
-      ? [
-          {
-            ...feature,
-            source: feature.source,
-            reference: getEntityLookupKey(feature.name, feature.source),
-          },
-        ]
-      : [],
+  if (!options) return
+  const resolve = (selections: readonly string[]) =>
+    resolveFeatOptionalFeatureSelections(selections, count, pool)
+  const replay = replayFeatOptionReplacements(
+    character,
+    options.optionalFeatures ?? [],
+    options.optionalFeatureReplacements,
+    (selections) => !!resolve(selections)?.complete,
+    ({ to }, gain) =>
+      canReplace(gain) &&
+      pool.some(({ reference }) => getSpellReferenceKey(reference) === getSpellReferenceKey(to)),
   )
-  const counts = new Map<string, number>()
-  for (const { reference } of rows) {
-    const key = getSpellReferenceKey(reference)
-    counts.set(key, (counts.get(key) ?? 0) + 1)
+  const result = resolve(replay.selections)
+  const followUps = new Map(
+    options.optionalFeatureFollowUps?.map((row) => [getSpellReferenceKey(row.parent), row]),
+  )
+  for (const { from, to, followUp } of replay.applied) {
+    followUps.delete(getSpellReferenceKey(from))
+    if (followUp) followUps.set(getSpellReferenceKey(to), followUp)
   }
-  return rows
-    .filter(
-      ({ reference }) =>
-        isPlainSpellReference(reference) && counts.get(getSpellReferenceKey(reference)) === 1,
-    )
-    .sort(
-      (left, right) =>
-        left.name.localeCompare(right.name) || left.source.localeCompare(right.source),
-    )
+  return (
+    result && { ...result, current: replay.current, followUps, appliedReplacements: replay.applied }
+  )
 }
 
-export function resolveFeatOptionalFeatureSelections(
-  references: readonly string[] | undefined,
-  count: number,
-  pool: ReturnType<typeof getFeatOptionalFeatureOptions>,
+export function getCurrentOptionalFeatureFeatOwners(
+  character: Character,
+  matches: (feat: Feat5e) => boolean,
+  catalogs?: ClassChoiceFeatureCatalogs,
 ) {
-  if (
-    references?.length !== count ||
-    !references.every(isPlainSpellReference) ||
-    new Set(references.map(getSpellNameKey)).size !== count
-  )
-    return
-  const picks = references.flatMap((reference) =>
-    pool.filter(
-      (feature) => getSpellReferenceKey(feature.reference) === getSpellReferenceKey(reference),
-    ),
-  )
-  return { complete: picks.length === count, picks }
+  const feats = catalogs?.featExpertiseFeats?.filter(matches) ?? []
+  if (feats.length !== 1 || !permitsClassRuleSource(character, feats[0].source)) return []
+  const [feat] = feats
+  return getFeatSetupOwners(character, feats)
+    .filter((owner) =>
+      hasCurrentFeatCastingOwner(character, owner, {
+        ...catalogs?.featOriginLookups,
+        classChoiceFeatureCatalogs: catalogs,
+      }),
+    )
+    .map((owner) => ({ feat, owner }))
+}
+
+export function getAsiOptionalFeatureReplacementChoices(
+  character: Character,
+  getFeatOwners: () => ReadonlyArray<{
+    feat: Feat5e
+    owner: ReturnType<typeof getFeatSetupOwners>[number]
+    setup?: ReturnType<typeof resolveFeatOptionalFeatureProgression>
+    rule: { exchangeAtAsi: boolean }
+  }>,
+  getPool: (
+    character: Character,
+    feat: Feat5e,
+    catalogs?: ClassChoiceFeatureCatalogs,
+  ) => OptionalFeaturePool,
+  catalogs: ClassChoiceFeatureCatalogs | undefined,
+  gain?: FeatOptionClassGain,
+  excludeOwnedOptions = false,
+) {
+  if (!gain || !isAbilityScoreImprovementGain(character, gain, catalogs)) return []
+  const owners = getFeatOwners()
+  const ownedNames = excludeOwnedOptions
+    ? new Set(
+        owners.flatMap(({ setup }) => setup?.picks.map(({ name }) => getSpellNameKey(name)) ?? []),
+      )
+    : undefined
+  return owners.flatMap(({ feat, owner, setup, rule }) => {
+    if (!rule.exchangeAtAsi || !owner.options || !setup?.complete || !setup.current) return []
+    const chosenNames = new Set(setup.picks.map(({ name }) => getSpellNameKey(name)))
+    const incoming = getPool(character, feat, catalogs)
+      .filter(
+        ({ name }) =>
+          !chosenNames.has(getSpellNameKey(name)) && !ownedNames?.has(getSpellNameKey(name)),
+      )
+      .map(({ reference }) => reference)
+    return incoming.length
+      ? [
+          {
+            target: owner.target,
+            options: owner.options,
+            focusKey: owner.focusKey,
+            label: owner.label,
+            outgoing: setup.picks.map(({ reference }) => reference),
+            incoming,
+          },
+        ]
+      : []
+  })
 }

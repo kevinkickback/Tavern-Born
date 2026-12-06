@@ -77,6 +77,7 @@ import {
 import { getOptionalClassPoolSelectionSection } from '@/lib/character/optionalClassAdoptionRules'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { getOptionalPoolSelectionHandle } from '@/lib/character/optionalClassPoolSelections'
+import { getOptionalFeatureFollowUp } from '@/lib/character/optionalFeatureChoices'
 import { getSubclassConfigurations } from '@/lib/character/subclassConfigurations'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -558,7 +559,7 @@ export function useClassChoiceController({
       }),
     ),
   ]
-  const activeOptionViews =
+  const filteredOptionViews =
     otherGainKeys.size || unplacedKeys.size || activeGainLevel !== undefined
       ? allActiveOptionViews
           .filter((view) =>
@@ -587,6 +588,20 @@ export function useClassChoiceController({
                 : view,
           )
       : allActiveOptionViews
+  const activeOptionViews: ClassChoiceOptionView[] = filteredOptionViews.map((view) => {
+    const { name, source, entityType } = view.reference
+    if (!character || activeRemovalOnly || entityType !== 'optionalFeature' || !source) return view
+    const followUp = getOptionalFeatureFollowUp(character, `${name}|${source}`, resolvedCatalogs)
+    if (!followUp) return view
+    const saved = activeSavedOptions.find(
+      (row) => getClassChoiceOptionKey(row) === getClassChoiceOptionKey(view.reference),
+    )
+    return {
+      ...view,
+      followUp,
+      reference: { ...view.reference, optionalFeatureFollowUp: saved?.optionalFeatureFollowUp },
+    }
+  })
   const activeOptionKeys = new Set(
     activeOptionViews.map(
       (option) => option.selectionKey ?? getClassChoiceOptionKey(option.reference),
@@ -708,7 +723,19 @@ export function useClassChoiceController({
       }
       selected = selected.flatMap((view) => {
         const live = currentViews.get(getClassChoiceOptionKey(view.reference))
-        return live ? [live] : []
+        return live
+          ? [
+              {
+                ...live,
+                reference: live.followUp
+                  ? {
+                      ...live.reference,
+                      optionalFeatureFollowUp: view.reference.optionalFeatureFollowUp,
+                    }
+                  : live.reference,
+              },
+            ]
+          : []
       })
     }
     const confirmedSelections = getConfirmedSelections(selected)
@@ -720,9 +747,15 @@ export function useClassChoiceController({
         (current.kind !== 'creature' ||
           !previousKeys.size ||
           companionStates.some((state) => state.selection.choiceId === current.id)) &&
-        confirmedSelections.every((option) =>
-          previousKeys.has(getClassChoiceOptionKey(option.reference)),
-        )
+        confirmedSelections.every(({ reference }) => {
+          const key = getClassChoiceOptionKey(reference)
+          const prior = activeSavedOptions.find((row) => getClassChoiceOptionKey(row) === key)
+          return (
+            previousKeys.has(key) &&
+            JSON.stringify(prior?.optionalFeatureFollowUp) ===
+              JSON.stringify(reference.optionalFeatureFollowUp)
+          )
+        })
       if (!unchanged) {
         applyClassChoiceSelection(
           current,

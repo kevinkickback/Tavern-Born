@@ -24,6 +24,7 @@ import type {
 import { getClassAdvancementHistorySlot } from './characterFeatHistory'
 import { classLevelGainKey } from './classLevelGainHistory'
 import { type FeatOptionTarget, getFeatOptionOwnerKey } from './commands/featCommandIdentity'
+import { getFeatOptionEarnedGains } from './featOptionProgression'
 import { getResilientSaveGrant } from './featProficiencyChoices'
 import { getFeatSetupOwners, resolveFeatSetupOwner } from './featSetupOwners'
 import { sameSkilledToolChoices } from './featSkillSelections'
@@ -126,6 +127,13 @@ function optionsValue(options: FeatOptionSelections = {}): Options {
   const spellcastingClass = normalizeOwnerIdentity(options.spellcastingClass)
   const optionalFeature = normalizeOwnerIdentity(options.optionalFeature)
   const optionalFeatures = exactSpells(options.optionalFeatures)
+  const optionalFeatureFollowUps = options.optionalFeatureFollowUps?.flatMap(
+    ({ parent, choices, ability }) => {
+      if (!isPlainSpellReference(parent)) return []
+      const refs = exactSpells(choices)
+      return refs.length ? [{ parent: formatSpellReference(parent), choices: refs, ability }] : []
+    },
+  )
   const expertiseSkill = normalizeKey(options.expertiseSkill)
   return {
     ...(spellcastingClass && { spellcastingClass }),
@@ -141,6 +149,7 @@ function optionsValue(options: FeatOptionSelections = {}): Options {
     ...(abilityScore && { abilityScore }),
     ...(optionalFeature && { optionalFeature }),
     ...(optionalFeatures.length && { optionalFeatures }),
+    ...(optionalFeatureFollowUps?.length && { optionalFeatureFollowUps }),
     ...(options.maneuverAbility && { maneuverAbility: options.maneuverAbility }),
     ...(expertiseSkill && { expertiseSkill }),
   }
@@ -170,6 +179,7 @@ export function describeFeatSetupHistory(
   next: Character,
   target: FeatOptionTarget,
   feats: readonly Feat5e[],
+  selections?: { before: FeatOptionSelections; after: FeatOptionSelections },
 ): FeatSetupHistoryChange | undefined {
   const key = getFeatSelectionKey(target)
   const printings = feats.filter((feat) => getFeatSelectionKey(feat) === key)
@@ -186,8 +196,8 @@ export function describeFeatSetupHistory(
     featSetupHistoryAddress(original) !== featSetupHistoryAddress(address)
   )
     return
-  const before = optionsValue(opening.options)
-  const after = optionsValue(closing.options)
+  const before = optionsValue(selections?.before ?? opening.options)
+  const after = optionsValue(selections?.after ?? closing.options)
   if (getResilientSaveGrant(previous, opening.target, before.abilityScore))
     before.savingThrow = before.abilityScore
   if (getResilientSaveGrant(next, closing.target, after.abilityScore))
@@ -217,6 +227,7 @@ export function captureFeatOptionProgressionHistory(previous: Character, next: C
   const beforeOwners = new Map(
     getFeatSetupOwners(previous, []).map((owner) => [owner.focusKey, owner]),
   )
+  const previousGains = getFeatOptionEarnedGains(previous)
   return getFeatSetupOwners(next, []).flatMap((owner) => {
     const beforeOptions = beforeOwners.get(owner.focusKey)?.options
     const address = featAddress(next, owner.target)
@@ -226,23 +237,52 @@ export function captureFeatOptionProgressionHistory(previous: Character, next: C
       ['optionalFeatures', 'optionalFeatureReplacements'],
     ] as const
     return groups.flatMap(([field, replacementField]) => {
-      const past = beforeOptions?.[replacementField] ?? []
+      const past = [...(beforeOptions?.[replacementField] ?? [])].sort(
+        (left, right) =>
+          (previousGains.get(classLevelGainKey(left))?.characterLevel ?? 0) -
+          (previousGains.get(classLevelGainKey(right))?.characterLevel ?? 0),
+      )
       const current = owner.options?.[replacementField] ?? []
       const before = new Set(past.map(classLevelGainKey))
       const after = new Set(current.map(classLevelGainKey))
-      return [
-        ...current.filter((row) => !before.has(classLevelGainKey(row))),
+      const changes = [
+        ...current
+          .filter((row) => !before.has(classLevelGainKey(row)))
+          .map((row) => ({ row, removed: false })),
         ...past
           .filter((row) => !after.has(classLevelGainKey(row)))
-          .map((row) => ({ ...row, from: row.to, to: row.from })),
-      ].flatMap(({ from, to }) =>
-        captureFeatSetupHistory({
+          .map((row) => ({ row, removed: true })),
+      ]
+      return changes.flatMap(({ row, removed }) => {
+        const incoming = 'followUp' in row ? row.followUp : undefined
+        const previousFollowUp = (
+          removed
+            ? past.slice(
+                0,
+                past.findIndex((candidate) => candidate === row),
+              )
+            : [...past]
+        )
+          .reverse()
+          .find((previous) => getSpellReferenceKey(previous.to) === getSpellReferenceKey(row.from))
+        const outgoing =
+          previousFollowUp && 'followUp' in previousFollowUp
+            ? previousFollowUp.followUp
+            : beforeOptions?.optionalFeatureFollowUps?.find(
+                ({ parent }) => getSpellReferenceKey(parent) === getSpellReferenceKey(row.from),
+              )
+        const from = {
+          [field]: [row.from],
+          ...(outgoing && { optionalFeatureFollowUps: [outgoing] }),
+        }
+        const to = { [field]: [row.to], ...(incoming && { optionalFeatureFollowUps: [incoming] }) }
+        return captureFeatSetupHistory({
           ...address,
           ownerLabel: owner.label,
-          before: { [field]: [from] },
-          after: { [field]: [to] },
-        }),
-      )
+          before: removed ? to : from,
+          after: removed ? from : to,
+        })
+      })
     })
   })
 }

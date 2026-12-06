@@ -1,10 +1,24 @@
 import type { Feat5e } from '@/types/5etools'
+import { getFightingInitiateRule, isFightingInitiate } from './fightingInitiateRules'
 import { getMartialAdeptRule, isMartialAdept } from './martialAdeptRules'
 import { getMetamagicAdeptRule, isMetamagicAdept } from './metamagicAdeptRules'
 
 export function getFeatOptionalFeatureKind(feat: { name: string; source?: string }) {
   if (isMartialAdept(feat)) return 'maneuvers'
   if (isMetamagicAdept(feat)) return 'metamagic'
+  if (isFightingInitiate(feat)) return 'fightingStyle'
+}
+
+/** Shape of each supported saved choice when the rules catalog is offline. */
+export function getFeatOptionalFeatureStorageRule(feat: { name: string; source?: string }) {
+  switch (getFeatOptionalFeatureKind(feat)) {
+    case 'maneuvers':
+      return { count: 2, maneuverAbility: true, exchange: false, followUps: false }
+    case 'metamagic':
+      return { count: 2, maneuverAbility: false, exchange: true, followUps: false }
+    case 'fightingStyle':
+      return { count: 1, maneuverAbility: false, exchange: true, followUps: true }
+  }
 }
 
 export function getFeatOptionalFeatureSetupRule(feat: Feat5e) {
@@ -32,6 +46,19 @@ export function getFeatOptionalFeatureSetupRule(feat: Feat5e) {
           fields: ['optionalFeatures'] as readonly string[],
           error:
             'Choose two different current Metamagic options. Metamagic Adept requires Spellcasting or Pact Magic.',
+        }
+      )
+    }
+    case 'fightingStyle': {
+      const rule = getFightingInitiateRule(feat)
+      return (
+        rule && {
+          ...rule,
+          kind: 'fightingStyle' as const,
+          label: 'Choose a Fighting Style',
+          fields: ['optionalFeatures', 'optionalFeatureFollowUps'] as readonly string[],
+          error:
+            'Choose a different Fighting Style. Fighting Initiate requires proficiency with a martial weapon.',
         }
       )
     }

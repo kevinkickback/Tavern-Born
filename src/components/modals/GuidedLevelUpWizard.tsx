@@ -53,7 +53,10 @@ import {
 import type { CharacterCommandResult } from '@/lib/character/commands/commandResult'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import type { FeatLevelUpReplacementRequest } from '@/lib/character/commands/featLevelUpReplacement'
-import { getFeatLevelUpReplacementChoices } from '@/lib/character/commands/featLevelUpReplacement'
+import {
+  getFeatLevelUpReplacementChoices,
+  isFeatLevelUpReplacementComplete,
+} from '@/lib/character/commands/featLevelUpReplacement'
 import {
   getMysticDisciplineReplacementOptions,
   getMysticDisciplineSlotKey,
@@ -260,7 +263,9 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
   const replacementReady =
     (!disciplineFrom || !!(outgoing?.current.source && incoming)) &&
     (!arcaneReplacement || !!arcaneReplacement.to) &&
-    featReplacements.every(({ to }) => !!to)
+    featReplacements.every((request) =>
+      isFeatLevelUpReplacementComplete(request, featReplacementOptions),
+    )
   const draft = useMemo(() => {
     if (
       !character ||

@@ -1,3 +1,4 @@
+import { OptionalFeatureFollowUpFields } from '@/components/character/OptionalFeatureFollowUpFields'
 import {
   Select,
   SelectContent,
@@ -5,7 +6,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { parseSpellReference } from '@/lib/calculations/spellIdentity'
+import { getSpellReferenceKey, parseSpellReference } from '@/lib/calculations/spellIdentity'
 import type {
   FeatLevelUpReplacementRequest,
   getFeatLevelUpReplacementChoices,
@@ -28,6 +29,7 @@ export function FeatLevelUpReplacementFields({
   return options.map(({ focusKey, label, noun, groups }) => {
     const selected = value.find(({ ownerKey }) => ownerKey === focusKey)
     const group = groups.find(({ outgoing }) => !!selected && outgoing.includes(selected.from))
+    const followUp = selected?.to && group?.followUps?.get(getSpellReferenceKey(selected.to))
     const update = (from?: string, to = '') =>
       onChange([
         ...value.filter(({ ownerKey }) => ownerKey !== focusKey),
@@ -69,6 +71,18 @@ export function FeatLevelUpReplacementFields({
               ))}
             </SelectContent>
           </Select>
+        )}
+        {selected && followUp && (
+          <OptionalFeatureFollowUpFields
+            label={label}
+            followUp={followUp}
+            value={selected.followUp}
+            onChange={(next) =>
+              onChange(
+                value.map((row) => (row.ownerKey === focusKey ? { ...row, followUp: next } : row)),
+              )
+            }
+          />
         )}
       </div>
     )

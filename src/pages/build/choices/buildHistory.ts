@@ -150,6 +150,13 @@ function featSetup(value: FeatSetupHistoryChange['before']) {
     value.optionalFeatures?.length
       ? `${value.maneuverAbility ? 'Maneuvers' : 'Optional features'}: ${list(value.optionalFeatures.map(spellRef))}`
       : undefined,
+    ...(value.optionalFeatureFollowUps ?? []).map(({ parent, choices, ability: modifier }) =>
+      list([
+        spellRef(parent),
+        ...choices.map(spellRef),
+        modifier && `Maneuver DC: ${ability(modifier)}`,
+      ]),
+    ),
     value.maneuverAbility &&
       `Maneuver DC: ${ability(value.maneuverAbility === 'str' ? 'strength' : 'dexterity')}`,
     value.expertiseSkill === null
@@ -163,7 +170,13 @@ function classChoice(value: ClassChoiceHistoryValue | null) {
   const enemy = value.favoredEnemy
   return list([
     ...value.selected.map((option) =>
-      list([printed(option), option.invocationCantrip && printed(option.invocationCantrip)]),
+      list([
+        printed(option),
+        option.invocationCantrip && printed(option.invocationCantrip),
+        ...(option.optionalFeatureFollowUp?.choices ?? []).map(spellRef),
+        option.optionalFeatureFollowUp?.ability &&
+          `Maneuver DC: ${ability(option.optionalFeatureFollowUp.ability)}`,
+      ]),
     ),
     enemy?.humanoidsConfirmed ? 'Humanoid choices confirmed' : undefined,
     enemy?.language &&

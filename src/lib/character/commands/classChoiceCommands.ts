@@ -125,6 +125,7 @@ import {
 } from '@/lib/character/effectiveClassChoiceFeatures'
 import { isEpicBoonAdvancementChoice } from '@/lib/character/epicBoonSlots'
 import { getFighterStylePair } from '@/lib/character/fighterStyleChoices'
+import { getFightingStyleConflict } from '@/lib/character/fightingInitiate'
 import { stripFixedProficiencyGrants } from '@/lib/character/fixedProficiencyOwnership'
 import {
   getAutomaticToolFallback,
@@ -154,6 +155,10 @@ import {
   getOptionalPoolSelectionHandle,
   getRegisteredOptionalPoolSelection,
 } from '@/lib/character/optionalClassPoolSelections'
+import {
+  getOptionalFeatureFollowUp,
+  resolveOptionalFeatureFollowUp,
+} from '@/lib/character/optionalFeatureChoices'
 import {
   getInvocationRepeatKey,
   getRevisedInvocationSlotPrior,
@@ -1187,6 +1192,29 @@ export function applyClassChoiceSelectionCommand(
   if (gain) {
     choice = gain.choice
     selected = gain.options
+  }
+  const styleConflict = getFightingStyleConflict(
+    character,
+    selected,
+    choice.id,
+    authority?.catalogs,
+  )
+  if (styleConflict) throw new RangeError(`You already have the ${styleConflict} Fighting Style.`)
+  for (const option of selected) {
+    const followUp =
+      option.entityType === 'optionalFeature' && option.source
+        ? getOptionalFeatureFollowUp(
+            character,
+            `${option.name}|${option.source}`,
+            authority?.catalogs,
+          )
+        : undefined
+    if (
+      followUp
+        ? !resolveOptionalFeatureFollowUp(followUp, option.optionalFeatureFollowUp)?.complete
+        : option.optionalFeatureFollowUp !== undefined
+    )
+      throw new RangeError('Complete the follow-up for the selected optional feature.')
   }
   if (!isRevisedInvocationPoolId(choice.id) && selected.some((option) => option.invocationCantrip))
     throw new RangeError(

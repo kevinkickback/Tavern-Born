@@ -1,7 +1,7 @@
 import { getClassFeatureIdentity } from '@/lib/5etools/classFeatureIdentity'
 import { getCurrentDirectClassFeature } from '@/lib/5etools/directClassFeatureSource'
 import { getCurrentSelectedClass } from '@/lib/5etools/earnedClassFeatureSource'
-import { isMetamagicAdept } from '@/lib/5etools/metamagicAdeptRules'
+import { getFeatOptionalFeatureStorageRule } from '@/lib/5etools/featOptionalFeatureRules'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { isRevisedMagicInitiate } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
@@ -13,6 +13,14 @@ import { getFeatSetupOwners } from './featSetupOwners'
 import { isPlainSpellReference } from './managedClassSpellIdentity'
 
 export type FeatOptionClassGain = Pick<HitPointGain, 'className' | 'classSource' | 'classLevel'>
+
+export function getFeatOptionReplacementFor<T extends FeatOptionReplacement>(
+  reference: string,
+  applied: readonly T[],
+) {
+  const key = getSpellReferenceKey(reference)
+  return [...applied].reverse().find(({ to }) => getSpellReferenceKey(to) === key)
+}
 
 export function isAbilityScoreImprovementGain(
   character: Character,
@@ -43,7 +51,7 @@ export function getFeatOptionAcquisitionDeadlines(character: Character) {
     const replacements =
       character.originSystem === '2024' && isRevisedMagicInitiate(target)
         ? options?.magicInitiateReplacements
-        : isMetamagicAdept(target)
+        : getFeatOptionalFeatureStorageRule(target)?.exchange
           ? options?.optionalFeatureReplacements
           : undefined
     const key = classLevelGainKey({ className, classSource, classLevel })
@@ -136,7 +144,8 @@ export function replayFeatOptionReplacements<T extends FeatOptionReplacement>(
   const selections = [...original]
   const complete = matchesAll(selections)
   let available = complete ? [...selections] : []
-  if (!stored?.length) return { available, selections, current: complete }
+  const applied: T[] = []
+  if (!stored?.length) return { available, selections, current: complete, applied }
   const earned = getFeatOptionEarnedGains(character)
   const replacements = [...stored].sort(
     (left, right) =>
@@ -158,12 +167,14 @@ export function replayFeatOptionReplacements<T extends FeatOptionReplacement>(
       continue
     if (!replaceOwnedOption(selections, from, to)) continue
     appliedGains.add(key)
+    applied.push(replacement)
     if (matchesAll(selections)) available = [...selections]
   }
   return {
     available,
     selections,
     current: appliedGains.size === replacements.length && matchesAll(selections),
+    applied,
   }
 }
 

@@ -281,14 +281,15 @@ test('Metamagic Adept exchanges a stored option at an earned ASI through Class',
   const fighter = (
     parseClassDocument(read('class/class-fighter')).classes as GameData['classes']
   ).find(({ source }) => source === 'XPHB')!
-  const feat = parseFeats(read('feats')).find(
-    ({ name, source }) => name === 'Metamagic Adept' && source === 'TCE',
-  )!
+  const feats = parseFeats(read('feats')).filter(
+    ({ name, source }) =>
+      ['Fighting Initiate', 'Metamagic Adept'].includes(name) && source === 'TCE',
+  )
   const gameData = makeGameDataFixture({
     classes: [sorcerer, fighter],
     classFeatures: classFeatures as GameData['classFeatures'],
     classCastingSources,
-    feats: [feat],
+    feats,
     optionalfeatures: parseOptionalFeatures(read('optionalfeatures')),
     sources: [
       { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
@@ -307,21 +308,31 @@ test('Metamagic Adept exchanges a stored option at an earned ASI through Class',
     race: '',
     background: '',
     classProgression: [{ name: 'Sorcerer', source: 'XPHB', levels: 7 }],
+    proficiencies: { ...makeCharacterFixture().proficiencies, weapons: ['Martial weapons'] },
   })
   const selected = applyCharacterCommandResult(
     base,
-    replaceBonusFeatSelectionsCommand(base, base.provenance, [feat]),
+    replaceBonusFeatSelectionsCommand(base, base.provenance, feats),
   )
   const character = characterPersistenceSchema.parse(
-    applyCharacterCommandResult(
+    selected.specialFeats!.reduce(
+      (current, feat) =>
+        applyCharacterCommandResult(
+          current,
+          editFeatOptionsCommand(
+            current,
+            current.provenance,
+            { ...feat, selectionKind: 'bonus' },
+            {},
+            {
+              optionalFeatures:
+                feat.name === 'Metamagic Adept'
+                  ? ['Quickened Spell|XPHB', 'Extended Spell|XPHB']
+                  : ['Blind Fighting|TCE'],
+            },
+          ),
+        ),
       selected,
-      editFeatOptionsCommand(
-        selected,
-        selected.provenance,
-        { ...selected.specialFeats![0], selectionKind: 'bonus' },
-        {},
-        { optionalFeatures: ['Quickened Spell|XPHB', 'Extended Spell|XPHB'] },
-      ),
     ),
   )
   await page.goto('/')
@@ -351,12 +362,22 @@ test('Metamagic Adept exchanges a stored option at an earned ASI through Class',
     page.getByRole('option', { name: 'Extended Spell (XPHB)', exact: true }),
   ).toHaveCount(0)
   await page.getByRole('option', { name: 'Subtle Spell (XPHB)', exact: true }).click()
-  await page.getByRole('button', { name: 'Confirm Level Up', exact: true }).click()
+  await page.getByRole('combobox', { name: /Fighting Initiate.*option to replace/ }).click()
+  await page.getByRole('option', { name: 'Blind Fighting (TCE)', exact: true }).click()
+  await page.getByRole('combobox', { name: /New Fighting Initiate.*option/ }).click()
+  await page.getByRole('option', { name: 'Superior Technique (TCE)', exact: true }).click()
+  const confirm = page.getByRole('button', { name: 'Confirm Level Up', exact: true })
+  await expect(confirm).toBeDisabled()
+  await page.getByRole('combobox', { name: /Fighting Initiate.*maneuver$/, exact: false }).click()
+  await page.getByRole('option', { name: 'Trip Attack (XPHB)', exact: true }).click()
+  await page.getByRole('combobox', { name: /Fighting Initiate.*maneuver save DC ability/ }).click()
+  await page.getByRole('option', { name: 'Dexterity', exact: true }).click()
+  await confirm.click()
   const save = page.getByRole('button', { name: 'Save character', exact: true })
   await save.click()
   await expect(save).toBeDisabled()
   const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
-  expect(saved.specialFeats?.[0].options).toEqual({
+  expect(saved.specialFeats?.find(({ name }) => name === 'Metamagic Adept')?.options).toEqual({
     optionalFeatures: ['Quickened Spell|XPHB', 'Extended Spell|XPHB'],
     optionalFeatureReplacements: [
       {
@@ -365,6 +386,25 @@ test('Metamagic Adept exchanges a stored option at an earned ASI through Class',
         classLevel: 8,
         from: 'Quickened Spell|XPHB',
         to: 'Subtle Spell|XPHB',
+      },
+    ],
+  })
+  expect(
+    saved.specialFeats?.find(({ name }) => name === 'Fighting Initiate')?.options,
+  ).toMatchObject({
+    optionalFeatures: ['Blind Fighting|TCE'],
+    optionalFeatureReplacements: [
+      {
+        className: 'Sorcerer',
+        classSource: 'XPHB',
+        classLevel: 8,
+        from: 'Blind Fighting|TCE',
+        to: 'Superior Technique|TCE',
+        followUp: {
+          parent: 'Superior Technique|TCE',
+          choices: ['Trip Attack|XPHB'],
+          ability: 'dex',
+        },
       },
     ],
   })

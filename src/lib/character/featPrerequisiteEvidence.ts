@@ -32,6 +32,7 @@ import {
 } from '@/lib/calculations/originSystem'
 import type { PrereqCharacterSnapshot } from '@/lib/calculations/prerequisiteRules'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
+import { getWeaponProficiencyCategories } from '@/lib/calculations/weaponProficiency'
 import { getTotalClassLevels } from '@/lib/characterUtils'
 import { applyFeatGrantBlocks } from '@/lib/provenance/applyFeatAndOptionalFeatureGrants'
 import {
@@ -128,6 +129,7 @@ type FeatEvidence = Pick<
   | 'unverifiedFeats'
   | 'featVariantRequirements'
   | 'hasSpellcastingFeature'
+  | 'weaponProficiencyCategories'
   | 'selectedBackground'
 >
 
@@ -379,6 +381,17 @@ export function getFeatPrerequisiteEvidence(
       ? currentBackground && !currentBackground.sourceIdentityConflict
         ? { name: currentBackground.name, source: currentBackground.source }
         : null
+      : undefined,
+    weaponProficiencyCategories: feats.some(
+      ({ prerequisite }) =>
+        Array.isArray(prerequisite) &&
+        prerequisite.some((condition) => condition?.proficiency !== undefined),
+    )
+      ? getWeaponProficiencyCategories(
+          { ...character, classProgression: [...progression] },
+          catalogs?.classes,
+          catalogs?.itemsBase,
+        )
       : undefined,
     hasSpellcastingFeature:
       spellcasting === true || pactMagic === true

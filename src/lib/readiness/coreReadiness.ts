@@ -526,6 +526,10 @@ export function validateFeatSetup(
                 ...(options.weapons ?? []),
                 ...(options.spells ?? []),
                 ...(options.optionalFeatures ?? []),
+                ...(options.optionalFeatureFollowUps ?? []).flatMap(({ choices, ability }) => [
+                  ...choices,
+                  ...(ability === 'str' ? ['Strength'] : ability === 'dex' ? ['Dexterity'] : []),
+                ]),
                 ...[
                   options.abilityScore,
                   options.expertiseSkill,

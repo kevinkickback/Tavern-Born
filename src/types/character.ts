@@ -1,5 +1,5 @@
 import type { ProvenanceLedger } from '@/lib/provenance/types'
-import type { FeatOptionSelections } from '@/types/feat'
+import type { FeatOptionSelections, OptionalFeatureFollowUpSelection } from '@/types/feat'
 import type { ItemPropertyReference } from './5etools'
 import type { CharacterAction } from './actions'
 import type { CharacterHistory } from './characterHistory'
@@ -124,6 +124,7 @@ export interface CharacterClassChoiceOption {
   ref?: string
   /** A chosen known cantrip for one revised Eldritch Invocation occurrence. */
   invocationCantrip?: ManagedClassSpellChoice['target']
+  optionalFeatureFollowUp?: OptionalFeatureFollowUpSelection
   /** Class level at which this selection occupied an available choice slot. */
   slotLevel: number
 }
