@@ -377,7 +377,7 @@ export function FeatsPage() {
                               (candidate) =>
                                 getFeatSelectionKey(candidate) === getFeatSelectionKey(feat),
                             )
-                            const isPending = pendingOptionFeatIds.has(getFeatSelectionKey(feat))
+                            const isPending = pendingOptionFeatIds.has(feat.id)
                             const isConfigured = !isPending && !!feat.options
                             return (
                               <FeatDetailCard
@@ -411,13 +411,40 @@ export function FeatsPage() {
                                 onRemove={() =>
                                   requestRemoval(
                                     feat.name,
-                                    () => handleRemoveFeat(feat.name, feat.source),
+                                    () => handleRemoveFeat(feat),
                                     slot,
                                     !!asiSlot,
                                   )
                                 }
-                                onCompleteSetup={isPending ? handleCompleteSetup : undefined}
-                                onEditSetup={isConfigured ? handleEditSetup : undefined}
+                                onCompleteSetup={
+                                  isPending
+                                    ? () =>
+                                        handleCompleteSetup(
+                                          feat.name,
+                                          feat.source,
+                                          undefined,
+                                          undefined,
+                                          undefined,
+                                          undefined,
+                                          'ordinary',
+                                          feat,
+                                        )
+                                    : undefined
+                                }
+                                onEditSetup={
+                                  isConfigured
+                                    ? () =>
+                                        handleEditSetup(
+                                          feat.name,
+                                          feat.source,
+                                          undefined,
+                                          undefined,
+                                          undefined,
+                                          undefined,
+                                          feat,
+                                        )
+                                    : undefined
+                                }
                                 optionsPending={isPending}
                                 optionsConfigured={isConfigured}
                               />

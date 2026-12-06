@@ -234,7 +234,7 @@ export function GuidedLevelChoices({
           getCreatorFeatSetupStatus(
             character,
             calculation.character,
-            { ...featRules, selectionKind: 'ordinary' },
+            { ...chosenFeat, selectionKind: 'ordinary' },
             featRules,
             feats,
             calculation.classChoices.catalogs,
@@ -354,7 +354,12 @@ export function GuidedLevelChoices({
           !isArcanaCastingFeat(featRules.name, featRules.source)
             ? (spellsSelected) =>
                 asi.commitFeatWithOptions(
-                  { ...featRules, selectionKind: 'ordinary', initialOptions: chosenFeat.options },
+                  {
+                    ...chosenFeat,
+                    ...featRules,
+                    selectionKind: 'ordinary',
+                    initialOptions: chosenFeat.options,
+                  },
                   { ...chosenFeat.options, spells: spellsSelected },
                   spells,
                 )
@@ -396,7 +401,8 @@ export function GuidedLevelChoices({
           variant="outline"
           onClick={() => {
             if (boon) asi.editEpicBoonOptions()
-            else asi.setOptionsPendingFeat({ ...featRules, selectionKind: 'ordinary' })
+            else
+              asi.setOptionsPendingFeat({ ...chosenFeat, ...featRules, selectionKind: 'ordinary' })
           }}
         >
           Edit feat options

@@ -35,6 +35,7 @@ import { buildPrerequisiteSnapshot, checkAllPrerequisites } from '@/lib/calculat
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { toClassProfileId } from '@/lib/calculations/spellProfiles.constants'
 import { getArcaneWarriorReplacementOptions } from '@/lib/character/arcanaFeatCasting'
+import { captureFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
 import { changeQuickRitualUse } from '@/lib/character/characterRuntimeHistory'
 import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
@@ -44,6 +45,7 @@ import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgr
 import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
 import { applyClassProgressionUpdate, applyLevelDown } from '@/lib/character/commands/classCommands'
 import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
+import { synchronizeCreatorRaceChoices } from '@/lib/character/commands/creatorRaceChoices'
 import { setDailyClassSpellPreparedCommand } from '@/lib/character/commands/dailyClassSpellCommands'
 import { addManualEquipmentBatchCommand } from '@/lib/character/commands/equipmentCommands'
 import {
@@ -65,6 +67,7 @@ import { getEpicBoonSlots, replaceEpicBoonSelection } from '@/lib/character/epic
 import { getFeatProficiencyPickerPools } from '@/lib/character/featProficiencyChoices'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
+import { getRevisedMagicInitiateLists } from '@/lib/character/revisedMagicInitiate'
 import { getSkillExpertiseChoices } from '@/lib/character/skillExpertiseChoices'
 import { buildCompendiumEntries, filterCompendiumEntries } from '@/lib/compendiumEntries'
 import { renderEntriesToText } from '@/lib/entryText'
@@ -1315,6 +1318,334 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       const restored = changeQuickRitualUse(spent, spentRitual)
       expect(context({ ...spent, ...restored.patch }).quickRitual?.used).toBe(false)
     }
+  })
+
+  it('keeps earned revised Magic Initiate copies independent and reserves the Sage list', async () => {
+    const source = 'XPHB'
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: [source],
+      race: '',
+      background: '',
+      classProgression: [{ name: 'Fighter', source, levels: 8 }],
+    })
+    const catalog = filterCharacterGameData(gameData, base)
+    const lookups = {
+      ...buildGameDataLookups(catalog),
+      featExpertiseFeats: catalog.feats,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(catalog),
+    }
+    const feat = catalog.feats.find(
+      ({ name, source }) => name === 'Magic Initiate' && source === 'XPHB',
+    )!
+    const sage = catalog.backgrounds.find(
+      ({ name, source }) => name === 'Sage' && source === 'XPHB',
+    )!
+    const scholar = applyCharacterCommandResult(
+      base,
+      applyBackgroundSelectionCommand(base, base.provenance, sage, [], lookups.itemLookup),
+    )
+    expect(getRevisedMagicInitiateLists(scholar, feat, lookups)).toEqual([
+      'Cleric Spells',
+      'Druid Spells',
+    ])
+    const slot = (classLevel: number) => ({
+      name: feat.name,
+      source,
+      className: 'Fighter',
+      classSource: source,
+      classLevel,
+    })
+    const select = (actor: Character, feats: Array<ReturnType<typeof slot>>) =>
+      characterPersistenceSchema.parse(
+        applyCharacterCommandResult(
+          actor,
+          replaceFeatSelectionsCommand(actor, actor.provenance, feats),
+        ),
+      )
+    const pending = select(scholar, [slot(4), slot(6)])
+    expect(new Set(pending.feats.map(({ id }) => id)).size).toBe(2)
+    expect(getRevisedMagicInitiateLists(pending, feat, lookups)).toEqual([])
+    const context = (actor: Character) =>
+      createCharacterCalculationContext(actor, lookups, gameData.lookups)
+    const confirm = (actor: Character, target: FeatOptionTarget, options: FeatOptionSelections) => {
+      const result = confirmFeatOptionsCommand(actor, target, {}, options, {
+        effectiveCharacter: context(actor).character,
+        feats: catalog.feats,
+        spells: catalog.spells,
+        catalogs: lookups.classChoiceFeatureCatalogs,
+        lookups,
+      })
+      return characterPersistenceSchema.parse({
+        ...applyCharacterCommandResult(actor, result),
+        history: appendCharacterHistory(
+          actor.history,
+          captureFeatSetupHistory(result.featSetupChange),
+        ),
+      })
+    }
+    const first = { ...pending.feats[0], selectionKind: 'ordinary' as const }
+    const second = { ...pending.feats[1], selectionKind: 'ordinary' as const }
+    const fixed = { name: feat.name, source, fixedGrant: true, grantVariant: 'wizard' }
+    const wizard: FeatOptionSelections = {
+      spellcastingClass: 'Wizard Spells',
+      spellcastingAbility: 'int',
+      spells: ['Fire Bolt|XPHB', 'Mage Hand|XPHB', 'Magic Missile|XPHB'],
+    }
+    const druid: FeatOptionSelections = {
+      spellcastingClass: 'Druid Spells',
+      spellcastingAbility: 'wis',
+      spells: ['Guidance|XPHB', 'Shillelagh|XPHB', 'Goodberry|XPHB'],
+    }
+    const cleric: FeatOptionSelections = {
+      spellcastingClass: 'Cleric Spells',
+      spellcastingAbility: 'cha',
+      spells: ['Guidance|XPHB', 'Sacred Flame|XPHB', 'Bless|XPHB'],
+    }
+    expect(() => confirm(pending, first, wizard)).toThrow(/current spell list/)
+    const withFirst = confirm(pending, first, druid)
+    expect(() => confirm(withFirst, second, druid)).toThrow(/current spell list/)
+    const refreshed = {
+      ...lookups,
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs({
+        ...catalog,
+        classFeatures: catalog.classFeatures.filter(
+          ({ name, className, level }) =>
+            name !== 'Ability Score Improvement' || className !== 'Fighter' || level !== 4,
+        ),
+      }),
+    }
+    expect(getRevisedMagicInitiateLists(withFirst, feat, refreshed, second)).toEqual([
+      'Cleric Spells',
+    ])
+    const complete = confirm(confirm(withFirst, second, cleric), fixed, wizard)
+    expect(select(complete, [slot(4), slot(6), slot(8)]).feats).toEqual(complete.feats)
+    expect(
+      replaceBonusFeatSelectionsCommand(complete, complete.provenance, [feat]).provenanceUpdate,
+    ).toBe(complete.provenance)
+    expect(
+      context(complete).featCastings.map(({ profile }) => [
+        profile.castingAbility,
+        profile.preparedSpells[0],
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        ['wis', 'Goodberry|XPHB'],
+        ['cha', 'Bless|XPHB'],
+        ['int', 'Magic Missile|XPHB'],
+      ]),
+    )
+    expect(complete.history?.entries.filter(({ kind }) => kind === 'feat-setup')).toEqual([
+      expect.objectContaining({ slot: expect.objectContaining({ level: 4 }) }),
+      expect.objectContaining({ slot: expect.objectContaining({ level: 6 }) }),
+      expect.objectContaining({ owner: 'fixed:wizard' }),
+    ])
+    const sheet = createCharacterSheetViewModel(complete, gameData.lookups!, lookups)
+    const pdf = await PDFDocument.load(await generateTestCharacterSheet(sheet, '2024-official'))
+    const printed = pdf.getForm().getTextField('Text_60').getText() ?? ''
+    for (const list of ['Cleric', 'Druid', 'Wizard'])
+      expect(printed).toContain(`Magic Initiate (${list})`)
+    const removed = select(complete, [slot(4)])
+    expect(removed.feats[0].options).toEqual(complete.feats[0].options)
+    expect(context(removed).featCastings.map(({ profile }) => profile.preparedSpells[0])).toEqual([
+      'Goodberry|XPHB',
+      'Magic Missile|XPHB',
+    ])
+    expect(removed.provenance.spells.bless).toBeUndefined()
+    expect(removed.provenance.spells.guidance).toEqual([
+      expect.objectContaining({ grantVariant: getFeatOptionSourceTag(first).grantVariant }),
+    ])
+    const userWizard = select(base, [slot(4)])
+    const withWizard = confirm(
+      userWizard,
+      { ...userWizard.feats[0], selectionKind: 'ordinary' },
+      wizard,
+    )
+    expect(() =>
+      applyBackgroundSelectionCommand(
+        withWizard,
+        withWizard.provenance,
+        sage,
+        [],
+        lookups.itemLookup,
+      ),
+    ).toThrow(/background grants a Magic Initiate list that conflicts/)
+    const human = catalog.races.find(({ name, source }) => name === 'Human' && source === 'XPHB')!
+    const humanSage = applyCharacterCommandResult(
+      scholar,
+      applyRaceSelectionCommand(scholar, scholar.provenance, human, undefined, 0, () => []),
+    )
+    const choice = humanSage.provenance.choices.find(
+      ({ domain, sourceTag }) => domain === 'feats' && sourceTag.sourceName === 'Human',
+    )!
+    const humanInitiate = applyCharacterCommandResult(
+      humanSage,
+      resolveFeatChoiceCommand(
+        humanSage,
+        humanSage.provenance,
+        choice.id,
+        feat,
+        resolveCurrentOriginFeatChoicePool(
+          catalog.feats,
+          choice,
+          humanSage,
+          catalog.backgrounds,
+          catalog.races,
+        ).exactOptionPool,
+      ),
+    )
+    const sameLists = select(humanInitiate, [slot(4)])
+    const racial = { name: feat.name, source, provenanceChoiceId: choice.id }
+    expect(getRevisedMagicInitiateLists(sameLists, feat, lookups)).toEqual([])
+    expect(getRevisedMagicInitiateLists(sameLists, feat, lookups, racial)).toEqual([
+      'Cleric Spells',
+      'Druid Spells',
+    ])
+    expect(context(confirm(sameLists, racial, cleric)).featCastings[0]?.profile.label).toBe(
+      'Magic Initiate (Cleric)',
+    )
+  })
+
+  it('replays a revised Human Versatile choice through Creator with the current exact source', () => {
+    const source = 'WoW'
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: ['XPHB', source, 'BMT'],
+      race: '',
+      background: '',
+      classProgression: [],
+    })
+    const catalog = filterCharacterGameData(gameData, base)
+    const lookups = buildGameDataLookups(catalog)
+    const human = catalog.races.find((race) => race.name === 'Human' && race.source === source)!
+    const before = applyCharacterCommandResult(
+      base,
+      applyRaceSelectionCommand(base, base.provenance, human, undefined, 0, () => []),
+    )
+    const choice = before.provenance.choices.find(({ domain }) => domain === 'feats')!
+    const pool = (race = human) =>
+      resolveCurrentOriginFeatChoicePool(catalog.feats, choice, before, [], [race])
+    const magic = pool().eligibleFeats.find(
+      ({ name, source }) => name === 'Magic Initiate' && source === 'XPHB',
+    )!
+    expect(pool().eligibleFeats.some(({ name }) => name === 'Ritual Caster')).toBe(false)
+    expect(pool({ ...human, feats: [{ any: 1 }] }).eligibleFeats).toEqual([])
+    expect(
+      resolveCurrentOriginFeatChoicePool(catalog.feats, choice, before, [], []).eligibleFeats,
+    ).toEqual([])
+    const result = resolveFeatChoiceCommand(
+      before,
+      before.provenance,
+      choice.id,
+      magic,
+      pool().exactOptionPool,
+    )
+    const selected = applyCharacterCommandResult(before, result)
+    const criminal = catalog.backgrounds.find(
+      ({ name, source }) => name === 'Criminal' && source === 'XPHB',
+    )!
+    const alert = pool().eligibleFeats.find(
+      ({ name, source }) => name === 'Alert' && source === 'XPHB',
+    )!
+    const withCriminal = applyCharacterCommandResult(
+      before,
+      applyBackgroundSelectionCommand(before, before.provenance, criminal, [], lookups.itemLookup),
+    )
+    expect(
+      resolveCurrentOriginFeatChoicePool(catalog.feats, choice, withCriminal, catalog.backgrounds, [
+        human,
+      ]).eligibleFeats,
+    ).not.toContain(alert)
+    const humanAlert = applyCharacterCommandResult(
+      before,
+      resolveFeatChoiceCommand(before, before.provenance, choice.id, alert, pool().exactOptionPool),
+    )
+    expect(() =>
+      applyBackgroundSelectionCommand(
+        humanAlert,
+        humanAlert.provenance,
+        criminal,
+        [],
+        lookups.itemLookup,
+      ),
+    ).toThrow(/already selected for Human/)
+    const rewarded = catalog.backgrounds.find(
+      ({ name, source }) => name === 'Rewarded' && source === 'BMT',
+    )!
+    const lucky = pool().eligibleFeats.find(
+      ({ name, source }) => name === 'Lucky' && source === 'XPHB',
+    )!
+    const humanLucky = applyCharacterCommandResult(
+      before,
+      resolveFeatChoiceCommand(before, before.provenance, choice.id, lucky, pool().exactOptionPool),
+    )
+    const withReward = applyCharacterCommandResult(
+      humanLucky,
+      applyBackgroundSelectionCommand(
+        humanLucky,
+        humanLucky.provenance,
+        rewarded,
+        [],
+        lookups.itemLookup,
+      ),
+    )
+    const rewardChoice = withReward.provenance.choices.find(
+      ({ domain, sourceTag }) => domain === 'feats' && sourceTag.sourceType === 'background',
+    )!
+    const rewardPool = resolveCurrentOriginFeatChoicePool(
+      catalog.feats,
+      rewardChoice,
+      withReward,
+      catalog.backgrounds,
+      [human],
+    )
+    expect(rewardPool.eligibleFeats).not.toContain(lucky)
+    expect(rewardPool.eligibleFeats.length).toBeGreaterThan(0)
+    expect(
+      resolveFeatChoiceCommand(
+        withReward,
+        withReward.provenance,
+        rewardChoice.id,
+        lucky,
+        rewardPool.exactOptionPool,
+      ).provenanceUpdate,
+    ).toBe(withReward.provenance)
+    const context = {
+      feats: catalog.feats,
+      spells: catalog.spells,
+      lookups,
+      languageRules: catalog,
+      toolPools: { tool: [], "artisan's tools": [], 'musical instrument': [], 'gaming set': [] },
+      effectiveCharacter: (character: Character) => character,
+    }
+    const replay = (parentRace: Race5e) =>
+      synchronizeCreatorRaceChoices(
+        before,
+        selected,
+        before,
+        {
+          parentRace,
+          mergedRace: parentRace,
+          subraceData: undefined,
+          subraceIsNested: false,
+        },
+        context,
+      )
+    const reopened = characterPersistenceSchema.parse(replay(human))
+    expect(reopened.provenance.choices).toContainEqual(
+      expect.objectContaining({
+        id: choice.id,
+        optionPool: ['category:O'],
+        selectedRefs: [{ name: magic.name, source: magic.source }],
+      }),
+    )
+    expect(() => replay({ ...human, feats: [] })).toThrow(/Review the Human Origin feat/)
+    expect(
+      characterPersistenceSchema.safeParse({
+        ...reopened,
+        provenance: { ...reopened.provenance, feats: {} },
+      }).success,
+    ).toBe(false)
   })
 
   it('offers one sourced feat or Dark Gift per revised background and projects the saved choice', async () => {

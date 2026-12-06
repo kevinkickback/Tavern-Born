@@ -106,6 +106,7 @@ import {
   deriveRacialDefenseEffects,
   refreshRacialDefenseState,
 } from '@/lib/character/racialDefenseState'
+import { refreshRevisedHumanFeatState } from '@/lib/character/revisedHumanFeatState'
 import { refreshSpecialSpellKinds } from '@/lib/character/specialSpellState'
 import {
   deriveStormAuraEffects,
@@ -572,6 +573,10 @@ export function createCharacterCalculationContext(
     primaryLookups.featExpertiseFeats ??
     primaryLookups.classChoiceFeatureCatalogs?.featExpertiseFeats ??
     Object.values(primaryLookups.featsByKey ?? {})
+  character = refreshRevisedHumanFeatState(
+    character,
+    managedSpellContext.currentRaceResolution?.parentRace,
+  )
   character = projectCurrentClassicBackgroundFeat(character, currentFeats, primaryLookups)
   const featSpells = projectClassicBackgroundFeatSpells(
     character,

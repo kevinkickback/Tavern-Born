@@ -288,6 +288,7 @@ export function getFeatPrerequisiteEvidence(
             isExactOriginFeatChoice(currentChoice) ? choice : currentChoice,
             character,
             Object.values(originLookups?.backgroundsByKey ?? {}),
+            Object.values(originLookups?.racesByKey ?? {}),
           ).eligibleFeats.length === 1
         ))
     ) {

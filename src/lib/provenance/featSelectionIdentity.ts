@@ -3,6 +3,16 @@ import type { ChoiceRecord } from './types'
 
 export type FeatSelectionKind = 'ordinary' | 'bonus'
 
+type SelectedFeatIdentity = {
+  name: string
+  source?: string
+  id?: string
+  className?: string
+  classSource?: string
+  classLevel?: number
+  epicBoonTarget?: string
+}
+
 /** Separate complete fields; literal pipes and markup are not reference syntax here. */
 export function getFeatSelectionKey(feat: { name: string; source?: string }): string {
   return JSON.stringify([normalizeOwnerIdentity(feat.name), normalizeOwnerIdentity(feat.source)])
@@ -18,8 +28,45 @@ export function hasExactFeatOptions(optionPool: readonly string[]): boolean {
   return optionPool.some((option) => option.startsWith(EXACT_FEAT_OPTION_PREFIX))
 }
 
-export function getSelectedFeatOwnerKey(kind: FeatSelectionKind): string {
+const earnedMagicInitiatePrefix = 'ordinary:magic-initiate:'
+const earnedFeatOwnerPrefix = 'selection:ordinary:slot:'
+
+export function isRevisedMagicInitiate(feat: { name: string; source?: string }) {
+  return getFeatSelectionKey(feat) === '["magic initiate","xphb"]'
+}
+
+export function getEarnedMagicInitiateId(feat: SelectedFeatIdentity) {
+  const name = normalizeOwnerIdentity(feat.className)
+  const source = normalizeOwnerIdentity(feat.classSource)
+  const level = feat.classLevel ?? 0
+  if (
+    isRevisedMagicInitiate(feat) &&
+    name &&
+    source &&
+    Number.isInteger(level) &&
+    level > 0 &&
+    level <= 20
+  )
+    return (
+      earnedMagicInitiatePrefix + JSON.stringify([name, source, level, feat.epicBoonTarget ?? ''])
+    )
+}
+
+export function hasEarnedMagicInitiateId(feat: SelectedFeatIdentity) {
+  return !!feat.id?.startsWith(earnedMagicInitiatePrefix)
+}
+
+export function getSelectedFeatOwnerKey(
+  kind: FeatSelectionKind,
+  feat?: SelectedFeatIdentity,
+): string {
+  if (kind === 'ordinary' && feat?.id && feat.id === getEarnedMagicInitiateId(feat))
+    return earnedFeatOwnerPrefix + feat.id
   return `selection:${kind}`
+}
+
+export function isEarnedFeatOwner(owner: string) {
+  return owner.startsWith(earnedFeatOwnerPrefix + earnedMagicInitiatePrefix)
 }
 
 export function getOriginFeatChoicePrefix(type: string, name: string) {
@@ -74,7 +121,8 @@ export function isFeatSetupHistoryOwner(owner: string): boolean {
   const key = owner.slice(delimiter + 1)
   return (
     delimiter > 0 &&
-    ((kind === 'selection' && (key === 'ordinary' || key === 'bonus')) ||
+    ((kind === 'selection' &&
+      (key === 'ordinary' || key === 'bonus' || isEarnedFeatOwner(owner))) ||
       (kind === 'fixed' && key === normalizeOwnerIdentity(key)) ||
       ((kind === 'class' || kind === 'choice') && Boolean(key.trim())))
   )

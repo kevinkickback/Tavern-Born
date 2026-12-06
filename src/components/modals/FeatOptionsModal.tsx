@@ -77,6 +77,7 @@ import {
 } from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
 import { getInheritedSpellAbility, resolveAdeptSpell } from '@/lib/character/inheritedFeatCasting'
+import { getRevisedMagicInitiateLists } from '@/lib/character/revisedMagicInitiate'
 import { getTotalCharacterLevel } from '@/lib/characterUtils'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { SELECTED_FEAT_ABILITY_BONUS } from '@/lib/featGrants'
@@ -938,8 +939,18 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const currentStep = allSteps[stepIndex]
   const eligibleLists = useMemo(() => {
     if (!coreSpellSetup || currentStep?.kind !== 'spellcastingClass') return undefined
+    const initiateLists =
+      activeCharacter && getCoreFeatSpellKind(feat) === 'revised-initiate'
+        ? getRevisedMagicInitiateLists(
+            activeCharacter,
+            feat,
+            calculation?.lookups.primary,
+            optionTarget,
+          )
+        : undefined
     return new Set(
       currentStep.classOptions
+        .filter(({ name }) => !initiateLists || initiateLists.includes(name))
         .filter(({ name }) =>
           deriveSpellStepsForClass(feat, name).every(({ count, chooseFilter }) => {
             const matches = createFeatSpellMatcher(chooseFilter, matchesClass, undefined, true)
@@ -949,7 +960,16 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
         )
         .map(({ name }) => name),
     )
-  }, [coreSpellSetup, currentStep, feat, matchesClass, spells])
+  }, [
+    activeCharacter,
+    calculation,
+    coreSpellSetup,
+    currentStep,
+    feat,
+    matchesClass,
+    optionTarget,
+    spells,
+  ])
   const openingValue = getStepValue(
     openingWizard.stepSels,
     openingWizard.steps.indexOf(currentStep),

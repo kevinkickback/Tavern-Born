@@ -14,7 +14,7 @@ import {
   type PrereqCharacterSnapshot,
 } from '@/lib/calculations/prerequisiteRules'
 import { applyAsiChoices } from '@/lib/provenance/applyAsiChoices'
-import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import { getFeatSelectionKey, isRevisedMagicInitiate } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeKey } from '@/lib/provenance/normalization'
 import type { Class5e, Feat5e } from '@/types/5etools'
 import type { AsiChoice, Character, Feat } from '@/types/character'
@@ -27,6 +27,7 @@ import { getCurrentEpicBoonDeclaration, getEpicBoonClaims } from './epicBoonAuth
 import { getFeatPrerequisiteEvidence } from './featPrerequisiteEvidence'
 import { getFeatSetupOwners } from './featSetupOwners'
 import { getRevisedClassFeatSlot } from './revisedClassFeatSlot'
+import { getRevisedMagicInitiateLists } from './revisedMagicInitiate'
 
 export { EPIC_BOON_LEVEL } from '@/lib/5etools/epicBoonAdvancement'
 
@@ -308,13 +309,21 @@ export function replaceEpicBoonSelection(
   const cleared = withoutEpicBoonSelection(character, slot.owner)
   if ('feat' in replacement) {
     const feat = uniqueFeat(replacement.feat, authority.feats)
+    const initiate = !!feat && isRevisedMagicInitiate(feat)
     if (
       !feat ||
       isEpicBoonAsiFeat(feat) ||
       !(isNormallySelectableFeat(feat) || feat.category === 'O' || feat.category === 'EB') ||
-      cleared.feats.some((row) => getFeatSelectionKey(row) === getFeatSelectionKey(feat)) ||
-      ((!feat.repeatable ||
-        deriveFeatOptionSteps(feat).some((step) => step.kind === 'spellcastingClass')) &&
+      (initiate &&
+        !getRevisedMagicInitiateLists(cleared, feat, {
+          ...authority.originLookups,
+          classChoiceFeatureCatalogs: authority.catalogs,
+        }).length) ||
+      (!initiate &&
+        cleared.feats.some((row) => getFeatSelectionKey(row) === getFeatSelectionKey(feat))) ||
+      (!initiate &&
+        (!feat.repeatable ||
+          deriveFeatOptionSteps(feat).some((step) => step.kind === 'spellcastingClass')) &&
         getFeatSetupOwners(cleared, authority.feats).some(
           (row) => getFeatSelectionKey(row.target) === getFeatSelectionKey(feat),
         )) ||

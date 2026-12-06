@@ -63,6 +63,7 @@ export function deriveClassicAlertInitiative(
           isExactOriginFeatChoice(current) ? saved : current,
           character,
           Object.values(lookups.backgroundsByKey ?? {}),
+          Object.values(lookups.racesByKey ?? {}),
         ).eligibleFeats.length === 1
       )
     }

@@ -763,8 +763,13 @@ export function getCreatorChoiceGroups(
     if (domain === 'feats') {
       return (
         choice.selected.length > 0 ||
-        resolveCurrentOriginFeatChoicePool(rules.feats, choice, character, rules.backgrounds)
-          .eligibleFeats.length > 0
+        resolveCurrentOriginFeatChoicePool(
+          rules.feats,
+          choice,
+          character,
+          rules.backgrounds,
+          rules.races,
+        ).eligibleFeats.length > 0
       )
     }
     if (

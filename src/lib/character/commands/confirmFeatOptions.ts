@@ -51,6 +51,7 @@ import {
   hasCompleteInheritedFeatOptions,
 } from '@/lib/character/inheritedFeatCasting'
 import type { ToolProficiencyPools } from '@/lib/character/toolProficiencyChoices'
+import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
 import type { FeatOptionTarget } from './featCommandIdentity'
@@ -94,7 +95,11 @@ export function confirmFeatOptionsCommand(
   const arcana = isArcanaFeatCastingTarget(requested)
   const coreSpellSetup = isCoreFeatSpellSetupTarget(character, requested)
   const proficiencyFeat = hasAuditedFeatProficiencyTarget(requested)
-  const needsOwner = fixed || runeShaper || inherited || arcana || coreSpellSetup || proficiencyFeat
+  const nativeHuman = character.provenance.choices.some(
+    (choice) => choice.id === requested.provenanceChoiceId && isRevisedHumanFeatAddress(choice),
+  )
+  const needsOwner =
+    fixed || runeShaper || inherited || arcana || coreSpellSetup || proficiencyFeat || nativeHuman
   const owner = needsOwner ? resolveFeatSetupOwner(character, feats, requested) : undefined
   const authority = skilled
     ? getSkilledSkillAuthority(
@@ -115,6 +120,12 @@ export function confirmFeatOptionsCommand(
     throw new RangeError(
       'This feat changed while setup was open. Reopen it to use the current choices.',
     )
+  if (
+    nativeHuman &&
+    Object.keys(selections).length &&
+    (!owner || !lookups || !hasCurrentFeatCastingOwner(character, owner, lookups))
+  )
+    throw new RangeError('Restore the current Human and Origin feat rules to change this setup.')
   if (
     coreSpellSetup &&
     Object.keys(selections).length &&

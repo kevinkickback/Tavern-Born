@@ -3,7 +3,10 @@ import { getCurrentSelectedClass } from '@/lib/5etools/earnedClassFeatureSource'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getASILevelsFromClass } from '@/lib/calculations/gameRules'
-import { isExactOriginFeatChoice } from '@/lib/provenance/featSelectionIdentity'
+import {
+  hasEarnedMagicInitiateId,
+  isExactOriginFeatChoice,
+} from '@/lib/provenance/featSelectionIdentity'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Character } from '@/types/character'
 import { getFeatSelectionKey, isSameGrantSource } from './commands/featCommandIdentity'
@@ -11,6 +14,7 @@ import { getEffectiveClassChoiceFeatureRoutes } from './effectiveClassChoiceFeat
 import { getFeatClassSlot } from './featClassSlot'
 import { getCurrentOriginFeatGrants } from './featPrerequisiteEvidence'
 import type { resolveFeatSetupOwner } from './featSetupOwners'
+import { getRevisedClassFeatSlot } from './revisedClassFeatSlot'
 
 /** Current acquisition is separate from whether the owner finished its casting setup. */
 export function hasCurrentFeatCastingOwner(
@@ -59,6 +63,7 @@ export function hasCurrentFeatCastingOwner(
         isExactOriginFeatChoice(current) ? saved : current,
         character,
         Object.values(lookups.backgroundsByKey ?? {}),
+        Object.values(lookups.racesByKey ?? {}),
       ).eligibleFeats.length === 1
     )
   }
@@ -70,6 +75,21 @@ export function hasCurrentFeatCastingOwner(
       { name: slot.className, source: slot.classSource },
       character.classProgression,
     )
+  if (slot && target.selectionKind === 'ordinary' && hasEarnedMagicInitiateId(target)) {
+    const catalogs = lookups.classChoiceFeatureCatalogs
+    return (
+      !!catalogs &&
+      !!getRevisedClassFeatSlot(
+        character,
+        {
+          name: slot.className,
+          source: slot.classSource,
+          level: slot.classLevel,
+        },
+        catalogs,
+      )?.openFeatCategories
+    )
+  }
   return (
     target.selectionKind === 'ordinary' &&
     !!slot &&

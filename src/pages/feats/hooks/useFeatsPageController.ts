@@ -40,6 +40,7 @@ import { isCoreFeatSpellSetupTarget } from '@/lib/character/coreFeatCasting'
 import { projectEpicBoonSlots } from '@/lib/character/epicBoonSlots'
 import { getFeatSetupFocusKey, getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { getFeatSetupStatus, isFeatSetupComplete } from '@/lib/character/featSetupProgress'
+import { getRevisedMagicInitiateLists } from '@/lib/character/revisedMagicInitiate'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
 import {
   getFixedFeatOptionKey,
@@ -49,14 +50,16 @@ import {
 import {
   type FeatSelectionKind,
   isExactOriginFeatChoice,
+  isRevisedMagicInitiate,
 } from '@/lib/provenance/featSelectionIdentity'
+import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
 import type { ChoiceRecord, SourceTag } from '@/lib/provenance/types'
 import { isHintDismissed, setHintDismissed } from '@/lib/storage/hints'
 import { getAsiFeatSlots } from '@/pages/build/class/model/pageUtils'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Feat5e, Spell5e } from '@/types/5etools'
-import type { Character, FeatOptionSelections } from '@/types/character'
+import type { Character, Feat, FeatOptionSelections } from '@/types/character'
 
 const FEATS_EDIT_HINT_ID = 'feats-edit-setup'
 const FEATS_EDIT_BTN_SELECTOR = '[data-feat-edit-setup-btn="true"]'
@@ -64,15 +67,11 @@ export const FEATS_HINT_WIDTH = 300
 const EMPTY_STRINGS: string[] = []
 
 export type FeatView = 'all' | 'character' | 'bonus'
-export type FeatOptionsTarget = Feat5e & {
-  grantVariant?: string
-  fixedGrant?: boolean
-  fixedSpellcastingClass?: string
-  provenanceChoiceId?: string
-  classFeatChoiceId?: string
-  selectionKind?: FeatSelectionKind
-  initialOptions?: FeatOptionSelections
-}
+export type FeatOptionsTarget = Feat5e &
+  FeatOptionTarget & {
+    fixedSpellcastingClass?: string
+    initialOptions?: FeatOptionSelections
+  }
 export type SelectedFeatIdentity = { name: string; source: string; ownerKey?: string }
 
 export function getChoiceFeatSelections(
@@ -148,14 +147,15 @@ export function useFeatsPageController() {
       isFeatOptionTargetActive(visibleCharacter, target),
     [character, visibleCharacter],
   )
-  const { backgrounds, classes, feats, spells } = useFilteredGameData()
+  const { backgrounds, classes, feats, races, spells } = useFilteredGameData()
   const getChoiceFeatData = (
     choice: ChoiceRecord,
     selection: { name: string; source?: string },
   ) => {
     const candidates =
-      character && isExactOriginFeatChoice(choice)
-        ? resolveCurrentOriginFeatChoicePool(feats, choice, character, backgrounds).eligibleFeats
+      character && (isExactOriginFeatChoice(choice) || isRevisedHumanFeatAddress(choice))
+        ? resolveCurrentOriginFeatChoicePool(feats, choice, character, backgrounds, races)
+            .eligibleFeats
         : feats
     return candidates.find(
       (feat) =>
@@ -248,7 +248,7 @@ export function useFeatsPageController() {
         return getFeatSetupStatus(
           character,
           calculationContext?.character ?? character,
-          { name: ref.name, source: ref.source, ...owner },
+          { ...ref, ...owner },
           feats as Feat5e[],
           calculationContext?.classChoices.catalogs,
           calculationContext?.lookups.primary,
@@ -476,6 +476,11 @@ export function useFeatsPageController() {
     return buildFeatModalFeats({
       availableFeats: feats.filter((feat) => {
         const key = getFeatSelectionKey(feat)
+        if (character && isRevisedMagicInitiate(feat))
+          return (
+            getRevisedMagicInitiateLists(character, feat, calculationContext?.lookups.primary)
+              .length > 0
+          )
         return (
           !strict.has(key) ||
           (!owned.has(key) && strict.get(key) === 1 && !feat.sourceIdentityConflict)
@@ -487,22 +492,11 @@ export function useFeatsPageController() {
   }, [feats, character, calculationContext])
 
   const handleRemoveFeat = useCallback(
-    (featName: string, featSource: string) => {
+    (removed: Feat) => {
       if (!character || useCharacterStore.getState().activeCharacter !== character) return
-      const remaining = (character.feats ?? [])
-        .filter(
-          (feat) =>
-            getFeatSelectionKey(feat) !==
-            getFeatSelectionKey({ name: featName, source: featSource }),
-        )
-        .map((feat) => ({ name: feat.name, source: feat.source }) as Feat5e)
+      const remaining = character.feats.filter((feat) => feat.id !== removed.id)
       replaceFeatSelections(remaining)
-      if (
-        matchesFeatCard(
-          pickedFeat,
-          toSelectedFeat({ name: featName, source: featSource, selectionKind: 'ordinary' }),
-        )
-      )
+      if (matchesFeatCard(pickedFeat, toSelectedFeat({ ...removed, selectionKind: 'ordinary' })))
         setPickedFeat(null)
     },
     [character, replaceFeatSelections, pickedFeat],
@@ -598,6 +592,7 @@ export function useFeatsPageController() {
       classFeatChoiceId?: string,
       fixedGrant?: boolean,
       selectionKind: FeatSelectionKind = 'ordinary',
+      ordinaryFeat?: Feat,
     ) => {
       if (openClassSpellSetup(featName, featSource, classFeatChoiceId)) return
       const feat5e =
@@ -614,6 +609,7 @@ export function useFeatsPageController() {
           : undefined)
       if (!feat5e) return
       const target: FeatOptionsTarget = {
+        ...ordinaryFeat,
         ...feat5e,
         grantVariant,
         fixedGrant,
@@ -673,6 +669,7 @@ export function useFeatsPageController() {
       provenanceChoiceId?: string,
       classFeatChoiceId?: string,
       fixedGrant?: boolean,
+      ordinaryFeat?: Feat,
     ) => {
       if (openClassSpellSetup(featName, featSource, classFeatChoiceId)) return
       const feat5e =
@@ -691,10 +688,13 @@ export function useFeatsPageController() {
         fixedGrant || grantVariant !== undefined
           ? character?.fixedFeatOptions?.[getFixedFeatOptionKey(featName, featSource, grantVariant)]
           : undefined
-      const existing = (visibleCharacter?.feats ?? []).find(
-        (feat) =>
-          getFeatSelectionKey(feat) === getFeatSelectionKey({ name: featName, source: featSource }),
-      )
+      const existing =
+        ordinaryFeat ??
+        (visibleCharacter?.feats ?? []).find(
+          (feat) =>
+            getFeatSelectionKey(feat) ===
+            getFeatSelectionKey({ name: featName, source: featSource }),
+        )
       const choiceOptions = provenanceChoiceId
         ? character?.provenance?.choices
             .find((choice) => choice.domain === 'feats' && choice.id === provenanceChoiceId)
@@ -724,6 +724,7 @@ export function useFeatsPageController() {
       const editingFeat = feat5e ?? { name: featName, source: featSource, entries: [] }
       setFeatEditCandidate({
         feat5e: {
+          ...ordinaryFeat,
           ...editingFeat,
           grantVariant,
           fixedGrant,
@@ -813,7 +814,7 @@ export function useFeatsPageController() {
             )
             return data ? hasFeatOptions(data) : false
           })
-          .map(getFeatSelectionKey),
+          .map(({ id }) => id),
       ),
     [visibleCharacter?.feats, feats, isSetupComplete],
   )

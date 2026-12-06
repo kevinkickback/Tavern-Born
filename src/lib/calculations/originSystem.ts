@@ -6,7 +6,10 @@ import {
   getClassicFixedBackgroundFeat,
   getStrixhavenStudentCollege,
 } from '@/lib/5etools/classicBackgroundFeatRules'
+import { getRevisedHumanFeatGrant } from '@/lib/5etools/revisedHumanFeatRules'
 import { hasRaceAbilityOriginGrants } from '@/lib/provenance/raceOwnership'
+import { hasInvalidRevisedRacialFeatGrants } from '@/lib/provenance/revisedHumanFeatIdentity'
+import type { ProvenanceLedger } from '@/lib/provenance/types'
 import type { Background5e, Race5e } from '@/types/5etools'
 import type { OriginSystem } from '@/types/character'
 import {
@@ -81,9 +84,12 @@ export function normalizeRaceSelectionForOriginSystem(
   }
 
   if (originSystem === '2024') {
+    const parent = getRaceSelectionParent(race, subrace)
+    const nativeFeat = !subrace && getRevisedHumanFeatGrant(parent)
     return {
       race: {
-        ...(stripRaceOriginBenefits(getRaceSelectionParent(race, subrace)) as OriginNormalizedRace),
+        ...(stripRaceOriginBenefits(parent) as OriginNormalizedRace),
+        ...(nativeFeat && { feats: nativeFeat }),
         _tavernBornSuppressFlexibleAsi: true,
       },
       subrace: subrace
@@ -166,33 +172,16 @@ export function countOriginFeatUnits(ledger: {
   return fixedBackgroundFeats + backgroundFeatChoices
 }
 
-type OriginInvariantLedger = {
-  proficiencies: {
-    languages: Record<string, Array<{ sourceType?: string; sourceName?: string }>>
-  }
-  abilityBonuses: Array<{ sourceTag: { sourceType?: string } }>
-  feats: Record<string, Array<{ sourceType?: string; grantType?: string }>>
-  choices: Array<{
-    domain: string
-    chooseCount: number
-    sourceTag: { sourceType?: string; sourceName?: string }
-  }>
-}
+type OriginInvariantLedger = Pick<
+  ProvenanceLedger,
+  'proficiencies' | 'abilityBonuses' | 'feats' | 'choices'
+>
 
 export function ensureRaceOriginInvariants(
   ledger: OriginInvariantLedger,
   originSystem: OriginSystem,
 ): void {
   if (originSystem !== '2024') return
-  const hasRaceFeatBenefits =
-    Object.values(ledger.feats).some((tags) =>
-      tags.some((tag) => tag.sourceType === 'race' || tag.sourceType === 'subrace'),
-    ) ||
-    ledger.choices.some(
-      (choice) =>
-        choice.domain === 'feats' &&
-        (choice.sourceTag.sourceType === 'race' || choice.sourceTag.sourceType === 'subrace'),
-    )
   const hasRaceLanguageBenefits = Object.values(ledger.proficiencies.languages)
     .flat()
     .some((tag) => tag.sourceType === 'race' || tag.sourceType === 'subrace')
@@ -200,8 +189,8 @@ export function ensureRaceOriginInvariants(
   if (hasRaceAbilityOriginGrants(ledger)) {
     throw new Error('2024 origin system cannot retain race or subrace ability-score origin grants.')
   }
-  if (hasRaceFeatBenefits) {
-    throw new Error('2024 origin system cannot retain race or subrace origin feats.')
+  if (hasInvalidRevisedRacialFeatGrants(ledger)) {
+    throw new Error('The revised Human Origin feat must match its exact species choice.')
   }
   if (hasRaceLanguageBenefits) {
     throw new Error('2024 origin system cannot retain race or subrace language grants.')

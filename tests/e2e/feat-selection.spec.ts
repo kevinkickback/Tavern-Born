@@ -804,6 +804,274 @@ for (const [edition, core] of [
   })
 }
 
+test('revised Magic Initiate can use a second earned slot and remove just that copy', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/spells/spells-xphb.json'), 'Configured 5etools data is required')
+  const read = (path: string) => JSON.parse(readFileSync(`data/${path}.json`, 'utf8'))
+  const path = 'class/class-fighter.json'
+  const fighter = parseClassDocument(read('class/class-fighter'), path)
+  const sage = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).find(
+    ({ name, source }) => name === 'Sage' && source === 'XPHB',
+  )!
+  const initiate = parseFeats(read('feats')).find(
+    ({ name, source }) => name === 'Magic Initiate' && source === 'XPHB',
+  )!
+  const human = (
+    parseRaces(read('races'), { deferResolutionErrors: true }) as GameData['races']
+  ).find(({ name, source }) => name === 'Human' && source === 'XPHB')!
+  const chosen = [
+    'Druidcraft',
+    'Shillelagh',
+    'Goodberry',
+    'Sacred Flame',
+    'Thaumaturgy',
+    'Bless',
+    'Fire Bolt',
+    'Mage Hand',
+    'Magic Missile',
+  ]
+  const spells = parseSpells(
+    read('spells/spells-xphb').spell.filter(({ name }: { name: string }) => chosen.includes(name)),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const base = makeCharacterFixture({
+    name: 'Two Magic Initiates',
+    originSystem: '2024',
+    allowedSources: ['XPHB'],
+    raceSource: 'XPHB',
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 6 }],
+  })
+  const ancestry = applyCharacterCommandResult(
+    base,
+    applyRaceSelectionCommand(base, base.provenance, human, undefined, 0, () => []),
+  )
+  const scholar = applyCharacterCommandResult(
+    ancestry,
+    applyBackgroundSelectionCommand(ancestry, ancestry.provenance, sage, [], new Map()),
+  )
+  const first = applyCharacterCommandResult(
+    scholar,
+    replaceFeatSelectionsCommand(scholar, scholar.provenance, [
+      {
+        name: initiate.name,
+        source: 'XPHB',
+        className: 'Fighter',
+        classSource: 'XPHB',
+        classLevel: 4,
+      },
+    ]),
+  )
+  const character = characterPersistenceSchema.parse(
+    applyCharacterCommandResult(
+      first,
+      editFeatOptionsCommand(
+        first,
+        first.provenance,
+        { ...first.feats[0], selectionKind: 'ordinary' },
+        {},
+        {
+          spellcastingClass: 'Druid Spells',
+          spellcastingAbility: 'wis',
+          spells: ['Druidcraft|XPHB', 'Shillelagh|XPHB', 'Goodberry|XPHB'],
+        },
+        spells,
+      ),
+    ),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'revised-magic-initiate-repeat',
+    characters: [character],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      feats: [initiate],
+      backgrounds: [sage],
+      races: [human],
+      spells,
+      classes: fighter.classes as Class5e[],
+      classFeatures: fighter.classFeatures as ClassFeature[],
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', year: 2024, group: 'core' },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.goto('/#/feats')
+  await page.getByRole('button', { name: 'Add Feat', exact: true }).click()
+  await page.getByRole('button', { name: 'Choose an ASI Feat' }).click()
+  const picker = page.getByRole('dialog', { name: /Select ASI Feat · Fighter · Level 6/ })
+  await picker.locator('button[aria-pressed]').filter({ hasText: 'Magic Initiate' }).click()
+  await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Configure: Magic Initiate' })
+  const next = setup.getByRole('button', { name: 'Next', exact: true })
+  await setup.getByRole('combobox').click()
+  await expect(page.getByRole('option', { name: 'Wizard Spells' })).toBeDisabled()
+  await expect(page.getByRole('option', { name: 'Druid Spells' })).toBeDisabled()
+  await page.getByRole('option', { name: 'Cleric Spells' }).click()
+  await next.click()
+  await setup.getByRole('checkbox', { name: /^Sacred Flame/ }).check()
+  await setup.getByRole('checkbox', { name: /^Thaumaturgy/ }).check()
+  await next.click()
+  await setup.getByRole('checkbox', { name: /^Bless/ }).check()
+  await next.click()
+  await setup.getByRole('button', { name: 'Charisma', exact: true }).click()
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(setup).toBeHidden()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  await page.goto('/')
+  await selectCharacterFromHome(page, character.name)
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(
+    saved.feats.map(({ classLevel, options }) => [classLevel, options?.spellcastingAbility]),
+  ).toEqual([
+    [4, 'wis'],
+    [6, 'cha'],
+  ])
+  await page.goto('/#/feats')
+  const second = page
+    .locator('[data-slot="feat-tile"]')
+    .filter({ hasText: 'ASI · Fighter · Level 6' })
+  await second.getByRole('button', { name: 'Remove Magic Initiate' }).click()
+  await page
+    .getByRole('alertdialog', { name: 'Remove Magic Initiate?' })
+    .getByRole('button', { name: 'Remove Feat', exact: true })
+    .click()
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [removed] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(removed.feats).toEqual([saved.feats[0]])
+  expect(removed.provenance.spells.bless).toBeUndefined()
+})
+
+test('reopening an older revised Human restores Versatile and only its own feat follows a species change', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/spells/spells-xphb.json'), 'Configured 5etools data is required')
+  const read = (path: string) => JSON.parse(readFileSync(`data/${path}.json`, 'utf8'))
+  const path = 'class/class-fighter.json'
+  const fighter = parseClassDocument(read('class/class-fighter'), path)
+  const races = (
+    parseRaces(read('races'), { deferResolutionErrors: true }) as GameData['races']
+  ).filter(({ name, source }) => ['Human', 'Elf'].includes(name) && source === 'XPHB')
+  const sage = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).find(
+    ({ name, source }) => name === 'Sage' && source === 'XPHB',
+  )!
+  const feats = parseFeats(read('feats')).filter(
+    ({ name, source }) => ['Magic Initiate', 'Ritual Caster'].includes(name) && source === 'XPHB',
+  )
+  const picks = ['Druidcraft', 'Shillelagh', 'Goodberry', 'Fire Bolt', 'Mage Hand', 'Magic Missile']
+  const spells = parseSpells(
+    read('spells/spells-xphb').spell.filter(({ name }: { name: string }) => picks.includes(name)),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const base = makeCharacterFixture({
+    name: 'Human Versatile Recovery',
+    originSystem: '2024',
+    raceSource: 'XPHB',
+    raceSize: 'S',
+    allowedSources: ['XPHB'],
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 1 }],
+  })
+  const scholar = applyCharacterCommandResult(
+    base,
+    applyBackgroundSelectionCommand(base, base.provenance, sage, [], new Map()),
+  )
+  const character = characterPersistenceSchema.parse(
+    applyCharacterCommandResult(
+      scholar,
+      editFeatOptionsCommand(
+        scholar,
+        scholar.provenance,
+        { name: 'Magic Initiate', source: 'XPHB', fixedGrant: true, grantVariant: 'wizard' },
+        {},
+        {
+          spellcastingClass: 'Wizard Spells',
+          spellcastingAbility: 'int',
+          spells: ['Fire Bolt|XPHB', 'Mage Hand|XPHB', 'Magic Missile|XPHB'],
+        },
+        spells,
+      ),
+    ),
+  )
+  expect(character.provenance.choices.some(({ id }) => id === 'race:human:feats:category:0')).toBe(
+    false,
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'revised-human-versatile-recovery',
+    characters: [character],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      races,
+      feats,
+      backgrounds: [sage],
+      spells,
+      classes: fighter.classes as Class5e[],
+      classFeatures: fighter.classFeatures as ClassFeature[],
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', year: 2024, group: 'core' },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.goto('/#/build/race')
+  await page.getByRole('button', { name: 'Choose Origin feat', exact: true }).click()
+  const picker = page.getByRole('dialog', { name: 'Select Feats' })
+  await expect(picker.getByText('Ritual Caster', { exact: true })).toHaveCount(0)
+  await picker.locator('button[aria-pressed]').filter({ hasText: 'Magic Initiate' }).click()
+  await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Configure: Magic Initiate' })
+  const next = setup.getByRole('button', { name: 'Next', exact: true })
+  await setup.getByRole('combobox').click()
+  await expect(page.getByRole('option', { name: 'Wizard Spells' })).toBeDisabled()
+  await page.getByRole('option', { name: 'Druid Spells' }).click()
+  await next.click()
+  await setup.getByRole('checkbox', { name: /^Druidcraft/ }).check()
+  await setup.getByRole('checkbox', { name: /^Shillelagh/ }).check()
+  await next.click()
+  await setup.getByRole('checkbox', { name: /^Goodberry/ }).check()
+  await next.click()
+  await setup.getByRole('button', { name: 'Wisdom', exact: true }).click()
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(setup).toBeHidden()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  await page.goto('/')
+  await selectCharacterFromHome(page, character.name)
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.raceSize).toBe('S')
+  expect(saved.provenance.choices).toContainEqual(
+    expect.objectContaining({
+      id: 'race:human:feats:category:0',
+      optionPool: ['category:O'],
+      selectedRefs: [
+        expect.objectContaining({
+          name: 'Magic Initiate',
+          source: 'XPHB',
+          options: expect.objectContaining({ spellcastingClass: 'Druid Spells' }),
+        }),
+      ],
+    }),
+  )
+  await page.goto('/#/build/race')
+  await page.getByRole('button', { name: 'Elf', exact: true }).click()
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [changed] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(changed.race).toBe('Elf')
+  expect(changed.provenance.choices.some(({ id }) => id === 'race:human:feats:category:0')).toBe(
+    false,
+  )
+  expect(changed.provenance.spells.goodberry).toBeUndefined()
+  expect(changed.fixedFeatOptions).toEqual(saved.fixedFeatOptions)
+})
+
 test('feat tiles align with different sources, tags and setup actions', async ({ page }, info) => {
   const fighterPath = 'resources/srd/data/class/class-fighter.json'
   const fighter = parseClassDocument(JSON.parse(readFileSync(fighterPath, 'utf8')), fighterPath)

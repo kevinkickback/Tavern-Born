@@ -8,6 +8,7 @@ import {
 } from '@/lib/calculations/spellIdentity'
 import {
   getFeatSelectionKey,
+  isEarnedFeatOwner,
   isFeatSetupHistoryOwner,
   isOriginFeatHistoryOwner,
 } from '@/lib/provenance/featSelectionIdentity'
@@ -52,7 +53,7 @@ function featAddress(character: Character, target: SetupOwner['target']): Addres
   if (!isFeatSetupHistoryOwner(owner)) return
   const feat = { name: target.name, source: target.source }
   const slot =
-    owner === 'selection:ordinary' || owner.startsWith('class:')
+    owner === 'selection:ordinary' || isEarnedFeatOwner(owner) || owner.startsWith('class:')
       ? getClassAdvancementHistorySlot(target, target.classLevel)
       : undefined
   if (owner.startsWith('class:') && !matchesClassFeatSetupSlot(owner, slot)) return

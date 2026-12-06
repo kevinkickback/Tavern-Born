@@ -69,11 +69,15 @@ import {
   isClassicBackgroundFeatGrant,
   resolveCurrentClassicBackgroundFeat,
 } from '@/lib/character/classicBackgroundFeatAuthority'
-import { isSameGrantSource } from '@/lib/character/commands/featCommandIdentity'
+import {
+  getFeatOptionOwnerKey,
+  isSameGrantSource,
+} from '@/lib/character/commands/featCommandIdentity'
 import { getCompanionSelectionStates } from '@/lib/character/companionSelections'
 import { isDeclaredRevisedInvocationOption } from '@/lib/character/declaredInvocationPrerequisites'
 import { getEffectiveClassChoiceFeatureRoutes } from '@/lib/character/effectiveClassChoiceFeatures'
 import { getCurrentOriginFeatGrants } from '@/lib/character/featPrerequisiteEvidence'
+import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import {
   getFeatureOptionSelectionStates,
   summarizeFeatureOptionSelectionGroups,
@@ -96,10 +100,11 @@ import {
 } from '@/lib/characterUtils'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { renderEntriesToText } from '@/lib/entryText'
-import { resolveFixedFeatGrant } from '@/lib/featGrants'
+import { getFixedSpellcastingClass, resolveFixedFeatGrant } from '@/lib/featGrants'
 import {
   getFeatSelectionKey,
   isExactOriginFeatChoice,
+  isRevisedMagicInitiate,
 } from '@/lib/provenance/featSelectionIdentity'
 import { toDisplayName } from '@/lib/provenance/normalization'
 import type {
@@ -902,18 +907,22 @@ function getSheetFeats(
     stoneThrow?.attackBonus != null && stoneThrow.save && throwDamage
       ? `Stone Throw: ${formatModifier(stoneThrow.attackBonus)} to hit, ${stoneThrow.range}, ${throwDamage.dice} ${throwDamage.damageType}, DC ${stoneThrow.save.dc} Strength on hit, ${stoneThrow.recharge?.note} per long rest.`
       : ''
+  const isRepeatInitiate = (feat: { name: string; source?: string }) =>
+    character.originSystem === '2024' && isRevisedMagicInitiate(feat)
   const selected: CharacterSheetViewModel['feats'] = [
     ...(character.feats ?? []),
     ...(character.specialFeats ?? []),
     ...(character.classFeatChoices ?? []).flatMap((choice) => choice.feats),
-  ].map((feat) => {
-    const rules =
-      feat.description?.trim() ||
-      renderEntriesToText(resolveFeatReference(feat, sheetLookups)?.entries)
-    const summary =
-      isStoneGiantKeenness(feat) && [cavernousSummary, throwSummary].filter(Boolean).join(' ')
-    return { ...feat, description: summary ? `${summary}\n\n${rules}` : rules }
-  })
+  ]
+    .filter((feat) => !isRepeatInitiate(feat))
+    .map((feat) => {
+      const rules =
+        feat.description?.trim() ||
+        renderEntriesToText(resolveFeatReference(feat, sheetLookups)?.entries)
+      const summary =
+        isStoneGiantKeenness(feat) && [cavernousSummary, throwSummary].filter(Boolean).join(' ')
+      return { ...feat, description: summary ? `${summary}\n\n${rules}` : rules }
+    })
   const seen = new Set(selected.map(getFeatSelectionKey))
   const catalog = Object.values(sheetLookups.featsByKey ?? {})
   const currentFeats = Object.values(currentLookups.featsByKey ?? {})
@@ -958,6 +967,7 @@ function getSheetFeats(
       const { sourceType, grantType, grantSource } = tag
       if (grantType !== 'fixed' || !grantSource?.trim()) continue
       if (!ORIGIN_FEAT_OWNERS.has(sourceType)) continue
+      if (isRepeatInitiate({ name, source: grantSource })) continue
       const key = getFeatSelectionKey({ name, source: grantSource })
       if (seen.has(key) && key !== liveStrikeKey && key !== liveInfusionKey) continue
       const { feat, source } = resolveFixedFeatGrant(catalog, name, tag)
@@ -1019,10 +1029,12 @@ function getSheetFeats(
           currentChoice,
           character,
           Object.values(currentLookups.backgroundsByKey ?? {}),
+          Object.values(currentLookups.racesByKey ?? {}),
         ).eligibleFeats
       : []
     for (const reference of choice.selectedRefs ?? []) {
       if (!reference.name.trim() || !reference.source?.trim()) continue
+      if (isRepeatInitiate(reference)) continue
       const key = getFeatSelectionKey(reference)
       if (seen.has(key)) continue
       const matches = eligible.filter((feat) => getFeatSelectionKey(feat) === key)
@@ -1040,6 +1052,27 @@ function getSheetFeats(
       )
     }
   }
+  const initiateOwners = new Set<string>()
+  let initiateRules = ''
+  for (const { target, options, data } of getFeatSetupOwners(character, currentFeats)) {
+    if (!isRepeatInitiate(target)) continue
+    const key = getFeatOptionOwnerKey(target)
+    if (!key || initiateOwners.has(key)) continue
+    initiateOwners.add(key)
+    const list =
+      options?.spellcastingClass ??
+      (target.fixedGrant && data ? getFixedSpellcastingClass(data, target.grantVariant) : undefined)
+    initiateRules ||= renderEntriesToText(data?.entries)
+    selected.push({
+      id: `feat:magic-initiate:${key}`,
+      name: 'Magic Initiate',
+      source: target.source,
+      selectedBenefit: list?.replace(/ Spells$/, ''),
+      description: '',
+    })
+  }
+  if (initiateOwners.size && initiateRules)
+    selected[selected.length - 1].description = initiateRules
   if (quickRitual) {
     const key = getFeatSelectionKey({ name: 'Ritual Caster', source: 'XPHB' })
     const caster = selected.find((feat) => getFeatSelectionKey(feat) === key)

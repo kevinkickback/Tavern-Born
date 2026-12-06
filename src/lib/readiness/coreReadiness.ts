@@ -44,6 +44,7 @@ import {
   isExactOriginFeatChoice,
 } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeGenericToolChoice } from '@/lib/provenance/normalization'
+import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
 import type { ChoiceRecord } from '@/lib/provenance/types'
 import type { Feat5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
@@ -168,12 +169,14 @@ function isUnavailableExactOriginFeatChoice(
   choice: ChoiceRecord,
   originLookups: EntityLookupSet | undefined,
 ) {
-  if (!originLookups || !isExactOriginFeatChoice(choice)) return false
+  if (!originLookups || (!isExactOriginFeatChoice(choice) && !isRevisedHumanFeatAddress(choice)))
+    return false
   const { eligibleFeats } = resolveCurrentOriginFeatChoicePool(
     Object.values(originLookups.featsByKey ?? {}),
     choice,
     character,
     Object.values(originLookups.backgroundsByKey ?? {}),
+    Object.values(originLookups.racesByKey ?? {}),
   )
   return (
     eligibleFeats.length === 0 ||

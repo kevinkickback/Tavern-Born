@@ -51,7 +51,15 @@ interface FeatSetupOwner {
 
 /** Current selected owners, including retained source-unavailable setup; no name-only borrowing. */
 export function getFeatSetupOwners(
-  character: Character,
+  character: Pick<
+    Character,
+    | 'feats'
+    | 'specialFeats'
+    | 'classFeatChoices'
+    | 'classProgression'
+    | 'provenance'
+    | 'fixedFeatOptions'
+  >,
   feats: readonly Feat5e[],
 ): FeatSetupOwner[] {
   const rows: FeatSetupOwner[] = []

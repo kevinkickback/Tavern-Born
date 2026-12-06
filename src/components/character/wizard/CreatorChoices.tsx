@@ -28,6 +28,7 @@ import {
   isExactOriginFeatChoice,
 } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeKey } from '@/lib/provenance/normalization'
+import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
 import { NativeRacialSpellControls } from '@/pages/spells/components/NativeRacialSpellControls'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -169,9 +170,17 @@ export function CreatorChoices({
   )
   const featPool =
     openingFeat &&
-    resolveCurrentOriginFeatChoicePool(rules.feats, openingFeat, character, rules.backgrounds)
+    resolveCurrentOriginFeatChoicePool(
+      rules.feats,
+      openingFeat,
+      character,
+      rules.backgrounds,
+      rules.races,
+    )
   const activeFeat =
-    openingFeat && isExactOriginFeatChoice(openingFeat) && !featPool?.eligibleFeats.length
+    openingFeat &&
+    (isExactOriginFeatChoice(openingFeat) || isRevisedHumanFeatAddress(openingFeat)) &&
+    !featPool?.eligibleFeats.length
       ? undefined
       : openingFeat
   const snapshot = buildPrerequisiteSnapshot({
@@ -203,10 +212,16 @@ export function CreatorChoices({
         const owner = `${sourceTag.sourceName}${sourceTag.sourceRef ? ` (${sourceTag.sourceRef})` : ''}`
         if (domain === 'feats') {
           const existing = getFeatChoiceSelectedRefs(choice)[0]
-          const exactPool = isExactOriginFeatChoice(choice)
-            ? resolveCurrentOriginFeatChoicePool(rules.feats, choice, character, rules.backgrounds)
-                .eligibleFeats
-            : undefined
+          const exactPool =
+            isExactOriginFeatChoice(choice) || isRevisedHumanFeatAddress(choice)
+              ? resolveCurrentOriginFeatChoicePool(
+                  rules.feats,
+                  choice,
+                  character,
+                  rules.backgrounds,
+                  rules.races,
+                ).eligibleFeats
+              : undefined
           const selectedRules =
             existing &&
             (exactPool ?? rules.feats).find(

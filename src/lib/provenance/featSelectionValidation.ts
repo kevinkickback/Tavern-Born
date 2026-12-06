@@ -21,8 +21,14 @@ import {
 } from '@/lib/character/commands/featCommandIdentity'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import type { Character, FeatOptionSelections } from '@/types/character'
-import { getFeatSelectionKey, getSelectedFeatOwnerKey } from './featSelectionIdentity'
+import {
+  getEarnedMagicInitiateId,
+  getFeatSelectionKey,
+  getSelectedFeatOwnerKey,
+  hasEarnedMagicInitiateId,
+} from './featSelectionIdentity'
 import { normalizeKey, normalizeOwnerIdentity } from './normalization'
+import { hasInvalidRevisedRacialFeatGrants } from './revisedHumanFeatIdentity'
 import type { SourceTag } from './types'
 
 type Path = Array<string | number>
@@ -47,6 +53,8 @@ export function getRepeatedFeatOptionDomains(options: FeatOptionSelections | und
 /** Catalog-independent admission of selected-copy setup and its reversible benefits. */
 export function getInvalidFeatSelectionPaths(character: Character): Path[] {
   const invalid: Path[] = []
+  if (character.originSystem === '2024' && hasInvalidRevisedRacialFeatGrants(character.provenance))
+    invalid.push(['provenance', 'feats'])
   const owners = new Map<string, Owner>()
   const ownerKey = (kind: string, feat: { name: string; source?: string }) =>
     JSON.stringify([kind, getFeatSelectionKey(feat)])
@@ -77,12 +85,23 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
     ['specialFeats', 'bonus'],
   ] as const) {
     const ids = new Set<string>()
+    const earnedSlots = new Set<string>()
     for (const [index, feat] of (character[field] ?? []).entries()) {
-      const key = ownerKey(getSelectedFeatOwnerKey(kind), feat)
+      const key = ownerKey(getSelectedFeatOwnerKey(kind, feat), feat)
       const path: Path = [field, index]
       if (owners.has(key) || ids.has(feat.id) || !feat.name.trim() || !feat.source.trim())
         invalid.push(path)
       ids.add(feat.id)
+      const slotId = kind === 'ordinary' ? getEarnedMagicInitiateId(feat) : undefined
+      if (
+        hasEarnedMagicInitiateId(feat) &&
+        (character.originSystem !== '2024' || feat.id !== slotId)
+      )
+        invalid.push(path)
+      if (slotId) {
+        if (earnedSlots.has(slotId)) invalid.push(path)
+        earnedSlots.add(slotId)
+      }
       const owner: Owner = { expected: new Set(), seen: new Set(), markers: 0, path }
       owners.set(key, owner)
       for (const domain of getRepeatedFeatOptionDomains(feat.options))

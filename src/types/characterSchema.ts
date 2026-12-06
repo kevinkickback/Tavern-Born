@@ -45,7 +45,10 @@ import {
 import { raceHistoryAddress } from '@/lib/character/originChoiceHistory'
 import { isReservedProficiencyCheckNoteId } from '@/lib/provenance/conditionalProficiencyIdentity'
 import {
+  getEarnedMagicInitiateId,
   getFeatSelectionKey,
+  getSelectedFeatOwnerKey,
+  isEarnedFeatOwner,
   isFeatSetupHistoryOwner,
   isOriginFeatHistoryOwner,
 } from '@/lib/provenance/featSelectionIdentity'
@@ -921,9 +924,20 @@ const featSetupHistoryEntry = playerHistoryBase
     const originMatches = owner.startsWith('choice:')
       ? !!origin && isOriginFeatHistoryOwner(owner, origin)
       : origin === undefined
+    const earned = slot && {
+      ...feat,
+      className: slot.name,
+      classSource: slot.source,
+      classLevel: slot.level,
+      epicBoonTarget: slot.epicBoonTarget,
+    }
     const slotMatches = owner.startsWith('class:')
       ? matchesClassFeatSetupSlot(owner, slot)
-      : !slot || owner === 'selection:ordinary'
+      : isEarnedFeatOwner(owner)
+        ? !!earned &&
+          owner ===
+            getSelectedFeatOwnerKey('ordinary', { ...earned, id: getEarnedMagicInitiateId(earned) })
+        : !slot || owner === 'selection:ordinary'
     return (
       originMatches &&
       slotMatches &&

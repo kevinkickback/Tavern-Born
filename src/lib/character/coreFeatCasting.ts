@@ -35,6 +35,7 @@ import {
 import { hasCurrentFeatCastingOwner } from './featCastingOwner'
 import { getFeatSetupOwners } from './featSetupOwners'
 import { isPlainSpellReference } from './managedClassSpellIdentity'
+import { getRevisedMagicInitiateLists } from './revisedMagicInitiate'
 
 export function isCoreFeatSpellListOption(
   character: Character,
@@ -189,6 +190,13 @@ export function resolveCoreFeatSpellCasting(
     ? normalizeOwnerIdentity(getFixedSpellcastingClass(feat, target.grantVariant))
     : undefined
   if (!isRevisedRitual && (!list || (fixedList && fixedList !== name))) return
+  if (
+    isRevisedInitiate &&
+    !getRevisedMagicInitiateLists(character, feat, lookups, target).some(
+      (label) => normalizeOwnerIdentity(label) === name,
+    )
+  )
+    return
   const ability = isRevisedRitual
     ? coreFeatCastingAbilities.find(
         (score) => normalizeAbilityName(score) === normalizeAbilityName(options.abilityScore ?? ''),
@@ -322,7 +330,10 @@ export function projectCoreFeatSpells(
         profile: {
           id,
           type: 'special',
-          label: data.name,
+          label:
+            kind === 'revised-initiate' && 'spellList' in casting
+              ? `${data.name} (${casting.spellList})`
+              : data.name,
           castingAbility: ability,
           cantrips,
           spellsKnown: prepared ? [] : leveled,
