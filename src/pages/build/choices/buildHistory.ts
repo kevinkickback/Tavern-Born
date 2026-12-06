@@ -150,12 +150,16 @@ function featSetup(value: FeatSetupHistoryChange['before']) {
     value.optionalFeatures?.length
       ? `${value.maneuverAbility ? 'Maneuvers' : 'Optional features'}: ${list(value.optionalFeatures.map(spellRef))}`
       : undefined,
-    ...(value.optionalFeatureFollowUps ?? []).map(({ parent, choices, ability: modifier }) =>
-      list([
-        spellRef(parent),
-        ...choices.map(spellRef),
-        modifier && `Maneuver DC: ${ability(modifier)}`,
-      ]),
+    ...(value.optionalFeatureFollowUps ?? []).map(
+      ({ parent, choices, copiedRituals, ability: modifier }) =>
+        list([
+          spellRef(parent),
+          ...choices.map(spellRef),
+          copiedRituals?.length
+            ? `Copied rituals: ${list(copiedRituals.map(spellRef))}`
+            : undefined,
+          modifier && `Maneuver DC: ${ability(modifier)}`,
+        ]),
     ),
     value.maneuverAbility &&
       `Maneuver DC: ${ability(value.maneuverAbility === 'str' ? 'strength' : 'dexterity')}`,

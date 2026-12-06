@@ -72,6 +72,7 @@ import {
   hasCompleteInheritedFeatOptions,
 } from '@/lib/character/inheritedFeatCasting'
 import {
+  areOptionalFeatureRitualCopiesSelectable,
   getOptionalFeatureFollowUp,
   resolveOptionalFeatureFollowUp,
 } from '@/lib/character/optionalFeatureChoices'
@@ -187,6 +188,7 @@ export function confirmFeatOptionsCommand(
       owner?.data && current?.optionalFeatureReplacements?.length
         ? getCurrentExchangedFeatOptionSetup(effectiveCharacter, owner.data, current, rulesCatalogs)
         : undefined
+    const savedFollowUps = repair?.followUps ?? current?.optionalFeatureFollowUps
     if (
       !rule ||
       !owner?.data ||
@@ -200,7 +202,13 @@ export function confirmFeatOptionsCommand(
           repair && getFeatOptionReplacementFor(choice.parent, repair.replacements),
           rulesCatalogs,
         )
-        return !resolveOptionalFeatureFollowUp(followUp, choice)?.complete
+        const saved = savedFollowUps?.find(
+          ({ parent }) => getSpellReferenceKey(parent) === getSpellReferenceKey(choice.parent),
+        )
+        return (
+          !resolveOptionalFeatureFollowUp(followUp, choice)?.complete ||
+          !areOptionalFeatureRitualCopiesSelectable(followUp, choice, saved)
+        )
       }) ||
       !getFeatOptionalFeatureSetup(
         effectiveCharacter,

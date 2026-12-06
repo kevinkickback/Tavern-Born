@@ -1478,14 +1478,24 @@ const classChoiceIdSchema = z
   .refine((id) => !isEpicBoonMirrorId(id), 'Epic Boons require the level-19 advancement slot.')
 
 const exactOptionReferenceSchema = z.string().refine(isPlainSpellReference)
-const optionalFeatureFollowUpSchema = z.strictObject({
-  parent: exactOptionReferenceSchema,
-  choices: z
-    .array(exactOptionReferenceSchema)
-    .min(1)
-    .refine((choices) => new Set(choices.map(getSpellNameKey)).size === choices.length),
-  ability: z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha']).optional(),
-})
+const optionalFeatureFollowUpSchema = z
+  .strictObject({
+    parent: exactOptionReferenceSchema,
+    choices: z
+      .array(exactOptionReferenceSchema)
+      .min(1)
+      .refine((choices) => new Set(choices.map(getSpellNameKey)).size === choices.length),
+    ability: z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha']).optional(),
+    copiedRituals: z.array(exactOptionReferenceSchema).min(1).optional(),
+  })
+  .refine(({ choices, copiedRituals, ability }) => {
+    if (!copiedRituals) return true
+    return (
+      !ability &&
+      new Set([...choices, ...copiedRituals].map(getSpellNameKey)).size ===
+        choices.length + copiedRituals.length
+    )
+  }, 'Copied rituals must be distinct from the initial selections.')
 
 const characterClassChoiceOptionSchema = z
   .object({

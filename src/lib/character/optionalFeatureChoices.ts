@@ -112,6 +112,15 @@ export function resolveOptionalFeatureFollowUp(
     getSpellReferenceKey(followUp.parent) !== getSpellReferenceKey(choice.parent)
   )
     return
+  if (
+    choice.copiedRituals?.length &&
+    (followUp.kind !== 'invocation-spells' ||
+      followUp.usage !== 'ritual' ||
+      !choice.copiedRituals.every(isPlainSpellReference) ||
+      new Set([...choice.choices, ...choice.copiedRituals].map(getSpellNameKey)).size !==
+        choice.choices.length + choice.copiedRituals.length)
+  )
+    return
   if (followUp.kind === 'invocation-spells') {
     const total = followUp.groups.reduce((count, group) => count + group.count, 0)
     if (
@@ -135,4 +144,28 @@ export function resolveOptionalFeatureFollowUp(
   }
   if (!followUp.rule.abilities.some((ability) => ability === choice.ability)) return
   return resolveFeatOptionalFeatureSelections(choice.choices, followUp.rule.count, followUp.pool)
+}
+
+export function getOptionalFeatureRitualCopyPool(
+  followUp: ReturnType<typeof getOptionalFeatureFollowUp>,
+  initial: readonly string[],
+) {
+  if (followUp?.kind !== 'invocation-spells' || followUp.usage !== 'ritual') return []
+  const chosen = new Set(initial.map(getSpellNameKey))
+  return (
+    followUp.transcription?.pool.filter((spell) => !chosen.has(getSpellNameKey(spell.name))) ?? []
+  )
+}
+
+export function areOptionalFeatureRitualCopiesSelectable(
+  followUp: ReturnType<typeof getOptionalFeatureFollowUp>,
+  choice: OptionalFeatureFollowUpSelection | undefined,
+  saved?: OptionalFeatureFollowUpSelection,
+) {
+  if (!choice?.copiedRituals?.length) return true
+  const pool = getOptionalFeatureRitualCopyPool(followUp, choice.choices)
+  const known = new Set(pool.map((spell) => getSpellReferenceKey(spell.name, spell.source)))
+  if (saved && getSpellReferenceKey(saved.parent) === getSpellReferenceKey(choice.parent))
+    for (const reference of saved.copiedRituals ?? []) known.add(getSpellReferenceKey(reference))
+  return choice.copiedRituals.every((reference) => known.has(getSpellReferenceKey(reference)))
 }

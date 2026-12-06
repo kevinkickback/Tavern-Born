@@ -15,6 +15,7 @@ export interface MagicInitiateSpellReplacement extends FeatOptionReplacement {
 export interface OptionalFeatureFollowUpSelection {
   parent: string
   choices: string[]
+  copiedRituals?: string[]
   ability?: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
 }
 

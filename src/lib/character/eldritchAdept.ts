@@ -1,4 +1,5 @@
 import { getSelectedSubclassData } from '@/lib/5etools/classData'
+import { readDeclaredInvocationRituals } from '@/lib/5etools/declaredInvocationBook'
 import {
   readDeclaredInvocationCast,
   readFixedInvocationSpell,
@@ -23,7 +24,7 @@ import {
 import { renderEntriesToText } from '@/lib/entryText'
 import { normalizeOwnerIdentity as norm } from '@/lib/provenance/normalization'
 import type { Feat5e, OptionalFeatureLike } from '@/types/5etools'
-import type { Character, HitPointGain } from '@/types/character'
+import type { Character, HitPointGain, SpellProfile } from '@/types/character'
 import type { FeatOptionSelections, OptionalFeatureReplacement } from '@/types/feat'
 import { isInvocationPool } from './atWillInvocationRules'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
@@ -54,8 +55,10 @@ import {
 import {
   getFeatOptionalFeatureOptions,
   getOptionalFeatureFollowUp,
+  getOptionalFeatureRitualCopyPool,
   resolveOptionalFeatureFollowUp,
 } from './optionalFeatureChoices'
+import { getKnownClassRituals } from './selectedFeatureSpells'
 import { getInvocationOwnershipKey, getInvocationRepeatKey } from './warlockInvocationChoices'
 import { getCurrentClassicPactBoon } from './warlockInvocationSource'
 
@@ -337,6 +340,7 @@ export function getEldritchAdeptReplacementChoices(
 export function getEldritchAdeptCastings(
   character: Character,
   lookups: EntityLookupSet,
+  independentSpellProfiles: readonly SpellProfile[],
 ): ClassicBackgroundFeatCasting[] {
   const { classChoiceFeatureCatalogs: catalogs, spellsByKey = {} } = lookups
   return getCurrentEldritchAdepts(character, catalogs).flatMap<ClassicBackgroundFeatCasting>(
@@ -358,18 +362,59 @@ export function getEldritchAdeptCastings(
         'invocation-spells',
       )
       if (followUp?.kind === 'invocation-spells' && followUp.usage !== 'target') {
-        const selected = resolveOptionalFeatureFollowUp(
-          followUp,
-          setup?.followUps.get(getSpellReferenceKey(option.reference)),
-        )
-        if (!selected?.complete) return []
-        const cantrips = selected.picks
+        const saved = setup?.followUps.get(getSpellReferenceKey(option.reference))
+        const selected = resolveOptionalFeatureFollowUp(followUp, saved)
+        const ritualOnly = followUp.usage === 'ritual'
+        if (!ritualOnly && !selected?.complete) return []
+        const picks = selected?.picks ?? []
+        const cantrips = picks
           .filter((spell) => 'level' in spell && spell.level === 0)
           .map(({ reference }) => reference)
-        const rituals = selected.picks
+        const rituals = picks
           .filter((spell) => 'level' in spell && spell.level !== 0)
           .map(({ reference }) => reference)
-        const ritualOnly = followUp.usage === 'ritual'
+        const copyPool = new Set(
+          getOptionalFeatureRitualCopyPool(followUp, saved?.choices ?? []).map((spell) =>
+            getSpellReferenceKey(spell.name, spell.source),
+          ),
+        )
+        const copied =
+          saved?.copiedRituals?.filter((reference) =>
+            copyPool.has(getSpellReferenceKey(reference)),
+          ) ?? []
+        const knownRitual = ritualOnly && readDeclaredInvocationRituals(option)?.knownRituals
+        const inBook = new Set(
+          [...rituals, ...copied].map((reference) => getSpellReferenceKey(reference)),
+        )
+        const known = knownRitual
+          ? character.classProgression.flatMap((entry) =>
+              norm(entry.name) === norm(knownRitual.printedClass) &&
+              getCurrentSelectedClass(character, entry, catalogs)
+                ? getKnownClassRituals(independentSpellProfiles, entry, (key) => {
+                    const spell = resolveSpellReference(key, spellsByKey)
+                    return spell &&
+                      !spell.sourceIdentityConflict &&
+                      permitsClassRuleSource(character, spell.source)
+                      ? spell
+                      : undefined
+                  }).flatMap((spell) => {
+                    const reference = formatSpellReference(spell.name, spell.source)
+                    return inBook.has(getSpellReferenceKey(reference))
+                      ? []
+                      : [
+                          {
+                            reference,
+                            note: knownRitual.castingNote,
+                            allowsSpellSlots: false,
+                            ritualOnly: true as const,
+                            castOnly: true as const,
+                            castingTime: 'Ritual only',
+                          },
+                        ]
+                  })
+                : [],
+            )
+          : []
         return [
           {
             source: feat.source,
@@ -381,18 +426,21 @@ export function getEldritchAdeptCastings(
               alwaysPreparedSpells: ritualOnly ? [] : [...cantrips, ...rituals],
               fixedSpells: ritualOnly ? [] : [...cantrips, ...rituals],
             },
-            spellUses: [...cantrips, ...rituals].map((reference) => ({
-              reference,
-              note: ritualOnly
-                ? 'Cast using your Book of Shadows as a ritual.'
-                : 'Prepared while your Book of Shadows is on your person.',
-              allowsSpellSlots: !ritualOnly,
-              ...(ritualOnly && {
-                ritualOnly: true as const,
-                castOnly: true as const,
-                castingTime: 'Ritual only',
-              }),
-            })),
+            spellUses: [
+              ...[...cantrips, ...rituals, ...copied].map((reference) => ({
+                reference,
+                note: ritualOnly
+                  ? 'Cast using your Book of Shadows as a ritual.'
+                  : 'Prepared while your Book of Shadows is on your person.',
+                allowsSpellSlots: !ritualOnly,
+                ...(ritualOnly && {
+                  ritualOnly: true as const,
+                  castOnly: true as const,
+                  castingTime: 'Ritual only',
+                }),
+              })),
+              ...known,
+            ],
           },
         ]
       }

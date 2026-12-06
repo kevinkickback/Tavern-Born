@@ -1,7 +1,18 @@
-import type { OptionalFeatureLike } from '@/types/5etools'
+import type { OptionalFeatureLike, Spell5e } from '@/types/5etools'
 import type { AdditionalSpellBlock } from '@/types/additionalSpells'
 import { parseAdditionalSpellBlocks } from './additionalSpells'
 import { optionalDeclarationObject as record } from './optionalClassDeclarationStructure'
+
+export function getInvocationTranscriptionMaxSpellRank(level: number, roundUp: boolean) {
+  return Math.min(9, (roundUp ? Math.ceil : Math.floor)(level / 2))
+}
+
+export function hasExactInvocationBookSpellSource(spell: Spell5e) {
+  return (
+    spell.classSpellRouteSource?.input.targetOccurrences.length === 1 &&
+    !spell.classSpellRouteDiagnostics?.length
+  )
+}
 
 const bookText =
   /^Stitching together strands of shadow, you conjure forth a book in your hand at the end of a \{@variantrule Short Rest\|XPHB\|Short\} or \{@variantrule Long Rest\|XPHB\}\. This Book of Shadows \(you determine its appearance\) contains eldritch magic that only you can access, granting you the benefits below\. The book disappears if you conjure another book with this feature or if you die\.$/

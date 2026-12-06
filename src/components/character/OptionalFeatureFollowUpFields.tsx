@@ -1,3 +1,4 @@
+import { CopiedRitualFields } from '@/components/modals/RitualBookEditor'
 import {
   Select,
   SelectContent,
@@ -6,7 +7,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
-import type { getOptionalFeatureFollowUp } from '@/lib/character/optionalFeatureChoices'
+import {
+  type getOptionalFeatureFollowUp,
+  getOptionalFeatureRitualCopyPool,
+} from '@/lib/character/optionalFeatureChoices'
 import type { OptionalFeatureFollowUpSelection } from '@/types/feat'
 
 function FollowUpPick({
@@ -63,9 +67,10 @@ export function OptionalFeatureFollowUpFields({
   const { parent } = followUp
   const choices = value?.choices ?? []
   const change = (patch: Partial<Omit<OptionalFeatureFollowUpSelection, 'parent'>>) =>
-    onChange({ parent, choices, ability: value?.ability, ...patch })
+    onChange({ ...value, parent, choices, ...patch })
   if (followUp.kind === 'invocation-spells') {
     let start = 0
+    const transcription = followUp.usage === 'ritual' && followUp.transcription
     return (
       <div className="space-y-2">
         {followUp.groups.flatMap((group) => {
@@ -82,11 +87,23 @@ export function OptionalFeatureFollowUpFields({
               onChange={(reference) => {
                 const next = [...choices]
                 next[slot] = reference
-                change({ choices: next })
+                const retained = value?.copiedRituals?.filter(
+                  (copy) => getSpellNameKey(copy) !== getSpellNameKey(reference),
+                )
+                change({ choices: next, copiedRituals: retained?.length ? retained : undefined })
               }}
             />
           ))
         })}
+        {transcription && (
+          <CopiedRitualFields
+            pool={getOptionalFeatureRitualCopyPool(followUp, choices)}
+            copies={value?.copiedRituals ?? []}
+            hoursPerRank={transcription.hoursPerLevel}
+            goldPerRank={transcription.goldPerLevel}
+            onChange={(copies) => change({ copiedRituals: copies.length ? copies : undefined })}
+          />
+        )}
       </div>
     )
   }

@@ -1,4 +1,6 @@
 import {
+  getInvocationTranscriptionMaxSpellRank,
+  hasExactInvocationBookSpellSource,
   readDeclaredInvocationBook,
   readDeclaredInvocationRituals,
 } from '@/lib/5etools/declaredInvocationBook'
@@ -92,17 +94,18 @@ export function getInvocationSpellFollowUp(
       ...context,
       bookPreparationProfiles: managed?.bookPreparationProfiles,
     })
-  const eligible = auditSpellRouteMultiplicity(spells).filter(
+  const currentSpells = auditSpellRouteMultiplicity(spells).filter(
     (spell) =>
       getSourceCompatibility(spell.source, character.originSystem).compatible &&
-      spell.classSpellRouteSource?.input.targetOccurrences.length === 1 &&
-      !spell.classSpellRouteDiagnostics?.length &&
+      hasExactInvocationBookSpellSource(spell),
+  )
+  const eligible = currentSpells.filter(
+    (spell) =>
       spell.classSpellRoutes?.some((route) =>
         [route[2], route[4], route[6]].every(
           (source) => !source || permitsClassRuleSource(character, source),
         ),
-      ) &&
-      !(prepared && prepared.has(getSpellNameKey(spell.name))),
+      ) && !(prepared && prepared.has(getSpellNameKey(spell.name))),
   )
   const ritualPool = (level: number) =>
     eligible.filter((spell) => spell.level === level && spell.meta?.ritual)
@@ -120,7 +123,19 @@ export function getInvocationSpellFollowUp(
         group('Ritual', book.rituals.count, ritualPool(book.rituals.filter?.level ?? 1)),
       ],
     }
-  if (rituals)
+  if (rituals) {
+    const declaration = rituals.transcription
+    const actor =
+      declaration &&
+      character.classProgression.find(
+        (entry) =>
+          norm(entry.name) === norm(declaration.printedClass) &&
+          !!getCurrentSelectedClass(character, entry, catalogs),
+      )
+    const maxRank =
+      declaration && actor
+        ? getInvocationTranscriptionMaxSpellRank(actor.levels, declaration.roundUp)
+        : 0
     return {
       kind: 'invocation-spells' as const,
       usage: 'ritual' as const,
@@ -128,7 +143,17 @@ export function getInvocationSpellFollowUp(
       groups: [
         group('Ritual', rituals.rituals.count, ritualPool(rituals.rituals.filter?.level ?? 1)),
       ],
+      transcription:
+        declaration && actor
+          ? {
+              ...declaration,
+              pool: currentSpells.filter(
+                (spell) => spell.level > 0 && spell.level <= maxRank && spell.meta?.ritual,
+              ),
+            }
+          : undefined,
     }
+  }
 }
 
 function getFeatureIsInvocation(feature: OptionalFeatureLike) {

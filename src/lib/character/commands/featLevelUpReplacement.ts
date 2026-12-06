@@ -8,6 +8,7 @@ import { getFightingInitiateReplacementChoices } from '@/lib/character/fightingI
 import { isPlainSpellReference } from '@/lib/character/managedClassSpellIdentity'
 import { getMetamagicAdeptReplacementChoices } from '@/lib/character/metamagicAdept'
 import {
+  areOptionalFeatureRitualCopiesSelectable,
   getOptionalFeatureFollowUp,
   resolveOptionalFeatureFollowUp,
 } from '@/lib/character/optionalFeatureChoices'
@@ -114,7 +115,8 @@ export function isFeatLevelUpReplacementComplete(
   if (!group) return false
   const followUp = group.followUps?.get(getSpellReferenceKey(request.to))
   return followUp
-    ? resolveOptionalFeatureFollowUp(followUp, request.followUp)?.complete === true
+    ? resolveOptionalFeatureFollowUp(followUp, request.followUp)?.complete === true &&
+        areOptionalFeatureRitualCopiesSelectable(followUp, request.followUp)
     : request.followUp === undefined
 }
 
@@ -156,7 +158,8 @@ export function verifyFeatLevelUpReplacements(
     const requiredSetup = followUps?.get(getSpellReferenceKey(replacement))
     if (
       requiredSetup
-        ? !resolveOptionalFeatureFollowUp(requiredSetup, followUp)?.complete
+        ? !resolveOptionalFeatureFollowUp(requiredSetup, followUp)?.complete ||
+          !areOptionalFeatureRitualCopiesSelectable(requiredSetup, followUp)
         : followUp !== undefined
     )
       throw new RangeError('Complete the follow-up for the selected optional feature.')

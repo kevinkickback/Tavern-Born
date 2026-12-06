@@ -21,6 +21,8 @@ import {
   getClericDomainCantripSource,
 } from '@/lib/5etools/clericDomainCantripSources'
 import {
+  getInvocationTranscriptionMaxSpellRank,
+  hasExactInvocationBookSpellSource,
   readDeclaredInvocationBook,
   readDeclaredInvocationRituals,
   readDeclaredPactCantrips,
@@ -67,10 +69,12 @@ import {
   getSpellReferenceKey,
 } from '@/lib/calculations/spellIdentity'
 import { isLevelOnlyPreparedCaster } from '@/lib/calculations/spellProfiles.casting'
+import { isRitualSpell } from '@/lib/calculations/spellUtils'
 import { normalizeOwnerIdentity as norm } from '@/lib/provenance/normalization'
 import { getSourceCompatibility } from '@/lib/sourceCompatibility'
+import type { Spell5e } from '@/types/5etools'
 import type { AdditionalSpellBlock } from '@/types/additionalSpells'
-import type { Character, CharacterClassEntry } from '@/types/character'
+import type { Character, CharacterClassEntry, SpellProfile } from '@/types/character'
 import type { ClassSpellOwner, ManagedClassSpellSlot } from '@/types/classCasting'
 import {
   getAtWillInvocationContract,
@@ -766,6 +770,23 @@ export function getInvocationRitualTranscriptionOffers(
   })
 }
 
+export function getKnownClassRituals(
+  profiles: readonly SpellProfile[],
+  owner: Pick<CharacterClassEntry, 'name' | 'source'>,
+  resolve: (key: string) => Spell5e | undefined,
+) {
+  const profile = profiles.find(
+    (row) =>
+      row.type === 'class' &&
+      norm(row.className) === norm(owner.name) &&
+      norm(row.classSource) === norm(owner.source),
+  )
+  return (profile?.spellsKnown ?? []).flatMap((reference) => {
+    const spell = resolve(getSpellReferenceKey(reference))
+    return spell && isRitualSpell(spell) ? [spell] : []
+  })
+}
+
 export function getIndependentPreparedNames(
   character: Character,
   context?: ManagedClassSpellContext,
@@ -840,7 +861,7 @@ export function getSelectedFeatureCantripPool(
   }
   const choice = setup?.choice
   const spellLevel = transcription
-    ? Math.min(9, (transcription.roundUp ? Math.ceil : Math.floor)(slot[3] / 2))
+    ? getInvocationTranscriptionMaxSpellRank(slot[3], transcription.roundUp)
     : (choice?.filter?.level ?? 0)
   const allowedLevels = transcription
     ? Array.from({ length: spellLevel }, (_, index) => index + 1)
@@ -923,11 +944,7 @@ export function getSelectedFeatureCantripPool(
           if (filter && !filter.classes.length && !setup?.book && !setup?.useDeclaredSpellLists)
             return true
           const checked = auditSpellRouteMultiplicity([spell])[0]
-          if (transcription)
-            return (
-              checked.classSpellRouteSource?.input.targetOccurrences.length === 1 &&
-              !checked.classSpellRouteDiagnostics?.length
-            )
+          if (transcription) return hasExactInvocationBookSpellSource(checked)
           return (
             !!checked.classSpellRouteSource &&
             ((!setup?.book && !setup?.useDeclaredSpellLists) ||

@@ -33,7 +33,6 @@ export function RitualBookEditor({
   changedList,
   onChange,
 }: RitualBookEditorProps) {
-  const [open, setOpen] = useState(false)
   const pool = useMemo(() => {
     const starting = new Set(startingSpells.map(getSpellNameKey))
     const previous = new Set(
@@ -44,6 +43,34 @@ export function RitualBookEditor({
         !starting.has(getSpellNameKey(name)) && !previous.has(getSpellReferenceKey(name, source)),
     )
   }, [character, feat, spellcastingClass, spells, startingSpells, previousListCopies])
+  return (
+    <CopiedRitualFields
+      pool={pool}
+      copies={copies}
+      changedList={changedList}
+      hoursPerRank={2}
+      goldPerRank={50}
+      onChange={onChange}
+    />
+  )
+}
+
+export function CopiedRitualFields({
+  pool,
+  copies,
+  changedList,
+  hoursPerRank,
+  goldPerRank,
+  onChange,
+}: {
+  pool: Spell5e[]
+  copies: string[]
+  changedList?: boolean
+  hoursPerRank: number
+  goldPerRank: number
+  onChange: (copies: string[]) => void
+}) {
+  const [open, setOpen] = useState(false)
   const eligible = new Set(pool.map(({ name, source }) => getSpellReferenceKey(name, source)))
   const inactive = copies.filter((reference) => !eligible.has(getSpellReferenceKey(reference)))
   return (
@@ -61,7 +88,8 @@ export function RitualBookEditor({
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
-            Copy from a written spell. Each spell rank takes 2 hours and costs 50 GP.
+            Copy from a written spell. Each spell rank takes {hoursPerRank}{' '}
+            {hoursPerRank === 1 ? 'hour' : 'hours'} and costs {goldPerRank} GP.
           </p>
           {copies.length > 0 && (
             <ul className="space-y-1">

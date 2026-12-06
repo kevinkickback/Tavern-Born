@@ -128,10 +128,20 @@ function optionsValue(options: FeatOptionSelections = {}): Options {
   const optionalFeature = normalizeOwnerIdentity(options.optionalFeature)
   const optionalFeatures = exactSpells(options.optionalFeatures)
   const optionalFeatureFollowUps = options.optionalFeatureFollowUps?.flatMap(
-    ({ parent, choices, ability }) => {
+    ({ parent, choices, ability, copiedRituals }) => {
       if (!isPlainSpellReference(parent)) return []
       const refs = exactSpells(choices)
-      return refs.length ? [{ parent: formatSpellReference(parent), choices: refs, ability }] : []
+      const copies = exactSpells(copiedRituals)
+      return refs.length
+        ? [
+            {
+              parent: formatSpellReference(parent),
+              choices: refs,
+              ability,
+              ...(copies.length && { copiedRituals: copies }),
+            },
+          ]
+        : []
     },
   )
   const expertiseSkill = normalizeKey(options.expertiseSkill)

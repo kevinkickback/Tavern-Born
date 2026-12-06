@@ -989,6 +989,114 @@ test('Eldritch Adept chooses a book invocation and its source-qualified spell gr
   })
 })
 
+test('classic Eldritch Adept adds a copied ritual to the invocation book', async ({ page }) => {
+  test.skip(!existsSync('data/optionalfeatures.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const source = 'PHB'
+  const parent = 'Book of Ancient Secrets|PHB'
+  const warlock = parseClassDocument(read('class/class-warlock'), 'class/class-warlock.json')
+  const feat = parseFeats(read('feats')).find(
+    ({ name, source }) => name === 'Eldritch Adept' && source === 'TCE',
+  )!
+  const optionalfeatures = parseOptionalFeatures({
+    optionalfeature: read('optionalfeatures').optionalfeature.filter(
+      ({ name, source }: { name: string; source: string }) =>
+        source === 'PHB' && ['Pact of the Tome', 'Book of Ancient Secrets'].includes(name),
+    ),
+  })
+  const choices = ['Detect Magic|PHB', 'Identify|PHB']
+  const spells = parseSpells(
+    read('spells/spells-phb').spell.filter(({ name }: { name: string }) =>
+      ['Detect Magic', 'Identify', 'Silence', 'Water Breathing'].includes(name),
+    ),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const character = makeCharacterFixture({
+    name: 'Classic book transcription',
+    originSystem: '2014',
+    allowedSources: ['PHB', 'TCE'],
+    classProgression: [{ name: 'Warlock', source, levels: 4 }],
+    classChoiceSelections: [
+      {
+        choiceId: 'class:warlock|phb|choice:pact-boon|3',
+        label: 'Pact Boon',
+        className: 'Warlock',
+        classSource: source,
+        classLevel: 3,
+        kind: 'optional-feature',
+        selected: [
+          { entityType: 'optionalFeature', name: 'Pact of the Tome', source, slotLevel: 3 },
+        ],
+      },
+    ],
+  })
+  const acquired = applyCharacterCommandResult(
+    character,
+    replaceFeatSelectionsCommand(character, character.provenance, [
+      {
+        name: feat.name,
+        source: feat.source,
+        className: 'Warlock',
+        classSource: source,
+        classLevel: 4,
+      },
+    ]),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'eldritch-adept-classic-book',
+    characters: [characterPersistenceSchema.parse(acquired)],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      feats: [feat],
+      optionalfeatures,
+      spells,
+      classes: warlock.classes as Class5e[],
+      classFeatures: warlock.classFeatures as ClassFeature[],
+      classCastingSources: warlock.classCastingSources,
+      sources: [
+        { abbreviation: 'PHB', name: 'Player’s Handbook', year: 2014, group: 'core' },
+        {
+          abbreviation: 'TCE',
+          name: 'Tasha’s Cauldron of Everything',
+          year: 2020,
+          group: 'supplement',
+        },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, acquired.name)
+  await page.goto('/#/feats')
+  await page.getByRole('button', { name: 'Complete Setup', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Configure: Eldritch Adept' })
+  await setup.getByRole('checkbox', { name: /^Book of Ancient Secrets/ }).check()
+  for (const [index, reference] of choices.entries()) {
+    await setup
+      .getByRole('combobox', { name: `Book of Ancient Secrets Ritual ${index + 1}` })
+      .click()
+    await page
+      .getByRole('option', { name: `${reference.split('|')[0]} (PHB)`, exact: true })
+      .click()
+  }
+  await setup.getByRole('button', { name: 'Choose copied rituals' }).click()
+  const book = page.getByRole('dialog', { name: 'Copy rituals into your book' })
+  await expect(book.getByText('Water Breathing', { exact: true })).toHaveCount(0)
+  await book.getByText('Silence', { exact: true }).click()
+  await book.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await setup.getByRole('button', { name: 'Next', exact: true }).click()
+  await setup.getByRole('button', { name: 'Wisdom', exact: true }).click()
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(setup).toBeHidden()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.feats[0].options?.optionalFeatureFollowUps).toEqual([
+    { parent, choices, copiedRituals: ['Silence|PHB'] },
+  ])
+})
+
 test('revised Weapon Master changes the mastered weapon while retaining the ability increase', async ({
   page,
 }) => {

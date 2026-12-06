@@ -879,7 +879,7 @@ export function createCharacterCalculationContext(
     ...featSpells.castings,
     ...arcana.castings,
     ...coreFeatSpells.castings,
-    ...getEldritchAdeptCastings(character, primaryLookups),
+    ...getEldritchAdeptCastings(character, primaryLookups, managedSpells.independentSpellProfiles),
   ].map(
     (casting): FeatCastingDetail => ({
       ...casting,

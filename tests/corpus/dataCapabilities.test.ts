@@ -1948,7 +1948,7 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     const source = edition === '2014' ? 'PHB' : 'XPHB'
     const base = makeCharacterFixture({
       originSystem: edition,
-      allowedSources: [source, 'TCE'],
+      allowedSources: [source, 'TCE', ...(edition === '2014' ? ['XGE', 'EGW'] : [])],
       classProgression: [{ name: 'Wizard', source, levels: 4 }],
       race: '',
       background: '',
@@ -2030,7 +2030,11 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       const warlock = rules.classes.find(
         ({ name, source }) => name === 'Warlock' && source === 'PHB',
       )!
-      const actor = { ...selected, classProgression: [{ name: 'Warlock', source, levels: 3 }] }
+      const actor = {
+        ...selected,
+        classProgression: [{ name: 'Warlock', source, levels: 3 }],
+        initialClass: { name: 'Warlock', source },
+      }
       const boon = getCharacterClassChoices(
         warlock,
         undefined,
@@ -2059,6 +2063,86 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
           ({ name }) => name === 'Identify',
         ),
       ).toMatchObject({ prepared: false, castingTime: 'Ritual only' })
+      const editBook = (copies: string[]) =>
+        confirm(book, {
+          ...book.specialFeats![0].options,
+          optionalFeatureFollowUps: [
+            {
+              parent,
+              choices: ['Detect Magic|PHB', 'Identify|PHB'],
+              copiedRituals: copies,
+            },
+          ],
+        })
+      expect(() => editBook(['Water Breathing|PHB'])).toThrow(/eligible Eldritch Invocation/)
+      expect(() => editBook(['Detect Magic|PHB'])).toThrow(/eligible Eldritch Invocation/)
+      const copied = characterPersistenceSchema.parse(editBook(['Silence|PHB', 'Wristpocket|EGW']))
+      expect(cast(copied)?.spellUses.map(({ reference }) => reference)).toEqual([
+        'Detect Magic|PHB',
+        'Identify|PHB',
+        'Silence|PHB',
+        'Wristpocket|EGW',
+      ])
+      expect(
+        createCharacterSheetViewModel(copied, gameData.lookups!, lookups).spellRows.find(
+          ({ name }) => name === 'Silence',
+        ),
+      ).toMatchObject({ prepared: false, castingTime: 'Ritual only' })
+      const knownSlot = getManagedClassSpellSlots(copied.classProgression[0]).find(
+        (slot) => slot[1] === 'class-known',
+      )!
+      const knowsRitual = applyCharacterCommandResult(
+        copied,
+        setManagedClassSpellChoiceCommand(
+          copied,
+          copied.provenance,
+          {
+            slot: knownSlot,
+            target: { name: 'Unseen Servant', source },
+            expected: null,
+            expectedEmptyRevision: copied.managedClassSpellRevision ?? 0,
+            policy: 'default',
+          },
+          context(copied).classChoices.spellContext,
+        ),
+      )
+      expect(cast(knowsRitual)?.spellUses).toContainEqual(
+        expect.objectContaining({
+          reference: 'Unseen Servant|PHB',
+          ritualOnly: true,
+        }),
+      )
+      const mixedSources = characterPersistenceSchema.parse(
+        confirm(knowsRitual, {
+          ...knowsRitual.specialFeats![0].options,
+          optionalFeatureFollowUps: [
+            {
+              parent,
+              choices: ['Detect Magic|PHB', 'Ceremony|XGE'],
+              copiedRituals: ['Silence|PHB'],
+            },
+          ],
+        }),
+      )
+      const withdrawn = { ...mixedSources, allowedSources: ['PHB', 'TCE'] }
+      const reduced = filterCharacterGameData(gameData, withdrawn)
+      const reducedLookups = {
+        ...buildGameDataLookups(reduced),
+        classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(reduced),
+      }
+      const surviving = createCharacterCalculationContext(
+        withdrawn,
+        reducedLookups,
+        gameData.lookups,
+      ).featCastings.find(({ profile }) => profile.label.startsWith('Eldritch Adept'))
+      expect(surviving?.spellUses.map(({ reference }) => reference)).toEqual([
+        'Detect Magic|PHB',
+        'Silence|PHB',
+        'Unseen Servant|PHB',
+      ])
+      expect(cast(mixedSources)?.spellUses.map(({ reference }) => reference)).toContain(
+        'Ceremony|XGE',
+      )
       const classicBlast = 'Agonizing Blast|PHB'
       expect(
         getEldritchAdeptOptions(tome, feat, catalogs).map(({ reference }) => reference),
