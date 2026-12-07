@@ -14,14 +14,14 @@
 
 ## ✨ Features
 
-- **Offline use.** Create characters, browse bundled rules, and export PDFs.
-- **Two rulesets.** Choose 5e (2014) or 5.5e (2024) for each character.
+- **Offline first.** Create characters, browse bundled rules, and export PDFs without an internet connection.
+- **5e (2014) & 5.5e (2024) rulesets.** Choose an edition and sourcebooks for each character.
 - **Guided creation.** Choose a race or species, class, and background, then assign ability scores.
-- **Leveling and multiclassing.** Preview class gains, choose feats or ability score increases, and review build history.
+- **Quick & guided leveling.** Advance or multiclass directly and finish pending choices later, or follow the step-by-step wizard.
 - **Spells and equipment.** Set up spellbooks, prepared spells, and gear.
 - **Character library.** Find, favorite, duplicate, and back up characters.
-- **Modern desktop interface.** Customize the theme, accent color, and interface scale.
-- **PDF templates.** Export character sheets in several layouts, including D&D Beyond.
+- **Modern UI.** Choose light or dark mode, an accent color, and an interface scale.
+- **PDF templates.** Choose from multiple layouts when exporting a character sheet.
 
 ## 📸 Screenshots
 
