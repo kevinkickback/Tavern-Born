@@ -7,6 +7,7 @@ import {
   classProficiencyRule,
   getClassProficiencyRuleDomain,
 } from '@/lib/5etools/classProficiencyRules'
+import { materializeOriginLanguages } from '@/lib/calculations/languageOrigin'
 import {
   getInvalidClassProficiencySelectionIds,
   isValidClassProficiencySelection,
@@ -38,9 +39,16 @@ export function projectOwnedProficiencies(
 ) {
   const feats = catalogs?.featExpertiseFeats ?? []
   const featSkills = createFeatSkillProjection(character, feats, catalogs)
-  const independent = featSkills.strip(
+  let independent = featSkills.strip(
     stripClassProficiencyGrants(stripFixedProficiencyGrants(character)),
   )
+  const languages = materializeOriginLanguages(
+    independent.proficiencies.languages,
+    independent.provenance,
+    independent.originSystem,
+  )
+  if (languages !== independent.proficiencies.languages)
+    independent = { ...independent, proficiencies: { ...independent.proficiencies, languages } }
   const fixed = getCurrentFixedProficiencies(character, catalogs)
   const invalid = getInvalidClassProficiencySelectionIds(character.classChoiceSelections ?? [])
   const choices = new Map(

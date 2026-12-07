@@ -1,17 +1,25 @@
 import { expect, test } from 'vitest'
 import { parseBackgrounds } from '@/lib/5etools/parsers/basic'
 import { parseRaces } from '@/lib/5etools/parsers/races'
+import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { ensureOriginLanguageBaseline } from '@/lib/calculations/languageOrigin'
 import { captureLanguageChoiceHistory } from '@/lib/character/characterChoiceHistory'
+import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
 import { confirmLanguageChoice } from '@/lib/character/commands/confirmLanguageChoice'
 import { synchronizeCreatorRaceChoices } from '@/lib/character/commands/creatorRaceChoices'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import {
+  applyRaceSelectionCommand,
+  applySubraceSelectionCommand,
+} from '@/lib/character/commands/raceCommands'
+import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import { getLanguageChoiceOptions } from '@/lib/character/languageChoices'
 import { applyBackgroundGrants } from '@/lib/provenance/applyBackgroundGrants'
 import { applyRaceGrants } from '@/lib/provenance/applyRaceGrants'
 import { addGrant } from '@/lib/provenance/ledger'
 import { makeSourceTag } from '@/lib/provenance/sourceLabels'
 import type { GameData, Race5e } from '@/types/5etools'
+import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 const [background] = parseBackgrounds([
@@ -102,6 +110,66 @@ test('the revised origin rules owner cannot borrow a source printing', () => {
   const displaced = { ...choice, sourceTag: { ...choice.sourceTag, sourceRef: 'XPHB' } }
   const character = { ...actor, provenance: { ...provenance, choices: [displaced] } }
   expect(confirmLanguageChoice(character, displaced, [], ['Dwarvish'], { rules })).toBeUndefined()
+})
+
+test('the revised fixed origin language survives origin editing and repairs older sheet calculations', () => {
+  const [race, subrace] = parseRaces({
+    race: [
+      { name: 'Origin parent', source: 'XPHB' },
+      { name: 'Origin child', source: 'XPHB' },
+    ],
+  }) as Race5e[]
+  const revisedBackground = { ...background, source: 'XPHB' }
+  const revised = createEmptyCharacter({
+    name: 'Origin language test',
+    originSystem: '2024',
+    proficiencies: { ...createEmptyCharacter().proficiencies, languages: ['dwarvish'] },
+  })
+  const fromBackground = applyCharacterCommandResult(
+    revised,
+    applyBackgroundSelectionCommand(revised, revised.provenance, revisedBackground, [], new Map()),
+  )
+  expect(fromBackground.proficiencies.languages).toEqual(['dwarvish', 'common'])
+  const fromRace = applyCharacterCommandResult(
+    revised,
+    applyRaceSelectionCommand(revised, revised.provenance, race, undefined, 0, () => []),
+  )
+  expect(fromRace.proficiencies.languages).toEqual(['dwarvish', 'common'])
+  const switched = applyCharacterCommandResult(
+    fromRace,
+    applySubraceSelectionCommand(fromRace, fromRace.provenance, race, subrace, () => []),
+  )
+  expect(switched.proficiencies.languages).toEqual(['dwarvish', 'common'])
+  const old = characterPersistenceSchema.parse({
+    ...fromRace,
+    proficiencies: { ...fromRace.proficiencies, languages: ['dwarvish'] },
+  })
+  expect(createCharacterCalculationContext(old, {}, {}).character.proficiencies.languages).toEqual([
+    'dwarvish',
+    'common',
+  ])
+  expect(
+    createCharacterCalculationContext({ ...old, originSystem: '2014' }, {}, {}).character
+      .proficiencies.languages,
+  ).toEqual(['dwarvish'])
+  const conflicting = {
+    ...old,
+    provenance: {
+      ...old.provenance,
+      proficiencies: {
+        ...old.provenance.proficiencies,
+        languages: {
+          common: old.provenance.proficiencies.languages.common.map((tag) => ({
+            ...tag,
+            sourceRef: 'PHB',
+          })),
+        },
+      },
+    },
+  }
+  expect(
+    createCharacterCalculationContext(conflicting, {}, {}).character.proficiencies.languages,
+  ).toEqual(['dwarvish'])
 })
 
 test('Race replay does not overwrite a divergent complete draft', () => {

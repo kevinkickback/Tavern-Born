@@ -10,7 +10,10 @@ import {
   type StartingEquipmentPolicy,
 } from '@/lib/5etools/startingEquipmentPolicy'
 import { buildBackgroundBonuses, getBackgroundAbilityData } from '@/lib/calculations/abilityScores'
-import { ensureOriginLanguageBaseline } from '@/lib/calculations/languageOrigin'
+import {
+  ensureOriginLanguageBaseline,
+  materializeOriginLanguages,
+} from '@/lib/calculations/languageOrigin'
 import {
   ensureOriginSystemInvariants,
   normalizeBackgroundForOriginSystem,
@@ -240,12 +243,16 @@ export function applyBackgroundSelectionCommand(
   proficiencies = {
     ...proficiencies,
     skills: [...new Set([...proficiencies.skills, ...skills])],
-    languages: [
-      ...new Set([
-        ...proficiencies.languages,
-        ...(character.originSystem === '2024' ? [] : languages),
-      ]),
-    ],
+    languages: materializeOriginLanguages(
+      [
+        ...new Set([
+          ...proficiencies.languages,
+          ...(character.originSystem === '2024' ? [] : languages),
+        ]),
+      ],
+      provenanceUpdate,
+      character.originSystem,
+    ),
     tools: [...new Set([...proficiencies.tools, ...tools])],
   }
 
