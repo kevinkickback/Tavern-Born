@@ -3,25 +3,25 @@ import { PDFDict, PDFDocument, PDFName } from '@cantoo/pdf-lib'
 import { appendPdfForm } from '../src/lib/pdf/pdfAssembly.ts'
 import { omitPdfPages } from '../src/lib/pdf/pdfPageSelection.ts'
 
-const directory = 'public/pdf/2014'
+const directory = 'public/pdf'
 await mkdir(directory, { recursive: true })
 for (const [file, modules] of [
   [
     '2014_Official_Character_Sheet.pdf',
     [
-      ['wotc-main', [0, 1]],
-      ['wotc-spells', [2]],
+      ['official-2014', [0, 1]],
+      ['official-2014-spells', [2]],
     ],
   ],
   [
     '2014_MPMB_Character_Sheet.pdf',
     [
-      ['mpmb-main', [0, 1, 2, 3]],
-      ['mpmb-companion', [4]],
-      ['mpmb-notes', [5]],
+      ['more-purple-more-better', [0, 1, 2, 3]],
+      ['more-purple-more-better-companion', [4]],
+      ['more-purple-more-better-notes', [5]],
     ],
   ],
-  ['Companion_Sheet_Form.pdf', [['wotc-companion', [0]]]],
+  ['Companion_Sheet_Form.pdf', [['companion', [0]]]],
 ]) {
   for (const [name, indices] of modules) {
     const source = await PDFDocument.load(await readFile(`scripts/pdf-sources/${file}`))

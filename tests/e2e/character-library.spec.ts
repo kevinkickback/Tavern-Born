@@ -290,6 +290,52 @@ test('character favorites stay with the same character in both views and across 
   await expect(alpha).toHaveAttribute('aria-pressed', 'false')
 })
 
+test('card details hide after pointer actions and reveal for keyboard focus', async ({ page }) => {
+  const favorite = page.getByRole('button', { name: 'Favorite Alpha Hero', exact: true })
+  const card = page.locator('[data-slot="character-card-hit-area"]').filter({ has: favorite })
+  const actions = card.locator('[data-slot="character-card-actions"]')
+  const exportButton = actions.getByRole('button', { name: 'Export Alpha Hero' })
+  const details = [
+    actions,
+    card.getByText('5e (2014)', { exact: true }),
+    card.locator('[data-slot="character-card-date"]'),
+  ]
+  const expectDetailsOpacity = async (opacity: string) => {
+    for (const detail of details) await expect(detail).toHaveCSS('opacity', opacity)
+  }
+
+  const sort = page.getByRole('combobox', { name: 'Sort', exact: true })
+  await sort.click()
+  await page.getByRole('option', { name: 'Name (Z–A)' }).click()
+  await card.hover()
+  await expectDetailsOpacity('1')
+  await favorite.click()
+  await expect(favorite).toHaveAttribute('aria-pressed', 'true')
+  await page.mouse.move(0, 0)
+  await expectDetailsOpacity('0')
+
+  await card.hover()
+  const download = page.waitForEvent('download')
+  await exportButton.click()
+  expect((await download).suggestedFilename()).toMatch(/\.tbc$/)
+  await page.mouse.move(0, 0)
+  await expect(exportButton).toBeFocused()
+  await expectDetailsOpacity('0')
+
+  await page.keyboard.press('Shift+Tab')
+  await expect(actions.getByRole('button', { name: 'Duplicate Alpha Hero' })).toBeFocused()
+  await expectDetailsOpacity('1')
+
+  await page.keyboard.press('Tab')
+  await expect(exportButton).toBeFocused()
+  const secondDownload = page.waitForEvent('download')
+  await exportButton.click()
+  await secondDownload
+  await page.mouse.move(0, 0)
+  await expect(exportButton).toBeFocused()
+  await expectDetailsOpacity('0')
+})
+
 test('character deletion persists and its confirmation can be skipped and restored', async ({
   page,
 }) => {
@@ -421,7 +467,8 @@ test('gallery shows multiclass details and keeps card actions reachable', async 
     expect(overlapWidth <= 0 || overlapHeight <= 0).toBe(true)
     await page.mouse.move(0, 0)
     for (const detail of revealedDetails) await expect(detail).toHaveCSS('opacity', '0')
-    await duplicate.focus()
+    await actions.getByRole('button', { name: `Favorite ${name}` }).focus()
+    await page.keyboard.press('Tab')
     await expect(duplicate).toBeFocused()
     await expectDetailsRevealed()
     await page.getByRole('searchbox', { name: 'Search characters' }).focus()
@@ -551,7 +598,7 @@ test('startup downloads all incompatible originals in one library backup', async
   const originals = [
     {
       ...previous,
-      schemaVersion: 0,
+      schemaVersion: 15,
       retiredFields: { list: ['preserve', null, false], options: { enabled: true } },
     },
     { id: 'incomplete', schemaVersion: CURRENT_CHARACTER_SCHEMA_VERSION, originalValue: 'é' },
@@ -563,7 +610,11 @@ test('startup downloads all incompatible originals in one library backup', async
   await page.reload()
   await ensureStartupPromptResolved(page, 'e2e-library-seed')
   const dialog = page.getByRole('alertdialog', { name: 'Character compatibility issue' })
-  await expect(dialog).toContainText('found 2 characters')
+  await expect(dialog).toContainText('removed 2 characters')
+  await expect(dialog).toContainText('Support for characters created before v1.0.0 has ended.')
+  await expect(dialog.locator('strong')).toHaveText(
+    'Character saves created in v1.0.0 or later will work with future versions of Tavern Born.',
+  )
 
   const filenames: string[] = []
   page.on('download', (download) => filenames.push(download.suggestedFilename()))

@@ -205,6 +205,10 @@ export interface CharacterSheetSpellRow {
   concentration: boolean
   ritual: boolean
   material: boolean
+  castingOwners?: Array<{ profileId?: string; name: string }>
+  pageReference?: string
+  savingThrows?: string[]
+  requiresAttackRoll?: boolean
 }
 
 interface CharacterSheetClassResourceRow {
@@ -860,11 +864,23 @@ function buildSpellRows(
   const prepared = new Set<string>()
   const cantrips = new Set<string>()
   const leveled = new Set<string>()
+  const references: string[] = []
+  const castingOwners = new Map<string, NonNullable<CharacterSheetSpellRow['castingOwners']>>()
+  const addOwner = (reference: string, name: string, profileId?: string) => {
+    const key = getSpellReferenceKey(reference)
+    const owners = castingOwners.get(key) ?? []
+    owners.push({ name, profileId })
+    castingOwners.set(key, owners)
+  }
   const fixedCasting = fixedStatuses.filter(
     (status) =>
       status.castingNote && profiles.some((profile) => isFixedClassSpellProfile(status, profile)),
   )
   for (const profile of profiles) {
+    for (const reference of spellProfileReferences(profile)) {
+      references.push(reference)
+      addOwner(reference, profile.className || profile.raceName || profile.label, profile.id)
+    }
     const ownerCantrips = new Set(
       profile.cantrips.map((reference) => getSpellReferenceKey(reference)),
     )
@@ -895,12 +911,14 @@ function buildSpellRows(
       if (hasActiveMysticArcanum(statuses, reference, profile))
         prepared.add(getSpellReferenceKey(reference))
   }
-  const references = profiles.flatMap(spellProfileReferences)
-  references.push(...invocationSpells.map((row) => row.reference))
+  for (const { reference, featureName, profileId } of invocationSpells) {
+    references.push(reference)
+    addOwner(reference, featureName, profileId)
+  }
   const ordinaryKeys = new Set(references.map((reference) => getSpellReferenceKey(reference)))
   const featUses = featCastings.flatMap(({ profile, spellUses }) =>
     profiles.some(({ id }) => id === profile.id)
-      ? spellUses.map((use) => ({ ...use, profileId: profile.id }))
+      ? spellUses.map((use) => ({ ...use, profileId: profile.id, profileLabel: profile.label }))
       : [],
   )
   const castOnlyRules = new Map(
@@ -912,12 +930,17 @@ function buildSpellRows(
     if (!use.castOnly || use.conditional) continue
     references.push(use.reference)
     const key = getSpellReferenceKey(use.reference)
+    if (!castingOwners.get(key)?.some(({ profileId }) => profileId === use.profileId))
+      addOwner(use.reference, use.profileLabel, use.profileId)
     if (!castOnlyRules.has(key))
       castOnlyRules.set(key, { castingTime: use.castingTime, ignoresMaterial: use.ignoresMaterial })
   }
-  references.push(
-    ...fixedCasting.flatMap((row) => (row.active && row.castOnly ? [row.reference] : [])),
-  )
+  for (const row of fixedCasting) {
+    if (!row.active || !row.castOnly) continue
+    references.push(row.reference)
+    // This rule grants a distinct casting route even if the spell is also prepared normally.
+    addOwner(row.reference, row.featureName)
+  }
   const uniqueReferences = [
     ...new Map(
       references.map((reference) => [getSpellReferenceKey(reference), reference]),
@@ -993,6 +1016,14 @@ function buildSpellRows(
       return {
         id: key,
         name: spell?.name ?? fallbackName,
+        castingOwners: castingOwners.get(key),
+        pageReference: spell ? [spell.source, spell.page].filter(Boolean).join(' ') : '',
+        savingThrows: Array.isArray(spell?.savingThrow)
+          ? spell.savingThrow
+              .filter((ability) => typeof ability === 'string')
+              .map((ability) => ability.slice(0, 3).toUpperCase())
+          : undefined,
+        requiresAttackRoll: Array.isArray(spell?.spellAttack) && spell.spellAttack.length > 0,
         // Keep a cast-only route distinct from an ordinary prepared or learned spell.
         prepared: !ritualOnly && (prepared.has(key) || invocations.length > 0),
         ...(!allowsSpellSlots &&

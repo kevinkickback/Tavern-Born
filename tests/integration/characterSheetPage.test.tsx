@@ -937,7 +937,7 @@ describe('CharacterSheetPage', () => {
     )
     screen.getByRole('combobox', { name: 'Long text & extra entries' }).focus()
     await user.keyboard('{Enter}{End}{Enter}')
-    const spellLayout = screen.getByRole('combobox', { name: 'Spell layout' })
+    const spellLayout = screen.getByRole('combobox', { name: 'Spell Page Layout' })
     expect(spellLayout.textContent).toBe(standardLabel)
     spellLayout.focus()
     await user.keyboard('{Enter}{End}{Enter}')
@@ -953,7 +953,9 @@ describe('CharacterSheetPage', () => {
     expect(screen.getByRole('combobox', { name: 'Long text & extra entries' }).textContent).toBe(
       'Continue in notes',
     )
-    expect(screen.getByRole('combobox', { name: 'Spell layout' }).textContent).toBe(combinedLabel)
+    expect(screen.getByRole('combobox', { name: 'Spell Page Layout' }).textContent).toBe(
+      combinedLabel,
+    )
     await user.click(screen.getByRole('button', { name: 'Done' }))
     await user.click(screen.getByRole('button', { name: 'Generate preview' }))
     await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())

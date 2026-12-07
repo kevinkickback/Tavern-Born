@@ -437,6 +437,34 @@ describe('home page integration workflows', () => {
     expect(screen.getByRole('alertdialog', { name: 'Character compatibility issue' })).toBeTruthy()
   })
 
+  test('uses generic recovery copy when only invalid or newer saves were removed', () => {
+    useCharacterStore.setState({
+      unsupportedCharacters: [
+        { id: 'invalid', name: 'Invalid Hero', schemaVersion: CURRENT_CHARACTER_SCHEMA_VERSION },
+        {
+          ...makeCharacterFixture(),
+          schemaVersion: CURRENT_CHARACTER_SCHEMA_VERSION + 1,
+          version: '6.0.0',
+        },
+        { id: 'unknown', name: 'Unknown Format', version: '7.0.0' },
+      ],
+    })
+    render(<HomePage />)
+    const dialog = within(
+      screen.getByRole('alertdialog', { name: 'Character compatibility issue' }),
+    )
+    expect(dialog.queryByText(/Support for characters created before v1\.0\.0/)).toBeNull()
+    expect(dialog.getByRole('button', { name: 'Download backup' })).toBeTruthy()
+  })
+
+  test('shows the upgrade note for legacy saves that used the version field', () => {
+    useCharacterStore.setState({
+      unsupportedCharacters: [{ id: 'old', name: 'Old Hero', version: '6.0.0' }],
+    })
+    render(<HomePage />)
+    expect(screen.getByText('Support for characters created before v1.0.0 has ended.')).toBeTruthy()
+  })
+
   test('retains incompatible originals after download failure and exports one oversized backup on retry', async () => {
     const user = userEvent.setup()
     const originals = [
@@ -469,7 +497,7 @@ describe('home page integration workflows', () => {
     expect(unsupportedDialog).toBeTruthy()
     expect(screen.getByText('Character compatibility issue')).toBeTruthy()
     expect(unsupportedDialog.textContent).toContain(
-      'Tavern Born found 2 characters that are incompatible with the current version or contain invalid data. They have been removed from the character list.',
+      'Tavern Born removed 2 characters from your list because the save data is incompatible or invalid.',
     )
     await user.keyboard('{Escape}')
     expect(screen.getByRole('alertdialog')).toBeTruthy()

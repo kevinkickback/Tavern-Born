@@ -121,6 +121,7 @@ function compactSpellText(value: string): string {
 export function mapCharacterSheet2024(
   viewModel: CharacterSheetViewModel,
   variant: 'official' | 'custom' = 'custom',
+  includeSpells = true,
 ): CharacterSheetFieldMap {
   const { character } = viewModel
   const additionalMovement =
@@ -145,8 +146,8 @@ export function mapCharacterSheet2024(
       .filter(Boolean)
       .join('\n\n'),
   )
-  const primarySpellcasting = viewModel.spellcastingSources[0]
-  const spellRows = get2024SpellRows(viewModel)
+  const primarySpellcasting = includeSpells ? viewModel.spellcastingSources[0] : undefined
+  const spellRows = includeSpells ? get2024SpellRows(viewModel) : []
   const attunedItems = viewModel.magicItems
     .filter((item) => item.attuned)
     .slice(0, CAPACITY.attunements)
@@ -304,7 +305,7 @@ export function mapCharacterSheet2024(
   }
 
   for (let level = 1; level <= 9; level += 1) {
-    const slot = viewModel.spellSlots.mergedSharedWithUsage[level]
+    const slot = includeSpells ? viewModel.spellSlots.mergedSharedWithUsage[level] : undefined
     const fields = SLOT_FIELDS[level - 1]
     textFields[fields.total] = slot?.max ? String(slot.max) : ''
     fields.used.forEach((field, index) => {

@@ -167,7 +167,16 @@ export function AboutPanel() {
               <li className="@min-[640px]:col-span-2">
                 <p className="font-medium text-foreground">Companion Sheet Form</p>
                 <p>
-                  Optional companion sheet.{' '}
+                  Optional companion sheet by{' '}
+                  <a
+                    href="https://www.dmsguild.com/en/browse?authorName=%22CyrilianTales%22"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-primary underline underline-offset-2"
+                  >
+                    CyrilianTales
+                  </a>
+                  .{' '}
                   <a
                     href="https://www.dmsguild.com/en/product/318155/companion-sheet-form"
                     target="_blank"

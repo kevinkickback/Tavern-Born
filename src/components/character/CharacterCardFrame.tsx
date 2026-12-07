@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import type { CharacterClassEntry, OriginSystem, PortraitTransform } from '@/types/character'
 
 export const CHARACTER_CARD_REVEAL_CLASS =
-  'motion-safe:transition-opacity motion-safe:duration-200 motion-safe:ease-in-out [@media(hover:hover)_and_(not_(any-pointer:coarse))]:group-[&:not(:hover):not(:focus-within)]/card:pointer-events-none [@media(hover:hover)_and_(not_(any-pointer:coarse))]:group-[&:not(:hover):not(:focus-within)]/card:opacity-0'
+  'motion-safe:transition-opacity motion-safe:duration-200 motion-safe:ease-in-out [@media(hover:hover)_and_(not_(any-pointer:coarse))]:group-[&:not(:hover):not(:has(:focus-visible))]/card:pointer-events-none [@media(hover:hover)_and_(not_(any-pointer:coarse))]:group-[&:not(:hover):not(:has(:focus-visible))]/card:opacity-0'
 
 interface CharacterCardFrameProps {
   image?: string | null
@@ -79,15 +79,9 @@ export function CharacterCardFrame({
         {statusBadge}
         {originSystem && (
           <Badge
-            variant="outline"
+            variant={`edition-${originSystem}`}
             title={getOriginSystemLabel(originSystem)}
-            className={cn(
-              revealClass,
-              'px-1.5 font-semibold tabular-nums shadow-sm',
-              originSystem === '2014'
-                ? 'border-[var(--amber-8)] bg-[var(--amber-4)] [color:var(--amber-12)]'
-                : 'border-[var(--blue-8)] bg-[var(--blue-4)] [color:var(--blue-12)]',
-            )}
+            className={cn(revealClass, 'px-1.5 font-semibold tabular-nums shadow-sm')}
           >
             {getOriginEditionLabel(originSystem)}
           </Badge>

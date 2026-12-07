@@ -3,7 +3,7 @@ import type { CharacterAction } from '@/types/actions'
 import { CHARACTER_SHEET_CAPACITIES } from './characterSheetCapacities'
 import { paginateOfficial2014SpellPages } from './characterSheetMapping2014Official'
 import { getOptionalCharacterSheetPages } from './characterSheetPages'
-import { getCharacterSheetTemplate } from './characterSheetTemplates'
+import { getCharacterSheetTemplate, resolveSpellSheetStyle } from './characterSheetTemplates'
 import {
   type CharacterSheetSpellRow,
   type CharacterSheetViewModel,
@@ -94,9 +94,14 @@ export function planSheetContent(
   templateId: CharacterSheetTemplateId,
   choices: SheetContentChoices = {},
   pages: CharacterSheetPageOptions = {},
-  text: Pick<SheetPresentationOptions, 'spellLayout' | 'combinedSpellcastingAbility'> = {},
+  text: Pick<
+    SheetPresentationOptions,
+    'spellLayout' | 'combinedSpellcastingAbility' | 'spellSheetStyle'
+  > = {},
 ) {
   const template = getCharacterSheetTemplate(templateId)
+  const spellSheetStyle = resolveSpellSheetStyle(templateId, text.spellSheetStyle)
+  const builtInSpells = spellSheetStyle === 'built-in'
   const combined = text.spellLayout === 'combined'
   const spellcastingSources = combined
     ? [...vm.spellcastingSources].sort(
@@ -121,9 +126,16 @@ export function planSheetContent(
     spellcastingSources.unshift(caster)
   }
   const mpmb = template.id === '2014-custom'
+  const beyond = template.id === 'dnd-beyond'
   const capacity =
     CHARACTER_SHEET_CAPACITIES[
-      template.edition === '2024' ? '2024' : mpmb ? '2014-custom' : '2014-official'
+      beyond
+        ? 'dnd-beyond'
+        : template.edition === '2024'
+          ? '2024'
+          : mpmb
+            ? '2014-custom'
+            : '2014-official'
     ]
   const groups: SheetContentGroup[] = []
   const overflow: SheetOverflowSection[] = []
@@ -214,7 +226,7 @@ export function planSheetContent(
     'spells',
     'Spells',
     spellRows,
-    template.edition === '2024' ? CHARACTER_SHEET_CAPACITIES['2024'].spells : spellRows.length,
+    builtInSpells ? CHARACTER_SHEET_CAPACITIES['2024'].spells : spellRows.length,
     (row, index) => ({
       id: row.id ?? `${row.name}:${index}`,
       name: row.name,
@@ -223,7 +235,7 @@ export function planSheetContent(
     }),
     (row) =>
       combined ||
-      template.edition === '2014' ||
+      !builtInSpells ||
       row.prepared ||
       row.castOnly ||
       row.allowsSpellSlots ||
@@ -292,6 +304,20 @@ export function planSheetContent(
       }),
     )
   }
+  if (beyond) {
+    equipment = select(
+      'equipment',
+      'Inventory',
+      [...equipment].sort((a, b) => Number(b.equipped) - Number(a.equipped)),
+      CHARACTER_SHEET_CAPACITIES['dnd-beyond'].equipment,
+      (item) => ({
+        id: item.id,
+        name: item.name,
+        detail: item.equipped ? 'Equipped' : '',
+        text: `${item.name} × ${item.quantity}${item.weight ? `; ${item.weight} lb. each` : ''}`,
+      }),
+    )
+  }
   const automaticSpells = groups.find((group) => group.id === 'spells')?.automatic
   const spellOverflow = overflow.find((section) => section.id === 'content:spells')
   if (combined && automaticSpells && spellOverflow) spellOverflow.id = 'combined-spells:capacity'
@@ -319,7 +345,12 @@ export function planSheetContent(
         text: unknown.map((row) => row.name + ' — spell level unknown').join('\n'),
       })
   }
-  const castingLimit = template.edition === '2024' ? 1 : mpmb ? 2 : Infinity
+  const castingLimit =
+    builtInSpells || (!mpmb && combined && spellSheetStyle === 'dnd-beyond')
+      ? 1
+      : mpmb
+        ? 2
+        : Infinity
   if (spellcastingSources.length > castingLimit)
     overflow.push({
       id: 'capacity:spellcasting-profiles',
@@ -332,7 +363,7 @@ export function planSheetContent(
         )
         .join('\n'),
     })
-  if (template.edition === '2024') {
+  if (template.edition === '2024' || beyond) {
     const attuned = vm.magicItems.filter((item) => item.attuned)
     if (attuned.length > 3)
       overflow.push({
@@ -344,7 +375,7 @@ export function planSheetContent(
           .join('\n'),
       })
   }
-  if (!combined && template.edition === '2024') {
+  if (!combined && builtInSpells) {
     const pactSlots = Object.entries(vm.spellSlots.mergedPactWithUsage).filter(
       ([, slot]) => slot?.max,
     )
@@ -378,11 +409,11 @@ export function planSheetContent(
       })
   }
   const selectedSpellIds = new Set(selectedSpells.map((row) => row.id ?? row.name))
-  const spellsOmitted = getOptionalCharacterSheetPages(vm, templateId, pages).some(
+  const spellsOmitted = getOptionalCharacterSheetPages(vm, templateId, pages, spellSheetStyle).some(
     (page) => page.id === 'spells' && !page.included,
   )
   let printableSpells = selectedSpells
-  if (combined && template.edition === '2014' && !spellsOmitted) {
+  if (combined && spellSheetStyle === 'official-2014' && !spellsOmitted) {
     const [first, ...remaining] = paginateOfficial2014SpellPages({
       ...vm,
       spellcastingSources,

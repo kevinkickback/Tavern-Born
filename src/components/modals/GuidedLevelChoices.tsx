@@ -775,6 +775,7 @@ export function GuidedLevelChoices({
           statuses={calculation.managedClassSpellStatuses}
           editSlots={spellPicker === 'replacement' ? replacementSlots : undefined}
           showReplacements={spellPicker === 'replacement'}
+          showSingleReplacementClear={false}
           finishLabel={spellPicker === 'replacement' ? 'Finish' : undefined}
           onFinish={casting.finishClassSpellChoices}
           onOpenChange={(open) => {

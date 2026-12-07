@@ -3586,7 +3586,8 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         getEldritchAdeptOptions(learned, feat, catalogs).map(({ reference }) => reference),
       ).toContain(classicBlast)
     }
-    expect(cast(trained)).toMatchObject({
+    const trainedCasting = cast(trained)
+    expect(trainedCasting).toMatchObject({
       profile: { castingAbility: 'wisdom', spellsKnown: [] },
       spellUses: [
         expect.objectContaining({
@@ -3603,6 +3604,10 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       lookups,
     ).spellRows.find(({ name }) => name === 'Mage Armor')
     expect(armorOnSheet?.castingNote).toMatch(/yourself without expending|yourself at will/i)
+    expect(armorOnSheet?.castingOwners).toContainEqual({
+      name: expect.stringContaining('Eldritch Adept'),
+      profileId: trainedCasting?.profile.id,
+    })
     const atGain =
       edition === '2014'
         ? trained
