@@ -73,6 +73,7 @@ interface Props {
   acquisitionSlots?: readonly [ManagedClassSpellSlot, ...ManagedClassSpellSlot[]]
   editSlots?: readonly ManagedClassSpellSlot[]
   showReplacements?: boolean
+  showSingleReplacementClear?: boolean
   finishLabel?: string
   returnFocusRef?: RefObject<HTMLElement | null>
 }
@@ -91,6 +92,7 @@ export function ManagedClassSpellsDialog({
   acquisitionSlots,
   editSlots,
   showReplacements = true,
+  showSingleReplacementClear = true,
   finishLabel = 'Apply spell choices',
   returnFocusRef,
 }: Props) {
@@ -227,6 +229,16 @@ export function ManagedClassSpellsDialog({
       prior?.choice.target.name ?? original?.name ?? parseSpellReference(rule.original).name
     return [{ ordinal: row.slot[4], name: label, feature: rule.name }]
   })
+  const replacementGroupCount = levelReplacementGroups.size + Number(replacementOptions.length > 0)
+  const showReplacementClear = showSingleReplacementClear || replacementGroupCount > 1
+  const canKeepOriginalSpell =
+    !showReplacementClear &&
+    rows.some(
+      ({ slot, old }) =>
+        old &&
+        !old.cleared &&
+        (slot[1] === 'class-level-spell-replacement' || slot[1] === 'subclass-spell-replacement'),
+    )
   const [pickerIndex, setPickerIndex] = useState<number | null>(acquisitionSlots ? 0 : null)
   const getRequest = (row: (typeof rows)[number]): ManagedClassSpellRequest => ({
     slot: row.slot,
@@ -481,8 +493,8 @@ export function ManagedClassSpellsDialog({
                   value={outgoingSlots[label] ?? ''}
                   onChange={(event) => changeOutgoing(label, event.currentTarget.value)}
                 >
-                  <option value="" disabled>
-                    Select a spell
+                  <option value="" disabled={!canKeepOriginalSpell}>
+                    {canKeepOriginalSpell ? 'Keep original spell' : 'Select a spell'}
                   </option>
                   {options.map(({ slot }) => {
                     const swap = getClassLevelSpellReplacement(slot)
@@ -511,10 +523,13 @@ export function ManagedClassSpellsDialog({
                   ref={bonusOutgoingSelect}
                   className="w-full rounded border bg-background p-2 text-sm"
                   value={replacementOrdinal ?? ''}
-                  onChange={(event) => changeBonusOutgoing(Number(event.currentTarget.value))}
+                  onChange={(event) => {
+                    const value = event.currentTarget.value
+                    changeBonusOutgoing(value === '' ? undefined : Number(value))
+                  }}
                 >
-                  <option value="" disabled>
-                    Select a spell
+                  <option value="" disabled={!canKeepOriginalSpell}>
+                    {canKeepOriginalSpell ? 'Keep original spell' : 'Select a spell'}
                   </option>
                   {replacementOptions.map(({ ordinal, name }) => (
                     <option key={ordinal} value={ordinal}>
@@ -535,6 +550,7 @@ export function ManagedClassSpellsDialog({
               const replacement = levelReplacement || row.slot[1] === 'subclass-spell-replacement'
               if (!levelReplacement && replacement && row.slot[4] !== replacementOrdinal)
                 return null
+              const canClear = !replacement || showReplacementClear
               const isSpecialty = row.slot[1] === 'class-spellbook-specialty'
               const specialtyPreview = isSpecialty ? bookPreview : undefined
               const slotId = managedClassSpellId(row.slot)
@@ -612,7 +628,8 @@ export function ManagedClassSpellsDialog({
                       ) : (
                         unavailable && (
                           <p className="mt-1 text-xs text-muted-foreground">
-                            {status?.reason} The choice is saved until you change or clear it.
+                            {status?.reason} The choice is saved until you change
+                            {canClear ? ' or clear it.' : ' it.'}
                           </p>
                         )
                       )}
@@ -634,28 +651,22 @@ export function ManagedClassSpellsDialog({
                           {replacement && ' spell'}
                         </Button>
                       )}
-                      {replacement ? (
+                      {canClear && (
                         <Button
                           size="sm"
                           variant="ghost"
+                          disabled={!replacement && !row.target}
                           onClick={() => {
                             if (levelReplacement) {
                               outgoingSelects.current[kind]?.focus()
                               changeOutgoing(kind, '')
-                            } else {
+                            } else if (replacement) {
                               bonusOutgoingSelect.current?.focus()
                               changeBonusOutgoing(undefined)
+                            } else {
+                              update(index, { target: undefined })
                             }
                           }}
-                        >
-                          Clear replacement
-                        </Button>
-                      ) : (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          disabled={!row.target}
-                          onClick={() => update(index, { target: undefined })}
                         >
                           Clear
                         </Button>
