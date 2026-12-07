@@ -43,6 +43,7 @@ import {
 import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
 import { useAsyncAction } from '@/hooks/ui/useAsyncAction'
 import { getBundledFileUrl } from '@/lib/assetUrls'
+import { getOriginEditionLabel } from '@/lib/calculations/originSystem'
 import {
   type CharacterSheetSupplementBytes,
   createPdfAssetLoader,
@@ -390,13 +391,8 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
           {selectedTemplate.name}
         </p>
 
-        <Badge
-          variant={selectedTemplate.edition ? `edition-${selectedTemplate.edition}` : 'outline'}
-          className="h-6"
-        >
-          {selectedTemplate.edition
-            ? `Designed for ${selectedTemplate.editionLabel}`
-            : 'Designed for both editions'}
+        <Badge variant={`edition-${selectedTemplate.designEdition}`} className="h-6">
+          Originally designed for {getOriginEditionLabel(selectedTemplate.designEdition)}
         </Badge>
 
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">

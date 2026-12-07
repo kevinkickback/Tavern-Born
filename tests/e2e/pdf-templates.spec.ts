@@ -72,7 +72,7 @@ async function exportTemplate(page: Page, template: TemplateCase, outputDirector
   await expect(page).toHaveURL(new RegExp(`/character-sheet/${template.id.replace('-', '/')}$`))
   const isClassic = template.id.startsWith('2014')
   const editionBadge = page.getByText(
-    isClassic ? 'Designed for 5e (2014)' : 'Designed for 5.5e (2024)',
+    isClassic ? 'Originally designed for 5e (2014)' : 'Originally designed for 5.5e (2024)',
     { exact: true },
   )
   await expect(editionBadge).toBeVisible()
@@ -429,7 +429,9 @@ test('@focused keeps all Beyond character pages and remembers the standalone spe
   await selectCharacterFromHome(page, character.name)
   await page.getByRole('button', { name: 'Character Sheet' }).click()
   await page.getByRole('link', { name: 'D&D Beyond' }).click()
-  await expect(page.getByText('Designed for both editions', { exact: true })).toBeVisible()
+  const editionBadge = page.getByText('Originally designed for 5e (2014)', { exact: true })
+  await expect(editionBadge).toBeVisible()
+  await expect(editionBadge).toHaveClass(/amber-12/)
   const pagesButton = page.getByRole('button', { name: 'Optional pages' })
   const download = async (name: string) => {
     await page.getByRole('button', { name: 'Generate preview' }).click()
@@ -675,7 +677,9 @@ test('@focused exports every official and custom character-sheet template', asyn
   const pdfControls = page.locator('header').filter({
     has: page.getByRole('button', { name: 'Customize PDF', exact: true }),
   })
-  await expect(pdfControls.getByText('Designed for 5e (2014)', { exact: true })).toBeVisible()
+  await expect(
+    pdfControls.getByText('Originally designed for 5e (2014)', { exact: true }),
+  ).toBeVisible()
   await expect(
     pdfControls.getByText('Different from character ruleset', { exact: true }),
   ).toHaveCount(0)

@@ -58,7 +58,7 @@ export interface CharacterSheetTemplate {
   id: CharacterSheetTemplateId
   edition?: CharacterSheetEdition
   variant: CharacterSheetVariant
-  editionLabel: string
+  designEdition: CharacterSheetEdition
   name: string
   assetPath: string
   routePath: string
