@@ -8215,6 +8215,19 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     ])
     const retained = applyCharacterCommandResult(legacy, confirm({}))
     expect(calculate(retained).featCastings).toHaveLength(0)
+    expect(
+      getCharacterReadiness(retained, {
+        includeBuildChoices: true,
+        featsByKey: lookups.featsByKey,
+        calculation: calculate(retained),
+      }).buildChoices,
+    ).toContainEqual(
+      expect.objectContaining({
+        label: 'Aberrant Dragonmark Options',
+        selected: [],
+        status: 'incomplete',
+      }),
+    )
     const conflicting = {
       ...catalog,
       feats: catalog.feats.map((row) =>

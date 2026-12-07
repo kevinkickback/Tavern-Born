@@ -507,7 +507,10 @@ export function validateFeatSetup(
       const destination = exactOwner ? featSetupOwnerTarget(exactOwner) : '/feats?view=character'
       if (collect && owner && feat.target.source?.trim()) {
         const currentSelections = setup && 'currentSelections' in setup && setup.currentSelections
-        const options = feat.options && { ...feat.options, ...(currentSelections || {}) }
+        const options =
+          feat.options && Object.keys(feat.options).length
+            ? { ...feat.options, ...(currentSelections || {}) }
+            : undefined
         collect({
           id: JSON.stringify(['feat-setup', featKey, owner]),
           issueIds: [issueId],
