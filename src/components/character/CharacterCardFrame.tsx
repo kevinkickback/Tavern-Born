@@ -79,15 +79,9 @@ export function CharacterCardFrame({
         {statusBadge}
         {originSystem && (
           <Badge
-            variant="outline"
+            variant={`edition-${originSystem}`}
             title={getOriginSystemLabel(originSystem)}
-            className={cn(
-              revealClass,
-              'px-1.5 font-semibold tabular-nums shadow-sm',
-              originSystem === '2014'
-                ? 'border-[var(--amber-8)] bg-[var(--amber-4)] [color:var(--amber-12)]'
-                : 'border-[var(--blue-8)] bg-[var(--blue-4)] [color:var(--blue-12)]',
-            )}
+            className={cn(revealClass, 'px-1.5 font-semibold tabular-nums shadow-sm')}
           >
             {getOriginEditionLabel(originSystem)}
           </Badge>

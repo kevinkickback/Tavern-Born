@@ -16,6 +16,8 @@ const badgeVariants = cva(
           'border-transparent bg-destructive text-white [a&]:hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60',
         outline:
           'border-border-strong bg-surface-raised/35 text-foreground [a&]:hover:bg-surface-hover',
+        'edition-2014': 'border-[var(--amber-8)] bg-[var(--amber-4)] [color:var(--amber-12)]',
+        'edition-2024': 'border-[var(--blue-8)] bg-[var(--blue-4)] [color:var(--blue-12)]',
       },
     },
     defaultVariants: {

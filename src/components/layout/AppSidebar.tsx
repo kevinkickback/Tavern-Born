@@ -164,23 +164,22 @@ const workspaces: Workspace[] = [
     icon: FilePdf,
     requiresCharacter: true,
     matches: (pathname) => pathname.startsWith('/character-sheet'),
-    groups: (
-      [
-        ['2014', '5e (2014)', 'MorePurpleMoreBetter'],
-        ['2024', '5.5e (2024)', 'Lost Loot'],
-      ] as const
-    ).map(([edition, ruleset, customLabel]) => ({
-      label: `${ruleset} Templates`,
-      items: [
-        ['official', 'Wizards of the Coast'],
-        ['custom', customLabel],
-      ].map(([variant, label]) => ({
-        label,
-        ariaLabel: `${ruleset} ${label}`,
-        path: `/character-sheet/${edition}/${variant}`,
-        icon: FilePdf,
-      })),
-    })),
+    groups: [
+      {
+        label: 'Templates',
+        items: [
+          ['Official 2014', '2014/official'],
+          ['Official 2024', '2024/official'],
+          ['D&D Beyond', 'dnd-beyond'],
+          ['Lost Loot', '2024/custom'],
+          ['MorePurpleMoreBetter', '2014/custom'],
+        ].map(([label, path]) => ({
+          label,
+          path: `/character-sheet/${path}`,
+          icon: FilePdf,
+        })),
+      },
+    ],
   },
   {
     id: 'compendium',

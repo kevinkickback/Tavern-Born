@@ -36,7 +36,7 @@ export function generateTestCharacterSheet(
   id: CharacterSheetTemplateId,
   options: Parameters<typeof generateFilledCharacterSheetPdf>[3] = {},
 ) {
-  const plan = getCharacterSheetAssetPlan(vm, id, options.pages)
+  const plan = getCharacterSheetAssetPlan(vm, id, options.pages, options.text?.spellSheetStyle)
   const supplements = Object.fromEntries(
     plan.slice(1).map((part) => [part.id, new Uint8Array(readFileSync(`public/${part.path}`))]),
   )
@@ -45,7 +45,8 @@ export function generateTestCharacterSheet(
     new Uint8Array(readFileSync(`public/${plan[0].path}`)),
     id,
     {
-      loadNotes: async () => new Uint8Array(readFileSync('public/pdf/2014/mpmb-notes.pdf')),
+      loadNotes: async () =>
+        new Uint8Array(readFileSync('public/pdf/more-purple-more-better-notes.pdf')),
       ...options,
       supplements,
     },

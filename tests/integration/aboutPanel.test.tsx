@@ -88,5 +88,11 @@ describe('About panel', () => {
         .getAttribute('aria-expanded'),
     ).toBe('true')
     expect(screen.getByRole('link', { name: 'Lost Loot (u/Beaoudix)' })).toBeTruthy()
+    expect(screen.getByText('Companion Sheet Form')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'CyrilianTales' }).getAttribute('href')).toBe(
+      'https://www.dmsguild.com/en/browse?authorName=%22CyrilianTales%22',
+    )
+    expect(screen.queryByText('Optional PDF pages')).toBeNull()
+    expect(screen.queryByText(/Optional (spellcasting pages use|notes page by)/)).toBeNull()
   })
 })

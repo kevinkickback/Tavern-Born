@@ -70,11 +70,11 @@ function recompressImages(source) {
 }
 
 // Both core pages contain character data. Supplements reuse the 2014 modules.
-const directory = 'public/pdf/2024'
+const directory = 'public/pdf'
 await mkdir(directory, { recursive: true })
 for (const [name, module] of [
-  ['2024_Beaoudix_Character_Sheet.pdf', 'beaoudix-main.pdf'],
-  ['2024_Official_Character_Sheet.pdf', 'wotc-main.pdf'],
+  ['2024_Beaoudix_Character_Sheet.pdf', 'lost-loot.pdf'],
+  ['2024_Official_Character_Sheet.pdf', 'official-2024.pdf'],
 ]) {
   const input = await readFile(`scripts/pdf-sources/${name}`)
   const source = await PDFDocument.load(input)

@@ -24,10 +24,10 @@ import {
 import { ABILITY_ABBREV_TO_TITLE, ABILITY_FULL_TO_ABBREV } from '@/lib/calculations/abilityNames'
 import type { SheetContentGroup } from '@/lib/pdf/sheetContent'
 import {
-  type CharacterSheetEdition,
   DEFAULT_SHEET_PRESENTATION_OPTIONS,
   type SheetContentChoices,
   type SheetPresentationOptions,
+  type SpellSheetStyle,
 } from '@/lib/pdf/types'
 import type { AbilityName } from '@/types/character'
 
@@ -85,7 +85,9 @@ export function SheetContentDialog({
   text,
   onTextChange,
   supportsImages,
-  spellLayoutEdition,
+  spellSheetStyle,
+  supportsBuiltInSpells,
+  showSpellLayout,
   spellcastingAbilities,
 }: {
   open: boolean
@@ -97,11 +99,13 @@ export function SheetContentDialog({
   text: SheetPresentationOptions
   onTextChange: (text: SheetPresentationOptions) => void
   supportsImages: boolean
-  spellLayoutEdition?: CharacterSheetEdition
+  spellSheetStyle: SpellSheetStyle
+  supportsBuiltInSpells: boolean
+  showSpellLayout: boolean
   spellcastingAbilities: readonly AbilityName[]
 }) {
   const overflow = text.overflow ?? DEFAULT_SHEET_PRESENTATION_OPTIONS.overflow
-  const separateSpellPages = spellLayoutEdition === '2014'
+  const separateSpellPages = spellSheetStyle !== 'built-in'
   const ability = text.combinedSpellcastingAbility
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -160,14 +164,25 @@ export function SheetContentDialog({
                 onChange={(images) => onTextChange({ ...text, images })}
               />
             )}
-            {spellLayoutEdition && (
+            <SheetOption<SpellSheetStyle>
+              label="Spell Sheet Design"
+              description={
+                supportsBuiltInSpells
+                  ? 'Choose a design. Standalone sheets leave the built-in spell list blank.'
+                  : 'Choose the design for your spellcasting page.'
+              }
+              value={spellSheetStyle}
+              choices={[
+                ...(supportsBuiltInSpells ? [['built-in', 'Built-in spell list'] as const] : []),
+                ['official-2014', 'Official 2014'],
+                ['dnd-beyond', 'D&D Beyond'],
+              ]}
+              onChange={(spellSheetStyle) => onTextChange({ ...text, spellSheetStyle })}
+            />
+            {showSpellLayout && (
               <SheetOption
-                label="Spell layout"
-                description={
-                  separateSpellPages
-                    ? 'Combined puts spells on one page and tracks Pact Magic separately.'
-                    : 'Combined includes unprepared spells and tracks Pact Magic separately.'
-                }
+                label="Spell Page Layout"
+                description="Combined puts spells from different sources on the same page."
                 value={text.spellLayout ?? DEFAULT_SHEET_PRESENTATION_OPTIONS.spellLayout}
                 choices={[
                   [
@@ -179,26 +194,28 @@ export function SheetContentDialog({
                 onChange={(spellLayout) => onTextChange({ ...text, spellLayout })}
               />
             )}
-            {text.spellLayout === 'combined' && spellcastingAbilities.length > 1 && (
-              <SheetOption<AbilityName | 'automatic'>
-                label="Spellcasting ability"
-                description="Sets the combined sheet’s spell save DC and attack bonus."
-                value={ability && spellcastingAbilities.includes(ability) ? ability : 'automatic'}
-                choices={[
-                  ['automatic', 'Automatic'],
-                  ...spellcastingAbilities.map(
-                    (name) =>
-                      [name, ABILITY_ABBREV_TO_TITLE[ABILITY_FULL_TO_ABBREV[name]]] as const,
-                  ),
-                ]}
-                onChange={(value) =>
-                  onTextChange({
-                    ...text,
-                    combinedSpellcastingAbility: value === 'automatic' ? undefined : value,
-                  })
-                }
-              />
-            )}
+            {showSpellLayout &&
+              text.spellLayout === 'combined' &&
+              spellcastingAbilities.length > 1 && (
+                <SheetOption<AbilityName | 'automatic'>
+                  label="Spellcasting ability"
+                  description="Sets the combined sheet’s spell save DC and attack bonus."
+                  value={ability && spellcastingAbilities.includes(ability) ? ability : 'automatic'}
+                  choices={[
+                    ['automatic', 'Automatic'],
+                    ...spellcastingAbilities.map(
+                      (name) =>
+                        [name, ABILITY_ABBREV_TO_TITLE[ABILITY_FULL_TO_ABBREV[name]]] as const,
+                    ),
+                  ]}
+                  onChange={(value) =>
+                    onTextChange({
+                      ...text,
+                      combinedSpellcastingAbility: value === 'automatic' ? undefined : value,
+                    })
+                  }
+                />
+              )}
           </div>
           <Accordion
             key={`${open}:${focusGroup ?? ''}`}

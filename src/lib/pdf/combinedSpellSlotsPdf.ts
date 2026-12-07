@@ -18,6 +18,7 @@ const TRACKER_LAYOUT = {
   '2014-custom': official2014,
   '2024-official': { x: 17, y: 639, width: 376, fontSize: 8 },
   '2024-custom': { x: 46, y: 1809, width: 1060, fontSize: 22.5 },
+  'dnd-beyond': { x: 29, y: 674, width: 548, fontSize: 8 },
 } satisfies Record<
   CharacterSheetTemplateId,
   { x: number; y: number; width: number; fontSize: number }

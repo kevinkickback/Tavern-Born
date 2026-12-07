@@ -10,7 +10,7 @@ import {
 } from './characterSheetMapping2014Official'
 import { get2024SpellRows, mapCharacterSheet2024 } from './characterSheetMapping2024'
 import { getOptionalCharacterSheetPages } from './characterSheetPages'
-import { getCharacterSheetTemplate } from './characterSheetTemplates'
+import { getCharacterSheetTemplate, resolveSpellSheetStyle } from './characterSheetTemplates'
 import type { CharacterSheetViewModel } from './characterSheetViewModel'
 import {
   getOfficial2014SectionText,
@@ -23,6 +23,7 @@ import type {
   CharacterSheetTemplateId,
   SheetExportReport,
   SheetImageMode,
+  SpellSheetStyle,
 } from './types'
 
 type ExportPreflightCategory =
@@ -80,15 +81,16 @@ function getCapacityIssues(
   templateId: CharacterSheetTemplateId,
   viewModel: CharacterSheetViewModel,
   pageChoices: CharacterSheetPageOptions,
+  spellSheetStyle: SpellSheetStyle,
 ): ExportPreflightIssue[] {
   const issues: Array<ExportPreflightIssue | null> = []
   const template = getCharacterSheetTemplate(templateId)
   const omitted = new Set(
-    getOptionalCharacterSheetPages(viewModel, templateId, pageChoices)
+    getOptionalCharacterSheetPages(viewModel, templateId, pageChoices, spellSheetStyle)
       .filter((page) => !page.included)
       .map((page) => page.id),
   )
-  if (template.edition === '2014') {
+  if (spellSheetStyle === 'official-2014') {
     const spellPages = omitted.has('spells') ? [] : getOfficial2014SpellPages(viewModel)
     spellPages.forEach((page, index) => {
       OFFICIAL_2014_SPELL_FIELDS_BY_LEVEL.forEach((fields, level) => {
@@ -198,20 +200,20 @@ function getCapacityIssues(
         detail: `${sourceText.length} characters are available; this PDF section holds at most ${characterLimit}. The export keeps the beginning of the text.`,
       })
     }
-  } else {
+  } else if (template.edition === '2024') {
     const capacity = CHARACTER_SHEET_CAPACITIES['2024']
     issues.push(
       capacityIssue('weapons', 'Weapon attacks', viewModel.weaponRows.length, capacity.weapons),
       capacityIssue(
         'spells',
         'Prepared spell rows',
-        get2024SpellRows(viewModel).length,
+        spellSheetStyle === 'built-in' ? get2024SpellRows(viewModel).length : 0,
         capacity.spells,
       ),
       capacityIssue(
         'spellcasting-profiles',
         'Spellcasting summaries',
-        viewModel.spellcastingSources.length,
+        spellSheetStyle === 'built-in' ? viewModel.spellcastingSources.length : 0,
         capacity.spellcastingProfiles,
       ),
       capacityIssue(
@@ -265,6 +267,7 @@ function isUnsupportedPdfEffect(
   effect: CharacterEffect,
   viewModel: CharacterSheetViewModel,
   report?: SheetExportReport,
+  truncatedFields: readonly string[] = [],
 ): boolean {
   if (effect.operation.kind === 'conditional-note') {
     const row = getProficiencyCheckNoteRows([effect])[0]
@@ -277,6 +280,17 @@ function isUnsupportedPdfEffect(
         (current) => current.effectId === row.effectId && current.text === row.text,
       )
     )
+  }
+  if (templateId === 'dnd-beyond') {
+    if (effect.target.kind === 'carrying-capacity' && !truncatedFields.includes('Encumbered'))
+      return false
+    if (
+      effect.target.kind === 'sense' &&
+      !truncatedFields.includes('AdditionalSenses') &&
+      effect.target.sense.trim() &&
+      viewModel.visionSummary.toLowerCase().includes(effect.target.sense.trim().toLowerCase())
+    )
+      return false
   }
   // A structured racial sense is also described by its species traits. The lack of a
   // separate numeric box does not make that printed rule unsupported. Manual changes
@@ -310,10 +324,14 @@ export function getPdfExportPreflight(
   pageChoices: CharacterSheetPageOptions = {},
   report?: SheetExportReport,
   plannedSpellContent = viewModel,
+  spellSheetStyle = resolveSpellSheetStyle(templateId),
 ): ExportPreflightResult {
-  const spellsOmitted = getOptionalCharacterSheetPages(viewModel, templateId, pageChoices).some(
-    (page) => page.id === 'spells' && !page.included,
-  )
+  const spellsOmitted = getOptionalCharacterSheetPages(
+    viewModel,
+    templateId,
+    pageChoices,
+    spellSheetStyle,
+  ).some((page) => page.id === 'spells' && !page.included)
   const readinessIssues: ExportPreflightIssue[] = (readiness?.issues ?? [])
     .filter((issue) => !(spellsOmitted && issue.section === 'spells'))
     .map((issue) => ({
@@ -326,7 +344,7 @@ export function getPdfExportPreflight(
   const unsupportedEffects = effects.filter(
     (effect) =>
       isCharacterEffectActive(effect, effectContext) &&
-      isUnsupportedPdfEffect(templateId, effect, viewModel, report),
+      isUnsupportedPdfEffect(templateId, effect, viewModel, report, truncatedFields),
   )
   const unsupportedIssues: ExportPreflightIssue[] = unsupportedEffects.map((effect) => ({
     id: `unsupported:${effect.id}`,
@@ -339,32 +357,34 @@ export function getPdfExportPreflight(
   const issues = [
     ...readinessIssues,
     ...unsupportedIssues,
-    ...getCapacityIssues(templateId, plannedSpellContent, pageChoices).filter((issue) => {
-      if (!report) return true
-      if (issue.id === 'capacity:companions') return false
-      if (issue.id.startsWith('text-limit:') || issue.id.startsWith('capacity:spells-level-'))
-        return false
-      if (
-        [
-          'weapons',
-          'spells',
-          'feats',
-          'magic-items',
-          'equipment',
-          'actions',
-          'bonus-actions',
-          'reactions',
-        ].some((id) => issue.id === `capacity:${id}`)
-      )
-        return false
-      return ![...report.preserved, ...report.omitted].some((section) => section.id === issue.id)
-    }),
+    ...getCapacityIssues(templateId, plannedSpellContent, pageChoices, spellSheetStyle).filter(
+      (issue) => {
+        if (!report) return true
+        if (issue.id === 'capacity:companions') return false
+        if (issue.id.startsWith('text-limit:') || issue.id.startsWith('capacity:spells-level-'))
+          return false
+        if (
+          [
+            'weapons',
+            'spells',
+            'feats',
+            'magic-items',
+            'equipment',
+            'actions',
+            'bonus-actions',
+            'reactions',
+          ].some((id) => issue.id === `capacity:${id}`)
+        )
+          return false
+        return ![...report.preserved, ...report.omitted].some((section) => section.id === issue.id)
+      },
+    ),
   ]
   const pactSlots = Object.entries(viewModel.spellSlots.mergedPactWithUsage).filter(
     ([, slot]) => slot && slot.max > 0,
   )
   const hasPactPage =
-    getCharacterSheetTemplate(templateId).edition === '2014' &&
+    spellSheetStyle !== 'built-in' &&
     getOfficial2014SpellPages(plannedSpellContent).some(
       (page) => page.slotDetail?.classDetail?.casterProgression === 'pact',
     )

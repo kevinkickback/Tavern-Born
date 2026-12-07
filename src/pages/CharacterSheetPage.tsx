@@ -43,11 +43,12 @@ import {
 import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
 import { useAsyncAction } from '@/hooks/ui/useAsyncAction'
 import { getBundledFileUrl } from '@/lib/assetUrls'
+import { getOriginEditionLabel } from '@/lib/calculations/originSystem'
 import {
   type CharacterSheetSupplementBytes,
   createPdfAssetLoader,
   getCharacterSheetAssetPlan,
-  PDF_2014_ASSETS,
+  PDF_PAGE_ASSETS,
 } from '@/lib/pdf/characterSheetAssets'
 import { getOptionalCharacterSheetPages } from '@/lib/pdf/characterSheetPages'
 import {
@@ -57,6 +58,7 @@ import {
   getCharacterSheetTemplate,
   projectCharacterSheetViewModel,
 } from '@/lib/pdf/characterSheetPdf'
+import { resolveSpellSheetStyle } from '@/lib/pdf/characterSheetTemplates'
 import { getPdfExportPreflight, getPdfPreviewNotes } from '@/lib/pdf/exportPreflight'
 import { isCombinedSpellOverflow, planSheetContent } from '@/lib/pdf/sheetContent'
 import {
@@ -176,18 +178,28 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
   const textOptions: SheetPresentationOptions =
     preferences[selectionContext]?.text ?? DEFAULT_SHEET_PRESENTATION_OPTIONS
   const { spellLayout, combinedSpellcastingAbility } = textOptions
+  const spellSheetStyle = resolveSpellSheetStyle(templateId, textOptions.spellSheetStyle)
   const contentPlan = useMemo(
     () =>
       viewModel
         ? planSheetContent(viewModel, templateId, contentChoices, pageChoices, {
             spellLayout,
             combinedSpellcastingAbility,
+            spellSheetStyle,
           })
         : null,
-    [viewModel, templateId, contentChoices, pageChoices, spellLayout, combinedSpellcastingAbility],
+    [
+      viewModel,
+      templateId,
+      contentChoices,
+      pageChoices,
+      spellLayout,
+      combinedSpellcastingAbility,
+      spellSheetStyle,
+    ],
   )
   const baseOptionalPages = viewModel
-    ? getOptionalCharacterSheetPages(viewModel, templateId, pageChoices)
+    ? getOptionalCharacterSheetPages(viewModel, templateId, pageChoices, spellSheetStyle)
     : []
   const pageKey = JSON.stringify([pageChoices, contentChoices, textOptions])
   const pagesHintPosition = useAnchoredHintPosition({
@@ -247,6 +259,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
               pageChoices,
               currentPreview?.report,
               textOptions.spellLayout === 'combined' ? contentPlan?.viewModel : undefined,
+              spellSheetStyle,
             ),
             textOptions.images,
           )
@@ -259,6 +272,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
       pageChoices,
       currentPreview,
       contentPlan,
+      spellSheetStyle,
       textOptions.images,
       textOptions.spellLayout,
     ],
@@ -276,7 +290,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
       setIsGenerating(true)
       setErrorMessage(null)
 
-      const plan = getCharacterSheetAssetPlan(viewModel, templateId, pageChoices)
+      const plan = getCharacterSheetAssetPlan(viewModel, templateId, pageChoices, spellSheetStyle)
       const loaded = await Promise.all(
         plan.map(async (part) => ({ id: part.id, bytes: await loadPdfAsset(part.path) })),
       )
@@ -296,7 +310,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
           supplements,
           content: contentChoices,
           text: textOptions,
-          loadNotes: () => loadPdfAsset(PDF_2014_ASSETS.notes),
+          loadNotes: () => loadPdfAsset(PDF_PAGE_ASSETS.notes),
           onReport: (result) => {
             report = result
           },
@@ -324,7 +338,16 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
     } finally {
       if (!handle.canceled) setIsGenerating(false)
     }
-  }, [character, templateId, viewModel, pageChoices, pageKey, contentChoices, textOptions])
+  }, [
+    character,
+    templateId,
+    viewModel,
+    pageChoices,
+    pageKey,
+    contentChoices,
+    textOptions,
+    spellSheetStyle,
+  ])
 
   const handleDownload = () => {
     if (!pdfBytes || isGenerating) return
@@ -357,7 +380,6 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
     return <NoCharCard icon={<FilePdf weight="duotone" />} noun="generate a character sheet PDF" />
   }
 
-  const rulesetMismatch = character.originSystem !== selectedTemplate.edition
   return (
     <WorkspacePage>
       <WorkspacePaneHeader
@@ -369,12 +391,9 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
           {selectedTemplate.name}
         </p>
 
-        {rulesetMismatch && (
-          <Badge variant="outline" className="ml-2 h-6 shrink-0 gap-1.5 text-warning-foreground">
-            <Warning className="size-3.5" />
-            Different from character ruleset
-          </Badge>
-        )}
+        <Badge variant={`edition-${selectedTemplate.designEdition}`} className="h-6">
+          Originally designed for {getOriginEditionLabel(selectedTemplate.designEdition)}
+        </Badge>
 
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <Button
@@ -494,9 +513,9 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
             {currentPreview.report.notesPageCount === 1 ? 'page' : 'pages'}.
           </p>
         )}
-        <div className="mx-auto min-h-full w-full max-w-[var(--workspace-collection-max-width)]">
+        <div className="mx-auto flex min-h-full w-full max-w-[var(--workspace-collection-max-width)] flex-col">
           {isGenerating && (
-            <div className="flex min-h-full items-center justify-center p-8">
+            <div className="flex flex-1 items-center justify-center p-8">
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <ArrowsClockwise className="size-4 animate-spin" weight="bold" />
                 Generating PDF preview…
@@ -505,7 +524,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
           )}
 
           {!isGenerating && errorMessage && (
-            <div className="flex min-h-full items-center justify-center p-8">
+            <div className="flex flex-1 items-center justify-center p-8">
               <div className="max-w-md space-y-3 text-center">
                 <Warning className="mx-auto size-8 text-destructive" weight="duotone" />
                 <p className="text-sm font-semibold">Preview could not be generated</p>
@@ -518,7 +537,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
           )}
 
           {!isGenerating && !errorMessage && !pdfBytes && (
-            <div className="flex min-h-full items-center justify-center p-8">
+            <div className="flex flex-1 items-center justify-center p-8">
               <div className="max-w-sm text-center">
                 <FilePdf className="mx-auto size-10 text-muted-foreground/45" weight="duotone" />
                 <h2 className="mt-3 text-sm font-semibold">Preview not generated</h2>
@@ -549,10 +568,11 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
         supportsImages={
           !!(selectedTemplate.portraitFieldName || selectedTemplate.organizationImageFieldName)
         }
-        spellLayoutEdition={
-          viewModel && (viewModel.spellcastingSources.length > 0 || viewModel.spellRows.length > 0)
-            ? selectedTemplate.edition
-            : undefined
+        spellSheetStyle={spellSheetStyle}
+        supportsBuiltInSpells={selectedTemplate.edition === '2024'}
+        showSpellLayout={
+          !!viewModel &&
+          (viewModel.spellcastingSources.length > 0 || viewModel.spellRows.length > 0)
         }
         spellcastingAbilities={contentPlan?.spellcastingAbilities ?? []}
         onTextChange={(text) => {
