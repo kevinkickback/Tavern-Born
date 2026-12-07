@@ -6,7 +6,7 @@
 
 [![Latest](https://img.shields.io/badge/Latest-v1.0.0-brightgreen)](https://github.com/kevinkickback/Tavern-Born/releases/latest)
 [![Electron](https://img.shields.io/badge/Electron-45.3.2-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
-![Platforms: Windows, Linux, macOS](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-blue)
+![Platforms: Windows, Linux, macOS](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-8757BC)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![5etools](https://img.shields.io/badge/Data-5etools-orange)](https://wiki.tercept.net/en/home)
 
@@ -30,6 +30,14 @@
 
 ![Home](docs/assets/home.png)
 *Browse and manage your characters*
+
+</details>
+
+<details>
+<summary>🧭 Overview</summary>
+
+![Overview](docs/assets/overview.png)
+*See character stats, pending choices, and key details at a glance*
 
 </details>
 
