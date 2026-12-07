@@ -1097,6 +1097,108 @@ test('classic Eldritch Adept adds a copied ritual to the invocation book', async
   ])
 })
 
+test('Magic Connoisseur chooses the exact Magic Initiate copy in Feats', async ({ page }) => {
+  test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const fighter = parseClassDocument(read('class/class-fighter'), 'class/class-fighter.json')
+  const feats = parseFeats(read('feats')).filter(
+    ({ name, source }) =>
+      (name === 'Magic Initiate' && source === 'XPHB') ||
+      (name === 'Magic Connoisseur' && source === 'AU'),
+  )
+  const druid = ['Druidcraft', 'Guidance', 'Goodberry']
+  const wizard = ['Fire Bolt', 'Mage Hand', 'Magic Missile']
+  const allowed = [...druid, ...wizard, 'Entangle', 'Moonbeam', 'Shield']
+  const spells = parseSpells(
+    read('spells/spells-xphb').spell.filter(({ name }: { name: string }) => allowed.includes(name)),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const actor = makeCharacterFixture({
+    name: 'Two Magic Initiate copies',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'AU'],
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 8 }],
+  })
+  const selected = applyCharacterCommandResult(
+    actor,
+    replaceFeatSelectionsCommand(
+      actor,
+      actor.provenance,
+      [
+        { name: 'Magic Initiate', source: 'XPHB', classLevel: 4 },
+        { name: 'Magic Initiate', source: 'XPHB', classLevel: 6 },
+        { name: 'Magic Connoisseur', source: 'AU', classLevel: 8 },
+      ].map((feat) => ({ ...feat, className: 'Fighter', classSource: 'XPHB' })),
+    ),
+  )
+  const ready = characterPersistenceSchema.parse(
+    selected.feats
+      .filter(({ name }) => name === 'Magic Initiate')
+      .reduce((character, feat) => {
+        const earlier = feat.classLevel === 4
+        return applyCharacterCommandResult(
+          character,
+          commitFeatOptionsCommand(
+            character,
+            character.provenance,
+            { ...feat, selectionKind: 'ordinary' },
+            {
+              spellcastingClass: earlier ? 'Druid Spells' : 'Wizard Spells',
+              spellcastingAbility: earlier ? 'wis' : 'cha',
+              spells: (earlier ? druid : wizard).map((name) => `${name}|XPHB`),
+            },
+            spells,
+          ),
+        )
+      }, selected),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'magic-connoisseur-exact-list',
+    characters: [ready],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      feats,
+      spells,
+      classes: fighter.classes as Class5e[],
+      classFeatures: fighter.classFeatures as ClassFeature[],
+      classCastingSources: fighter.classCastingSources,
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', year: 2024, group: 'core' },
+        { abbreviation: 'AU', name: 'Arcana Unleashed', year: 2025, group: 'supplement' },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await page.goto('/#/feats')
+  await page.getByRole('button', { name: 'Complete Setup', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Configure: Magic Connoisseur' })
+  await setup.getByRole('combobox').click()
+  await expect(page.getByRole('option', { name: /Wizard Spells .* Charisma/i })).toBeVisible()
+  await page.getByRole('option', { name: /Druid Spells .* Wisdom/i }).click()
+  const next = setup.getByRole('button', { name: 'Next', exact: true })
+  await next.click()
+  await expect(setup.getByRole('checkbox', { name: /Shield/ })).toHaveCount(0)
+  await setup.getByRole('checkbox', { name: /Entangle/ }).check()
+  await next.click()
+  await setup.getByRole('checkbox', { name: /Moonbeam/ }).check()
+  await next.click()
+  await setup.getByRole('button', { name: 'Intelligence', exact: true }).click()
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(setup).toBeHidden()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.feats.find(({ name }) => name === 'Magic Connoisseur')?.options).toMatchObject({
+    spellListOwner: expect.any(String),
+    spellcastingClass: 'Druid Spells',
+    abilityScore: 'int',
+    spells: ['Entangle|XPHB', 'Moonbeam|XPHB'],
+  })
+})
+
 test('revised Weapon Master changes the mastered weapon while retaining the ability increase', async ({
   page,
 }) => {

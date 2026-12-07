@@ -1,7 +1,7 @@
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { classLevelGainKey } from '@/lib/character/classLevelGainHistory'
-import { getMagicInitiateReplacementChoices } from '@/lib/character/coreFeatCasting'
+import { getCoreFeatSpellReplacementChoices } from '@/lib/character/coreFeatCasting'
 import { getEldritchAdeptReplacementChoices } from '@/lib/character/eldritchAdept'
 import type { FeatOptionClassGain } from '@/lib/character/featOptionProgression'
 import { getFightingInitiateReplacementChoices } from '@/lib/character/fightingInitiate'
@@ -60,17 +60,17 @@ export function getFeatLevelUpReplacementChoices(
     },
   ]
   return [
-    ...getMagicInitiateReplacementChoices(character, lookups).map(
-      ({ list, optionsByLevel, ...owner }) => ({
+    ...getCoreFeatSpellReplacementChoices(character, lookups).map(
+      ({ name, list, optionsByLevel, ...owner }) => ({
         ...owner,
-        label: `Magic Initiate (${list})`,
+        label: `${name} (${list})`,
         noun: 'spell' as const,
         distinctOptions: false,
         groups: optionsByLevel.map(({ spellLevel, ...group }) => ({
           ...group,
           spellLevel,
           followUps: undefined,
-          placeholder: spellLevel === 0 ? 'Choose a cantrip' : 'Choose a level 1 spell',
+          placeholder: spellLevel === 0 ? 'Choose a cantrip' : `Choose a level ${spellLevel} spell`,
         })),
       }),
     ),
@@ -79,6 +79,7 @@ export function getFeatLevelUpReplacementChoices(
         ...owner,
         label: `${name} (${label})`,
         noun: 'option' as const,
+        storage: 'optionalFeatureReplacements' as const,
         distinctOptions,
         groups: [
           {
@@ -145,7 +146,7 @@ export function verifyFeatLevelUpReplacements(
     if (!owner || !approved)
       throw new RangeError(
         owner?.noun === 'spell'
-          ? 'Choose a different Magic Initiate spell of the same level from the original spell list.'
+          ? 'Choose a different spell of the same level from the original spell list.'
           : 'Choose a current feat option that can be replaced at this class gain.',
       )
     const { current, replacement, spellLevel, followUps } = approved
@@ -163,8 +164,7 @@ export function verifyFeatLevelUpReplacements(
         : followUp !== undefined
     )
       throw new RangeError('Complete the follow-up for the selected optional feature.')
-    const key =
-      spellLevel === undefined ? 'optionalFeatureReplacements' : 'magicInitiateReplacements'
+    const key = owner.storage
     const previous = owner.options[key] ?? []
     if (previous.some((row) => classLevelGainKey(row) === classLevelGainKey(gain)))
       throw new RangeError('This feat copy already made a replacement at that level.')

@@ -52,6 +52,7 @@ import {
 import {
   getFeatOptionReplacementFor,
   hasSameFeatOptionReferences,
+  hasSameInheritedSpellFoundation,
   hasSameMagicInitiateFoundation,
 } from '@/lib/character/featOptionProgression'
 import {
@@ -474,7 +475,13 @@ function canConfirmCoreSpellChoices(
     character,
     target,
     feat,
-    magicInitiateReplacements ? { ...selections, magicInitiateReplacements } : selections,
+    {
+      ...selections,
+      ...(magicInitiateReplacements && { magicInitiateReplacements }),
+      ...(current?.featSpellReplacements && hasSameInheritedSpellFoundation(current, selections)
+        ? { featSpellReplacements: current.featSpellReplacements }
+        : {}),
+    },
     lookups,
   )
   return (

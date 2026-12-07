@@ -1,4 +1,5 @@
 import { getClassFeatureIdentity } from '@/lib/5etools/classFeatureIdentity'
+import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
 import { getCurrentDirectClassFeature } from '@/lib/5etools/directClassFeatureSource'
 import { getCurrentSelectedClass } from '@/lib/5etools/earnedClassFeatureSource'
 import { getFeatOptionalFeatureStorageRule } from '@/lib/5etools/featOptionalFeatureRules'
@@ -6,7 +7,11 @@ import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellI
 import { isRevisedMagicInitiate } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Character, HitPointGain } from '@/types/character'
-import type { FeatOptionReplacement, FeatOptionSelections } from '@/types/feat'
+import type {
+  FeatOptionReplacement,
+  FeatOptionSelections,
+  FeatSpellReplacement,
+} from '@/types/feat'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { classLevelGainKey, getClassLevelTimeline } from './classLevelGainHistory'
 import { getFeatSetupOwners } from './featSetupOwners'
@@ -51,9 +56,11 @@ export function getFeatOptionAcquisitionDeadlines(character: Character) {
     const replacements =
       character.originSystem === '2024' && isRevisedMagicInitiate(target)
         ? options?.magicInitiateReplacements
-        : getFeatOptionalFeatureStorageRule(target)?.exchange
-          ? options?.optionalFeatureReplacements
-          : undefined
+        : getCoreFeatSpellKind(target) === 'inherited-list'
+          ? options?.featSpellReplacements
+          : getFeatOptionalFeatureStorageRule(target)?.exchange
+            ? options?.optionalFeatureReplacements
+            : undefined
     const key = classLevelGainKey({ className, classSource, classLevel })
     for (const row of replacements ?? []) {
       const gain = gains.get(classLevelGainKey(row))
@@ -138,15 +145,20 @@ export function retainFeatOptionReplacements(
   earned: ReadonlyMap<string, number>,
 ) {
   if (!options) return options
-  const { magicInitiateReplacements, optionalFeatureReplacements, ...base } = options
+  const { magicInitiateReplacements, optionalFeatureReplacements, featSpellReplacements, ...base } =
+    options
   const spells = retainReplacements(options.spells, magicInitiateReplacements, earned)
+  const ranked = retainReplacements(options.spells, featSpellReplacements, earned)
   const features = retainReplacements(options.optionalFeatures, optionalFeatureReplacements, earned)
-  return spells === magicInitiateReplacements && features === optionalFeatureReplacements
+  return spells === magicInitiateReplacements &&
+    features === optionalFeatureReplacements &&
+    ranked === featSpellReplacements
     ? options
     : {
         ...base,
         ...(spells?.length && { magicInitiateReplacements: spells }),
         ...(features?.length && { optionalFeatureReplacements: features }),
+        ...(ranked?.length && { featSpellReplacements: ranked }),
       }
 }
 
@@ -200,20 +212,43 @@ export function replayMagicInitiateSpells(
   options: FeatOptionSelections,
   currentRank: (reference: string) => number | null | undefined,
 ) {
+  return replayRankedFeatSpells(
+    character,
+    options.spells,
+    options.magicInitiateReplacements,
+    [0, 0, 1],
+    currentRank,
+  )
+}
+
+export function replayRankedFeatSpells(
+  character: Character,
+  references: readonly string[] | undefined,
+  replacements: readonly FeatSpellReplacement[] | undefined,
+  ranks: readonly number[],
+  currentRank: (reference: string) => number | null | undefined,
+) {
   return replayFeatOptionReplacements(
     character,
-    options.spells ?? [],
-    options.magicInitiateReplacements,
+    references ?? [],
+    replacements,
     (selections) => {
-      const ranks = selections.map(currentRank)
+      const remaining = [...ranks]
       return (
-        ranks.length === 3 && ranks.filter((rank) => rank === 0).length === 2 && ranks.includes(1)
+        selections.length === remaining.length &&
+        selections.every((reference) => {
+          const rank = currentRank(reference)
+          const index = typeof rank === 'number' ? remaining.indexOf(rank) : -1
+          if (index === -1) return false
+          remaining.splice(index, 1)
+          return true
+        })
       )
     },
     ({ from, to, spellLevel }) =>
       [from, to].every((reference) => {
         const rank = currentRank(reference)
-        return rank === undefined || rank === spellLevel
+        return ranks.includes(spellLevel) && (rank === undefined || rank === spellLevel)
       }),
   )
 }
@@ -226,6 +261,15 @@ export function hasSameMagicInitiateFoundation(
     normalizeOwnerIdentity(before.spellcastingClass) ===
       normalizeOwnerIdentity(after.spellcastingClass) &&
     hasSameFeatOptionReferences(before.spells, after.spells)
+  )
+}
+
+export function hasSameInheritedSpellFoundation(
+  before: FeatOptionSelections,
+  after: FeatOptionSelections,
+) {
+  return (
+    before.spellListOwner === after.spellListOwner && hasSameMagicInitiateFoundation(before, after)
   )
 }
 

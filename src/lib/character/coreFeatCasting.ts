@@ -7,7 +7,10 @@ import {
   getPreparedRitualPickCount,
   hasAuthoredSpellAttack,
 } from '@/lib/5etools/coreFeatSpellRules'
-import { getCurrentSelectedClass } from '@/lib/5etools/earnedClassFeatureSource'
+import {
+  getCurrentSelectedClass,
+  permitsClassRuleSource,
+} from '@/lib/5etools/earnedClassFeatureSource'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { hasUniqueSpellRouteSource } from '@/lib/5etools/spellRouteSources'
@@ -21,27 +24,40 @@ import {
 import { removeProjectedSpellGrants } from '@/lib/calculations/spellOwnership'
 import { isRitualSpell } from '@/lib/calculations/spellUtils'
 import { getTotalCharacterLevel } from '@/lib/characterUtils'
-import { getFixedSpellcastingClass } from '@/lib/featGrants'
+import { getFixedSpellcastingClass, SELECTED_FEAT_ABILITY_BONUS } from '@/lib/featGrants'
+import { addAbilityBonus } from '@/lib/provenance/ledger'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
 import type { ClassicBackgroundFeatCasting } from './classicBackgroundFeatSpells'
+import { canClassLevelPrecede } from './classLevelGainHistory'
 import { hasCurrentClassSpellListRoute } from './classSpellAuthority'
 import {
   type FeatOptionTarget,
   getFeatOptionGrantName,
   getFeatOptionOwnerKey,
+  getFeatOptionSourceTag,
   getFeatSelectionKey,
 } from './commands/featCommandIdentity'
 import { hasCurrentFeatCastingOwner } from './featCastingOwner'
-import { replayMagicInitiateSpells } from './featOptionProgression'
+import { getFeatClassSlot } from './featClassSlot'
+import {
+  getFeatOptionAcquisitionDeadlines,
+  replayMagicInitiateSpells,
+  replayRankedFeatSpells,
+} from './featOptionProgression'
 import { getFeatSetupOwners } from './featSetupOwners'
 import { isPlainSpellReference } from './managedClassSpellIdentity'
-import { getRevisedMagicInitiateLists, hasMagicInitiateSpellChange } from './revisedMagicInitiate'
+import { getClassFeatAcquisitionProgression } from './revisedClassFeatSlot'
+import {
+  getRevisedMagicInitiateLists,
+  hasAuthoredSameRankSpellChange,
+  hasMagicInitiateSpellChange,
+} from './revisedMagicInitiate'
 
 export function isCoreFeatSpellListOption(
   character: Character,
-  feat: Feat5e,
+  feat: Pick<Feat5e, 'source'>,
   spell: Spell5e,
   classNames: string,
 ) {
@@ -150,7 +166,7 @@ export function isRitualBookOnlyEdit(
 
 function matchesCoreFeatChoice(
   character: Character,
-  feat: Feat5e,
+  feat: Pick<Feat5e, 'source'>,
   spell: Spell5e,
   { filter }: CoreFeatSpellList['spellChoices'][number],
 ) {
@@ -165,24 +181,200 @@ function matchesCoreFeatChoice(
   )
 }
 
-export function resolveCoreFeatSpellCasting(
+type CoreFeatRule = NonNullable<ReturnType<typeof getCoreFeatSpellRule>>
+type InheritedListRule = Extract<CoreFeatRule, { kind: 'inherited-list' }>
+type CoreCasting = {
+  kind: CoreFeatRule['kind']
+  ability: string
+  cantrips: string[]
+  leveled: string[]
+  complete: boolean
+  spellList?: CoreFeatSpellList['name']
+  canReplace?: boolean
+}
+
+function getRevisedInitiateListSelection(
   character: Character,
   target: FeatOptionTarget,
   feat: Feat5e,
   options: FeatOptionSelections | undefined,
   lookups?: EntityLookupSet,
 ) {
+  const label = normalizeOwnerIdentity(options?.spellcastingClass)
+  const ability = coreFeatCastingAbilities.find((score) => score === options?.spellcastingAbility)
+  const fixed =
+    target.fixedGrant &&
+    normalizeOwnerIdentity(getFixedSpellcastingClass(feat, target.grantVariant))
+  return ability &&
+    label &&
+    (!fixed || fixed === label) &&
+    getRevisedMagicInitiateLists(character, feat, lookups, target).some(
+      (current) => normalizeOwnerIdentity(current) === label,
+    )
+    ? { label, ability }
+    : undefined
+}
+
+export function getInheritedFeatSpellListSources(
+  character: Character,
+  rule: InheritedListRule,
+  lookups?: EntityLookupSet,
+  target?: FeatOptionTarget,
+) {
+  if (
+    !lookups ||
+    character.originSystem !== '2024' ||
+    getTotalCharacterLevel(character) < rule.minimumLevel
+  )
+    return []
+  const parents = (lookups.featExpertiseFeats ?? Object.values(lookups.featsByKey ?? {})).filter(
+    (row) => getFeatSelectionKey(row) === getFeatSelectionKey(rule.parent),
+  )
+  if (parents.length !== 1 || !permitsClassRuleSource(character, parents[0].source)) return []
+  const slot = target && getFeatClassSlot(target)
+  const acquired = slot
+    ? findClassReference(
+        { name: slot.className, source: slot.classSource },
+        character.classProgression,
+      )
+    : undefined
+  const history =
+    acquired && slot
+      ? getClassFeatAcquisitionProgression(character, acquired, slot.classLevel)
+      : undefined
+  if (history && history.maximumCharacterLevel < rule.minimumLevel) return []
+  const [parent] = parents
+  const deadlines = getFeatOptionAcquisitionDeadlines(character)
+  return getFeatSetupOwners(character, parents).flatMap((owner) => {
+    const prior = owner.target
+    if (!owner.data || !hasCurrentFeatCastingOwner(character, owner, lookups)) return []
+    const priorSlot = getFeatClassSlot(prior)
+    if (slot && priorSlot) {
+      const priorClass = findClassReference(
+        { name: priorSlot.className, source: priorSlot.classSource },
+        character.classProgression,
+      )
+      if (
+        !acquired ||
+        !priorClass ||
+        !canClassLevelPrecede(
+          character,
+          {
+            className: priorClass.name,
+            classSource: priorClass.source,
+            classLevel: priorSlot.classLevel,
+          },
+          { className: acquired.name, classSource: acquired.source, classLevel: slot.classLevel },
+          deadlines,
+        )
+      )
+        return []
+    }
+    const casting = getRevisedInitiateListSelection(
+      character,
+      prior,
+      parent,
+      owner.options,
+      lookups,
+    )
+    const list =
+      casting && rule.lists.find(({ label }) => normalizeOwnerIdentity(label) === casting.label)
+    return casting && list
+      ? [{ focusKey: owner.focusKey, label: owner.label, ability: casting.ability, list }]
+      : []
+  })
+}
+
+function getSelectedInheritedList(
+  character: Character,
+  target: FeatOptionTarget,
+  rule: InheritedListRule,
+  options: FeatOptionSelections,
+  lookups?: EntityLookupSet,
+) {
+  return getInheritedFeatSpellListSources(character, rule, lookups, target).find(
+    ({ focusKey, list }) =>
+      focusKey === options.spellListOwner &&
+      normalizeOwnerIdentity(list.label) === normalizeOwnerIdentity(options.spellcastingClass),
+  )
+}
+
+export function projectInheritedListFeatAbilityBonuses(
+  character: Character,
+  feats: readonly Feat5e[],
+  lookups: EntityLookupSet,
+) {
+  const inheritedFeats = feats.filter((feat) => getCoreFeatSpellKind(feat) === 'inherited-list')
+  const abilityBonuses = character.provenance.abilityBonuses.filter(
+    ({ sourceTag }) =>
+      sourceTag.sourceType !== 'feat' ||
+      getCoreFeatSpellKind({
+        name: getFeatOptionGrantName(sourceTag),
+        source: sourceTag.sourceRef,
+      }) !== 'inherited-list',
+  )
+  let provenance =
+    abilityBonuses.length === character.provenance.abilityBonuses.length
+      ? character.provenance
+      : { ...character.provenance, abilityBonuses }
+  for (const owner of getFeatSetupOwners(character, inheritedFeats)) {
+    const { data, target, options } = owner
+    const rule = data && getCoreFeatSpellRule(data)
+    const score = options?.abilityScore
+    const ability = score && normalizeAbilityName(score)
+    if (
+      data &&
+      rule?.kind === 'inherited-list' &&
+      score &&
+      ability &&
+      rule.abilities.includes(score) &&
+      options &&
+      permitsClassRuleSource(character, data.source) &&
+      hasCurrentFeatCastingOwner(character, owner, lookups) &&
+      getSelectedInheritedList(character, target, rule, options, lookups)
+    ) {
+      provenance = addAbilityBonus(provenance, {
+        ability,
+        value: SELECTED_FEAT_ABILITY_BONUS,
+        sourceTag: getFeatOptionSourceTag(target),
+      })
+    }
+  }
+  return provenance === character.provenance ? character : { ...character, provenance }
+}
+
+export function resolveCoreFeatSpellCasting(
+  character: Character,
+  target: FeatOptionTarget,
+  feat: Feat5e,
+  options: FeatOptionSelections | undefined,
+  lookups?: EntityLookupSet,
+): CoreCasting | undefined {
   const rule = getCoreFeatSpellRule(feat)
   const spellsByKey = lookups?.spellsByKey
   if (!rule || !options || !spellsByKey) return
   const isRevisedRitual = rule.kind === 'revised-ritual'
   const isRevisedInitiate = rule.kind === 'revised-initiate'
+  const inherited =
+    rule.kind === 'inherited-list'
+      ? getSelectedInheritedList(character, target, rule, options, lookups)
+      : undefined
+  if (
+    rule.kind === 'inherited-list' &&
+    (!inherited ||
+      !options.abilityScore ||
+      !rule.abilities.includes(options.abilityScore) ||
+      !permitsClassRuleSource(character, feat.source))
+  )
+    return
+  const listAuthority = rule.kind === 'inherited-list' ? rule.parent : feat
   const name = normalizeOwnerIdentity(options.spellcastingClass)
   const allowed = new Set<string>([
     'spells',
     isRevisedRitual ? 'abilityScore' : 'spellcastingClass',
     ...(isRevisedInitiate ? ['spellcastingAbility', 'magicInitiateReplacements'] : []),
     ...(rule.kind === 'classic-ritual' ? ['ritualBookSpells'] : []),
+    ...(inherited ? ['abilityScore', 'spellListOwner', 'featSpellReplacements'] : []),
   ])
   if (Object.keys(options).some((key) => !allowed.has(key))) return
   const list = !isRevisedRitual
@@ -192,20 +384,13 @@ export function resolveCoreFeatSpellCasting(
     ? normalizeOwnerIdentity(getFixedSpellcastingClass(feat, target.grantVariant))
     : undefined
   if (!isRevisedRitual && (!list || (fixedList && fixedList !== name))) return
-  if (
-    isRevisedInitiate &&
-    !getRevisedMagicInitiateLists(character, feat, lookups, target).some(
-      (label) => normalizeOwnerIdentity(label) === name,
-    )
-  )
-    return
   const ability = isRevisedRitual
     ? coreFeatCastingAbilities.find(
         (score) => normalizeAbilityName(score) === normalizeAbilityName(options.abilityScore ?? ''),
       )
     : isRevisedInitiate
-      ? coreFeatCastingAbilities.find((score) => score === options.spellcastingAbility)
-      : list?.ability
+      ? getRevisedInitiateListSelection(character, target, feat, options, lookups)?.ability
+      : (inherited?.ability ?? list?.ability)
   if (!ability) return
 
   const references = options.spells ?? []
@@ -241,21 +426,32 @@ export function resolveCoreFeatSpellCasting(
   const choices = list?.spellChoices ?? []
   const classicRitual = rule.kind === 'classic-ritual'
   if (classicRitual && references.length !== 2) return
-  const canSwap = isRevisedInitiate && hasMagicInitiateSpellChange(feat)
-  const replacement = canSwap
-    ? replayMagicInitiateSpells(character, options, (reference) => {
-        const spell = resolveExact(reference)
-        if (!spell) return undefined
-        return choices.some((choice) => matchesCoreFeatChoice(character, feat, spell, choice))
-          ? spell.level
-          : null
-      })
-    : undefined
+  const currentRank = (reference: string) => {
+    const spell = resolveExact(reference)
+    if (!spell) return undefined
+    return choices.some((choice) => matchesCoreFeatChoice(character, listAuthority, spell, choice))
+      ? spell.level
+      : null
+  }
+  const replacement =
+    isRevisedInitiate && hasMagicInitiateSpellChange(feat)
+      ? replayMagicInitiateSpells(character, options, currentRank)
+      : inherited && hasAuthoredSameRankSpellChange(feat)
+        ? replayRankedFeatSpells(
+            character,
+            options.spells,
+            options.featSpellReplacements,
+            choices.flatMap(({ count, filter }) => Array<number>(count).fill(filter.level)),
+            currentRank,
+          )
+        : undefined
   const matched = choices.map(() => [] as string[])
   for (const reference of replacement ? replacement.available : references) {
     const spell = resolveExact(reference)
     const chosen = spell
-      ? choices.findIndex((choice) => matchesCoreFeatChoice(character, feat, spell, choice))
+      ? choices.findIndex((choice) =>
+          matchesCoreFeatChoice(character, listAuthority, spell, choice),
+        )
       : -1
     if (spell && chosen >= 0) {
       matched[chosen].push(`${spell.name}|${spell.source}`)
@@ -301,25 +497,45 @@ export function isCoreFeatSpellSetupTarget(character: Character, target: FeatOpt
 }
 
 export function getMagicInitiateReplacementChoices(character: Character, lookups: EntityLookupSet) {
+  return getCoreFeatSpellReplacementChoices(character, lookups).filter(
+    ({ storage }) => storage === 'magicInitiateReplacements',
+  )
+}
+
+export function getCoreFeatSpellReplacementChoices(character: Character, lookups: EntityLookupSet) {
   if (character.originSystem !== '2024') return []
   const feats = (lookups.featExpertiseFeats ?? Object.values(lookups.featsByKey ?? {})).filter(
-    (feat) => getCoreFeatSpellKind(feat) === 'revised-initiate',
+    (feat) => {
+      const kind = getCoreFeatSpellKind(feat)
+      return kind === 'revised-initiate' || kind === 'inherited-list'
+    },
   )
-  if (feats.length !== 1 || !hasMagicInitiateSpellChange(feats[0])) return []
-  const [feat] = feats
   const spells = Object.values(lookups.spellsByKey ?? {})
   return getFeatSetupOwners(character, feats).flatMap((owner) => {
-    const { target, options, focusKey } = owner
-    if (!options || !owner.data || !hasCurrentFeatCastingOwner(character, owner, lookups)) return []
-    const casting = resolveCoreFeatSpellCasting(character, target, feat, options, lookups)
-    if (!casting || !('spellList' in casting) || !casting.spellList || !casting.canReplace)
+    const { target, options, focusKey, data: feat } = owner
+    if (!options || !feat || !hasCurrentFeatCastingOwner(character, owner, lookups)) return []
+    const rule = getCoreFeatSpellRule(feat)
+    if (
+      !rule ||
+      (rule.kind !== 'revised-initiate' && rule.kind !== 'inherited-list') ||
+      !hasAuthoredSameRankSpellChange(feat)
+    )
       return []
+    const casting = resolveCoreFeatSpellCasting(character, target, feat, options, lookups)
+    if (!casting?.spellList || !casting.canReplace) return []
     const { spellList } = casting
+    const list = rule.lists.find(({ name }) => name === spellList)
+    if (!list) return []
+    const authority = rule.kind === 'inherited-list' ? rule.parent : feat
+    const storage =
+      rule.kind === 'inherited-list'
+        ? ('featSpellReplacements' as const)
+        : ('magicInitiateReplacements' as const)
     const names = new Set(
       [...casting.cantrips, ...casting.leveled].map((ref) => getSpellNameKey(ref)),
     )
-    const optionsByLevel = ([0, 1] as const)
-      .map((spellLevel) => {
+    const optionsByLevel = list.spellChoices
+      .map(({ filter: { level: spellLevel } }) => {
         const incoming = [
           ...new Set(
             spells
@@ -327,17 +543,23 @@ export function getMagicInitiateReplacementChoices(character: Character, lookups
                 (spell) =>
                   spell.level === spellLevel &&
                   !names.has(getSpellNameKey(spell.name)) &&
-                  isCoreFeatSpellListOption(character, feat, spell, spellList),
+                  isCoreFeatSpellListOption(character, authority, spell, spellList),
               )
               .map(({ name, source }) => formatSpellReference(name, source)),
           ),
         ].sort()
-        const outgoing = spellLevel === 0 ? casting.cantrips : casting.leveled
+        const outgoing =
+          spellLevel === 0
+            ? casting.cantrips
+            : casting.leveled.filter(
+                (reference) =>
+                  resolveSpellReference(reference, lookups.spellsByKey ?? {})?.level === spellLevel,
+              )
         return { spellLevel, incoming, outgoing }
       })
       .filter(({ incoming }) => incoming.length > 0)
     return optionsByLevel.length
-      ? [{ target, options, focusKey, list: spellList, optionsByLevel }]
+      ? [{ target, options, focusKey, name: feat.name, list: spellList, optionsByLevel, storage }]
       : []
   })
 }
@@ -361,7 +583,8 @@ export function projectCoreFeatSpells(
       const casting = resolveCoreFeatSpellCasting(character, target, data, options, lookups)
       if (!casting || (!casting.cantrips.length && !casting.leveled.length)) continue
       const { ability, cantrips, leveled, kind } = casting
-      const prepared = kind === 'revised-initiate' || kind === 'revised-ritual'
+      const prepared =
+        kind === 'revised-initiate' || kind === 'revised-ritual' || kind === 'inherited-list'
       const classicKnownSpellClass =
         kind === 'classic-initiate' &&
         'spellList' in casting &&
@@ -386,7 +609,7 @@ export function projectCoreFeatSpells(
           id,
           type: 'special',
           label:
-            kind === 'revised-initiate' && 'spellList' in casting
+            (kind === 'revised-initiate' || kind === 'inherited-list') && casting.spellList
               ? `${data.name} (${casting.spellList})`
               : data.name,
           castingAbility: ability,
@@ -405,7 +628,7 @@ export function projectCoreFeatSpells(
               ? 'Cast only as a ritual while holding your ritual book. Casting takes 10 minutes longer than normal.'
               : kind === 'revised-ritual'
                 ? 'Always prepared. Cast as a ritual or with an appropriate spell slot.'
-                : kind === 'revised-initiate'
+                : kind === 'revised-initiate' || kind === 'inherited-list'
                   ? 'Cast once per long rest without a spell slot. You can also cast it using a spell slot.'
                   : classicClassSlots
                     ? 'Cast once per long rest at its lowest level. You can also cast it with your class’s spell slots.'

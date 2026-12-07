@@ -147,6 +147,7 @@ function optionsValue(options: FeatOptionSelections = {}): Options {
   const expertiseSkill = normalizeKey(options.expertiseSkill)
   return {
     ...(spellcastingClass && { spellcastingClass }),
+    ...(options.spellListOwner && { spellListOwner: options.spellListOwner }),
     ...(options.spellcastingAbility && { spellcastingAbility: options.spellcastingAbility }),
     ...(options.featVariant && { featVariant: normalizeOwnerIdentity(options.featVariant) }),
     ...(spells.length && { spells }),
@@ -244,6 +245,7 @@ export function captureFeatOptionProgressionHistory(previous: Character, next: C
     if (!address) return []
     const groups = [
       ['spells', 'magicInitiateReplacements'],
+      ['spells', 'featSpellReplacements'],
       ['optionalFeatures', 'optionalFeatureReplacements'],
     ] as const
     return groups.flatMap(([field, replacementField]) => {

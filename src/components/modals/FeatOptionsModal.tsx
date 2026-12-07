@@ -26,7 +26,7 @@ import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useSkillList, useSpellLookup } from '@/hooks/data/useGameData'
 import { getFeatureTypes } from '@/lib/5etools/classData'
 import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSetupRules'
-import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
+import { getCoreFeatSpellKind, getCoreFeatSpellRule } from '@/lib/5etools/coreFeatSpellRules'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { getFeatOptionalFeatureStorageRule } from '@/lib/5etools/featOptionalFeatureRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
@@ -62,9 +62,11 @@ import {
 } from '@/lib/character/classicBackgroundFeatSpells'
 import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdentity'
 import {
+  getInheritedFeatSpellListSources,
   isCoreFeatSpellListOption,
   isCoreFeatSpellSetupTarget,
   isRitualBookOnlyEdit,
+  resolveCoreFeatSpellCasting,
 } from '@/lib/character/coreFeatCasting'
 import { scopeInvocationFollowUpToExchange } from '@/lib/character/eldritchAdept'
 import { getFeatExpertiseSkillPool } from '@/lib/character/featExpertiseSelections'
@@ -123,6 +125,7 @@ function isStepComplete(step: FeatOptionStep, stepSels: StepSelections, idx: num
     case 'maneuverAbility':
       return typeof val === 'string' && step.from.includes(val)
     case 'abilityScore':
+    case 'spellListOwner':
     case 'weaponMastery':
     case 'optionalFeature':
     case 'expertise':
@@ -146,12 +149,14 @@ const SpellcastingClassStep = memo(function SpellcastingClassStep({
   onChange,
   disabled,
   eligibleLists,
+  placeholder,
 }: {
   step: Extract<FeatOptionStep, { kind: 'spellcastingClass' | 'featVariant' }>
   value: string
   onChange: (v: string) => void
   disabled?: boolean
   eligibleLists?: ReadonlySet<string>
+  placeholder?: string
 }) {
   return (
     <div className="space-y-3">
@@ -159,12 +164,14 @@ const SpellcastingClassStep = memo(function SpellcastingClassStep({
       <Select value={value} onValueChange={onChange} disabled={disabled}>
         <SelectTrigger>
           <SelectValue
-            placeholder={step.kind === 'featVariant' ? 'Select an option…' : 'Select a class…'}
+            placeholder={
+              placeholder ?? (step.kind === 'featVariant' ? 'Select an option…' : 'Select a class…')
+            }
           />
         </SelectTrigger>
         <SelectContent>
           {(step.kind === 'featVariant'
-            ? step.options.map((name) => ({ name }))
+            ? step.options.map((name) => ({ name, label: name }))
             : step.classOptions
           ).map((opt) => (
             <SelectItem
@@ -173,7 +180,7 @@ const SpellcastingClassStep = memo(function SpellcastingClassStep({
               disabled={eligibleLists !== undefined && !eligibleLists.has(opt.name)}
               className="data-[state=checked]:bg-accent/10 data-[state=checked]:text-foreground"
             >
-              {opt.name}
+              {opt.label ?? opt.name}
             </SelectItem>
           ))}
         </SelectContent>
@@ -620,6 +627,9 @@ function seedStepSelections(
       case 'spellcastingClass':
         if (init.spellcastingClass) result[i] = init.spellcastingClass
         break
+      case 'spellListOwner':
+        if (init.spellListOwner) result[i] = init.spellListOwner
+        break
       case 'spellcastingAbility':
         if (init.spellcastingAbility) result[i] = init.spellcastingAbility
         break
@@ -799,6 +809,8 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const arcanaCasting = !!optionTarget && isArcanaFeatCastingTarget(optionTarget)
   const coreSpellSetup =
     !!activeCharacter && !!optionTarget && isCoreFeatSpellSetupTarget(activeCharacter, optionTarget)
+  const coreRule = useMemo(() => getCoreFeatSpellRule(feat), [feat])
+  const inheritedListRule = coreRule?.kind === 'inherited-list' ? coreRule : undefined
   const matchesClass = useMemo(
     () =>
       activeCharacter && fixedBackgroundSpells
@@ -809,9 +821,21 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
               isArcanaFeatSpellListOption(activeCharacter, spell, name)
           : activeCharacter && coreSpellSetup
             ? (spell: Spell5e, name: string) =>
-                isCoreFeatSpellListOption(activeCharacter, feat, spell, name)
+                isCoreFeatSpellListOption(
+                  activeCharacter,
+                  inheritedListRule?.parent ?? feat,
+                  spell,
+                  name,
+                )
             : undefined,
-    [activeCharacter, fixedBackgroundSpells, arcanaCasting, coreSpellSetup, feat],
+    [
+      activeCharacter,
+      fixedBackgroundSpells,
+      arcanaCasting,
+      coreSpellSetup,
+      feat,
+      inheritedListRule,
+    ],
   )
   const calculation = useCharacterCalculationContext(activeCharacter)
   const arcanaFixedSpellMissing =
@@ -896,6 +920,22 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   )
   const [wizard, setWizard] = useState(openingWizard)
   const { steps: allSteps, stepSels, unassignedSpells } = wizard
+  const inheritedLists = useMemo(
+    () =>
+      inheritedListRule && effectiveCharacter
+        ? getInheritedFeatSpellListSources(
+            effectiveCharacter,
+            inheritedListRule,
+            calculation?.lookups.primary,
+            optionTarget,
+          )
+        : [],
+    [inheritedListRule, effectiveCharacter, calculation?.lookups.primary, optionTarget],
+  )
+  const inheritedListStep = allSteps.findIndex(({ kind }) => kind === 'spellListOwner')
+  const selectedInheritedList = inheritedLists.find(
+    ({ focusKey }) => focusKey === stepSels[inheritedListStep],
+  )
   const establishedCastingAbility = getFeatOptionalFeatureStorageRule(feat)?.castingAbilities?.find(
     (ability) => ability === initialSelections?.spellcastingAbility,
   )
@@ -1069,6 +1109,17 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     setWizard((prev) => ({ ...prev, stepSels: { ...prev.stepSels, [idx]: val } }))
   }, [])
 
+  const chooseInheritedList = (value: string) => {
+    setWizard((previous) => {
+      if (previous.stepSels[inheritedListStep] === value) return previous
+      const stepSels = { ...previous.stepSels, [inheritedListStep]: value }
+      previous.steps.forEach((step, index) => {
+        if (step.kind === 'spells') delete stepSels[index]
+      })
+      return { ...previous, stepSels, unassignedSpells: [] }
+    })
+  }
+
   const chooseFeatVariant = (variant: string) => {
     if (additionalClassicCount === undefined) return
     setWizard((previous) => {
@@ -1150,6 +1201,10 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       ...(validatedFixedSpellcastingClass
         ? { spellcastingClass: validatedFixedSpellcastingClass }
         : {}),
+      ...(selectedInheritedList && {
+        spellListOwner: selectedInheritedList.focusKey,
+        spellcastingClass: selectedInheritedList.list.label,
+      }),
     }
     if (ownedExpertise)
       for (const step of allSteps) {
@@ -1254,6 +1309,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     classicRitualCaster,
     followUps,
     ritualBook.copies,
+    selectedInheritedList,
   ])
 
   const isLast = stepIndex === allSteps.length - 1
@@ -1311,6 +1367,18 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           ),
       )) &&
     isStepComplete(currentStep, stepSels, stepIndex) &&
+    (!inheritedListRule ||
+      (!!selectedInheritedList &&
+        (!isLast ||
+          (!!effectiveCharacter &&
+            !!optionTarget &&
+            !!resolveCoreFeatSpellCasting(
+              effectiveCharacter,
+              optionTarget,
+              feat,
+              buildSelections(),
+              calculation?.lookups.primary,
+            )?.complete)))) &&
     ((currentStep.kind !== 'weaponMastery' && !isLast) || masteryStep < 0 || !!weaponMastery) &&
     missingOptions.length === 0 &&
     currentFollowUps.every(
@@ -1535,9 +1603,31 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
               onChange={chooseFeatVariant}
             />
           )}
+          {currentStep.kind === 'spellListOwner' && (
+            <SpellcastingClassStep
+              step={{
+                kind: 'spellcastingClass',
+                label: currentStep.label,
+                classOptions: inheritedLists.map(({ focusKey, list, label, ability }) => ({
+                  name: focusKey,
+                  label: `${list.label} · ${ABILITY_ABBREV_TO_TITLE[ability] ?? ability} · ${label}`,
+                })),
+              }}
+              value={selectedInheritedList?.focusKey ?? ''}
+              placeholder="Select the granting feat…"
+              onChange={chooseInheritedList}
+            />
+          )}
           {currentStep.kind === 'spells' && (
             <SpellPickStep
-              step={currentStep}
+              step={
+                selectedInheritedList
+                  ? {
+                      ...currentStep,
+                      chooseFilter: `${currentStep.chooseFilter}|class=${selectedInheritedList.list.name}`,
+                    }
+                  : currentStep
+              }
               selected={Array.isArray(currentValue) ? currentValue : []}
               savedPicks={savedPicks}
               onToggle={(id) => toggleMulti(stepIndex, id, currentStep.count)}

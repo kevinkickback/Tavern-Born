@@ -1,5 +1,8 @@
 import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
-import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
+import {
+  getCoreFeatSpellKind,
+  getInheritedFeatSpellStorageRule,
+} from '@/lib/5etools/coreFeatSpellRules'
 import { getFeatOptionalFeatureStorageRule } from '@/lib/5etools/featOptionalFeatureRules'
 import { isClassicWeaponMaster, isResilientFeat } from '@/lib/5etools/featProficiencyRules'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
@@ -32,6 +35,7 @@ import {
   getFeatSelectionKey,
   getSelectedFeatOwnerKey,
   hasEarnedMagicInitiateId,
+  isFeatSetupOwnerIdentity,
   isRevisedMagicInitiate,
 } from './featSelectionIdentity'
 import { normalizeKey, normalizeOwnerIdentity } from './normalization'
@@ -209,8 +213,31 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
   const validMagicInitiateProgression = new Set<FeatOptionSelections>()
   const validWeaponMasteries = new Set<FeatOptionSelections>()
   const validOptionalFeatures = new Set<FeatOptionSelections>()
+  const validInheritedListOptions = new Set<FeatOptionSelections>()
+  const validInheritedListReplacements = new Set<FeatOptionSelections>()
   const validOptionalProgression = new Set<FeatOptionSelections>()
   for (const { target, options } of setupOwners) {
+    const inheritedRule = getInheritedFeatSpellStorageRule(target)
+    if (
+      options?.spellListOwner &&
+      options.spellcastingClass &&
+      character.originSystem === '2024' &&
+      inheritedRule &&
+      isFeatSetupOwnerIdentity(options.spellListOwner, inheritedRule.parent)
+    ) {
+      validInheritedListOptions.add(options)
+      if (
+        options.featSpellReplacements?.every(({ spellLevel }) =>
+          inheritedRule.ranks.some((rank) => rank === spellLevel),
+        ) &&
+        hasValidFeatOptionProgression(
+          options.spells,
+          options.featSpellReplacements,
+          earnedOptionGains,
+        )
+      )
+        validInheritedListReplacements.add(options)
+    }
     const optionalRule = getFeatOptionalFeatureStorageRule(target)
     if (
       optionalRule &&
@@ -308,6 +335,13 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
       invalid.push(['provenance', 'proficiencies', 'weapons'])
   }
   const checkNativeOptions = (options: FeatOptionSelections | undefined, path: Path) => {
+    if (options?.spellListOwner !== undefined && !validInheritedListOptions.has(options))
+      invalid.push([...path, 'spellListOwner'])
+    if (
+      options?.featSpellReplacements !== undefined &&
+      !validInheritedListReplacements.has(options)
+    )
+      invalid.push([...path, 'featSpellReplacements'])
     if (options?.magicInitiateReplacements?.length && !validMagicInitiateProgression.has(options))
       invalid.push([...path, 'magicInitiateReplacements'])
     if (options?.optionalFeatureReplacements?.length && !validOptionalProgression.has(options))

@@ -74,6 +74,7 @@ import {
 } from '@/lib/provenance/racialDefenseValidation'
 import { resolveRaceAsiChoicesInLedger } from '@/lib/provenance/resolveRaceAsiChoices'
 import { getInvalidSpecialSpellPaths } from '@/lib/provenance/specialSpellValidation'
+import { sourceTypes } from '@/lib/provenance/types'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
 import {
   getInvalidClassProficiencyPaths,
@@ -888,6 +889,7 @@ const featSpellcastingAbilitySchema = z.enum(['str', 'dex', 'con', 'int', 'wis',
 const featSetupHistoryValue = z
   .object({
     spellcastingClass: featSetupHistoryName.optional(),
+    spellListOwner: nonBlankHistoryText.optional(),
     spellcastingAbility: featSpellcastingAbilitySchema.optional(),
     featVariant: featSetupHistoryName.optional(),
     spells: featSetupHistorySpellRefs.optional(),
@@ -1585,8 +1587,26 @@ const magicInitiateReplacementSchema = featOptionReplacementSchema
   .extend({ spellLevel: z.union([z.literal(0), z.literal(1)]) })
   .refine(({ from, to }) => getSpellNameKey(from) !== getSpellNameKey(to))
 
+const replacementGainUnique = (
+  rows: ReadonlyArray<{
+    className: string
+    classSource: string
+    classLevel: number
+  }>,
+) =>
+  new Set(
+    rows.map(({ className, classSource, classLevel }) =>
+      JSON.stringify([
+        normalizeOwnerIdentity(className),
+        normalizeOwnerIdentity(classSource),
+        classLevel,
+      ]),
+    ),
+  ).size === rows.length
+
 const featOptionSelectionsSchema = z.object({
   spellcastingClass: z.string().optional(),
+  spellListOwner: z.string().min(1).optional(),
   spellcastingAbility: featSpellcastingAbilitySchema.optional(),
   featVariant: z.string().trim().min(1).optional(),
   spells: z.array(z.string()).optional(),
@@ -1619,18 +1639,17 @@ const featOptionSelectionsSchema = z.object({
     .array(magicInitiateReplacementSchema)
     .min(1)
     .max(19)
-    .refine(
-      (rows) =>
-        new Set(
-          rows.map(({ className, classSource, classLevel }) =>
-            JSON.stringify([
-              normalizeOwnerIdentity(className),
-              normalizeOwnerIdentity(classSource),
-              classLevel,
-            ]),
-          ),
-        ).size === rows.length,
+    .refine(replacementGainUnique)
+    .optional(),
+  featSpellReplacements: z
+    .array(
+      featOptionReplacementSchema
+        .extend({ spellLevel: finiteInteger().min(0).max(9) })
+        .refine(({ from, to }) => getSpellNameKey(from) !== getSpellNameKey(to)),
     )
+    .min(1)
+    .max(19)
+    .refine(replacementGainUnique)
     .optional(),
   skills: z.array(z.string()).optional(),
   languages: z.array(z.string()).optional(),
@@ -1880,17 +1899,7 @@ const proficienciesSchema = z.object({
   savingThrows: z.array(z.string()),
 })
 
-const sourceTypeSchema = z.enum([
-  'race',
-  'subrace',
-  'class',
-  'subclass',
-  'background',
-  'feat',
-  'optionalFeature',
-  'manual',
-  'ASI',
-])
+const sourceTypeSchema = z.enum(sourceTypes)
 
 const grantTypeSchema = z.enum(['fixed', 'choice', 'placeholder'])
 

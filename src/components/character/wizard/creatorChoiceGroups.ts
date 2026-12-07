@@ -1,6 +1,7 @@
 import { getFeatureTypes } from '@/lib/5etools/classData'
 import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSetupRules'
 import { decodeProficiencyOption } from '@/lib/5etools/classProficiencyIdentity'
+import { getCoreFeatSpellRule } from '@/lib/5etools/coreFeatSpellRules'
 import { type EntityLookupSet, resolveRaceReference } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRules'
@@ -50,6 +51,7 @@ import {
 } from '@/lib/character/commands/featCommandIdentity'
 import { getFeatChoiceSelectedRefs } from '@/lib/character/commands/featCommandSupport'
 import {
+  getInheritedFeatSpellListSources,
   isCoreFeatSpellListOption,
   isCoreFeatSpellSetupTarget,
 } from '@/lib/character/coreFeatCasting'
@@ -509,6 +511,8 @@ export function hasReachableFeatSetup(
       )
     : undefined
   const additionalClassic = fixedBackgroundSpells && getClassicBackgroundSetupRule(feat)
+  const coreRule = coreSpellSetup ? getCoreFeatSpellRule(feat) : undefined
+  const inheritedList = coreRule?.kind === 'inherited-list' ? coreRule : undefined
   const steps = additionalClassic
     ? deriveClassicBackgroundSetupSteps(
         feat,
@@ -523,7 +527,8 @@ export function hasReachableFeatSetup(
     : arcanaCasting
       ? (spell: Spell5e, name: string) => isArcanaFeatSpellListOption(character, spell, name)
       : coreSpellSetup
-        ? (spell: Spell5e, name: string) => isCoreFeatSpellListOption(character, feat, spell, name)
+        ? (spell: Spell5e, name: string) =>
+            isCoreFeatSpellListOption(character, inheritedList?.parent ?? feat, spell, name)
         : undefined
   const fixedList = target.fixedGrant
     ? getFixedSpellcastingClass(feat, target.grantVariant)
@@ -562,6 +567,30 @@ export function hasReachableFeatSetup(
     ) &&
     steps.every((step) => {
       switch (step.kind) {
+        case 'spellListOwner':
+          return (
+            !!inheritedList &&
+            getInheritedFeatSpellListSources(
+              effective,
+              inheritedList,
+              lookups ?? {
+                ...catalogs.featOriginLookups,
+                classChoiceFeatureCatalogs: catalogs,
+                featExpertiseFeats: rules.feats,
+                spellsByKey: buildSpellLookup(rules.spells),
+              },
+              target,
+            ).some(({ list }) =>
+              canChooseFeatSpells(
+                deriveSpellStepsForClass(feat, list.label).map((pick) => ({
+                  ...pick,
+                  kind: 'spells',
+                })),
+                rules.spells,
+                matchesClass,
+              ),
+            )
+          )
         case 'spellcastingClass':
           return step.classOptions.some(
             ({ name }) =>

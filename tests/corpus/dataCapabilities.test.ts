@@ -14,6 +14,7 @@ import {
 } from '@/lib/5etools/classChoiceCoverage'
 import { getClassicFixedBackgroundFeat } from '@/lib/5etools/classicBackgroundFeatRules'
 import { findLayerDependencyIssues, loadGameDataSourceStack } from '@/lib/5etools/contentLayers'
+import { getCoreFeatSpellRule } from '@/lib/5etools/coreFeatSpellRules'
 import { FiveEToolsDataLoader } from '@/lib/5etools/dataLoader'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { getItemRulesEntries } from '@/lib/5etools/itemTypeEntries'
@@ -69,7 +70,10 @@ import { setManagedClassSpellChoiceCommand } from '@/lib/character/commands/mana
 import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
 import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
 import { setProfileSpells } from '@/lib/character/commands/spellCommands'
-import { getMagicInitiateReplacementChoices } from '@/lib/character/coreFeatCasting'
+import {
+  getInheritedFeatSpellListSources,
+  getMagicInitiateReplacementChoices,
+} from '@/lib/character/coreFeatCasting'
 import { getCurrentEldritchAdepts, getEldritchAdeptOptions } from '@/lib/character/eldritchAdept'
 import { getEpicBoonSlots, replaceEpicBoonSelection } from '@/lib/character/epicBoonSlots'
 import { getFeatProficiencyPickerPools } from '@/lib/character/featProficiencyChoices'
@@ -3188,6 +3192,306 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       }).success,
     ).toBe(false)
   })
+
+  it('binds an inherited feat spell list to one earned predecessor and exchanges a spell at its authored rank', async () => {
+    const source = 'XPHB'
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: [source, 'AU'],
+      race: '',
+      background: '',
+      classProgression: [{ name: 'Fighter', source, levels: 4 }],
+    })
+    const catalog = filterCharacterGameData(gameData, base)
+    const catalogs = buildClassChoiceFeatureCatalogs(catalog)
+    const lookups = {
+      ...buildGameDataLookups(catalog),
+      featExpertiseFeats: catalog.feats,
+      classChoiceFeatureCatalogs: catalogs,
+    }
+    const fighter = catalog.classes.find((row) => row.name === 'Fighter' && row.source === source)!
+    const magic = catalog.feats.find(
+      (row) => row.name === 'Magic Initiate' && row.source === source,
+    )!
+    const connoisseur = catalog.feats.find(
+      (row) => row.name === 'Magic Connoisseur' && row.source === 'AU',
+    )!
+    const sage = catalog.backgrounds.find((row) => row.name === 'Sage' && row.source === source)!
+    const rule = getCoreFeatSpellRule(connoisseur)
+    if (rule?.kind !== 'inherited-list')
+      throw new Error('Expected the source-derived inherited list.')
+    const calculate = (actor: Character) =>
+      createCharacterCalculationContext(actor, lookups, gameData.lookups)
+    const configure = (actor: Character, target: FeatOptionTarget, choices: FeatOptionSelections) =>
+      applyCharacterCommandResult(
+        actor,
+        confirmFeatOptionsCommand(
+          actor,
+          target,
+          getSavedFeatOptions(actor, actor.provenance, target) ?? {},
+          choices,
+          {
+            effectiveCharacter: calculate(actor).character,
+            feats: catalog.feats,
+            spells: catalog.spells,
+            lookups,
+            catalogs,
+          },
+        ),
+      )
+    const gain = (
+      actor: Character,
+      level: number,
+      changes: Parameters<typeof advanceClassLevel>[6] = [],
+    ) =>
+      applyCharacterCommandResult(
+        actor,
+        advanceClassLevel(
+          actor,
+          fighter,
+          {
+            className: fighter.name,
+            classSource: source,
+            classLevel: level,
+            hitDie: 10,
+            dieResult: 6,
+            method: 'average',
+          },
+          calculate(actor),
+          undefined,
+          undefined,
+          changes,
+        ),
+      )
+    const scholar = applyCharacterCommandResult(
+      base,
+      applyBackgroundSelectionCommand(base, base.provenance, sage, [], lookups.itemLookup),
+    )
+    const parentTarget = {
+      name: magic.name,
+      source,
+      className: fighter.name,
+      classSource: source,
+      classLevel: 4,
+    }
+    const selected = applyCharacterCommandResult(
+      scholar,
+      replaceFeatSelectionsCommand(scholar, scholar.provenance, [parentTarget]),
+    )
+    const druid = configure(
+      selected,
+      { ...selected.feats[0], selectionKind: 'ordinary' },
+      {
+        spellcastingClass: 'Druid Spells',
+        spellcastingAbility: 'wis',
+        spells: ['Druidcraft|XPHB', 'Guidance|XPHB', 'Goodberry|XPHB'],
+      },
+    )
+    const both = configure(
+      druid,
+      { name: magic.name, source, fixedGrant: true, grantVariant: 'wizard' },
+      {
+        spellcastingClass: 'Wizard Spells',
+        spellcastingAbility: 'cha',
+        spells: ['Fire Bolt|XPHB', 'Mage Hand|XPHB', 'Magic Missile|XPHB'],
+      },
+    )
+    const sixth = gain(gain(both, 5), 6)
+    const earned = applyCharacterCommandResult(
+      sixth,
+      replaceFeatSelectionsCommand(sixth, sixth.provenance, [
+        ...sixth.feats,
+        {
+          name: connoisseur.name,
+          source: connoisseur.source,
+          className: fighter.name,
+          classSource: source,
+          classLevel: 6,
+        },
+      ]),
+    )
+    const target = {
+      ...earned.feats.find((row) => row.name === connoisseur.name)!,
+      selectionKind: 'ordinary' as const,
+    }
+    const parents = getInheritedFeatSpellListSources(earned, rule, lookups, target)
+    expect(parents.map(({ list }) => list.name).sort()).toEqual(['Druid', 'Wizard'])
+    const choices = {
+      spellListOwner: parents.find(({ list }) => list.name === 'Druid')!.focusKey,
+      spellcastingClass: 'Druid Spells',
+      abilityScore: 'int',
+      spells: ['Entangle|XPHB', 'Moonbeam|XPHB'],
+    }
+    expect(() =>
+      configure(earned, target, { ...choices, spells: ['Shield|XPHB', 'Moonbeam|XPHB'] }),
+    ).toThrow()
+    expect(() =>
+      configure(earned, target, { ...choices, spells: ['Entangle|XPHB', 'Goodberry|XPHB'] }),
+    ).toThrow()
+    const configured = characterPersistenceSchema.parse(configure(earned, target, choices))
+    const casting = (actor: Character) =>
+      calculate(actor).featCastings.find(({ profile }) =>
+        profile.label.startsWith('Magic Connoisseur'),
+      )
+    expect(casting(configured)).toMatchObject({
+      profile: { castingAbility: 'wis', preparedSpells: choices.spells },
+      spellUses: choices.spells.map((reference) => ({
+        reference,
+        allowsSpellSlots: true,
+        note: expect.stringMatching(/once per long rest/i),
+      })),
+    })
+    expect(calculate(configured).abilityScores.total.intelligence).toBe(
+      calculate(earned).abilityScores.total.intelligence + 1,
+    )
+    const option = getFeatLevelUpReplacementChoices(configured, lookups).find(({ label }) =>
+      label.startsWith('Magic Connoisseur'),
+    )!
+    expect(option.groups.map(({ spellLevel }) => spellLevel)).toEqual([1, 2])
+    const request = { ownerKey: option.focusKey, from: 'Moonbeam|XPHB', to: 'Spike Growth|XPHB' }
+    expect(() => gain(configured, 7, [{ ...request, to: 'Cure Wounds|XPHB' }])).toThrow()
+    const leveled = gain(configured, 7, [request])
+    const changes = captureProgressionHistory(configured, leveled)
+    expect(changes).toContainEqual(
+      expect.objectContaining({
+        kind: 'feat-setup',
+        before: { spells: ['Moonbeam|XPHB'] },
+        after: { spells: ['Spike Growth|XPHB'] },
+      }),
+    )
+    const advanced = characterPersistenceSchema.parse({
+      ...leveled,
+      history: appendCharacterHistory(configured.history, changes),
+    })
+    const malformed = structuredClone(advanced)
+    const malformedOptions = malformed.feats.find(({ name }) => name === connoisseur.name)!.options!
+    const savedOwner = malformedOptions.spellListOwner
+    malformedOptions.spellListOwner = 'bogus'
+    expect(characterPersistenceSchema.safeParse(malformed).success).toBe(false)
+    malformedOptions.spellListOwner = savedOwner
+    malformedOptions.featSpellReplacements![0].spellLevel = 9
+    expect(characterPersistenceSchema.safeParse(malformed).success).toBe(false)
+    const changed = ['Entangle|XPHB', 'Spike Growth|XPHB']
+    expect(casting(advanced)?.profile.preparedSpells).toEqual(changed)
+    expect(
+      getFeatSetupStatus(
+        advanced,
+        calculate(advanced).character,
+        target,
+        catalog.feats,
+        catalogs,
+        lookups,
+      ),
+    ).toMatchObject({ currentSelections: { spells: changed } })
+    const unavailableParentCantrip = {
+      ...lookups,
+      spellsByKey: Object.fromEntries(
+        Object.entries(lookups.spellsByKey ?? {}).filter(
+          ([, spell]) => spell.name !== 'Druidcraft',
+        ),
+      ),
+    }
+    expect(
+      createCharacterCalculationContext(
+        advanced,
+        unavailableParentCantrip,
+        gameData.lookups,
+      ).featCastings.find(({ profile }) => profile.label.startsWith('Magic Connoisseur'))?.profile
+        .preparedSpells,
+    ).toEqual(changed)
+    const sheet = createCharacterSheetViewModel(advanced, gameData.lookups!, lookups)
+    expect(sheet.spellRows).toContainEqual(
+      expect.objectContaining({ name: 'Spike Growth', prepared: true }),
+    )
+    const official = await PDFDocument.load(
+      await generateTestCharacterSheet(sheet, '2024-official'),
+    )
+    const printed = official
+      .getForm()
+      .getFields()
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+    expect(printed).toEqual(expect.arrayContaining(['Entangle', 'Spike Growth']))
+    expect(printed).not.toContain('Moonbeam')
+    const improved = characterPersistenceSchema.parse(
+      configure(advanced, target, { ...choices, abilityScore: 'cha' }),
+    )
+    expect(casting(improved)?.profile.preparedSpells).toEqual(changed)
+    const withdrawn = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        improved,
+        replaceFeatSelectionsCommand(
+          improved,
+          improved.provenance,
+          improved.feats.filter(({ name }) => name !== magic.name),
+        ),
+      ),
+    )
+    expect(casting(withdrawn)).toBeUndefined()
+    expect(
+      calculate(withdrawn).featCastings.some(
+        ({ profile }) => profile.label === 'Magic Initiate (Wizard)',
+      ),
+    ).toBe(true)
+    expect(calculate(improved).abilityScores.total.charisma).toBe(
+      calculate(withdrawn).abilityScores.total.charisma + 1,
+    )
+    const rogue = catalog.classes.find((row) => row.name === 'Rogue' && row.source === source)!
+    const withRogue = [1, 2, 3, 4].reduce<Character>(
+      (actor, level) =>
+        applyCharacterCommandResult(
+          actor,
+          advanceClassLevel(
+            actor,
+            rogue,
+            {
+              className: rogue.name,
+              classSource: source,
+              classLevel: level,
+              hitDie: 8,
+              dieResult: 5,
+              method: 'average',
+            },
+            calculate(actor),
+          ),
+        ),
+      { ...configured, hitPointGains: undefined },
+    )
+    const laterParent = applyCharacterCommandResult(
+      withRogue,
+      replaceFeatSelectionsCommand(withRogue, withRogue.provenance, [
+        ...withRogue.feats,
+        {
+          ...parentTarget,
+          className: rogue.name,
+        },
+      ]),
+    )
+    const cleric = configure(
+      laterParent,
+      {
+        ...laterParent.feats.find((entry) => entry.className === rogue.name)!,
+        selectionKind: 'ordinary',
+      },
+      {
+        spellcastingClass: 'Cleric Spells',
+        spellcastingAbility: 'int',
+        spells: ['Guidance|XPHB', 'Sacred Flame|XPHB', 'Bless|XPHB'],
+      },
+    )
+    const alias = { ...target, className: ' fighter ', classSource: 'xphb' }
+    expect(
+      getInheritedFeatSpellListSources(cleric, rule, lookups, alias)
+        .map(({ list }) => list.name)
+        .sort(),
+    ).toEqual(['Druid', 'Wizard'])
+    const lowered = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        advanced,
+        applyLevelDown(advanced, advanced.provenance, calculate(advanced), fighter),
+      ),
+    )
+    expect(casting(lowered)?.profile.preparedSpells).toEqual(choices.spells)
+  }, 20000)
 
   it('validates same-rank revised Magic Initiate replacements per owner and actual gain', () => {
     const source = 'XPHB'

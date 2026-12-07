@@ -43,7 +43,7 @@ export type FeatOptionStep =
       kind: 'spellcastingClass'
       label: string
       /** Each class option drawn from the feat's additionalSpells entries. */
-      classOptions: Array<{ name: string; ability?: string }>
+      classOptions: Array<{ name: string; ability?: string; label?: string }>
     }
   | {
       kind: 'spells'
@@ -67,6 +67,7 @@ export type FeatOptionStep =
     }
   | { kind: 'abilityScore'; label: string; from: string[] }
   | { kind: 'spellcastingAbility'; label: string; from: string[] }
+  | { kind: 'spellListOwner'; label: string }
   | { kind: 'featVariant'; label: string; options: string[] }
   | { kind: 'optionalFeature'; label: string; featureType: string; count: number }
   | { kind: 'optionalFeatures'; label: string; count: number }
@@ -183,6 +184,27 @@ export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOpt
   if (getCoreFeatSpellKind(feat)) {
     const rule = getCoreFeatSpellRule(feat)
     if (!rule) return []
+    if (rule.kind === 'inherited-list')
+      return [
+        {
+          kind: 'spellListOwner',
+          label: `Choose the ${rule.parent.name.replace(/^./, (value) => value.toUpperCase())} spell list to inherit`,
+        },
+        ...rule.lists[0].spellChoices.map(
+          ({ count, filter }): FeatOptionStep => ({
+            kind: 'spells',
+            label: `Choose a level ${filter.level} spell`,
+            chooseFilter: `level=${filter.level}`,
+            count,
+            requireUniquePrinting: true,
+          }),
+        ),
+        {
+          kind: 'abilityScore',
+          label: 'Choose an ability score to increase',
+          from: rule.abilities,
+        },
+      ]
     if (rule.kind === 'revised-ritual') {
       const count = getPreparedRitualPickCount(rule, Math.max(1, characterLevel))
       const chooseFilter = formatCoreFeatSpellFilter(rule.spellChoices[0])

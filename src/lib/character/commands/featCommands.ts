@@ -3,6 +3,7 @@ import {
   isArcaneWarrior,
   isWarlikeFamiliar,
 } from '@/lib/5etools/arcanaFeatSpellRules'
+import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
 import { getFeatOptionalFeatureStorageRule } from '@/lib/5etools/featOptionalFeatureRules'
 import { isClassicWeaponMaster, isResilientFeat } from '@/lib/5etools/featProficiencyRules'
 import { buildSpellLookup } from '@/lib/5etools/lookups'
@@ -28,6 +29,7 @@ import {
 } from '@/lib/character/classFeatChoices'
 import {
   hasSameFeatOptionReferences,
+  hasSameInheritedSpellFoundation,
   hasSameMagicInitiateFoundation,
 } from '@/lib/character/featOptionProgression'
 import { isPlainSpellReference } from '@/lib/character/managedClassSpellIdentity'
@@ -669,10 +671,15 @@ export function commitFeatOptionsCommand(
 ): CharacterCommandResult {
   if (selections.arcaneWarriorReplacements !== undefined)
     throw new RangeError('Replace Arcane Warrior cantrips through Level Up.')
-  if (selections.magicInitiateReplacements !== undefined)
-    throw new RangeError('Replace Magic Initiate spells through Level Up.')
+  if (
+    selections.magicInitiateReplacements !== undefined ||
+    selections.featSpellReplacements !== undefined
+  )
+    throw new RangeError('Replace feat spells through Level Up.')
   if (selections.optionalFeatureReplacements !== undefined)
     throw new RangeError('Exchange your feat’s options through Level Up.')
+  if (selections.spellListOwner !== undefined && getCoreFeatSpellKind(feat) !== 'inherited-list')
+    throw new RangeError('This feat does not inherit a spell list.')
   if (
     selections.optionalFeatures !== undefined ||
     selections.maneuverAbility !== undefined ||
@@ -756,6 +763,8 @@ export function commitFeatOptionsCommand(
       selections = { ...selections, arcaneWarriorReplacements: previous.arcaneWarriorReplacements }
     if (previous.magicInitiateReplacements && hasSameMagicInitiateFoundation(previous, selections))
       selections = { ...selections, magicInitiateReplacements: previous.magicInitiateReplacements }
+    if (previous.featSpellReplacements && hasSameInheritedSpellFoundation(previous, selections))
+      selections = { ...selections, featSpellReplacements: previous.featSpellReplacements }
     if (previous.optionalFeatureReplacements?.length && Object.keys(selections).length) {
       if (!hasSameFeatOptionReferences(previous.optionalFeatures, selections.optionalFeatures))
         throw new RangeError('Exchange the parent option through an eligible level-up gain.')

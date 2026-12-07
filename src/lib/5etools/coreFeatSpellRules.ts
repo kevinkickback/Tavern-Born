@@ -1,3 +1,4 @@
+import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { AdditionalSpellBlock } from '@/types/additionalSpells'
@@ -28,7 +29,8 @@ type CoreFeatSpellKind =
   | 'spell-sniper'
   | 'classic-ritual'
   | 'revised-ritual'
-type NamedSpellFeat = Exclude<CoreFeatSpellKind, 'revised-ritual'>
+  | 'inherited-list'
+type NamedSpellFeat = Exclude<CoreFeatSpellKind, 'revised-ritual' | 'inherited-list'>
 type SpellChoice = AdditionalSpellChoiceDescriptor & {
   filter: NonNullable<AdditionalSpellChoiceDescriptor['filter']>
 }
@@ -71,6 +73,13 @@ export function getPreparedRitualPickCount(
 type CoreFeatSpellRule =
   | { kind: NamedSpellFeat; lists: CoreFeatSpellList[] }
   | { kind: 'revised-ritual'; spellChoices: SpellChoice[] }
+  | {
+      kind: 'inherited-list'
+      lists: CoreFeatSpellList[]
+      parent: { name: string; source: string }
+      abilities: string[]
+      minimumLevel: number
+    }
 
 export function getCoreFeatSpellKind(feat: { name: string; source?: string }) {
   switch (`${normalizeOwnerIdentity(feat.name)}|${normalizeOwnerIdentity(feat.source)}`) {
@@ -84,7 +93,15 @@ export function getCoreFeatSpellKind(feat: { name: string; source?: string }) {
       return 'classic-ritual'
     case 'ritual caster|xphb':
       return 'revised-ritual'
+    case 'magic connoisseur|au':
+      return 'inherited-list'
   }
+}
+
+/** Validate retained choices even when the source data is unavailable. */
+export function getInheritedFeatSpellStorageRule(feat: { name: string; source?: string }) {
+  if (getCoreFeatSpellKind(feat) === 'inherited-list')
+    return { parent: { name: 'Magic Initiate', source: 'XPHB' }, ranks: [1, 2] } as const
 }
 
 function hasCastingAbilityChoices(values: readonly unknown[]) {
@@ -155,19 +172,103 @@ function readSpellList(
   if (matches) return { name, label, ability, spellChoices: block.choices }
 }
 
+function readInheritedSpellLists(
+  feat: Feat5e,
+  published: readonly AdditionalSpellBlock[],
+  blocks: readonly ParsedAdditionalSpellBlock[],
+): Extract<CoreFeatSpellRule, { kind: 'inherited-list' }> | undefined {
+  const storage = getInheritedFeatSpellStorageRule(feat)
+  if (!storage) return
+  const prerequisites = asArray(feat.prerequisite).map(asObject)
+  const claim = prerequisites[0]
+  const [reference] = asArray(claim?.feat)
+  const asi = asArray(feat.ability).map(asObject)
+  const increase = asObject(asi[0]?.choose)
+  const abilities = asArray(increase.from)
+  const parent = typeof reference === 'string' ? reference.split('|') : []
+  const [name, source] = parent
+  if (
+    prerequisites.length !== 1 ||
+    Object.keys(claim).length !== 2 ||
+    typeof claim.level !== 'number' ||
+    claim.level < 1 ||
+    asArray(claim.feat).length !== 1 ||
+    parent.length !== 2 ||
+    getFeatSelectionKey({ name, source }) !== getFeatSelectionKey(storage.parent) ||
+    asi.length !== 1 ||
+    Object.keys(asi[0]).length !== 1 ||
+    Object.keys(increase).length !== 1 ||
+    !hasCastingAbilityChoices(abilities) ||
+    blocks.length !== revisedLists.length ||
+    published.some((block) => block.ability !== 'inherit')
+  )
+    return
+  const lists = revisedLists.flatMap((name) => {
+    const label = `${name} Spells`
+    const matches = blocks.filter((block) => block.name === label)
+    const block = matches.length === 1 ? matches[0] : undefined
+    if (
+      !block ||
+      !hasOnlySpellChoices(block) ||
+      block.choices.length !== storage.ranks.length ||
+      !block.choices.every(
+        (choice, index) =>
+          choice.level === 0 &&
+          choice.source === 'prepared' &&
+          choice.usage === 'daily:1e' &&
+          choice.dailyUses === 1 &&
+          choice.count === 1 &&
+          choice.filter.level === storage.ranks[index] &&
+          choice.filter.classes.length === 1 &&
+          choice.filter.classes[0] === name &&
+          !choice.filter.ritual &&
+          !choice.filter.spellAttack,
+      )
+    )
+      return []
+    return [{ name, label, spellChoices: block.choices }]
+  })
+  if (lists.length !== revisedLists.length) return
+  const benefits = asArray(feat.entries)
+    .map(asObject)
+    .filter(({ type, name }) => type === 'entries' && name === 'Additional Spells')
+  const lines = asArray(benefits[0]?.entries)
+  if (
+    benefits.length !== 1 ||
+    lines.length !== 1 ||
+    typeof lines[0] !== 'string' ||
+    !lines[0].includes("same list you selected for the Magic Initiate feat's cantrips") ||
+    !lines[0].includes("spellcasting ability chosen for your Magic Initiate feat's spells") ||
+    !lines[0].includes('each spell once without a spell slot') ||
+    !lines[0].includes('Long Rest|XPHB') ||
+    !lines[0].includes('spell slots you have of the appropriate level')
+  )
+    return
+  return {
+    kind: 'inherited-list',
+    lists,
+    parent: { name, source },
+    abilities: abilities as string[],
+    minimumLevel: claim.level,
+  }
+}
+
 /** Use only the currently offered exact printing and its audited spell declarations. */
 export function getCoreFeatSpellRule(feat: Feat5e): CoreFeatSpellRule | undefined {
   const kind = getCoreFeatSpellKind(feat)
   if (!kind || feat.sourceIdentityConflict) return
   let blocks: ParsedAdditionalSpellBlock[]
+  const published = feat.additionalSpells as AdditionalSpellBlock[]
   try {
-    blocks = parseAdditionalSpellBlocks(feat.additionalSpells as AdditionalSpellBlock[], {
+    blocks = parseAdditionalSpellBlocks(published, {
       ...(kind === 'spell-sniper' && { allowSpellAttack: true }),
       ...((kind === 'revised-ritual' || kind === 'classic-ritual') && { allowRitual: true }),
+      ...(kind === 'inherited-list' && { allowInheritedAbility: true }),
     })
   } catch {
     return
   }
+  if (kind === 'inherited-list') return readInheritedSpellLists(feat, published ?? [], blocks)
   if (kind === 'revised-ritual') {
     const [block] = blocks
     const abilities = asArray(feat.ability).map(asObject)

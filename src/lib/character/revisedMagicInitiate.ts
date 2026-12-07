@@ -23,6 +23,10 @@ export function getSavedRevisedMagicInitiateOwners(character: Character) {
 
 export function hasMagicInitiateSpellChange(feat: Feat5e) {
   if (getCoreFeatSpellRule(feat)?.kind !== 'revised-initiate') return false
+  return hasAuthoredSameRankSpellChange(feat)
+}
+
+export function hasAuthoredSameRankSpellChange(feat: Feat5e) {
   const declarations = asArray(feat.entries)
     .map(asObject)
     .filter(({ type, name }) => type === 'entries' && name === 'Spell Change')

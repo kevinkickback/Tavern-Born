@@ -12,6 +12,10 @@ export interface MagicInitiateSpellReplacement extends FeatOptionReplacement {
   spellLevel: 0 | 1
 }
 
+export interface FeatSpellReplacement extends FeatOptionReplacement {
+  spellLevel: number
+}
+
 export interface OptionalFeatureFollowUpSelection {
   parent: string
   choices: string[]
@@ -26,12 +30,14 @@ export interface OptionalFeatureReplacement extends FeatOptionReplacement {
 export interface FeatOptionSelections {
   /** Spellcaster class name chosen (e.g. "Wizard"), when the feat keys off a class list. */
   spellcastingClass?: string
+  spellListOwner?: string
   /** Ability used to cast with the feat. This does not increase the ability score. */
   spellcastingAbility?: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
   /** Player-selected named benefit inside a feat, distinct from the granting source's variant. */
   featVariant?: string
   /** Spell names granted by the feat (stored as `name|source` composite keys). */
   spells?: string[]
+  featSpellReplacements?: FeatSpellReplacement[]
   /** Additional exact rituals copied into the classic Ritual Caster's book. */
   ritualBookSpells?: string[]
   /** Earned replacements for the original Arcane Warrior slots. */

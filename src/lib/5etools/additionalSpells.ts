@@ -41,6 +41,7 @@ export interface ParsedAdditionalSpellBlock {
 const rankedExpansionKey = /^s[0-9]$/
 
 interface NativeSpellParseOptions {
+  allowInheritedAbility?: boolean
   filterLevelDefault?: number
   allowRitual?: true
   allowSpellAttack?: true
@@ -291,7 +292,8 @@ function parseBlock(
   requireRecord(block, 'block', ['name', 'ability', 'known', 'innate', 'prepared', 'expanded'])
   if (block.name !== undefined && (typeof block.name !== 'string' || !block.name.trim()))
     throw new Error('Invalid native spell block name.')
-  const { ability, abilityOptions } = parseAbilityField(block.ability)
+  const inheritsAbility = options.allowInheritedAbility && block.ability === 'inherit'
+  const { ability, abilityOptions } = parseAbilityField(inheritsAbility ? undefined : block.ability)
   const resolvedAbility = ability
 
   const schedules = [

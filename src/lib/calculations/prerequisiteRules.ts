@@ -1,4 +1,5 @@
 import { isRuneShaperFeat } from '@/lib/5etools/classicBackgroundFeatRules'
+import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
 import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRules'
 import { isInheritedFeatSpellPrinting } from '@/lib/5etools/inheritedFeatSpellRules'
 import { splitInlineTagSegments } from '@/lib/5etools/inlineTagSegments'
@@ -38,6 +39,7 @@ export function hasStrictFeatPrerequisite(name?: string, source?: string) {
   return (
     isRuneShaperFeat(name, source) ||
     isInheritedFeatSpellPrinting(name, source) ||
+    (!!name && getCoreFeatSpellKind({ name, source }) === 'inherited-list') ||
     optionalKind === 'fightingStyle' ||
     optionalKind === 'invocation'
   )

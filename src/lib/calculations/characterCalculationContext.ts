@@ -77,7 +77,10 @@ import { getFeatOptionGrantName } from '@/lib/character/commands/featCommandIden
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { retractFeatOptionsCommand } from '@/lib/character/commands/featCommands'
 import { deriveConditionalProficiencyNotes } from '@/lib/character/conditionalProficiencyNotes'
-import { projectCoreFeatSpells } from '@/lib/character/coreFeatCasting'
+import {
+  projectCoreFeatSpells,
+  projectInheritedListFeatAbilityBonuses,
+} from '@/lib/character/coreFeatCasting'
 import type { DailyClassSpellStatus } from '@/lib/character/dailyClassSpells'
 import { projectDeclaredInvocationSpells } from '@/lib/character/declaredInvocationSpells'
 import {
@@ -633,6 +636,7 @@ export function createCharacterCalculationContext(
       primaryLookups.featExpertiseFeats ?? Object.values(primaryLookups.featsByKey ?? {}),
   })
   character = proficiencyState.character
+  character = projectInheritedListFeatAbilityBonuses(character, currentFeats, primaryLookups)
   const background = resolveBackgroundReference(
     { name: character.background, source: character.backgroundSource },
     primaryLookups,

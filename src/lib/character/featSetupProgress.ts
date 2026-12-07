@@ -269,7 +269,8 @@ export function getFeatSetupStatus(
       applied: !!casting && (casting.cantrips.length > 0 || casting.leveled.length > 0),
       complete: !!casting?.complete,
       currentSelections:
-        casting && options?.magicInitiateReplacements?.length
+        casting &&
+        (options?.magicInitiateReplacements?.length || options?.featSpellReplacements?.length)
           ? { spells: [...casting.cantrips, ...casting.leveled] }
           : undefined,
     }

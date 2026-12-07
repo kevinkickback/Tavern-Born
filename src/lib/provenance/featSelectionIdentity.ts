@@ -1,5 +1,5 @@
 import { normalizeKey, normalizeOwnerIdentity } from './normalization'
-import type { ChoiceRecord } from './types'
+import { type ChoiceRecord, type SourceTag, sourceTypes } from './types'
 
 export type FeatSelectionKind = 'ordinary' | 'bonus'
 
@@ -126,4 +126,79 @@ export function isFeatSetupHistoryOwner(owner: string): boolean {
       (kind === 'fixed' && key === normalizeOwnerIdentity(key)) ||
       ((kind === 'class' || kind === 'choice') && Boolean(key.trim())))
   )
+}
+
+function encodeFeatSetupOwner(printing: string, owner: string, provider: string[] | null) {
+  return JSON.stringify([printing, owner, provider])
+}
+
+export function getFeatSetupOwnerIdentity(
+  feat: { name: string; source?: string },
+  owner: string,
+  provider?: SourceTag,
+) {
+  return encodeFeatSetupOwner(
+    getFeatSelectionKey(feat),
+    owner,
+    provider
+      ? [
+          provider.sourceType,
+          provider.sourceName,
+          provider.sourceRef ?? '',
+          provider.grantSource ?? '',
+          provider.grantVariant ?? '',
+        ]
+      : null,
+  )
+}
+
+export function isFeatSetupOwnerIdentity(
+  value: string,
+  feat: { name: string; source: string },
+): boolean {
+  try {
+    const parts: unknown = JSON.parse(value)
+    if (!Array.isArray(parts) || parts.length !== 3) return false
+    const [printing, owner, provider] = parts
+    if (
+      printing !== getFeatSelectionKey(feat) ||
+      typeof owner !== 'string' ||
+      encodeFeatSetupOwner(printing, owner, provider) !== value
+    )
+      return false
+    if (owner.startsWith('fixed:')) {
+      return (
+        Array.isArray(provider) &&
+        provider.length === 5 &&
+        provider.every((field) => typeof field === 'string' && !/\p{Cc}/u.test(field)) &&
+        sourceTypes.some((type) => type === provider[0]) &&
+        Boolean(provider[1].trim()) &&
+        normalizeOwnerIdentity(provider[3]) === normalizeOwnerIdentity(feat.source) &&
+        owner === `fixed:${provider[4].trim()}`
+      )
+    }
+    if (provider !== null || !isFeatSetupHistoryOwner(owner)) return false
+    if (!isEarnedFeatOwner(owner)) return true
+    const prefix = earnedFeatOwnerPrefix + earnedMagicInitiatePrefix
+    const slot: unknown = JSON.parse(owner.slice(prefix.length))
+    if (!Array.isArray(slot) || slot.length !== 4) return false
+    const [className, classSource, classLevel, epicBoonTarget] = slot
+    if (
+      typeof className !== 'string' ||
+      typeof classSource !== 'string' ||
+      typeof classLevel !== 'number' ||
+      typeof epicBoonTarget !== 'string'
+    )
+      return false
+    const id = getEarnedMagicInitiateId({
+      ...feat,
+      className,
+      classSource,
+      classLevel,
+      epicBoonTarget,
+    })
+    return !!id && owner === earnedFeatOwnerPrefix + id
+  } catch {
+    return false
+  }
 }

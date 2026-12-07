@@ -1,15 +1,18 @@
 import type { FeatOptionSelections } from '@/types/feat'
 
-export type SourceType =
-  | 'race'
-  | 'subrace'
-  | 'class'
-  | 'subclass'
-  | 'background'
-  | 'feat'
-  | 'optionalFeature'
-  | 'manual'
-  | 'ASI'
+export const sourceTypes = [
+  'race',
+  'subrace',
+  'class',
+  'subclass',
+  'background',
+  'feat',
+  'optionalFeature',
+  'manual',
+  'ASI',
+] as const
+
+export type SourceType = (typeof sourceTypes)[number]
 
 export type GrantType = 'fixed' | 'choice' | 'placeholder'
 

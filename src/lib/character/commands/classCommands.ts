@@ -720,6 +720,7 @@ export function applyClassProgressionUpdate(
           !choice.selectedRefs?.some(
             (ref) =>
               ref.options?.magicInitiateReplacements?.length ||
+              ref.options?.featSpellReplacements?.length ||
               ref.options?.optionalFeatureReplacements?.length,
           )
         )
