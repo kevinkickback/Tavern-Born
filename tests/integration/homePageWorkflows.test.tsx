@@ -469,7 +469,7 @@ describe('home page integration workflows', () => {
     expect(unsupportedDialog).toBeTruthy()
     expect(screen.getByText('Character compatibility issue')).toBeTruthy()
     expect(unsupportedDialog.textContent).toContain(
-      'Tavern Born found 2 characters that are incompatible with the current version or contain invalid data. They have been removed from the character list.',
+      'Tavern Born removed 2 characters from your list because the save data is incompatible or invalid.',
     )
     await user.keyboard('{Escape}')
     expect(screen.getByRole('alertdialog')).toBeTruthy()

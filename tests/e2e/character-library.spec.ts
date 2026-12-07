@@ -563,7 +563,10 @@ test('startup downloads all incompatible originals in one library backup', async
   await page.reload()
   await ensureStartupPromptResolved(page, 'e2e-library-seed')
   const dialog = page.getByRole('alertdialog', { name: 'Character compatibility issue' })
-  await expect(dialog).toContainText('found 2 characters')
+  await expect(dialog).toContainText('removed 2 characters')
+  await expect(dialog).toContainText(
+    'Characters created before v1.0.0 must be recreated. Future versions will migrate valid saves created in v1.0.0 or later when the save format changes.',
+  )
 
   const filenames: string[] = []
   page.on('download', (download) => filenames.push(download.suggestedFilename()))
