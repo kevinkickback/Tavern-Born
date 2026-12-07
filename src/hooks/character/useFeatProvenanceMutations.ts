@@ -250,6 +250,7 @@ export function useFeatProvenanceMutations(
           spells: allSpells,
           catalogs: current.classChoices.catalogs,
           lookups: current.lookups.primary,
+          rawLookups: current.lookups.raw,
         })
         updateCharacter(
           latest.id,

@@ -1,6 +1,6 @@
 import { isClassicBackgroundSetupOwner } from '@/lib/5etools/classicBackgroundFeatRules'
 import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
-import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
+import { type EntityLookupSet, resolveFeatReference } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import {
   getFeatOptionalFeatureKind,
@@ -8,7 +8,9 @@ import {
 } from '@/lib/5etools/featOptionalFeatureRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
+import { getFixedFeatSpellRule } from '@/lib/5etools/fixedFeatSpellRules'
 import { getInheritedFeatSpellRule } from '@/lib/5etools/inheritedFeatSpellRules'
+import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import {
   getRevisedWeaponMasterRule,
   isRevisedWeaponMaster,
@@ -82,7 +84,7 @@ import type { ToolProficiencyPools } from '@/lib/character/toolProficiencyChoice
 import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
-import type { FeatOptionTarget } from './featCommandIdentity'
+import { type FeatOptionTarget, getFeatSelectionKey } from './featCommandIdentity'
 import { applyCharacterCommandResult } from './featCommandSupport'
 import { commitFeatOptionsCommand, getSavedFeatOptions } from './featCommands'
 import { storeFeatOptionSelections } from './featOptionState'
@@ -94,6 +96,7 @@ interface FeatOptionAuthority {
   spells?: Spell5e[]
   catalogs?: ClassChoiceFeatureCatalogs
   lookups?: EntityLookupSet
+  rawLookups?: EntityLookupSet
   skilledTools?: readonly string[]
   toolPools?: ToolProficiencyPools
 }
@@ -110,6 +113,7 @@ export function confirmFeatOptionsCommand(
     spells,
     catalogs,
     lookups,
+    rawLookups,
     skilledTools,
     toolPools,
   }: FeatOptionAuthority,
@@ -122,7 +126,11 @@ export function confirmFeatOptionsCommand(
   const runeShaper = isSelectedRuneShaper(requested)
   const inherited = isSelectedInheritedSpellFeat(requested)
   const arcana = isArcanaFeatCastingTarget(requested)
-  const coreSpellSetup = isCoreFeatSpellSetupTarget(character, requested)
+  const printingKey = getFeatSelectionKey(requested)
+  const printings = feats.filter((feat) => getFeatSelectionKey(feat) === printingKey)
+  const printing =
+    printings.length === 1 && !printings[0].sourceIdentityConflict ? printings[0] : undefined
+  const coreSpellSetup = isCoreFeatSpellSetupTarget(character, requested, printing)
   const proficiencyFeat = hasAuditedFeatProficiencyTarget(requested)
   const weaponMastery = isRevisedWeaponMaster(requested)
   const optionalFeatureSetup = getFeatOptionalFeatureKind(requested)
@@ -159,6 +167,42 @@ export function confirmFeatOptionsCommand(
     throw new RangeError(
       'This feat changed while setup was open. Reopen it to use the current choices.',
     )
+  const classicSpellSetup =
+    fixedBackgroundSpells ||
+    runeShaper ||
+    !!(owner?.provider && isClassicBackgroundSpellFeatGrant(character, target.name, owner.provider))
+  if (
+    (selections.spellcastingAbility || selections.spells?.length) &&
+    !coreSpellSetup &&
+    !arcana &&
+    !inherited &&
+    !classicSpellSetup &&
+    !optionalFeatureSetup
+  ) {
+    // Legacy fixed owners can replace generic picks using their exact raw printing.
+    // Automatic spell grants require the current filtering used for their projection.
+    const rawPrinting =
+      fixed && !printings.length && rawLookups
+        ? resolveFeatReference(requested, rawLookups)
+        : undefined
+    const spellPrinting =
+      printing ?? (rawPrinting && !getFixedFeatSpellRule(rawPrinting) ? rawPrinting : undefined)
+    if (!spellPrinting)
+      throw new RangeError('Restore the current feat printing to save its spell choices.')
+    const steps = deriveFeatOptionSteps(spellPrinting)
+    const hasSpellList = steps.some(({ kind }) => kind === 'spellcastingClass')
+    if (
+      (selections.spellcastingAbility &&
+        selections.spellcastingAbility !== current?.spellcastingAbility &&
+        !steps.some(
+          (step) =>
+            step.kind === 'spellcastingAbility' &&
+            step.from.includes(selections.spellcastingAbility ?? ''),
+        )) ||
+      (selections.spells?.length && !hasSpellList && !steps.some(({ kind }) => kind === 'spells'))
+    )
+      throw new RangeError('Choose spells and abilities authorized by the current feat printing.')
+  }
   if (weaponMastery && Object.keys(selections).length) {
     const rule = owner?.data && getRevisedWeaponMasterRule(owner.data)
     if (
@@ -349,13 +393,7 @@ export function confirmFeatOptionsCommand(
     )
       throw new RangeError('Complete the eligible proficiency choices for this feat.')
   }
-  if (
-    Object.keys(selections).length &&
-    (fixedBackgroundSpells ||
-      runeShaper ||
-      (owner?.provider &&
-        isClassicBackgroundSpellFeatGrant(character, target.name, owner.provider)))
-  ) {
+  if (Object.keys(selections).length && classicSpellSetup) {
     const feat = runeShaper
       ? owner?.data
       : owner?.provider &&

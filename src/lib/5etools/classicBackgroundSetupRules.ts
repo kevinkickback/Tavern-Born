@@ -13,6 +13,7 @@ import {
   isRuneShaperFeat,
 } from './classicBackgroundFeatRules'
 import { getClassicSpellReprints } from './classicSpellReprints'
+import { projectFixedFeatSpellReprint } from './fixedFeatSpellRules'
 import { splitInlineTagSegments } from './inlineTagSegments'
 import { asArray, asObject } from './parsers/shared'
 import { isStrixhavenInitiate, projectStrixhavenCantripReprints } from './strixhavenSpellRules'
@@ -95,7 +96,7 @@ export function getClassicBackgroundSetupRule(feat: Feat5e): SetupRule | undefin
   )
 }
 
-export function projectBackgroundFeatSpellReprints(
+export function projectFeatSpellReprints(
   feats: Feat5e[],
   rawSpellsByKey: Readonly<Record<string, Spell5e>>,
 ): Feat5e[] {
@@ -114,7 +115,7 @@ export function projectBackgroundFeatSpellReprints(
       !isBackgroundVariantFeat(feat.name, feat.source) &&
       !isRuneShaperFeat(feat.name, feat.source)
     )
-      return feat
+      return projectFixedFeatSpellReprint(feat, revised)
     const rule = readClassicBackgroundSetupRule(feat)
     if (!rule || rule.kind === 'strike') return feat
     if (rule.kind === 'rune') {

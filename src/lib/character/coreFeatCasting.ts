@@ -12,6 +12,7 @@ import {
   permitsClassRuleSource,
 } from '@/lib/5etools/earnedClassFeatureSource'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
+import { getFixedFeatSpellRule } from '@/lib/5etools/fixedFeatSpellRules'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { hasUniqueSpellRouteSource } from '@/lib/5etools/spellRouteSources'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
@@ -191,6 +192,18 @@ type CoreCasting = {
   complete: boolean
   spellList?: CoreFeatSpellList['name']
   canReplace?: boolean
+  fixedSpellPrepared?: boolean
+}
+
+function resolveFixedFeatSpell(reference: string, lookups?: EntityLookupSet) {
+  const spell = resolveSpellReference(reference, lookups?.spellsByKey ?? {})
+  if (spell && spell.level > 0 && !spell.sourceIdentityConflict && hasUniqueSpellRouteSource(spell))
+    return spell
+}
+
+export function isCoreFixedFeatSpellMissing(feat: Feat5e, lookups?: EntityLookupSet) {
+  const rule = getFixedFeatSpellRule(feat)
+  return !!rule && !resolveFixedFeatSpell(rule.reference, lookups)
 }
 
 function getRevisedInitiateListSelection(
@@ -353,6 +366,25 @@ export function resolveCoreFeatSpellCasting(
   const rule = getCoreFeatSpellRule(feat)
   const spellsByKey = lookups?.spellsByKey
   if (!rule || !options || !spellsByKey) return
+  if (rule.kind === 'fixed-ability') {
+    const ability = options.spellcastingAbility
+    const spell = resolveFixedFeatSpell(rule.reference, lookups)
+    if (
+      !ability ||
+      !rule.abilities.includes(ability) ||
+      !spell ||
+      Object.keys(options).some((key) => key !== 'spellcastingAbility')
+    )
+      return
+    return {
+      kind: rule.kind,
+      ability,
+      cantrips: [],
+      leveled: [`${spell.name}|${spell.source}`],
+      complete: true,
+      fixedSpellPrepared: rule.prepared,
+    }
+  }
   const isRevisedRitual = rule.kind === 'revised-ritual'
   const isRevisedInitiate = rule.kind === 'revised-initiate'
   const inherited =
@@ -483,10 +515,14 @@ export function resolveCoreFeatSpellCasting(
   }
 }
 
-export function isCoreFeatSpellSetupTarget(character: Character, target: FeatOptionTarget) {
+export function isCoreFeatSpellSetupTarget(
+  character: Character,
+  target: FeatOptionTarget,
+  feat?: Feat5e,
+) {
   const kind = getCoreFeatSpellKind(target)
   return (
-    !!kind &&
+    (!!kind || (!!feat && !!getFixedFeatSpellRule(feat))) &&
     !(
       kind === 'classic-initiate' &&
       target.fixedGrant &&
@@ -570,13 +606,16 @@ export function projectCoreFeatSpells(
   lookups: EntityLookupSet,
 ) {
   const castings: ClassicBackgroundFeatCasting[] = []
-  const coreFeats = feats.filter((feat) => getCoreFeatSpellKind(feat))
+  const coreFeats = feats.filter(
+    (feat) => getCoreFeatSpellKind(feat) || getFixedFeatSpellRule(feat),
+  )
+  const fixedPrintings = new Set(coreFeats.filter(getFixedFeatSpellRule).map(getFeatSelectionKey))
   if (coreFeats.length) {
     for (const owner of getFeatSetupOwners(character, coreFeats)) {
       const { data, target, options } = owner
       if (
         !data ||
-        !isCoreFeatSpellSetupTarget(character, target) ||
+        !isCoreFeatSpellSetupTarget(character, target, data) ||
         !hasCurrentFeatCastingOwner(character, owner, lookups)
       )
         continue
@@ -584,7 +623,10 @@ export function projectCoreFeatSpells(
       if (!casting || (!casting.cantrips.length && !casting.leveled.length)) continue
       const { ability, cantrips, leveled, kind } = casting
       const prepared =
-        kind === 'revised-initiate' || kind === 'revised-ritual' || kind === 'inherited-list'
+        kind === 'revised-initiate' ||
+        kind === 'revised-ritual' ||
+        kind === 'inherited-list' ||
+        casting.fixedSpellPrepared
       const classicKnownSpellClass =
         kind === 'classic-initiate' &&
         'spellList' in casting &&
@@ -621,14 +663,16 @@ export function projectCoreFeatSpells(
         },
         spellUses: leveled.map((reference) => ({
           reference,
-          allowsSpellSlots: prepared || classicClassSlots,
+          allowsSpellSlots: !!prepared || classicClassSlots || kind === 'fixed-ability',
           ...(kind === 'classic-ritual' && { ritualOnly: true }),
           note:
             kind === 'classic-ritual'
               ? 'Cast only as a ritual while holding your ritual book. Casting takes 10 minutes longer than normal.'
               : kind === 'revised-ritual'
                 ? 'Always prepared. Cast as a ritual or with an appropriate spell slot.'
-                : kind === 'revised-initiate' || kind === 'inherited-list'
+                : kind === 'revised-initiate' ||
+                    kind === 'inherited-list' ||
+                    kind === 'fixed-ability'
                   ? 'Cast once per long rest without a spell slot. You can also cast it using a spell slot.'
                   : classicClassSlots
                     ? 'Cast once per long rest at its lowest level. You can also cast it with your class’s spell slots.'
@@ -639,12 +683,11 @@ export function projectCoreFeatSpells(
   }
 
   return {
-    character: removeProjectedSpellGrants(
-      character,
-      (tag) =>
-        tag.sourceType === 'feat' &&
-        !!getCoreFeatSpellKind({ name: getFeatOptionGrantName(tag), source: tag.sourceRef }),
-    ),
+    character: removeProjectedSpellGrants(character, (tag) => {
+      if (tag.sourceType !== 'feat') return false
+      const printing = { name: getFeatOptionGrantName(tag), source: tag.sourceRef }
+      return !!getCoreFeatSpellKind(printing) || fixedPrintings.has(getFeatSelectionKey(printing))
+    }),
     castings,
   }
 }

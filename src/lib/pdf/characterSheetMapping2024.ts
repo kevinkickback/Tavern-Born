@@ -102,7 +102,8 @@ export function get2024SpellRows(viewModel: CharacterSheetViewModel) {
   return (
     viewModel.spellRowsForSheet ??
     viewModel.spellRows.filter(
-      (row) => row.prepared || row.castOnly || row.level === 'C' || !row.level,
+      (row) =>
+        row.prepared || row.castOnly || row.allowsSpellSlots || row.level === 'C' || !row.level,
     )
   )
 }
@@ -275,7 +276,11 @@ export function mapCharacterSheet2024(
     textFields[`Text_${182 + index}`] = row
       ? compactSpellText(
           [
-            viewModel.combinedSpellLayout && row.level !== 'C' && !row.prepared && !row.castOnly
+            viewModel.combinedSpellLayout &&
+            row.level !== 'C' &&
+            !row.prepared &&
+            !row.castOnly &&
+            !row.allowsSpellSlots
               ? 'Unprepared'
               : '',
             variant === 'official'

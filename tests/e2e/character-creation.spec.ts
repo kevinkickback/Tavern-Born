@@ -3262,6 +3262,72 @@ test('revised background bonuses update review, starting HP, and the saved chara
     })
 })
 
+test('Shadowmoor Hexer can clear and replace its casting ability in Creator', async ({ page }) => {
+  test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const background = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).find(
+    ({ name, source }) => name === 'Shadowmoor Expert' && source === 'LFL',
+  )!
+  const feat = parseFeats(read('feats')).find(
+    ({ name, source }) => name === 'Shadowmoor Hexer' && source === 'LFL',
+  )!
+  const spells = parseSpells(
+    read('spells/spells-xphb').spell.filter(({ name }: { name: string }) => name === 'Hex'),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const sourcePath = 'shadowmoor-hexer-creator'
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath,
+    gameData: {
+      ...CHARACTER_CREATION_GAME_DATA,
+      backgrounds: [background],
+      feats: [feat],
+      spells,
+      races: [{ name: 'Human', source: 'XPHB', edition: 'one', size: ['M'], speed: 30 }],
+      classes: CHARACTER_CREATION_GAME_DATA.classes.map((entry) => ({
+        ...entry,
+        source: 'XPHB',
+        edition: 'one',
+      })),
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+        { abbreviation: 'LFL', name: 'Lorwyn: First Light', group: 'setting', year: 2025 },
+      ],
+    },
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, sourcePath)
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create new character' })
+  const next = creator.getByRole('button', { name: 'Next', exact: true })
+  await creator.getByLabel('Character Name').fill('Shadowmoor Expert')
+  await next.click()
+  await creator.getByRole('button', { name: /5\.5e Revised/ }).click()
+  await next.click()
+  const book = creator.getByRole('button', { name: /Lorwyn.*LFL/ })
+  if ((await book.getAttribute('aria-pressed')) === 'false') await book.click()
+  for (let step = 0; step < 3; step++) await next.click()
+  const row = creator.getByText(feat.name, { exact: true }).locator('xpath=ancestor::section[1]')
+  const setup = row.getByRole('button', { name: 'Complete setup' })
+  const picker = page.getByRole('dialog', { name: `Configure: ${feat.name}` })
+  const finish = picker.getByRole('button', { name: 'Finish', exact: true })
+  await setup.click()
+  await expect(finish).toBeDisabled()
+  await picker.getByRole('button', { name: 'Wisdom', exact: true }).click()
+  await finish.click()
+  await row.getByRole('button', { name: 'Edit feat options' }).click()
+  await picker.getByRole('button', { name: 'Clear saved setup' }).click()
+  await expect(picker).toBeHidden()
+  await expect(setup).toBeVisible()
+  await setup.click()
+  await expect(finish).toBeDisabled()
+  await picker.getByRole('button', { name: 'Charisma', exact: true }).click()
+  await finish.click()
+  await expect(picker).toBeHidden()
+  await expect(row.getByText('Complete', { exact: true })).toBeVisible()
+})
+
 test('revised Sage fixes the Magic Initiate list and saves a separate casting ability', async ({
   page,
 }) => {

@@ -63,7 +63,13 @@ const spellLevel = (row: CharacterSheetSpellRow) =>
   row.level === 'C' ? 'Cantrip' : `Level ${row.level || '?'}`
 
 const spellStatus = (row: CharacterSheetSpellRow) =>
-  row.prepared ? 'Ready' : row.castOnly ? 'Feature cast' : 'Unprepared'
+  row.prepared
+    ? 'Ready'
+    : row.castOnly
+      ? 'Feature cast'
+      : row.allowsSpellSlots
+        ? 'Known'
+        : 'Unprepared'
 
 function formatSheetSpellOverflow(row: CharacterSheetSpellRow) {
   return [
@@ -178,7 +184,9 @@ export function planSheetContent(
     }),
   )
   const spellRows = [...vm.spellRows].sort(
-    (a, b) => Number(b.prepared || b.castOnly) - Number(a.prepared || a.castOnly),
+    (a, b) =>
+      Number(!!(b.prepared || b.castOnly || b.allowsSpellSlots)) -
+      Number(!!(a.prepared || a.castOnly || a.allowsSpellSlots)),
   )
   if (combined) {
     const names = new Set<string>()
@@ -211,6 +219,7 @@ export function planSheetContent(
       template.edition === '2014' ||
       row.prepared ||
       row.castOnly ||
+      row.allowsSpellSlots ||
       row.level === 'C' ||
       !row.level,
   )

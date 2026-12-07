@@ -205,6 +205,18 @@ export function CreatorChoices({
     if (store.getState().activeCharacter !== character) return
     featActions.editFeatWithOptions(target, options, { ...options, spells }, rules.spells)
   }
+  const saveFeatOptions = (values: FeatOptionSelections) => {
+    if (
+      featOptions &&
+      featActions.editFeatWithOptions(
+        featOptions.target,
+        featOptions.options ?? {},
+        values,
+        rules.spells,
+      )
+    )
+      setFeatOptions(undefined)
+  }
 
   return (
     <div className="min-w-0">
@@ -479,7 +491,7 @@ export function CreatorChoices({
             variant="outline"
             onClick={() => setFeatOptions({ feat, target: owner.target, options: owner.options })}
           >
-            {owner.options ? 'Edit feat options' : 'Complete setup'}
+            {Object.keys(options ?? {}).length ? 'Edit feat options' : 'Complete setup'}
           </Button>
         )
         return (
@@ -589,17 +601,8 @@ export function CreatorChoices({
             laterOriginDraft ? readAdditionalSkills(character, rules.feats) : undefined
           }
           onDismiss={() => setFeatOptions(undefined)}
-          onFinish={(values) => {
-            if (
-              featActions.editFeatWithOptions(
-                featOptions.target,
-                featOptions.options ?? {},
-                values,
-                rules.spells,
-              )
-            )
-              setFeatOptions(undefined)
-          }}
+          onClear={featOptions.options ? () => saveFeatOptions({}) : undefined}
+          onFinish={saveFeatOptions}
         />
       )}
       {activeSpell && spellChoice && (

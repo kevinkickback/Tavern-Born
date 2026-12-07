@@ -36,7 +36,10 @@ import {
 } from '@/lib/calculations/itemClassification'
 import { buildPrerequisiteSnapshot, checkAllPrerequisites } from '@/lib/calculations/prerequisites'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
-import { toClassProfileId } from '@/lib/calculations/spellProfiles.constants'
+import {
+  SPECIAL_SPELL_PROFILE_ID,
+  toClassProfileId,
+} from '@/lib/calculations/spellProfiles.constants'
 import { getArcaneWarriorReplacementOptions } from '@/lib/character/arcanaFeatCasting'
 import { captureFeatSetupHistory } from '@/lib/character/characterFeatSetupHistory'
 import { captureProgressionHistory } from '@/lib/character/characterProgressionHistory'
@@ -194,6 +197,269 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
         },
       },
     )
+  })
+
+  it.each([
+    { edition: '2014', core: 'PHB', healing: '1d8' },
+    { edition: '2024', core: 'XPHB', healing: '2d8' },
+  ] as const)('projects the learned fixed feat spell from the $edition printing with its saved ability', async ({
+    edition,
+    core,
+    healing,
+  }) => {
+    const catalog = filterCharacterGameData(gameData, {
+      originSystem: edition,
+      allowedSources: [core, 'FTD'],
+    })
+    const lookups = buildGameDataLookups(catalog)
+    const gift = catalog.feats.find(
+      ({ name, source }) => name === 'Gift of the Metallic Dragon' && source === 'FTD',
+    )!
+    const reference = `Cure Wounds|${core}`
+    const base = makeCharacterFixture({
+      originSystem: edition,
+      allowedSources: [core, 'FTD'],
+      race: '',
+      background: '',
+      classProgression: [{ name: 'Fighter', source: core, levels: 1 }],
+      abilityScores: {
+        strength: 10,
+        dexterity: 10,
+        constitution: 10,
+        intelligence: 10,
+        wisdom: 12,
+        charisma: 16,
+      },
+    })
+    const acquired = applyCharacterCommandResult(
+      base,
+      replaceBonusFeatSelectionsCommand(base, base.provenance, [gift]),
+    )
+    const target = { name: gift.name, source: gift.source, selectionKind: 'bonus' as const }
+    const calculate = (actor: Character, currentLookups = lookups) =>
+      createCharacterCalculationContext(actor, currentLookups, gameData.lookups)
+    const confirm = (
+      actor: Character,
+      selections: FeatOptionSelections,
+      feats: readonly Feat5e[] = catalog.feats,
+    ) =>
+      confirmFeatOptionsCommand(
+        actor,
+        target,
+        getSavedFeatOptions(actor, actor.provenance, target) ?? {},
+        selections,
+        { effectiveCharacter: actor, feats, spells: catalog.spells, lookups },
+      )
+    expect(deriveFeatOptionSteps(gift)).toEqual([
+      {
+        kind: 'spellcastingAbility',
+        label: 'Choose a spellcasting ability',
+        from: ['int', 'wis', 'cha'],
+      },
+    ])
+    expect(calculate(acquired).featCastings).toHaveLength(0)
+    expect(() => confirm(acquired, { spellcastingAbility: 'con' })).toThrow(/ability choices/i)
+    expect(() => confirm(acquired, { spellcastingAbility: 'cha', spells: [reference] })).toThrow(
+      /ability choices/i,
+    )
+    const saved = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(acquired, confirm(acquired, { spellcastingAbility: 'cha' })),
+    )
+    expect(saved.specialFeats?.[0]?.options).toEqual({ spellcastingAbility: 'cha' })
+    expect(saved.provenance.spells).toEqual({})
+    expect(calculate(saved).featCastings).toMatchObject([
+      {
+        profile: {
+          label: gift.name,
+          spellsKnown: [reference],
+          preparedSpells: [],
+          castingAbility: 'cha',
+        },
+        detail: { spellcastingAbility: 'charisma', spellAttackBonus: 5 },
+        spellUses: [
+          {
+            reference,
+            allowsSpellSlots: true,
+            note: expect.stringMatching(/once per long rest.*using a spell slot/i),
+          },
+        ],
+      },
+    ])
+    expect(
+      renderEntriesToText(
+        catalog.spells.find(({ name, source }) => name === 'Cure Wounds' && source === core)
+          ?.entries ?? [],
+      ),
+    ).toContain(healing)
+    const sheet = createCharacterSheetViewModel(saved, gameData.lookups!, lookups)
+    const spellRow = sheet.spellRows.find(({ name }) => name === 'Cure Wounds')
+    expect(spellRow).toMatchObject({ prepared: false, allowsSpellSlots: true })
+    expect(spellRow?.castOnly).toBeUndefined()
+    const pdf = await PDFDocument.load(
+      await generateTestCharacterSheet(sheet, `${edition}-official`),
+    )
+    expect(
+      pdf
+        .getForm()
+        .getFields()
+        .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : [])),
+    ).toContain('Cure Wounds')
+
+    const noGift = buildGameDataLookups(
+      filterCharacterGameData(gameData, { originSystem: edition, allowedSources: [core] }),
+    )
+    expect(calculate(saved, noGift).featCastings).toHaveLength(0)
+    for (const printings of [
+      [],
+      [gift, gift],
+      [{ ...gift, sourceIdentityConflict: true as const }],
+    ]) {
+      expect(() => confirm(saved, { spellcastingAbility: 'int' }, printings)).toThrow(
+        /current feat printing/,
+      )
+      expect(() => confirm(saved, { spells: [reference] }, printings)).toThrow(
+        /current feat printing/,
+      )
+    }
+    expect(calculate(saved).featCastings[0].profile.spellsKnown).toEqual([reference])
+    const manuallyKnown = applyCharacterCommandResult(
+      saved,
+      setProfileSpells(
+        saved,
+        saved.provenance,
+        SPECIAL_SPELL_PROFILE_ID,
+        [],
+        [reference],
+        lookups.spellsByKey,
+      ),
+    )
+    const cleared = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(manuallyKnown, confirm(manuallyKnown, {})),
+    )
+    expect(calculate(cleared).featCastings).toHaveLength(0)
+    expect(
+      calculate(cleared).character.spells.spellProfiles.find(
+        ({ id }) => id === SPECIAL_SPELL_PROFILE_ID,
+      )?.spellsKnown,
+    ).toEqual([reference])
+  }, 20000)
+
+  it('configures the prepared fixed spell for its background owner and keeps conflicting spell rules outside the adapter', () => {
+    const allowedSources = ['XPHB', 'LFL', 'FRHoF']
+    const catalog = filterCharacterGameData(gameData, { originSystem: '2024', allowedSources })
+    const lookups = buildGameDataLookups(catalog)
+    const feat = catalog.feats.find(
+      ({ name, source }) => name === 'Shadowmoor Hexer' && source === 'LFL',
+    )!
+    const background = catalog.backgrounds.find(
+      ({ name, source }) => name === 'Shadowmoor Expert' && source === 'LFL',
+    )!
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources,
+      background: '',
+      race: '',
+      classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 1 }],
+    })
+    const actor = applyCharacterCommandResult(
+      base,
+      applyBackgroundSelectionCommand(base, base.provenance, background, [], lookups.itemLookup),
+    )
+    const target = { name: feat.name, source: feat.source, fixedGrant: true as const }
+    const saved = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        actor,
+        confirmFeatOptionsCommand(
+          actor,
+          target,
+          {},
+          { spellcastingAbility: 'wis' },
+          {
+            effectiveCharacter: actor,
+            feats: catalog.feats,
+            spells: catalog.spells,
+            lookups,
+          },
+        ),
+      ),
+    )
+    expect(saved.fixedFeatOptions?.['shadowmoor hexer|lfl|']).toEqual({
+      spellcastingAbility: 'wis',
+    })
+    expect(
+      createCharacterCalculationContext(saved, lookups, gameData.lookups).featCastings,
+    ).toMatchObject([
+      {
+        profile: {
+          label: feat.name,
+          spellsKnown: [],
+          preparedSpells: ['Hex|XPHB'],
+          castingAbility: 'wis',
+        },
+        spellUses: [{ reference: 'Hex|XPHB', allowsSpellSlots: true }],
+      },
+    ])
+    const hexRow = createCharacterSheetViewModel(saved, gameData.lookups!, lookups).spellRows.find(
+      ({ name }) => name === 'Hex',
+    )
+    expect(hexRow).toMatchObject({ prepared: true, allowsSpellSlots: true })
+    expect(hexRow?.castOnly).toBeUndefined()
+    const originalEntries = JSON.stringify(feat.entries)
+    for (const [original, replacement] of [
+      ['once without', 'twice without'],
+      ['You can also cast the spell', 'You cannot also cast the spell'],
+      ['You always have the', 'You never have the'],
+      [
+        'spell slots you have.',
+        'spell slots you have. Charisma is your spellcasting ability for this spell (choose when you select this feat).',
+      ],
+      [
+        'spell slots you have."',
+        'spell slots you have.","When you cast it without a spell slot using this benefit, taking damage cannot break your Concentration on the spell."',
+      ],
+    ]) {
+      expect(originalEntries).toContain(original)
+      const conflicting = {
+        ...feat,
+        entries: JSON.parse(originalEntries.replace(original, replacement)),
+      }
+      expect(getCoreFeatSpellRule(conflicting)).toBeUndefined()
+      expect(() =>
+        confirmFeatOptionsCommand(
+          actor,
+          target,
+          {},
+          { spellcastingAbility: 'wis' },
+          {
+            effectiveCharacter: actor,
+            feats: [conflicting],
+            spells: catalog.spells,
+            lookups,
+          },
+        ),
+      ).toThrow(/authorized by the current feat printing/)
+    }
+    const withoutHex = {
+      ...lookups,
+      spellsByKey: Object.fromEntries(
+        Object.entries(lookups.spellsByKey).filter(([, spell]) => spell.name !== 'Hex'),
+      ),
+    }
+    expect(
+      getFeatSetupStatus(saved, saved, target, catalog.feats, undefined, withoutHex),
+    ).toMatchObject({
+      saved: true,
+      complete: false,
+      sourceAvailable: false,
+    })
+    expect(
+      createCharacterCalculationContext(saved, withoutHex, gameData.lookups).featCastings,
+    ).toEqual([])
+    for (const name of ['Child of the Sun', 'Enclave Magic']) {
+      const other = catalog.feats.find((row) => row.name === name)!
+      expect(other).toBeDefined()
+      expect(getCoreFeatSpellRule(other)).toBeUndefined()
+    }
   })
 
   it('applies Arcana casting ability choices through fixed, selected, and prepared feat grants', () => {

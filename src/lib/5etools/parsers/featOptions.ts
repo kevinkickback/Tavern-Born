@@ -24,6 +24,7 @@ import {
   getWeaponMasterFeatRule,
 } from '../featProficiencyRules'
 import { isAuditedSkilledFeat, isSkilledFeatTarget } from '../featSkillRules'
+import { getFixedFeatSpellRule } from '../fixedFeatSpellRules'
 import { getInheritedFeatSpellRule, isInheritedFeatSpellPrinting } from '../inheritedFeatSpellRules'
 import { getRevisedWeaponMasterRule, isRevisedWeaponMaster } from '../revisedWeaponMasterRules'
 import { getStrixhavenSpellRule } from '../strixhavenSpellRules'
@@ -183,7 +184,7 @@ export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOpt
   }
   if (getCoreFeatSpellKind(feat)) {
     const rule = getCoreFeatSpellRule(feat)
-    if (!rule) return []
+    if (!rule || rule.kind === 'fixed-ability') return []
     if (rule.kind === 'inherited-list')
       return [
         {
@@ -273,6 +274,15 @@ export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOpt
       },
     ]
   }
+  const fixedSpell = getFixedFeatSpellRule(feat)
+  if (fixedSpell)
+    return [
+      {
+        kind: 'spellcastingAbility',
+        label: 'Choose a spellcasting ability',
+        from: fixedSpell.abilities,
+      },
+    ]
   const steps: FeatOptionStep[] = []
 
   // additionalSpells ────────────────────────────────────────────────────────
@@ -519,7 +529,7 @@ export function deriveSpellStepsForClass(
 ): Array<Omit<Extract<FeatOptionStep, { kind: 'spells' }>, 'kind'>> {
   if (getCoreFeatSpellKind(feat)) {
     const rule = getCoreFeatSpellRule(feat)
-    if (!rule || rule.kind === 'revised-ritual') return []
+    if (!rule || !('lists' in rule)) return []
     const list = rule.lists.find(({ label }) => label === className)
     return (list?.spellChoices ?? []).map((choice) => {
       const chooseFilter = formatCoreFeatSpellFilter(choice)

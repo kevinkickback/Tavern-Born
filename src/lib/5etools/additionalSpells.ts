@@ -11,6 +11,8 @@ interface AdditionalSpellGrant {
   spellName: string
   level: number
   isCantrip: boolean
+  usage?: string
+  castLevel?: number
   castingAbility?: string
   dailyUses?: number | 'pb'
   source: 'innate' | 'known' | 'prepared'
@@ -42,6 +44,7 @@ const rankedExpansionKey = /^s[0-9]$/
 
 interface NativeSpellParseOptions {
   allowInheritedAbility?: boolean
+  includeGrantUsage?: true
   filterLevelDefault?: number
   allowRitual?: true
   allowSpellAttack?: true
@@ -144,7 +147,7 @@ function parseSchedule(
   entries: AdditionalSpellSchedule | undefined,
   ability: string | undefined,
   source: AdditionalSpellGrant['source'],
-  { filterLevelDefault, allowRitual, allowSpellAttack }: NativeSpellParseOptions,
+  { filterLevelDefault, allowRitual, allowSpellAttack, includeGrantUsage }: NativeSpellParseOptions,
 ) {
   const grants: AdditionalSpellGrant[] = []
   const choices: AdditionalSpellChoiceDescriptor[] = []
@@ -175,6 +178,10 @@ function parseSchedule(
             spellName: parsed.name,
             level,
             isCantrip: parsed.isCantrip,
+            ...(includeGrantUsage && {
+              usage,
+              ...(modifier && modifier !== 'c' ? { castLevel: Number(modifier) } : {}),
+            }),
             castingAbility: ability,
             source,
             ...(dailyUses !== undefined ? { dailyUses } : {}),

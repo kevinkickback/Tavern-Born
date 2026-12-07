@@ -54,7 +54,11 @@ import {
   getFeatSelectionKey,
   isSameFeatOptionSource,
 } from './commands/featCommandIdentity'
-import { isCoreFeatSpellSetupTarget, resolveCoreFeatSpellCasting } from './coreFeatCasting'
+import {
+  isCoreFeatSpellSetupTarget,
+  isCoreFixedFeatSpellMissing,
+  resolveCoreFeatSpellCasting,
+} from './coreFeatCasting'
 import { hasCurrentFeatCastingOwner } from './featCastingOwner'
 import { getFeatExpertiseOwners } from './featExpertiseSelections'
 import { getFeatOptionalFeatureSetup } from './featOptionalFeatureSetup'
@@ -251,11 +255,12 @@ export function getFeatSetupStatus(
       },
     }
   }
-  if (isCoreFeatSpellSetupTarget(saved, target)) {
+  if (isCoreFeatSpellSetupTarget(saved, target, owner?.data)) {
     const sourceAvailable = !!(
       owner?.data &&
       lookups &&
       getCoreFeatSpellRule(owner.data) &&
+      !isCoreFixedFeatSpellMissing(owner.data, lookups) &&
       hasCurrentFeatCastingOwner(saved, owner, lookups)
     )
     const casting =

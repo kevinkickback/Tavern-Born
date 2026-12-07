@@ -1097,6 +1097,80 @@ test('classic Eldritch Adept adds a copied ritual to the invocation book', async
   ])
 })
 
+for (const [edition, core] of [
+  ['2014', 'PHB'],
+  ['2024', 'XPHB'],
+] as const) {
+  test(`${edition} Gift of the Metallic Dragon saves its casting ability for Cure Wounds`, async ({
+    page,
+  }) => {
+    test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+    const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+    const gift = parseFeats(read('feats')).find(
+      ({ name, source }) => name === 'Gift of the Metallic Dragon' && source === 'FTD',
+    )!
+    const spells = parseSpells(
+      ['phb', 'xphb']
+        .flatMap((source) => read(`spells/spells-${source}`).spell)
+        .filter(({ name }: { name: string }) => name === 'Cure Wounds'),
+      { sourceLookup: read('generated/gendata-spell-source-lookup') },
+    ) as GameData['spells']
+    const actor = makeCharacterFixture({
+      name: `Metallic Dragon ${edition}`,
+      originSystem: edition,
+      allowedSources: [core, 'FTD'],
+      classProgression: [{ name: 'Fighter', source: core, levels: 1 }],
+    })
+    const acquired = applyCharacterCommandResult(
+      actor,
+      replaceBonusFeatSelectionsCommand(actor, actor.provenance, [gift]),
+    )
+    await page.goto('/')
+    await seedAppState(page, {
+      sourcePath: `metallic-dragon-ability-${edition}`,
+      characters: [acquired],
+      gameData: {
+        ...MINIMAL_GAME_DATA,
+        feats: [gift],
+        spells,
+        sources: [
+          { abbreviation: 'PHB', name: 'Player’s Handbook (2014)', group: 'core', year: 2014 },
+          { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+          {
+            abbreviation: 'FTD',
+            name: 'Fizban’s Treasury of Dragons',
+            group: 'supplement',
+            year: 2021,
+          },
+        ],
+      },
+    })
+    await page.reload()
+    await selectCharacterFromHome(page, actor.name)
+    await page.goto('/#/feats?view=bonus')
+    await page.getByRole('button', { name: 'Complete setup', exact: true }).click()
+    const setup = page.getByRole('dialog', { name: `Configure: ${gift.name}` })
+    const saveSetup = setup.getByRole('button', { name: 'Finish', exact: true })
+    await expect(saveSetup).toBeDisabled()
+    await setup.getByRole('button', { name: 'Charisma', exact: true }).click()
+    await saveSetup.click()
+    await expect(setup).toBeHidden()
+    const save = page.getByRole('button', { name: 'Save character', exact: true })
+    await save.click()
+    await expect(save).toBeDisabled()
+    const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+    expect(saved.specialFeats?.[0]?.options).toEqual({ spellcastingAbility: 'cha' })
+    await page.reload()
+    await selectCharacterFromHome(page, actor.name)
+    await page.goto('/#/spells')
+    const spell = page
+      .getByRole('listitem')
+      .filter({ has: page.getByText('Cure Wounds', { exact: true }) })
+    await expect(spell.getByText('Granted', { exact: true })).toBeVisible()
+    await expect(spell.getByText(/once per long rest.*using a spell slot/i)).toBeVisible()
+  })
+}
+
 test('Magic Connoisseur chooses the exact Magic Initiate copy in Feats', async ({ page }) => {
   test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
   const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))

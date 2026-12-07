@@ -241,7 +241,7 @@ export function useFeatsPageController() {
         character &&
         (options?.expertiseSkill !== undefined ||
           isAuthoredFeatSpellSetupTarget(character, { ...ref, ...owner }) ||
-          isCoreFeatSpellSetupTarget(character, { ...ref, ...owner }) ||
+          isCoreFeatSpellSetupTarget(character, { ...ref, ...owner }, data) ||
           isArcanaCastingFeat(ref.name, ref.source) ||
           hasAuditedFeatProficiencyTarget(ref) ||
           isRevisedWeaponMaster(ref) ||

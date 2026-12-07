@@ -416,7 +416,9 @@ export function SpellsPage() {
         const ordinarilyKnown = ordinaryChoices.has(spellKey)
         const limited = featUse(name)
         const castOnly =
-          (!!limited && !prepared && (limited.castOnly || !limited.castingTime)) ||
+          (!!limited &&
+            !prepared &&
+            (limited.castOnly || (!limited.allowsSpellSlots && !limited.castingTime))) ||
           (!ordinarilyKnown && !alwaysPrepared && arcanumChoices.has(spellKey))
         items.push({
           profileId: profile.id,
@@ -430,7 +432,7 @@ export function SpellsPage() {
           prepared,
           levelUpPrepared: ordinarilyKnown && detail?.isLevelOnlyPreparedCaster,
           castOnly: castOnly || undefined,
-          isFixed: isFixedProfileSpell(profile, ledger, name),
+          isFixed: !!featCasting || isFixedProfileSpell(profile, ledger, name),
         })
       }
 

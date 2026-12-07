@@ -475,7 +475,7 @@ export function validateFeatSetup(
       const setup =
         (data && hasExpertiseChoice(data)) ||
         isAuthoredFeatSpellSetupTarget(character, feat.target) ||
-        isCoreFeatSpellSetupTarget(character, feat.target) ||
+        isCoreFeatSpellSetupTarget(character, feat.target, data) ||
         isArcanaFeatCastingTarget(feat.target) ||
         hasAuditedFeatProficiencyTarget(feat.target) ||
         isRevisedWeaponMaster(feat.target) ||

@@ -180,6 +180,7 @@ export interface CharacterSheetSpellRow {
   name: string
   prepared: boolean
   castOnly?: true
+  allowsSpellSlots?: true
   level: string
   castingTimeAndDuration: string
   castingTime: string
@@ -755,6 +756,9 @@ function buildSpellRows(
       const spell = invocations[0]?.spell ?? resolveSpellReference(reference, spellsByKey)
       const matchingFeatUses = featUses.filter((use) => getSpellReferenceKey(use.reference) === key)
       const featCast = matchingFeatUses.find(({ conditional }) => !conditional)
+      const allowsSpellSlots = matchingFeatUses.some(
+        (use) => !use.conditional && !use.castOnly && use.allowsSpellSlots,
+      )
       const knownOwners = profiles.filter((profile) =>
         spellProfileReferences(profile).some((ref) => getSpellReferenceKey(ref) === key),
       )
@@ -814,9 +818,11 @@ function buildSpellRows(
         name: spell?.name ?? fallbackName,
         // Keep a cast-only route distinct from an ordinary prepared or learned spell.
         prepared: !ritualOnly && (prepared.has(key) || invocations.length > 0),
-        ...((castOnlyRules.has(key) || (featCast && spell?.level !== 0)) && {
-          castOnly: true as const,
-        }),
+        ...(!allowsSpellSlots &&
+          (castOnlyRules.has(key) || (featCast && spell?.level !== 0)) && {
+            castOnly: true as const,
+          }),
+        ...(allowsSpellSlots && { allowsSpellSlots: true as const }),
         level: spell
           ? spell.level === 0
             ? 'C'

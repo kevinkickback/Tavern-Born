@@ -7,6 +7,7 @@ import {
   type ParsedAdditionalSpellBlock,
   parseAdditionalSpellBlocks,
 } from './additionalSpells'
+import { getFixedFeatSpellRule } from './fixedFeatSpellRules'
 import { asArray, asObject } from './parsers/shared'
 
 const classicLists = {
@@ -73,6 +74,7 @@ export function getPreparedRitualPickCount(
 type CoreFeatSpellRule =
   | { kind: NamedSpellFeat; lists: CoreFeatSpellList[] }
   | { kind: 'revised-ritual'; spellChoices: SpellChoice[] }
+  | NonNullable<ReturnType<typeof getFixedFeatSpellRule>>
   | {
       kind: 'inherited-list'
       lists: CoreFeatSpellList[]
@@ -256,7 +258,8 @@ function readInheritedSpellLists(
 /** Use only the currently offered exact printing and its audited spell declarations. */
 export function getCoreFeatSpellRule(feat: Feat5e): CoreFeatSpellRule | undefined {
   const kind = getCoreFeatSpellKind(feat)
-  if (!kind || feat.sourceIdentityConflict) return
+  if (feat.sourceIdentityConflict) return
+  if (!kind) return getFixedFeatSpellRule(feat)
   let blocks: ParsedAdditionalSpellBlock[]
   const published = feat.additionalSpells as AdditionalSpellBlock[]
   try {

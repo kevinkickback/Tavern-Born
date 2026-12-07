@@ -443,7 +443,7 @@ export function getCreatorFeatSetupStatus(
     !setup.complete ||
     !setup.options ||
     isAuthoredFeatSpellSetupTarget(character, target) ||
-    isCoreFeatSpellSetupTarget(character, target) ||
+    isCoreFeatSpellSetupTarget(character, target, feat) ||
     isArcanaFeatCastingTarget(target) ||
     (target.classFeatChoiceId &&
       hasClassFeatSpellSetup(character, target.classFeatChoiceId, target.name, target.source))
@@ -477,7 +477,7 @@ export function hasReachableFeatSetup(
   }
   const fixedBackgroundSpells = isAuthoredFeatSpellSetupTarget(character, target)
   const arcanaCasting = isArcanaFeatCastingTarget(target)
-  const coreSpellSetup = isCoreFeatSpellSetupTarget(character, target)
+  const coreSpellSetup = isCoreFeatSpellSetupTarget(character, target, feat)
   const setup = getCreatorFeatSetupStatus(
     character,
     effective,

@@ -65,6 +65,7 @@ import {
   getInheritedFeatSpellListSources,
   isCoreFeatSpellListOption,
   isCoreFeatSpellSetupTarget,
+  isCoreFixedFeatSpellMissing,
   isRitualBookOnlyEdit,
   resolveCoreFeatSpellCasting,
 } from '@/lib/character/coreFeatCasting'
@@ -808,7 +809,9 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
       : undefined
   const arcanaCasting = !!optionTarget && isArcanaFeatCastingTarget(optionTarget)
   const coreSpellSetup =
-    !!activeCharacter && !!optionTarget && isCoreFeatSpellSetupTarget(activeCharacter, optionTarget)
+    !!activeCharacter &&
+    !!optionTarget &&
+    isCoreFeatSpellSetupTarget(activeCharacter, optionTarget, feat)
   const coreRule = useMemo(() => getCoreFeatSpellRule(feat), [feat])
   const inheritedListRule = coreRule?.kind === 'inherited-list' ? coreRule : undefined
   const matchesClass = useMemo(
@@ -838,8 +841,9 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     ],
   )
   const calculation = useCharacterCalculationContext(activeCharacter)
-  const arcanaFixedSpellMissing =
-    arcanaCasting && isArcanaFixedSpellMissing(feat, calculation?.lookups.primary)
+  const fixedSpellMissing =
+    (arcanaCasting && isArcanaFixedSpellMissing(feat, calculation?.lookups.primary)) ||
+    (coreSpellSetup && isCoreFixedFeatSpellMissing(feat, calculation?.lookups.primary))
   const ownedExpertise = hasExpertiseChoice(feat)
   const { spells, optionalfeatures, languages, feats } = useFilteredGameData()
   const inheritedRule = optionTarget && getInheritedFeatSpellRule(feat)
@@ -1423,7 +1427,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     [onOpenChange, onDismiss],
   )
 
-  if (!currentStep || arcanaFixedSpellMissing) {
+  if (!currentStep || fixedSpellMissing) {
     const savedChoices = [
       ['Spellcasting class', initialSelections?.spellcastingClass],
       [
@@ -1467,7 +1471,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           <DialogHeader>
             <DialogTitle>Configure: {feat.name}</DialogTitle>
             <DialogDescription>
-              {arcanaFixedSpellMissing
+              {fixedSpellMissing
                 ? 'The spell required by this feat is unavailable in the current sources.'
                 : `Current rules for ${feat.name} (${feat.source}) have no setup choices.`}
             </DialogDescription>
@@ -1475,7 +1479,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           {savedChoices.length > 0 && (
             <>
               <p className="text-sm text-muted-foreground">
-                {arcanaFixedSpellMissing
+                {fixedSpellMissing
                   ? 'Your choices are saved. Restore the spell’s source data to use this feat’s spell.'
                   : 'Your saved setup and its benefits are unchanged. Cancel to keep them, then reopen setup after restoring the rules to edit your choices.'}
               </p>
@@ -1839,7 +1843,10 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
             <ArrowLeft className="h-3.5 w-3.5" />
             Back
           </Button>
-          {(ownedExpertise || fixedBackgroundSpells || arcanaCasting) &&
+          {(ownedExpertise ||
+            fixedBackgroundSpells ||
+            arcanaCasting ||
+            coreRule?.kind === 'fixed-ability') &&
             Object.keys(initialSelections ?? {}).length > 0 &&
             onClear && (
               <Button
