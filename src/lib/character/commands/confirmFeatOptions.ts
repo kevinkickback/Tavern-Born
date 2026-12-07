@@ -1,5 +1,5 @@
 import { isClassicBackgroundSetupOwner } from '@/lib/5etools/classicBackgroundFeatRules'
-import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
+import { getCoreFeatSpellKind, hasAlignmentFeatSpellLists } from '@/lib/5etools/coreFeatSpellRules'
 import { type EntityLookupSet, resolveFeatReference } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import {
@@ -186,7 +186,12 @@ export function confirmFeatOptionsCommand(
         ? resolveFeatReference(requested, rawLookups)
         : undefined
     const spellPrinting =
-      printing ?? (rawPrinting && !getFixedFeatSpellRule(rawPrinting) ? rawPrinting : undefined)
+      printing ??
+      (rawPrinting &&
+      !getFixedFeatSpellRule(rawPrinting) &&
+      !hasAlignmentFeatSpellLists(rawPrinting)
+        ? rawPrinting
+        : undefined)
     if (!spellPrinting)
       throw new RangeError('Restore the current feat printing to save its spell choices.')
     const steps = deriveFeatOptionSteps(spellPrinting)

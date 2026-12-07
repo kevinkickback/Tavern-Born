@@ -62,6 +62,8 @@ import {
 } from '@/lib/character/classicBackgroundFeatSpells'
 import type { FeatOptionTarget } from '@/lib/character/commands/featCommandIdentity'
 import {
+  getAlignmentFeatSpellList,
+  getCoreFeatSpellListAuthority,
   getInheritedFeatSpellListSources,
   isCoreFeatSpellListOption,
   isCoreFeatSpellSetupTarget,
@@ -814,6 +816,11 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     isCoreFeatSpellSetupTarget(activeCharacter, optionTarget, feat)
   const coreRule = useMemo(() => getCoreFeatSpellRule(feat), [feat])
   const inheritedListRule = coreRule?.kind === 'inherited-list' ? coreRule : undefined
+  const alignmentRule = coreRule?.kind === 'alignment-list' ? coreRule : undefined
+  const alignmentList =
+    alignmentRule && activeCharacter
+      ? getAlignmentFeatSpellList(activeCharacter, alignmentRule)
+      : undefined
   const matchesClass = useMemo(
     () =>
       activeCharacter && fixedBackgroundSpells
@@ -826,19 +833,12 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
             ? (spell: Spell5e, name: string) =>
                 isCoreFeatSpellListOption(
                   activeCharacter,
-                  inheritedListRule?.parent ?? feat,
+                  getCoreFeatSpellListAuthority(activeCharacter, feat, coreRule),
                   spell,
                   name,
                 )
             : undefined,
-    [
-      activeCharacter,
-      fixedBackgroundSpells,
-      arcanaCasting,
-      coreSpellSetup,
-      feat,
-      inheritedListRule,
-    ],
+    [activeCharacter, fixedBackgroundSpells, arcanaCasting, coreSpellSetup, feat, coreRule],
   )
   const calculation = useCharacterCalculationContext(activeCharacter)
   const fixedSpellMissing =
@@ -874,7 +874,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const skillNames = useSkillList()
   const validatedFixedSpellcastingClass = validateFixedSpellcastingClass(
     feat,
-    fixedSpellcastingClass,
+    alignmentList?.label ?? fixedSpellcastingClass,
   )
 
   const effectiveCharacter = calculation?.character ?? activeCharacter
@@ -901,6 +901,20 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     initWizardState(
       feat,
       (() => {
+        if (alignmentList && initialSelections) {
+          const spellChoices = deriveSpellStepsForClass(feat, alignmentList.label)
+          const matchers = spellChoices.map(({ chooseFilter, requireUniquePrinting }) =>
+            createFeatSpellMatcher(chooseFilter, matchesClass, undefined, requireUniquePrinting),
+          )
+          return {
+            ...initialSelections,
+            spellcastingClass: alignmentList.label,
+            spells: initialSelections.spells?.filter((reference) => {
+              const spell = resolveSpellReference(reference, rawSpellLookup)
+              return !spell || matchers.some((matches) => matches(spell))
+            }),
+          }
+        }
         if (repairFollowUp)
           return { ...initialSelections, optionalFeatures: repairFollowUp.parents }
         const saved = initialSelections?.optionalFeature
@@ -1202,7 +1216,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const buildSelections = useCallback((): FeatOptionSelections => {
     const result: FeatOptionSelections = {
       ...(ownedExpertise ? initialSelections : {}),
-      ...(validatedFixedSpellcastingClass
+      ...(validatedFixedSpellcastingClass && !alignmentRule
         ? { spellcastingClass: validatedFixedSpellcastingClass }
         : {}),
       ...(selectedInheritedList && {
@@ -1308,6 +1322,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     allSteps,
     stepSels,
     validatedFixedSpellcastingClass,
+    alignmentRule,
     ownedExpertise,
     initialSelections,
     classicRitualCaster,
@@ -1371,8 +1386,8 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           ),
       )) &&
     isStepComplete(currentStep, stepSels, stepIndex) &&
-    (!inheritedListRule ||
-      (!!selectedInheritedList &&
+    (!(inheritedListRule || alignmentRule) ||
+      (!!(inheritedListRule ? selectedInheritedList : alignmentList) &&
         (!isLast ||
           (!!effectiveCharacter &&
             !!optionTarget &&
@@ -1427,7 +1442,8 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
     [onOpenChange, onDismiss],
   )
 
-  if (!currentStep || fixedSpellMissing) {
+  const missingAlignment = !!alignmentRule && !alignmentList
+  if (!currentStep || fixedSpellMissing || missingAlignment) {
     const savedChoices = [
       ['Spellcasting class', initialSelections?.spellcastingClass],
       [
@@ -1473,7 +1489,9 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
             <DialogDescription>
               {fixedSpellMissing
                 ? 'The spell required by this feat is unavailable in the current sources.'
-                : `Current rules for ${feat.name} (${feat.source}) have no setup choices.`}
+                : missingAlignment
+                  ? 'Choose an alignment in Details, then reopen this feat setup.'
+                  : `Current rules for ${feat.name} (${feat.source}) have no setup choices.`}
             </DialogDescription>
           </DialogHeader>
           {savedChoices.length > 0 && (
@@ -1481,7 +1499,9 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
               <p className="text-sm text-muted-foreground">
                 {fixedSpellMissing
                   ? 'Your choices are saved. Restore the spell’s source data to use this feat’s spell.'
-                  : 'Your saved setup and its benefits are unchanged. Cancel to keep them, then reopen setup after restoring the rules to edit your choices.'}
+                  : missingAlignment
+                    ? 'Your choices are saved while the alignment is unset.'
+                    : 'Your saved setup and its benefits are unchanged. Cancel to keep them, then reopen setup after restoring the rules to edit your choices.'}
               </p>
               <dl className="max-h-64 space-y-2 overflow-y-auto text-sm">
                 {savedChoices.map(([label, value]) => (
@@ -1846,7 +1866,8 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           {(ownedExpertise ||
             fixedBackgroundSpells ||
             arcanaCasting ||
-            coreRule?.kind === 'fixed-ability') &&
+            coreRule?.kind === 'fixed-ability' ||
+            alignmentRule) &&
             Object.keys(initialSelections ?? {}).length > 0 &&
             onClear && (
               <Button

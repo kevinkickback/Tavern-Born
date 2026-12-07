@@ -4,15 +4,18 @@ import {
   coreFeatCastingAbilities,
   getCoreFeatSpellKind,
   getCoreFeatSpellRule,
+  getDeclaredCoreFeatSpellRule,
   getPreparedRitualPickCount,
+  hasAlignmentFeatSpellLists,
   hasAuthoredSpellAttack,
+  isAlignmentSpellListLabel,
 } from '@/lib/5etools/coreFeatSpellRules'
 import {
   getCurrentSelectedClass,
   permitsClassRuleSource,
 } from '@/lib/5etools/earnedClassFeatureSource'
-import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
-import { getFixedFeatSpellRule } from '@/lib/5etools/fixedFeatSpellRules'
+import { type EntityLookupSet, resolveFeatReference } from '@/lib/5etools/entityResolvers'
+import { ALIGNMENT_OPTIONS_FALLBACK } from '@/lib/5etools/rulesetMetadata'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { hasUniqueSpellRouteSource } from '@/lib/5etools/spellRouteSources'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
@@ -202,8 +205,35 @@ function resolveFixedFeatSpell(reference: string, lookups?: EntityLookupSet) {
 }
 
 export function isCoreFixedFeatSpellMissing(feat: Feat5e, lookups?: EntityLookupSet) {
-  const rule = getFixedFeatSpellRule(feat)
-  return !!rule && !resolveFixedFeatSpell(rule.reference, lookups)
+  const rule = getDeclaredCoreFeatSpellRule(feat)
+  return rule?.kind === 'fixed-ability' && !resolveFixedFeatSpell(rule.reference, lookups)
+}
+
+export function getAlignmentFeatSpellList(
+  character: Character,
+  rule: Extract<NonNullable<ReturnType<typeof getCoreFeatSpellRule>>, { kind: 'alignment-list' }>,
+) {
+  const alignment = normalizeOwnerIdentity(character.details?.alignment).replace(/-/g, ' ')
+  if (
+    alignment !== 'neutral' &&
+    !ALIGNMENT_OPTIONS_FALLBACK.some((option) => normalizeOwnerIdentity(option) === alignment)
+  )
+    return
+  const category = alignment.slice(alignment.lastIndexOf(' ') + 1)
+  return rule.lists.find(({ label }) => category === normalizeOwnerIdentity(label))
+}
+
+export function getCoreFeatSpellListAuthority(
+  character: Character,
+  feat: Feat5e,
+  rule: ReturnType<typeof getCoreFeatSpellRule>,
+): Pick<Feat5e, 'source'> {
+  if (rule?.kind === 'inherited-list') return rule.parent
+  if (rule?.kind === 'alignment-list') {
+    // Alignment-table filters name the core class lists without pinning a printing.
+    return { source: character.originSystem === '2024' ? 'XPHB' : 'PHB' }
+  }
+  return feat
 }
 
 function getRevisedInitiateListSelection(
@@ -387,6 +417,11 @@ export function resolveCoreFeatSpellCasting(
   }
   const isRevisedRitual = rule.kind === 'revised-ritual'
   const isRevisedInitiate = rule.kind === 'revised-initiate'
+  const isAlignmentList = rule.kind === 'alignment-list'
+  const aligned = isAlignmentList ? getAlignmentFeatSpellList(character, rule) : undefined
+  const fixedAlignedSpell = isAlignmentList
+    ? resolveFixedFeatSpell(rule.fixedReference, lookups)
+    : undefined
   const inherited =
     rule.kind === 'inherited-list'
       ? getSelectedInheritedList(character, target, rule, options, lookups)
@@ -399,11 +434,15 @@ export function resolveCoreFeatSpellCasting(
       !permitsClassRuleSource(character, feat.source))
   )
     return
-  const listAuthority = rule.kind === 'inherited-list' ? rule.parent : feat
-  const name = normalizeOwnerIdentity(options.spellcastingClass)
+  const listAuthority = getCoreFeatSpellListAuthority(character, feat, rule)
+  const name = normalizeOwnerIdentity(aligned?.label ?? options.spellcastingClass)
   const allowed = new Set<string>([
     'spells',
-    isRevisedRitual ? 'abilityScore' : 'spellcastingClass',
+    isRevisedRitual
+      ? 'abilityScore'
+      : isAlignmentList
+        ? 'spellcastingAbility'
+        : 'spellcastingClass',
     ...(isRevisedInitiate ? ['spellcastingAbility', 'magicInitiateReplacements'] : []),
     ...(rule.kind === 'classic-ritual' ? ['ritualBookSpells'] : []),
     ...(inherited ? ['abilityScore', 'spellListOwner', 'featSpellReplacements'] : []),
@@ -415,14 +454,16 @@ export function resolveCoreFeatSpellCasting(
   const fixedList = target.fixedGrant
     ? normalizeOwnerIdentity(getFixedSpellcastingClass(feat, target.grantVariant))
     : undefined
-  if (!isRevisedRitual && (!list || (fixedList && fixedList !== name))) return
+  if (!isRevisedRitual && ((!isAlignmentList && !list) || (fixedList && fixedList !== name))) return
   const ability = isRevisedRitual
     ? coreFeatCastingAbilities.find(
         (score) => normalizeAbilityName(score) === normalizeAbilityName(options.abilityScore ?? ''),
       )
     : isRevisedInitiate
       ? getRevisedInitiateListSelection(character, target, feat, options, lookups)?.ability
-      : (inherited?.ability ?? list?.ability)
+      : rule.kind === 'alignment-list'
+        ? rule.abilities.find((ability) => ability === options.spellcastingAbility)
+        : (inherited?.ability ?? list?.ability)
   if (!ability) return
 
   const references = options.spells ?? []
@@ -455,7 +496,10 @@ export function resolveCoreFeatSpellCasting(
     }
   }
 
-  const choices = list?.spellChoices ?? []
+  const choices =
+    isAlignmentList && !aligned
+      ? rule.lists[0].spellChoices.filter(({ isCantrip }) => isCantrip)
+      : (list?.spellChoices ?? [])
   const classicRitual = rule.kind === 'classic-ritual'
   if (classicRitual && references.length !== 2) return
   const currentRank = (reference: string) => {
@@ -478,6 +522,7 @@ export function resolveCoreFeatSpellCasting(
           )
         : undefined
   const matched = choices.map(() => [] as string[])
+  let unmatched = false
   for (const reference of replacement ? replacement.available : references) {
     const spell = resolveExact(reference)
     const chosen = spell
@@ -487,14 +532,28 @@ export function resolveCoreFeatSpellCasting(
       : -1
     if (spell && chosen >= 0) {
       matched[chosen].push(`${spell.name}|${spell.source}`)
+    } else if (isAlignmentList) {
+      unmatched = true
     } else if (!classicRitual) {
       return
     }
   }
 
-  const complete = choices.every((choice, index) => matched[index].length === choice.count)
-  if (!complete && !classicRitual) return
+  const complete =
+    (!isAlignmentList || !!aligned) &&
+    !unmatched &&
+    choices.every((choice, index) => matched[index].length === choice.count)
+  if (!complete && !classicRitual && !isAlignmentList) return
+  if (isAlignmentList)
+    for (const [index, choice] of choices.entries()) {
+      if (matched[index].length > choice.count) matched[index] = []
+    }
   const leveled = choices.flatMap((choice, index) => (choice.isCantrip ? [] : matched[index]))
+  if (fixedAlignedSpell) {
+    const reference = `${fixedAlignedSpell.name}|${fixedAlignedSpell.source}`
+    if (leveled.some((ref) => getSpellReferenceKey(ref) === getSpellReferenceKey(reference))) return
+    leveled.push(reference)
+  }
   if (rule.kind === 'classic-ritual' && options.ritualBookSpells?.length) {
     const starting = new Set(leveled.map(getSpellNameKey))
     const copied = options.ritualBookSpells.flatMap((reference) => {
@@ -522,7 +581,8 @@ export function isCoreFeatSpellSetupTarget(
 ) {
   const kind = getCoreFeatSpellKind(target)
   return (
-    (!!kind || (!!feat && !!getFixedFeatSpellRule(feat))) &&
+    (!!kind ||
+      (!!feat && (!!getDeclaredCoreFeatSpellRule(feat) || hasAlignmentFeatSpellLists(feat)))) &&
     !(
       kind === 'classic-initiate' &&
       target.fixedGrant &&
@@ -604,89 +664,108 @@ export function projectCoreFeatSpells(
   character: Character,
   feats: readonly Feat5e[],
   lookups: EntityLookupSet,
+  rawFeatLookup?: EntityLookupSet['featsByKey'],
 ) {
   const castings: ClassicBackgroundFeatCasting[] = []
-  const coreFeats = feats.filter(
-    (feat) => getCoreFeatSpellKind(feat) || getFixedFeatSpellRule(feat),
+  const owners = getFeatSetupOwners(character, feats)
+  const declaredPrintings = new Set(
+    [
+      ...feats.filter(getDeclaredCoreFeatSpellRule),
+      ...Object.values(rawFeatLookup ?? {}).filter(hasAlignmentFeatSpellLists),
+    ].map(getFeatSelectionKey),
   )
-  const fixedPrintings = new Set(coreFeats.filter(getFixedFeatSpellRule).map(getFeatSelectionKey))
-  if (coreFeats.length) {
-    for (const owner of getFeatSetupOwners(character, coreFeats)) {
-      const { data, target, options } = owner
-      if (
-        !data ||
-        !isCoreFeatSpellSetupTarget(character, target, data) ||
-        !hasCurrentFeatCastingOwner(character, owner, lookups)
+  // A saved list-based casting setup cannot authorize its stored grants if its
+  // exact printing disappears from both catalogs. Legacy alignment lists used
+  // the generic spellcasting-class field before they had their own setup.
+  const unavailablePrintings = new Set(
+    owners.flatMap(({ target, options, data }) =>
+      !data &&
+      options?.spells?.length &&
+      (options.spellcastingAbility || isAlignmentSpellListLabel(options.spellcastingClass)) &&
+      !resolveFeatReference(target, { featsByKey: rawFeatLookup })
+        ? [getFeatSelectionKey(target)]
+        : [],
+    ),
+  )
+  for (const owner of owners) {
+    const { data, target, options } = owner
+    if (
+      !data ||
+      !isCoreFeatSpellSetupTarget(character, target, data) ||
+      !hasCurrentFeatCastingOwner(character, owner, lookups)
+    )
+      continue
+    const casting = resolveCoreFeatSpellCasting(character, target, data, options, lookups)
+    if (!casting || (!casting.cantrips.length && !casting.leveled.length)) continue
+    const { ability, cantrips, leveled, kind } = casting
+    const prepared =
+      kind === 'revised-initiate' ||
+      kind === 'revised-ritual' ||
+      kind === 'inherited-list' ||
+      casting.fixedSpellPrepared
+    const classicKnownSpellClass =
+      kind === 'classic-initiate' &&
+      'spellList' in casting &&
+      casting.spellList &&
+      ['Bard', 'Sorcerer', 'Warlock'].includes(casting.spellList)
+        ? findClassReference({ name: casting.spellList, source: 'PHB' }, character.classProgression)
+        : undefined
+    const classicClassSlots =
+      !!classicKnownSpellClass &&
+      !!getCurrentSelectedClass(
+        character,
+        classicKnownSpellClass,
+        lookups.classChoiceFeatureCatalogs,
       )
-        continue
-      const casting = resolveCoreFeatSpellCasting(character, target, data, options, lookups)
-      if (!casting || (!casting.cantrips.length && !casting.leveled.length)) continue
-      const { ability, cantrips, leveled, kind } = casting
-      const prepared =
-        kind === 'revised-initiate' ||
-        kind === 'revised-ritual' ||
-        kind === 'inherited-list' ||
-        casting.fixedSpellPrepared
-      const classicKnownSpellClass =
-        kind === 'classic-initiate' &&
-        'spellList' in casting &&
-        casting.spellList &&
-        ['Bard', 'Sorcerer', 'Warlock'].includes(casting.spellList)
-          ? findClassReference(
-              { name: casting.spellList, source: 'PHB' },
-              character.classProgression,
-            )
-          : undefined
-      const classicClassSlots =
-        !!classicKnownSpellClass &&
-        !!getCurrentSelectedClass(
-          character,
-          classicKnownSpellClass,
-          lookups.classChoiceFeatureCatalogs,
-        )
-      const id = `feat:${getFeatSelectionKey(target)}:${getFeatOptionOwnerKey(target)}`
-      castings.push({
-        source: data.source,
-        profile: {
-          id,
-          type: 'special',
-          label:
-            (kind === 'revised-initiate' || kind === 'inherited-list') && casting.spellList
-              ? `${data.name} (${casting.spellList})`
-              : data.name,
-          castingAbility: ability,
-          cantrips,
-          spellsKnown: prepared ? [] : leveled,
-          preparedSpells: prepared ? leveled : [],
-          alwaysPreparedSpells: prepared ? leveled : [],
-          fixedSpells: [...cantrips, ...leveled],
-        },
-        spellUses: leveled.map((reference) => ({
-          reference,
-          allowsSpellSlots: !!prepared || classicClassSlots || kind === 'fixed-ability',
-          ...(kind === 'classic-ritual' && { ritualOnly: true }),
-          note:
-            kind === 'classic-ritual'
-              ? 'Cast only as a ritual while holding your ritual book. Casting takes 10 minutes longer than normal.'
-              : kind === 'revised-ritual'
-                ? 'Always prepared. Cast as a ritual or with an appropriate spell slot.'
-                : kind === 'revised-initiate' ||
-                    kind === 'inherited-list' ||
-                    kind === 'fixed-ability'
-                  ? 'Cast once per long rest without a spell slot. You can also cast it using a spell slot.'
-                  : classicClassSlots
-                    ? 'Cast once per long rest at its lowest level. You can also cast it with your class’s spell slots.'
-                    : 'Cast once per long rest at its lowest level. Regular slot casting follows your class spellcasting rules.',
-        })),
-      })
-    }
+    const id = `feat:${getFeatSelectionKey(target)}:${getFeatOptionOwnerKey(target)}`
+    castings.push({
+      source: data.source,
+      profile: {
+        id,
+        type: 'special',
+        label:
+          (kind === 'revised-initiate' || kind === 'inherited-list') && casting.spellList
+            ? `${data.name} (${casting.spellList})`
+            : data.name,
+        castingAbility: ability,
+        cantrips,
+        spellsKnown: prepared ? [] : leveled,
+        preparedSpells: prepared ? leveled : [],
+        alwaysPreparedSpells: prepared ? leveled : [],
+        fixedSpells: [...cantrips, ...leveled],
+      },
+      spellUses: leveled.map((reference) => ({
+        reference,
+        allowsSpellSlots:
+          !!prepared || classicClassSlots || kind === 'fixed-ability' || kind === 'alignment-list',
+        ...(kind === 'classic-ritual' && { ritualOnly: true }),
+        note:
+          kind === 'classic-ritual'
+            ? 'Cast only as a ritual while holding your ritual book. Casting takes 10 minutes longer than normal.'
+            : kind === 'revised-ritual'
+              ? 'Always prepared. Cast as a ritual or with an appropriate spell slot.'
+              : kind === 'revised-initiate' ||
+                  kind === 'inherited-list' ||
+                  kind === 'fixed-ability' ||
+                  kind === 'alignment-list'
+                ? 'Cast once per long rest without a spell slot. You can also cast it using a spell slot.'
+                : classicClassSlots
+                  ? 'Cast once per long rest at its lowest level. You can also cast it with your class’s spell slots.'
+                  : 'Cast once per long rest at its lowest level. Regular slot casting follows your class spellcasting rules.',
+      })),
+    })
   }
 
   return {
     character: removeProjectedSpellGrants(character, (tag) => {
       if (tag.sourceType !== 'feat') return false
       const printing = { name: getFeatOptionGrantName(tag), source: tag.sourceRef }
-      return !!getCoreFeatSpellKind(printing) || fixedPrintings.has(getFeatSelectionKey(printing))
+      const key = getFeatSelectionKey(printing)
+      return (
+        !!getCoreFeatSpellKind(printing) ||
+        declaredPrintings.has(key) ||
+        unavailablePrintings.has(key)
+      )
     }),
     castings,
   }

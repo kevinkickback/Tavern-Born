@@ -13,6 +13,7 @@ import {
   isRuneShaperFeat,
 } from './classicBackgroundFeatRules'
 import { getClassicSpellReprints } from './classicSpellReprints'
+import { projectAlignmentFeatSpellReprint } from './coreFeatSpellRules'
 import { projectFixedFeatSpellReprint } from './fixedFeatSpellRules'
 import { splitInlineTagSegments } from './inlineTagSegments'
 import { asArray, asObject } from './parsers/shared'
@@ -115,7 +116,7 @@ export function projectFeatSpellReprints(
       !isBackgroundVariantFeat(feat.name, feat.source) &&
       !isRuneShaperFeat(feat.name, feat.source)
     )
-      return projectFixedFeatSpellReprint(feat, revised)
+      return projectAlignmentFeatSpellReprint(projectFixedFeatSpellReprint(feat, revised), revised)
     const rule = readClassicBackgroundSetupRule(feat)
     if (!rule || rule.kind === 'strike') return feat
     if (rule.kind === 'rune') {

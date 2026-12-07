@@ -51,6 +51,8 @@ import {
 } from '@/lib/character/commands/featCommandIdentity'
 import { getFeatChoiceSelectedRefs } from '@/lib/character/commands/featCommandSupport'
 import {
+  getAlignmentFeatSpellList,
+  getCoreFeatSpellListAuthority,
   getInheritedFeatSpellListSources,
   isCoreFeatSpellListOption,
   isCoreFeatSpellSetupTarget,
@@ -513,6 +515,9 @@ export function hasReachableFeatSetup(
   const additionalClassic = fixedBackgroundSpells && getClassicBackgroundSetupRule(feat)
   const coreRule = coreSpellSetup ? getCoreFeatSpellRule(feat) : undefined
   const inheritedList = coreRule?.kind === 'inherited-list' ? coreRule : undefined
+  const alignmentList =
+    coreRule?.kind === 'alignment-list' ? getAlignmentFeatSpellList(character, coreRule) : undefined
+  if (coreRule?.kind === 'alignment-list' && !alignmentList) return false
   const steps = additionalClassic
     ? deriveClassicBackgroundSetupSteps(
         feat,
@@ -528,11 +533,16 @@ export function hasReachableFeatSetup(
       ? (spell: Spell5e, name: string) => isArcanaFeatSpellListOption(character, spell, name)
       : coreSpellSetup
         ? (spell: Spell5e, name: string) =>
-            isCoreFeatSpellListOption(character, inheritedList?.parent ?? feat, spell, name)
+            isCoreFeatSpellListOption(
+              character,
+              getCoreFeatSpellListAuthority(character, feat, coreRule),
+              spell,
+              name,
+            )
         : undefined
-  const fixedList = target.fixedGrant
-    ? getFixedSpellcastingClass(feat, target.grantVariant)
-    : undefined
+  const fixedList =
+    alignmentList?.label ??
+    (target.fixedGrant ? getFixedSpellcastingClass(feat, target.grantVariant) : undefined)
   const skillPool = isSkilledFeatTarget(target)
     ? getSkilledSkillPool(character, effective, target, rules.feats)
     : ALL_SKILLS

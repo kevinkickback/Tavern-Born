@@ -462,6 +462,203 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     }
   })
 
+  it.each([
+    { edition: '2014' as const, core: 'PHB' },
+    { edition: '2024' as const, core: 'XPHB' },
+  ])('$edition derives Divinely Favored spell picks from alignment and preserves independent grants during repair', async ({
+    edition,
+    core,
+  }) => {
+    const allowedSources = [core, 'DSotDQ']
+    const catalog = filterCharacterGameData(gameData, { originSystem: edition, allowedSources })
+    const lookups = buildGameDataLookups(catalog)
+    const feat = catalog.feats.find(
+      ({ name, source }) => name === 'Divinely Favored' && source === 'DSotDQ',
+    )!
+    const base = makeCharacterFixture({
+      originSystem: edition,
+      allowedSources,
+      background: '',
+      race: '',
+      classProgression: [{ name: 'Fighter', source: core, levels: 4 }],
+      details: { alignment: 'lawful-good' },
+    })
+    const acquired = applyCharacterCommandResult(
+      base,
+      replaceBonusFeatSelectionsCommand(base, base.provenance, [feat]),
+    )
+    const target = { name: feat.name, source: feat.source, selectionKind: 'bonus' as const }
+    const uid = (name: string) => `${name}|${core}`
+    const augury = uid('Augury')
+    const cantrip = uid('Guidance')
+    const good = uid('Bless')
+    const evil = uid('Armor of Agathys')
+    const calculate = (actor: Character, current = lookups) =>
+      createCharacterCalculationContext(actor, current, gameData.lookups)
+    const confirm = (actor: Character, selections: FeatOptionSelections) =>
+      confirmFeatOptionsCommand(
+        actor,
+        target,
+        getSavedFeatOptions(actor, actor.provenance, target) ?? {},
+        selections,
+        { effectiveCharacter: actor, feats: catalog.feats, spells: catalog.spells, lookups },
+      )
+    const goodOptions = { spellcastingAbility: 'wis' as const, spells: [cantrip, good] }
+    expect(getCoreFeatSpellRule(feat)).toMatchObject({
+      kind: 'alignment-list',
+      fixedReference: augury.toLowerCase(),
+      lists: expect.arrayContaining([
+        expect.objectContaining({ label: 'Good', name: 'Cleric' }),
+        expect.objectContaining({ label: 'Evil', name: 'Warlock' }),
+        expect.objectContaining({ label: 'Neutral', name: 'Druid' }),
+      ]),
+    })
+    expect(() =>
+      confirm(acquired, { spellcastingAbility: 'wis', spells: [cantrip, evil] }),
+    ).toThrow(/ability choices/)
+    expect(() => confirm(acquired, { ...goodOptions, spells: [cantrip, good, augury] })).toThrow(
+      /ability choices/,
+    )
+    expect(() => confirm(acquired, { ...goodOptions, spellcastingAbility: 'str' })).toThrow(
+      /ability choices/,
+    )
+    expect(() => confirm({ ...acquired, details: {} }, goodOptions)).toThrow(/ability choices/)
+    expect(hasReachableFeatSetup(acquired, acquired, target, feat, catalog, lookups)).toBe(true)
+    const missingClericSpells = {
+      ...catalog,
+      spells: catalog.spells.filter(({ name, source }) =>
+        [cantrip, evil, augury].includes(`${name}|${source}`),
+      ),
+    }
+    expect(
+      hasReachableFeatSetup(acquired, acquired, target, feat, missingClericSpells, lookups),
+    ).toBe(false)
+    expect(() => confirm(acquired, { ...goodOptions, spellcastingClass: 'Evil' })).toThrow(
+      /ability choices/,
+    )
+    const actorWithBless = applyCharacterCommandResult(
+      acquired,
+      setProfileSpells(
+        acquired,
+        acquired.provenance,
+        SPECIAL_SPELL_PROFILE_ID,
+        [],
+        [good],
+        lookups.spellsByKey,
+      ),
+    )
+    const saved = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(actorWithBless, confirm(actorWithBless, goodOptions)),
+    )
+    expect(saved.specialFeats?.[0]?.options).toEqual(goodOptions)
+    expect(saved.provenance.spells.augury).toBeUndefined()
+    expect(calculate(saved).featCastings).toMatchObject([
+      {
+        profile: { castingAbility: 'wis', cantrips: [cantrip], spellsKnown: [good, augury] },
+        spellUses: [good, augury].map((reference) => ({
+          reference,
+          allowsSpellSlots: true,
+          note: expect.stringMatching(/once per long rest.*using a spell slot/i),
+        })),
+      },
+    ])
+    const sheet = createCharacterSheetViewModel(saved, gameData.lookups!, lookups)
+    const pdf = await PDFDocument.load(
+      await generateTestCharacterSheet(sheet, `${edition}-official`),
+    )
+    expect(
+      pdf
+        .getForm()
+        .getFields()
+        .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : [])),
+    ).toEqual(expect.arrayContaining(['Augury', 'Guidance', 'Bless']))
+
+    const withoutAugury = {
+      ...lookups,
+      spellsByKey: Object.fromEntries(
+        Object.entries(lookups.spellsByKey).filter(([, spell]) => spell.name !== 'Augury'),
+      ),
+    }
+    expect(calculate(saved, withoutAugury).featCastings[0]?.profile).toMatchObject({
+      cantrips: [cantrip],
+      spellsKnown: [good],
+    })
+    expect(
+      getFeatSetupStatus(saved, saved, target, catalog.feats, undefined, withoutAugury),
+    ).toMatchObject({ complete: true, applied: true })
+    const unaligned = { ...saved, details: {} }
+    expect(calculate(unaligned).featCastings[0]?.profile).toMatchObject({
+      cantrips: [cantrip],
+      spellsKnown: [augury],
+    })
+
+    const changed = { ...saved, details: { alignment: 'neutral-evil' } }
+    const status = getFeatSetupStatus(changed, changed, target, catalog.feats, undefined, lookups)
+    expect(status).toMatchObject({ complete: false, applied: true })
+    const pending = calculate(changed)
+    expect(pending.featCastings[0]?.profile).toMatchObject({
+      castingAbility: 'wis',
+      cantrips: [cantrip],
+      spellsKnown: [augury],
+    })
+    const repaired = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        changed,
+        confirm(changed, { spellcastingAbility: 'wis', spells: [cantrip, evil] }),
+      ),
+    )
+    expect(calculate(repaired).featCastings[0]?.profile.spellsKnown).toEqual([evil, augury])
+    const cleared = applyCharacterCommandResult(repaired, confirm(repaired, {}))
+    expect(calculate(cleared).featCastings).toEqual([])
+    expect(
+      calculate(cleared).character.spells.spellProfiles.find(
+        ({ id }) => id === SPECIAL_SPELL_PROFILE_ID,
+      )?.spellsKnown,
+    ).toEqual([good])
+
+    const disabled = buildGameDataLookups(
+      filterCharacterGameData(gameData, { originSystem: edition, allowedSources: [core] }),
+    )
+    expect(calculate(saved, disabled).featCastings).toEqual([])
+    const stale = applyCharacterCommandResult(
+      acquired,
+      commitFeatOptionsCommand(
+        acquired,
+        acquired.provenance,
+        target,
+        {
+          spellcastingClass: 'Evil',
+          spells: [cantrip, evil],
+        },
+        catalog.spells,
+      ),
+    )
+    const suspended = calculate(stale, disabled)
+    expect(suspended.featCastings).toEqual([])
+    expect(
+      suspended.character.spells.spellProfiles.flatMap(({ spellsKnown }) => spellsKnown),
+    ).not.toContain(evil)
+    for (const formerOwner of [saved, stale]) {
+      const withoutSource = createCharacterCalculationContext(formerOwner, disabled, disabled)
+      expect(withoutSource.featCastings).toEqual([])
+      expect(
+        withoutSource.character.spells.spellProfiles.flatMap(({ cantrips }) => cantrips),
+      ).not.toContain(cantrip)
+    }
+    if (edition === '2024') {
+      const rawFeat = gameData.feats.find(
+        ({ name, source }) => name === feat.name && source === feat.source,
+      )!
+      const original = JSON.stringify(rawFeat.entries)
+      const mismatched = {
+        ...rawFeat,
+        entries: JSON.parse(original.replace('class=warlock}', 'class=wizard}')),
+      }
+      expect(mismatched.entries).not.toEqual(rawFeat.entries)
+      expect(getCoreFeatSpellRule(mismatched)).toBeUndefined()
+    }
+  }, 20000)
+
   it('applies Arcana casting ability choices through fixed, selected, and prepared feat grants', () => {
     const allowedSources = ['XPHB', 'AU']
     const catalog = filterCharacterGameData(gameData, { allowedSources, originSystem: '2024' })

@@ -781,7 +781,12 @@ export function createCharacterCalculationContext(
     prerequisites,
   )
   const arcana = projectArcanaFeatSpells(character, currentFeats, primaryLookups)
-  const coreFeatSpells = projectCoreFeatSpells(arcana.character, currentFeats, primaryLookups)
+  const coreFeatSpells = projectCoreFeatSpells(
+    arcana.character,
+    currentFeats,
+    primaryLookups,
+    rawLookups.featsByKey,
+  )
   character = coreFeatSpells.character
   // Skill modifiers and explanatory notes do not feed back into ability or prerequisite calculations.
   const orderSkillEffects = CLASS_ORDERS.flatMap((order): CharacterEffect[] => {

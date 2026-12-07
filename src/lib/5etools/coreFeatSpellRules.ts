@@ -1,3 +1,4 @@
+import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { Feat5e, Spell5e } from '@/types/5etools'
@@ -6,8 +7,10 @@ import {
   type AdditionalSpellChoiceDescriptor,
   type ParsedAdditionalSpellBlock,
   parseAdditionalSpellBlocks,
+  parseAdditionalSpellFilter,
 } from './additionalSpells'
 import { getFixedFeatSpellRule } from './fixedFeatSpellRules'
+import { splitInlineTagSegments } from './inlineTagSegments'
 import { asArray, asObject } from './parsers/shared'
 
 const classicLists = {
@@ -35,6 +38,17 @@ type NamedSpellFeat = Exclude<CoreFeatSpellKind, 'revised-ritual' | 'inherited-l
 type SpellChoice = AdditionalSpellChoiceDescriptor & {
   filter: NonNullable<AdditionalSpellChoiceDescriptor['filter']>
 }
+
+type AlignmentFeatSpellRule = {
+  kind: 'alignment-list'
+  abilities: readonly CastingAbility[]
+  lists: CoreFeatSpellList[]
+  fixedReference: string
+}
+const alignmentListNames = ['good', 'neutral', 'evil']
+const alignmentSpellRules = new WeakMap<Feat5e, AlignmentFeatSpellRule | null>()
+const revisedAlignmentSpellRule = Symbol('revised alignment feat spell rule')
+type AlignmentSpellFeat = Feat5e & { [revisedAlignmentSpellRule]?: AlignmentFeatSpellRule }
 
 export interface CoreFeatSpellList {
   name: SpellList
@@ -75,6 +89,7 @@ type CoreFeatSpellRule =
   | { kind: NamedSpellFeat; lists: CoreFeatSpellList[] }
   | { kind: 'revised-ritual'; spellChoices: SpellChoice[] }
   | NonNullable<ReturnType<typeof getFixedFeatSpellRule>>
+  | AlignmentFeatSpellRule
   | {
       kind: 'inherited-list'
       lists: CoreFeatSpellList[]
@@ -111,6 +126,174 @@ function hasCastingAbilityChoices(values: readonly unknown[]) {
     values.length === coreFeatCastingAbilities.length &&
     coreFeatCastingAbilities.every((ability) => values.includes(ability))
   )
+}
+
+function alignmentSpellTables(feat: Feat5e) {
+  return asArray(feat.entries)
+    .map(asObject)
+    .filter(
+      ({ type, colLabels }) =>
+        type === 'table' && normalizeAlignmentLabel(asArray(colLabels)[0]) === 'alignment',
+    )
+}
+
+function normalizeAlignmentLabel(value: unknown) {
+  return typeof value === 'string' ? normalizeOwnerIdentity(value) : ''
+}
+
+export function isAlignmentSpellListLabel(value: unknown) {
+  return alignmentListNames.includes(normalizeAlignmentLabel(value))
+}
+
+export function hasAlignmentFeatSpellLists(feat: Feat5e) {
+  const blocks = asArray(feat.additionalSpells).map(asObject)
+  return (
+    alignmentSpellTables(feat).length > 0 ||
+    (blocks.length > 1 && blocks.every(({ name }) => isAlignmentSpellListLabel(name)))
+  )
+}
+
+function readAlignmentSpellRule(feat: Feat5e): AlignmentFeatSpellRule | undefined {
+  const tables = alignmentSpellTables(feat)
+  const [table] = tables
+  if (
+    tables.length !== 1 ||
+    asArray(table.colLabels).map(normalizeAlignmentLabel).join('|') !== 'alignment|1st-level spell'
+  )
+    return
+  const rows = asArray(table.rows).map(asArray)
+  const blocks = parseAdditionalSpellBlocks(feat.additionalSpells as AdditionalSpellBlock[], {
+    includeGrantUsage: true,
+  })
+  if (rows.length !== alignmentListNames.length || blocks.length !== rows.length) return
+
+  const paragraphs = asArray(feat.entries).filter(
+    (entry): entry is string => typeof entry === 'string',
+  )
+  const learned = paragraphs.find((entry) =>
+    entry.startsWith('You learn one cantrip of your choice from the '),
+  )
+  const limited = paragraphs.find((entry) =>
+    entry.startsWith('You can cast the chosen 1st-level spell and the '),
+  )
+  if (
+    !learned?.includes('and one 1st-level spell based on the alignment of your character') ||
+    !limited?.includes(
+      'and you must finish a long rest before you can cast either of these spells in this way again. You can also cast these spells using spell slots you have of the appropriate level.',
+    ) ||
+    !paragraphs.includes(
+      "Your spellcasting ability for this feat's spells is Intelligence, Wisdom, or Charisma (choose when you select this feat).",
+    )
+  )
+    return
+
+  const spellKeys = (text: string) =>
+    splitInlineTagSegments(text).flatMap(({ tag }) =>
+      tag?.name === 'spell' ? [getSpellReferenceKey(tag.fields[0], tag.fields[1] || 'PHB')] : [],
+    )
+  const [fixedReference, ...otherFixed] = spellKeys(learned)
+  if (!fixedReference || otherFixed.length || spellKeys(limited).join('|') !== fixedReference)
+    return
+
+  const filterTag = (entry: unknown) => {
+    if (typeof entry !== 'string') return
+    const tags = splitInlineTagSegments(entry).flatMap(({ tag }) =>
+      tag?.name === 'filter' && tag.fields[1] === 'spells' && tag.fields.length === 4
+        ? [tag.fields.slice(2).join('|')]
+        : [],
+    )
+    if (tags.length === 1) return parseAdditionalSpellFilter(tags[0])
+  }
+  const sameFilter = (declared: SpellChoice['filter'], authored?: SpellChoice['filter']) =>
+    authored?.level === declared.level &&
+    declared.classes.length === 1 &&
+    normalizeOwnerIdentity(declared.classes[0]) ===
+      authored.classes.map(normalizeOwnerIdentity).join()
+
+  const cantripFilter = filterTag(learned)
+  const lists = alignmentListNames.flatMap((alignment) => {
+    const matchingRows = rows.filter(([label]) => normalizeAlignmentLabel(label) === alignment)
+    const matchingBlocks = blocks.filter(({ name }) => normalizeOwnerIdentity(name) === alignment)
+    const [[label, cell] = []] = matchingRows
+    const [block] = matchingBlocks
+    if (
+      matchingRows.length !== 1 ||
+      matchingBlocks.length !== 1 ||
+      typeof label !== 'string' ||
+      !hasCastingAbilityChoices(block.abilityOptions ?? []) ||
+      block.ability ||
+      block.expanded?.length ||
+      block.grants.length !== 1 ||
+      block.choices.length !== 2
+    )
+      return []
+    const [grant] = block.grants
+    const choices = block.choices.filter(
+      (choice): choice is SpellChoice => !!choice.filter && !choice.pool,
+    )
+    const cantrip = choices.find(({ source }) => source === 'known')
+    const spell = choices.find(({ source }) => source === 'innate')
+    if (
+      grant.source !== 'innate' ||
+      grant.level !== 0 ||
+      grant.isCantrip ||
+      grant.castLevel !== undefined ||
+      grant.usage !== 'daily:1e' ||
+      getSpellReferenceKey(grant.spellName) !== fixedReference ||
+      !cantrip ||
+      !spell ||
+      !matchesChoice(cantrip, 'known', 0, 1) ||
+      cantrip.level !== 0 ||
+      !sameFilter(cantrip.filter, cantripFilter) ||
+      spell.level !== 0 ||
+      spell.filter.level !== 1 ||
+      spell.count !== 1 ||
+      spell.usage !== 'daily:1e' ||
+      !sameFilter(spell.filter, filterTag(cell))
+    )
+      return []
+    const name = (Object.keys(classicLists) as SpellList[]).find(
+      (className) =>
+        normalizeOwnerIdentity(className) === normalizeOwnerIdentity(spell.filter.classes[0]),
+    )
+    return name ? [{ name, label, spellChoices: [cantrip, spell] }] : []
+  })
+  if (lists.length === rows.length)
+    return { kind: 'alignment-list', lists, fixedReference, abilities: coreFeatCastingAbilities }
+}
+
+function getAlignmentFeatSpellRule(feat: Feat5e) {
+  if (feat.sourceIdentityConflict) return undefined
+  const projected = (feat as AlignmentSpellFeat)[revisedAlignmentSpellRule]
+  if (projected) return projected
+  const cached = alignmentSpellRules.get(feat)
+  if (cached !== undefined) return cached ?? undefined
+  let rule: AlignmentFeatSpellRule | undefined
+  if (hasAlignmentFeatSpellLists(feat)) {
+    try {
+      rule = readAlignmentSpellRule(feat)
+    } catch {
+      // The alignment table and each named spell block must agree.
+    }
+  }
+  alignmentSpellRules.set(feat, rule ?? null)
+  return rule
+}
+
+export function projectAlignmentFeatSpellReprint(
+  feat: Feat5e,
+  revised: (reference: string) => string,
+) {
+  const rule = getAlignmentFeatSpellRule(feat)
+  if (!rule) return feat
+  const fixedReference = revised(rule.fixedReference)
+  return fixedReference === rule.fixedReference
+    ? feat
+    : { ...feat, [revisedAlignmentSpellRule]: { ...rule, fixedReference } }
+}
+
+export function getDeclaredCoreFeatSpellRule(feat: Feat5e) {
+  return getFixedFeatSpellRule(feat) ?? getAlignmentFeatSpellRule(feat)
 }
 
 function hasOnlySpellChoices(
@@ -259,7 +442,7 @@ function readInheritedSpellLists(
 export function getCoreFeatSpellRule(feat: Feat5e): CoreFeatSpellRule | undefined {
   const kind = getCoreFeatSpellKind(feat)
   if (feat.sourceIdentityConflict) return
-  if (!kind) return getFixedFeatSpellRule(feat)
+  if (!kind) return getDeclaredCoreFeatSpellRule(feat)
   let blocks: ParsedAdditionalSpellBlock[]
   const published = feat.additionalSpells as AdditionalSpellBlock[]
   try {

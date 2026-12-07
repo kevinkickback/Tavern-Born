@@ -12,6 +12,7 @@ import {
   getCoreFeatSpellKind,
   getCoreFeatSpellRule,
   getPreparedRitualPickCount,
+  hasAlignmentFeatSpellLists,
 } from '../coreFeatSpellRules'
 import { getFeatSkillChoiceBlocks, hasExpertiseChoice } from '../featExpertiseRules'
 import {
@@ -24,7 +25,6 @@ import {
   getWeaponMasterFeatRule,
 } from '../featProficiencyRules'
 import { isAuditedSkilledFeat, isSkilledFeatTarget } from '../featSkillRules'
-import { getFixedFeatSpellRule } from '../fixedFeatSpellRules'
 import { getInheritedFeatSpellRule, isInheritedFeatSpellPrinting } from '../inheritedFeatSpellRules'
 import { getRevisedWeaponMasterRule, isRevisedWeaponMaster } from '../revisedWeaponMasterRules'
 import { getStrixhavenSpellRule } from '../strixhavenSpellRules'
@@ -182,8 +182,8 @@ export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOpt
         ]
       : []
   }
-  if (getCoreFeatSpellKind(feat)) {
-    const rule = getCoreFeatSpellRule(feat)
+  const rule = getCoreFeatSpellRule(feat)
+  if (getCoreFeatSpellKind(feat) || hasAlignmentFeatSpellLists(feat)) {
     if (!rule || rule.kind === 'fixed-ability') return []
     if (rule.kind === 'inherited-list')
       return [
@@ -230,12 +230,14 @@ export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOpt
         label: 'Choose a spell list',
         classOptions: rule.lists.map(({ label, ability }) => ({ name: label, ability })),
       },
-      ...(rule.kind === 'revised-initiate'
+      ...(rule.kind === 'revised-initiate' || rule.kind === 'alignment-list'
         ? [
             {
               kind: 'spellcastingAbility' as const,
               label: 'Choose a spellcasting ability',
-              from: [...coreFeatCastingAbilities],
+              from: [
+                ...(rule.kind === 'alignment-list' ? rule.abilities : coreFeatCastingAbilities),
+              ],
             },
           ]
         : []),
@@ -274,7 +276,7 @@ export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOpt
       },
     ]
   }
-  const fixedSpell = getFixedFeatSpellRule(feat)
+  const fixedSpell = rule?.kind === 'fixed-ability' ? rule : undefined
   if (fixedSpell)
     return [
       {
@@ -527,7 +529,7 @@ export function deriveSpellStepsForClass(
   feat: Feat5e,
   className: string,
 ): Array<Omit<Extract<FeatOptionStep, { kind: 'spells' }>, 'kind'>> {
-  if (getCoreFeatSpellKind(feat)) {
+  if (getCoreFeatSpellKind(feat) || hasAlignmentFeatSpellLists(feat)) {
     const rule = getCoreFeatSpellRule(feat)
     if (!rule || !('lists' in rule)) return []
     const list = rule.lists.find(({ label }) => label === className)

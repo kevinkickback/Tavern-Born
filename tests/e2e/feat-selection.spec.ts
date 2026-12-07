@@ -1169,6 +1169,107 @@ for (const [edition, core] of [
     await expect(spell.getByText('Granted', { exact: true })).toBeVisible()
     await expect(spell.getByText(/once per long rest.*using a spell slot/i)).toBeVisible()
   })
+
+  test(`${edition} Divinely Favored uses alignment and saves an independent casting ability`, async ({
+    page,
+  }) => {
+    test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+    const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+    const feat = parseFeats(read('feats')).find(
+      ({ name, source }) => name === 'Divinely Favored' && source === 'DSotDQ',
+    )!
+    const spells = parseSpells(
+      ['phb', 'xphb']
+        .flatMap((source) => read(`spells/spells-${source}`).spell)
+        .filter(({ name }: { name: string }) =>
+          ['Guidance', 'Bless', 'Armor of Agathys', 'Augury'].includes(name),
+        ),
+      { sourceLookup: read('generated/gendata-spell-source-lookup') },
+    ) as GameData['spells']
+    const actor = makeCharacterFixture({
+      name: `Divinely Favored ${edition}`,
+      originSystem: edition,
+      allowedSources: [core, 'DSotDQ'],
+      classProgression: [{ name: 'Fighter', source: core, levels: 4 }],
+      details: { alignment: 'lawful-good' },
+    })
+    const acquired = applyCharacterCommandResult(
+      actor,
+      replaceBonusFeatSelectionsCommand(actor, actor.provenance, [feat]),
+    )
+    await page.goto('/')
+    await seedAppState(page, {
+      sourcePath: `divinely-favored-alignment-${edition}`,
+      characters: [acquired],
+      gameData: {
+        ...MINIMAL_GAME_DATA,
+        feats: [feat],
+        spells,
+        sources: [
+          { abbreviation: 'PHB', name: 'Player’s Handbook (2014)', group: 'core', year: 2014 },
+          { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+          {
+            abbreviation: 'DSotDQ',
+            name: 'Dragonlance: Shadow of the Dragon Queen',
+            group: 'adventure',
+            year: 2022,
+          },
+        ],
+      },
+    })
+    await page.reload()
+    await selectCharacterFromHome(page, actor.name)
+    await page.goto('/#/feats?view=bonus')
+    await page.getByRole('button', { name: 'Complete setup', exact: true }).click()
+    const setup = page.getByRole('dialog', { name: `Configure: ${feat.name}` })
+    const next = setup.getByRole('button', { name: 'Next', exact: true })
+    const finish = setup.getByRole('button', { name: 'Finish', exact: true })
+    await expect(setup.getByRole('combobox')).toHaveCount(0)
+    await setup.getByRole('checkbox', { name: /^Guidance/ }).click()
+    await next.click()
+    await expect(setup.getByRole('checkbox', { name: /^Armor of Agathys/ })).toHaveCount(0)
+    await setup.getByRole('checkbox', { name: /^Bless/ }).click()
+    await next.click()
+    await expect(finish).toBeDisabled()
+    await setup.getByRole('button', { name: 'Wisdom', exact: true }).click()
+    await finish.click()
+    await expect(setup).toBeHidden()
+    const save = page.getByRole('button', { name: 'Save character', exact: true })
+    await save.click()
+    await expect(save).toBeDisabled()
+    const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+    expect(saved.specialFeats?.[0]?.options).toEqual({
+      spellcastingAbility: 'wis',
+      spells: [`Guidance|${core}`, `Bless|${core}`],
+    })
+    await page.reload()
+    await selectCharacterFromHome(page, actor.name)
+    await page.goto('/#/spells')
+    await expect(page.getByText('Augury', { exact: true })).toBeVisible()
+    await expect(page.getByText('Bless', { exact: true })).toBeVisible()
+
+    if (edition === '2024') {
+      await page.goto('/#/details/characteristics')
+      await page.getByRole('combobox', { name: 'Alignment', exact: true }).click()
+      await page.getByRole('option', { name: 'Neutral Evil', exact: true }).click()
+      await page.goto('/#/spells')
+      await expect(page.getByText('Augury', { exact: true })).toBeVisible()
+      await expect(page.getByText('Bless', { exact: true })).toHaveCount(0)
+      await page.goto('/#/feats?view=bonus')
+      await page.getByRole('button', { name: 'Complete setup', exact: true }).click()
+      await expect(setup.getByRole('checkbox', { name: /^Guidance/ })).toBeChecked()
+      await next.click()
+      await expect(setup.getByRole('checkbox', { name: /^Bless/ })).toHaveCount(0)
+      await setup.getByRole('checkbox', { name: /^Armor of Agathys/ }).click()
+      await next.click()
+      await expect(finish).toBeEnabled()
+      await finish.click()
+      await expect(setup).toBeHidden()
+      await page.goto('/#/spells')
+      await expect(page.getByText('Armor of Agathys', { exact: true })).toBeVisible()
+      await expect(page.getByText('Augury', { exact: true })).toBeVisible()
+    }
+  })
 }
 
 test('Magic Connoisseur chooses the exact Magic Initiate copy in Feats', async ({ page }) => {
