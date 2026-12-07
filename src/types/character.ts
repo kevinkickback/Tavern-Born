@@ -197,6 +197,7 @@ export interface Character {
   feats: Feat[]
   spells: SpellSelection
   equipment: Equipment[]
+  pactWeapons?: PactWeaponSelection[]
   /** Vision types granted by race, class features, or magic items (e.g., darkvision, truesight). */
   visions?: Array<{ type: string; range?: number }>
 
@@ -526,6 +527,13 @@ export interface WeaponInscription {
   target: string
   rune: string
 }
+
+export type PactWeaponSelection = {
+  owner: string
+  weapon: string
+  usePactAbility?: true
+  damageType?: string
+} & ({ kind: 'conjured' } | { kind: 'bonded'; equipmentId: string; dismissed?: true })
 
 export interface Currency {
   cp: number

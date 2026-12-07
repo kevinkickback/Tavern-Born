@@ -2254,6 +2254,29 @@ export const characterSchema = z
     classEquipmentItemChoices: z.record(z.string(), startingItemChoicesSchema).optional(),
     spells: spellSelectionSchema,
     equipment: z.array(equipmentSchema),
+    pactWeapons: z
+      .array(
+        z.discriminatedUnion('kind', [
+          z.strictObject({
+            kind: z.literal('conjured'),
+            owner: z.string().min(1),
+            weapon: exactOptionReferenceSchema,
+            usePactAbility: z.literal(true).optional(),
+            damageType: z.string().min(1).optional(),
+          }),
+          z.strictObject({
+            kind: z.literal('bonded'),
+            owner: z.string().min(1),
+            weapon: exactOptionReferenceSchema,
+            equipmentId: z.string().min(1),
+            dismissed: z.literal(true).optional(),
+            usePactAbility: z.literal(true).optional(),
+            damageType: z.string().min(1).optional(),
+          }),
+        ]),
+      )
+      .refine((rows) => new Set(rows.map(({ owner }) => owner)).size === rows.length)
+      .optional(),
     visions: z
       .array(
         z.object({

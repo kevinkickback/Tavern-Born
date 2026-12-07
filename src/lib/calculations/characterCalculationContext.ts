@@ -101,6 +101,7 @@ import {
   projectManagedClassSpellState,
 } from '@/lib/character/managedClassSpells'
 import type { ClassFixedSpellStatus } from '@/lib/character/optionalClassFixedSpells'
+import { getPresentPactEquipment } from '@/lib/character/pactWeapons'
 import { deriveQuickRitual, type QuickRitual } from '@/lib/character/quickRitual'
 import { refreshRaceAbilityState } from '@/lib/character/raceAbilityState'
 import {
@@ -190,6 +191,7 @@ export interface EffectiveAbilityScoreData {
 interface CharacterEquipmentCalculationState {
   attunementLimit: number
   all: readonly Equipment[]
+  present: readonly Equipment[]
   equipped: readonly Equipment[]
   attuned: readonly Equipment[]
 }
@@ -655,7 +657,10 @@ export function createCharacterCalculationContext(
   const choiceClasses =
     primaryLookups.classChoiceClasses ?? Object.values(primaryLookups.classesByKey ?? {})
   const choiceCatalogs = primaryLookups.classChoiceFeatureCatalogs
-  const effectResolutionContext = getCharacterEffectResolutionContext(character)
+  const presentEquipment = getPresentPactEquipment(character, choiceCatalogs)
+  const equipmentContext =
+    presentEquipment === allEquipment ? character : { ...character, equipment: presentEquipment }
+  const effectResolutionContext = getCharacterEffectResolutionContext(equipmentContext)
   const baseSourceEffects = [
     ...deriveStructuredRaceEffects(raceResolution.mergedRace),
     ...deriveRacialDefenseEffects(character.racialDefenses),
@@ -667,7 +672,11 @@ export function createCharacterCalculationContext(
     ...deriveStormAuraEffects(
       getStormAuraSelectionStates(character, choiceClasses, choiceCatalogs),
     ),
-    ...deriveStructuredItemEffects(allEquipment, primaryLookups.itemLookup, rawLookups.itemLookup),
+    ...deriveStructuredItemEffects(
+      presentEquipment,
+      primaryLookups.itemLookup,
+      rawLookups.itemLookup,
+    ),
   ]
   // Recheck the cap against current intrinsic scores before applying the slot's own bonus.
   for (const slot of epicBoonSlots) {
@@ -959,14 +968,18 @@ export function createCharacterCalculationContext(
     senses: deriveEffectiveSenses(character, effects, effectResolutionContext),
     equipment: {
       all: allEquipment,
-      equipped: allEquipment.filter((item) => item.equipped),
+      present: presentEquipment,
+      equipped: presentEquipment.filter((item) => item.equipped),
       attuned,
       attunementLimit: getArtificerAttunementLimit(
         artificer,
         CORE_RULES_METADATA[character.originSystem].maxAttunedItems,
       ),
     },
-    movement: getEffectiveCharacterMovement(character, sourceEffects),
+    movement: getEffectiveCharacterMovement(
+      presentEquipment === allEquipment ? character : { ...character, equipment: presentEquipment },
+      sourceEffects,
+    ),
     effects: {
       sourceDeclarations: sourceEffects,
       declarations: effects,

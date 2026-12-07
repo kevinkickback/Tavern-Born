@@ -64,6 +64,7 @@ import {
   getOptionalFeatureFollowUp,
   resolveOptionalFeatureFollowUp,
 } from '@/lib/character/optionalFeatureChoices'
+import { getPactWeaponProjections } from '@/lib/character/pactWeapons'
 import {
   findRevisedWeaponMasterChoice,
   getRevisedFeatWeaponMasteries,
@@ -101,7 +102,7 @@ import type { CharacterEffect } from '@/types/effects'
 import type { AbilityName } from './abilityScores'
 import { type EffectResolutionContext, resolveNumericEffect } from './effects'
 import { getFeatureActionGroupId } from './featureActionGroups'
-import { getItemTypeCodes, getNormalizedItemTraits } from './itemClassification'
+import { getItemTypeCodes, isMagicWeaponPrinting } from './itemClassification'
 import {
   getFixedClassSpellCastingNotes,
   getManagedSpellCastingNotes,
@@ -885,13 +886,18 @@ export function deriveWeaponActions(
 ): CharacterAction[] {
   const effects = context.effects ?? []
   const effectContext = context.effectContext ?? {}
-  const weapons = character.equipment
+  const catalogs = context.classChoiceFeatureCatalogs
+  const pactWeapons = getPactWeaponProjections(character, catalogs)
+  const byEquipmentId = new Map(pactWeapons.map((pact) => [pact.equipment.id, pact]))
+  const weapons = [
+    ...character.equipment.filter((item) => !byEquipmentId.get(item.id)?.dismissed),
+    ...pactWeapons.flatMap((pact) => (pact.selection.kind === 'conjured' ? [pact.equipment] : [])),
+  ]
     .filter(isWeapon)
     .sort(
       (left, right) =>
         Number(right.equipped) - Number(left.equipped) || left.id.localeCompare(right.id),
     )
-  const catalogs = context.classChoiceFeatureCatalogs
   const weaponProficiencies = getCurrentWeaponProficiencies(character, catalogs?.classes)
   const masteryChoices = getEffectiveClassChoiceFeatureRoutes(
     character,
@@ -903,7 +909,8 @@ export function deriveWeaponActions(
   const battleReady = hasTceBattleReady(character, catalogs?.classes)
   const itemSources = resolveItemReferences(weapons, context.itemLookup)
   return weapons.map((item, index) => {
-    const printing = itemSources[index]
+    const pact = byEquipmentId.get(item.id)
+    const printing = pact?.printing ?? itemSources[index]
     const itemData = printing?.sourceIdentityConflict ? undefined : printing
     const properties = item.properties ?? []
     const propertyKeys = properties.map((property) =>
@@ -923,14 +930,13 @@ export function deriveWeaponActions(
       item.source &&
       !printing.sourceIdentityConflict &&
       permitsClassRuleSource(character, printing.source) &&
-      getNormalizedItemTraits(printing).isWeapon &&
-      typeof printing.rarity === 'string' &&
-      !['', 'none', 'unknown'].includes(printing.rarity.trim().toLowerCase())
-    const ability =
+      isMagicWeaponPrinting(printing)
+    const regularAbility =
       magicWeapon &&
       context.abilityModifiers.intelligence > context.abilityModifiers[physicalAbility]
         ? 'intelligence'
         : physicalAbility
+    const ability = pact?.ability ?? regularAbility
     const generatedBase = !printing?.sourceIdentityConflict
       ? printing?.magicVariantGenerated?.base
       : undefined
@@ -946,14 +952,15 @@ export function deriveWeaponActions(
         ? findRevisedWeaponMasterChoice(printing.baseItem, catalogs?.itemsBase ?? [])
         : undefined
     const proficient =
+      !!pact?.proficient ||
       isProficientWithWeapon(weaponProficiencies, item) ||
       (!!generatedBase &&
         isProficientWithWeapon(weaponProficiencies, { ...item, ...generatedBase })) ||
       (!!authoredBase &&
         !authoredBase.sourceIdentityConflict &&
         isProficientWithWeapon(weaponProficiencies, authoredBase))
-    const baseAttackBonus =
-      context.abilityModifiers[ability] + (proficient ? context.proficiencyBonus : 0)
+    const abilityAndPactBonus = context.abilityModifiers[ability] + (pact?.bonus ?? 0)
+    const baseAttackBonus = abilityAndPactBonus + (proficient ? context.proficiencyBonus : 0)
     const attackBonus = Math.trunc(
       resolveNumericEffect(
         baseAttackBonus,
@@ -962,10 +969,11 @@ export function deriveWeaponActions(
         effectContext,
       ).value,
     )
+    const damageType = pact?.damageType ?? item.dmgType
     const damageBonus = Math.trunc(
       resolveNumericEffect(
-        context.abilityModifiers[ability],
-        { kind: 'damage', attackId: item.id, damageType: item.dmgType },
+        abilityAndPactBonus,
+        { kind: 'damage', attackId: item.id, damageType },
         effects,
         effectContext,
       ).value,
@@ -991,7 +999,7 @@ export function deriveWeaponActions(
       masterySource &&
       getClassChoiceOptionKey({ entityType: 'item', name: masteryName, source: masterySource })
     const usesClassMastery = !!masteryKey && masteredWeapons.has(masteryKey)
-    const usesFeatMastery = !!masteryKey && featMasteredWeapons.has(masteryKey)
+    const usesFeatMastery = proficient && !!masteryKey && featMasteredWeapons.has(masteryKey)
     const masteryItem =
       usesClassMastery || usesFeatMastery
         ? context.classChoiceFeatureCatalogs?.itemsBase?.find(
@@ -1033,7 +1041,15 @@ export function deriveWeaponActions(
       id: `weapon:${item.id}`,
       name: item.name,
       kind: 'attack',
-      description: item.description?.trim() ?? '',
+      description: [
+        item.description?.trim(),
+        pact?.owner.rule.focus && 'Pact weapon and spellcasting focus.',
+        pact?.owner.upgrade?.focus && 'Pact weapon and spellcasting focus for Warlock spells.',
+        pact?.owner.rule.magicForResistance &&
+          'Pact weapon. Counts as magical against resistance and immunity to nonmagical attacks.',
+      ]
+        .filter(Boolean)
+        .join(' '),
       source: { kind: 'item', name: item.name, source: item.source, entityId: item.id },
       active: item.equipped,
       inactiveReason: item.equipped ? undefined : 'Not equipped',
@@ -1045,7 +1061,7 @@ export function deriveWeaponActions(
         compactAttackDisadvantage: disadvantage.compact,
       }),
       range: item.range,
-      damage: [{ dice: item.dmg1, bonus: damageBonus, damageType: item.dmgType }],
+      damage: [{ dice: item.dmg1, bonus: damageBonus, damageType }],
       properties: propertyLabels,
       mastery,
     } satisfies CharacterAction

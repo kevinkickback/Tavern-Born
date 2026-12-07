@@ -13,6 +13,7 @@ import {
 } from '@phosphor-icons/react'
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useStore } from 'zustand'
+import { PactWeaponControls } from '@/components/character/PactWeaponControls'
 import { GameContent } from '@/components/editor/GameContent'
 import { RulesPreviewButton } from '@/components/editor/RulesPreviewButton'
 import { getSpellPreviewDescriptor } from '@/components/editor/rulesPreviewReferences'
@@ -470,6 +471,7 @@ function OverviewActionsPanel({ calculation }: { calculation: CharacterCalculati
 
   return (
     <>
+      <PactWeaponControls character={character} catalogs={calculation.classChoices.catalogs} />
       {nonSpellActions.length ? (
         <div className="overview-action-groups">
           {ACTION_GROUPS.map(({ kind, label }) => {

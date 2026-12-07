@@ -18,6 +18,7 @@ import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { getClassChoiceOptionKey } from './classChoiceIdentity'
 import { hasCurrentFeatCastingOwner } from './featCastingOwner'
 import { getFeatSetupOwners } from './featSetupOwners'
+import { getPactWeaponProjections } from './pactWeapons'
 
 export function getRevisedWeaponMasterPool(
   character: Character,
@@ -25,6 +26,19 @@ export function getRevisedWeaponMasterPool(
 ) {
   if (character.originSystem !== '2024' || !catalogs?.itemsBase?.length) return []
   const proficiencies = getCurrentWeaponProficiencies(character, catalogs.classes)
+  const pactForms = new Set(
+    getPactWeaponProjections(character, catalogs).flatMap(({ printing, proficient }) => {
+      if (!proficient) return []
+      const base =
+        printing.magicVariantGenerated?.base ??
+        findRevisedWeaponMasterChoice(
+          typeof printing.baseItem === 'string' ? printing.baseItem : undefined,
+          catalogs.itemsBase ?? [],
+        ) ??
+        printing
+      return [startingItemKey(base)]
+    }),
+  )
   const counts = new Map<string, number>()
   for (const item of catalogs.itemsBase) {
     const key = startingItemKey(item)
@@ -43,7 +57,7 @@ export function getRevisedWeaponMasterPool(
         ['simple', 'martial'].includes(norm(item.weaponCategory)) &&
         getItemTypeCodes(item.type).some((code) => code === 'M' || code === 'R') &&
         item.mastery?.length === 1 &&
-        isProficientWithWeapon(proficiencies, item),
+        (isProficientWithWeapon(proficiencies, item) || pactForms.has(startingItemKey(item))),
     )
     .sort(
       (left, right) =>

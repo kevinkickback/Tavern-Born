@@ -1523,7 +1523,7 @@ export function projectCharacterSheetViewModel(
     skillByName,
     savingThrowByAbility,
     effectiveArmorClass: computeEffectiveCharacterArmorClass(
-      character,
+      { ...character, equipment: [...calculationContext.equipment.present] },
       effectiveAbilityScores,
       calculationContext.effects.declarations,
     ),

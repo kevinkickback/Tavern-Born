@@ -20,6 +20,13 @@ export interface ClassifiableItem {
   reqAttune?: unknown
 }
 
+export function isMagicWeaponPrinting(item: ClassifiableItem & { rarity?: string }) {
+  const rarity = item.rarity?.trim().toLowerCase()
+  return (
+    !!rarity && rarity !== 'none' && rarity !== 'unknown' && getNormalizedItemTraits(item).isWeapon
+  )
+}
+
 /** Base AC and intrinsic armor bonuses share the same saved equipped slot owners. */
 export function getArmorEquipmentSlots<T extends ClassifiableItem & { equipped: boolean }>(
   equipment: readonly T[],

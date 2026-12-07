@@ -26,6 +26,7 @@ import { auditSpellRouteMultiplicity } from '@/lib/5etools/spellRouteSources'
 import { buildItemLookup } from '@/lib/5etools/startingEquipment'
 import { getStrixhavenSpellRule } from '@/lib/5etools/strixhavenSpellRules'
 import { deriveCharacterActions } from '@/lib/calculations/actions'
+import { projectCharacterActions } from '@/lib/calculations/characterActionProjection'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import {
@@ -78,6 +79,11 @@ import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlot
 import { getMartialAdeptOptions } from '@/lib/character/martialAdept'
 import { getMetamagicAdeptOptions } from '@/lib/character/metamagicAdept'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
+import {
+  getCurrentPactWeaponOwners,
+  getPactWeaponOptions,
+  setPactWeaponSelection,
+} from '@/lib/character/pactWeapons'
 import { getRevisedMagicInitiateLists } from '@/lib/character/revisedMagicInitiate'
 import { getRevisedWeaponMasterPool } from '@/lib/character/revisedWeaponMaster'
 import { getSkillExpertiseChoices } from '@/lib/character/skillExpertiseChoices'
@@ -2394,6 +2400,257 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       chooseClass(featFirst, 'Armor of Shadows').classChoiceSelections?.[0].selected,
     ).toMatchObject([{ name: 'Armor of Shadows' }])
   }, 10000)
+
+  it.each([
+    '2014',
+    '2024',
+  ] as const)('grants a %s Pact benefit only to the exact chosen weapon', (edition) => {
+    const revised = edition === '2024'
+    const source = revised ? 'XPHB' : 'PHB'
+    const dmg = revised ? 'XDMG' : 'DMG'
+    const actor = makeCharacterFixture({
+      originSystem: edition,
+      allowedSources: [source, dmg, 'HotDQ', ...(!revised ? ['XGE', 'PaBTSO'] : [])],
+      classProgression: [{ name: 'Warlock', source, levels: revised ? 1 : 3 }],
+      abilityScores: {
+        strength: 10,
+        dexterity: 14,
+        constitution: 12,
+        intelligence: 10,
+        wisdom: 10,
+        charisma: 18,
+      },
+      equipment: [],
+      race: '',
+      background: '',
+    })
+    const rules = filterCharacterGameData(gameData, actor)
+    const catalogs = buildClassChoiceFeatureCatalogs(rules)
+    const lookups = { ...buildGameDataLookups(rules), classChoiceFeatureCatalogs: catalogs }
+    const cls = rules.classes.find(
+      ({ name, source: printing }) => name === 'Warlock' && source === printing,
+    )!
+    const choice = getCharacterClassChoices(
+      cls,
+      undefined,
+      createOptionalClassFeatureActivity(actor, catalogs),
+      catalogs,
+    ).find(({ label }) => label === (revised ? 'Eldritch Invocations' : 'Pact Boon'))!
+    const acquire = (character: Character) =>
+      applyCharacterCommandResult(
+        character,
+        applyClassChoiceSelectionWithGrantsCommand(
+          character,
+          character.provenance,
+          choice,
+          [{ entityType: 'optionalFeature', name: 'Pact of the Blade', source }],
+          { classes: rules.classes, catalogs },
+          undefined,
+          '',
+        ),
+      )
+    const name = revised ? 'Rapier' : 'Longsword'
+    const mundane = rules.itemsBase.find((item) => item.name === name && item.source === source)!
+    const ranged = rules.items.find((item) => item.name === '+1 Longbow' && item.source === dmg)!
+    const sentient = rules.items.find((item) => item.name === 'Blackrazor' && item.source === dmg)!
+    const dragongleam = rules.items.find(
+      ({ name, source }) => name === 'Dragongleam' && source === 'HotDQ',
+    )!
+    const defensiveStaff = !revised
+      ? rules.items.find(({ name, source }) => name === 'Staff of Defense' && source === 'PaBTSO')!
+      : undefined
+    const inventory = applyCharacterCommandResult(
+      actor,
+      addManualEquipmentBatchCommand(actor, actor.provenance, [
+        mundane,
+        ranged,
+        sentient,
+        dragongleam,
+        ...(defensiveStaff ? [defensiveStaff] : []),
+      ]),
+    )
+    const saved = acquire({
+      ...inventory,
+      equipment: inventory.equipment.map((item) => ({ ...item, equipped: true })),
+    })
+    const [owner] = getCurrentPactWeaponOwners(saved, catalogs)
+    const options = getPactWeaponOptions(saved, owner, catalogs)
+    expect(options.forms.some((item) => item.name === 'Longbow')).toBe(false)
+    expect(options.bonds.some(({ equipment }) => equipment.name === ranged.name)).toBe(true)
+    expect(dragongleam.rarity).toBe('unknown (magic)')
+    expect(options.bonds.some(({ printing }) => printing.name === dragongleam.name)).toBe(true)
+    if (!revised)
+      expect(options.bonds.some(({ equipment }) => equipment.name === 'Blackrazor')).toBe(false)
+    const conjured = {
+      kind: 'conjured' as const,
+      owner: owner.id,
+      weapon: `${name}|${source}`,
+      ...(revised && { usePactAbility: true as const, damageType: 'R' }),
+    }
+    const selected = characterPersistenceSchema.parse({
+      ...saved,
+      ...setPactWeaponSelection(saved, catalogs, owner.id, undefined, conjured),
+    })
+    const actions = (character: Character) =>
+      projectCharacterActions(
+        createCharacterCalculationContext(character, lookups, gameData.lookups),
+        lookups,
+      ).filter(({ kind }) => kind === 'attack')
+    const sameForm = actions(selected).filter((action) => action.name === name)
+    expect(sameForm).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name, attackBonus: revised ? 2 : 0, proficient: false }),
+        expect.objectContaining({ name, attackBonus: revised ? 6 : 2, proficient: true }),
+      ]),
+    )
+    const conjuredAction = sameForm.find(({ proficient }) => proficient)!
+    expect(conjuredAction.damage).toMatchObject([
+      {
+        bonus: revised ? 4 : 0,
+        damageType: revised ? 'R' : mundane.dmgType,
+      },
+    ])
+    if (revised) {
+      expect(getRevisedWeaponMasterPool(saved, catalogs).some((item) => item.name === name)).toBe(
+        false,
+      )
+      expect(
+        getRevisedWeaponMasterPool(selected, catalogs).some((item) => item.name === name),
+      ).toBe(true)
+    }
+    expect(
+      createCharacterSheetViewModel(selected, gameData.lookups!, lookups).weaponRows,
+    ).toContainEqual(expect.objectContaining({ name, attackBonus: revised ? '+6' : '+2' }))
+    expect(() => setPactWeaponSelection(selected, catalogs, owner.id, undefined, conjured)).toThrow(
+      /saved pact weapon changed/,
+    )
+    const bond = {
+      owner: owner.id,
+      kind: 'bonded' as const,
+      equipmentId: saved.equipment[1].id,
+      weapon: `${ranged.name}|${dmg}`,
+    }
+    const withDormantBond = {
+      ...selected,
+      pactWeapons: [conjured, { ...bond, owner: 'dormant-occurrence' }],
+    }
+    const bonded = characterPersistenceSchema.parse({
+      ...withDormantBond,
+      ...setPactWeaponSelection(withDormantBond, catalogs, owner.id, conjured, bond),
+    })
+    expect(bonded.pactWeapons).toEqual([bond])
+    expect(actions(bonded).some(({ id }) => id === conjuredAction.id)).toBe(false)
+    expect(actions(bonded).find(({ name }) => name === ranged.name)).toMatchObject({
+      proficient: true,
+    })
+    const disabled = { ...bonded, allowedSources: [source, ...(!revised ? ['XGE'] : [])] }
+    expect(actions(disabled).find(({ name }) => name === ranged.name)).toMatchObject({
+      proficient: false,
+    })
+    expect(disabled.pactWeapons).toEqual(bonded.pactWeapons)
+    const stacked = {
+      ...saved,
+      equipment: saved.equipment.map((item) =>
+        item.id === bond.equipmentId ? { ...item, quantity: 2 } : item,
+      ),
+    }
+    expect(() => setPactWeaponSelection(stacked, catalogs, owner.id, undefined, bond)).toThrow(
+      /weapon permitted/,
+    )
+    const relinquished = applyCharacterCommandResult(
+      bonded,
+      applyClassChoiceSelectionWithGrantsCommand(bonded, bonded.provenance, choice, [], {
+        classes: rules.classes,
+        catalogs,
+      }),
+    )
+    expect(relinquished.pactWeapons).toEqual([])
+    expect(relinquished.equipment).toEqual(bonded.equipment)
+    if (!revised) {
+      const sheathed = {
+        ...bonded,
+        equipment: bonded.equipment.map((item) =>
+          item.id === bond.equipmentId ? { ...item, equipped: false } : item,
+        ),
+      }
+      expect(actions(sheathed).find(({ name }) => name === ranged.name)).toMatchObject({
+        proficient: false,
+      })
+      const invocations = getCharacterClassChoices(
+        cls,
+        undefined,
+        createOptionalClassFeatureActivity(bonded, catalogs),
+        catalogs,
+      ).find(({ label }) => label === 'Eldritch Invocations')!
+      const upgraded = applyCharacterCommandResult(
+        bonded,
+        applyClassChoiceSelectionWithGrantsCommand(
+          bonded,
+          bonded.provenance,
+          invocations,
+          [{ entityType: 'optionalFeature', name: 'Improved Pact Weapon', source: 'XGE' }],
+          { classes: rules.classes, catalogs },
+        ),
+      )
+      const [upgradedOwner] = getCurrentPactWeaponOwners(upgraded, catalogs)
+      expect(
+        getPactWeaponOptions(upgraded, upgradedOwner, catalogs).forms.some(
+          ({ name }) => name === 'Longbow',
+        ),
+      ).toBe(true)
+      expect(actions(upgraded).find(({ name }) => name === ranged.name)?.attackBonus).toBe(
+        actions(bonded).find(({ name }) => name === ranged.name)?.attackBonus,
+      )
+      const bow = { owner: owner.id, kind: 'conjured' as const, weapon: 'Longbow|PHB' }
+      const newForm = {
+        ...upgraded,
+        ...setPactWeaponSelection(upgraded, catalogs, owner.id, bond, bow),
+      }
+      expect(actions(newForm).find(({ name }) => name === 'Longbow')).toMatchObject({
+        proficient: true,
+        attackBonus: 5,
+        damage: [expect.objectContaining({ bonus: 3 })],
+      })
+      const dismissed = { ...bond, dismissed: true as const }
+      const hidden = {
+        ...bonded,
+        ...setPactWeaponSelection(bonded, catalogs, owner.id, bond, dismissed),
+      }
+      expect(actions(hidden).some(({ name }) => name === ranged.name)).toBe(false)
+      expect(
+        actions({
+          ...hidden,
+          ...setPactWeaponSelection(hidden, catalogs, owner.id, dismissed, bond),
+        }).find(({ name }) => name === ranged.name),
+      ).toMatchObject({ proficient: true })
+      const staff = saved.equipment.find(({ name }) => name === defensiveStaff?.name)!
+      const staffBond = { ...bond, equipmentId: staff.id, weapon: `${staff.name}|${staff.source}` }
+      const wielded = {
+        ...bonded,
+        ...setPactWeaponSelection(bonded, catalogs, owner.id, bond, staffBond),
+        equipment: bonded.equipment.map((item) =>
+          item.id === staff.id ? { ...item, attuned: true } : item,
+        ),
+      }
+      const dismissedStaff = { ...staffBond, dismissed: true as const }
+      const staffAway = {
+        ...wielded,
+        ...setPactWeaponSelection(wielded, catalogs, owner.id, staffBond, dismissedStaff),
+      }
+      const sheet = (character: Character) =>
+        createCharacterSheetViewModel(character, gameData.lookups!, lookups)
+      expect(sheet(wielded).effectiveArmorClass).toBe(sheet(staffAway).effectiveArmorClass + 1)
+      expect(staffAway.equipment).toEqual(wielded.equipment)
+    }
+    const released = {
+      ...bonded,
+      ...setPactWeaponSelection(bonded, catalogs, owner.id, bond, undefined),
+    }
+    expect(released.equipment).toEqual(bonded.equipment)
+    expect(actions(released).find(({ name }) => name === ranged.name)).toMatchObject({
+      proficient: false,
+    })
+  }, 15000)
 
   it('learns and changes the revised Weapon Master property of a proficient base weapon', async () => {
     const source = 'XPHB'
