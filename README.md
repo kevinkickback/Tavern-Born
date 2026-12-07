@@ -14,6 +14,8 @@
 
 ## ✨ Features
 
+Create and edit characters, browse the bundled rules, and export PDFs offline.
+
 ### Build and advance a character
 
 - **Choose rules per character.** Build for 5e (2014) or 5.5e (2024) with included SRD material and optional 5etools-compatible data you supply. Revised characters can use Origin feats and Weapon Mastery where their choices grant them.
@@ -28,6 +30,7 @@
 
 ### Organize and export your characters
 
+- **Modern desktop interface.** Choose light or dark mode, customize the accent color, and adjust the interface scale.
 - **Character library.** Find, favorite, or duplicate characters. Import and export individual characters or back up the whole library.
 - **Rules and PDF sheets.** Look up rules in the Compendium, personalize your character's portrait and details, and preview and export a PDF. Choose from several layouts, including D&D Beyond, with extra pages where the template supports them.
 
