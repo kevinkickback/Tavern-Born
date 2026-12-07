@@ -482,6 +482,9 @@ const AbilityScoreStep = memo(function AbilityScoreStep({
         {isSingleBonus
           ? formatAbilityChoice(1, step.from, SELECTED_FEAT_ABILITY_BONUS)
           : step.label}
+        {isSingleBonus && step.setsSpellcastingAbility && (
+          <>. The increased ability is also your spellcasting ability for this feat.</>
+        )}
       </p>
       <div className="flex flex-wrap gap-2">
         {step.from.map((abilityKey) => {

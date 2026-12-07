@@ -1422,6 +1422,83 @@ test('Child of the Sun shows concentration protection on the free cast after reo
   await expect(spell.getByTitle('Concentration', { exact: true })).toBeVisible()
 })
 
+test('Enclave Magic uses the increase and limits the concentration exception to the free cast', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const background = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).find(
+    ({ name, source }) => name === 'Emerald Enclave Caretaker' && source === 'FRHoF',
+  )!
+  const feats = parseFeats(read('feats')).filter(
+    ({ name, source }) =>
+      source === 'FRHoF' && ['Emerald Enclave Fledgling', 'Enclave Magic'].includes(name),
+  )
+  const feat = feats.find(({ name }) => name === 'Enclave Magic')!
+  const spells = parseSpells(
+    read('spells/spells-xphb').spell.filter(({ name }: { name: string }) => name === 'Beast Sense'),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const actor = makeCharacterFixture({
+    name: 'Enclave Expert',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'FRHoF'],
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 4 }],
+  })
+  const withBackground = applyCharacterCommandResult(
+    actor,
+    applyBackgroundSelectionCommand(actor, actor.provenance, background, [], new Map()),
+  )
+  const acquired = applyCharacterCommandResult(
+    withBackground,
+    replaceBonusFeatSelectionsCommand(withBackground, withBackground.provenance, [feat]),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'enclave-magic-free-cast',
+    characters: [acquired],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      backgrounds: [background],
+      feats,
+      spells,
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+        {
+          abbreviation: 'FRHoF',
+          name: 'Forgotten Realms: Heroes of Faerûn',
+          group: 'setting',
+          year: 2025,
+        },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await page.goto('/#/feats?view=bonus')
+  await page.getByRole('button', { name: 'Complete setup', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Configure: Enclave Magic' })
+  await expect(
+    setup.getByText(/the increased ability is also your spellcasting ability for this feat/i),
+  ).toBeVisible()
+  await setup.getByRole('button', { name: 'Wisdom', exact: true }).click()
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(setup).toBeHidden()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.specialFeats?.[0]?.options).toEqual({ abilityScore: 'wis' })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await page.goto('/#/spells')
+  const spell = page.getByRole('listitem').filter({
+    has: page.getByText('Beast Sense', { exact: true }),
+  })
+  await expect(spell.getByText(/this free casting requires no concentration/i)).toBeVisible()
+  await expect(spell.getByTitle('Concentration', { exact: true })).toBeVisible()
+})
+
 test('Magic Connoisseur chooses the exact Magic Initiate copy in Feats', async ({ page }) => {
   test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
   const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))

@@ -123,25 +123,7 @@ function readSpellBenefit(feat: Feat5e, fixedReference: string, schools: string[
   if (matching.length === 1) return matching[0]
 }
 
-function readIncreasedAbilityFeatSpellRule(
-  feat: Feat5e,
-): IncreasedAbilityFeatSpellRule | undefined {
-  const blocks = feat.additionalSpells as AdditionalSpellBlock[] | undefined
-  if (
-    !Array.isArray(blocks) ||
-    blocks.length !== 1 ||
-    blocks[0]?.ability !== 'inherit' ||
-    feat.expertise ||
-    feat.optionalfeatureProgression ||
-    feat.skillProficiencies ||
-    feat.skillToolLanguageProficiencies ||
-    feat.languageProficiencies ||
-    feat.toolProficiencies ||
-    feat.weaponProficiencies ||
-    feat.armorProficiencies ||
-    feat.savingThrowProficiencies
-  )
-    return
+export function getMentalFeatAbilityIncrease(feat: Pick<Feat5e, 'ability'>) {
   const increases = asArray(feat.ability).map(asObject)
   const increase = asObject(increases[0]?.choose)
   const abilities = asArray(increase.from).filter(
@@ -155,6 +137,30 @@ function readIncreasedAbilityFeatSpellRule(
     abilities.length !== asArray(increase.from).length ||
     abilities.length !== mentalAbilities.length ||
     !mentalAbilities.every((ability) => abilities.includes(ability))
+  )
+    return
+  return abilities
+}
+
+function readIncreasedAbilityFeatSpellRule(
+  feat: Feat5e,
+): IncreasedAbilityFeatSpellRule | undefined {
+  const blocks = feat.additionalSpells as AdditionalSpellBlock[] | undefined
+  const abilities = getMentalFeatAbilityIncrease(feat)
+  if (
+    !abilities ||
+    !Array.isArray(blocks) ||
+    blocks.length !== 1 ||
+    blocks[0]?.ability !== 'inherit' ||
+    feat.expertise ||
+    feat.optionalfeatureProgression ||
+    feat.skillProficiencies ||
+    feat.skillToolLanguageProficiencies ||
+    feat.languageProficiencies ||
+    feat.toolProficiencies ||
+    feat.weaponProficiencies ||
+    feat.armorProficiencies ||
+    feat.savingThrowProficiencies
   )
     return
   const [block] = parseAdditionalSpellBlocks(blocks, {

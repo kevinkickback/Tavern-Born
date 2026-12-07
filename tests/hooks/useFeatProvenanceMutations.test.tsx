@@ -7,15 +7,27 @@ import { replaceBonusFeatSelectionsCommand } from '@/lib/character/commands/feat
 import { applyFeatGrantBlocks } from '@/lib/provenance'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { Feat5e, Spell5e } from '@/types/5etools'
+import type { Feat5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
-import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
+import { makeGameDataFixture, makeSpellFixture } from '../fixtures/gameDataFixtures'
+
+const guidance = makeSpellFixture({ name: 'Guidance', source: 'XPHB', level: 0, school: 'D' })
 
 describe('useFeatProvenanceMutations bonus feats', () => {
   beforeEach(() => {
     const data = makeGameDataFixture({
-      feats: JSON.parse(readFileSync('tests/fixtures/skilledFeatSources.json', 'utf8')) as Feat5e[],
+      feats: [
+        ...(JSON.parse(readFileSync('tests/fixtures/skilledFeatSources.json', 'utf8')) as Feat5e[]),
+        {
+          name: 'Spell Training',
+          source: 'XPHB',
+          additionalSpells: [
+            { name: 'Cleric Spells', known: { _: [{ choose: 'level=0|class=Cleric' }] } },
+          ],
+        },
+      ],
+      spells: [guidance],
     })
     data.lookups = buildGameDataLookups(data)
     useGameDataStore.setState({ gameData: data })
@@ -103,7 +115,7 @@ describe('useFeatProvenanceMutations bonus feats', () => {
           spellcastingClass: 'Cleric Spells',
           spells: ['Guidance|XPHB'],
         },
-        [{ name: 'Guidance', source: 'XPHB', level: 0 }] as Spell5e[],
+        [guidance],
       )
     })
 

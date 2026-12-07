@@ -202,6 +202,7 @@ type CoreCasting = {
   canReplace?: boolean
   fixedSpellPrepared?: boolean
   freeCastDamageCannotBreakConcentration?: true
+  freeCastNeedsNoConcentration?: true
 }
 
 function resolveFixedFeatSpell(reference: string, lookups?: EntityLookupSet) {
@@ -212,7 +213,11 @@ function resolveFixedFeatSpell(reference: string, lookups?: EntityLookupSet) {
 
 export function isCoreFixedFeatSpellMissing(feat: Feat5e, lookups?: EntityLookupSet) {
   const rule = getDeclaredCoreFeatSpellRule(feat)
-  return rule?.kind === 'fixed-ability' && !resolveFixedFeatSpell(rule.reference, lookups)
+  return (
+    rule?.kind === 'fixed-ability' &&
+    !rule.castingFromAbilityIncrease &&
+    !resolveFixedFeatSpell(rule.reference, lookups)
+  )
 }
 
 export function getAlignmentFeatSpellList(
@@ -403,23 +408,30 @@ export function resolveCoreFeatSpellCasting(
   const spellsByKey = lookups?.spellsByKey
   if (!rule || !options || !spellsByKey) return
   if (rule.kind === 'fixed-ability') {
-    const ability = options.spellcastingAbility
+    const key = rule.castingFromAbilityIncrease ? 'abilityScore' : 'spellcastingAbility'
+    const ability = rule.castingFromAbilityIncrease
+      ? rule.abilities.find(
+          (score) =>
+            normalizeAbilityName(score) === normalizeAbilityName(options.abilityScore ?? ''),
+        )
+      : options.spellcastingAbility
     const spell = resolveFixedFeatSpell(rule.reference, lookups)
     if (
       !ability ||
       !rule.abilities.includes(ability) ||
-      !spell ||
-      Object.keys(options).some((key) => key !== 'spellcastingAbility')
+      (!spell && !rule.castingFromAbilityIncrease) ||
+      Object.keys(options).some((option) => option !== key)
     )
       return
     return {
       kind: rule.kind,
       ability,
       cantrips: [],
-      leveled: [`${spell.name}|${spell.source}`],
+      leveled: spell ? [`${spell.name}|${spell.source}`] : [],
       complete: true,
       fixedSpellPrepared: rule.prepared,
       freeCastDamageCannotBreakConcentration: rule.freeCastDamageCannotBreakConcentration,
+      freeCastNeedsNoConcentration: rule.freeCastNeedsNoConcentration,
     }
   }
   if (rule.kind === 'increased-ability') {
@@ -763,9 +775,17 @@ export function projectCoreFeatSpells(
       kind === 'fixed-ability' ||
       kind === 'alignment-list' ||
       kind === 'increased-ability'
-    const freeCastNote = casting.freeCastDamageCannotBreakConcentration
-      ? 'Cast once per long rest without a spell slot. Taking damage cannot break concentration on this free casting. You can also cast it using a spell slot.'
-      : 'Cast once per long rest without a spell slot. You can also cast it using a spell slot.'
+    const freeCastNote = [
+      'Cast once per long rest without a spell slot.',
+      casting.freeCastDamageCannotBreakConcentration
+        ? 'Taking damage cannot break concentration on this free casting.'
+        : casting.freeCastNeedsNoConcentration
+          ? 'This free casting requires no concentration.'
+          : undefined,
+      'You can also cast it using a spell slot.',
+    ]
+      .filter(Boolean)
+      .join(' ')
     castings.push({
       source: data.source,
       profile: {

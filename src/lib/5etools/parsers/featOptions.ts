@@ -66,7 +66,7 @@ export type FeatOptionStep =
       /** Skilled shares its picks with the tool proficiency catalog. */
       includesTools?: true
     }
-  | { kind: 'abilityScore'; label: string; from: string[] }
+  | { kind: 'abilityScore'; label: string; from: string[]; setsSpellcastingAbility?: true }
   | { kind: 'spellcastingAbility'; label: string; from: string[] }
   | { kind: 'spellListOwner'; label: string }
   | { kind: 'featVariant'; label: string; options: string[] }
@@ -197,6 +197,7 @@ export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOpt
         kind: 'abilityScore',
         label: 'Choose an ability to increase and use for these spells',
         from: rule.abilities,
+        setsSpellcastingAbility: true,
       },
     ]
   }
@@ -296,11 +297,18 @@ export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOpt
   const fixedSpell = rule?.kind === 'fixed-ability' ? rule : undefined
   if (fixedSpell)
     return [
-      {
-        kind: 'spellcastingAbility',
-        label: 'Choose a spellcasting ability',
-        from: fixedSpell.abilities,
-      },
+      fixedSpell.castingFromAbilityIncrease
+        ? {
+            kind: 'abilityScore',
+            label: 'Choose an ability to increase and use for this spell',
+            from: fixedSpell.abilities,
+            setsSpellcastingAbility: true,
+          }
+        : {
+            kind: 'spellcastingAbility',
+            label: 'Choose a spellcasting ability',
+            from: fixedSpell.abilities,
+          },
     ]
   const steps: FeatOptionStep[] = []
 

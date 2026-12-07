@@ -455,9 +455,6 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     expect(
       createCharacterCalculationContext(saved, withoutHex, gameData.lookups).featCastings,
     ).toEqual([])
-    const linkedAbility = catalog.feats.find(({ name }) => name === 'Enclave Magic')!
-    expect(linkedAbility).toBeDefined()
-    expect(getCoreFeatSpellRule(linkedAbility)).toBeUndefined()
   })
 
   it('applies concentration protection only to the fixed feat spell’s free cast', async () => {
@@ -559,6 +556,111 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     )
     expect(JSON.parse(changedText)).not.toEqual(feat.entries)
     expect(getCoreFeatSpellRule({ ...feat, entries: JSON.parse(changedText) })).toBeUndefined()
+  }, 20000)
+
+  it('uses the feat increase for a fixed prepared spell and preserves normal slot concentration', async () => {
+    const allowedSources = ['XPHB', 'FRHoF']
+    const catalog = filterCharacterGameData(gameData, { originSystem: '2024', allowedSources })
+    const lookups = buildGameDataLookups(catalog)
+    const feat = catalog.feats.find(
+      ({ name, source }) => name === 'Enclave Magic' && source === 'FRHoF',
+    )!
+    const background = catalog.backgrounds.find(
+      ({ name, source }) => name === 'Emerald Enclave Caretaker' && source === 'FRHoF',
+    )!
+    const reference = 'Beast Sense|XPHB'
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources,
+      background: '',
+      race: '',
+      abilityScores: {
+        strength: 10,
+        dexterity: 10,
+        constitution: 10,
+        intelligence: 10,
+        wisdom: 11,
+        charisma: 15,
+      },
+      classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 4 }],
+    })
+    const withBackground = applyCharacterCommandResult(
+      base,
+      applyBackgroundSelectionCommand(base, base.provenance, background, [], lookups.itemLookup),
+    )
+    const actor = applyCharacterCommandResult(
+      withBackground,
+      replaceBonusFeatSelectionsCommand(withBackground, withBackground.provenance, [feat]),
+    )
+    const target = { name: feat.name, source: feat.source, selectionKind: 'bonus' as const }
+    const confirm = (state: Character, options: FeatOptionSelections) =>
+      confirmFeatOptionsCommand(
+        state,
+        target,
+        getSavedFeatOptions(state, state.provenance, target) ?? {},
+        options,
+        { effectiveCharacter: state, feats: catalog.feats, spells: catalog.spells, lookups },
+      )
+    expect(deriveFeatOptionSteps(feat)).toMatchObject([
+      { kind: 'abilityScore', from: ['int', 'wis', 'cha'] },
+    ])
+    expect(() => confirm(actor, { abilityScore: 'con' })).toThrow(/ability choices/)
+    expect(() => confirm(actor, { abilityScore: 'cha', spellcastingAbility: 'wis' })).toThrow(
+      /ability choices/,
+    )
+    const saved = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(actor, confirm(actor, { abilityScore: 'cha' })),
+    )
+    expect(saved.specialFeats?.[0]?.options).toEqual({ abilityScore: 'cha' })
+    const result = createCharacterCalculationContext(saved, lookups, gameData.lookups)
+    expect(result.abilityScores.total.charisma).toBe(16)
+    expect(result.featCastings).toMatchObject([
+      {
+        profile: { preparedSpells: [reference], castingAbility: 'cha' },
+        spellUses: [
+          {
+            reference,
+            allowsSpellSlots: true,
+            note: expect.stringMatching(
+              /once per long rest.*free casting requires no concentration.*using a spell slot/i,
+            ),
+          },
+        ],
+      },
+    ])
+    const spell = catalog.spells.find(
+      ({ name, source }) => name === 'Beast Sense' && source === 'XPHB',
+    )
+    expect(spell?.duration).toEqual(
+      expect.arrayContaining([expect.objectContaining({ concentration: true })]),
+    )
+    const sheet = createCharacterSheetViewModel(saved, gameData.lookups!, lookups)
+    const pdf = await PDFDocument.load(await generateTestCharacterSheet(sheet, '2024-official'))
+    const fields = pdf
+      .getForm()
+      .getFields()
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+    expect(fields).toContain('Beast Sense')
+    expect(fields).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/this free casting requires no concentration/i),
+      ]),
+    )
+
+    const withoutSpell = {
+      ...lookups,
+      spellsByKey: Object.fromEntries(
+        Object.entries(lookups.spellsByKey).filter(([, entry]) => entry.name !== 'Beast Sense'),
+      ),
+    }
+    const suspended = createCharacterCalculationContext(saved, withoutSpell, gameData.lookups)
+    expect(suspended.featCastings).toEqual([])
+    expect(suspended.abilityScores.total.charisma).toBe(16)
+    const changed = applyCharacterCommandResult(saved, confirm(saved, { abilityScore: 'wis' }))
+    const updated = createCharacterCalculationContext(changed, lookups, gameData.lookups)
+    expect(updated.abilityScores.total.charisma).toBe(15)
+    expect(updated.abilityScores.total.wisdom).toBe(12)
+    expect(updated.featCastings[0]?.profile.castingAbility).toBe('wis')
   }, 20000)
 
   it.each([
