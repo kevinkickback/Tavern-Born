@@ -564,9 +564,11 @@ test('startup downloads all incompatible originals in one library backup', async
   await ensureStartupPromptResolved(page, 'e2e-library-seed')
   const dialog = page.getByRole('alertdialog', { name: 'Character compatibility issue' })
   await expect(dialog).toContainText('removed 2 characters')
-  await expect(dialog).toContainText(
-    'Characters created before v1.0.0 must be recreated. Future versions will migrate valid saves created in v1.0.0 or later when the save format changes.',
+  await expect(dialog).toContainText('Support for characters created before v1.0.0 has ended.')
+  await expect(dialog.locator('strong')).toHaveText(
+    'Character saves created in v1.0.0 or later will work with future versions of Tavern Born.',
   )
+  await expect(dialog).toContainText('We’re sorry for the inconvenience.')
 
   const filenames: string[] = []
   page.on('download', (download) => filenames.push(download.suggestedFilename()))

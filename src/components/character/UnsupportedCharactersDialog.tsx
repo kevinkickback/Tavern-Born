@@ -37,8 +37,12 @@ export function UnsupportedCharactersDialog({
                 is incompatible or invalid.
               </p>
               <p>
-                Characters created before v1.0.0 must be recreated. Future versions will migrate
-                valid saves created in v1.0.0 or later when the save format changes.
+                Support for characters created before v1.0.0 has ended.{' '}
+                <strong>
+                  Character saves created in v1.0.0 or later will work with future versions of
+                  Tavern Born.
+                </strong>{' '}
+                We’re sorry for the inconvenience.
               </p>
             </div>
           </AlertDialogDescription>
