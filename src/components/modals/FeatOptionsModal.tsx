@@ -817,6 +817,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const coreRule = useMemo(() => getCoreFeatSpellRule(feat), [feat])
   const inheritedListRule = coreRule?.kind === 'inherited-list' ? coreRule : undefined
   const alignmentRule = coreRule?.kind === 'alignment-list' ? coreRule : undefined
+  const increasedAbilityCasting = coreRule?.kind === 'increased-ability'
   const alignmentList =
     alignmentRule && activeCharacter
       ? getAlignmentFeatSpellList(activeCharacter, alignmentRule)
@@ -1386,8 +1387,9 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
           ),
       )) &&
     isStepComplete(currentStep, stepSels, stepIndex) &&
-    (!(inheritedListRule || alignmentRule) ||
-      (!!(inheritedListRule ? selectedInheritedList : alignmentList) &&
+    (!(inheritedListRule || alignmentRule || increasedAbilityCasting) ||
+      ((!inheritedListRule || !!selectedInheritedList) &&
+        (!alignmentRule || !!alignmentList) &&
         (!isLast ||
           (!!effectiveCharacter &&
             !!optionTarget &&
@@ -1867,7 +1869,8 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
             fixedBackgroundSpells ||
             arcanaCasting ||
             coreRule?.kind === 'fixed-ability' ||
-            alignmentRule) &&
+            alignmentRule ||
+            increasedAbilityCasting) &&
             Object.keys(initialSelections ?? {}).length > 0 &&
             onClear && (
               <Button

@@ -5,6 +5,7 @@ import type {
   AdditionalSpellSchedule,
 } from '@/types/additionalSpells'
 import { getAdditionalSpellChoiceKey } from './additionalSpellIdentity'
+import { SPELL_SCHOOL_LABEL_FALLBACKS } from './rulesetMetadata'
 import { parseSpellToken } from './spellTokens'
 
 interface AdditionalSpellGrant {
@@ -26,7 +27,13 @@ export interface AdditionalSpellChoiceDescriptor {
   source: AdditionalSpellGrant['source']
   usage: string
   dailyUses?: number | 'pb'
-  filter?: { level: number; classes: string[]; ritual?: true; spellAttack?: true }
+  filter?: {
+    level: number
+    classes: string[]
+    schools?: string[]
+    ritual?: true
+    spellAttack?: true
+  }
   pool?: string[]
 }
 
@@ -41,6 +48,7 @@ export interface ParsedAdditionalSpellBlock {
 }
 
 const rankedExpansionKey = /^s[0-9]$/
+const schoolCodes = new Set(Object.keys(SPELL_SCHOOL_LABEL_FALLBACKS))
 
 interface NativeSpellParseOptions {
   allowInheritedAbility?: boolean
@@ -48,6 +56,7 @@ interface NativeSpellParseOptions {
   filterLevelDefault?: number
   allowRitual?: true
   allowSpellAttack?: true
+  allowSchool?: true
 }
 
 export function getUnnamedRankedExpansion(blocks: unknown) {
@@ -91,13 +100,20 @@ function parseNativeSpellToken(token: string) {
  */
 export function parseAdditionalSpellFilter(
   filter: string,
-  levelDefault?: number,
-  allowRitual?: true,
-  allowSpellAttack?: true,
+  {
+    filterLevelDefault,
+    allowRitual,
+    allowSpellAttack,
+    allowSchool,
+  }: Pick<
+    NativeSpellParseOptions,
+    'filterLevelDefault' | 'allowRitual' | 'allowSpellAttack' | 'allowSchool'
+  > = {},
 ): NonNullable<AdditionalSpellChoiceDescriptor['filter']> {
   let level = 0
   let hasLevel = false
   const classes: string[] = []
+  let schools: string[] | undefined
   let ritual: true | undefined
   let spellAttack: true | undefined
 
@@ -119,6 +135,13 @@ export function parseAdditionalSpellFilter(
         .filter(Boolean)
       if (!suppliedClasses.length) throw new Error('Incomplete native spell filter.')
       classes.push(...suppliedClasses)
+    } else if (allowSchool && k === 'school' && !schools) {
+      schools = value.split(';').map((school) => school.trim().toUpperCase())
+      if (
+        schools.some((school) => !schoolCodes.has(school)) ||
+        new Set(schools).size !== schools.length
+      )
+        throw new Error('Invalid native spell filter school.')
     } else if (
       allowRitual &&
       k === 'components & miscellaneous' &&
@@ -137,17 +160,24 @@ export function parseAdditionalSpellFilter(
   }
 
   if (!hasLevel) {
-    if (levelDefault === undefined) throw new Error('An explicit spell filter level is required.')
-    level = levelDefault
+    if (filterLevelDefault === undefined)
+      throw new Error('An explicit spell filter level is required.')
+    level = filterLevelDefault
   }
-  return { level, classes, ...(ritual && { ritual }), ...(spellAttack && { spellAttack }) }
+  return {
+    level,
+    classes,
+    ...(schools && { schools }),
+    ...(ritual && { ritual }),
+    ...(spellAttack && { spellAttack }),
+  }
 }
 
 function parseSchedule(
   entries: AdditionalSpellSchedule | undefined,
   ability: string | undefined,
   source: AdditionalSpellGrant['source'],
-  { filterLevelDefault, allowRitual, allowSpellAttack, includeGrantUsage }: NativeSpellParseOptions,
+  options: NativeSpellParseOptions,
 ) {
   const grants: AdditionalSpellGrant[] = []
   const choices: AdditionalSpellChoiceDescriptor[] = []
@@ -178,7 +208,7 @@ function parseSchedule(
             spellName: parsed.name,
             level,
             isCantrip: parsed.isCantrip,
-            ...(includeGrantUsage && {
+            ...(options.includeGrantUsage && {
               usage,
               ...(modifier && modifier !== 'c' ? { castLevel: Number(modifier) } : {}),
             }),
@@ -212,12 +242,7 @@ function parseSchedule(
           throw new Error('Invalid native spell choice count.')
         let target: Pick<AdditionalSpellChoiceDescriptor, 'isCantrip' | 'filter' | 'pool'>
         if (typeof item.choose === 'string') {
-          const filter = parseAdditionalSpellFilter(
-            item.choose,
-            filterLevelDefault,
-            allowRitual,
-            allowSpellAttack,
-          )
+          const filter = parseAdditionalSpellFilter(item.choose, options)
           target = { isCantrip: filter.level === 0, filter }
         } else if (item.choose && Array.isArray(item.choose.from)) {
           const parsed = item.choose.from.map(parseNativeSpellToken)

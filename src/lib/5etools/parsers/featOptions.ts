@@ -183,6 +183,23 @@ export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOpt
       : []
   }
   const rule = getCoreFeatSpellRule(feat)
+  if (rule?.kind === 'increased-ability') {
+    const chooseFilter = formatCoreFeatSpellFilter(rule.spellChoice)
+    return [
+      {
+        kind: 'spells',
+        label: spellStepLabel(rule.spellChoice.count, chooseFilter),
+        count: rule.spellChoice.count,
+        chooseFilter,
+        requireUniquePrinting: true,
+      },
+      {
+        kind: 'abilityScore',
+        label: 'Choose an ability to increase and use for these spells',
+        from: rule.abilities,
+      },
+    ]
+  }
   if (getCoreFeatSpellKind(feat) || hasAlignmentFeatSpellLists(feat)) {
     if (!rule || rule.kind === 'fixed-ability') return []
     if (rule.kind === 'inherited-list')

@@ -1,5 +1,9 @@
 import { isClassicBackgroundSetupOwner } from '@/lib/5etools/classicBackgroundFeatRules'
-import { getCoreFeatSpellKind, hasAlignmentFeatSpellLists } from '@/lib/5etools/coreFeatSpellRules'
+import {
+  getCoreFeatSpellKind,
+  getDeclaredCoreFeatSpellRule,
+  hasAlignmentFeatSpellLists,
+} from '@/lib/5etools/coreFeatSpellRules'
 import { type EntityLookupSet, resolveFeatReference } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import {
@@ -8,7 +12,6 @@ import {
 } from '@/lib/5etools/featOptionalFeatureRules'
 import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
-import { getFixedFeatSpellRule } from '@/lib/5etools/fixedFeatSpellRules'
 import { getInheritedFeatSpellRule } from '@/lib/5etools/inheritedFeatSpellRules'
 import { deriveFeatOptionSteps } from '@/lib/5etools/parsers/featOptions'
 import {
@@ -188,7 +191,7 @@ export function confirmFeatOptionsCommand(
     const spellPrinting =
       printing ??
       (rawPrinting &&
-      !getFixedFeatSpellRule(rawPrinting) &&
+      !getDeclaredCoreFeatSpellRule(rawPrinting) &&
       !hasAlignmentFeatSpellLists(rawPrinting)
         ? rawPrinting
         : undefined)

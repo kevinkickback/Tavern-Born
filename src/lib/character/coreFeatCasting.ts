@@ -15,6 +15,10 @@ import {
   permitsClassRuleSource,
 } from '@/lib/5etools/earnedClassFeatureSource'
 import { type EntityLookupSet, resolveFeatReference } from '@/lib/5etools/entityResolvers'
+import {
+  getIncreasedAbilityFeatSpellRule,
+  hasLegacyIncreasedAbilitySpellSetup,
+} from '@/lib/5etools/increasedAbilityFeatSpellRules'
 import { ALIGNMENT_OPTIONS_FALLBACK } from '@/lib/5etools/rulesetMetadata'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { hasUniqueSpellRouteSource } from '@/lib/5etools/spellRouteSources'
@@ -178,6 +182,7 @@ function matchesCoreFeatChoice(
     !spell.sourceIdentityConflict &&
     hasUniqueSpellRouteSource(spell) &&
     spell.level === filter.level &&
+    (!filter.schools?.length || filter.schools.includes(spell.school)) &&
     (!filter.ritual || isRitualSpell(spell)) &&
     (!filter.spellAttack || hasAuthoredSpellAttack(spell)) &&
     (!filter.classes.length ||
@@ -412,6 +417,34 @@ export function resolveCoreFeatSpellCasting(
       cantrips: [],
       leveled: [`${spell.name}|${spell.source}`],
       complete: true,
+      fixedSpellPrepared: rule.prepared,
+    }
+  }
+  if (rule.kind === 'increased-ability') {
+    const chosenAbility = normalizeAbilityName(options.abilityScore ?? '')
+    const ability = rule.abilities.find((score) => normalizeAbilityName(score) === chosenAbility)
+    if (!ability || Object.keys(options).some((key) => key !== 'abilityScore' && key !== 'spells'))
+      return
+    const fixed = resolveFixedFeatSpell(rule.fixedReference, lookups)
+    const [reference] = options.spells ?? []
+    const choice =
+      options.spells?.length === 1 && reference && isSourceQualifiedSpellReference(reference)
+        ? resolveSpellReference(reference, spellsByKey)
+        : undefined
+    const selected =
+      choice &&
+      getSpellReferenceKey(choice.name, choice.source) !== rule.fixedReference &&
+      matchesCoreFeatChoice(character, feat, choice, rule.spellChoice)
+        ? choice
+        : undefined
+    return {
+      kind: rule.kind,
+      ability,
+      cantrips: [],
+      leveled: [fixed, selected].flatMap((spell) =>
+        spell ? [`${spell.name}|${spell.source}`] : [],
+      ),
+      complete: !!selected,
       fixedSpellPrepared: rule.prepared,
     }
   }
@@ -671,7 +704,9 @@ export function projectCoreFeatSpells(
   const declaredPrintings = new Set(
     [
       ...feats.filter(getDeclaredCoreFeatSpellRule),
-      ...Object.values(rawFeatLookup ?? {}).filter(hasAlignmentFeatSpellLists),
+      ...Object.values(rawFeatLookup ?? {}).filter(
+        (feat) => hasAlignmentFeatSpellLists(feat) || getIncreasedAbilityFeatSpellRule(feat),
+      ),
     ].map(getFeatSelectionKey),
   )
   // A saved list-based casting setup cannot authorize its stored grants if its
@@ -681,7 +716,9 @@ export function projectCoreFeatSpells(
     owners.flatMap(({ target, options, data }) =>
       !data &&
       options?.spells?.length &&
-      (options.spellcastingAbility || isAlignmentSpellListLabel(options.spellcastingClass)) &&
+      (options.spellcastingAbility ||
+        (options.abilityScore && hasLegacyIncreasedAbilitySpellSetup(target)) ||
+        isAlignmentSpellListLabel(options.spellcastingClass)) &&
       !resolveFeatReference(target, { featsByKey: rawFeatLookup })
         ? [getFeatSelectionKey(target)]
         : [],
@@ -737,7 +774,11 @@ export function projectCoreFeatSpells(
       spellUses: leveled.map((reference) => ({
         reference,
         allowsSpellSlots:
-          !!prepared || classicClassSlots || kind === 'fixed-ability' || kind === 'alignment-list',
+          !!prepared ||
+          classicClassSlots ||
+          kind === 'fixed-ability' ||
+          kind === 'alignment-list' ||
+          kind === 'increased-ability',
         ...(kind === 'classic-ritual' && { ritualOnly: true }),
         note:
           kind === 'classic-ritual'
@@ -747,7 +788,8 @@ export function projectCoreFeatSpells(
               : kind === 'revised-initiate' ||
                   kind === 'inherited-list' ||
                   kind === 'fixed-ability' ||
-                  kind === 'alignment-list'
+                  kind === 'alignment-list' ||
+                  kind === 'increased-ability'
                 ? 'Cast once per long rest without a spell slot. You can also cast it using a spell slot.'
                 : classicClassSlots
                   ? 'Cast once per long rest at its lowest level. You can also cast it with your class’s spell slots.'

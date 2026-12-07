@@ -3,7 +3,7 @@ import type { Feat5e } from '@/types/5etools'
 import type { AdditionalSpellBlock } from '@/types/additionalSpells'
 import { parseAdditionalSpellBlocks } from './additionalSpells'
 import { splitInlineTagSegments } from './inlineTagSegments'
-import { asObject } from './parsers/shared'
+import { entryTextGroups } from './parsers/shared'
 
 const mentalAbilities = [
   ['int', 'intelligence'],
@@ -32,22 +32,6 @@ type FixedFeatSpellRule = {
 const revisedFixedSpell = Symbol('revised fixed feat spell')
 type ProjectedFeat = Feat5e & { [revisedFixedSpell]?: FixedFeatSpellRule }
 const rules = new WeakMap<Feat5e, FixedFeatSpellRule | null>()
-
-function* entryTextGroups(value: unknown): Generator<string[]> {
-  if (typeof value === 'string') yield [value]
-  else if (Array.isArray(value)) {
-    const paragraphs = value.filter((child): child is string => typeof child === 'string')
-    if (paragraphs.length) yield paragraphs
-    for (const child of value) {
-      if (typeof child !== 'string') yield* entryTextGroups(child)
-    }
-  } else {
-    const { entries, entry, items } = asObject(value)
-    if (entries !== undefined) yield* entryTextGroups(entries)
-    if (entry !== undefined) yield* entryTextGroups(entry)
-    if (items !== undefined) yield* entryTextGroups(items)
-  }
-}
 
 /** The independent ability and free/slot cast must describe the same fixed spell. */
 function hasIndependentFixedSpellBenefit(

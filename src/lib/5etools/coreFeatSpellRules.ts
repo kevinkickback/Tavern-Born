@@ -10,6 +10,7 @@ import {
   parseAdditionalSpellFilter,
 } from './additionalSpells'
 import { getFixedFeatSpellRule } from './fixedFeatSpellRules'
+import { getIncreasedAbilityFeatSpellRule } from './increasedAbilityFeatSpellRules'
 import { splitInlineTagSegments } from './inlineTagSegments'
 import { asArray, asObject } from './parsers/shared'
 
@@ -61,6 +62,7 @@ export function formatCoreFeatSpellFilter({ filter }: SpellChoice) {
   return [
     `level=${filter.level}`,
     filter.classes.length ? `class=${filter.classes.join(';')}` : '',
+    filter.schools?.length ? `school=${filter.schools.join(';')}` : '',
     filter.ritual ? 'components & miscellaneous=ritual' : '',
     filter.spellAttack ? 'spell attack=m;r;o' : '',
   ]
@@ -89,6 +91,7 @@ type CoreFeatSpellRule =
   | { kind: NamedSpellFeat; lists: CoreFeatSpellList[] }
   | { kind: 'revised-ritual'; spellChoices: SpellChoice[] }
   | NonNullable<ReturnType<typeof getFixedFeatSpellRule>>
+  | NonNullable<ReturnType<typeof getIncreasedAbilityFeatSpellRule>>
   | AlignmentFeatSpellRule
   | {
       kind: 'inherited-list'
@@ -293,7 +296,11 @@ export function projectAlignmentFeatSpellReprint(
 }
 
 export function getDeclaredCoreFeatSpellRule(feat: Feat5e) {
-  return getFixedFeatSpellRule(feat) ?? getAlignmentFeatSpellRule(feat)
+  return (
+    getFixedFeatSpellRule(feat) ??
+    getAlignmentFeatSpellRule(feat) ??
+    getIncreasedAbilityFeatSpellRule(feat)
+  )
 }
 
 function hasOnlySpellChoices(

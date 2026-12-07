@@ -1270,6 +1270,90 @@ for (const [edition, core] of [
       await expect(page.getByText('Augury', { exact: true })).toBeVisible()
     }
   })
+
+  test(`${edition} Fey Touched uses the increased ability for both spells`, async ({ page }) => {
+    test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+    const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+    const printing =
+      edition === '2014'
+        ? { name: 'Fey Touched', source: 'TCE' }
+        : { name: 'Fey-Touched', source: 'XPHB' }
+    const feat = parseFeats(read('feats')).find(
+      ({ name, source }) => name === printing.name && source === printing.source,
+    )!
+    const spells = parseSpells(
+      read(`spells/spells-${core.toLowerCase()}`).spell.filter(({ name }: { name: string }) =>
+        ['Hex', 'Misty Step', 'Burning Hands'].includes(name),
+      ),
+      { sourceLookup: read('generated/gendata-spell-source-lookup') },
+    ) as GameData['spells']
+    const actor = makeCharacterFixture({
+      name: `Fey spell choices ${edition}`,
+      originSystem: edition,
+      allowedSources: [...new Set([core, printing.source])],
+      classProgression: [{ name: 'Fighter', source: core, levels: 4 }],
+    })
+    const acquired = applyCharacterCommandResult(
+      actor,
+      replaceBonusFeatSelectionsCommand(actor, actor.provenance, [feat]),
+    )
+    await page.goto('/')
+    await seedAppState(page, {
+      sourcePath: `fey-spell-source-${edition}`,
+      characters: [acquired],
+      gameData: {
+        ...MINIMAL_GAME_DATA,
+        feats: [feat],
+        spells,
+        sources: [
+          { abbreviation: 'PHB', name: 'Player’s Handbook (2014)', group: 'core', year: 2014 },
+          { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+          {
+            abbreviation: 'TCE',
+            name: 'Tasha’s Cauldron of Everything',
+            group: 'supplement',
+            year: 2020,
+          },
+        ],
+      },
+    })
+    await page.reload()
+    await selectCharacterFromHome(page, actor.name)
+    await page.goto('/#/feats?view=bonus')
+    await page.getByRole('button', { name: 'Complete setup', exact: true }).click()
+    const setup = page.getByRole('dialog', { name: `Configure: ${feat.name}` })
+    await expect(setup.getByRole('checkbox', { name: /^Burning Hands/ })).toHaveCount(0)
+    await setup.getByRole('checkbox', { name: /^Hex/ }).click()
+    await setup.getByRole('button', { name: 'Next', exact: true }).click()
+    await setup.getByRole('button', { name: 'Charisma', exact: true }).click()
+    await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+    await expect(setup).toBeHidden()
+    const save = page.getByRole('button', { name: 'Save character', exact: true })
+    await save.click()
+    await expect(save).toBeDisabled()
+    const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+    expect(saved.specialFeats?.[0]?.options).toEqual({
+      spells: [`Hex|${core}`],
+      abilityScore: 'cha',
+    })
+    await page.reload()
+    await selectCharacterFromHome(page, actor.name)
+    await page.goto('/#/spells')
+    for (const name of ['Misty Step', 'Hex']) {
+      const row = page.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) })
+      await expect(row.getByText(/once per long rest.*using a spell slot/i)).toBeVisible()
+    }
+
+    if (edition === '2024') {
+      await page.goto('/#/feats?view=bonus')
+      await page.getByRole('button', { name: 'Edit feat options', exact: true }).click()
+      await page.getByRole('button', { name: 'Continue', exact: true }).click()
+      await setup.getByRole('button', { name: 'Clear saved setup' }).click()
+      await expect(setup).toBeHidden()
+      await page.goto('/#/spells')
+      await expect(page.getByText('Misty Step', { exact: true })).toHaveCount(0)
+    }
+  })
 }
 
 test('Magic Connoisseur chooses the exact Magic Initiate copy in Feats', async ({ page }) => {

@@ -659,6 +659,201 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     }
   }, 20000)
 
+  it.each([
+    {
+      edition: '2014' as const,
+      core: 'PHB',
+      source: 'TCE',
+      name: 'Fey Touched',
+      shadow: 'Shadow Touched',
+    },
+    {
+      edition: '2024' as const,
+      core: 'XPHB',
+      source: 'XPHB',
+      name: 'Fey-Touched',
+      shadow: 'Shadow-Touched',
+    },
+  ])('$edition $name uses the selected increase for both school-restricted and fixed spells', async ({
+    edition,
+    core,
+    source,
+    name,
+    shadow,
+  }) => {
+    const allowedSources = [...new Set([core, source])]
+    const catalog = filterCharacterGameData(gameData, { originSystem: edition, allowedSources })
+    const lookups = buildGameDataLookups(catalog)
+    const feat = catalog.feats.find((row) => row.name === name && row.source === source)!
+    const neighbor = catalog.feats.find((row) => row.name === shadow && row.source === source)!
+    const prepared = edition === '2024'
+    const uid = (spell: string) => `${spell}|${core}`
+    const selected = uid('Hex')
+    const fixed = uid('Misty Step')
+    const configured = { abilityScore: 'cha', spells: [selected] }
+    const base = makeCharacterFixture({
+      originSystem: edition,
+      allowedSources,
+      background: '',
+      race: '',
+      abilityScores: {
+        strength: 10,
+        dexterity: 10,
+        constitution: 10,
+        intelligence: 10,
+        wisdom: 10,
+        charisma: 15,
+      },
+      classProgression: [{ name: 'Fighter', source: core, levels: 4 }],
+    })
+    const independent = applyCharacterCommandResult(
+      base,
+      setProfileSpells(
+        base,
+        base.provenance,
+        SPECIAL_SPELL_PROFILE_ID,
+        [],
+        [selected],
+        lookups.spellsByKey,
+      ),
+    )
+    const actor = applyCharacterCommandResult(
+      independent,
+      replaceBonusFeatSelectionsCommand(independent, independent.provenance, [feat]),
+    )
+    const target = { name, source, selectionKind: 'bonus' as const }
+    const context = (character: Character, current = lookups) =>
+      createCharacterCalculationContext(character, current, gameData.lookups)
+    const confirm = (character: Character, selections: FeatOptionSelections) =>
+      confirmFeatOptionsCommand(
+        character,
+        target,
+        getSavedFeatOptions(character, character.provenance, target) ?? {},
+        selections,
+        { effectiveCharacter: character, feats: catalog.feats, spells: catalog.spells, lookups },
+      )
+
+    expect(deriveFeatOptionSteps(feat)).toMatchObject([
+      { kind: 'spells', chooseFilter: 'level=1|school=E;D', requireUniquePrinting: true },
+      { kind: 'abilityScore', from: ['int', 'wis', 'cha'] },
+    ])
+    expect(getCoreFeatSpellRule(neighbor)).toMatchObject({
+      kind: 'increased-ability',
+      fixedReference: uid('Invisibility').toLowerCase(),
+      prepared,
+      spellChoice: { filter: { schools: ['I', 'N'] } },
+    })
+    expect(() => confirm(actor, { ...configured, spells: [uid('Burning Hands')] })).toThrow(
+      /ability choices/,
+    )
+    expect(() => confirm(actor, { ...configured, spellcastingAbility: 'wis' })).toThrow(
+      /ability choices/,
+    )
+    expect(() => confirm(actor, { ...configured, abilityScore: 'con' })).toThrow(/ability choices/)
+
+    const saved = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(actor, confirm(actor, configured)),
+    )
+    const calculated = context(saved)
+    expect(saved.specialFeats?.[0]?.options).toEqual(configured)
+    expect(calculated.abilityScores.total.charisma).toBe(16)
+    expect(calculated.featCastings).toMatchObject([
+      {
+        profile: {
+          castingAbility: 'cha',
+          spellsKnown: prepared ? [] : [fixed, selected],
+          preparedSpells: prepared ? [fixed, selected] : [],
+        },
+        detail: { spellcastingAbility: 'charisma', spellSaveDC: 13 },
+        spellUses: [fixed, selected].map((reference) => ({
+          reference,
+          allowsSpellSlots: true,
+          note: expect.stringMatching(/once per long rest.*using a spell slot/i),
+        })),
+      },
+    ])
+    const characterSheet = createCharacterSheetViewModel(saved, gameData.lookups!, lookups)
+    expect(characterSheet.spellRows.find(({ name }) => name === 'Misty Step')).toMatchObject({
+      prepared,
+      allowsSpellSlots: true,
+    })
+    const pdf = await PDFDocument.load(
+      await generateTestCharacterSheet(characterSheet, `${edition}-official`),
+    )
+    expect(
+      pdf
+        .getForm()
+        .getFields()
+        .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : [])),
+    ).toEqual(expect.arrayContaining(['Misty Step', 'Hex']))
+
+    const withoutFixed = {
+      ...lookups,
+      spellsByKey: Object.fromEntries(
+        Object.entries(lookups.spellsByKey).filter(([, spell]) => spell.name !== 'Misty Step'),
+      ),
+    }
+    expect(
+      context(saved, withoutFixed).featCastings[0]?.spellUses.map(({ reference }) => reference),
+    ).toEqual([selected])
+    const cleared = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(saved, confirm(saved, {})),
+    )
+    expect(context(cleared).abilityScores.total.charisma).toBe(15)
+    expect(context(cleared).featCastings).toEqual([])
+    expect(
+      context(cleared).character.spells.spellProfiles.find(
+        ({ id }) => id === SPECIAL_SPELL_PROFILE_ID,
+      )?.spellsKnown,
+    ).toEqual([selected])
+  }, 20000)
+
+  it('keeps an unrelated generic feat spell when its exact feat printing is offline', () => {
+    const catalog = filterCharacterGameData(gameData, {
+      originSystem: '2024',
+      allowedSources: ['XPHB', 'ABH'],
+    })
+    const lookups = buildGameDataLookups(catalog)
+    const feat = catalog.feats.find(
+      ({ name, source }) => name === 'Light Bringer' && source === 'ABH',
+    )!
+    const actor = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: ['XPHB', 'ABH'],
+      background: '',
+      race: '',
+      classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 4 }],
+    })
+    const acquired = applyCharacterCommandResult(
+      actor,
+      replaceBonusFeatSelectionsCommand(actor, actor.provenance, [feat]),
+    )
+    const target = { name: feat.name, source: feat.source, selectionKind: 'bonus' as const }
+    const saved = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        acquired,
+        confirmFeatOptionsCommand(
+          acquired,
+          target,
+          {},
+          { abilityScore: 'int', spellcastingClass: 'Cleric Cantrip', spells: ['Guidance|XPHB'] },
+          { effectiveCharacter: acquired, feats: catalog.feats, spells: catalog.spells, lookups },
+        ),
+      ),
+    )
+    const withoutFeat = buildGameDataLookups({
+      ...catalog,
+      feats: catalog.feats.filter((row) => row !== feat),
+    })
+    for (const data of [lookups, withoutFeat]) {
+      const calculation = createCharacterCalculationContext(saved, data, data)
+      expect(
+        calculation.character.spells.spellProfiles.find(({ id }) => id === SPECIAL_SPELL_PROFILE_ID)
+          ?.cantrips,
+      ).toContain('Guidance|XPHB')
+    }
+  })
+
   it('applies Arcana casting ability choices through fixed, selected, and prepared feat grants', () => {
     const allowedSources = ['XPHB', 'AU']
     const catalog = filterCharacterGameData(gameData, { allowedSources, originSystem: '2024' })
