@@ -256,8 +256,12 @@ export function mapCharacterSheet2024(
     checkboxFields[mapping.proficiency] = !!skill?.proficient
   }
 
+  const attackRows = [
+    ...viewModel.weaponRows,
+    ...(variant === 'official' ? (viewModel.damageCantripRows ?? []) : []),
+  ]
   for (let index = 0; index < CAPACITY.weapons; index += 1) {
-    const row = viewModel.weaponRows[index]
+    const row = attackRows[index]
     textFields[`Text_${61 + index}`] = row?.name ?? ''
     textFields[`Text_${67 + index}`] = row?.attackBonus ?? ''
     textFields[`Text_${73 + index}`] = row

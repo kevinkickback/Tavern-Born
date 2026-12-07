@@ -200,8 +200,14 @@ function getCapacityIssues(
     }
   } else {
     const capacity = CHARACTER_SHEET_CAPACITIES['2024']
+    const official = templateId === '2024-official'
     issues.push(
-      capacityIssue('weapons', 'Weapon attacks', viewModel.weaponRows.length, capacity.weapons),
+      capacityIssue(
+        'weapons',
+        official ? 'Weapons & Damage Cantrips' : 'Weapon attacks',
+        viewModel.weaponRows.length + (official ? (viewModel.damageCantripRows?.length ?? 0) : 0),
+        capacity.weapons,
+      ),
       capacityIssue(
         'spells',
         'Prepared spell rows',

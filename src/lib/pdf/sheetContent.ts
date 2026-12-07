@@ -164,16 +164,23 @@ export function planSheetContent(
   }
   const weaponRows = select(
     'weapons',
-    'Attacks',
-    [...vm.weaponRows].sort((a, b) => Number(b.active !== false) - Number(a.active !== false)),
+    template.id === '2024-official' ? 'Weapons & Damage Cantrips' : 'Attacks',
+    [
+      ...vm.weaponRows,
+      ...(template.id === '2024-official' ? (vm.damageCantripRows ?? []) : []),
+    ].sort((a, b) => Number(b.active !== false) - Number(a.active !== false)),
     capacity.weapons,
     (row, index) => ({
       id: row.id ?? `${row.name}:${index}`,
       name: row.name,
-      detail: row.active === false ? 'Not equipped' : 'Equipped / active',
+      detail: row.cantripCaster
+        ? `${row.cantripCaster} · ${row.attackBonus}`
+        : row.active === false
+          ? 'Not equipped'
+          : 'Equipped / active',
       text: [
         row.name,
-        `Attack ${row.attackBonus}`,
+        row.attackBonus.startsWith('DC ') ? row.attackBonus : `Attack ${row.attackBonus}`,
         `${row.damage} ${row.damageType}`,
         row.range,
         row.notes,
@@ -405,6 +412,7 @@ export function planSheetContent(
     viewModel: {
       ...vm,
       weaponRows,
+      damageCantripRows: undefined,
       actions,
       feats,
       magicItems,

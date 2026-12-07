@@ -12,6 +12,8 @@ import { fitPdfText } from './pdfTextLayout'
 import type { SheetOverflowSection } from './types'
 
 const COLUMNS = ['P5.ASnotes.Notes.Left', 'P5.ASnotes.Notes.Right'] as const
+// Keep a small gutter inside the printed rule when a reader substitutes Helvetica.
+const NOTES_RIGHT_GUTTER = 5
 
 /** Paginate by actual form geometry at a readable size, retaining every character. */
 export async function appendSheetNotes(
@@ -46,21 +48,21 @@ export async function appendSheetNotes(
   do {
     const textFields: Record<string, string> = {}
     for (const column of columns) {
-      const fits = (text: string) =>
-        !fitPdfText(
+      const fitColumn = (text: string) =>
+        fitPdfText(
           text,
           font,
-          column.width,
+          column.width - NOTES_RIGHT_GUTTER,
           column.height,
-          { min: 9, max: 9, multiline: true },
+          { min: 9, max: 9, multiline: true, preWrap: true },
           column.border,
-        ).truncated
+        )
       let low = 0
       // No column can hold thousands of words at 9 pt. Bound layout work for long books.
       let high = Math.min(remaining.length, 6000)
       while (low < high) {
         const middle = Math.ceil((low + high) / 2)
-        if (fits(remaining.slice(0, middle))) low = middle
+        if (!fitColumn(remaining.slice(0, middle)).truncated) low = middle
         else high = middle - 1
       }
       if (remaining && low === 0) throw new Error('The notes template has no readable text area.')
@@ -69,7 +71,7 @@ export async function appendSheetNotes(
         const boundary = Math.max(remaining.lastIndexOf('\n', cut), remaining.lastIndexOf(' ', cut))
         if (boundary > cut / 2) cut = boundary
       }
-      textFields[column.name] = remaining.slice(0, cut).trim()
+      textFields[column.name] = fitColumn(remaining.slice(0, cut).trim()).text
       const next = remaining.slice(cut).trimStart()
       const consumed = remaining.length - next.length
       for (const section of starts)

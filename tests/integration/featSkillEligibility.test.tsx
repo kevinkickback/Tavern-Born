@@ -28,6 +28,7 @@ import {
 } from '@/lib/character/commands/featCommands'
 import { canChangeFeatExpertise } from '@/lib/character/featExpertiseSelections'
 import { canChangeSkilledSkills, getSkilledSkillPool } from '@/lib/character/featSkillSelections'
+import { withoutSheetDescriptions } from '@/lib/pdf/characterSheetViewModel'
 import { ClassBuildChoiceEditor } from '@/pages/build/choices/ClassBuildChoiceEditor'
 import {
   CharacterEditingContext,
@@ -45,6 +46,7 @@ import {
 import { makeClassProficiencyFixture } from '../fixtures/classProficiencyFixtures'
 import { makeFixedSourceData } from '../fixtures/fixedProficiencyFixtures'
 import { manualExpertiseFixtureGrant } from '../fixtures/manualProficiency'
+import { createCurrentCharacterSheetViewModel } from '../fixtures/pdfTemplates'
 
 const skilled = JSON.parse(
   readFileSync('tests/fixtures/skilledFeatSources.json', 'utf8'),
@@ -322,6 +324,12 @@ test.each([
   expect(saved.feats[0].options).toBeUndefined()
   expect(saved.proficiencies.tools).toContain(tool)
   expect(saved.provenance.proficiencies.tools[tool.toLowerCase()]).toHaveLength(1)
+  const names = withoutSheetDescriptions(
+    createCurrentCharacterSheetViewModel(saved, { featsByKey: f.data.lookups!.featsByKey }),
+  )
+  expect(names.featChoiceSummaries).toEqual([
+    `Skilled proficiencies: Acrobatics, Athletics, ${tool}`,
+  ])
   expect(getSkilledSkillPool(saved, saved, f.target, f.data.feats)).toContain('acrobatics')
   const ordinary = { ...f.target, selectionKind: 'ordinary' as const }
   expect(getSkilledSkillPool(saved, saved, ordinary, f.data.feats)).not.toContain('acrobatics')

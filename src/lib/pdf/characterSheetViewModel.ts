@@ -11,9 +11,12 @@ import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRul
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getItemRulesEntries } from '@/lib/5etools/itemTypeEntries'
 import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
+import { getSavantSpellbookLabel } from '@/lib/5etools/savantSpellbookRules'
+import { decodeSelectedFeatureSpellAddress } from '@/lib/5etools/selectedFeatureSpellIdentity'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { getNativeWarlockPatronFeatureOwner } from '@/lib/5etools/warlockPatronFeatureSource'
+import { toAbilityAbbrev } from '@/lib/calculations/abilityNames'
 import { type AbilityName, formatModifier } from '@/lib/calculations/abilityScores'
 import { computeEffectiveCharacterArmorClass } from '@/lib/calculations/armorClass'
 import { getEffectiveCarryCapacity } from '@/lib/calculations/carryingCapacity'
@@ -78,12 +81,15 @@ import {
 } from '@/lib/character/classicBackgroundFeatAuthority'
 import {
   getFeatOptionOwnerKey,
+  getFeatOptionSourceTag,
+  isSameFeatOptionSource,
   isSameGrantSource,
 } from '@/lib/character/commands/featCommandIdentity'
 import { getCompanionSelectionStates } from '@/lib/character/companionSelections'
 import { isDeclaredRevisedInvocationOption } from '@/lib/character/declaredInvocationPrerequisites'
 import { getEffectiveClassChoiceFeatureRoutes } from '@/lib/character/effectiveClassChoiceFeatures'
 import { getCurrentEldritchAdepts } from '@/lib/character/eldritchAdept'
+import { hasCurrentFeatCastingOwner } from '@/lib/character/featCastingOwner'
 import { getCurrentOriginFeatGrants } from '@/lib/character/featPrerequisiteEvidence'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import {
@@ -91,7 +97,10 @@ import {
   summarizeFeatureOptionSelectionGroups,
 } from '@/lib/character/featureOptionSelections'
 import { getCurrentFightingInitiates } from '@/lib/character/fightingInitiate'
-import { isManagedClassSpellProfile } from '@/lib/character/managedClassSpellIdentity'
+import {
+  getManagedClassSpellFeatureLabel,
+  isManagedClassSpellProfile,
+} from '@/lib/character/managedClassSpellIdentity'
 import type { ManagedClassSpellStatus } from '@/lib/character/managedClassSpells'
 import { getManeuverGrants } from '@/lib/character/maneuverGrants'
 import { getCurrentMartialAdepts } from '@/lib/character/martialAdept'
@@ -119,7 +128,10 @@ import {
   isExactOriginFeatChoice,
   isRevisedMagicInitiate,
 } from '@/lib/provenance/featSelectionIdentity'
-import { toDisplayName } from '@/lib/provenance/normalization'
+import { normalizeKey, normalizeOwnerIdentity, toDisplayName } from '@/lib/provenance/normalization'
+import { getSelectedRaceAbilityChoices, isSelectedRaceOwner } from '@/lib/provenance/raceOwnership'
+import { resolveRaceAsiChoicesInLedger } from '@/lib/provenance/resolveRaceAsiChoices'
+import type { SourceTag } from '@/lib/provenance/types'
 import type {
   Background5e,
   Class5e,
@@ -158,6 +170,7 @@ export interface CharacterSheetLookupSet extends EntityLookupSet {
 interface CharacterSheetWeaponRow {
   id?: string
   active?: boolean
+  cantripCaster?: string
   name: string
   attackBonus: string
   damage: string
@@ -220,6 +233,7 @@ export interface CharacterSheetViewModel {
   equipmentForSheet?: Equipment[]
   character: Character
   feats: Array<Feat & { selectedBenefit?: string }>
+  featChoiceSummaries?: readonly string[]
   level: number
   classSummary: string
   subclassSummary: string
@@ -243,6 +257,7 @@ export interface CharacterSheetViewModel {
   classResourceSummary?: string
   managedFeatureDescriptions?: ReadonlyMap<string, string>
   weaponRows: CharacterSheetWeaponRow[]
+  damageCantripRows?: CharacterSheetWeaponRow[]
   actions: CharacterAction[]
   spellRows: CharacterSheetSpellRow[]
   spellcastingPages: Array<{
@@ -297,8 +312,9 @@ export interface CharacterSheetViewModel {
 }
 
 function getClassSummary(character: Character): string {
-  return getCharacterClassEntries(character)
-    .map((entry) => entry.name)
+  const entries = getCharacterClassEntries(character)
+  return entries
+    .map((entry) => (entries.length > 1 ? `${entry.name} ${entry.levels}` : entry.name))
     .join(' / ')
 }
 
@@ -356,11 +372,43 @@ function buildVisionSummary(senses: readonly { type: string; range?: number }[])
     .join(', ')
 }
 
+function getSheetProficiencyChoices(character: Character, owns: (tag: SourceTag) => boolean) {
+  return (['skills', 'tools', 'languages'] as const).flatMap((domain) => {
+    const selected = character.proficiencies[domain].filter((name) =>
+      character.provenance.proficiencies[domain][normalizeKey(name)]?.some(
+        (tag) => tag.grantType === 'choice' && owns(tag),
+      ),
+    )
+    const label = { skills: 'Skill', tools: 'Tool', languages: 'Language' }[domain]
+    return selected.length
+      ? [`${label} choices: ${selected.map(formatProficiencyLabel).join(', ')}`]
+      : []
+  })
+}
+
 function buildRacialTraitsSummary(
   character: Character,
   mergedRace?: Race5e,
   descriptions = true,
 ): string {
+  const choices =
+    mergedRace && !mergedRace.sourceIdentityConflict
+      ? getSheetProficiencyChoices(character, (tag) => isSelectedRaceOwner(tag, character))
+      : []
+  if (mergedRace && !mergedRace.sourceIdentityConflict && character.originSystem !== '2024') {
+    const ledger = resolveRaceAsiChoicesInLedger(
+      character,
+      character.provenance,
+      character.raceAsiChoices ?? [],
+    )
+    const abilities = getSelectedRaceAbilityChoices(ledger, character).flatMap(
+      ({ selected, amount }) =>
+        amount
+          ? selected.map((name) => `${formatProficiencyLabel(name)} ${formatModifier(amount)}`)
+          : [],
+    )
+    if (abilities.length) choices.push(`Ability score choices: ${abilities.join(', ')}`)
+  }
   const provenanceFeatures = character.provenance?.features ?? {}
   const racialFeatureNames = new Set(
     Object.entries(provenanceFeatures)
@@ -373,25 +421,50 @@ function buildRacialTraitsSummary(
     racialFeatureNames.has(feature.name),
   )
   if (racialFeatures.length > 0) {
-    return racialFeatures
+    const traits = racialFeatures
       .map((feature) => {
         const body = descriptions ? feature.description?.trim() : ''
         return body ? `${feature.name}: ${body}` : feature.name
       })
       .join('\n\n')
+    return [...choices, traits].filter(Boolean).join('\n\n')
   }
   if (mergedRace) {
     const traits = getRaceTraits(mergedRace)
     if (traits.length > 0) {
-      return traits
+      const details = traits
         .map((trait) => {
           const text = descriptions ? renderEntriesToText(trait.entries) : ''
           return text ? `${trait.name}: ${text}` : trait.name
         })
         .join('\n\n')
+      return [...choices, details].filter(Boolean).join('\n\n')
     }
   }
-  return character.race || ''
+  return [...choices, character.race].filter(Boolean).join('\n\n')
+}
+
+function getSheetBackgroundChoices(
+  character: Character,
+  background: Background5e | undefined,
+  bonuses: CharacterCalculationContext['abilityScores']['backgroundBonuses'],
+) {
+  if (!background || background.sourceIdentityConflict) return []
+  const choices = getSheetProficiencyChoices(
+    character,
+    (tag) =>
+      tag.sourceType === 'background' &&
+      normalizeOwnerIdentity(tag.sourceName) === normalizeOwnerIdentity(background.name) &&
+      normalizeOwnerIdentity(tag.sourceRef) === normalizeOwnerIdentity(background.source),
+  )
+  const abilities = Object.entries(bonuses).map(
+    ([name, amount]) => `${formatProficiencyLabel(name)} ${formatModifier(amount)}`,
+  )
+  if (abilities.length) choices.push(`Ability score choices: ${abilities.join(', ')}`)
+  return choices.map((choice) => {
+    const text = `${background.name} — ${choice}`
+    return { text, compactText: text }
+  })
 }
 
 function getBackgroundFeature(
@@ -492,7 +565,7 @@ export function withoutSheetDescriptions(vm: CharacterSheetViewModel): Character
     ...vm,
     racialTraitsSummary: buildRacialTraitsSummary(vm.character, vm.mergedRace, false),
     ...buildFeatureSummaries(vm, false),
-    featsSummary: vm.feats.map(formatSheetFeatName).join('\n'),
+    featsSummary: buildSheetFeatSummary(vm.feats, vm.featChoiceSummaries, false),
     feats: vm.feats.map((feat) => ({ ...feat, description: '' })),
     magicItems: vm.magicItems.map((item) => ({ ...item, description: '' })),
     equipmentForSheet: (vm.equipmentForSheet ?? vm.character.equipment).map((item) => ({
@@ -660,6 +733,108 @@ function buildWeaponRows(actions: readonly CharacterAction[]): CharacterSheetWea
         description: action.description,
       }
     })
+}
+
+function getDamageCantripDice(spell: Spell5e, level: number, damageType: string) {
+  const dice = spell.scalingLevelDice
+  if (!dice || typeof dice !== 'object' || !('label' in dice) || !('scaling' in dice)) return
+  if (typeof dice.label !== 'string' || normalizeKey(dice.label) !== `${damageType} damage`) return
+  if (!dice.scaling || typeof dice.scaling !== 'object' || Array.isArray(dice.scaling)) return
+  const scaling = Object.entries(dice.scaling)
+  if (
+    !scaling.some(([threshold]) => threshold === '1') ||
+    scaling.some(
+      ([threshold, value]) =>
+        !/^\d+$/.test(threshold) || typeof value !== 'string' || !/^[1-9]\d*d[1-9]\d*$/.test(value),
+    )
+  )
+    return
+  const tier = scaling
+    .filter(([threshold]) => Number(threshold) <= level)
+    .sort(([a], [b]) => Number(b) - Number(a))[0]
+  return typeof tier?.[1] === 'string' ? tier[1] : undefined
+}
+
+function buildDamageCantripRows(
+  profiles: Character['spells']['spellProfiles'],
+  sources: readonly CharacterSheetSpellcastingSource[],
+  spellsByKey: Readonly<Record<string, Spell5e>>,
+  level: number,
+): CharacterSheetWeaponRow[] {
+  const byReference = new Map<
+    string,
+    Map<string, { row: CharacterSheetWeaponRow; caster: string; source: string }>
+  >()
+  const referencesByName = new Map<string, Set<string>>()
+  for (const profile of profiles) {
+    const caster = sources.find(({ profileId }) => profileId === profile.id)
+    if (!caster) continue
+    for (const reference of profile.cantrips) {
+      const spell = resolveSpellReference(reference, spellsByKey)
+      if (!spell || spell.level !== 0 || spell.sourceIdentityConflict) continue
+      const types = spell.damageInflict
+      const type = Array.isArray(types) && types.length === 1 ? types[0] : undefined
+      if (typeof type !== 'string') continue
+      const damageType = Object.values(DAMAGE_TYPE_LABELS).find(
+        (label) => normalizeKey(label) === normalizeKey(type),
+      )
+      if (!damageType) continue
+      const attacks = spell.spellAttack
+      const saves = spell.savingThrow
+      const attack = Array.isArray(attacks) && attacks.length === 1 ? attacks[0] : undefined
+      const save =
+        Array.isArray(saves) && saves.length === 1 && typeof saves[0] === 'string'
+          ? toAbilityAbbrev(saves[0])
+          : null
+      const attackBonus = caster.spellAttackBonus
+      const dc = caster.spellSaveDC
+      const isAttack = (attack === 'M' || attack === 'R') && !saves && attackBonus != null
+      const isSave = save && !attacks && dc != null
+      const damage = getDamageCantripDice(spell, level, normalizeKey(damageType))
+      if (!damage || (!isAttack && !isSave)) continue
+      const check = isAttack ? formatModifier(attackBonus) : `DC ${dc}`
+      const range = formatRange(spell.range)
+      const mode = isSave ? `${save.toUpperCase()} save` : ''
+      const key = getSpellReferenceKey(reference)
+      const variants = byReference.get(key) ?? new Map()
+      const name = normalizeKey(spell.name)
+      const printings = referencesByName.get(name) ?? new Set()
+      printings.add(key)
+      referencesByName.set(name, printings)
+      if (!variants.has(profile.id)) {
+        variants.set(profile.id, {
+          caster: caster.sourceName,
+          source: spell.source,
+          row: {
+            id: `cantrip:${key}:${profile.id}`,
+            name: spell.name,
+            active: true,
+            cantripCaster: caster.sourceName,
+            attackBonus: check,
+            damage,
+            damageType,
+            range: '',
+            notes: [mode, range].filter(Boolean).join(', '),
+            description: '',
+          },
+        })
+      }
+      byReference.set(key, variants)
+    }
+  }
+  return [...byReference.values()].flatMap((variants) =>
+    [...variants.values()].map(({ row, caster, source }) => {
+      const multiplePrintings = (referencesByName.get(normalizeKey(row.name))?.size ?? 0) > 1
+      const name = multiplePrintings ? `${row.name} (${source})` : row.name
+      return variants.size === 1
+        ? { ...row, name }
+        : {
+            ...row,
+            name,
+            notes: [caster, row.notes].filter(Boolean).join(', '),
+          }
+    }),
+  )
 }
 
 function spellProfileReferences(profile: Character['spells']['spellProfiles'][number]) {
@@ -911,6 +1086,80 @@ const ORIGIN_FEAT_OWNERS = new Set(['race', 'subrace', 'background'])
 
 export function formatSheetFeatName(feat: CharacterSheetViewModel['feats'][number]) {
   return feat.selectedBenefit ? `${feat.name} (${feat.selectedBenefit})` : feat.name
+}
+
+function buildSheetFeatSummary(
+  feats: CharacterSheetViewModel['feats'],
+  choices: readonly string[] = [],
+  descriptions = true,
+): string {
+  const rules = feats.map((feat) => {
+    const body = descriptions && feat.description?.trim()
+    const name = formatSheetFeatName(feat)
+    return body ? `${name}: ${body}` : name
+  })
+  return [...choices, ...rules].join(descriptions ? '\n\n' : '\n')
+}
+
+function getSheetFeatChoiceSummaries(
+  character: Character,
+  lookups: EntityLookupSet,
+  castings: CharacterCalculationContext['featCastings'],
+): string[] {
+  const proficiencyChoices = getFeatSetupOwners(
+    character,
+    lookups.featExpertiseFeats ?? Object.values(lookups.featsByKey ?? {}),
+  ).flatMap((owner) => {
+    const { options, target } = owner
+    if (!options || (!options.skills?.length && !options.tools?.length)) return []
+    if (!hasCurrentFeatCastingOwner(character, owner, lookups)) return []
+    const expected = getFeatOptionSourceTag(target)
+    const applied = (['skills', 'tools'] as const).flatMap((domain) =>
+      (options[domain] ?? []).filter((name) =>
+        character.provenance.proficiencies[domain][normalizeKey(name)]?.some(
+          (tag) => tag.grantType === 'choice' && isSameFeatOptionSource(tag, expected),
+        ),
+      ),
+    )
+    const origin = owner.provider?.sourceName ?? (target.provenanceChoiceId ? owner.label : '')
+    const label = origin ? `${target.name} (${origin})` : target.name
+    return applied.length
+      ? [`${label} proficiencies: ${applied.map(formatProficiencyLabel).join(', ')}`]
+      : []
+  })
+  return [
+    ...proficiencyChoices,
+    ...castings.flatMap(({ profile, detail }) => {
+      const spells = [...new Set(spellProfileReferences(profile))].map((reference) =>
+        formatProficiencyLabel(reference.split('|')[0]),
+      )
+      const ability = detail.spellcastingAbility
+        ? ` (${formatProficiencyLabel(detail.spellcastingAbility)})`
+        : ''
+      return spells.length ? [`${profile.label} spells${ability}: ${spells.join(', ')}`] : []
+    }),
+  ]
+}
+
+function getSheetFeatureSpellChoices(statuses: readonly ManagedClassSpellStatus[]) {
+  const groups = new Map<string, { label: string; spells: Set<string> }>()
+  for (const { active, choice, supersededAt } of statuses) {
+    if (!active || supersededAt !== undefined) continue
+    const { slot, target } = choice
+    const label =
+      slot[1] === 'feature-cantrip'
+        ? (getManagedClassSpellFeatureLabel(slot) ??
+          decodeSelectedFeatureSpellAddress(slot[2])?.[2])
+        : getSavantSpellbookLabel(slot)
+    if (!label) continue
+    const group = groups.get(slot[2]) ?? { label: formatProficiencyLabel(label), spells: new Set() }
+    group.spells.add(target.name)
+    groups.set(slot[2], group)
+  }
+  return [...groups.values()].map(({ label, spells }) => {
+    const text = `${label} spell choices: ${[...spells].join(', ')}`
+    return { text, compactText: text }
+  })
 }
 
 function getSheetFeats(
@@ -1370,6 +1619,14 @@ export function projectCharacterSheetViewModel(
   const featureOptionSummaries = summarizeFeatureOptionSelectionGroups(
     optionStates.filter((state) => !state.revisedInvocations),
   )
+  featureOptionSummaries.push(
+    ...getSheetBackgroundChoices(
+      character,
+      background,
+      calculationContext.abilityScores.backgroundBonuses,
+    ),
+    ...getSheetFeatureSpellChoices(calculationContext.managedClassSpellStatuses),
+  )
   const proficiencyCheckNotes = getProficiencyCheckNoteRows(
     calculationContext.effects.sourceDeclarations,
     calculationContext.effects.resolutionContext,
@@ -1522,6 +1779,7 @@ export function projectCharacterSheetViewModel(
   }
   const backstorySummary = buildBackstorySummary(character)
   const languageLabels = character.proficiencies.languages.map(formatProficiencyLabel)
+  const featChoiceSummaries = getSheetFeatChoiceSummaries(character, primaryLookups, featCastings)
   const languagesSummary = languageLabels.join(', ')
   const personalitySummary = buildLabeledSummary([
     ['Personality', character.details.personalityTraits || character.details.personality],
@@ -1534,6 +1792,7 @@ export function projectCharacterSheetViewModel(
     ...featureSummaryModel,
     ...buildFeatureSummaries(featureSummaryModel),
     feats,
+    featChoiceSummaries,
     level,
     classSummary: getClassSummary(character),
     subclassSummary: getSubclassSummary(character),
@@ -1600,6 +1859,12 @@ export function projectCharacterSheetViewModel(
       }
     }),
     weaponRows: buildWeaponRows(actions),
+    damageCantripRows: buildDamageCantripRows(
+      spellProfiles,
+      spellcastingSources,
+      primaryLookups.spellsByKey ?? {},
+      level,
+    ),
     actions,
     spellRows: buildSpellRows(
       spellProfiles,
@@ -1660,13 +1925,7 @@ export function projectCharacterSheetViewModel(
     })(),
     languageLabels,
     languagesSummary,
-    featsSummary: feats
-      .map((feat) => {
-        const body = feat.description?.trim()
-        const name = formatSheetFeatName(feat)
-        return body ? `${name}: ${body}` : name
-      })
-      .join('\n\n'),
+    featsSummary: buildSheetFeatSummary(feats, featChoiceSummaries),
     customOrganizationName:
       character.details.organizationSelectionKey === CUSTOM_ORGANIZATION_KEY
         ? toPdfPlainText(character.details.organizationCustomName).trim()

@@ -492,7 +492,7 @@ describe('characterSheetPdf', () => {
     expect(map.textFields.Text_1).toBe('Aria Stormborn')
     expect(map.textFields.Text_2).toBe('Outlander')
     expect(map.textFields.Text_3).toBe('Elf (Wood)')
-    expect(map.textFields.Text_4).toBe('Ranger / Fighter')
+    expect(map.textFields.Text_4).toBe('Ranger 3 / Fighter 1')
     expect(map.textFields.Text_5).toBe('')
     expect(map.textFields.Text_6).toBe('4')
     expect(map.textFields.Text_229).toBe('Chaotic Good')
@@ -1240,6 +1240,67 @@ describe('characterSheetPdf', () => {
 
     expect(map.textFields['Spell save DC 1']).toBe('15')
     expect(map.textFields['Spell save DC 2']).toBe('')
+  })
+
+  test('the 2024 official attack table scales cantrips by total level and keeps each casting check', () => {
+    const fixture = makeManagedClassSpellFixtures()
+    const source = 'XPHB'
+    const wizard = { name: 'Wizard', source, levels: 4 }
+    const sorcerer = { name: 'Sorcerer', source, levels: 1 }
+    const bolt = { name: 'Fire Bolt', source }
+    const character = authorManagedClassSpellFixture(
+      makeCharacterFixture({
+        originSystem: '2024',
+        classProgression: [wizard, sorcerer],
+        abilityScores: {
+          strength: 10,
+          dexterity: 10,
+          constitution: 10,
+          intelligence: 18,
+          wisdom: 10,
+          charisma: 14,
+        },
+      }),
+      fixture,
+      [
+        { owner: wizard, domain: 'class-cantrip', gain: 1, targets: [bolt] },
+        { owner: sorcerer, domain: 'class-cantrip', gain: 1, targets: [bolt] },
+      ],
+    )
+    const vm = createCurrentCharacterSheetViewModel(character, fixture.lookups)
+    const plan = planSheetContent(vm, '2024-official', {})
+    const selected = plan.groups.find(({ id }) => id === 'weapons')
+    expect(selected?.selected).toHaveLength(2)
+    expect(new Set(selected?.selected).size).toBe(2)
+    expect(selected?.entries.map(({ detail }) => detail)).toEqual(['Wizard · +7', 'Sorcerer · +5'])
+    const official = mapCharacterSheetViewModel(plan.viewModel, '2024-official').textFields
+    expect(official).toMatchObject({
+      Text_61: 'Fire Bolt',
+      Text_62: 'Fire Bolt',
+      Text_67: '+7',
+      Text_68: '+5',
+      Text_73: '2d10 Fire',
+      Text_74: '2d10 Fire',
+      Text_79: expect.stringContaining('Wizard'),
+      Text_80: expect.stringContaining('Sorcerer'),
+    })
+    const wizardCantrip = selected?.selected[0]
+    if (!wizardCantrip) throw new Error('Expected the Wizard cantrip in the attack chooser')
+    const reselected = planSheetContent(
+      createCurrentCharacterSheetViewModel(
+        { ...character, classProgression: [wizard] },
+        fixture.lookups,
+      ),
+      '2024-official',
+      { weapons: [wizardCantrip] },
+    )
+    expect(reselected.groups.find(({ id }) => id === 'weapons')?.selected).toEqual([wizardCantrip])
+    expect(mapCharacterSheetViewModel(vm, '2024-custom').textFields.Text_61).toBe('')
+    const removed = createCharacterSheetViewModel(character, fixture.lookups, {
+      ...fixture.lookups,
+      spellsByKey: buildSpellLookup(fixture.spells.filter((spell) => spell.source !== source)),
+    })
+    expect(mapCharacterSheetViewModel(removed, '2024-official').textFields.Text_61).toBe('')
   })
 
   test('2014 Spell save DC empty for non-spellcasting class', () => {
