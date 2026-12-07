@@ -14,25 +14,14 @@
 
 ## ✨ Features
 
-Create and edit characters, browse the bundled rules, and export PDFs offline.
-
-### Build and advance a character
-
-- **Choose rules per character.** Build for 5e (2014) or 5.5e (2024) with included SRD material and optional 5etools-compatible data you supply. Revised characters can use Origin feats and Weapon Mastery where their choices grant them.
-- **Create a character step by step.** Pick a race or species, class, and background, then set ability scores with point buy, standard array, or manual entry for rolled or custom scores.
-- **Plan the next level.** Preview class gains before leveling up or multiclassing. Choose subclasses, feats, and ability score improvements when they become available. Use fixed hit point gains, roll, or enter a result.
-- **Review the build.** Overview puts key stats and pending choices in one place. The Build page brings your selections and saved change history together.
-
-### Set up spells and equipment
-
-- **Spellcasting.** Browse class spell lists, build a Wizard spellbook, choose prepared spells, and review spell slots for multiclass characters.
-- **Equipment.** Pick starting gear, equip weapons and armor, and review carrying weight, attunement, and currency.
-
-### Organize and export your characters
-
-- **Modern desktop interface.** Choose light or dark mode, customize the accent color, and adjust the interface scale.
-- **Character library.** Find, favorite, or duplicate characters. Import and export individual characters or back up the whole library.
-- **Rules and PDF sheets.** Look up rules in the Compendium, personalize your character's portrait and details, and preview and export a PDF. Choose from several layouts, including D&D Beyond, with extra pages where the template supports them.
+- **Offline use.** Create characters, browse bundled rules, and export PDFs.
+- **Two rulesets.** Choose 5e (2014) or 5.5e (2024) for each character.
+- **Guided creation.** Choose a race or species, class, and background, then assign ability scores.
+- **Leveling and multiclassing.** Preview class gains, choose feats or ability score increases, and review build history.
+- **Spells and equipment.** Set up spellbooks, prepared spells, and gear.
+- **Character library.** Find, favorite, duplicate, and back up characters.
+- **Modern desktop interface.** Customize the theme, accent color, and interface scale.
+- **PDF templates.** Export character sheets in several layouts, including D&D Beyond.
 
 ## 📸 Screenshots
 
