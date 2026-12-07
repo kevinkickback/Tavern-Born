@@ -18,6 +18,7 @@
   },
   "main": "dist-electron/main.js",
   "scripts": {
+    "version": "node scripts/update-readme-version.mjs",
     "dev": "vite --config config/vite.config.ts",
     "build": "tsc -b && vite build --config config/vite.config.ts",
     "generate:test-fixtures": "node scripts/generate-full-coverage-character-fixtures.mjs",
