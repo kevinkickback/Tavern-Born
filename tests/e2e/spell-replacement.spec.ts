@@ -537,18 +537,21 @@ test('revised Sorcerer can independently swap a cantrip and a leveled spell at t
     await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
   }
   await swap('Replace a spell', 'Magic Missile (XPHB)', 'Scorching Ray')
+  await swap('Replace a cantrip', 'Fire Bolt (XPHB)', 'Ray of Frost')
   const spellRow = replacements.getByRole('group', { name: 'Replace a spell', exact: true })
   const regularViewport = page.viewportSize()
   await page.setViewportSize({ width: 400, height: 740 })
-  const clearReplacement = spellRow.getByRole('button', { name: 'Clear replacement' })
+  const clearReplacement = spellRow.getByRole('button', { name: 'Clear', exact: true })
   await expect(clearReplacement).toBeInViewport({ ratio: 1 })
   await clearReplacement.click()
   await expect(outgoing).toBeFocused()
   await expect(outgoing).toHaveValue('')
   await expect(spellRow).toBeHidden()
+  await expect(
+    replacements.getByRole('group', { name: 'Replace a cantrip', exact: true }),
+  ).toContainText('Ray of Frost')
   if (regularViewport) await page.setViewportSize(regularViewport)
   await swap('Replace a spell', 'Magic Missile (XPHB)', 'Scorching Ray')
-  await swap('Replace a cantrip', 'Fire Bolt (XPHB)', 'Ray of Frost')
   await replacements.getByRole('button', { name: 'Finish', exact: true }).click()
   await expect(replacements).toBeHidden()
   await wizard.getByRole('button', { name: 'Review level' }).click()

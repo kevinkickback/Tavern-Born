@@ -38,6 +38,7 @@ import { SpellsPage } from '@/pages/spells/SpellsPage'
 import {
   CharacterEditingContext,
   createCharacterEditingDraft,
+  useEditingCharacter,
 } from '@/store/characterEditingContext'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -468,6 +469,104 @@ describe('Class spell Finish and current-state adapter', () => {
     expect(screen.getByRole('button', { name: 'Prepare Shield', pressed: false })).toBeTruthy()
   })
 
+  test('Level Up cancels a pending single swap and can undo a finished draft swap', async () => {
+    const owner = { name: 'Sorcerer', source: 'XPHB', levels: 3 }
+    const character = authorManagedClassSpellFixture(
+      makeCharacterFixture({
+        originSystem: '2024',
+        allowedSources: ['XPHB'],
+        classProgression: [{ ...owner, subclass: 'Draconic Sorcery', subclassSource: 'XPHB' }],
+      }),
+      fixture,
+      [
+        {
+          owner,
+          domain: 'class-known',
+          gain: 1,
+          targets: [{ name: 'Shield', source: 'XPHB' }],
+        },
+        {
+          owner,
+          domain: 'class-known',
+          gain: 2,
+          targets: [{ name: 'Magic Missile', source: 'XPHB' }],
+        },
+      ],
+    )
+    install(character)
+    const data = {
+      ...makeBundledClassCastingLayer('class/class-sorcerer.json'),
+      spells: fixture.spells,
+    }
+    useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
+    const draft = createCharacterEditingDraft(character)
+    function LevelChoices() {
+      const current = useEditingCharacter()!
+      return <GuidedLevelChoices character={current} entry={current.classProgression[0]} />
+    }
+    render(
+      <CharacterEditingContext.Provider value={draft}>
+        <LevelChoices />
+      </CharacterEditingContext.Provider>,
+    )
+    const open = () => fireEvent.click(screen.getByRole('button', { name: 'Choose spell' }))
+    const dialogName = 'Sorcerer spells at level 3'
+    const replacementDialog = () => within(screen.getByRole('dialog', { name: dialogName }))
+    const selectOutgoing = (name: string) => {
+      const dialog = replacementDialog()
+      const { value } = dialog.getByRole<HTMLOptionElement>('option', { name })
+      fireEvent.change(dialog.getByRole('combobox', { name: 'Replace a spell' }), {
+        target: { value },
+      })
+    }
+    const chooseReplacement = async () => {
+      selectOutgoing('Magic Missile (XPHB)')
+      fireEvent.click(replacementDialog().getByRole('button', { name: 'Choose spell' }))
+      const picker = within(screen.getByRole('dialog', { name: 'Choose a replacement spell' }))
+      fireEvent.change(picker.getByRole('textbox', { name: /Search/ }), {
+        target: { value: 'Scorching Ray' },
+      })
+      fireEvent.click(await picker.findByText('Scorching Ray', { exact: true }))
+      fireEvent.click(picker.getByRole('button', { name: 'Confirm' }))
+      return within(await screen.findByRole('dialog', { name: dialogName }))
+    }
+
+    open()
+    const dialog = replacementDialog()
+    expect(dialog.getAllByRole('combobox')).toHaveLength(1)
+    expect(dialog.getByRole('option', { name: 'Shield (XPHB)' })).toBeTruthy()
+    expect(dialog.queryByRole('option', { name: 'Keep original spell' })).toBeNull()
+    const pending = await chooseReplacement()
+    expect(pending.getByText('Scorching Ray (XPHB)')).toBeTruthy()
+    expect(pending.queryByRole('button', { name: /^Clear\b/ })).toBeNull()
+    fireEvent.click(pending.getByRole('button', { name: 'Cancel' }))
+    expect(draft.getState().activeCharacter).toBe(character)
+
+    open()
+    expect(replacementDialog().getByRole('combobox', { name: 'Replace a spell' })).toHaveProperty(
+      'value',
+      '',
+    )
+    fireEvent.click((await chooseReplacement()).getByRole('button', { name: 'Finish' }))
+    const swapped = draft.getState().activeCharacter!
+    expect(swapped.spells.spellProfiles[0].spellsKnown).toContain('Scorching Ray|XPHB')
+    open()
+    expect(replacementDialog().getByText('Scorching Ray (XPHB)')).toBeTruthy()
+    expect(replacementDialog().queryByRole('button', { name: /^Clear\b/ })).toBeNull()
+    selectOutgoing('Shield (XPHB)')
+    selectOutgoing('Keep original spell')
+    fireEvent.click(replacementDialog().getByRole('button', { name: 'Cancel' }))
+    expect(draft.getState().activeCharacter).toBe(swapped)
+
+    open()
+    selectOutgoing('Keep original spell')
+    fireEvent.click(replacementDialog().getByRole('button', { name: 'Finish' }))
+    const restored = draft.getState().activeCharacter!
+    expect(restored.spells.spellProfiles[0].spellsKnown).toContain('Magic Missile|XPHB')
+    expect(restored.spells.spellProfiles[0].spellsKnown).not.toContain('Scorching Ray|XPHB')
+    expect(useCharacterStore.getState().activeCharacter).toBe(character)
+  })
+
   test.skipIf(!existsSync('data/class/class-sorcerer.json'))(
     'classic Sorcerer replaces a bonus spell from the level dialog',
     async () => {
@@ -546,7 +645,11 @@ describe('Class spell Finish and current-state adapter', () => {
       )
       reopen()
       const focusOutgoing = vi.spyOn(screen.getByLabelText('Psionic Spells replacement'), 'focus')
-      fireEvent.click(screen.getByRole('button', { name: 'Clear replacement' }))
+      fireEvent.click(
+        within(screen.getByRole('group', { name: /Psionic Spells/ })).getByRole('button', {
+          name: 'Clear',
+        }),
+      )
       expect(focusOutgoing).toHaveBeenCalled()
       fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
       const restored = characterPersistenceSchema.parse(

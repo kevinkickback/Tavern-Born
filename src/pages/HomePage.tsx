@@ -84,6 +84,7 @@ import {
 import { getTotalCharacterLevel } from '@/lib/characterUtils'
 import { getReadinessFocus } from '@/lib/navigation/readinessFocus'
 import { resolvePortraitSrc } from '@/lib/portraitConstants'
+import { isPreV1CharacterSave } from '@/lib/schema/characterSchemaVersion'
 import { dismissConfirmation, isConfirmationDismissed } from '@/lib/storage/hints'
 import { cn } from '@/lib/utils'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
@@ -948,6 +949,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
       {showCompatibilityDialog && (
         <UnsupportedCharactersDialog
           count={unsupportedCharacters.length}
+          hasPreV1Saves={unsupportedCharacters.some(isPreV1CharacterSave)}
           onExport={handleExportUnsupportedCharacters}
           isPending={isLibraryPending}
           onAcknowledge={() => runLibraryAction(dismissUnsupportedCharacters, reportLibraryError)}
