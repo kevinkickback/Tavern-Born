@@ -10,7 +10,7 @@ import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import {
   createPdfAssetLoader,
   getCharacterSheetAssetPlan,
-  PDF_2014_ASSETS,
+  PDF_PAGE_ASSETS,
 } from '@/lib/pdf/characterSheetAssets'
 import { getOptionalCharacterSheetPages } from '@/lib/pdf/characterSheetPages'
 import { getPdfExportPreflight } from '@/lib/pdf/exportPreflight'
@@ -36,6 +36,156 @@ async function generate(
 }
 
 describe('optional PDF pages', () => {
+  test('Beyond writes editable feature and profile pages and paginates a large spell level', async () => {
+    const vm = blank()
+    vm.character.details.backstory = 'A quiet history.'
+    vm.backstorySummary = 'A quiet history.'
+    vm.proficienciesSummary = 'Languages: Common'
+    vm.racialTraitsSummary = 'Shared trait text.'
+    vm.actions = [
+      {
+        id: 'example-bonus-action',
+        name: 'Step Aside',
+        kind: 'bonus-action',
+        description: 'Move five feet.',
+        source: { kind: 'manual', name: 'Step Aside' },
+        active: true,
+      },
+      {
+        id: 'example-reaction',
+        name: 'Stand Fast',
+        kind: 'reaction',
+        description: 'Stay where you are.',
+        source: { kind: 'manual', name: 'Stand Fast' },
+        active: true,
+      },
+    ]
+    vm.spellRows = Array.from({ length: 48 }, (_, index) => ({
+      id: `spell-${index}`,
+      name: `Test Spell ${index + 1}`,
+      level: '1',
+      prepared: true,
+      castingTime: '1 Action',
+      castingTimeAndDuration: '1 Action; Instantaneous',
+      duration: 'Instantaneous',
+      range: '60 ft.',
+      components: 'V',
+      notes: '',
+      concentration: false,
+      ritual: false,
+      material: false,
+      pageReference: 'PHB 100',
+    }))
+    vm.spellSlots.mergedSharedWithUsage[1] = { max: 4, used: 1 }
+    vm.spellSlots.mergedPactWithUsage[2] = { max: 2, used: 1 }
+    vm.spellcastingSources = [
+      {
+        profileId: 'wizard',
+        sourceName: 'Wizard',
+        source: 'PHB',
+        sourceType: 'class',
+        spellcastingAbility: 'intelligence',
+        spellSaveDC: 17,
+        spellAttackBonus: 9,
+      },
+      {
+        profileId: 'warlock',
+        sourceName: 'Warlock',
+        source: 'PHB',
+        sourceType: 'class',
+        spellcastingAbility: 'charisma',
+        spellSaveDC: 15,
+        spellAttackBonus: 7,
+      },
+    ]
+    vm.spellRows[0].castingOwners = [{ profileId: 'wizard', name: 'Wizard' }]
+    vm.spellRows[0].requiresAttackRoll = true
+    vm.spellRows[0].castingTime = 'Bonus Action'
+    vm.spellRows[0].components = 'V, S, M (rare incense worth 10 GP)'
+    vm.spellRows[1].castingOwners = [
+      { profileId: 'wizard', name: 'Wizard' },
+      { profileId: 'warlock', name: 'Warlock' },
+    ]
+    vm.spellRows[1].savingThrows = ['INT']
+    const doc = await PDFDocument.load(
+      await generateTestCharacterSheet(vm, 'dnd-beyond', {
+        pages: { notes: false },
+        text: { spellLayout: 'combined', combinedSpellcastingAbility: 'charisma' },
+      }),
+    )
+    const form = doc.getForm()
+    expect(doc.getPageCount()).toBe(5)
+    expect(form.getTextField('ProficienciesLang').getText()).toBe('Languages: Common')
+    expect(form.getTextField('Actions1').getText()).toBe(
+      'Step Aside (Bonus Action): Move five feet',
+    )
+    expect(form.getTextField('Actions2').getText()).toBe(
+      'Stand Fast (Reaction): Stay where you are',
+    )
+    expect(form.getTextField('CharacterName2').getText()).toBe('Optional Pages')
+    expect(form.getTextField('FeaturesTraits1').getText()).toBe('Shared trait text.')
+    expect(form.getTextField('Backstory').getText()).toBe('A quiet history.')
+    expect(form.getTextField('spellName0').getText()).toBe('Level 1')
+    expect(form.getTextField('spellSource0').getText()).toBe('1/4 slots expended')
+    expect(form.getTextField('spellPrepared1').getText()).toBe('X')
+    expect(form.getTextField('spellCastingTime1').getText()).toBe('1BA')
+    expect(form.getTextField('spellComponents1').getText()).toBe('V,S,M')
+    expect(form.getTextField('spellNotes1').getText()).toBe('M: rare incense worth 10 GP')
+    expect(form.getTextField('spellSaveDC0').getText()).toBe('15')
+    expect(form.getTextField('spellSaveHit1').getText()).toBe('+9')
+    expect(form.getTextField('spellSaveHit2').getText()).toBe('INT')
+    expect(form.getTextField('spellNotes2').getText()).toBe('Wizard: INT 17, Warlock: INT 15')
+    expect(form.getTextField('spellPage1').getText()).toBe('PHB 100')
+    expect(form.getTextField('SpellPage2__spellName0').getText()).toBe('Level 1 (continued)')
+    expect(form.getTextField('SpellPage2__spellName2').getText()).toBe('Test Spell 48')
+    expect(form.getTextField('Pact Magic Level 2 Expended').getText()).toBe('1')
+    expect(form.getTextField('Pact Magic Level 2 Expended').acroField.getWidgets()[0].P()).toBe(
+      doc.getPage(3).ref,
+    )
+    form.getTextField('SpellPage2__spellName2').setText('Renamed spell')
+    expect(
+      (await PDFDocument.load(await doc.save()))
+        .getForm()
+        .getTextField('SpellPage2__spellName2')
+        .getText(),
+    ).toBe('Renamed spell')
+  }, 30_000)
+
+  test('a standalone spell style replaces embedded 2024 spell entries and can be omitted', async () => {
+    const vm = blank()
+    vm.spellRows = [
+      {
+        name: 'Light',
+        level: 'C',
+        prepared: true,
+        castingTime: '1 Action',
+        duration: '1 hour',
+        castingTimeAndDuration: '1 Action; 1 hour',
+        range: 'Touch',
+        components: 'V, M',
+        notes: '',
+        concentration: false,
+        ritual: false,
+        material: true,
+      },
+    ]
+    const build = async (spells: boolean) =>
+      PDFDocument.load(
+        await generateTestCharacterSheet(vm, '2024-official', {
+          pages: { spells, notes: false },
+          text: { spellSheetStyle: 'dnd-beyond' },
+        }),
+      )
+    const withSpells = await build(true)
+    expect(withSpells.getPageCount()).toBe(3)
+    expect(withSpells.getForm().getTextField('Text_122').getText()).toBeFalsy()
+    expect(withSpells.getForm().getTextField('spellName1').getText()).toBe('Light')
+    const omitted = await build(false)
+    expect(omitted.getPageCount()).toBe(2)
+    expect(omitted.getForm().getFieldMaybe('spellName1')).toBeUndefined()
+    expect(omitted.getForm().getTextField('Text_122').getText()).toBeFalsy()
+  }, 30_000)
+
   test('loads only selected modules and shares spell and notes assets between layouts', () => {
     const vm = blank()
     expect(getCharacterSheetAssetPlan(vm, '2014-official').map((part) => part.id)).toEqual(['main'])
@@ -43,8 +193,8 @@ describe('optional PDF pages', () => {
     for (const id of ['2014-official', '2014-custom'] as const) {
       const plan = getCharacterSheetAssetPlan(vm, id, choices)
       expect(plan.map((part) => part.id)).toEqual(['main', 'companion', 'spells', 'notes'])
-      expect(plan[2].path).toBe(PDF_2014_ASSETS.spells)
-      expect(plan[3].path).toBe(PDF_2014_ASSETS.notes)
+      expect(plan[2].path).toBe(PDF_PAGE_ASSETS.spells)
+      expect(plan[3].path).toBe(PDF_PAGE_ASSETS.notes)
       expect(
         getCharacterSheetAssetPlan(vm, id, { companion: false, spells: false, notes: false }),
       ).toHaveLength(1)

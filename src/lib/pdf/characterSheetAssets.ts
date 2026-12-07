@@ -1,13 +1,14 @@
 import { getOptionalCharacterSheetPages } from './characterSheetPages'
-import { getCharacterSheetTemplate } from './characterSheetTemplates'
+import { getCharacterSheetTemplate, resolveSpellSheetStyle } from './characterSheetTemplates'
 import type { CharacterSheetViewModel } from './characterSheetViewModel'
-import type { CharacterSheetPageOptions, CharacterSheetTemplateId } from './types'
+import type { CharacterSheetPageOptions, CharacterSheetTemplateId, SpellSheetStyle } from './types'
 
-export const PDF_2014_ASSETS = {
-  spells: 'pdf/2014/wotc-spells.pdf',
-  notes: 'pdf/2014/mpmb-notes.pdf',
-  wotcCompanion: 'pdf/2014/wotc-companion.pdf',
-  mpmbCompanion: 'pdf/2014/mpmb-companion.pdf',
+export const PDF_PAGE_ASSETS = {
+  spells: 'pdf/official-2014-spells.pdf',
+  beyondSpells: 'pdf/dnd-beyond-spells.pdf',
+  notes: 'pdf/more-purple-more-better-notes.pdf',
+  wotcCompanion: 'pdf/companion.pdf',
+  mpmbCompanion: 'pdf/more-purple-more-better-companion.pdf',
 } as const
 
 export type CharacterSheetSupplementBytes = Partial<
@@ -19,10 +20,11 @@ export function getCharacterSheetAssetPlan(
   vm: CharacterSheetViewModel,
   id: CharacterSheetTemplateId,
   choices: CharacterSheetPageOptions = {},
+  spellSheetStyle?: SpellSheetStyle,
 ) {
   const template = getCharacterSheetTemplate(id)
   const included = new Set(
-    getOptionalCharacterSheetPages(vm, id, choices)
+    getOptionalCharacterSheetPages(vm, id, choices, spellSheetStyle)
       .filter((page) => page.included)
       .map((page) => page.id),
   )
@@ -34,13 +36,23 @@ export function getCharacterSheetAssetPlan(
             id: 'companion' as const,
             path:
               template.id === '2014-custom'
-                ? PDF_2014_ASSETS.mpmbCompanion
-                : PDF_2014_ASSETS.wotcCompanion,
+                ? PDF_PAGE_ASSETS.mpmbCompanion
+                : PDF_PAGE_ASSETS.wotcCompanion,
           },
         ]
       : []),
-    ...(included.has('spells') ? [{ id: 'spells' as const, path: PDF_2014_ASSETS.spells }] : []),
-    ...(included.has('notes') ? [{ id: 'notes' as const, path: PDF_2014_ASSETS.notes }] : []),
+    ...(included.has('spells')
+      ? [
+          {
+            id: 'spells' as const,
+            path:
+              resolveSpellSheetStyle(id, spellSheetStyle) === 'dnd-beyond'
+                ? PDF_PAGE_ASSETS.beyondSpells
+                : PDF_PAGE_ASSETS.spells,
+          },
+        ]
+      : []),
+    ...(included.has('notes') ? [{ id: 'notes' as const, path: PDF_PAGE_ASSETS.notes }] : []),
   ]
 }
 

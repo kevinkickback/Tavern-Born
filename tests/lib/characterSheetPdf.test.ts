@@ -2238,7 +2238,7 @@ describe('characterSheetPdf', () => {
 
   test('2024 official aligns printed controls and keeps small numeric fields legible', async () => {
     const templateBytes = new Uint8Array(
-      readFileSync(join(process.cwd(), 'public/pdf/2024/wotc-main.pdf')),
+      readFileSync(join(process.cwd(), 'public/pdf/official-2024.pdf')),
     )
     const template = await PDFDocument.load(templateBytes)
     const armor = template.getForm().getCheckBox('Checkbox_33').acroField.getWidgets()[0]

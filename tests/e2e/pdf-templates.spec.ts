@@ -23,13 +23,13 @@ const TEMPLATE_CASES: Record<'2014' | '2024', readonly TemplateCase[]> = {
   '2014': [
     {
       id: '2014-official',
-      accessibleName: '5e (2014) Wizards of the Coast',
+      accessibleName: 'Official 2014',
       expectedFileName: 'Full-Coverage Test Character (2014).pdf',
       expectedPageCount: 4,
     },
     {
       id: '2014-custom',
-      accessibleName: '5e (2014) MorePurpleMoreBetter',
+      accessibleName: 'MorePurpleMoreBetter',
       expectedFileName: 'Full-Coverage Test Character (2014).pdf',
       expectedPageCount: 7,
     },
@@ -37,13 +37,13 @@ const TEMPLATE_CASES: Record<'2014' | '2024', readonly TemplateCase[]> = {
   '2024': [
     {
       id: '2024-official',
-      accessibleName: '5.5e (2024) Wizards of the Coast',
+      accessibleName: 'Official 2024',
       expectedFileName: 'Full-Coverage Test Character (2024).pdf',
       expectedPageCount: 2,
     },
     {
       id: '2024-custom',
-      accessibleName: '5.5e (2024) Lost Loot',
+      accessibleName: 'Lost Loot',
       expectedFileName: 'Full-Coverage Test Character (2024).pdf',
       expectedPageCount: 2,
     },
@@ -67,11 +67,16 @@ async function exportTemplate(page: Page, template: TemplateCase, outputDirector
   const templateNavigation = page.getByRole('complementary', {
     name: 'Character Sheet navigation',
   })
-  await expect(
-    templateNavigation.getByText('Different from character ruleset', { exact: true }),
-  ).toHaveCount(0)
+  await expect(templateNavigation.getByText('Templates', { exact: true })).toBeVisible()
   await page.getByRole('link', { name: template.accessibleName }).click()
   await expect(page).toHaveURL(new RegExp(`/character-sheet/${template.id.replace('-', '/')}$`))
+  const isClassic = template.id.startsWith('2014')
+  const editionBadge = page.getByText(
+    isClassic ? 'Originally designed for 5e (2014)' : 'Originally designed for 5.5e (2024)',
+    { exact: true },
+  )
+  await expect(editionBadge).toBeVisible()
+  await expect(editionBadge).toHaveClass(isClassic ? /amber-12/ : /blue-12/)
   const creatorLabel = page
     .getByRole('link', { name: template.accessibleName })
     .locator('span.truncate')
@@ -100,10 +105,13 @@ async function exportTemplate(page: Page, template: TemplateCase, outputDirector
   await expect(page.getByRole('combobox', { name: 'Long text & extra entries' })).toHaveText(
     'Shorten with ellipsis',
   )
+  await expect(
+    page.getByRole('combobox', { name: 'Spell Page Layout' }),
+  ).toHaveAccessibleDescription('Combined puts spells from different sources on the same page.')
   await expect(page.getByRole('combobox', { name: 'Images' })).toHaveCount(
     template.id.startsWith('2014') ? 1 : 0,
   )
-  for (const name of ['Rules descriptions', 'Long text & extra entries', 'Spell layout']) {
+  for (const name of ['Rules descriptions', 'Long text & extra entries', 'Spell Page Layout']) {
     await expectOneLineOfHelp(page.getByRole('combobox', { name }))
   }
   if (template.id === '2024-official') {
@@ -231,7 +239,7 @@ test('MPMB preview and download honor the three image modes', async ({ page }, i
   await selectCharacterFromHome(page, character.name)
   await page.goto('/#/character-sheet/2014/custom')
 
-  const template = await PDFDocument.load(fs.readFileSync('public/pdf/2014/mpmb-main.pdf'))
+  const template = await PDFDocument.load(fs.readFileSync('public/pdf/more-purple-more-better.pdf'))
   const bounds = template.getPage(3).getSize()
   const centers = ['Portrait', 'Symbol'].map((name) => {
     const { x, y, width, height } = template
@@ -354,7 +362,7 @@ for (const edition of ['2014', '2024'] as const) {
     const downloadButton = page.getByRole('button', { name: 'Download PDF', exact: true })
     await open.click()
     await expect(ability).toHaveCount(0)
-    await dialog.getByRole('combobox', { name: 'Spell layout' }).click()
+    await dialog.getByRole('combobox', { name: 'Spell Page Layout' }).click()
     await page.getByRole('option', { name: /^Combined spell/ }).click()
     await expect(ability).toHaveText('Automatic')
     await dialog.getByRole('button', { name: 'Done' }).click()
@@ -390,6 +398,102 @@ for (const edition of ['2014', '2024'] as const) {
     await expect(ability).toHaveText('Intelligence')
   })
 }
+
+test('@focused keeps all Beyond character pages and remembers the standalone spell sheet', async ({
+  page,
+}, info) => {
+  const fixture = characterPersistenceSchema.parse(
+    JSON.parse(fs.readFileSync('tests/fixtures/equipment-e2e.tbc', 'utf8')),
+  )
+  const character = characterPersistenceSchema.parse({
+    ...fixture,
+    name: 'Beyond Preview',
+    originSystem: '2024',
+    details: { ...fixture.details, playerName: 'Table Player', backstory: 'A new beginning.' },
+  })
+  const sourcePath = 'e2e-pdf-beyond'
+  await page.goto('/')
+  await seedAppState(page, { sourcePath, characters: [character] })
+  await page.evaluate((characterId) => {
+    localStorage.setItem(
+      'tb:sheet-export-preferences:v1',
+      JSON.stringify({
+        [`${characterId}:dnd-beyond`]: {
+          pages: { features: false, profile: false, spells: false, companion: false, notes: false },
+        },
+      }),
+    )
+  }, character.id)
+  await page.reload()
+  await ensureStartupPromptResolved(page, sourcePath)
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('button', { name: 'Character Sheet' }).click()
+  await page.getByRole('link', { name: 'D&D Beyond' }).click()
+  const editionBadge = page.getByText('Originally designed for 5e (2014)', { exact: true })
+  await expect(editionBadge).toBeVisible()
+  await expect(editionBadge).toHaveClass(/amber-12/)
+  const placeholder = page.getByRole('heading', { name: 'Preview not generated' }).locator('..')
+  await expect(placeholder.getByRole('button', { name: 'Generate preview' })).toBeVisible()
+  const offset = await placeholder.evaluate((content) => {
+    const body = content.closest('[data-slot="workspace-body"]')
+    if (!body) throw new Error('The PDF preview body is missing.')
+    const panel = body.getBoundingClientRect()
+    const block = content.getBoundingClientRect()
+    return Math.max(
+      Math.abs(block.left + block.width / 2 - panel.left - panel.width / 2),
+      Math.abs(block.top + block.height / 2 - panel.top - panel.height / 2),
+    )
+  })
+  expect(offset).toBeLessThanOrEqual(2)
+  const pagesButton = page.getByRole('button', { name: 'Optional pages' })
+  const download = async (name: string) => {
+    await page.getByRole('button', { name: 'Generate preview' }).click()
+    await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({ timeout: 45_000 })
+    await expect(page.getByText('Rendering preview…')).toHaveCount(0, { timeout: 45_000 })
+    const result = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download PDF' }).click()
+    const file = info.outputPath(name)
+    await (await result).saveAs(file)
+    return PDFDocument.load(fs.readFileSync(file))
+  }
+  await pagesButton.click()
+  await expect(page.getByRole('menuitemcheckbox')).toHaveCount(3)
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Features and equipment' })).toHaveCount(
+    0,
+  )
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Character details' })).toHaveCount(0)
+  const spells = page.getByRole('menuitemcheckbox', { name: 'Spellcasting page' })
+  await expect(spells).toHaveAttribute('aria-checked', 'false')
+  await page.keyboard.press('Escape')
+  const all = await download('beyond-base.pdf')
+  expect(all.getPageCount()).toBe(3)
+  expect(all.getForm().getTextField('PLAYER NAME').getText()).toBe('Table Player')
+  expect(all.getForm().getTextField('CharacterName2').getText()).toBe('Beyond Preview')
+  expect(all.getForm().getTextField('Backstory').getText()).toBe('A new beginning.')
+  expect(all.getForm().getFieldMaybe('spellCastingClass0')).toBeUndefined()
+
+  const customize = page.getByRole('button', { name: 'Customize PDF' })
+  const style = page.getByRole('combobox', { name: 'Spell Sheet Design' })
+  await customize.click()
+  await expect(style).toHaveText('D&D Beyond')
+  await style.click()
+  await page.getByRole('option', { name: 'Official 2014' }).click()
+  await page.getByRole('button', { name: 'Done' }).click()
+  await pagesButton.click()
+  await spells.click()
+  await page.keyboard.press('Escape')
+  const alternate = await download('beyond-with-official-spells.pdf')
+  expect(alternate.getPageCount()).toBe(4)
+  expect(alternate.getForm().getTextField('CharacterName2').getText()).toBe('Beyond Preview')
+  expect(alternate.getForm().getTextField('Backstory').getText()).toBe('A new beginning.')
+  expect(alternate.getForm().getFieldMaybe('spellCastingClass0')).toBeUndefined()
+  expect(alternate.getForm().getFieldMaybe('Spellcasting Class 2')).toBeDefined()
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.goto('/#/character-sheet/dnd-beyond')
+  await customize.click()
+  await expect(style).toHaveText('Official 2014')
+})
 
 test('@focused exports every official and custom character-sheet template', async ({
   page,
@@ -479,13 +583,13 @@ test('@focused exports every official and custom character-sheet template', asyn
         await page.getByRole('button', { name: 'Optional pages', exact: true }).click()
         await expect(page.getByRole('menuitemcheckbox')).toHaveCount(2)
         await expect(
-          page.getByRole('menuitemcheckbox', { name: 'Companion pages' }),
+          page.getByRole('menuitemcheckbox', { name: 'Companion page' }),
         ).toHaveAttribute('aria-checked', 'false')
         await expect(page.getByRole('menuitemcheckbox', { name: 'Notes page' })).toHaveAttribute(
           'aria-checked',
           'true',
         )
-        await page.getByRole('menuitemcheckbox', { name: 'Companion pages' }).click()
+        await page.getByRole('menuitemcheckbox', { name: 'Companion page' }).click()
         await page.keyboard.press('Escape')
         await expect(page.getByRole('button', { name: 'Download PDF' })).toBeDisabled()
         await page.getByRole('button', { name: 'Generate preview' }).click()
@@ -542,10 +646,10 @@ test('@focused exports every official and custom character-sheet template', asyn
           animations: 'disabled',
         })
         await page
-          .getByRole('menuitemcheckbox', { name: official ? 'Spellcasting pages' : 'Notes page' })
+          .getByRole('menuitemcheckbox', { name: official ? 'Spellcasting page' : 'Notes page' })
           .click()
         if (!official)
-          await page.getByRole('menuitemcheckbox', { name: 'Spellcasting pages' }).click()
+          await page.getByRole('menuitemcheckbox', { name: 'Spellcasting page' }).click()
         else if (
           (await page
             .getByRole('menuitemcheckbox', { name: 'Notes page' })
@@ -583,13 +687,14 @@ test('@focused exports every official and custom character-sheet template', asyn
   }
 
   await page.goto('/#/character-sheet/2014/official')
-  const warning = page.getByText('Different from character ruleset', { exact: true })
   const pdfControls = page.locator('header').filter({
     has: page.getByRole('button', { name: 'Customize PDF', exact: true }),
   })
   await expect(
-    pdfControls.getByText('Different from character ruleset', { exact: true }),
+    pdfControls.getByText('Originally designed for 5e (2014)', { exact: true }),
   ).toBeVisible()
-  await expect(warning).toHaveCount(1)
+  await expect(
+    pdfControls.getByText('Different from character ruleset', { exact: true }),
+  ).toHaveCount(0)
   expect(pdfWarnings).toEqual([])
 })

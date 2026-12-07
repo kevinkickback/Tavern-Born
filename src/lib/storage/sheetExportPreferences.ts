@@ -34,6 +34,7 @@ export function readSheetExportPreferences(): Record<string, SheetExportPreferen
         const storedAbility = value.text?.combinedSpellcastingAbility
         const combinedSpellcastingAbility =
           typeof storedAbility === 'string' ? toAbilityName(storedAbility) : null
+        const spellSheetStyle = value.text?.spellSheetStyle
         const text: SheetPresentationOptions = {
           descriptions: value.text?.descriptions === 'names' ? 'names' : 'full',
           overflow:
@@ -45,6 +46,9 @@ export function readSheetExportPreferences(): Record<string, SheetExportPreferen
               ? value.text.images
               : 'color',
           spellLayout: value.text?.spellLayout === 'combined' ? 'combined' : 'standard',
+          ...((spellSheetStyle === 'built-in' ||
+            spellSheetStyle === 'official-2014' ||
+            spellSheetStyle === 'dnd-beyond') && { spellSheetStyle }),
           ...(combinedSpellcastingAbility && { combinedSpellcastingAbility }),
         }
         return [[context, { pages, content, text }]]

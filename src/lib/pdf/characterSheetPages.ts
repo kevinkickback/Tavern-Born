@@ -1,12 +1,13 @@
-import { getCharacterSheetTemplate } from './characterSheetTemplates'
+import { getCharacterSheetTemplate, resolveSpellSheetStyle } from './characterSheetTemplates'
 import type { CharacterSheetViewModel } from './characterSheetViewModel'
-import type { CharacterSheetPageOptions, CharacterSheetTemplateId } from './types'
+import type { CharacterSheetPageOptions, CharacterSheetTemplateId, SpellSheetStyle } from './types'
 
 /** User choices override content-based defaults without changing the character. */
 export function getOptionalCharacterSheetPages(
   viewModel: CharacterSheetViewModel,
   templateId: CharacterSheetTemplateId,
   choices: CharacterSheetPageOptions = {},
+  spellSheetStyle?: SpellSheetStyle,
 ) {
   const defaults: Required<CharacterSheetPageOptions> = {
     spells:
@@ -26,7 +27,14 @@ export function getOptionalCharacterSheetPages(
     companion: viewModel.companions.length > 0,
     notes: getCharacterSheetTemplate(templateId).id === '2014-custom',
   }
-  return (getCharacterSheetTemplate(templateId).optionalPages ?? []).map((page) => ({
+  const template = getCharacterSheetTemplate(templateId)
+  const options = template.optionalPages ?? []
+  const pages =
+    template.edition === '2024' &&
+    resolveSpellSheetStyle(templateId, spellSheetStyle) !== 'built-in'
+      ? [{ id: 'spells' as const, label: 'Spellcasting page' }, ...options]
+      : options
+  return pages.map((page) => ({
     ...page,
     included: choices[page.id] ?? defaults[page.id],
   }))

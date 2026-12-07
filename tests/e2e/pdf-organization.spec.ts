@@ -46,7 +46,7 @@ test('2014 PDF replaces the organization placeholder with the selected emblem', 
   await ensureStartupPromptResolved(page, 'e2e-pdf-organization')
   await selectCharacterFromHome(page, String(fixture.name))
   await page.getByRole('button', { name: 'Character Sheet' }).click()
-  await page.getByRole('link', { name: '5e (2014) MorePurpleMoreBetter' }).click()
+  await page.getByRole('link', { name: 'MorePurpleMoreBetter' }).click()
 
   await page.getByRole('button', { name: 'Generate preview' }).click()
   await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({ timeout: 30_000 })
@@ -96,15 +96,22 @@ test('2014 exports place a custom organization title above its emblem and preser
   await page.getByRole('button', { name: 'Character Sheet' }).click()
 
   for (const template of [
-    { id: 'wotc', label: 'Wizards of the Coast', symbol: 'Faction Symbol Image', allies: 'Allies' },
+    {
+      id: 'wotc',
+      label: 'Official 2014',
+      asset: 'official-2014.pdf',
+      symbol: 'Faction Symbol Image',
+      allies: 'Allies',
+    },
     {
       id: 'mpmb',
       label: 'MorePurpleMoreBetter',
+      asset: 'more-purple-more-better.pdf',
       symbol: 'Symbol',
       allies: 'Background_Organisation.Left',
     },
   ]) {
-    await page.getByRole('link', { name: '5e (2014) ' + template.label }).click()
+    await page.getByRole('link', { name: template.label }).click()
     await page.getByRole('button', { name: 'Generate preview' }).click()
     await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({ timeout: 30_000 })
     const downloadPromise = page.waitForEvent('download')
@@ -123,9 +130,7 @@ test('2014 exports place a custom organization title above its emblem and preser
     expect(form.getTextField(template.allies).getText()).not.toContain(name)
     const titleWidget = asFieldWithInternals(title)?.acroField.getWidgets()[0]
     expect(titleWidget).toBeDefined()
-    const base = await PDFDocument.load(
-      fs.readFileSync('public/pdf/2014/' + template.id + '-main.pdf'),
-    )
+    const base = await PDFDocument.load(fs.readFileSync('public/pdf/' + template.asset))
     const emblem = asFieldWithInternals(base.getForm().getButton(template.symbol))
       ?.acroField.getWidgets()[0]
       ?.getRectangle()

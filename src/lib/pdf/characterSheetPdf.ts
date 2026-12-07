@@ -10,9 +10,11 @@ import {
   paginateOfficial2014SpellPages,
 } from '@/lib/pdf/characterSheetMapping2014Official'
 import { mapCharacterSheet2024, WEAPON_NOTES_START_2024 } from '@/lib/pdf/characterSheetMapping2024'
+import { mapBeyondMain, mapBeyondSpellPages } from '@/lib/pdf/characterSheetMappingBeyond'
 import {
   getCharacterSheetTemplate,
   getDefaultCharacterSheetTemplateId,
+  resolveSpellSheetStyle,
 } from '@/lib/pdf/characterSheetTemplates'
 import {
   type CharacterSheetViewModel,
@@ -71,6 +73,7 @@ export function buildCharacterSheetFieldMap(
   templateId: CharacterSheetTemplateId = getDefaultCharacterSheetTemplateId(),
 ): CharacterSheetFieldMap {
   const template = getCharacterSheetTemplate(templateId)
+  if (template.mappingId === 'dnd-beyond') return mapBeyondMain(viewModel)
   if (template.mappingId === '2014-custom') return mapCharacterSheet2014(viewModel)
   if (template.mappingId === '2014-official') return mapCharacterSheet2014Official(viewModel)
   return mapCharacterSheet2024(viewModel, template.variant)
@@ -91,6 +94,8 @@ export async function generateFilledCharacterSheetPdf(
   } = {},
 ): Promise<Uint8Array> {
   const template = getCharacterSheetTemplate(templateId)
+  const beyond = templateId === 'dnd-beyond'
+  const spellSheetStyle = resolveSpellSheetStyle(templateId, options.text?.spellSheetStyle)
   const continueInNotes =
     (options.text?.overflow ?? DEFAULT_SHEET_PRESENTATION_OPTIONS.overflow) === 'notes'
   const selection = planSheetContent(
@@ -142,7 +147,10 @@ export async function generateFilledCharacterSheetPdf(
       .map((action) => action.id)
     viewModel = withFeatureLabelsForActionNotes(viewModel, new Set(ids))
   }
-  const fullMap = buildCharacterSheetFieldMap(viewModel, templateId)
+  const fullMap =
+    template.edition === '2024' && spellSheetStyle !== 'built-in'
+      ? mapCharacterSheet2024(viewModel, template.variant, false)
+      : buildCharacterSheetFieldMap(viewModel, templateId)
   const actionDetails: SheetOverflowSection[] = []
   if (template.id === '2014-official')
     Object.assign(fullMap.textFields, getOfficial2014SectionText(viewModel))
@@ -196,9 +204,7 @@ export async function generateFilledCharacterSheetPdf(
         text: organization,
       })
   }
-  for (const [name, value] of Object.entries(fullMap.textFields))
-    fullMap.textFields[name] = compactSheetText(value)
-  const plan = getCharacterSheetAssetPlan(original, templateId, options.pages)
+  const plan = getCharacterSheetAssetPlan(original, templateId, options.pages, spellSheetStyle)
   const overflow: SheetOverflowSection[] = [...selection.overflow, ...actionDetails]
   const shortened: string[] = []
   const noteReferences: string[] = []
@@ -213,8 +219,9 @@ export async function generateFilledCharacterSheetPdf(
   const printedFeatureTexts: string[] = []
   const clippedResourceLabels = new Set<string>()
   const custom2014 = template.id === '2014-custom'
-  const summaryFields =
-    template.edition === '2024'
+  const summaryFields = beyond
+    ? ['FeaturesTraits1', 'FeaturesTraits2', 'FeaturesTraits3']
+    : template.edition === '2024'
       ? ['Text_57', 'Text_58']
       : [custom2014 ? 'Class Features' : 'Features and Traits']
   const resourceCapacity = CHARACTER_SHEET_CAPACITIES['2014-custom'].classResources
@@ -241,7 +248,23 @@ export async function generateFilledCharacterSheetPdf(
     ),
   })
   const output = await PDFDocument.create()
-  for (const part of plan.filter((part) => part.id !== 'notes')) {
+  const parts = plan
+    .filter((part) => part.id !== 'notes')
+    .flatMap<{
+      id: Exclude<(typeof plan)[number]['id'], 'notes'>
+      spellFields?: CharacterSheetFieldMap
+      index: number
+    }>((part) =>
+      part.id === 'spells' && spellSheetStyle === 'dnd-beyond'
+        ? mapBeyondSpellPages(viewModel).map((spellFields, index) => ({
+            ...part,
+            spellFields,
+            index,
+          }))
+        : [{ ...part, spellFields: undefined, index: 0 }],
+    )
+  let firstStandaloneSpellPage: number | undefined
+  for (const part of parts) {
     const source = part.id === 'main' ? templateBytes : options.supplements?.[part.id]
     if (!source) throw new Error(`The ${part.id} page template is required for this export.`)
     if (part.id === 'companion' && template.id !== '2014-custom') {
@@ -293,18 +316,37 @@ export async function generateFilledCharacterSheetPdf(
     let fields = selectMap(fullMap, (name) => kind(name) === part.id)
     let additionalSpellPages: CharacterSheetFieldMap[] | undefined
     if (part.id === 'spells') {
-      const [first, ...remaining] = paginateOfficial2014SpellPages(viewModel)
-      fields = mapOfficial2014SpellPage(viewModel, first)
-      additionalSpellPages = remaining.map((page) => mapOfficial2014SpellPage(viewModel, page))
+      firstStandaloneSpellPage ??= output.getPageCount()
+      if (part.spellFields) fields = part.spellFields
+      else {
+        const [first, ...remaining] = paginateOfficial2014SpellPages(viewModel)
+        fields = mapOfficial2014SpellPage(viewModel, first)
+        additionalSpellPages = remaining.map((page) => mapOfficial2014SpellPage(viewModel, page))
+      }
     }
+    for (const [name, value] of Object.entries(fields.textFields))
+      fields.textFields[name] = compactSheetText(value)
     const mpmb = template.id === '2014-custom' && part.id !== 'spells'
-    const prefix = part.id === 'spells' && template.id === '2014-custom' ? 'WotC__' : ''
+    const prefix =
+      part.spellFields && part.index
+        ? `SpellPage${part.index + 1}__`
+        : part.id === 'spells' &&
+            spellSheetStyle === 'official-2014' &&
+            template.id === '2014-custom'
+          ? 'WotC__'
+          : ''
+    const includesPortrait = part.id === 'main'
     const doc = await fillCharacterSheetDocument(source, fields, {
-      templateId: mpmb ? '2014-custom' : part.id === 'spells' ? '2014-official' : template.id,
+      templateId:
+        part.id === 'spells'
+          ? spellSheetStyle === 'dnd-beyond'
+            ? 'dnd-beyond'
+            : '2014-official'
+          : template.id,
       cleanupProfile: mpmb ? 'mpmb-2014' : 'standard',
-      portrait: part.id === 'main' ? viewModel.character.portrait : undefined,
-      portraitTransform: part.id === 'main' ? viewModel.character.pdfPortraitTransform : undefined,
-      portraitFieldName: part.id === 'main' ? template.portraitFieldName : undefined,
+      portrait: includesPortrait ? viewModel.character.portrait : undefined,
+      portraitTransform: includesPortrait ? viewModel.character.pdfPortraitTransform : undefined,
+      portraitFieldName: includesPortrait ? template.portraitFieldName : undefined,
       organizationImage: part.id === 'main' ? viewModel.organizationImage : undefined,
       organizationImageFieldName:
         part.id === 'main' ? template.organizationImageFieldName : undefined,
@@ -326,10 +368,10 @@ export async function generateFilledCharacterSheetPdf(
         const value = extra
           ? additionalSpellPages?.[Number(extra[1]) - 2]?.textFields[extra[2]]
           : fields.textFields[name]
-        shortened.push(name)
+        shortened.push(part.spellFields ? prefix + name : name)
         if (value) {
           const title =
-            template.edition === '2024'
+            template.edition === '2024' && part.id === 'main'
               ? get2024FieldLabel(name, template.variant === 'official')
               : name
                   .replace(/^SpellPage\d+__/, '')
@@ -362,16 +404,20 @@ export async function generateFilledCharacterSheetPdf(
   }
   if (viewModel.combinedSpellLayout) {
     const spellPage =
-      template.edition === '2024'
+      spellSheetStyle === 'built-in'
         ? output.getPage(1)
-        : plan.some((part) => part.id === 'spells')
-          ? output.getPage(output.getPageCount() - 1)
+        : firstStandaloneSpellPage !== undefined
+          ? output.getPage(firstStandaloneSpellPage)
           : undefined
     if (spellPage)
       await addCombinedPactSlotTracker(
         output,
         spellPage,
-        templateId,
+        spellSheetStyle === 'built-in'
+          ? templateId
+          : spellSheetStyle === 'dnd-beyond'
+            ? 'dnd-beyond'
+            : '2014-official',
         viewModel.spellSlots.mergedPactWithUsage,
       )
   }
