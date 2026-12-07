@@ -1499,6 +1499,73 @@ test('Enclave Magic uses the increase and limits the concentration exception to 
   await expect(spell.getByTitle('Concentration', { exact: true })).toBeVisible()
 })
 
+test('Mark of Healing keeps its selectable casting ability and both earned spells after reopen', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const feat = parseFeats(read('feats')).find(
+    ({ name, source }) => name === 'Mark of Healing' && source === 'EFA',
+  )!
+  const spells = parseSpells(
+    read('spells/spells-xphb').spell.filter(({ name }: { name: string }) =>
+      ['Cure Wounds', 'Lesser Restoration'].includes(name),
+    ),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const actor = makeCharacterFixture({
+    name: 'A Healer of Eberron',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'EFA'],
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 3 }],
+  })
+  const acquired = applyCharacterCommandResult(
+    actor,
+    replaceBonusFeatSelectionsCommand(actor, actor.provenance, [feat]),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'mark-of-healing-ranked-grant',
+    characters: [acquired],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      feats: [feat],
+      spells,
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+        {
+          abbreviation: 'EFA',
+          name: 'Eberron: Forge of the Artificer',
+          group: 'setting',
+          year: 2025,
+        },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await page.goto('/#/feats?view=bonus')
+  await page.getByRole('button', { name: 'Complete setup', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Configure: Mark of Healing' })
+  await setup.getByRole('button', { name: 'Wisdom', exact: true }).click()
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(setup).toBeHidden()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.specialFeats?.[0]?.options).toEqual({ spellcastingAbility: 'wis' })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await page.goto('/#/spells')
+  for (const name of ['Cure Wounds', 'Lesser Restoration']) {
+    const spell = page.getByRole('listitem').filter({
+      has: page.getByText(name, { exact: true }),
+    })
+    await expect(spell.getByText(/once per long rest.*using a spell slot/i)).toBeVisible()
+  }
+})
+
 test('Magic Connoisseur chooses the exact Magic Initiate copy in Feats', async ({ page }) => {
   test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
   const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))

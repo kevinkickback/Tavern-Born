@@ -847,7 +847,8 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
   const calculation = useCharacterCalculationContext(activeCharacter)
   const fixedSpellMissing =
     (arcanaCasting && isArcanaFixedSpellMissing(feat, calculation?.lookups.primary)) ||
-    (coreSpellSetup && isCoreFixedFeatSpellMissing(feat, calculation?.lookups.primary))
+    (coreSpellSetup &&
+      isCoreFixedFeatSpellMissing(feat, calculation?.lookups.primary, activeCharacter))
   const ownedExpertise = hasExpertiseChoice(feat)
   const { spells, optionalfeatures, languages, feats } = useFilteredGameData()
   const inheritedRule = optionTarget && getInheritedFeatSpellRule(feat)

@@ -191,6 +191,7 @@ function matchesCoreFeatChoice(
 }
 
 type CoreFeatRule = NonNullable<ReturnType<typeof getCoreFeatSpellRule>>
+type FixedAbilityRule = Extract<CoreFeatRule, { kind: 'fixed-ability' }>
 type InheritedListRule = Extract<CoreFeatRule, { kind: 'inherited-list' }>
 type CoreCasting = {
   kind: CoreFeatRule['kind']
@@ -211,12 +212,26 @@ function resolveFixedFeatSpell(reference: string, lookups?: EntityLookupSet) {
     return spell
 }
 
-export function isCoreFixedFeatSpellMissing(feat: Feat5e, lookups?: EntityLookupSet) {
+function getFixedFeatSpellReferences(rule: FixedAbilityRule, character?: Character) {
+  const level = character ? getTotalCharacterLevel(character) : 0
+  return [
+    ...rule.references,
+    ...(rule.unlocks ?? []).flatMap((unlock) => (unlock.level <= level ? [unlock.reference] : [])),
+  ]
+}
+
+export function isCoreFixedFeatSpellMissing(
+  feat: Feat5e,
+  lookups?: EntityLookupSet,
+  character?: Character,
+) {
   const rule = getDeclaredCoreFeatSpellRule(feat)
   return (
     rule?.kind === 'fixed-ability' &&
     !rule.castingFromAbilityIncrease &&
-    !resolveFixedFeatSpell(rule.reference, lookups)
+    !getFixedFeatSpellReferences(rule, character).some((reference) =>
+      resolveFixedFeatSpell(reference, lookups),
+    )
   )
 }
 
@@ -415,11 +430,14 @@ export function resolveCoreFeatSpellCasting(
             normalizeAbilityName(score) === normalizeAbilityName(options.abilityScore ?? ''),
         )
       : options.spellcastingAbility
-    const spell = resolveFixedFeatSpell(rule.reference, lookups)
+    const leveled = getFixedFeatSpellReferences(rule, character).flatMap((reference) => {
+      const spell = resolveFixedFeatSpell(reference, lookups)
+      return spell ? [`${spell.name}|${spell.source}`] : []
+    })
     if (
       !ability ||
       !rule.abilities.includes(ability) ||
-      (!spell && !rule.castingFromAbilityIncrease) ||
+      (!leveled.length && !rule.castingFromAbilityIncrease) ||
       Object.keys(options).some((option) => option !== key)
     )
       return
@@ -427,7 +445,7 @@ export function resolveCoreFeatSpellCasting(
       kind: rule.kind,
       ability,
       cantrips: [],
-      leveled: spell ? [`${spell.name}|${spell.source}`] : [],
+      leveled,
       complete: true,
       fixedSpellPrepared: rule.prepared,
       freeCastDamageCannotBreakConcentration: rule.freeCastDamageCannotBreakConcentration,

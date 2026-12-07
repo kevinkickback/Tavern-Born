@@ -260,7 +260,7 @@ export function getFeatSetupStatus(
       owner?.data &&
       lookups &&
       getCoreFeatSpellRule(owner.data) &&
-      !isCoreFixedFeatSpellMissing(owner.data, lookups) &&
+      !isCoreFixedFeatSpellMissing(owner.data, lookups, saved) &&
       hasCurrentFeatCastingOwner(saved, owner, lookups)
     )
     const casting =

@@ -409,6 +409,11 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       ['once without', 'twice without'],
       ['You can also cast the spell', 'You cannot also cast the spell'],
       ['You always have the', 'You never have the'],
+      ['for this spell (choose', 'for these spells (choose'],
+      [
+        'cursed with {@spell Hex|XPHB} hits',
+        'cursed with {@spell Hex|XPHB} or {@spell Bane|XPHB} hits',
+      ],
       [
         'spell slots you have.',
         'spell slots you have. Charisma is your spellcasting ability for this spell (choose when you select this feat).',
@@ -556,6 +561,98 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     )
     expect(JSON.parse(changedText)).not.toEqual(feat.entries)
     expect(getCoreFeatSpellRule({ ...feat, entries: JSON.parse(changedText) })).toBeUndefined()
+  }, 20000)
+
+  it('unlocks a fixed feat spell at total character level and keeps earlier prepared spells', async () => {
+    const allowedSources = ['XPHB', 'EFA']
+    const catalog = filterCharacterGameData(gameData, { originSystem: '2024', allowedSources })
+    const lookups = buildGameDataLookups(catalog)
+    const feat = catalog.feats.find(
+      ({ name, source }) => name === 'Mark of Hospitality' && source === 'EFA',
+    )!
+    const fighter = catalog.classes.find(
+      ({ name, source }) => name === 'Fighter' && source === 'XPHB',
+    )!
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources,
+      classProgression: [
+        { name: 'Fighter', source: 'XPHB', levels: 1 },
+        { name: 'Rogue', source: 'XPHB', levels: 1 },
+      ],
+    })
+    const actor = applyCharacterCommandResult(
+      base,
+      replaceBonusFeatSelectionsCommand(base, base.provenance, [feat]),
+    )
+    const target = { name: feat.name, source: feat.source, selectionKind: 'bonus' as const }
+    const saved = applyCharacterCommandResult(
+      actor,
+      confirmFeatOptionsCommand(
+        actor,
+        target,
+        {},
+        { spellcastingAbility: 'wis' },
+        {
+          effectiveCharacter: actor,
+          feats: catalog.feats,
+          spells: catalog.spells,
+          lookups,
+        },
+      ),
+    )
+    const calculate = (character: Character) =>
+      createCharacterCalculationContext(character, lookups, gameData.lookups)
+    const atFirst = ['Purify Food and Drink|XPHB', 'Unseen Servant|XPHB']
+    const atThird = [...atFirst, 'Calm Emotions|XPHB']
+    expect(calculate(saved).featCastings).toMatchObject([
+      { profile: { castingAbility: 'wis', alwaysPreparedSpells: atFirst } },
+    ])
+    const grown = applyCharacterCommandResult(
+      saved,
+      advanceClassLevel(
+        saved,
+        fighter,
+        {
+          className: 'Fighter',
+          classSource: 'XPHB',
+          classLevel: 2,
+          hitDie: 10,
+          dieResult: 6,
+          method: 'average',
+        },
+        calculate(saved),
+      ),
+    )
+    const reopened = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(grown)))
+    expect(calculate(reopened).featCastings).toMatchObject([
+      {
+        profile: { castingAbility: 'wis', alwaysPreparedSpells: atThird },
+        spellUses: atThird.map((reference) => ({
+          reference,
+          allowsSpellSlots: true,
+          note: expect.stringMatching(/once per long rest/),
+        })),
+      },
+    ])
+    const sheet = createCharacterSheetViewModel(reopened, gameData.lookups!, lookups)
+    const pdf = await PDFDocument.load(await generateTestCharacterSheet(sheet, '2024-official'))
+    expect(
+      pdf
+        .getForm()
+        .getFields()
+        .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : [])),
+    ).toContain('Calm Emotions')
+    const levelDown = applyCharacterCommandResult(
+      reopened,
+      applyLevelDown(reopened, reopened.provenance, calculate(reopened), fighter),
+    )
+    expect(calculate(levelDown).featCastings[0]?.profile.alwaysPreparedSpells).toEqual(atFirst)
+    const altered = JSON.stringify(feat.entries).replace(
+      'When you reach character level 3',
+      'When you reach character level 4',
+    )
+    expect(getCoreFeatSpellRule({ ...feat, entries: JSON.parse(altered) })).toBeUndefined()
   }, 20000)
 
   it('uses the feat increase for a fixed prepared spell and preserves normal slot concentration', async () => {
