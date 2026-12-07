@@ -2,7 +2,7 @@
 
 <img src="docs/assets/logo_name.png" alt="Tavern Born Logo" width="500"/>
 
-**A desktop Dungeons & Dragons 5th Edition character creator**
+**A desktop character creator and PDF exporter for Dungeons & Dragons**
 
 [![Latest](https://img.shields.io/badge/Latest-v1.0.0-brightgreen)](https://github.com/kevinkickback/Tavern-Born/releases/latest)
 [![Electron](https://img.shields.io/badge/Electron-45.3.2-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
@@ -16,15 +16,15 @@
 
 ### Build and advance a character
 
-- **Choose rules per character.** Play with 5e (2014) or 5.5e (2024) with included SRD material and optional 5etools-compatible data you supply. Revised characters can use Origin feats and Weapon Mastery where their choices grant them.
+- **Choose rules per character.** Build for 5e (2014) or 5.5e (2024) with included SRD material and optional 5etools-compatible data you supply. Revised characters can use Origin feats and Weapon Mastery where their choices grant them.
 - **Create a character step by step.** Pick a race or species, class, and background, then set ability scores with point buy, standard array, or manual entry for rolled or custom scores.
 - **Plan the next level.** Preview class gains before leveling up or multiclassing. Choose subclasses, feats, and ability score improvements when they become available. Use fixed hit point gains, roll, or enter a result.
 - **Review the build.** Overview puts key stats and pending choices in one place. The Build page brings your selections and saved change history together.
 
-### Manage spells, gear, and combat
+### Set up spells and equipment
 
-- **Spellcasting.** Browse class spell lists, build a Wizard spellbook, manage prepared spells, and see spell slots calculated for multiclass characters.
-- **Equipment and combat.** Equip gear and track carried weight, attunement, and currency. Adjust hit points and Armor Class, and track conditions and exhaustion.
+- **Spellcasting.** Browse class spell lists, build a Wizard spellbook, choose prepared spells, and review spell slots for multiclass characters.
+- **Equipment.** Pick starting gear, equip weapons and armor, and review carrying weight, attunement, and currency.
 
 ### Organize and export your characters
 
