@@ -58,7 +58,8 @@ export function AsiFeatPicker({
         minSelections={1}
         initialSelectedIds={controller.featPickerInitialSelectedIds}
         characterSnapshot={controller.featPickerSnapshot}
-        requirePrerequisites={!!controller.revisedFeatSlot}
+        requirePrerequisites={controller.requireFeatPrerequisites}
+        prerequisiteSnapshotForFeat={controller.prerequisiteSnapshotForFeat}
         onConfirm={(feats) => {
           const before = useCharacterStore.getState().activeCharacter
           if (

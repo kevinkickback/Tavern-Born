@@ -22,6 +22,7 @@ export function useArmorClass(): ArmorClassState {
   const updateCharacter = useCharacterStore((s) => s.updateCharacter)
   const calculationContext = useCharacterCalculationContext(character)
   const effectiveAbilityScores = calculationContext?.abilityScores.total
+  const equipment = calculationContext?.equipment.present ?? character?.equipment
 
   const dexMod = useMemo(
     () => getAbilityModifier(effectiveAbilityScores?.dexterity ?? 10),
@@ -29,8 +30,8 @@ export function useArmorClass(): ArmorClassState {
   )
 
   const baseBreakdown = useMemo(
-    () => getArmorClassBaseBreakdown(character?.equipment ?? [], dexMod),
-    [character?.equipment, dexMod],
+    () => getArmorClassBaseBreakdown(equipment ?? [], dexMod),
+    [equipment, dexMod],
   )
   const calculatedAC = baseBreakdown.total
   const resolution = useMemo(
@@ -51,7 +52,9 @@ export function useArmorClass(): ArmorClassState {
     previewArmorClassSettings: (settings) =>
       character
         ? resolveArmorClassSettings(
-            character,
+            equipment === character.equipment
+              ? character
+              : { ...character, equipment: [...(equipment ?? [])] },
             calculatedAC,
             settings,
             calculationContext?.effects.sourceDeclarations,

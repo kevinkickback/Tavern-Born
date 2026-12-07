@@ -29,6 +29,7 @@ import type { AbilityScores, Character, CharacterClassEntry, SpellProfile } from
 import type { ClassSpellOwner } from '@/types/classCasting'
 import type { ClassSpellRoute } from '@/types/spellRoutes'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
+import type { FeatOptionClassGain } from './featOptionProgression'
 import { createOptionalClassFeatureActivity } from './optionalClassFeatureActivity'
 export interface ManagedClassSpellContext {
   catalogs?: ClassChoiceFeatureCatalogs
@@ -43,6 +44,10 @@ export interface ManagedClassSpellContext {
   bookPreparationProfiles?: readonly SpellProfile[]
   /** Resolved only from current filtered race data; retained raw text cannot authorize a list. */
   currentRaceResolution?: ResolvedRaceReference
+  featSpellListExpansions?: (
+    character: Character,
+    gain?: FeatOptionClassGain,
+  ) => readonly ReadonlyMap<string, number>[]
 }
 
 const norm = normalizeOwnerIdentity
@@ -127,6 +132,27 @@ function exactSubclassPath(
   )
 }
 
+export function isBackgroundFeatSpellListOption(
+  character: Character,
+  spell: Spell5e,
+  classes: string,
+) {
+  return (
+    !spell.sourceIdentityConflict &&
+    classes
+      .split(';')
+      .some((name) =>
+        hasCurrentClassSpellListRoute(
+          character,
+          { name, source: character.originSystem === '2024' ? 'XPHB' : 'PHB', levels: 1 },
+          spell,
+          {},
+          { directOnly: true, allowOptional: false },
+        ),
+      )
+  )
+}
+
 /** Current list membership, independent of numeric gain/level and every hard selection bound. */
 export function hasCurrentClassSpellListRoute(
   character: Character,
@@ -139,6 +165,9 @@ export function hasCurrentClassSpellListRoute(
     allowOptional?: boolean
     directOnly?: boolean
     expandedAtGain?: ReadonlyMap<string, number>
+    /** Exact feature already certified for the current class choice or preparation. */
+    castingFeature?: string
+    acquisitionLevel?: number
   } = {},
 ) {
   const allowed = sources(character)
@@ -186,8 +215,25 @@ export function hasCurrentClassSpellListRoute(
   )
     return true
   if (options.directOnly) return false
+  const target = getSpellReferenceKey(spell.name, spell.source)
+  if (options.expandedAtGain?.get(target) === spell.level && hasUniqueSpellRouteSource(spell))
+    return true
   if (
-    options.expandedAtGain?.get(getSpellReferenceKey(spell.name, spell.source)) === spell.level &&
+    spell.level > 0 &&
+    !spell.sourceIdentityConflict &&
+    (options.castingFeature === 'Spellcasting' || options.castingFeature === 'Pact Magic') &&
+    context
+      .featSpellListExpansions?.(
+        character,
+        options.acquisitionLevel === undefined
+          ? undefined
+          : {
+              className: entry.name,
+              classSource: entry.source,
+              classLevel: options.acquisitionLevel,
+            },
+      )
+      .some((expansion) => expansion.get(target) === spell.level) &&
     hasUniqueSpellRouteSource(spell)
   )
     return true
@@ -224,7 +270,6 @@ export function hasCurrentClassSpellListRoute(
       (!resolution.subraceData || !permitted(allowed, resolution.subraceData.source)))
   )
     return false
-  const target = getSpellReferenceKey(spell.name, spell.source)
   if (
     Object.values(context.spellsByKey ?? {}).filter(
       (row) => getSpellReferenceKey(row.name, row.source) === target,

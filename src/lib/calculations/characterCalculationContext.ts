@@ -50,6 +50,7 @@ import { getRetainedRankedExpansion } from '@/lib/5etools/retainedSubclassSpells
 import { deriveRevisedAffinityEffects } from '@/lib/5etools/revisedElementalAffinity'
 import { getScionResistance } from '@/lib/5etools/rogueScion'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
+import { projectArcanaFeatSpells } from '@/lib/character/arcanaFeatCasting'
 import {
   type AtWillInvocationSpellStatus,
   getAtWillInvocationSpellStatuses,
@@ -76,6 +77,10 @@ import { getFeatOptionGrantName } from '@/lib/character/commands/featCommandIden
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import { retractFeatOptionsCommand } from '@/lib/character/commands/featCommands'
 import { deriveConditionalProficiencyNotes } from '@/lib/character/conditionalProficiencyNotes'
+import {
+  projectCoreFeatSpells,
+  projectInheritedListFeatAbilityBonuses,
+} from '@/lib/character/coreFeatCasting'
 import type { DailyClassSpellStatus } from '@/lib/character/dailyClassSpells'
 import { projectDeclaredInvocationSpells } from '@/lib/character/declaredInvocationSpells'
 import {
@@ -83,6 +88,7 @@ import {
   getEffectiveClassChoiceFeatureRoutes,
   projectEffectiveClassChoiceFeatures,
 } from '@/lib/character/effectiveClassChoiceFeatures'
+import { getEldritchAdeptCastings } from '@/lib/character/eldritchAdept'
 import {
   type EpicBoonSlot,
   getEpicBoonSlots,
@@ -90,6 +96,7 @@ import {
   projectEpicBoonSlots,
   withoutEpicBoonSelection,
 } from '@/lib/character/epicBoonSlots'
+import { createFeatSpellListExpansionLookup } from '@/lib/character/featSpellListExpansion'
 import { getFighterStylePair } from '@/lib/character/fighterStyleChoices'
 import {
   applySpellbookSpecialtyPreparation,
@@ -98,11 +105,14 @@ import {
   projectManagedClassSpellState,
 } from '@/lib/character/managedClassSpells'
 import type { ClassFixedSpellStatus } from '@/lib/character/optionalClassFixedSpells'
+import { getPresentPactEquipment } from '@/lib/character/pactWeapons'
+import { deriveQuickRitual, type QuickRitual } from '@/lib/character/quickRitual'
 import { refreshRaceAbilityState } from '@/lib/character/raceAbilityState'
 import {
   deriveRacialDefenseEffects,
   refreshRacialDefenseState,
 } from '@/lib/character/racialDefenseState'
+import { refreshRevisedHumanFeatState } from '@/lib/character/revisedHumanFeatState'
 import { refreshSpecialSpellKinds } from '@/lib/character/specialSpellState'
 import {
   deriveStormAuraEffects,
@@ -160,6 +170,7 @@ import { deriveRangerPassiveEffects } from './rangerPassiveEffects'
 import { deriveRoguePassiveEffects } from './roguePassiveEffects'
 import { ALL_SKILLS } from './skills'
 import { calculateSpellcastingNumbers, type SpellcastingNumbers } from './spellProfiles.casting'
+import { getCavernousSight, getStoneThrow, projectKeennessFeat } from './stoneGiantFeat'
 
 type CoreRulesMetadata = (typeof CORE_RULES_METADATA)[keyof typeof CORE_RULES_METADATA] & {
   originSystem: Character['originSystem']
@@ -184,6 +195,7 @@ export interface EffectiveAbilityScoreData {
 interface CharacterEquipmentCalculationState {
   attunementLimit: number
   all: readonly Equipment[]
+  present: readonly Equipment[]
   equipped: readonly Equipment[]
   attuned: readonly Equipment[]
 }
@@ -215,11 +227,14 @@ export interface CharacterCalculationContext {
   fixedClassSpellStatuses: readonly ClassFixedSpellStatus[]
   atWillInvocationSpellStatuses: readonly AtWillInvocationSpellStatus[]
   classCasting: ReturnType<typeof deriveCurrentClassCasting>
-  featCasting?: NonNullable<ReturnType<typeof projectClassicBackgroundFeatSpells>['casting']> & {
-    detail: SpellcastingNumbers & { sourceName: string; source: string }
-  }
+  quickRitual?: QuickRitual
+  featCasting?: FeatCastingDetail
+  featCastings: FeatCastingDetail[]
+  featSpellTargetingNotes: ReadonlyMap<string, readonly string[]>
   giantStrike: ReturnType<typeof projectClassicBackgroundFeatSpells>['giantStrike']
+  stoneThrow?: ReturnType<typeof getStoneThrow>
   planarInfusion: ReturnType<typeof projectClassicBackgroundFeatSpells>['planarInfusion']
+  activeInheritedFeatKeys: ReadonlySet<string>
   initiativeModifier: number
   senses: readonly EffectiveSense[]
   equipment: CharacterEquipmentCalculationState
@@ -229,6 +244,12 @@ export interface CharacterCalculationContext {
     declarations: readonly CharacterEffect[]
     resolutionContext: EffectResolutionContext
   }
+}
+
+type FeatCastingDetail = ReturnType<
+  typeof projectClassicBackgroundFeatSpells
+>['castings'][number] & {
+  detail: SpellcastingNumbers & { sourceName: string; source: string }
 }
 
 interface EffectiveSense {
@@ -524,10 +545,15 @@ export function createCharacterCalculationContext(
     spellsByKey: primaryLookups.spellsByKey,
     rawSpellsByKey: rawLookups.spellsByKey,
   })
+  const currentFeats =
+    primaryLookups.featExpertiseFeats ??
+    primaryLookups.classChoiceFeatureCatalogs?.featExpertiseFeats ??
+    Object.values(primaryLookups.featsByKey ?? {})
   const managedSpellContext = {
     catalogs: primaryLookups.classChoiceFeatureCatalogs,
     spellsByKey: primaryLookups.spellsByKey,
     oathSpellSourceByKey: rawLookups.spellsByKey,
+    featSpellListExpansions: createFeatSpellListExpansionLookup(currentFeats, primaryLookups),
     classicSpellReprints:
       character.originSystem === '2024' &&
       character.classProgression.some(
@@ -556,12 +582,17 @@ export function createCharacterCalculationContext(
       primaryLookups,
     ),
   }
-  const currentFeats =
-    primaryLookups.featExpertiseFeats ??
-    primaryLookups.classChoiceFeatureCatalogs?.featExpertiseFeats ??
-    Object.values(primaryLookups.featsByKey ?? {})
+  character = refreshRevisedHumanFeatState(
+    character,
+    managedSpellContext.currentRaceResolution?.parentRace,
+  )
   character = projectCurrentClassicBackgroundFeat(character, currentFeats, primaryLookups)
-  const featSpells = projectClassicBackgroundFeatSpells(character, currentFeats, primaryLookups)
+  const featSpells = projectClassicBackgroundFeatSpells(
+    character,
+    currentFeats,
+    primaryLookups,
+    rawLookups.spellsByKey,
+  )
   character = featSpells.character
   let epicBoonSlots = getEpicBoonSlots(
     character,
@@ -608,6 +639,7 @@ export function createCharacterCalculationContext(
       primaryLookups.featExpertiseFeats ?? Object.values(primaryLookups.featsByKey ?? {}),
   })
   character = proficiencyState.character
+  character = projectInheritedListFeatAbilityBonuses(character, currentFeats, primaryLookups)
   const background = resolveBackgroundReference(
     { name: character.background, source: character.backgroundSource },
     primaryLookups,
@@ -632,7 +664,10 @@ export function createCharacterCalculationContext(
   const choiceClasses =
     primaryLookups.classChoiceClasses ?? Object.values(primaryLookups.classesByKey ?? {})
   const choiceCatalogs = primaryLookups.classChoiceFeatureCatalogs
-  const effectResolutionContext = getCharacterEffectResolutionContext(character)
+  const presentEquipment = getPresentPactEquipment(character, choiceCatalogs)
+  const equipmentContext =
+    presentEquipment === allEquipment ? character : { ...character, equipment: presentEquipment }
+  const effectResolutionContext = getCharacterEffectResolutionContext(equipmentContext)
   const baseSourceEffects = [
     ...deriveStructuredRaceEffects(raceResolution.mergedRace),
     ...deriveRacialDefenseEffects(character.racialDefenses),
@@ -644,14 +679,18 @@ export function createCharacterCalculationContext(
     ...deriveStormAuraEffects(
       getStormAuraSelectionStates(character, choiceClasses, choiceCatalogs),
     ),
-    ...deriveStructuredItemEffects(allEquipment, primaryLookups.itemLookup, rawLookups.itemLookup),
+    ...deriveStructuredItemEffects(
+      presentEquipment,
+      primaryLookups.itemLookup,
+      rawLookups.itemLookup,
+    ),
   ]
   // Recheck the cap against current intrinsic scores before applying the slot's own bonus.
   for (const slot of epicBoonSlots) {
     if (!slot.asi) continue
     const withoutAsi = withoutEpicBoonSelection(character, slot.owner)
     const before = deriveEffectiveAbilityScores(
-      withoutAsi,
+      projectKeennessFeat(withoutAsi, currentFeats, primaryLookups).character,
       raceResolution.parentRace,
       raceResolution.subraceData,
       background,
@@ -675,8 +714,9 @@ export function createCharacterCalculationContext(
   const champion = getCurrentBarbarianJourneyFeature(character, choiceCatalogs, 'primal champion')
   const monk = getCurrentMonkBaseRules(character, choiceCatalogs)
   const monkIncrease = getMonkAbilityIncrease(monk)
+  const keenness = projectKeennessFeat(character, currentFeats, primaryLookups)
   const abilityScores = deriveEffectiveAbilityScores(
-    character,
+    keenness.character,
     raceResolution.parentRace,
     raceResolution.subraceData,
     background,
@@ -743,6 +783,14 @@ export function createCharacterCalculationContext(
     choiceCatalogs,
     prerequisites,
   )
+  const arcana = projectArcanaFeatSpells(character, currentFeats, primaryLookups)
+  const coreFeatSpells = projectCoreFeatSpells(
+    arcana.character,
+    currentFeats,
+    primaryLookups,
+    rawLookups.featsByKey,
+  )
+  character = coreFeatSpells.character
   // Skill modifiers and explanatory notes do not feed back into ability or prerequisite calculations.
   const orderSkillEffects = CLASS_ORDERS.flatMap((order): CharacterEffect[] => {
     const current = getCurrentClassOrder(character, order, choiceCatalogs)
@@ -839,7 +887,46 @@ export function createCharacterCalculationContext(
   sourceEffects.push(
     ...deriveInvocationMovementEffects(character, choiceCatalogs, prerequisites, sourceEffects),
   )
-  const effects = getCharacterEffects(character, getTotalCharacterLevel(character), sourceEffects)
+  const cavernousSight = getCavernousSight(
+    keenness.keenness,
+    character,
+    sourceEffects,
+    effectResolutionContext,
+  )
+  if (cavernousSight) sourceEffects.push(cavernousSight)
+  const totalLevel = getTotalCharacterLevel(character)
+  const effects = getCharacterEffects(character, totalLevel, sourceEffects)
+  const featCastings = [
+    ...featSpells.castings,
+    ...arcana.castings,
+    ...coreFeatSpells.castings,
+    ...getEldritchAdeptCastings(character, primaryLookups, managedSpells.independentSpellProfiles),
+  ].map(
+    (casting): FeatCastingDetail => ({
+      ...casting,
+      detail: {
+        ...calculateSpellcastingNumbers(
+          casting.profile.id,
+          casting.profile.castingAbility,
+          abilityScores.total,
+          totalLevel,
+          effects,
+          effectResolutionContext,
+        ),
+        sourceName: casting.profile.label,
+        source: casting.source,
+      },
+    }),
+  )
+
+  const classCasting = deriveCurrentClassCasting(
+    character,
+    choiceCatalogs,
+    abilityScores.total,
+    effects,
+    effectResolutionContext,
+    dailyIntentSource,
+  )
 
   return {
     character,
@@ -862,29 +949,26 @@ export function createCharacterCalculationContext(
     ],
     atWillInvocationSpellStatuses,
     giantStrike: featSpells.giantStrike,
-    planarInfusion: featSpells.planarInfusion,
-    featCasting: featSpells.casting && {
-      ...featSpells.casting,
-      detail: {
-        ...calculateSpellcastingNumbers(
-          featSpells.casting.profile.id,
-          featSpells.casting.profile.castingAbility,
-          abilityScores.total,
-          getTotalCharacterLevel(character),
-          effects,
-          effectResolutionContext,
-        ),
-        sourceName: featSpells.casting.profile.label,
-        source: featSpells.casting.source,
-      },
-    },
-    classCasting: deriveCurrentClassCasting(
-      character,
-      choiceCatalogs,
+    stoneThrow: getStoneThrow(
+      keenness.keenness,
       abilityScores.total,
+      totalLevel,
       effects,
       effectResolutionContext,
-      dailyIntentSource,
+    ),
+    planarInfusion: featSpells.planarInfusion,
+    activeInheritedFeatKeys: featSpells.activeInheritedFeatKeys,
+    featCasting: featSpells.castings.length ? featCastings[0] : undefined,
+    featCastings,
+    featSpellTargetingNotes: coreFeatSpells.targetingNotes,
+    classCasting,
+    quickRitual: deriveQuickRitual(
+      character,
+      currentFeats,
+      primaryLookups,
+      featCastings.map(({ profile }) => profile),
+      classCasting.details,
+      managedSpells.statuses,
     ),
     initiativeModifier: Math.trunc(
       resolveNumericEffect(
@@ -897,14 +981,18 @@ export function createCharacterCalculationContext(
     senses: deriveEffectiveSenses(character, effects, effectResolutionContext),
     equipment: {
       all: allEquipment,
-      equipped: allEquipment.filter((item) => item.equipped),
+      present: presentEquipment,
+      equipped: presentEquipment.filter((item) => item.equipped),
       attuned,
       attunementLimit: getArtificerAttunementLimit(
         artificer,
         CORE_RULES_METADATA[character.originSystem].maxAttunedItems,
       ),
     },
-    movement: getEffectiveCharacterMovement(character, sourceEffects),
+    movement: getEffectiveCharacterMovement(
+      presentEquipment === allEquipment ? character : { ...character, equipment: presentEquipment },
+      sourceEffects,
+    ),
     effects: {
       sourceDeclarations: sourceEffects,
       declarations: effects,

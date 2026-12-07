@@ -1,14 +1,19 @@
+import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
+import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRules'
+import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
+import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { CORE_RULES_METADATA } from '@/lib/5etools/rulesetMetadata'
 import { isPointBuyComplete } from '@/lib/calculations/abilityScoreMethods'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { is2024OriginLanguageChoice } from '@/lib/calculations/languageOrigin'
 import { getRacialSourceDisplayName } from '@/lib/calculations/raceDisplay'
+import { isArcanaFeatCastingTarget } from '@/lib/character/arcanaFeatCasting'
 import {
   BUILD_CHOICES_PATH,
   buildChoiceKey,
@@ -22,11 +27,12 @@ import {
   isClassicBackgroundSpellFeatGrant,
   resolveCurrentClassicBackgroundFeat,
 } from '@/lib/character/classicBackgroundFeatAuthority'
-import { isClassicBackgroundSpellTarget } from '@/lib/character/classicBackgroundFeatSpells'
+import { isAuthoredFeatSpellSetupTarget } from '@/lib/character/classicBackgroundFeatSpells'
 import {
   type FeatOptionTarget,
   getFeatOptionOwnerKey,
 } from '@/lib/character/commands/featCommandIdentity'
+import { isCoreFeatSpellSetupTarget } from '@/lib/character/coreFeatCasting'
 import { featSetupOwnerTarget, resolveFeatSetupOwner } from '@/lib/character/featSetupOwners'
 import { getFeatSetupStatus, isFeatSetupComplete } from '@/lib/character/featSetupProgress'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
@@ -41,6 +47,7 @@ import {
   isExactOriginFeatChoice,
 } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeGenericToolChoice } from '@/lib/provenance/normalization'
+import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
 import type { ChoiceRecord } from '@/lib/provenance/types'
 import type { Feat5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
@@ -157,12 +164,14 @@ function isUnavailableExactOriginFeatChoice(
   choice: ChoiceRecord,
   originLookups: EntityLookupSet | undefined,
 ) {
-  if (!originLookups || !isExactOriginFeatChoice(choice)) return false
+  if (!originLookups || (!isExactOriginFeatChoice(choice) && !isRevisedHumanFeatAddress(choice)))
+    return false
   const { eligibleFeats } = resolveCurrentOriginFeatChoicePool(
     Object.values(originLookups.featsByKey ?? {}),
     choice,
     character,
     Object.values(originLookups.backgroundsByKey ?? {}),
+    Object.values(originLookups.racesByKey ?? {}),
   )
   return (
     eligibleFeats.length === 0 ||
@@ -464,8 +473,14 @@ export function validateFeatSetup(
         ]
       }
       const data = findFeat(feat.name, feat.source)
-      const complete =
-        (data && hasExpertiseChoice(data)) || isClassicBackgroundSpellTarget(character, feat.target)
+      const setup =
+        (data && hasExpertiseChoice(data)) ||
+        isAuthoredFeatSpellSetupTarget(character, feat.target) ||
+        isCoreFeatSpellSetupTarget(character, feat.target, data) ||
+        isArcanaFeatCastingTarget(feat.target) ||
+        hasAuditedFeatProficiencyTarget(feat.target) ||
+        isRevisedWeaponMaster(feat.target) ||
+        getFeatOptionalFeatureKind(feat.target)
           ? getFeatSetupStatus(
               character,
               character,
@@ -473,9 +488,17 @@ export function validateFeatSetup(
               featCatalog,
               undefined,
               originLookups,
-            ).complete
-          : isFeatSetupComplete(data, feat.options)
-      if (!data || !hasFeatOptions(data, isClassicBackgroundSpellTarget(character, feat.target)))
+            )
+          : undefined
+      const suspended = setup && 'suspended' in setup && setup.suspended
+      const complete = (setup?.complete ?? isFeatSetupComplete(data, feat.options)) && !suspended
+      const spellListUnavailable =
+        getCoreFeatSpellKind(feat.target) === 'fixed-list' && setup?.sourceAvailable === false
+      if (
+        !data ||
+        (!spellListUnavailable &&
+          !hasFeatOptions(data, isAuthoredFeatSpellSetupTarget(character, feat.target)))
+      )
         return []
       const featKey = getEntityLookupKey(data.name, data.source)
       const issueId = featSetupReadinessId(featKey, feat.className, feat.classLevel, feat.ownerKey)
@@ -483,33 +506,62 @@ export function validateFeatSetup(
       const exactOwner = resolveFeatSetupOwner(character, featCatalog, feat.target)
       const destination = exactOwner ? featSetupOwnerTarget(exactOwner) : '/feats?view=character'
       if (collect && owner && feat.target.source?.trim()) {
-        const options = feat.options
+        const currentSelections = setup && 'currentSelections' in setup && setup.currentSelections
+        const options =
+          feat.options && Object.keys(feat.options).length
+            ? { ...feat.options, ...(currentSelections || {}) }
+            : undefined
         collect({
           id: JSON.stringify(['feat-setup', featKey, owner]),
           issueIds: [issueId],
           ...buildChoiceOwner('feat', data.name, data.source),
-          detail: feat.className ? `${feat.className} · Level ${feat.classLevel}` : undefined,
+          detail: spellListUnavailable
+            ? 'Current spell rules unavailable'
+            : feat.className
+              ? `${feat.className} · Level ${feat.classLevel}`
+              : undefined,
           label: `${data.name} Options`,
           type: buildProvenanceChoiceTypes.featOptions,
           required: true,
-          status: complete ? 'complete' : options ? 'invalid' : 'incomplete',
+          status: spellListUnavailable
+            ? 'unavailable'
+            : complete
+              ? 'complete'
+              : options
+                ? 'invalid'
+                : 'incomplete',
           selected: options
             ? [
                 ...(options.skills ?? []),
                 ...(options.languages ?? []),
                 ...(options.tools ?? []),
+                ...(options.weapons ?? []),
                 ...(options.spells ?? []),
+                ...(options.optionalFeatures ?? []),
+                ...(options.optionalFeatureFollowUps ?? []).flatMap(
+                  ({ choices, copiedRituals, ability }) => [
+                    ...choices,
+                    ...(copiedRituals ?? []),
+                    ...(ability === 'str' ? ['Strength'] : ability === 'dex' ? ['Dexterity'] : []),
+                  ],
+                ),
                 ...[
                   options.abilityScore,
                   options.expertiseSkill,
                   options.optionalFeature,
+                  options.weaponMastery,
+                  options.maneuverAbility === 'str'
+                    ? 'Strength'
+                    : options.maneuverAbility === 'dex'
+                      ? 'Dexterity'
+                      : undefined,
                   options.spellcastingClass,
                   options.spellcastingAbility,
                   options.featVariant,
                 ].filter((value): value is string => !!value),
               ]
             : [],
-          editor: { kind: 'feat-setup', target: feat.target },
+          ...(!spellListUnavailable && { editor: { kind: 'feat-setup', target: feat.target } }),
           destination,
         })
       }
@@ -519,8 +571,15 @@ export function validateFeatSetup(
           issueId,
           'blocking',
           'feats',
-          `Finish setting up ${data.name}`,
-          'Follow-up choices for this feat are unfinished.',
+          spellListUnavailable
+            ? `Restore the ${data.name} spell rules`
+            : suspended
+              ? `Review the ${data.name} prerequisite`
+              : `Finish setting up ${data.name}`,
+          spellListUnavailable
+            ? 'The current source cannot verify spell choices for this feat.'
+            : (suspended && 'suspensionReason' in setup && setup.suspensionReason) ||
+                'Follow-up choices for this feat are unfinished.',
           destination,
         ),
       ]

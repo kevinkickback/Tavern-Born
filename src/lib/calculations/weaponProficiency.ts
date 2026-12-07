@@ -1,7 +1,8 @@
 import { findClassReference } from '@/lib/5etools/classReference'
+import { permitsClassRuleSource } from '@/lib/5etools/earnedClassFeatureSource'
 import { getItemPropertyReferences, getItemPropertyUid } from '@/lib/5etools/itemProperties'
 import { normalizeKey, stripItemTag } from '@/lib/provenance/normalization'
-import type { Class5e, ItemPropertyReference } from '@/types/5etools'
+import type { Class5e, Item5e, ItemPropertyReference } from '@/types/5etools'
 import type { Character } from '@/types/character'
 
 interface WeaponProficiencyTarget {
@@ -133,4 +134,28 @@ export function isProficientWithWeapon(
     }
     return range.length > 0 && proficiency === `${category} ${range} weapons`
   })
+}
+
+export function getWeaponProficiencyCategories(
+  character: Character,
+  classes: readonly Class5e[] | undefined,
+  weapons: readonly Item5e[] = [],
+) {
+  const proficiencies = getCurrentWeaponProficiencies(character, classes)
+  const categories = new Set<string>()
+  for (const category of ['simple', 'martial']) {
+    if (isProficientWithWeapon(proficiencies, { name: '', weaponCategory: category }))
+      categories.add(category)
+  }
+  for (const weapon of weapons) {
+    if (
+      weapon.weapon &&
+      weapon.weaponCategory &&
+      !weapon.sourceIdentityConflict &&
+      permitsClassRuleSource(character, weapon.source) &&
+      isProficientWithWeapon(proficiencies, weapon)
+    )
+      categories.add(normalized(weapon.weaponCategory))
+  }
+  return categories
 }

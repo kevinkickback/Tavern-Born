@@ -7,15 +7,27 @@ import { replaceBonusFeatSelectionsCommand } from '@/lib/character/commands/feat
 import { applyFeatGrantBlocks } from '@/lib/provenance'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { Feat5e, Spell5e } from '@/types/5etools'
+import type { Feat5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
-import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
+import { makeGameDataFixture, makeSpellFixture } from '../fixtures/gameDataFixtures'
+
+const guidance = makeSpellFixture({ name: 'Guidance', source: 'XPHB', level: 0, school: 'D' })
 
 describe('useFeatProvenanceMutations bonus feats', () => {
   beforeEach(() => {
     const data = makeGameDataFixture({
-      feats: JSON.parse(readFileSync('tests/fixtures/skilledFeatSources.json', 'utf8')) as Feat5e[],
+      feats: [
+        ...(JSON.parse(readFileSync('tests/fixtures/skilledFeatSources.json', 'utf8')) as Feat5e[]),
+        {
+          name: 'Spell Training',
+          source: 'XPHB',
+          additionalSpells: [
+            { name: 'Cleric Spells', known: { _: [{ choose: 'level=0|class=Cleric' }] } },
+          ],
+        },
+      ],
+      spells: [guidance],
     })
     data.lookups = buildGameDataLookups(data)
     useGameDataStore.setState({ gameData: data })
@@ -76,7 +88,7 @@ describe('useFeatProvenanceMutations bonus feats', () => {
   test('persists fixed feat options without adding a normal or bonus feat', () => {
     const { result } = renderHook(() => useFeatProvenanceMutations())
     const initial = useCharacterStore.getState().activeCharacter!
-    const target = { name: 'Magic Initiate', source: 'XPHB', grantVariant: 'cleric' }
+    const target = { name: 'Spell Training', source: 'XPHB', grantVariant: 'cleric' }
     act(() =>
       result.current.editFeatWithOptions(target, {}, { spellcastingClass: 'Cleric Spells' }),
     )
@@ -87,7 +99,7 @@ describe('useFeatProvenanceMutations bonus feats', () => {
           ...initial,
           provenance: applyFeatGrantBlocks(
             initial.provenance,
-            [{ 'Magic Initiate; cleric|XPHB': true }],
+            [{ 'Spell Training; cleric|XPHB': true }],
             'background',
             initial.background,
             initial.backgroundSource,
@@ -103,20 +115,20 @@ describe('useFeatProvenanceMutations bonus feats', () => {
           spellcastingClass: 'Cleric Spells',
           spells: ['Guidance|XPHB'],
         },
-        [{ name: 'Guidance', source: 'XPHB', level: 0 }] as Spell5e[],
+        [guidance],
       )
     })
 
     const updated = useCharacterStore.getState().activeCharacter
     expect(updated?.feats).toEqual([])
     expect(updated?.specialFeats).toHaveLength(1)
-    expect(updated?.fixedFeatOptions?.['magic initiate|xphb|cleric']).toEqual({
+    expect(updated?.fixedFeatOptions?.['spell training|xphb|cleric']).toEqual({
       spellcastingClass: 'Cleric Spells',
       spells: ['Guidance|XPHB'],
     })
     expect(updated?.provenance?.spells.guidance?.[0]).toMatchObject({
       sourceType: 'feat',
-      sourceName: 'Magic Initiate; cleric',
+      sourceName: 'Spell Training; cleric',
     })
   })
 })

@@ -14,15 +14,17 @@ import { Separator } from '@/components/ui/separator'
 import { WorkspaceDetailContent, WorkspacePaneHeader } from '@/components/workspace'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { featCategoryToFull } from '@/lib/5etools/classData'
+import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import {
   checkAllPrerequisites,
   type PrereqCharacterSnapshot,
 } from '@/lib/calculations/prerequisites'
 import { cn } from '@/lib/utils'
 import type { Feat5e, Raw5ePrereq } from '@/types/5etools'
+import type { Feat } from '@/types/character'
 
 interface FeatDetailCardProps {
-  feat: { id: string; name: string; source: string }
+  feat: Pick<Feat, 'id' | 'name' | 'source' | 'options'>
   featData: Feat5e | undefined
   characterSnapshot: PrereqCharacterSnapshot
   onRemove?: (name: string, source: string) => void
@@ -94,7 +96,13 @@ export const FeatDetailCard = memo(function FeatDetailCard({
       ? `Origin · ${grantedBy.split(': ').slice(1).join(': ') || grantedBy}`
       : 'Origin feat'
     : (grantedBy ?? (isBonus ? 'Bonus' : 'Manual'))
-  const provenance = [originLabel, grantVariantLabel].filter(Boolean).join(' · ')
+  const mastered =
+    optionsConfigured &&
+    feat.options?.weaponMastery &&
+    exactStartingItemUid(feat.options.weaponMastery)
+  const provenance = [originLabel, grantVariantLabel, mastered && `Mastered ${mastered.name}`]
+    .filter(Boolean)
+    .join(' · ')
   const issue = !featData
     ? 'Feat data unavailable'
     : prerequisiteResult && !prerequisiteResult.met

@@ -136,6 +136,8 @@ export function buildInitialCharacter(
         'background',
         spellLookups?.startingEquipment,
       ),
+      true,
+      spellLookups?.classChoiceFeatureCatalogs?.featExpertiseFeats,
     )
     character = applyPatch(character, result.characterPatch)
     ledger = result.provenanceUpdate

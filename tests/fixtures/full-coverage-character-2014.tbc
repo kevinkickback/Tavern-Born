@@ -293,7 +293,7 @@
       "description": "",
       "prerequisites": "",
       "options": {
-        "abilityScore": "constitution"
+        "abilityScore": "charisma"
       },
       "className": "Fighter",
       "classSource": "PHB",
@@ -2566,10 +2566,12 @@
         ],
         "charisma": [
           {
-            "sourceType": "manual",
-            "sourceName": "Full-coverage test fixture",
+            "sourceType": "feat",
+            "sourceName": "Resilient",
+            "sourceRef": "PHB",
             "grantType": "choice",
-            "label": "User Choice"
+            "label": "Resilient",
+            "grantVariant": "selection:ordinary"
           }
         ]
       }
@@ -2598,7 +2600,7 @@
         }
       },
       {
-        "ability": "constitution",
+        "ability": "charisma",
         "value": 1,
         "sourceTag": {
           "sourceType": "feat",

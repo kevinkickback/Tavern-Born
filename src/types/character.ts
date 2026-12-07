@@ -1,5 +1,5 @@
 import type { ProvenanceLedger } from '@/lib/provenance/types'
-import type { FeatOptionSelections } from '@/types/feat'
+import type { FeatOptionSelections, OptionalFeatureFollowUpSelection } from '@/types/feat'
 import type { ItemPropertyReference } from './5etools'
 import type { CharacterAction } from './actions'
 import type { CharacterHistory } from './characterHistory'
@@ -124,6 +124,7 @@ export interface CharacterClassChoiceOption {
   ref?: string
   /** A chosen known cantrip for one revised Eldritch Invocation occurrence. */
   invocationCantrip?: ManagedClassSpellChoice['target']
+  optionalFeatureFollowUp?: OptionalFeatureFollowUpSelection
   /** Class level at which this selection occupied an available choice slot. */
   slotLevel: number
 }
@@ -196,6 +197,7 @@ export interface Character {
   feats: Feat[]
   spells: SpellSelection
   equipment: Equipment[]
+  pactWeapons?: PactWeaponSelection[]
   /** Vision types granted by race, class features, or magic items (e.g., darkvision, truesight). */
   visions?: Array<{ type: string; range?: number }>
 
@@ -307,6 +309,8 @@ export interface Character {
   ritualCasting?: boolean
   /** Current usage counts for class resources, keyed by stable ID. Label/max are derived. */
   classResources?: Record<string, number>
+  /** Whether this character has spent Ritual Caster's single Quick Ritual use. */
+  quickRitualUsed?: true
 
   /** User-authored typed effects; source-derived effects are projected from game data at runtime. */
   manualEffects?: CharacterEffect[]
@@ -523,6 +527,13 @@ export interface WeaponInscription {
   target: string
   rune: string
 }
+
+export type PactWeaponSelection = {
+  owner: string
+  weapon: string
+  usePactAbility?: true
+  damageType?: string
+} & ({ kind: 'conjured' } | { kind: 'bonded'; equipmentId: string; dismissed?: true })
 
 export interface Currency {
   cp: number

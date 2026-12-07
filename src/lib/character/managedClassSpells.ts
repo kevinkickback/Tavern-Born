@@ -136,6 +136,7 @@ import {
   getOptionalClassFixedSpellNamesAtGain,
 } from './optionalClassFixedSpells'
 import {
+  getKnownClassRituals,
   getSelectedFeatureCantripPool,
   getSelectedFeatureCantripSetups,
 } from './selectedFeatureSpells'
@@ -409,6 +410,8 @@ function hasDefaultManagedSpellRoute(
       owner: slot[0],
       requestedTarget: slot[2],
       expandedAtGain: state.expandedAtGain,
+      castingFeature: state.authority.declaration.feature.name,
+      acquisitionLevel: slot[3],
     }) ||
     (state.secrets === 'xphb' && hasBardMagicalSecretsRoute(character, spell, state.secrets))
   )
@@ -1985,18 +1988,14 @@ export function projectManagedClassSpellState(
   }
   for (const setup of selectedFeatureSetups) {
     if (!setup.offered || !setup.knownRitualCastingNote) continue
-    const profile = independentSpellProfiles.find(
-      (row) =>
-        row.type === 'class' &&
-        norm(row.className) === setup.owner[1] &&
-        norm(row.classSource) === setup.owner[2],
+    const rituals = getKnownClassRituals(
+      independentSpellProfiles,
+      { name: setup.owner[1], source: setup.owner[2] },
+      (key) => (visibleSpellLevels.has(key) ? targets.get(key) : undefined),
     )
-    for (const known of profile?.spellsKnown ?? []) {
-      const key = getSpellReferenceKey(known)
-      const spell = targets.get(key)
+    for (const spell of rituals) {
+      const key = getSpellReferenceKey(spell.name, spell.source)
       if (
-        !spell?.meta?.ritual ||
-        !visibleSpellLevels.has(key) ||
         fixedClassSpellStatuses.some(
           (row) =>
             row.active &&

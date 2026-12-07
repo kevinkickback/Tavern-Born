@@ -86,14 +86,14 @@
         "label": "Ranger (Lv 3)",
         "className": "Ranger",
         "classSource": "PHB",
+        "alwaysPrepared": false,
         "cantrips": [],
         "spellsKnown": [
           "Alarm|PHB",
           "Animal Friendship|PHB",
           "Cure Wounds|PHB"
         ],
-        "preparedSpells": [],
-        "alwaysPrepared": false
+        "preparedSpells": []
       },
       {
         "id": "special:unrestricted",

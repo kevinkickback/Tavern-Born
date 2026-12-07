@@ -76,6 +76,21 @@ function progressionAtGain(
   })
 }
 
+export function getClassFeatAcquisitionProgression(
+  character: Character,
+  owner: CharacterClassEntry,
+  level: number,
+) {
+  const known = progressionAtGain(character, owner, level)
+  return {
+    historyKnown: !!known,
+    progression: known ?? [{ ...owner, levels: level }],
+    maximumCharacterLevel: known
+      ? getTotalClassLevels(known)
+      : getTotalClassLevels(character.classProgression) - owner.levels + level,
+  }
+}
+
 export function getEarnedSpellcasting(
   progression: readonly CharacterClassEntry[],
   catalogs: ClassChoiceFeatureCatalogs,
@@ -167,19 +182,20 @@ export function getRevisedClassFeatSlot(
   )
     return undefined
 
-  const known = progressionAtGain(character, owner, request.level)
-  const progression = known ?? [{ ...owner, levels: request.level }]
+  const { progression, maximumCharacterLevel, historyKnown } = getClassFeatAcquisitionProgression(
+    character,
+    owner,
+    request.level,
+  )
   const allowed = sources(character)
   const earnedSpellcasting = getEarnedSpellcasting(progression, catalogs, allowed)
   return {
     openFeatCategories: hasOpenFeatDeclaration(cls, request.level, catalogs),
     progression,
-    maximumCharacterLevel: known
-      ? getTotalClassLevels(known)
-      : getTotalClassLevels(character.classProgression) - owner.levels + request.level,
+    maximumCharacterLevel,
     hasSpellcastingFeature:
       earnedSpellcasting === false &&
-      !known &&
+      !historyKnown &&
       getEarnedSpellcasting(character.classProgression, catalogs, allowed) !== false
         ? undefined
         : earnedSpellcasting,

@@ -10,7 +10,10 @@ import {
   type StartingEquipmentPolicy,
 } from '@/lib/5etools/startingEquipmentPolicy'
 import { buildBackgroundBonuses, getBackgroundAbilityData } from '@/lib/calculations/abilityScores'
-import { ensureOriginLanguageBaseline } from '@/lib/calculations/languageOrigin'
+import {
+  ensureOriginLanguageBaseline,
+  materializeOriginLanguages,
+} from '@/lib/calculations/languageOrigin'
 import {
   ensureOriginSystemInvariants,
   normalizeBackgroundForOriginSystem,
@@ -21,6 +24,7 @@ import {
   retractFeatChoiceOptionsForSources,
 } from '@/lib/character/commands/featCommands'
 import { reconcileFixedFeatOptionsCommand } from '@/lib/character/commands/fixedFeatCommands'
+import { assertRevisedMagicInitiateBackgroundClaim } from '@/lib/character/revisedMagicInitiate'
 import {
   reconcileStartingEquipmentGrant,
   sameStartingReference,
@@ -39,8 +43,9 @@ import {
 } from '@/lib/provenance'
 import { isExactOriginFeatChoice } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import { getSavedRevisedHumanFeat } from '@/lib/provenance/revisedHumanFeatIdentity'
 import type { ProvenanceLedger, SourceTag } from '@/lib/provenance/types'
-import type { Background5e, Item5e } from '@/types/5etools'
+import type { Background5e, Feat5e, Item5e } from '@/types/5etools'
 import type { Character, StartingEquipmentItemChoices } from '@/types/character'
 import type { CharacterCommandResult } from './commandResult'
 import { applyCharacterCommandResult, getFeatChoiceSelectedRefs } from './featCommandSupport'
@@ -124,6 +129,7 @@ export function applyBackgroundSelectionCommand(
     {},
   policyOverride?: StartingEquipmentPolicy,
   validateSelections = true,
+  featCatalog: readonly Feat5e[] = [],
 ): CharacterCommandResult {
   const normalizedBackground = normalizeBackgroundForOriginSystem(
     background,
@@ -158,6 +164,36 @@ export function applyBackgroundSelectionCommand(
   provenanceUpdate = applyBackgroundGrants(normalizedBackground, provenanceUpdate, {
     suppressLanguageGrants: character.originSystem === '2024',
   })
+  if (isBackgroundChanged) {
+    assertRevisedMagicInitiateBackgroundClaim({
+      ...workingCharacter,
+      background: background.name,
+      backgroundSource: background.source,
+      provenance: provenanceUpdate,
+    })
+    const humanFeat =
+      character.originSystem === '2024' ? getSavedRevisedHumanFeat(provenanceUpdate) : undefined
+    if (
+      humanFeat &&
+      provenanceUpdate.feats[normalizeKey(humanFeat.name)]?.some(
+        (tag) => tag.grantType === 'fixed' && isBackgroundOwner(tag, background),
+      )
+    ) {
+      const matches = featCatalog.filter(
+        (feat) =>
+          normalizeOwnerIdentity(feat.name) === normalizeOwnerIdentity(humanFeat.name) &&
+          normalizeOwnerIdentity(feat.source) === normalizeOwnerIdentity(humanFeat.source),
+      )
+      if (
+        matches.length !== 1 ||
+        matches[0].sourceIdentityConflict ||
+        matches[0].repeatable !== true
+      )
+        throw new RangeError(
+          `This background grants ${humanFeat.name}, which is already selected for Human. Change the Human Origin feat first.`,
+        )
+    }
+  }
   provenanceUpdate = ensureOriginLanguageBaseline(provenanceUpdate, character.originSystem)
   ensureOriginSystemInvariants(
     provenanceUpdate,
@@ -207,12 +243,16 @@ export function applyBackgroundSelectionCommand(
   proficiencies = {
     ...proficiencies,
     skills: [...new Set([...proficiencies.skills, ...skills])],
-    languages: [
-      ...new Set([
-        ...proficiencies.languages,
-        ...(character.originSystem === '2024' ? [] : languages),
-      ]),
-    ],
+    languages: materializeOriginLanguages(
+      [
+        ...new Set([
+          ...proficiencies.languages,
+          ...(character.originSystem === '2024' ? [] : languages),
+        ]),
+      ],
+      provenanceUpdate,
+      character.originSystem,
+    ),
     tools: [...new Set([...proficiencies.tools, ...tools])],
   }
 

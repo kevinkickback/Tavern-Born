@@ -66,9 +66,8 @@ export function useClassResources(): {
         ...resource,
         canEdit:
           counts.get(resource.id) === 1 &&
-          owners.get(getHitDiePoolId(owner)) === 1 &&
-          !!cls &&
-          !cls.sourceIdentityConflict,
+          ('featOwner' in resource ||
+            (owners.get(getHitDiePoolId(owner)) === 1 && !!cls && !cls.sourceIdentityConflict)),
       }
     })
   }, [character, calculationContext, filteredClassLookup, rawClassLookup, unlimitedWildShape])

@@ -268,6 +268,7 @@ export interface ClassChoiceOptionView {
   availability: 'eligible' | 'retained'
   displayLabel?: string
   setupComplete?: boolean
+  followUp?: ReturnType<typeof import('./optionalFeatureChoices').getOptionalFeatureFollowUp>
   entries: unknown[]
   masteries?: Array<{ name: string; source?: string; entries: unknown[] }>
   weaponCategory?: string

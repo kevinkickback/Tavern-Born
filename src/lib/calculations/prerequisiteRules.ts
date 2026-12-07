@@ -1,3 +1,8 @@
+import { isRuneShaperFeat } from '@/lib/5etools/classicBackgroundFeatRules'
+import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
+import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRules'
+import { isInheritedFeatSpellPrinting } from '@/lib/5etools/inheritedFeatSpellRules'
+import { splitInlineTagSegments } from '@/lib/5etools/inlineTagSegments'
 import { toAbilityName } from '@/lib/calculations/abilityNames'
 import { buildSpellNameKeySet, parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { getTotalClassLevels } from '@/lib/characterUtils'
@@ -11,19 +16,33 @@ export interface PrereqCharacterSnapshot {
   /** Upper bound when only part of the progression at a class gain can be verified. */
   maximumCharacterLevel?: number
   hasSpellcastingFeature?: boolean
+  weaponProficiencyCategories?: ReadonlySet<string>
   race?: string
   raceSource?: string
+  selectedBackground?: { name: string; source: string } | null
   abilityScores?: Partial<Record<AbilityName, number>>
   features?: Array<{ name: string }>
   /** Verified named gains, independent of display or manually entered features. */
   earnedFeatures?: ReadonlyMap<string, boolean | undefined>
   ownedFeats?: ReadonlySet<string>
   unverifiedFeats?: ReadonlySet<string>
+  featVariantRequirements?: ReadonlyMap<string, boolean | undefined>
   spells?: {
     cantrips?: string[]
     spellsKnown?: string[]
     preparedSpells?: string[]
   }
+}
+
+export function hasStrictFeatPrerequisite(name?: string, source?: string) {
+  const optionalKind = name && getFeatOptionalFeatureKind({ name, source })
+  return (
+    isRuneShaperFeat(name, source) ||
+    isInheritedFeatSpellPrinting(name, source) ||
+    (!!name && getCoreFeatSpellKind({ name, source }) === 'inherited-list') ||
+    optionalKind === 'fightingStyle' ||
+    optionalKind === 'invocation'
+  )
 }
 
 /** Canonical 5etools pact prerequisite text normalizer (Parser.prereqPactToFull). */
@@ -140,6 +159,9 @@ function checkFeatRuleAlternatives(
       const key = getFeatSelectionKey({ name, source })
       if (character.ownedFeats.has(key)) met = true
       else if (!character.unverifiedFeats?.has(key)) met = false
+    } else if (kind === 'feat' && parts.length === 3) {
+      // 5etools renders the third UID field as display text. Match only aliases with known rules.
+      met = character.featVariantRequirements?.get(parts.map(normalizeOwnerIdentity).join('|'))
     }
     return met === undefined ? unsupported(`required ${kind}: ${name}`) : { met }
   })
@@ -164,6 +186,43 @@ function checkReferenceAlternatives(
       )
         ? { met: true }
         : { met: false, reason: `${kind} requirement not met` }
+    }),
+  )
+}
+
+function checkBackgroundPrerequisite(
+  value: unknown,
+  current: PrereqCharacterSnapshot['selectedBackground'],
+): PrereqResult {
+  if (current === undefined || !Array.isArray(value) || !value.length)
+    return unsupported('background requirement')
+  return anyPrerequisite(
+    value.map((reference): PrereqResult => {
+      if (
+        !isRecord(reference) ||
+        !isNamedReference(reference) ||
+        typeof reference.name !== 'string'
+      )
+        return unsupported('background requirement')
+      let source = typeof reference.source === 'string' ? reference.source : undefined
+      if ('displayEntry' in reference && typeof reference.displayEntry === 'string') {
+        const segments = splitInlineTagSegments(reference.displayEntry)
+        const tag = segments.length === 1 ? segments[0].tag : undefined
+        if (
+          tag?.name !== 'background' ||
+          !tag.fields[1]?.trim() ||
+          normalizeOwnerIdentity(tag.fields[0]) !== normalizeOwnerIdentity(reference.name) ||
+          (source && normalizeOwnerIdentity(source) !== normalizeOwnerIdentity(tag.fields[1]))
+        )
+          return unsupported('background requirement')
+        source = tag.fields[1]
+      }
+      if (!source) return unsupported('background requirement')
+      return current &&
+        normalizeOwnerIdentity(current.name) === normalizeOwnerIdentity(reference.name) &&
+        normalizeOwnerIdentity(current.source) === normalizeOwnerIdentity(source)
+        ? { met: true }
+        : { met: false, reason: `Requires the ${reference.name} background` }
     }),
   )
 }
@@ -278,11 +337,14 @@ const CHECKED_PREREQUISITE_KEYS = new Set([
   'class',
   'spellcasting',
   'spellcasting2020',
+  'spellcastingFeature',
+  'background',
   'spell',
   'pact',
   'patron',
   'feature',
   'feat',
+  'proficiency',
   'note',
 ])
 
@@ -329,6 +391,32 @@ export function checkPrerequisite(
     if (!result.met && result.status !== 'unsupported') return result
     if (result.status === 'unsupported') reviewReasons.push('class requirement')
   }
+  if (prereq.background !== undefined) {
+    const result = checkBackgroundPrerequisite(prereq.background, character.selectedBackground)
+    if (!result.met && result.status !== 'unsupported') return result
+    if (result.status === 'unsupported') reviewReasons.push('background requirement')
+  }
+  if (prereq.proficiency !== undefined) {
+    const categories = character.weaponProficiencyCategories
+    const requirements = prereq.proficiency
+    if (
+      !categories ||
+      !Array.isArray(requirements) ||
+      !requirements.length ||
+      !requirements.every(
+        (requirement) =>
+          isRecord(requirement) &&
+          Object.keys(requirement).length === 1 &&
+          (requirement.weapon === 'simple' || requirement.weapon === 'martial'),
+      )
+    )
+      reviewReasons.push('proficiency requirement')
+    else if (!requirements.some(({ weapon }) => categories.has(weapon)))
+      return {
+        met: false,
+        reason: `Requires proficiency with a ${requirements.map(({ weapon }) => weapon).join(' or ')} weapon`,
+      }
+  }
   if (prereq.spellcasting !== undefined && prereq.spellcasting !== true)
     reviewReasons.push('spellcasting requirement')
   if (prereq.spellcasting === true) {
@@ -355,6 +443,12 @@ export function checkPrerequisite(
       reviewReasons.push('Spellcasting or Pact Magic feature')
     else if (!character.hasSpellcastingFeature)
       return { met: false, reason: 'Requires the Spellcasting or Pact Magic feature' }
+  }
+  if (prereq.spellcastingFeature !== undefined) {
+    const hasSpellcasting = character.earnedFeatures?.get('spellcasting')
+    if (prereq.spellcastingFeature !== true || hasSpellcasting === undefined)
+      reviewReasons.push('Spellcasting feature')
+    else if (!hasSpellcasting) return { met: false, reason: 'Requires the Spellcasting feature' }
   }
   for (const kind of ['feature', 'feat'] as const) {
     if (prereq[kind] === undefined) continue

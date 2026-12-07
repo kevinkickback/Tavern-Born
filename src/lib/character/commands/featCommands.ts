@@ -1,4 +1,14 @@
+import {
+  isArcanaCastingFeat,
+  isArcaneWarrior,
+  isWarlikeFamiliar,
+} from '@/lib/5etools/arcanaFeatSpellRules'
+import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
+import { getFeatOptionalFeatureStorageRule } from '@/lib/5etools/featOptionalFeatureRules'
+import { isClassicWeaponMaster, isResilientFeat } from '@/lib/5etools/featProficiencyRules'
 import { buildSpellLookup } from '@/lib/5etools/lookups'
+import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
+import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { reconcileSkillExpertise } from '@/lib/calculations/skills'
@@ -9,7 +19,7 @@ import {
   isSourceQualifiedSpellReference,
   parseSpellReference,
 } from '@/lib/calculations/spellIdentity'
-import { isSpecialSpellGrant } from '@/lib/calculations/spellOwnership'
+import { removeUnsupportedSpecialSpells } from '@/lib/calculations/spellOwnership'
 import { SPECIAL_SPELL_PROFILE_ID } from '@/lib/calculations/spellProfiles.constants'
 import { proficiencyChoiceChange } from '@/lib/character/characterProficiencyHistory'
 import {
@@ -17,6 +27,16 @@ import {
   getClassFeatChoiceId,
   hasClassFeatSpellSetup,
 } from '@/lib/character/classFeatChoices'
+import {
+  hasSameFeatOptionReferences,
+  hasSameInheritedSpellFoundation,
+  hasSameMagicInitiateFoundation,
+} from '@/lib/character/featOptionProgression'
+import { isPlainSpellReference } from '@/lib/character/managedClassSpellIdentity'
+import {
+  getSavedRevisedMagicInitiateOwners,
+  revisedMagicInitiateListCount,
+} from '@/lib/character/revisedMagicInitiate'
 import {
   getSpecialSpellKind,
   resolveSpecialSpellKind,
@@ -38,13 +58,22 @@ import {
   resolveChoiceRecord,
 } from '@/lib/provenance'
 import {
+  getEarnedMagicInitiateId,
   getExactFeatOptionKey,
+  getSelectedFeatOwnerKey,
+  hasEarnedMagicInitiateId,
   isExactOriginFeatChoice,
   isMixedOriginFeatChoice,
+  isRevisedMagicInitiate,
   isSourceDerivedBackgroundFeatSlot,
 } from '@/lib/provenance/featSelectionIdentity'
 import { getRepeatedFeatOptionDomains } from '@/lib/provenance/featSelectionValidation'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import {
+  getSavedRevisedHumanFeat,
+  isRevisedHumanFeatAddress,
+  isRevisedHumanFeatChoice,
+} from '@/lib/provenance/revisedHumanFeatIdentity'
 import type {
   ChoiceDomain,
   ChoiceRecord,
@@ -64,6 +93,7 @@ import {
   getFeatSelectionKey,
   isFeatOptionTargetActive,
   isSameGrantSource,
+  isSelectedFeatSetupRow,
   type SelectedFeat,
 } from './featCommandIdentity'
 import {
@@ -139,12 +169,22 @@ export function resolveFeatChoiceCommand(
   if (choices.length !== 1) return { characterPatch: {}, provenanceUpdate: ledger }
   const choice = choices[0]
   const mixed = isMixedOriginFeatChoice(choice)
-  const exactPool = isExactOriginFeatChoice(choice)
-    ? (currentExactOptionPool ?? (mixed ? [] : choice.optionPool))
-    : undefined
+  const human = isRevisedHumanFeatAddress(choice)
+  const exactPool = human
+    ? (currentExactOptionPool ?? [])
+    : isExactOriginFeatChoice(choice)
+      ? (currentExactOptionPool ?? (mixed ? [] : choice.optionPool))
+      : undefined
   if (
     exactPool &&
-    (!isSourceDerivedBackgroundFeatSlot(choice) ||
+    (!(human
+      ? isRevisedHumanFeatChoice(choice) &&
+        character.originSystem === '2024' &&
+        normalizeOwnerIdentity(character.race) === 'human' &&
+        !character.subrace &&
+        normalizeOwnerIdentity(character.raceSource) ===
+          normalizeOwnerIdentity(choice.sourceTag.sourceRef)
+      : isSourceDerivedBackgroundFeatSlot(choice)) ||
       !feat.source ||
       !getSourceCompatibility(feat.source, character.originSystem).compatible ||
       !exactPool.includes(getExactFeatOptionKey(feat)))
@@ -154,6 +194,24 @@ export function resolveFeatChoiceCommand(
   let workingCharacter = character
   let provenanceUpdate = ledger
   const previousRefs = getFeatChoiceSelectedRefs(choice)
+  const humanFeat =
+    character.originSystem === '2024' && choice.sourceTag.sourceType === 'background'
+      ? getSavedRevisedHumanFeat(ledger)
+      : undefined
+  if (
+    humanFeat &&
+    normalizeOwnerIdentity(humanFeat.name) === normalizeOwnerIdentity(feat.name) &&
+    !previousRefs.some((previous) => getFeatSelectionKey(previous) === getFeatSelectionKey(feat)) &&
+    !currentExactOptionPool?.includes(getExactFeatOptionKey(feat))
+  )
+    return { characterPatch: {}, provenanceUpdate: ledger }
+  if (
+    character.originSystem === '2024' &&
+    isRevisedMagicInitiate(feat) &&
+    !previousRefs.some(isRevisedMagicInitiate) &&
+    getSavedRevisedMagicInitiateOwners(character).length >= revisedMagicInitiateListCount
+  )
+    return { characterPatch: {}, provenanceUpdate: ledger }
   if (choice.selected.length > 0) {
     for (const previous of previousRefs) {
       const retracted = retractFeatOptionsCommand(
@@ -184,7 +242,7 @@ export function resolveFeatChoiceCommand(
               entry,
               nextRefs.map((ref) => ref.name),
             ),
-            ...(exactPool && !mixed && { optionPool: exactPool }),
+            ...(exactPool && !mixed && !human && { optionPool: exactPool }),
             selectedRefs: nextRefs,
           }
         : entry,
@@ -491,37 +549,11 @@ export function retractFeatOptionsCommand(
       { exactVariant: true, normalizeIdentity: true, normalizeFixedVariant: isFixedOwner },
     )
   }
-  const removedSpells = new Set(
-    Object.entries(ledger.spells).flatMap(([name, tags]) =>
-      tags
-        .filter((tag) => !provenanceUpdate.spells[name]?.includes(tag))
-        .map((tag) => getSpellReferenceKey(name, tag.grantSource)),
-    ),
+  const spellProfiles = removeUnsupportedSpecialSpells(
+    character.spells.spellProfiles,
+    ledger.spells,
+    provenanceUpdate.spells,
   )
-  const remainingSpecialGrants = (reference: string) =>
-    (provenanceUpdate.spells[getSpellNameKey(reference)] ?? []).filter(
-      (tag) =>
-        isSpecialSpellGrant(tag) &&
-        getSpellReferenceKey(reference, tag.grantSource ?? '') === getSpellReferenceKey(reference),
-    )
-  const retainSelection = (reference: string) =>
-    !removedSpells.has(getSpellReferenceKey(reference)) ||
-    remainingSpecialGrants(reference).length > 0
-  const spellProfiles = character.spells.spellProfiles.map((profile) => {
-    if (profile.id !== SPECIAL_SPELL_PROFILE_ID) return profile
-    return {
-      ...profile,
-      cantrips: profile.cantrips.filter(retainSelection),
-      spellsKnown: profile.spellsKnown.filter(retainSelection),
-      preparedSpells: profile.preparedSpells.filter(retainSelection),
-      alwaysPreparedSpells: profile.alwaysPreparedSpells?.filter(retainSelection),
-      fixedSpells: profile.fixedSpells?.filter(
-        (name) =>
-          !removedSpells.has(getSpellReferenceKey(name)) ||
-          remainingSpecialGrants(name).some((tag) => tag.sourceType !== 'manual'),
-      ),
-    }
-  })
   let proficiencies = { ...character.proficiencies }
 
   for (const domain of ['skills', 'expertise'] as const) {
@@ -547,6 +579,31 @@ export function retractFeatOptionsCommand(
     proficiencies = {
       ...proficiencies,
       tools: proficiencies.tools.filter((entry) => normalizeKey(entry) !== normalizeKey(tool)),
+    }
+  }
+  const save = isResilientFeat(feat) && normalizeAbilityName(selections.abilityScore ?? '')
+  if (
+    save &&
+    ledger.proficiencies.savingThrows[save]?.length &&
+    !provenanceUpdate.proficiencies.savingThrows[save]?.length
+  ) {
+    proficiencies = {
+      ...proficiencies,
+      savingThrows: proficiencies.savingThrows.filter(
+        (entry) => normalizeAbilityName(entry) !== save,
+      ),
+    }
+  }
+  for (const reference of selections.weapons ?? []) {
+    const key = normalizeKey(reference)
+    if (
+      !ledger.proficiencies.weapons[key]?.length ||
+      provenanceUpdate.proficiencies.weapons[key]?.length
+    )
+      continue
+    proficiencies = {
+      ...proficiencies,
+      weapons: proficiencies.weapons.filter((entry) => normalizeKey(entry) !== key),
     }
   }
 
@@ -582,8 +639,7 @@ export function getSavedFeatOptions(
 ): FeatOptionSelections | undefined {
   if (feat.selectionKind) {
     const records = feat.selectionKind === 'ordinary' ? character.feats : character.specialFeats
-    return records?.find((entry) => getFeatSelectionKey(entry) === getFeatSelectionKey(feat))
-      ?.options
+    return records?.find((entry) => isSelectedFeatSetupRow(entry, feat))?.options
   }
   if (feat.provenanceChoiceId) {
     const choice = ledger.choices.find(
@@ -613,6 +669,60 @@ export function commitFeatOptionsCommand(
   selections: FeatOptionSelections,
   allSpells?: Spell5e[],
 ): CharacterCommandResult {
+  if (selections.arcaneWarriorReplacements !== undefined)
+    throw new RangeError('Replace Arcane Warrior cantrips through Level Up.')
+  if (
+    selections.magicInitiateReplacements !== undefined ||
+    selections.featSpellReplacements !== undefined
+  )
+    throw new RangeError('Replace feat spells through Level Up.')
+  if (selections.optionalFeatureReplacements !== undefined)
+    throw new RangeError('Exchange your feat’s options through Level Up.')
+  if (selections.spellListOwner !== undefined && getCoreFeatSpellKind(feat) !== 'inherited-list')
+    throw new RangeError('This feat does not inherit a spell list.')
+  if (
+    selections.optionalFeatures !== undefined ||
+    selections.maneuverAbility !== undefined ||
+    selections.optionalFeatureFollowUps !== undefined
+  ) {
+    const rule = getFeatOptionalFeatureStorageRule(feat)
+    if (
+      !rule ||
+      rule.maneuverAbility !== !!selections.maneuverAbility ||
+      (rule.castingAbilities &&
+        !rule.castingAbilities.some((ability) => ability === selections.spellcastingAbility)) ||
+      selections.optionalFeature !== undefined ||
+      selections.optionalFeatures?.length !== rule.count ||
+      !selections.optionalFeatures.every(isPlainSpellReference) ||
+      new Set(selections.optionalFeatures.map(getSpellNameKey)).size !== rule.count ||
+      (selections.optionalFeatureFollowUps !== undefined &&
+        (!rule.followUps ||
+          new Set(
+            selections.optionalFeatureFollowUps.map(({ parent }) => getSpellReferenceKey(parent)),
+          ).size !== selections.optionalFeatureFollowUps.length ||
+          selections.optionalFeatureFollowUps.some(
+            ({ parent }) =>
+              !selections.optionalFeatures?.some(
+                (reference) => getSpellReferenceKey(reference) === getSpellReferenceKey(parent),
+              ),
+          )))
+    )
+      throw new RangeError(
+        'Choose the required number of different current feat options and complete their setup.',
+      )
+  }
+  if (selections.weapons?.length && !isClassicWeaponMaster(feat))
+    throw new RangeError('Weapon proficiency choices require the classic Weapon Master feat.')
+  if (
+    selections.weaponMastery !== undefined &&
+    (character.originSystem !== '2024' ||
+      !isRevisedWeaponMaster(feat) ||
+      !['str', 'dex'].includes(selections.abilityScore ?? '') ||
+      !exactStartingItemUid(selections.weaponMastery))
+  )
+    throw new RangeError(
+      'A mastered weapon requires the revised Weapon Master feat and its ability score increase.',
+    )
   const expertiseSkill = normalizeKey(selections.expertiseSkill)
   if (typeof selections.expertiseSkill === 'string') {
     if (!ALL_SKILLS.includes(expertiseSkill))
@@ -631,10 +741,38 @@ export function commitFeatOptionsCommand(
     (feat.selectionKind && getRepeatedFeatOptionDomains(selections).length > 0)
   )
     return { characterPatch: {}, provenanceUpdate: ledger }
-  const resolved = resolveFeatOptionSpells(character, ledger, feat, selections, allSpells)
+  const resolved =
+    isArcanaCastingFeat(feat.name, feat.source) || isWarlikeFamiliar(feat.name, feat.source)
+      ? [] // Derived casting profiles own these spells.
+      : resolveFeatOptionSpells(character, ledger, feat, selections, allSpells)
   if (!resolved) return { characterPatch: {}, provenanceUpdate: ledger }
   const previous = getSavedFeatOptions(character, ledger, feat)
   if (previous) {
+    const castingAbilities = getFeatOptionalFeatureStorageRule(feat)?.castingAbilities
+    if (
+      Object.keys(selections).length &&
+      castingAbilities?.some((ability) => ability === previous.spellcastingAbility) &&
+      selections.spellcastingAbility !== previous.spellcastingAbility
+    )
+      throw new RangeError('Keep the spellcasting ability chosen when this feat was learned.')
+    if (
+      isArcaneWarrior(feat.name, feat.source) &&
+      previous.arcaneWarriorReplacements?.length &&
+      Object.keys(selections).length
+    )
+      selections = { ...selections, arcaneWarriorReplacements: previous.arcaneWarriorReplacements }
+    if (previous.magicInitiateReplacements && hasSameMagicInitiateFoundation(previous, selections))
+      selections = { ...selections, magicInitiateReplacements: previous.magicInitiateReplacements }
+    if (previous.featSpellReplacements && hasSameInheritedSpellFoundation(previous, selections))
+      selections = { ...selections, featSpellReplacements: previous.featSpellReplacements }
+    if (previous.optionalFeatureReplacements?.length && Object.keys(selections).length) {
+      if (!hasSameFeatOptionReferences(previous.optionalFeatures, selections.optionalFeatures))
+        throw new RangeError('Exchange the parent option through an eligible level-up gain.')
+      selections = {
+        ...selections,
+        optionalFeatureReplacements: previous.optionalFeatureReplacements,
+      }
+    }
     const retracted = retractFeatOptionsCommand(character, ledger, feat, previous)
     return commitResolvedFeatOptions(
       applyResult(character, retracted),
@@ -737,10 +875,16 @@ function commitResolvedFeatOptions(
     : [...character.spells.spellProfiles, special]
 
   let proficiencies = { ...character.proficiencies }
-  const retainUntrackedProficiency = (domain: 'skills' | 'languages' | 'tools', name: string) => {
+  const retainUntrackedProficiency = (
+    domain: 'skills' | 'languages' | 'tools' | 'weapons' | 'savingThrows',
+    name: string,
+  ) => {
     const key = normalizeKey(name)
     if (
-      proficiencies[domain].some((entry) => normalizeKey(entry) === key) &&
+      proficiencies[domain].some(
+        (entry) =>
+          (domain === 'savingThrows' ? normalizeAbilityName(entry) : normalizeKey(entry)) === key,
+      ) &&
       !provenanceUpdate.proficiencies[domain][key]?.length
     ) {
       provenanceUpdate = addGrant(
@@ -773,10 +917,27 @@ function commitResolvedFeatOptions(
     provenanceUpdate = addGrant(provenanceUpdate, 'tools', tool, sourceTag)
     proficiencies = { ...proficiencies, tools: [...new Set([...proficiencies.tools, tool])] }
   }
+  for (const reference of selections.weapons ?? []) {
+    const weapon = exactStartingItemUid(reference)
+    if (!weapon) throw new RangeError('Choose exact eligible weapon types.')
+    retainUntrackedProficiency('weapons', weapon.name)
+    provenanceUpdate = addGrant(provenanceUpdate, 'weapons', weapon.name, sourceTag)
+    if (!proficiencies.weapons.some((name) => normalizeKey(name) === normalizeKey(weapon.name)))
+      proficiencies = { ...proficiencies, weapons: [...proficiencies.weapons, weapon.name] }
+  }
 
   if (selections.abilityScore) {
     const ability = normalizeAbilityName(selections.abilityScore)
     if (ability) {
+      if (isResilientFeat(feat)) {
+        retainUntrackedProficiency('savingThrows', ability)
+        provenanceUpdate = addGrant(provenanceUpdate, 'savingThrows', ability, sourceTag)
+        if (!proficiencies.savingThrows.some((save) => normalizeAbilityName(save) === ability))
+          proficiencies = {
+            ...proficiencies,
+            savingThrows: [...proficiencies.savingThrows, ability],
+          }
+      }
       provenanceUpdate = addAbilityBonus(provenanceUpdate, {
         ability,
         value: SELECTED_FEAT_ABILITY_BONUS,
@@ -863,14 +1024,38 @@ export function replaceFeatSelectionsCommand(
   ledger: ProvenanceLedger,
   selectedFeats: SelectedFeat[],
 ): CharacterCommandResult {
-  const selectedKeys = new Set(selectedFeats.map(getFeatSelectionKey))
-  if (selectedKeys.size !== selectedFeats.length)
+  const acquisitionKey = (feat: SelectedFeat) =>
+    JSON.stringify([getFeatSelectionKey(feat), getSelectedFeatOwnerKey('ordinary', feat)])
+  const savedByKey = new Map(character.feats.map((feat) => [acquisitionKey(feat), feat]))
+  const choices = selectedFeats.map((feat) => {
+    const slotId = character.originSystem === '2024' ? getEarnedMagicInitiateId(feat) : undefined
+    if (!slotId) return feat
+    const sameSlot = character.feats.find((entry) => getEarnedMagicInitiateId(entry) === slotId)
+    return { ...feat, id: sameSlot?.id ?? slotId }
+  })
+  const selectedKeys = new Set(choices.map(acquisitionKey))
+  if (
+    selectedKeys.size !== choices.length ||
+    choices.some(
+      (feat) =>
+        hasEarnedMagicInitiateId(feat) &&
+        (character.originSystem !== '2024' || feat.id !== getEarnedMagicInitiateId(feat)),
+    )
+  )
     return { characterPatch: {}, provenanceUpdate: ledger }
+  if (
+    character.originSystem === '2024' &&
+    choices.some((feat) => isRevisedMagicInitiate(feat) && !savedByKey.has(acquisitionKey(feat)))
+  ) {
+    const otherCopies = getSavedRevisedMagicInitiateOwners(character).filter(
+      ({ target }) => target.selectionKind !== 'ordinary',
+    ).length
+    if (otherCopies + choices.filter(isRevisedMagicInitiate).length > revisedMagicInitiateListCount)
+      return { characterPatch: {}, provenanceUpdate: ledger }
+  }
   let workingCharacter = character
   let provenanceUpdate = ledger
-  for (const feat of character.feats.filter(
-    (entry) => !selectedKeys.has(getFeatSelectionKey(entry)),
-  )) {
+  for (const feat of character.feats.filter((entry) => !selectedKeys.has(acquisitionKey(entry)))) {
     const result = retractFeatOptionsCommand(
       workingCharacter,
       provenanceUpdate,
@@ -884,7 +1069,7 @@ export function replaceFeatSelectionsCommand(
 
   const feats = { ...provenanceUpdate.feats }
   for (const previousFeat of character.feats) {
-    if (selectedKeys.has(getFeatSelectionKey(previousFeat))) continue
+    if (selectedKeys.has(acquisitionKey(previousFeat))) continue
     const normalizedName = normalizeKey(previousFeat.name)
     const retainedTags = (feats[normalizedName] ?? []).filter(
       (tag) =>
@@ -892,7 +1077,7 @@ export function replaceFeatSelectionsCommand(
           tag.sourceType === 'manual' &&
           normalizeOwnerIdentity(tag.sourceName) === normalizeOwnerIdentity(previousFeat.name) &&
           tag.grantType === 'choice' &&
-          tag.grantVariant === 'selection:ordinary' &&
+          tag.grantVariant === getSelectedFeatOwnerKey('ordinary', previousFeat) &&
           normalizeOwnerIdentity(tag.sourceRef) === normalizeOwnerIdentity(previousFeat.source)
         ),
     )
@@ -900,11 +1085,16 @@ export function replaceFeatSelectionsCommand(
     else delete feats[normalizedName]
   }
   provenanceUpdate = { ...provenanceUpdate, feats }
-  for (const feat of selectedFeats) {
-    if (
-      !character.feats.some((entry) => getFeatSelectionKey(entry) === getFeatSelectionKey(feat))
-    ) {
-      provenanceUpdate = applyFeatGrant(provenanceUpdate, feat.name, feat.source, true, 'ordinary')
+  for (const feat of choices) {
+    if (!savedByKey.has(acquisitionKey(feat))) {
+      provenanceUpdate = applyFeatGrant(
+        provenanceUpdate,
+        feat.name,
+        feat.source,
+        true,
+        'ordinary',
+        feat,
+      )
     }
   }
 
@@ -912,12 +1102,14 @@ export function replaceFeatSelectionsCommand(
     characterPatch: {
       spells: workingCharacter.spells,
       proficiencies: workingCharacter.proficiencies,
-      feats: selectedFeats.map((feat) => {
-        const existing = character.feats.find(
-          (entry) => getFeatSelectionKey(entry) === getFeatSelectionKey(feat),
-        )
+      feats: choices.map((feat) => {
+        const existing = savedByKey.get(acquisitionKey(feat))
         return {
-          id: existing?.id ?? `ordinary:${getFeatSelectionKey(feat)}`,
+          id:
+            existing?.id ??
+            (hasEarnedMagicInitiateId(feat) && feat.id
+              ? feat.id
+              : `ordinary:${getFeatSelectionKey(feat)}`),
           name: feat.name,
           source: feat.source ?? '',
           description: existing?.description ?? '',
@@ -1053,6 +1245,13 @@ export function replaceBonusFeatSelectionsCommand(
 ): CharacterCommandResult {
   const selectedKeys = new Set(selectedFeats.map(getFeatSelectionKey))
   if (selectedKeys.size !== selectedFeats.length)
+    return { characterPatch: {}, provenanceUpdate: ledger }
+  if (
+    character.originSystem === '2024' &&
+    selectedFeats.some(isRevisedMagicInitiate) &&
+    !character.specialFeats?.some(isRevisedMagicInitiate) &&
+    getSavedRevisedMagicInitiateOwners(character).length >= revisedMagicInitiateListCount
+  )
     return { characterPatch: {}, provenanceUpdate: ledger }
   let workingCharacter = character
   let provenanceUpdate = ledger

@@ -1,5 +1,6 @@
 import type { Item5e, OptionalFeatureLike } from './5etools'
 import type { ManagedClassSpellChoice } from './classCasting'
+import type { OptionalFeatureFollowUpSelection } from './feat'
 
 /** Character-choice-only targets; these never expand ordinary item or optional-feature catalogs. */
 export interface LegacySubclassChoiceCatalog {
@@ -42,6 +43,7 @@ export interface NormalizedChoiceOptionReference {
   /** Complete 5etools UID for class/subclass feature options, including gain and printing. */
   ref?: string
   invocationCantrip?: ManagedClassSpellChoice['target']
+  optionalFeatureFollowUp?: OptionalFeatureFollowUpSelection
   minimumClassLevel?: number
 }
 

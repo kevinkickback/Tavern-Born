@@ -1,8 +1,11 @@
 import { getFeatureTypes } from '@/lib/5etools/classData'
 import { getClassicBackgroundSetupRule } from '@/lib/5etools/classicBackgroundSetupRules'
 import { decodeProficiencyOption } from '@/lib/5etools/classProficiencyIdentity'
-import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
+import { getCoreFeatSpellRule } from '@/lib/5etools/coreFeatSpellRules'
+import { type EntityLookupSet, resolveRaceReference } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
+import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRules'
+import { hasAuditedFeatProficiencyTarget } from '@/lib/5etools/featProficiencyRules'
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { buildBackgroundLookup, buildRaceLookup, buildSpellLookup } from '@/lib/5etools/lookups'
 import {
@@ -13,11 +16,13 @@ import {
   type FeatOptionStep,
   hasFeatOptions,
 } from '@/lib/5etools/parsers/featOptions'
+import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
 import { isStrixhavenInitiate } from '@/lib/5etools/strixhavenSpellRules'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getNormalizedItemTraits } from '@/lib/calculations/itemClassification'
 import { hasArmorProficiency } from '@/lib/calculations/itemEquippable'
 import { is2024OriginLanguageChoice, isCommonLanguage } from '@/lib/calculations/languageOrigin'
+import { normalizeRaceSelectionForOriginSystem } from '@/lib/calculations/originSystem'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import { formatSpellReference, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { isSpellOnClassList } from '@/lib/calculations/spellProfiles'
@@ -25,12 +30,16 @@ import {
   getCurrentWeaponProficiencies,
   isProficientWithWeapon,
 } from '@/lib/calculations/weaponProficiency'
+import {
+  isArcanaFeatCastingTarget,
+  isArcanaFeatSpellListOption,
+} from '@/lib/character/arcanaFeatCasting'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { hasClassFeatSpellSetup } from '@/lib/character/classFeatChoices'
 import {
   getClassicRuneCount,
+  isAuthoredFeatSpellSetupTarget,
   isClassicBackgroundSpellOption,
-  isClassicBackgroundSpellTarget,
 } from '@/lib/character/classicBackgroundFeatSpells'
 import { getClassProficiencyWorkflow } from '@/lib/character/classProficiencyWorkflow'
 import type { ClassChoiceAuthority } from '@/lib/character/commands/classChoiceCommands'
@@ -41,22 +50,40 @@ import {
   isSameGrantSource,
 } from '@/lib/character/commands/featCommandIdentity'
 import { getFeatChoiceSelectedRefs } from '@/lib/character/commands/featCommandSupport'
+import {
+  getAlignmentFeatSpellList,
+  getCoreFeatSpellListAuthority,
+  getInheritedFeatSpellListSources,
+  isCoreFeatSpellListOption,
+  isCoreFeatSpellSetupTarget,
+} from '@/lib/character/coreFeatCasting'
 import { getFeatExpertiseSkillPool } from '@/lib/character/featExpertiseSelections'
+import { getFeatOptionalFeaturePool } from '@/lib/character/featOptionalFeatureSetup'
+import { getFeatProficiencyPickerPools } from '@/lib/character/featProficiencyChoices'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
-import { getSkilledSkillPool } from '@/lib/character/featSkillSelections'
+import {
+  getSkilledSkillAuthority,
+  getSkilledSkillPool,
+  getSkilledToolPool,
+} from '@/lib/character/featSkillSelections'
 import { assignSavedFeatSpells, createFeatSpellMatcher } from '@/lib/character/featSpellChoices'
 import { getLanguageChoiceOptions } from '@/lib/character/languageChoices'
+import { getRevisedWeaponMasterPool } from '@/lib/character/revisedWeaponMaster'
 import {
   buildToolChoiceSlots,
   buildToolSubtypeOptionsByKind,
   canChooseConcreteTool,
   type ToolProficiencyPools,
 } from '@/lib/character/toolProficiencyChoices'
-import { getFixedFeatOptionKey } from '@/lib/featGrants'
+import { getTotalCharacterLevel } from '@/lib/characterUtils'
+import { getFixedFeatOptionKey, getFixedSpellcastingClass } from '@/lib/featGrants'
 import type { ProficiencyBlockDomain } from '@/lib/provenance/applyProficiencyBlocks'
+import { applyRaceGrants } from '@/lib/provenance/applyRaceGrants'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import { emptyProvenance } from '@/lib/provenance/ledger'
 import { normalizeKey, normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import { resolveRaceGrantFilterOptions } from '@/lib/provenance/raceGrantFilterOptions'
 import { isSelectedRaceOwner } from '@/lib/provenance/raceOwnership'
 import type { ChoiceRecord, SourceTag } from '@/lib/provenance/types'
 import type { Feat5e, GameData, Item5e, OptionalFeatureLike, Spell5e } from '@/types/5etools'
@@ -323,12 +350,25 @@ function getCreatorFeatOverlaps(
     return (['skills', 'languages', 'tools'] as const).flatMap((domain) => {
       const proficiencySteps = steps.filter(
         (step): step is Extract<FeatOptionStep, { kind: 'proficiency' }> =>
-          step.kind === 'proficiency' && step.domain === domain,
+          step.kind === 'proficiency' &&
+          (step.domain === domain || (step.includesTools === true && domain === 'tools')),
       )
       const selected = options[domain]
       if (!selected?.length || proficiencySteps.length !== 1) return []
       const current = currentProficiencies(domain)
+      const featTools =
+        domain === 'tools' && hasAuditedFeatProficiencyTarget(target)
+          ? getFeatProficiencyPickerPools(
+              data,
+              effective,
+              target,
+              options,
+              undefined,
+              buildToolSubtypeOptionsByKind(rules),
+            ).tools
+          : undefined
       const pool =
+        featTools ??
         proficiencySteps[0].optionPool ??
         (domain === 'skills'
           ? isSkilledFeatTarget(target)
@@ -341,7 +381,9 @@ function getCreatorFeatOverlaps(
             : ALL_SKILLS
           : domain === 'languages'
             ? rules.languages.map(({ name }) => name)
-            : [])
+            : proficiencySteps[0].includesTools
+              ? getSkilledToolPool(target.source, buildToolSubtypeOptionsByKind(rules).tool)
+              : [])
       const owned = new Set([...current, ...selected].map(normalizeKey))
       return selected.flatMap((previous) => {
         const tags = effective.provenance.proficiencies[domain][normalizeKey(previous)] ?? []
@@ -377,7 +419,7 @@ function canChooseFeatSpells(
 ) {
   if (!steps.length) return true
   const matches = steps.map((step) =>
-    createFeatSpellMatcher(step.chooseFilter, matchesClass, step.pool),
+    createFeatSpellMatcher(step.chooseFilter, matchesClass, step.pool, step.requireUniquePrinting),
   )
   const candidates = spells.filter((spell) => matches.some((match) => match(spell)))
   const { selections } = assignSavedFeatSpells(
@@ -402,7 +444,9 @@ export function getCreatorFeatSetupStatus(
   if (
     !setup.complete ||
     !setup.options ||
-    isClassicBackgroundSpellTarget(character, target) ||
+    isAuthoredFeatSpellSetupTarget(character, target) ||
+    isCoreFeatSpellSetupTarget(character, target, feat) ||
+    isArcanaFeatCastingTarget(target) ||
     (target.classFeatChoiceId &&
       hasClassFeatSpellSetup(character, target.classFeatChoiceId, target.name, target.source))
   )
@@ -423,8 +467,9 @@ export function hasReachableFeatSetup(
   target: FeatOptionTarget,
   feat: Feat5e,
   rules: CreatorChoiceCatalog,
+  lookups?: EntityLookupSet,
 ) {
-  const catalogs = {
+  const catalogs = lookups?.classChoiceFeatureCatalogs ?? {
     classFeatures: [],
     subclassFeatures: [],
     featOriginLookups: {
@@ -432,7 +477,9 @@ export function hasReachableFeatSetup(
       backgroundsByKey: buildBackgroundLookup(rules.backgrounds),
     },
   }
-  const fixedBackgroundSpells = isClassicBackgroundSpellTarget(character, target)
+  const fixedBackgroundSpells = isAuthoredFeatSpellSetupTarget(character, target)
+  const arcanaCasting = isArcanaFeatCastingTarget(target)
+  const coreSpellSetup = isCoreFeatSpellSetupTarget(character, target, feat)
   const setup = getCreatorFeatSetupStatus(
     character,
     effective,
@@ -440,12 +487,37 @@ export function hasReachableFeatSetup(
     feat,
     rules.feats,
     catalogs,
-    fixedBackgroundSpells
-      ? { ...catalogs.featOriginLookups, spellsByKey: buildSpellLookup(rules.spells) }
+    fixedBackgroundSpells ||
+      arcanaCasting ||
+      coreSpellSetup ||
+      isRevisedWeaponMaster(target) ||
+      getFeatOptionalFeatureKind(target)
+      ? (lookups ?? {
+          ...catalogs.featOriginLookups,
+          classChoiceFeatureCatalogs: catalogs,
+          spellsByKey: buildSpellLookup(rules.spells),
+        })
       : undefined,
   )
   if (!setup.sourceAvailable || setup.complete) return false
+  const proficiency = hasAuditedFeatProficiencyTarget(target)
+    ? getFeatProficiencyPickerPools(
+        feat,
+        effective,
+        target,
+        setup.options,
+        {
+          startingEquipmentItems: [...rules.items, ...rules.itemsBase],
+        },
+        buildToolSubtypeOptionsByKind(rules),
+      )
+    : undefined
   const additionalClassic = fixedBackgroundSpells && getClassicBackgroundSetupRule(feat)
+  const coreRule = coreSpellSetup ? getCoreFeatSpellRule(feat) : undefined
+  const inheritedList = coreRule?.kind === 'inherited-list' ? coreRule : undefined
+  const alignmentList =
+    coreRule?.kind === 'alignment-list' ? getAlignmentFeatSpellList(character, coreRule) : undefined
+  if (coreRule?.kind === 'alignment-list' && !alignmentList) return false
   const steps = additionalClassic
     ? deriveClassicBackgroundSetupSteps(
         feat,
@@ -454,13 +526,36 @@ export function hasReachableFeatSetup(
       )
     : fixedBackgroundSpells && target.grantVariant && isStrixhavenInitiate(feat.name, feat.source)
       ? deriveStrixhavenFeatSteps(feat, target.grantVariant)
-      : deriveFeatOptionSteps(feat)
+      : deriveFeatOptionSteps(feat, getTotalCharacterLevel(character))
   const matchesClass = fixedBackgroundSpells
     ? (spell: Spell5e, name: string) => isClassicBackgroundSpellOption(character, spell, name)
-    : undefined
+    : arcanaCasting
+      ? (spell: Spell5e, name: string) => isArcanaFeatSpellListOption(character, spell, name)
+      : coreSpellSetup
+        ? (spell: Spell5e, name: string) =>
+            isCoreFeatSpellListOption(
+              character,
+              getCoreFeatSpellListAuthority(character, feat, coreRule),
+              spell,
+              name,
+            )
+        : undefined
+  const fixedList =
+    alignmentList?.label ??
+    (target.fixedGrant ? getFixedSpellcastingClass(feat, target.grantVariant) : undefined)
   const skillPool = isSkilledFeatTarget(target)
     ? getSkilledSkillPool(character, effective, target, rules.feats)
     : ALL_SKILLS
+  const skilledAuthority = isSkilledFeatTarget(target)
+    ? getSkilledSkillAuthority(
+        character,
+        effective,
+        target,
+        rules.feats,
+        undefined,
+        getSkilledToolPool(target.source, buildToolSubtypeOptionsByKind(rules).tool),
+      )
+    : undefined
   const expertiseSkills = hasExpertiseChoice(feat)
     ? getFeatExpertiseSkillPool(
         character,
@@ -482,10 +577,35 @@ export function hasReachableFeatSetup(
     ) &&
     steps.every((step) => {
       switch (step.kind) {
+        case 'spellListOwner':
+          return (
+            !!inheritedList &&
+            getInheritedFeatSpellListSources(
+              effective,
+              inheritedList,
+              lookups ?? {
+                ...catalogs.featOriginLookups,
+                classChoiceFeatureCatalogs: catalogs,
+                featExpertiseFeats: rules.feats,
+                spellsByKey: buildSpellLookup(rules.spells),
+              },
+              target,
+            ).some(({ list }) =>
+              canChooseFeatSpells(
+                deriveSpellStepsForClass(feat, list.label).map((pick) => ({
+                  ...pick,
+                  kind: 'spells',
+                })),
+                rules.spells,
+                matchesClass,
+              ),
+            )
+          )
         case 'spellcastingClass':
           return step.classOptions.some(
             ({ name }) =>
               (!fixedBackgroundSpells || name === 'Cleric Spells') &&
+              (!fixedList || name === fixedList) &&
               canChooseFeatSpells(
                 deriveSpellStepsForClass(feat, name).map((pick) => ({ ...pick, kind: 'spells' })),
                 rules.spells,
@@ -493,7 +613,17 @@ export function hasReachableFeatSetup(
               ),
           )
         case 'proficiency': {
+          if (step.includesTools)
+            return (
+              !!skilledAuthority &&
+              skilledAuthority.pool.length + skilledAuthority.toolPool.length >= step.count
+            )
           const pool =
+            (step.domain === 'tools'
+              ? proficiency?.tools
+              : step.domain === 'weapons'
+                ? proficiency?.weapons
+                : undefined) ??
             step.optionPool ??
             (step.domain === 'languages'
               ? rules.languages.map(({ name }) => name)
@@ -516,6 +646,18 @@ export function hasReachableFeatSetup(
           return (rules.optionalfeatures as OptionalFeatureLike[]).some((feature) =>
             getFeatureTypes(feature).includes(step.featureType),
           )
+        case 'weaponMastery':
+          return getRevisedWeaponMasterPool(effective, catalogs).length > 0
+        case 'optionalFeatures':
+          return (
+            new Set(
+              getFeatOptionalFeaturePool(effective, feat, catalogs).map(({ name }) =>
+                normalizeKey(name),
+              ),
+            ).size >= step.count
+          )
+        case 'maneuverAbility':
+          return step.from.length > 0
         case 'featVariant':
           return step.options.some((variant) =>
             canChooseFeatSpells(
@@ -530,6 +672,8 @@ export function hasReachableFeatSetup(
           )
         case 'expertise':
           return expertiseSkills.length > 0 || canGainExpertiseSkill
+        case 'abilityScore':
+          return (proficiency?.abilities ?? step.from).length > 0
         default:
           return true
       }
@@ -577,6 +721,35 @@ export function getCreatorRaceProficiencyReader(
     })
     return [...character.proficiencies[domain], ...otherGrants]
   }
+}
+
+function getCurrentRaceEquipmentChoices(character: Character, rules: CreatorChoiceCatalog) {
+  const { parentRace, subraceData } = resolveRaceReference(
+    {
+      name: character.race,
+      source: character.raceSource,
+      subraceName: character.subrace,
+      subraceSource: character.subraceSource,
+    },
+    { racesByKey: buildRaceLookup(rules.races) },
+  )
+  if (!parentRace || parentRace.sourceIdentityConflict || subraceData?.sourceIdentityConflict)
+    return []
+  if (character.subrace && !subraceData) return []
+  const { race, subrace } = normalizeRaceSelectionForOriginSystem(
+    parentRace,
+    subraceData,
+    character.originSystem,
+  )
+  if (!race) return []
+  return applyRaceGrants(
+    race,
+    subrace,
+    emptyProvenance(),
+    (domain, fromFilter) => resolveRaceGrantFilterOptions(domain, fromFilter, rules),
+    0,
+    { suppressAbilityGrants: true, suppressLanguageGrants: true },
+  ).choices.filter(({ domain }) => domain === 'armor' || domain === 'weapons')
 }
 
 export function getCreatorChoiceGroups(
@@ -634,6 +807,12 @@ export function getCreatorChoiceGroups(
     ? new Set(getCurrentWeaponProficiencies(effective, rules.classes).map(normalizeKey))
     : undefined
   const equipment = new Map<string, Item5e[]>()
+  const equipmentChoices =
+    isRace && scopedChoices.some(({ domain }) => domain === 'weapons' || domain === 'armor')
+      ? new Map(
+          getCurrentRaceEquipmentChoices(character, rules).map((choice) => [choice.id, choice]),
+        )
+      : undefined
   if (currentWeapons || scopedChoices.some(({ domain }) => domain === 'armor')) {
     for (const item of [...rules.itemsBase, ...rules.items]) {
       const key = normalizeKey(item.name)
@@ -647,8 +826,13 @@ export function getCreatorChoiceGroups(
     if (domain === 'feats') {
       return (
         choice.selected.length > 0 ||
-        resolveCurrentOriginFeatChoicePool(rules.feats, choice, character, rules.backgrounds)
-          .eligibleFeats.length > 0
+        resolveCurrentOriginFeatChoicePool(
+          rules.feats,
+          choice,
+          character,
+          rules.backgrounds,
+          rules.races,
+        ).eligibleFeats.length > 0
       )
     }
     if (
@@ -662,11 +846,13 @@ export function getCreatorChoiceGroups(
     const pool =
       domain === 'tools'
         ? (tools.find((slot) => slot.id === id)?.options ?? [])
-        : choice.optionPool.length
-          ? choice.optionPool
-          : domain === 'skills'
-            ? ALL_SKILLS
-            : []
+        : equipmentChoices && (domain === 'armor' || domain === 'weapons')
+          ? (equipmentChoices.get(id)?.optionPool ?? [])
+          : choice.optionPool.length
+            ? choice.optionPool
+            : domain === 'skills'
+              ? ALL_SKILLS
+              : []
     const current = currentProficiencies(domain)
     const owned = new Set([...current, ...choice.selected].map(normalizeKey))
     const covers = (proficiencies: string[], name: string) => {
@@ -748,7 +934,7 @@ export function getCreatorChoiceGroups(
     ({ target, data, provider }) =>
       target.fixedGrant &&
       data &&
-      hasFeatOptions(data, isClassicBackgroundSpellTarget(character, target)) &&
+      hasFeatOptions(data, isAuthoredFeatSpellSetupTarget(character, target)) &&
       !!provider &&
       isCreatorChoiceOwner(provider, character, scope),
   )

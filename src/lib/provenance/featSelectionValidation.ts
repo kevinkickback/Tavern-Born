@@ -1,3 +1,12 @@
+import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
+import {
+  getCoreFeatSpellKind,
+  getInheritedFeatSpellStorageRule,
+} from '@/lib/5etools/coreFeatSpellRules'
+import { getFeatOptionalFeatureStorageRule } from '@/lib/5etools/featOptionalFeatureRules'
+import { isClassicWeaponMaster, isResilientFeat } from '@/lib/5etools/featProficiencyRules'
+import { isRevisedWeaponMaster } from '@/lib/5etools/revisedWeaponMasterRules'
+import { exactStartingItemUid } from '@/lib/5etools/startingEquipmentIdentity'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
 import { ALL_SKILLS } from '@/lib/calculations/skillNames'
 import {
@@ -7,6 +16,7 @@ import {
 } from '@/lib/calculations/spellIdentity'
 import { SPECIAL_SPELL_PROFILE_ID } from '@/lib/calculations/spellProfiles.constants'
 import {
+  getFeatOptionGrantName,
   getFeatOptionSourceTag,
   getFixedFeatExpertiseSourceTag,
   isFeatExpertiseOptionGrant,
@@ -14,18 +24,35 @@ import {
   isSameFeatOptionSource,
   isSameGrantSource,
 } from '@/lib/character/commands/featCommandIdentity'
+import {
+  getFeatOptionEarnedGains,
+  hasValidFeatOptionProgression,
+} from '@/lib/character/featOptionProgression'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
 import type { Character, FeatOptionSelections } from '@/types/character'
-import { getFeatSelectionKey, getSelectedFeatOwnerKey } from './featSelectionIdentity'
+import {
+  getEarnedMagicInitiateId,
+  getFeatSelectionKey,
+  getSelectedFeatOwnerKey,
+  hasEarnedMagicInitiateId,
+  isFeatSetupOwnerIdentity,
+  isRevisedMagicInitiate,
+} from './featSelectionIdentity'
 import { normalizeKey, normalizeOwnerIdentity } from './normalization'
+import { hasInvalidRevisedRacialFeatGrants } from './revisedHumanFeatIdentity'
 import type { SourceTag } from './types'
 
 type Path = Array<string | number>
 type Owner = { expected: Set<string>; seen: Set<string>; markers: number; path: Path }
 
+function weaponOptionName(reference: string) {
+  const name = exactStartingItemUid(reference)?.name
+  return name && normalizeKey(name)
+}
+
 /** Each saved choice within a domain must identify a distinct benefit. */
 export function getRepeatedFeatOptionDomains(options: FeatOptionSelections | undefined) {
-  return (['skills', 'languages', 'tools', 'spells'] as const).filter((domain) => {
+  return (['skills', 'languages', 'tools', 'weapons', 'spells'] as const).filter((domain) => {
     const values = options?.[domain] ?? []
     const keys = values.map((value) =>
       domain === 'spells' ? getSpellReferenceKey(value) : normalizeKey(value),
@@ -37,6 +64,8 @@ export function getRepeatedFeatOptionDomains(options: FeatOptionSelections | und
 /** Catalog-independent admission of selected-copy setup and its reversible benefits. */
 export function getInvalidFeatSelectionPaths(character: Character): Path[] {
   const invalid: Path[] = []
+  if (character.originSystem === '2024' && hasInvalidRevisedRacialFeatGrants(character.provenance))
+    invalid.push(['provenance', 'feats'])
   const owners = new Map<string, Owner>()
   const ownerKey = (kind: string, feat: { name: string; source?: string }) =>
     JSON.stringify([kind, getFeatSelectionKey(feat)])
@@ -45,8 +74,14 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
     (entry) => entry.id === SPECIAL_SPELL_PROFILE_ID,
   )
   const profile = character.spells.spellProfiles[profileIndex]
-  const hasProficiency = (domain: 'skills' | 'languages' | 'tools' | 'expertise', key: string) =>
-    character.proficiencies[domain].some((entry) => normalizeKey(entry) === key)
+  const hasProficiency = (
+    domain: 'skills' | 'languages' | 'tools' | 'expertise' | 'savingThrows' | 'weapons',
+    key: string,
+  ) =>
+    character.proficiencies[domain].some(
+      (entry) =>
+        (domain === 'savingThrows' ? normalizeAbilityName(entry) : normalizeKey(entry)) === key,
+    )
 
   character.provenance.choices.forEach((choice, index) => {
     if (choice.domain !== 'feats') return
@@ -61,23 +96,34 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
     ['specialFeats', 'bonus'],
   ] as const) {
     const ids = new Set<string>()
+    const earnedSlots = new Set<string>()
     for (const [index, feat] of (character[field] ?? []).entries()) {
-      const key = ownerKey(getSelectedFeatOwnerKey(kind), feat)
+      const key = ownerKey(getSelectedFeatOwnerKey(kind, feat), feat)
       const path: Path = [field, index]
       if (owners.has(key) || ids.has(feat.id) || !feat.name.trim() || !feat.source.trim())
         invalid.push(path)
       ids.add(feat.id)
+      const slotId = kind === 'ordinary' ? getEarnedMagicInitiateId(feat) : undefined
+      if (
+        hasEarnedMagicInitiateId(feat) &&
+        (character.originSystem !== '2024' || feat.id !== slotId)
+      )
+        invalid.push(path)
+      if (slotId) {
+        if (earnedSlots.has(slotId)) invalid.push(path)
+        earnedSlots.add(slotId)
+      }
       const owner: Owner = { expected: new Set(), seen: new Set(), markers: 0, path }
       owners.set(key, owner)
       for (const domain of getRepeatedFeatOptionDomains(feat.options))
         invalid.push([...path, 'options', domain])
       const add = (domain: string, value: string) => owner.expected.add(benefitKey(domain, value))
+      const source = getFeatOptionSourceTag({ ...feat, selectionKind: kind })
       for (const domain of ['skills', 'languages', 'tools'] as const) {
         for (const name of feat.options?.[domain] ?? []) {
           const normalized = normalizeKey(name)
           if (domain === 'skills' && feat.options?.expertiseSkill !== undefined) {
             // An inactive Expertise feat retains its authored skill choices without grants.
-            const source = getFeatOptionSourceTag({ ...feat, selectionKind: kind })
             if (
               !character.provenance.proficiencies.skills[normalized]?.some(
                 (tag) => isFeatExpertiseOptionGrant(tag) && isSameFeatOptionSource(tag, source),
@@ -91,7 +137,6 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
       }
       if (feat.options?.expertiseSkill) {
         const skill = feat.options.expertiseSkill
-        const source = getFeatOptionSourceTag({ ...feat, selectionKind: kind })
         // The intent can stay saved without a materialized benefit.
         if (
           character.provenance.proficiencies.expertise?.[skill]?.some(
@@ -103,13 +148,45 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
       if (feat.options?.abilityScore) {
         const ability = normalizeAbilityName(feat.options.abilityScore)
         if (!ability) invalid.push([...path, 'options', 'abilityScore'])
-        else add('abilityBonuses', `${ability}:1`)
+        else {
+          add('abilityBonuses', `${ability}:1`)
+          if (
+            isResilientFeat(feat) &&
+            character.provenance.proficiencies.savingThrows[ability]?.some((tag) =>
+              isSameFeatOptionSource(tag, source),
+            )
+          ) {
+            add('savingThrows', ability)
+            if (!hasProficiency('savingThrows', ability))
+              invalid.push([...path, 'options', 'abilityScore'])
+          }
+        }
+      }
+      const weaponOptions = feat.options?.weapons ?? []
+      for (const reference of weaponOptions) {
+        const name = weaponOptionName(reference)
+        if (!name) {
+          invalid.push([...path, 'options', 'weapons'])
+          continue
+        }
+        add('weapons', name)
       }
       if (feat.options?.optionalFeature) add('features', normalizeKey(feat.options.optionalFeature))
       for (const reference of feat.options?.spells ?? []) {
         const target = getSpellReferenceKey(reference)
         if (!isSourceQualifiedSpellReference(reference))
           invalid.push([...path, 'options', 'spells'])
+        // Arcana feats derive a separate casting profile. Legacy special-profile grants, if
+        // present, still have to match the exact spell and owner.
+        if (
+          isArcanaCastingFeat(feat.name, feat.source) &&
+          !character.provenance.spells[getSpellNameKey(reference)]?.some(
+            (tag) =>
+              isSameFeatOptionSource(tag, source) &&
+              getSpellReferenceKey(reference, tag.grantSource ?? '') === target,
+          )
+        )
+          continue
         add('spells', target)
         const count = (field: 'cantrips' | 'spellsKnown' | 'fixedSpells') => {
           const matches = (profile?.[field] ?? []).filter(
@@ -131,13 +208,214 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
     }
   }
 
-  let setupOwners: ReturnType<typeof getFeatSetupOwners> | undefined
+  const setupOwners = getFeatSetupOwners(character, [])
+  const earnedOptionGains = getFeatOptionEarnedGains(character)
+  const validMagicInitiateProgression = new Set<FeatOptionSelections>()
+  const validWeaponMasteries = new Set<FeatOptionSelections>()
+  const validOptionalFeatures = new Set<FeatOptionSelections>()
+  const validInheritedListOptions = new Set<FeatOptionSelections>()
+  const validInheritedListReplacements = new Set<FeatOptionSelections>()
+  const validOptionalProgression = new Set<FeatOptionSelections>()
+  for (const { target, options } of setupOwners) {
+    const inheritedRule = getInheritedFeatSpellStorageRule(target)
+    if (
+      options?.spellListOwner &&
+      options.spellcastingClass &&
+      character.originSystem === '2024' &&
+      inheritedRule &&
+      isFeatSetupOwnerIdentity(options.spellListOwner, inheritedRule.parent)
+    ) {
+      validInheritedListOptions.add(options)
+      if (
+        options.featSpellReplacements?.every(({ spellLevel }) =>
+          inheritedRule.ranks.some((rank) => rank === spellLevel),
+        ) &&
+        hasValidFeatOptionProgression(
+          options.spells,
+          options.featSpellReplacements,
+          earnedOptionGains,
+        )
+      )
+        validInheritedListReplacements.add(options)
+    }
+    const optionalRule = getFeatOptionalFeatureStorageRule(target)
+    if (
+      optionalRule &&
+      options?.optionalFeatures?.length === optionalRule.count &&
+      optionalRule.maneuverAbility === !!options.maneuverAbility &&
+      (!optionalRule.castingAbilities ||
+        optionalRule.castingAbilities.some((ability) => ability === options.spellcastingAbility)) &&
+      !options.optionalFeature &&
+      (!options.optionalFeatureFollowUps ||
+        (optionalRule.followUps &&
+          options.optionalFeatureFollowUps.every(({ parent }) =>
+            options.optionalFeatures?.some(
+              (ref) => getSpellReferenceKey(ref) === getSpellReferenceKey(parent),
+            ),
+          ))) &&
+      new Set(options.optionalFeatures.map(getSpellNameKey)).size === optionalRule.count
+    )
+      validOptionalFeatures.add(options)
+    if (
+      options?.magicInitiateReplacements?.length &&
+      character.originSystem === '2024' &&
+      isRevisedMagicInitiate(target) &&
+      hasValidFeatOptionProgression(
+        options.spells,
+        options.magicInitiateReplacements,
+        earnedOptionGains,
+      )
+    )
+      validMagicInitiateProgression.add(options)
+    if (
+      options?.optionalFeatureReplacements?.length &&
+      optionalRule?.exchange &&
+      (optionalRule.followUps ||
+        options.optionalFeatureReplacements.every(({ followUp }) => !followUp)) &&
+      validOptionalFeatures.has(options) &&
+      hasValidFeatOptionProgression(
+        options.optionalFeatures,
+        options.optionalFeatureReplacements,
+        earnedOptionGains,
+      )
+    )
+      validOptionalProgression.add(options)
+    if (options?.weaponMastery !== undefined) {
+      const ability = normalizeAbilityName(options.abilityScore ?? '')
+      const tag = getFeatOptionSourceTag(target)
+      if (
+        character.originSystem === '2024' &&
+        isRevisedWeaponMaster(target) &&
+        !!exactStartingItemUid(options.weaponMastery) &&
+        (options.abilityScore === 'str' || options.abilityScore === 'dex') &&
+        character.provenance.abilityBonuses.filter(
+          (bonus) =>
+            bonus.ability === ability &&
+            bonus.value === 1 &&
+            bonus.sourceTag.grantType === 'choice' &&
+            isSameFeatOptionSource(bonus.sourceTag, tag),
+        ).length === 1
+      )
+        validWeaponMasteries.add(options)
+    }
+    if (options?.ritualBookSpells?.length) {
+      const references = [...(options.spells ?? []), ...options.ritualBookSpells]
+      if (
+        getCoreFeatSpellKind(target) !== 'classic-ritual' ||
+        new Set(references.map((reference) => getSpellNameKey(reference))).size !==
+          references.length
+      )
+        invalid.push(['provenance', 'spells'])
+    }
+    if (!options?.weapons?.length) continue
+    const names = options.weapons.map(weaponOptionName)
+    const ability = normalizeAbilityName(options.abilityScore ?? '')
+    const tag = getFeatOptionSourceTag(target)
+    if (
+      !isClassicWeaponMaster(target) ||
+      (ability !== 'strength' && ability !== 'dexterity') ||
+      !character.provenance.abilityBonuses.some(
+        (bonus) =>
+          bonus.ability === ability &&
+          bonus.value === 1 &&
+          bonus.sourceTag.grantType === 'choice' &&
+          isSameFeatOptionSource(bonus.sourceTag, tag),
+      ) ||
+      names.length !== 4 ||
+      new Set(names).size !== 4 ||
+      names.some(
+        (name) =>
+          !name ||
+          !hasProficiency('weapons', name) ||
+          !character.provenance.proficiencies.weapons[name]?.some(
+            (grant) => grant.grantType === 'choice' && isSameFeatOptionSource(grant, tag),
+          ),
+      )
+    )
+      invalid.push(['provenance', 'proficiencies', 'weapons'])
+  }
+  const checkNativeOptions = (options: FeatOptionSelections | undefined, path: Path) => {
+    if (options?.spellListOwner !== undefined && !validInheritedListOptions.has(options))
+      invalid.push([...path, 'spellListOwner'])
+    if (
+      options?.featSpellReplacements !== undefined &&
+      !validInheritedListReplacements.has(options)
+    )
+      invalid.push([...path, 'featSpellReplacements'])
+    if (options?.magicInitiateReplacements?.length && !validMagicInitiateProgression.has(options))
+      invalid.push([...path, 'magicInitiateReplacements'])
+    if (options?.optionalFeatureReplacements?.length && !validOptionalProgression.has(options))
+      invalid.push([...path, 'optionalFeatureReplacements'])
+    if (options?.weaponMastery !== undefined && !validWeaponMasteries.has(options))
+      invalid.push([...path, 'weaponMastery'])
+    if (
+      options &&
+      (options.optionalFeatures !== undefined ||
+        options.maneuverAbility !== undefined ||
+        options.optionalFeatureFollowUps !== undefined) &&
+      !validOptionalFeatures.has(options)
+    )
+      invalid.push([...path, 'optionalFeatures'])
+  }
+  for (const field of ['feats', 'specialFeats'] as const)
+    character[field]?.forEach(({ options }, index) => {
+      checkNativeOptions(options, [field, index, 'options'])
+    })
+  character.classFeatChoices?.forEach((choice, index) => {
+    choice.feats.forEach(({ options }, featIndex) => {
+      checkNativeOptions(options, ['classFeatChoices', index, 'feats', featIndex, 'options'])
+    })
+  })
+  for (const [key, options] of Object.entries(character.fixedFeatOptions ?? {}))
+    checkNativeOptions(options, ['fixedFeatOptions', key])
+  character.provenance.choices.forEach((choice, index) => {
+    choice.selectedRefs?.forEach(({ options }, refIndex) => {
+      checkNativeOptions(options, [
+        'provenance',
+        'choices',
+        index,
+        'selectedRefs',
+        refIndex,
+        'options',
+      ])
+    })
+  })
   const seenExpertiseGrants = new Set<string>()
+  const seenLinkedGrants = new Set<string>()
   const inspect = (tag: SourceTag, domain: string, key: string, path: Path) => {
     const kind = tag.grantVariant
     const selected = kind?.startsWith('selection:')
+    if (tag.sourceType === 'feat' && /^(selection:|class:|choice:|fixed:)/.test(kind ?? '')) {
+      const feat = {
+        name: getFeatOptionGrantName({ ...tag, grantType: 'choice' }),
+        source: tag.sourceRef,
+      }
+      if (
+        domain === 'savingThrows' ||
+        domain === 'weapons' ||
+        (domain === 'abilityBonuses' && (isClassicWeaponMaster(feat) || isResilientFeat(feat)))
+      ) {
+        const owner = setupOwners.find(({ target }) =>
+          isSameFeatOptionSource(tag, getFeatOptionSourceTag(target)),
+        )
+        const ability = normalizeAbilityName(owner?.options?.abilityScore ?? '')
+        const grant = JSON.stringify([owner?.focusKey, domain, key])
+        const matches =
+          domain === 'abilityBonuses'
+            ? !!ability && key === `${ability}:1`
+            : domain === 'savingThrows'
+              ? isResilientFeat(feat) && key === ability && hasProficiency(domain, key)
+              : isClassicWeaponMaster(feat) &&
+                hasProficiency(domain, key) &&
+                owner?.options?.weapons?.some((reference) => weaponOptionName(reference) === key)
+        if (tag.grantType !== 'choice' || !owner || !matches || seenLinkedGrants.has(grant)) {
+          invalid.push(path)
+          return
+        }
+        seenLinkedGrants.add(grant)
+      }
+    }
     if (kind?.startsWith('expertise:') || (domain === 'expertise' && tag.sourceType === 'feat')) {
-      setupOwners ??= getFeatSetupOwners(character, [])
       const variant = /^(expertise:)?fixed:/.test(kind ?? '') ? normalizeOwnerIdentity(kind) : kind
       const grant = JSON.stringify([
         domain,
@@ -196,7 +474,6 @@ export function getInvalidFeatSelectionPaths(character: Character): Path[] {
       return
     }
     if (!selected && domain === 'skills' && isFeatExpertiseOptionGrant(tag)) {
-      setupOwners ??= getFeatSetupOwners(character, [])
       if (
         !setupOwners.some(
           (owner) =>

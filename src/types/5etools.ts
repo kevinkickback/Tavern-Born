@@ -271,9 +271,11 @@ export interface OptionalFeatureLike {
   name: string
   source?: string
   featureType?: string | string[]
+  optionalfeatureProgression?: unknown
   entries?: unknown[]
   additionalSpells?: AdditionalSpellBlock[]
   prerequisite?: Raw5ePrereq[]
+  sourceIdentityConflict?: boolean
   conditionalProficiencySourceAudit?: {
     version: 1
     certificate: string
@@ -371,6 +373,8 @@ export interface Spell5e {
 }
 
 export interface Feat5e {
+  sourceIdentityConflict?: true
+  optionalfeatureProgression?: unknown
   name: string
   source: string
   page?: number

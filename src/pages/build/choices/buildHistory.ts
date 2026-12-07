@@ -7,14 +7,11 @@ import { toAbilityName } from '@/lib/calculations/abilityNames'
 import { RACE_SIZE_LABELS } from '@/lib/calculations/raceUtils'
 import { parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { capitalizeLabel, formatProficiencyLabel } from '@/lib/displayLabels'
-import type {
-  CharacterClassEntry,
-  FeatOptionSelections,
-  RacialSpellContext,
-} from '@/types/character'
+import type { CharacterClassEntry, RacialSpellContext } from '@/types/character'
 import type {
   CharacterHistory,
   ClassChoiceHistoryValue,
+  FeatSetupHistoryChange,
   PendingCharacterHistoryEntry,
   PendingPlayerHistoryEntry,
 } from '@/types/characterHistory'
@@ -133,17 +130,39 @@ function racialSuite(value: string | null) {
   return 'Spell suite selected'
 }
 
-function featSetup(value: FeatOptionSelections) {
+function featSetup(value: FeatSetupHistoryChange['before']) {
   return list([
     value.featVariant,
     value.spellcastingClass && `Spell list: ${value.spellcastingClass}`,
     value.spellcastingAbility && `Spellcasting: ${ability(value.spellcastingAbility)}`,
     value.spells?.length ? `Spells: ${list(value.spells.map(spellRef))}` : undefined,
+    value.ritualBookSpells?.length
+      ? `Copied rituals: ${list(value.ritualBookSpells.map(spellRef))}`
+      : undefined,
     value.skills?.length ? `Skills: ${labels(value.skills)}` : undefined,
     value.languages?.length ? `Languages: ${labels(value.languages)}` : undefined,
     value.tools?.length ? `Tools: ${labels(value.tools)}` : undefined,
+    value.weapons?.length ? `Weapons: ${list(value.weapons.map(spellRef))}` : undefined,
+    value.weaponMastery && `Mastered weapon: ${spellRef(value.weaponMastery)}`,
     value.abilityScore && `${ability(value.abilityScore)} +1`,
+    value.savingThrow && `Saving throw proficiency: ${ability(value.savingThrow)}`,
     value.optionalFeature,
+    value.optionalFeatures?.length
+      ? `${value.maneuverAbility ? 'Maneuvers' : 'Optional features'}: ${list(value.optionalFeatures.map(spellRef))}`
+      : undefined,
+    ...(value.optionalFeatureFollowUps ?? []).map(
+      ({ parent, choices, copiedRituals, ability: modifier }) =>
+        list([
+          spellRef(parent),
+          ...choices.map(spellRef),
+          copiedRituals?.length
+            ? `Copied rituals: ${list(copiedRituals.map(spellRef))}`
+            : undefined,
+          modifier && `Maneuver DC: ${ability(modifier)}`,
+        ]),
+    ),
+    value.maneuverAbility &&
+      `Maneuver DC: ${ability(value.maneuverAbility === 'str' ? 'strength' : 'dexterity')}`,
     value.expertiseSkill === null
       ? 'Expertise unassigned'
       : value.expertiseSkill && `Expertise: ${formatProficiencyLabel(value.expertiseSkill)}`,
@@ -155,7 +174,13 @@ function classChoice(value: ClassChoiceHistoryValue | null) {
   const enemy = value.favoredEnemy
   return list([
     ...value.selected.map((option) =>
-      list([printed(option), option.invocationCantrip && printed(option.invocationCantrip)]),
+      list([
+        printed(option),
+        option.invocationCantrip && printed(option.invocationCantrip),
+        ...(option.optionalFeatureFollowUp?.choices ?? []).map(spellRef),
+        option.optionalFeatureFollowUp?.ability &&
+          `Maneuver DC: ${ability(option.optionalFeatureFollowUp.ability)}`,
+      ]),
     ),
     enemy?.humanoidsConfirmed ? 'Humanoid choices confirmed' : undefined,
     enemy?.language &&
@@ -502,6 +527,14 @@ function present(entry: Entry): Change {
         `${entry.before} remaining`,
         `${entry.after} remaining`,
         'resources',
+      )
+    case 'quick-ritual':
+      return change(
+        'play',
+        entry.after ? 'Used Quick Ritual' : 'Restored Quick Ritual',
+        entry.before ? 'Used' : 'Available',
+        entry.spell ? `Used on ${spellRef(entry.spell)}` : 'Available',
+        'spells',
       )
     case 'catalog-spell-status': {
       const showsPreparation =

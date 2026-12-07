@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react'
 import { useStore } from 'zustand'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
+import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useRaceLookup } from '@/hooks/data/useGameData'
 import { resolveRaceReference } from '@/lib/5etools/entityResolvers'
 import {
@@ -13,11 +14,8 @@ import { resolveRaceGrantFilterOptions } from '@/lib/provenance/raceGrantFilterO
 import type { ProvenanceLedger } from '@/lib/provenance/types'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { emptyProvenance } from '@/store/characterStore'
-import { useGameDataStore } from '@/store/gameDataStore'
 import type { Race5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
-
-const EMPTY_ITEMS: never[] = []
 
 function getSpellSelectionContext(
   race: Race5e,
@@ -54,9 +52,7 @@ export function useRaceProvenanceMutations() {
   const store = useCharacterEditingStore()
   const character = useStore(store, (s) => s.activeCharacter)
   const updateCharacter = useStore(store, (s) => s.updateCharacter)
-  const gameData = useGameDataStore((s) => s.gameData)
-  const items = gameData?.items ?? EMPTY_ITEMS
-  const itemsBase = gameData?.itemsBase ?? EMPTY_ITEMS
+  const { items, itemsBase } = useFilteredGameData()
   const racesByKey = useRaceLookup()
   const calculationContext = useCharacterCalculationContext(character)
   const ledger = useMemo<ProvenanceLedger>(
@@ -68,9 +64,8 @@ export function useRaceProvenanceMutations() {
       resolveRaceGrantFilterOptions(domain, fromFilter, {
         items,
         itemsBase,
-        allowedSources: character?.allowedSources,
       }),
-    [character?.allowedSources, items, itemsBase],
+    [items, itemsBase],
   )
   const applyRaceSelection = useCallback(
     (race: Race5e, subrace?: Race5e, raceAsiBlockIndex: 0 | 1 = 0) => {

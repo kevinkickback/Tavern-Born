@@ -6,6 +6,7 @@ import {
   type FeatOptionTarget,
   getFeatOptionOwnerKey,
   getFeatSelectionKey,
+  isSelectedFeatSetupRow,
 } from './featCommandIdentity'
 import { getFeatChoiceSelectedRefs } from './featCommandSupport'
 
@@ -24,13 +25,13 @@ export function storeFeatOptionSelections(
       feats:
         feat.selectionKind === 'ordinary'
           ? character.feats.map((entry) =>
-              same(entry) ? { ...entry, options: selections } : entry,
+              isSelectedFeatSetupRow(entry, feat) ? { ...entry, options: selections } : entry,
             )
           : character.feats,
       specialFeats:
         feat.selectionKind === 'bonus'
           ? character.specialFeats?.map((entry) =>
-              same(entry) ? { ...entry, options: selections } : entry,
+              isSelectedFeatSetupRow(entry, feat) ? { ...entry, options: selections } : entry,
             )
           : character.specialFeats,
       classFeatChoices: character.classFeatChoices?.map((choice) =>

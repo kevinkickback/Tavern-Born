@@ -333,6 +333,8 @@ export function useCreatorDraftSession({
               rules.itemLookup,
               {},
               equipmentPolicy(background, 'background'),
+              true,
+              rules.feats,
             ),
           )
         }

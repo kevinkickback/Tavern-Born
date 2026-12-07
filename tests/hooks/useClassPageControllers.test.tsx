@@ -256,8 +256,8 @@ describe('class page controllers', () => {
 
   test.each([
     [
-      { name: 'Skilled', source: 'PHB' },
       { name: 'Skilled', source: 'XPHB' },
+      { name: 'Skilled', source: 'PHB' },
     ],
     [
       { name: 'Training|HB', source: 'One' },
@@ -286,11 +286,16 @@ describe('class page controllers', () => {
       activeCharacterId: character.id,
       activeCharacter: character,
     })
-    const configurableFeat = {
-      ...second,
-      entries: [],
-      skillProficiencies: [{ choose: { count: 1, from: ['Arcana'] } }],
-    } satisfies Feat5e
+    const skilled = (
+      JSON.parse(readFileSync('tests/fixtures/skilledFeatSources.json', 'utf8')) as Feat5e[]
+    ).find(({ name, source }) => name === second.name && source === second.source)
+    const configurableFeat =
+      skilled ??
+      ({
+        ...second,
+        entries: [],
+        skillProficiencies: [{ choose: { count: 1, from: ['Arcana'] } }],
+      } satisfies Feat5e)
     const { result } = renderHook(() =>
       useClassAsiFeatController({
         character: useCharacterStore((state) => state.activeCharacter),

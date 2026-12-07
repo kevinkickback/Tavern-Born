@@ -501,6 +501,14 @@ describe('Automatic sheet content and lossless overflow', () => {
     const first = doc.getForm().getTextField('P5.ASnotes.Notes.Left')
     const next = doc.getForm().getTextField('NotesPage2__P5.ASnotes.Notes.Left')
     expect(first.acroField.getWidgets()[0].P()).not.toBe(next.acroField.getWidgets()[0].P())
+    const font = doc.getForm().getDefaultFont()
+    const firstWidget = first.acroField.getWidgets()[0]
+    const inset = 2 * ((firstWidget.getBorderStyle()?.getWidth() ?? 0) + 1)
+    const columnWidth = firstWidget.getRectangle().width
+    const widestLine = Math.max(
+      ...(first.getText() ?? '').split('\n').map((line) => font.widthOfTextAtSize(line, 9)),
+    )
+    expect(widestLine).toBeLessThan(columnWidth - inset - 5)
     expect(doc.getForm().getTextField('Features and Traits').getText()).toContain(
       'Continued on page 3.',
     )

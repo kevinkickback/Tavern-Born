@@ -5,6 +5,7 @@ import type {
   PendingPlayerHistoryEntry,
 } from '@/types/characterHistory'
 import { captureClassChoiceHistory, classChoiceHistoryAddress } from './characterClassChoiceHistory'
+import { captureFeatOptionProgressionHistory } from './characterFeatSetupHistory'
 import { captureProgressionDieHistory } from './characterRuntimeHistory'
 import { captureSpellHistory, groupPlayerHistory } from './characterSpellHistory'
 import {
@@ -84,6 +85,7 @@ export function captureProgressionHistory(
   )
   return groupPlayerHistory(progression, [
     ...captureProgressionDieHistory(previous, next),
+    ...captureFeatOptionProgressionHistory(previous, next),
     ...captureSpellHistory(previous, next, retired),
     ...captureIndependentSpellHistory(describeRetiredDailySpells(previous, next)),
     ...captureClassChoiceHistory(previous, next).filter((event) => {

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { PDFDocument, PDFTextField } from '@cantoo/pdf-lib'
-import { expect, test } from '@playwright/test'
+import { expect, type Locator, type Page, test } from '@playwright/test'
 import { parseBackgrounds, parseFeats, parseItems } from '@/lib/5etools/parsers/basic'
 import { parseRaces } from '@/lib/5etools/parsers/races'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
@@ -2209,81 +2209,397 @@ test('configured Astral Drifter keeps its locked Cleric setup on a spell sheet f
   await expect(page.getByText('Toll the Dead', { exact: true })).toHaveCount(0)
 })
 
-test('configured Lorehold Student uses the two-cantrip pool and saves its chosen casting ability', async ({
+for (const [edition, core] of [
+  ['2014', 'PHB'],
+  ['2024', 'XPHB'],
+] as const) {
+  test(`${edition} configured Lorehold Student uses the two-cantrip pool and saves its chosen casting ability`, async ({
+    page,
+  }, info) => {
+    test.skip(!existsSync('data/spells/spells-phb.json'), 'Configured 5etools data is required')
+    const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+    const source = {
+      abbreviation: 'SCC',
+      name: 'Strixhaven: A Curriculum of Chaos',
+      year: 2021,
+      group: 'setting' as const,
+      hasCharacterOptions: true,
+    }
+    const backgrounds = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).filter(
+      ({ name, source }) => name === 'Lorehold Student' && source === 'SCC',
+    )
+    const feats = (parseFeats(read('feats')) as GameData['feats']).filter(
+      ({ name, source }) => name === 'Strixhaven Initiate' && source === 'SCC',
+    )
+    const spells = parseSpells(
+      ['phb', 'xphb']
+        .flatMap((source) => read(`spells/spells-${source}`).spell)
+        .filter(({ name }: { name: string }) =>
+          [
+            'Light',
+            'Sacred Flame',
+            'Thaumaturgy',
+            'Fire Bolt',
+            'Bless',
+            'Magic Missile',
+            'Dissonant Whispers',
+          ].includes(name),
+        ),
+      { sourceLookup: read('generated/gendata-spell-source-lookup') },
+    ) as GameData['spells']
+    const name = 'Lorehold Archivist'
+    const sourcePath = `lorehold-configured-${edition}`
+    const revised = edition === '2024'
+    await page.goto('/')
+    await seedAppState(page, {
+      sourcePath,
+      gameData: {
+        ...CHARACTER_CREATION_GAME_DATA,
+        backgrounds,
+        feats,
+        spells,
+        ...(revised && {
+          races: [{ name: 'Human', source: 'XPHB', edition: 'one', size: ['M'], speed: 30 }],
+          classes: CHARACTER_CREATION_GAME_DATA.classes.map((entry) => ({
+            ...entry,
+            source: 'XPHB',
+            edition: 'one',
+          })),
+        }),
+        sources: revised
+          ? [
+              { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+              source,
+            ]
+          : [...CHARACTER_CREATION_GAME_DATA.sources, source],
+      },
+    })
+    await page.reload()
+    await ensureStartupPromptResolved(page, sourcePath)
+    await page.getByRole('button', { name: 'Create character' }).first().click()
+    const creator = page.getByRole('dialog', { name: 'Create new character' })
+    const next = creator.getByRole('button', { name: 'Next', exact: true })
+    await creator.getByLabel('Character Name').fill(name)
+    await next.click()
+    if (revised) await creator.getByRole('button', { name: /5\.5e Revised/ }).click()
+    await next.click()
+    const book = creator.getByRole('button', { name: /Strixhaven.*SCC/ })
+    await expect(book).toBeVisible()
+    if ((await book.getAttribute('aria-pressed')) === 'false') await book.click()
+    for (let step = 0; step < 3; step++) await next.click()
+    await creator.getByRole('button', { name: 'Complete setup', exact: true }).click()
+    const picker = page.getByRole('dialog', { name: 'Configure: Strixhaven Initiate' })
+    const pickerNext = picker.getByRole('button', { name: 'Next', exact: true })
+    await expect(
+      picker.getByText('Choose 2 Lorehold cantrips', { exact: true }).first(),
+    ).toBeVisible()
+    await expect(picker.getByRole('checkbox')).toHaveCount(3)
+    await picker.getByText('Light', { exact: true }).click()
+    await picker.getByText('Thaumaturgy', { exact: true }).click()
+    await pickerNext.click()
+    await expect(picker.getByText('Dissonant Whispers', { exact: true })).toHaveCount(0)
+    await expect(picker.getByText('Bless', { exact: true })).toBeVisible()
+    await picker.getByText('Magic Missile', { exact: true }).click()
+    await pickerNext.click()
+    await expect(picker.getByRole('button', { name: 'Finish', exact: true })).toBeDisabled()
+    await picker.getByRole('button', { name: 'Charisma', exact: true }).click()
+    await picker.getByRole('button', { name: 'Finish', exact: true }).click()
+    await expect(picker).toBeHidden()
+    await next.click()
+    await creator.getByRole('tab', { name: 'Standard Array' }).click()
+    await next.click()
+    await creator.getByRole('button', { name: 'Create', exact: true }).click()
+    await expect(creator).toBeHidden()
+    await page.reload()
+    await selectCharacterFromHome(page, name)
+    const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+    expect(saved.fixedFeatOptions?.['strixhaven initiate|scc|lorehold']).toEqual({
+      spellcastingAbility: 'cha',
+      spells: [`Light|${core}`, `Thaumaturgy|${core}`, `Magic Missile|${core}`],
+    })
+    expect(saved.history?.entries).toContainEqual(
+      expect.objectContaining({
+        kind: 'feat-setup',
+        owner: 'fixed:lorehold',
+        after: expect.objectContaining({ spellcastingAbility: 'cha' }),
+      }),
+    )
+    await page.goto('/#/feats')
+    await page.getByRole('button', { name: 'Edit feat options', exact: true }).click()
+    await page
+      .getByRole('alertdialog', { name: 'Edit feat setup?' })
+      .getByRole('button', { name: 'Continue', exact: true })
+      .click()
+    await pickerNext.click()
+    await pickerNext.click()
+    await expect(picker.getByRole('button', { name: 'Charisma', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await picker.getByRole('button', { name: 'Close', exact: true }).click()
+    await page.goto('/#/spells')
+    await expect(page.getByText('Charisma', { exact: true })).toBeVisible()
+    await expect(
+      page.getByText(/Cast at level 1 once per long rest.*using any spell slots you have/),
+    ).toBeVisible()
+    await page.goto('/#/build/overview')
+    await page.getByRole('tab', { name: 'Spells', exact: true }).click()
+    await page.getByRole('button', { name: 'Magic Missile', exact: true }).click()
+    await expect(
+      page.getByRole('dialog').getByText(/Once per long rest or with spell slots/),
+    ).toBeVisible()
+    await page.goto(`/#/character-sheet/${edition}/official`)
+    await page.getByRole('button', { name: 'Generate preview' }).click()
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
+    const pdfPath = info.outputPath('lorehold-student.pdf')
+    await (await download).saveAs(pdfPath)
+    const form = (await PDFDocument.load(readFileSync(pdfPath))).getForm()
+    if (revised) {
+      const printed = form
+        .getFields()
+        .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+      expect(printed).toContainEqual(
+        expect.stringMatching(/Magic Missile · XPHB — Strixhaven Initiate \(Lorehold\).*level 1/),
+      )
+      expect(form.getTextField('Text_230').getText()).toBe('Charisma')
+    } else {
+      expect(form.getTextField('Spellcasting Class 2').getText()).toBe(
+        'Strixhaven Initiate (Lorehold)',
+      )
+      expect(form.getTextField('SpellcastingAbility 2').getText()).toBe('Charisma')
+    }
+  })
+}
+
+for (const [edition, core] of [
+  ['2014', 'PHB'],
+  ['2024', 'XPHB'],
+] as const) {
+  test(`${edition} configured Mage of High Sorcery changes its moon and reopens both feat spells`, async ({
+    page,
+  }, info) => {
+    test.skip(!existsSync('data/spells/spells-phb.json'), 'Configured 5etools data is required')
+    const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+    const source = {
+      abbreviation: 'DSotDQ',
+      name: 'Dragonlance: Shadow of the Dragon Queen',
+      year: 2022,
+      group: 'adventure' as const,
+      hasCharacterOptions: true,
+    }
+    const backgrounds = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).filter(
+      ({ name, source }) => name === 'Mage of High Sorcery' && source === 'DSotDQ',
+    )
+    const feats = (parseFeats(read('feats')) as GameData['feats']).filter(
+      ({ name, source }) => name === 'Initiate of High Sorcery' && source === 'DSotDQ',
+    )
+    const spells = parseSpells(
+      ['phb', 'xphb']
+        .flatMap((source) => read(`spells/spells-${source}`).spell)
+        .filter(({ name }: { name: string }) =>
+          [
+            'Light',
+            'Shield',
+            'Detect Evil and Good',
+            'Comprehend Languages',
+            'Hex',
+            'False Life',
+          ].includes(name),
+        ),
+      { sourceLookup: read('generated/gendata-spell-source-lookup') },
+    ) as GameData['spells']
+    const name = 'High Sorcery Initiate'
+    const sourcePath = `high-sorcery-configured-${edition}`
+    const revised = edition === '2024'
+    await page.goto('/')
+    await seedAppState(page, {
+      sourcePath,
+      gameData: {
+        ...CHARACTER_CREATION_GAME_DATA,
+        backgrounds,
+        feats,
+        spells,
+        ...(revised
+          ? {
+              classes: CHARACTER_CREATION_GAME_DATA.classes.map((entry) => ({
+                ...entry,
+                source: core,
+                edition: 'one' as const,
+              })),
+              races: CHARACTER_CREATION_GAME_DATA.races.map(({ ability: _, ...race }) => ({
+                ...race,
+                source: core,
+                edition: 'one' as const,
+              })),
+            }
+          : {}),
+        sources: [
+          ...CHARACTER_CREATION_GAME_DATA.sources,
+          { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+          source,
+        ],
+      },
+    })
+    await page.reload()
+    await ensureStartupPromptResolved(page, sourcePath)
+    await page.getByRole('button', { name: 'Create character' }).first().click()
+    const creator = page.getByRole('dialog', { name: 'Create new character' })
+    const next = creator.getByRole('button', { name: 'Next', exact: true })
+    await creator.getByLabel('Character Name').fill(name)
+    await next.click()
+    if (revised) await creator.getByRole('button', { name: /5\.5e Revised/ }).click()
+    await next.click()
+    const book = creator.getByRole('button', { name: /Dragonlance.*DSotDQ/ })
+    await expect(book).toBeVisible()
+    if ((await book.getAttribute('aria-pressed')) === 'false') await book.click()
+    for (let step = 0; step < 3; step++) await next.click()
+    await creator.getByRole('button', { name: 'Complete setup', exact: true }).click()
+    const picker = page.getByRole('dialog', { name: 'Configure: Initiate of High Sorcery' })
+    const pickNext = picker.getByRole('button', { name: 'Next', exact: true })
+    const pickBack = picker.getByRole('button', { name: 'Back', exact: true })
+    const chooseMoon = async (moon: string) => {
+      await picker.getByRole('combobox').click()
+      await page.getByRole('option', { name: moon, exact: true }).click()
+    }
+    await chooseMoon('Nuitari')
+    await pickNext.click()
+    await picker.getByText('Light', { exact: true }).click()
+    await pickNext.click()
+    await picker.getByText('Hex', { exact: true }).click()
+    await picker.getByText('False Life', { exact: true }).click()
+    await pickBack.click()
+    await pickBack.click()
+    await chooseMoon('Solinari')
+    await pickNext.click()
+    await expect(pickNext).toBeEnabled()
+    await pickNext.click()
+    await expect(picker.getByText('Hex', { exact: true })).toHaveCount(0)
+    await expect(pickNext).toBeDisabled()
+    await picker.getByText('Shield', { exact: true }).click()
+    await picker.getByText('Detect Evil and Good', { exact: true }).click()
+    await pickNext.click()
+    await picker.getByRole('button', { name: 'Wisdom', exact: true }).click()
+    await picker.getByRole('button', { name: 'Finish', exact: true }).click()
+    await expect(picker).toBeHidden()
+    await expect(creator.getByRole('button', { name: 'Remove Shield', exact: true })).toHaveCount(0)
+    await expect(creator.getByRole('button', { name: 'View Shield details' })).toBeVisible()
+    await creator.getByRole('button', { name: 'Edit feat options', exact: true }).click()
+    await pickNext.click()
+    await pickNext.click()
+    const sibling = picker.getByRole('checkbox', { name: /^Detect Evil and Good/ })
+    await expect(sibling).toBeChecked()
+    await picker.getByText('Shield', { exact: true }).click()
+    await expect(sibling).toBeChecked()
+    await expect(pickNext).toBeDisabled()
+    await picker.getByText('Comprehend Languages', { exact: true }).click()
+    await pickNext.click()
+    await picker.getByRole('button', { name: 'Finish', exact: true }).click()
+    await expect(picker).toBeHidden()
+    await next.click()
+    await creator.getByRole('tab', { name: 'Standard Array' }).click()
+    await next.click()
+    await creator.getByRole('button', { name: 'Create', exact: true }).click()
+    await expect(creator).toBeHidden()
+    await page.reload()
+    await selectCharacterFromHome(page, name)
+    const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+    expect(saved.fixedFeatOptions?.['initiate of high sorcery|dsotdq|']).toEqual({
+      featVariant: 'Solinari',
+      spellcastingAbility: 'wis',
+      spells: [`Light|${core}`, `Detect Evil and Good|${core}`, `Comprehend Languages|${core}`],
+    })
+    await page.goto('/#/spells')
+    await expect(
+      page.getByText(/Cast at level 1 once per long rest.*using any spell slots you have/),
+    ).toHaveCount(2)
+    await page.goto(`/#/character-sheet/${edition}/official`)
+    await page.getByRole('button', { name: 'Generate preview' }).click()
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
+    const pdfPath = info.outputPath('high-sorcery.pdf')
+    await (await download).saveAs(pdfPath)
+    const form = (await PDFDocument.load(readFileSync(pdfPath))).getForm()
+    if (revised) {
+      const text = form
+        .getFields()
+        .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+        .join(' ')
+        .replace(/\s+/g, ' ')
+      expect(text).toContain('Initiate of High Sorcery (Solinari)')
+      expect(text).toContain('Detect Evil and Good')
+      expect(text).toContain('Comprehend Languages')
+    } else {
+      expect(form.getTextField('Spellcasting Class 2').getText()).toBe(
+        'Initiate of High Sorcery (Solinari)',
+      )
+      expect(form.getTextField('SpellcastingAbility 2').getText()).toBe('Wisdom')
+    }
+  })
+}
+
+test('2024 Rune Carver chooses a named rune and its casting ability in Creator', async ({
   page,
-}, info) => {
-  test.skip(!existsSync('data/spells/spells-phb.json'), 'Configured 5etools data is required')
+}) => {
+  test.skip(!existsSync('data/spells/spells-xphb.json'), 'Configured 5etools data is required')
   const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
-  const source = {
-    abbreviation: 'SCC',
-    name: 'Strixhaven: A Curriculum of Chaos',
-    year: 2021,
-    group: 'setting' as const,
-    hasCharacterOptions: true,
-  }
   const backgrounds = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).filter(
-    ({ name, source }) => name === 'Lorehold Student' && source === 'SCC',
+    ({ name, source }) => name === 'Rune Carver' && source === 'BGG',
   )
   const feats = (parseFeats(read('feats')) as GameData['feats']).filter(
-    ({ name, source }) => name === 'Strixhaven Initiate' && source === 'SCC',
+    ({ name, source }) => name === 'Rune Shaper' && source === 'BGG',
   )
   const spells = parseSpells(
-    read('spells/spells-phb').spell.filter(({ name }: { name: string }) =>
-      [
-        'Light',
-        'Sacred Flame',
-        'Thaumaturgy',
-        'Fire Bolt',
-        'Bless',
-        'Magic Missile',
-        'Dissonant Whispers',
-      ].includes(name),
-    ),
+    ['phb', 'xphb']
+      .flatMap((source) => read(`spells/spells-${source}`).spell)
+      .filter(({ name }: { name: string }) =>
+        ['Comprehend Languages', 'Fog Cloud', 'Goodberry'].includes(name),
+      ),
     { sourceLookup: read('generated/gendata-spell-source-lookup') },
   ) as GameData['spells']
-  const name = 'Lorehold Archivist'
-  const sourcePath = 'lorehold-configured'
+  const gameData: GameData = {
+    ...CHARACTER_CREATION_GAME_DATA,
+    backgrounds,
+    feats,
+    spells,
+    races: [{ name: 'Human', source: 'XPHB', edition: 'one', size: ['M'], speed: 30 }],
+    classes: CHARACTER_CREATION_GAME_DATA.classes.map((entry) => ({
+      ...entry,
+      source: 'XPHB',
+      edition: 'one',
+    })),
+    sources: [
+      { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+      {
+        abbreviation: 'BGG',
+        name: 'Bigby Presents: Glory of the Giants',
+        group: 'supplement',
+        year: 2023,
+        hasCharacterOptions: true,
+      },
+    ],
+  }
+  const name = 'Revised Rune Carver'
   await page.goto('/')
-  await seedAppState(page, {
-    sourcePath,
-    gameData: {
-      ...CHARACTER_CREATION_GAME_DATA,
-      backgrounds,
-      feats,
-      spells,
-      sources: [...CHARACTER_CREATION_GAME_DATA.sources, source],
-    },
-  })
-  await page.reload()
-  await ensureStartupPromptResolved(page, sourcePath)
+  await ensureStartupPromptResolved(page, 'rune-carver-configured', gameData)
   await page.getByRole('button', { name: 'Create character' }).first().click()
   const creator = page.getByRole('dialog', { name: 'Create new character' })
   const next = creator.getByRole('button', { name: 'Next', exact: true })
   await creator.getByLabel('Character Name').fill(name)
   await next.click()
+  await creator.getByRole('button', { name: /5\.5e Revised/ }).click()
   await next.click()
-  const book = creator.getByRole('button', { name: /Strixhaven.*SCC/ })
-  await expect(book).toBeVisible()
+  const book = creator.getByRole('button', { name: /Glory of the Giants.*BGG/ })
   if ((await book.getAttribute('aria-pressed')) === 'false') await book.click()
   for (let step = 0; step < 3; step++) await next.click()
   await creator.getByRole('button', { name: 'Complete setup', exact: true }).click()
-  const picker = page.getByRole('dialog', { name: 'Configure: Strixhaven Initiate' })
-  const pickerNext = picker.getByRole('button', { name: 'Next', exact: true })
-  await expect(
-    picker.getByText('Choose 2 Lorehold cantrips', { exact: true }).first(),
-  ).toBeVisible()
-  await expect(picker.getByRole('checkbox')).toHaveCount(3)
-  await picker.getByText('Light', { exact: true }).click()
-  await picker.getByText('Thaumaturgy', { exact: true }).click()
-  await pickerNext.click()
-  await expect(picker.getByText('Dissonant Whispers', { exact: true })).toHaveCount(0)
-  await expect(picker.getByText('Bless', { exact: true })).toBeVisible()
-  await picker.getByText('Magic Missile', { exact: true }).click()
-  await pickerNext.click()
-  await expect(picker.getByRole('button', { name: 'Finish', exact: true })).toBeDisabled()
-  await picker.getByRole('button', { name: 'Charisma', exact: true }).click()
-  await picker.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect(picker).toBeHidden()
+  const runes = page.getByRole('dialog', { name: 'Configure: Rune Shaper' })
+  await expect(runes.getByText('Choose 1 rune', { exact: true })).toBeVisible()
+  await runes.getByRole('checkbox', { name: /^Cloud · Fog Cloud/ }).check()
+  await runes.getByRole('button', { name: 'Next', exact: true }).click()
+  await runes.getByRole('button', { name: 'Charisma', exact: true }).click()
+  await runes.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(runes).toBeHidden()
   await next.click()
   await creator.getByRole('tab', { name: 'Standard Array' }).click()
   await next.click()
@@ -2292,177 +2608,165 @@ test('configured Lorehold Student uses the two-cantrip pool and saves its chosen
   await page.reload()
   await selectCharacterFromHome(page, name)
   const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
-  expect(saved.fixedFeatOptions?.['strixhaven initiate|scc|lorehold']).toEqual({
+  expect(saved.fixedFeatOptions?.['rune shaper|bgg|']).toEqual({
     spellcastingAbility: 'cha',
-    spells: ['Light|PHB', 'Thaumaturgy|PHB', 'Magic Missile|PHB'],
+    spells: ['Fog Cloud|XPHB'],
   })
-  expect(saved.history?.entries).toContainEqual(
-    expect.objectContaining({
-      kind: 'feat-setup',
-      owner: 'fixed:lorehold',
-      after: expect.objectContaining({ spellcastingAbility: 'cha' }),
-    }),
-  )
-  await page.goto('/#/feats')
-  await page.getByRole('button', { name: 'Edit feat options', exact: true }).click()
-  await page
-    .getByRole('alertdialog', { name: 'Edit feat setup?' })
-    .getByRole('button', { name: 'Continue', exact: true })
-    .click()
-  await pickerNext.click()
-  await pickerNext.click()
-  await expect(picker.getByRole('button', { name: 'Charisma', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
-  await picker.getByRole('button', { name: 'Close', exact: true }).click()
   await page.goto('/#/spells')
-  await expect(page.getByText('Charisma', { exact: true })).toBeVisible()
-  await expect(
-    page.getByText(/Cast at level 1 once per long rest.*using any spell slots you have/),
-  ).toBeVisible()
-  await page.goto('/#/build/overview')
-  await page.getByRole('tab', { name: 'Spells', exact: true }).click()
-  await page.getByRole('button', { name: 'Magic Missile', exact: true }).click()
-  await expect(
-    page.getByRole('dialog').getByText(/Once per long rest or with spell slots/),
-  ).toBeVisible()
-  await page.goto('/#/character-sheet/2014/official')
-  await page.getByRole('button', { name: 'Generate preview' }).click()
-  const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
-  const pdfPath = info.outputPath('lorehold-student.pdf')
-  await (await download).saveAs(pdfPath)
-  const form = (await PDFDocument.load(readFileSync(pdfPath))).getForm()
-  expect(form.getTextField('Spellcasting Class 2').getText()).toBe('Strixhaven Initiate (Lorehold)')
-  expect(form.getTextField('SpellcastingAbility 2').getText()).toBe('Charisma')
+  await expect(page.getByText('Comprehend Languages', { exact: true })).toBeVisible()
+  await expect(page.getByText('Fog Cloud', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Inscribe the Cloud rune on a nonmagical object/)).toBeVisible()
 })
 
-test('configured Mage of High Sorcery changes its moon and reopens both feat spells', async ({
-  page,
-}, info) => {
-  test.skip(!existsSync('data/spells/spells-phb.json'), 'Configured 5etools data is required')
-  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
-  const source = {
-    abbreviation: 'DSotDQ',
-    name: 'Dragonlance: Shadow of the Dragon Queen',
-    year: 2022,
-    group: 'adventure' as const,
-    hasCharacterOptions: true,
-  }
-  const backgrounds = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).filter(
-    ({ name, source }) => name === 'Mage of High Sorcery' && source === 'DSotDQ',
-  )
-  const feats = (parseFeats(read('feats')) as GameData['feats']).filter(
-    ({ name, source }) => name === 'Initiate of High Sorcery' && source === 'DSotDQ',
-  )
-  const spells = parseSpells(
-    read('spells/spells-phb').spell.filter(({ name }: { name: string }) =>
-      [
-        'Light',
-        'Shield',
-        'Detect Evil and Good',
-        'Comprehend Languages',
-        'Hex',
-        'False Life',
-      ].includes(name),
-    ),
-    { sourceLookup: read('generated/gendata-spell-source-lookup') },
-  ) as GameData['spells']
-  const name = 'High Sorcery Initiate'
-  const sourcePath = 'high-sorcery-configured'
-  await page.goto('/')
-  await seedAppState(page, {
-    sourcePath,
-    gameData: {
+for (const [edition, core, raceSource] of [
+  ['2014', 'PHB', 'ERLW'],
+  ['2024', 'XPHB', 'VGM'],
+] as const) {
+  test(`${edition} legacy Hobgoblin uses core martial weapons in Creator, Editor and PDF`, async ({
+    page,
+  }) => {
+    test.skip(!existsSync('data/items-base.json'), 'Configured 5etools data is required')
+    const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+    const races = parseRaces(read('races'), { deferResolutionErrors: true }) as Race5e[]
+    const hobgoblin = races.find(
+      ({ name, source }) => name === 'Hobgoblin' && source === raceSource,
+    )!
+    const itemsBase = (parseItems(read('items-base')) as GameData['itemsBase']).filter(({ name }) =>
+      ['Longsword', 'Rapier', 'Battleaxe', 'Dagger', 'Double-Bladed Scimitar'].includes(name),
+    )
+    const revised = edition === '2024'
+    const coreSource = revised
+      ? { abbreviation: core, name: 'Player’s Handbook (2024)', group: 'core', year: 2024 }
+      : CHARACTER_CREATION_GAME_DATA.sources[0]
+    const gameData: GameData = {
       ...CHARACTER_CREATION_GAME_DATA,
-      backgrounds,
-      feats,
-      spells,
-      sources: [...CHARACTER_CREATION_GAME_DATA.sources, source],
-    },
+      races: [
+        hobgoblin,
+        { name: 'Human', source: core, size: ['M'], speed: 30, ...(revised && { edition: 'one' }) },
+      ],
+      classes: [
+        {
+          name: 'Wizard',
+          source: core,
+          hd: { faces: 6, number: 1 },
+          classFeatures: [],
+          classFeatureRefs: [],
+          ...(revised && { edition: 'one' }),
+        },
+      ],
+      backgrounds: [{ name: 'Acolyte', source: core, ...(revised && { edition: 'one' }) }],
+      itemsBase,
+      sources: [
+        coreSource,
+        {
+          abbreviation: 'ERLW',
+          name: 'Eberron: Rising from the Last War',
+          year: 2019,
+          group: 'setting',
+          hasCharacterOptions: true,
+        },
+        {
+          abbreviation: 'VGM',
+          name: 'Volo’s Guide to Monsters',
+          year: 2016,
+          group: 'supplement',
+          hasCharacterOptions: true,
+        },
+      ],
+    }
+    const name = `Martial Training ${edition}`
+    await page.goto('/')
+    await ensureStartupPromptResolved(page, `hobgoblin-${edition}`, gameData)
+    await page.getByRole('button', { name: 'Create character' }).first().click()
+    const creator = page.getByRole('dialog', { name: 'Create new character' })
+    const next = creator.getByRole('button', { name: 'Next', exact: true })
+    await creator.getByLabel('Character Name').fill(name)
+    await next.click()
+    if (revised) await creator.getByRole('button', { name: /5\.5e Revised/ }).click()
+    await next.click()
+    for (const source of ['ERLW', 'VGM']) {
+      const book = creator.getByRole('button', { name: new RegExp(source) })
+      if ((await book.getAttribute('aria-pressed')) !== String(source === raceSource))
+        await book.click()
+    }
+    await next.click()
+    await creator.getByRole('button', { name: new RegExp(`Hobgoblin.*${raceSource}`) }).click()
+    const pick = async (scope: Page | Locator, index: number, name: string) => {
+      await scope
+        .getByRole('combobox', {
+          name: new RegExp(`Weapons.*Hobgoblin.*Choice ${index}`, 'i'),
+        })
+        .click()
+      await expect(page.getByRole('option', { name: 'Dagger', exact: true })).toHaveCount(0)
+      if (revised) {
+        await expect(
+          page.getByRole('option', { name: 'Double-Bladed Scimitar', exact: true }),
+        ).toHaveCount(0)
+      }
+      await page.getByRole('option', { name, exact: true }).click()
+    }
+    await pick(creator, 1, 'Longsword')
+    await pick(creator, 2, 'Rapier')
+    for (let step = 0; step < 3; step++) await next.click()
+    await creator.getByRole('tab', { name: 'Standard Array' }).click()
+    await next.click()
+    await creator.getByRole('button', { name: 'Create', exact: true }).click()
+    await expect(creator).toBeHidden()
+    const saved = async () =>
+      characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
+    await expect
+      .poll(async () => (await saved())?.proficiencies.weapons)
+      .toEqual(expect.arrayContaining(['Longsword', 'Rapier']))
+    const initial = await saved()
+    await seedAppState(page, {
+      sourcePath: `hobgoblin-${edition}`,
+      gameData,
+      characters: [
+        {
+          ...initial,
+          provenance: {
+            ...initial.provenance,
+            choices: initial.provenance.choices.map((choice) =>
+              choice.domain === 'weapons' && choice.sourceTag.sourceRef === raceSource
+                ? { ...choice, optionPool: [] }
+                : choice,
+            ),
+          },
+        },
+      ],
+    })
+    await page.reload()
+    await selectCharacterFromHome(page, name)
+    await page.goto('/#/build/race')
+    await pick(page, 1, 'Battleaxe')
+    await page.getByRole('button', { name: 'Save character', exact: true }).click()
+    await expect
+      .poll(async () => (await saved()).proficiencies.weapons)
+      .toEqual(expect.arrayContaining(['Battleaxe', 'Rapier']))
+    await page.getByRole('button', { name: 'Human', exact: true }).click()
+    await page.getByRole('button', { name: 'Hobgoblin', exact: true }).click()
+    await pick(page, 1, 'Battleaxe')
+    await pick(page, 2, 'Rapier')
+    await page.getByRole('button', { name: 'Save character', exact: true }).click()
+    await expect
+      .poll(async () => (await saved()).proficiencies.weapons)
+      .toEqual(expect.arrayContaining(['Battleaxe', 'Rapier']))
+    expect((await saved()).proficiencies.weapons).not.toContain('Longsword')
+    expect((await saved()).raceSource).toBe(raceSource)
+
+    await page.goto(`/#/character-sheet/${edition}/official`)
+    await page.getByRole('button', { name: 'Generate preview' }).click()
+    const download = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
+    const output = await PDFDocument.load(readFileSync(await (await download).path()))
+    const text = output
+      .getForm()
+      .getFields()
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+      .join(' ')
+    expect(text).toMatch(/Battleaxe[,\s]+Rapier/i)
   })
-  await page.reload()
-  await ensureStartupPromptResolved(page, sourcePath)
-  await page.getByRole('button', { name: 'Create character' }).first().click()
-  const creator = page.getByRole('dialog', { name: 'Create new character' })
-  const next = creator.getByRole('button', { name: 'Next', exact: true })
-  await creator.getByLabel('Character Name').fill(name)
-  await next.click()
-  await next.click()
-  const book = creator.getByRole('button', { name: /Dragonlance.*DSotDQ/ })
-  await expect(book).toBeVisible()
-  if ((await book.getAttribute('aria-pressed')) === 'false') await book.click()
-  for (let step = 0; step < 3; step++) await next.click()
-  await creator.getByRole('button', { name: 'Complete setup', exact: true }).click()
-  const picker = page.getByRole('dialog', { name: 'Configure: Initiate of High Sorcery' })
-  const pickNext = picker.getByRole('button', { name: 'Next', exact: true })
-  const pickBack = picker.getByRole('button', { name: 'Back', exact: true })
-  const chooseMoon = async (moon: string) => {
-    await picker.getByRole('combobox').click()
-    await page.getByRole('option', { name: moon, exact: true }).click()
-  }
-  await chooseMoon('Nuitari')
-  await pickNext.click()
-  await picker.getByText('Light', { exact: true }).click()
-  await pickNext.click()
-  await picker.getByText('Hex', { exact: true }).click()
-  await picker.getByText('False Life', { exact: true }).click()
-  await pickBack.click()
-  await pickBack.click()
-  await chooseMoon('Solinari')
-  await pickNext.click()
-  await expect(pickNext).toBeEnabled()
-  await pickNext.click()
-  await expect(picker.getByText('Hex', { exact: true })).toHaveCount(0)
-  await expect(pickNext).toBeDisabled()
-  await picker.getByText('Shield', { exact: true }).click()
-  await picker.getByText('Detect Evil and Good', { exact: true }).click()
-  await pickNext.click()
-  await picker.getByRole('button', { name: 'Wisdom', exact: true }).click()
-  await picker.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect(picker).toBeHidden()
-  await creator.getByRole('button', { name: 'Remove Shield', exact: true }).click()
-  await expect(creator.getByRole('button', { name: 'Remove Shield', exact: true })).toHaveCount(0)
-  await expect(
-    creator.getByRole('button', { name: 'Remove Detect Evil and Good', exact: true }),
-  ).toBeVisible()
-  await creator.getByRole('button', { name: 'Edit feat options', exact: true }).click()
-  await pickNext.click()
-  await pickNext.click()
-  await picker.getByText('Shield', { exact: true }).click()
-  await pickNext.click()
-  await picker.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect(picker).toBeHidden()
-  await next.click()
-  await creator.getByRole('tab', { name: 'Standard Array' }).click()
-  await next.click()
-  await creator.getByRole('button', { name: 'Create', exact: true }).click()
-  await expect(creator).toBeHidden()
-  await page.reload()
-  await selectCharacterFromHome(page, name)
-  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
-  expect(saved.fixedFeatOptions?.['initiate of high sorcery|dsotdq|']).toEqual({
-    featVariant: 'Solinari',
-    spellcastingAbility: 'wis',
-    spells: ['Light|PHB', 'Detect Evil and Good|PHB', 'Shield|PHB'],
-  })
-  await page.goto('/#/spells')
-  await expect(
-    page.getByText(/Cast at level 1 once per long rest.*using any spell slots you have/),
-  ).toHaveCount(2)
-  await page.goto('/#/character-sheet/2014/official')
-  await page.getByRole('button', { name: 'Generate preview' }).click()
-  const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
-  const pdfPath = info.outputPath('high-sorcery.pdf')
-  await (await download).saveAs(pdfPath)
-  const form = (await PDFDocument.load(readFileSync(pdfPath))).getForm()
-  expect(form.getTextField('Spellcasting Class 2').getText()).toBe(
-    'Initiate of High Sorcery (Solinari)',
-  )
-  expect(form.getTextField('SpellcastingAbility 2').getText()).toBe('Wisdom')
-})
+}
 
 test('Creator can continue when there are fewer legal replacements than overlaps', async ({
   page,
@@ -2956,4 +3260,159 @@ test('revised background bonuses update review, starting HP, and the saved chara
         ]),
       },
     })
+})
+
+test('Shadowmoor Hexer can clear and replace its casting ability in Creator', async ({ page }) => {
+  test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const background = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).find(
+    ({ name, source }) => name === 'Shadowmoor Expert' && source === 'LFL',
+  )!
+  const feat = parseFeats(read('feats')).find(
+    ({ name, source }) => name === 'Shadowmoor Hexer' && source === 'LFL',
+  )!
+  const spells = parseSpells(
+    read('spells/spells-xphb').spell.filter(({ name }: { name: string }) => name === 'Hex'),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const sourcePath = 'shadowmoor-hexer-creator'
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath,
+    gameData: {
+      ...CHARACTER_CREATION_GAME_DATA,
+      backgrounds: [background],
+      feats: [feat],
+      spells,
+      races: [{ name: 'Human', source: 'XPHB', edition: 'one', size: ['M'], speed: 30 }],
+      classes: CHARACTER_CREATION_GAME_DATA.classes.map((entry) => ({
+        ...entry,
+        source: 'XPHB',
+        edition: 'one',
+      })),
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+        { abbreviation: 'LFL', name: 'Lorwyn: First Light', group: 'setting', year: 2025 },
+      ],
+    },
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, sourcePath)
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create new character' })
+  const next = creator.getByRole('button', { name: 'Next', exact: true })
+  await creator.getByLabel('Character Name').fill('Shadowmoor Expert')
+  await next.click()
+  await creator.getByRole('button', { name: /5\.5e Revised/ }).click()
+  await next.click()
+  const book = creator.getByRole('button', { name: /Lorwyn.*LFL/ })
+  if ((await book.getAttribute('aria-pressed')) === 'false') await book.click()
+  for (let step = 0; step < 3; step++) await next.click()
+  const row = creator.getByText(feat.name, { exact: true }).locator('xpath=ancestor::section[1]')
+  const setup = row.getByRole('button', { name: 'Complete setup' })
+  const picker = page.getByRole('dialog', { name: `Configure: ${feat.name}` })
+  const finish = picker.getByRole('button', { name: 'Finish', exact: true })
+  await setup.click()
+  await expect(finish).toBeDisabled()
+  await picker.getByRole('button', { name: 'Wisdom', exact: true }).click()
+  await finish.click()
+  await row.getByRole('button', { name: 'Edit feat options' }).click()
+  await picker.getByRole('button', { name: 'Clear saved setup' }).click()
+  await expect(picker).toBeHidden()
+  await expect(setup).toBeVisible()
+  await setup.click()
+  await expect(finish).toBeDisabled()
+  await picker.getByRole('button', { name: 'Charisma', exact: true }).click()
+  await finish.click()
+  await expect(picker).toBeHidden()
+  await expect(row.getByText('Complete', { exact: true })).toBeVisible()
+})
+
+test('revised Sage fixes the Magic Initiate list and saves a separate casting ability', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/spells/spells-xphb.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const background = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).find(
+    ({ name, source }) => name === 'Sage' && source === 'XPHB',
+  )!
+  const feat = parseFeats(read('feats')).find(
+    ({ name, source }) => name === 'Magic Initiate' && source === 'XPHB',
+  )!
+  const spells = parseSpells(
+    read('spells/spells-xphb').spell.filter(({ name }: { name: string }) =>
+      [
+        'Fire Bolt',
+        'Mage Hand',
+        'Magic Missile',
+        'Eldritch Blast',
+        'Sacred Flame',
+        'Bless',
+      ].includes(name),
+    ),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const sourcePath = 'revised-sage-magic-initiate'
+  const name = 'Sage With Wisdom'
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath,
+    gameData: {
+      ...CHARACTER_CREATION_GAME_DATA,
+      backgrounds: [background],
+      feats: [feat],
+      spells,
+      races: [{ name: 'Human', source: 'XPHB', edition: 'one', size: ['M'], speed: 30 }],
+      classes: CHARACTER_CREATION_GAME_DATA.classes.map((entry) => ({
+        ...entry,
+        source: 'XPHB',
+        edition: 'one',
+      })),
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+      ],
+    },
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, sourcePath)
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create new character' })
+  const next = creator.getByRole('button', { name: 'Next', exact: true })
+  await creator.getByLabel('Character Name').fill(name)
+  await next.click()
+  await creator.getByRole('button', { name: /5\.5e Revised/ }).click()
+  await next.click()
+  for (let step = 0; step < 3; step++) await next.click()
+  await creator.getByRole('button', { name: 'Complete setup', exact: true }).click()
+  const picker = page.getByRole('dialog', { name: 'Configure: Magic Initiate' })
+  const pickerNext = picker.getByRole('button', { name: 'Next', exact: true })
+  await expect(picker.getByRole('combobox')).toHaveCount(0)
+  await expect(picker.getByRole('checkbox', { name: /Eldritch Blast|Sacred Flame/ })).toHaveCount(0)
+  await picker.getByRole('checkbox', { name: /^Fire Bolt/ }).click()
+  await picker.getByRole('checkbox', { name: /^Mage Hand/ }).click()
+  await pickerNext.click()
+  await expect(picker.getByRole('checkbox', { name: /^Bless/ })).toHaveCount(0)
+  await picker.getByRole('checkbox', { name: /^Magic Missile/ }).click()
+  await pickerNext.click()
+  const finish = picker.getByRole('button', { name: 'Finish', exact: true })
+  await expect(finish).toBeDisabled()
+  await picker.getByRole('button', { name: 'Wisdom', exact: true }).click()
+  await finish.click()
+  await expect(picker).toBeHidden()
+  await next.click()
+  await creator.getByRole('tab', { name: 'Standard Array' }).click()
+  await next.click()
+  await creator.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(creator).toBeHidden()
+  await page.reload()
+  await selectCharacterFromHome(page, name)
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.fixedFeatOptions?.['magic initiate|xphb|wizard']).toEqual({
+    spellcastingClass: 'Wizard Spells',
+    spellcastingAbility: 'wis',
+    spells: ['Fire Bolt|XPHB', 'Mage Hand|XPHB', 'Magic Missile|XPHB'],
+  })
+  await page.goto('/#/spells')
+  await expect(page.getByText('Wisdom', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Cast once per long rest without a spell slot/)).toBeVisible()
 })

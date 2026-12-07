@@ -6,6 +6,7 @@ import {
   FIXED_PROFICIENCY_FOUNDATION_DOMAINS,
 } from '@/lib/character/fixedProficiencyOwnership'
 import { retainSelectedFeatureSpellIntent } from '@/lib/character/managedClassSpellState'
+import { retainEarnedPactWeapons } from '@/lib/character/pactWeapons'
 import { addGrant } from '@/lib/provenance/ledger'
 import type { Character } from '@/types/character'
 import { captureKenseiManualOwners } from '../kenseiProficiencies'
@@ -22,6 +23,9 @@ export function projectProficiencyCommandResult(
     ...result.characterPatch,
     provenance: result.provenanceUpdate,
   })
+  const pactWeapons = retainEarnedPactWeapons(before, retained)
+  if (pactWeapons !== retained.pactWeapons)
+    result = { ...result, characterPatch: { ...result.characterPatch, pactWeapons } }
   if (
     retained.managedClassSpellChoices !==
       (result.characterPatch.managedClassSpellChoices ?? before.managedClassSpellChoices) ||

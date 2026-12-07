@@ -3,6 +3,7 @@ import {
   deriveEffectiveRaceLanguageBlocks,
   deriveEffectiveSubraceLanguageBlocks,
   ensureOriginLanguageBaseline,
+  materializeOriginLanguages,
 } from '@/lib/calculations/languageOrigin'
 import { normalizeRaceMovement } from '@/lib/calculations/movement'
 import type { NativeSpellLookups } from '@/lib/calculations/nativeRacialSpellChoices'
@@ -76,6 +77,7 @@ function buildRaceMaterializedPatch(
   retainedLedger: ProvenanceLedger,
   race: Race5e,
   subrace: Race5e | undefined,
+  currentLedger: ProvenanceLedger,
 ): Pick<Character, 'proficiencies' | 'visions' | 'racialDefenses'> {
   const racialDefenses = buildRacialDefenseState(race, subrace)
   race = getRaceSelectionParent(race, subrace)
@@ -108,7 +110,11 @@ function buildRaceMaterializedPatch(
         ...subraceSkills.map(normalizeKey),
       ]),
     ],
-    languages: [...new Set([...proficiencies.languages, ...languages])],
+    languages: materializeOriginLanguages(
+      [...new Set([...proficiencies.languages, ...languages])],
+      currentLedger,
+      character.originSystem,
+    ),
     tools: [
       ...new Set([
         ...proficiencies.tools,
@@ -213,6 +219,7 @@ export function applyRaceSelectionCommand(
         retainedProvenance,
         normalized.race,
         normalized.subrace,
+        provenanceUpdate,
       ),
     },
     provenanceUpdate,
@@ -358,6 +365,7 @@ export function applySubraceSelectionCommand(
         retainedProvenance,
         normalized.race,
         normalized.subrace,
+        provenanceUpdate,
       ),
     },
     provenanceUpdate,

@@ -10,7 +10,7 @@ import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeat
 import { normalizeOwnerIdentity as norm } from '@/lib/provenance/normalization'
 import type { Character } from '@/types/character'
 import type { CharacterEffect, NumericEffectTarget } from '@/types/effects'
-import { getCharacterEffectResolutionContext, getCharacterEffects } from './characterEffects'
+import { getCharacterEffectResolutionContext } from './characterEffects'
 import { resolveNumericEffect } from './effects'
 import { getEffectiveCharacterMovement, getWalkingSpeed } from './movement'
 
@@ -53,7 +53,7 @@ export function deriveRangerPassiveEffects(
     rule: { target: string; name: string; source: string },
     target: NumericEffectTarget,
     value: number,
-    kind: 'add' | 'minimum' = 'add',
+    kind: 'add' | 'base' | 'minimum' = 'add',
   ) => effects.push({ ...effectIdentity(rule, target), target, operation: { kind, value } })
 
   const baseRule = (name: string, pattern: RegExp) => {
@@ -161,7 +161,7 @@ export function deriveRangerPassiveEffects(
         ? resolveNumericEffect(
             character.visions?.find((sense) => norm(sense.type) === 'darkvision')?.range ?? 0,
             target,
-            getCharacterEffects(character, 1, precedingEffects),
+            precedingEffects,
             context,
           ).value
         : resolveNumericEffect(
@@ -176,7 +176,7 @@ export function deriveRangerPassiveEffects(
         sight,
         target,
         prior > 0 ? Number(ranges[2]) : Number(ranges[1]),
-        prior > 0 ? 'add' : 'minimum',
+        prior > 0 ? 'add' : 'base',
       )
     }
   }

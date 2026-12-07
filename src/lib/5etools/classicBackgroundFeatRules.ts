@@ -3,6 +3,7 @@ import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type { Background5e } from '@/types/5etools'
 import { splitInlineTagSegments } from './inlineTagSegments'
 import { asArray, asObject } from './parsers/shared'
+import { isStrixhavenInitiate } from './strixhavenSpellRules'
 
 const supportedFixedFeats = new Set([
   'tough|phb',
@@ -35,6 +36,45 @@ export function isClassicBackgroundSetupOwner(
   )
 }
 
+export function isGiantStrikeFeat(name?: string, source?: string) {
+  return (
+    normalizeOwnerIdentity(name) === 'strike of the giants' &&
+    normalizeOwnerIdentity(source) === 'bgg'
+  )
+}
+
+export function isBackgroundVariantFeat(name?: string, source?: string) {
+  const key = `${normalizeOwnerIdentity(name)}|${normalizeOwnerIdentity(source)}`
+  return (
+    key === 'initiate of high sorcery|dsotdq' ||
+    key === 'scion of the outer planes|sato' ||
+    isGiantStrikeFeat(name, source)
+  )
+}
+
+export function isRuneShaperFeat(name?: string, source?: string) {
+  return normalizeOwnerIdentity(name) === 'rune shaper' && normalizeOwnerIdentity(source) === 'bgg'
+}
+
+export function hasAuthoredBackgroundSetupGrant(
+  name: string,
+  source: string,
+  background: Background5e | undefined,
+  variant?: string,
+) {
+  if (!background) return false
+  const owner = getClassicFixedBackgroundFeat(background)
+  const feat = normalizeOwnerIdentity(name)
+  const printing = normalizeOwnerIdentity(source)
+  return (
+    (isStrixhavenBackgroundFeatOwner(name, source, background.name, background.source, variant) &&
+      owner?.[`${feat}; ${normalizeOwnerIdentity(variant)}|${printing}`] === true) ||
+    (!variant &&
+      isClassicBackgroundSetupOwner(name, source, background.name, background.source) &&
+      owner?.[`${feat}|${printing}`] === true)
+  )
+}
+
 export function isAstralDrifterBackground(name?: string, source?: string) {
   return (
     normalizeOwnerIdentity(name) === 'astral drifter' && normalizeOwnerIdentity(source) === 'aag'
@@ -46,6 +86,19 @@ const strixhavenColleges = ['lorehold', 'prismari', 'quandrix', 'silverquill', '
 export function getStrixhavenStudentCollege(name?: string, source?: string) {
   if (normalizeOwnerIdentity(source) !== 'scc') return undefined
   return strixhavenColleges.find((college) => normalizeOwnerIdentity(name) === `${college} student`)
+}
+
+export function isStrixhavenBackgroundFeatOwner(
+  name?: string,
+  source?: string,
+  background?: string,
+  backgroundSource?: string,
+  variant?: string,
+) {
+  const college = getStrixhavenStudentCollege(background, backgroundSource)
+  return (
+    !!college && college === normalizeOwnerIdentity(variant) && isStrixhavenInitiate(name, source)
+  )
 }
 
 export const isSupportedClassicFixedBackgroundFeat = (name: string, source?: string) =>

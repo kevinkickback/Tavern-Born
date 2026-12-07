@@ -526,7 +526,7 @@ function fit2024TextAppearances(
       widget.setRectangle(rect)
     }
     const { width, height } = widget.getRectangle()
-    const fit = (text: string) =>
+    const fitField = (text: string) =>
       fitOfficial2024Text(
         field.getName(),
         text,
@@ -536,19 +536,29 @@ function fit2024TextAppearances(
         widget.getBorderStyle()?.getWidth() ?? 0,
         scale,
       )
-    const fitted = fit(value)
+    const fitted = fitField(value)
     if (!fitted) continue
     // The full field goes to Notes on overflow. Keep each qualified note whole and in one place.
     const main =
       fitted.truncated && (field.getName() === 'Text_57' || field.getName() === 'Text_58')
         ? withoutReservedParagraphs(value, paragraphsReservedForOverflow)
         : value
-    const visible = main === value ? fitted : (fit(main) ?? { ...fitted, text: '' })
+    const visible = main === value ? fitted : (fitField(main) ?? { ...fitted, text: '' })
     if (visible.text !== value) field.setText(visible.text)
     field.setFontSize(visible.fontSize)
     const appearance = PDFString.of(field.acroField.getDefaultAppearance() ?? '')
     for (const appearanceWidget of field.acroField.getWidgets())
       appearanceWidget.dict.set(PDFName.of('DA'), appearance)
+    const canonicalValue = field.acroField.getValue()
+    if (canonicalValue && visible.appearanceText) {
+      // Soft wraps belong to the printed appearance, not the editable field value.
+      field.acroField.setValue(PDFHexString.fromText(visible.appearanceText))
+      try {
+        field.defaultUpdateAppearances(font)
+      } finally {
+        field.acroField.setValue(canonicalValue)
+      }
+    }
     if (fitted.truncated) onTextTruncated?.(field.getName())
   }
 }

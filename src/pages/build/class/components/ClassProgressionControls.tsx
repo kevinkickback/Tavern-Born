@@ -1,7 +1,9 @@
 import { Minus, Plus, Users } from '@phosphor-icons/react'
 import { type ReactNode, useId, useRef, useState } from 'react'
 import { toast } from 'sonner'
+import { ArcaneWarriorReplacementFields } from '@/components/character/ArcaneWarriorReplacementFields'
 import { ClassToAddSelect } from '@/components/character/ClassToAddSelect'
+import { FeatLevelUpReplacementFields } from '@/components/character/FeatLevelUpReplacementFields'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -43,15 +45,22 @@ import {
   getHitDiceFromClass,
   MAX_CHARACTER_LEVEL,
 } from '@/lib/calculations/gameRules'
+import { getArcaneWarriorReplacementOptions } from '@/lib/character/arcanaFeatCasting'
 import { captureProgressionHistory } from '@/lib/character/characterProgressionHistory'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
 import { advanceClassLevel } from '@/lib/character/commands/advanceClassLevel'
+import type { ArcaneWarriorReplacementRequest } from '@/lib/character/commands/arcaneWarriorReplacement'
 import {
   applyLevelDown,
   applyLevelUp,
   type LevelUpHitPointChoice,
 } from '@/lib/character/commands/classCommands'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import type { FeatLevelUpReplacementRequest } from '@/lib/character/commands/featLevelUpReplacement'
+import {
+  getFeatLevelUpReplacementChoices,
+  isFeatLevelUpReplacementComplete,
+} from '@/lib/character/commands/featLevelUpReplacement'
 import {
   getMysticDisciplineReplacementOptions,
   getMysticDisciplineSlotKey,
@@ -108,16 +117,25 @@ export function ClassProgressionControls({
   const [ignoreRestrictions, setIgnoreRestrictions] = useState(false)
   const [multiclassSelection, setMulticlassSelection] = useState('')
   const [removalTarget, setRemovalTarget] = useState<CharacterClassEntry | null>(null)
-  const [pendingLevelUp, setPendingLevelUp] = useState<PendingDisciplineLevelUp | null>(null)
+  const [pendingLevelUp, setPendingLevelUp] = useState<PendingLevelUp | null>(null)
   const [skipConfirmation, setSkipConfirmation] = useState(false)
   const [disciplineFrom, setDisciplineFrom] = useState('')
   const [disciplineTo, setDisciplineTo] = useState('')
+  const [arcaneReplacement, setArcaneReplacement] = useState<ArcaneWarriorReplacementRequest>()
+  const [featReplacements, setFeatReplacements] = useState<FeatLevelUpReplacementRequest[]>([])
   const controlsRef = useRef<HTMLFieldSetElement>(null)
   const dialogOpener = useRef<HTMLButtonElement>(null)
   const ignoreRestrictionsId = useId()
   const skipConfirmationId = useId()
 
   if (!character || !calculationContext || !entry) return children({})
+  const cantripOptions = getArcaneWarriorReplacementOptions(
+    character,
+    calculationContext.lookups.primary,
+  )
+  const replacementsForGain = (pending: PendingLevelUp) =>
+    getFeatLevelUpReplacementChoices(character, calculationContext.lookups.primary, pending)
+  const featReplacementOptions = pendingLevelUp ? replacementsForGain(pendingLevelUp) : []
 
   const focusLevelControl = (opener: HTMLButtonElement | null) => {
     if (opener?.isConnected && !opener.disabled) opener.focus()
@@ -209,12 +227,26 @@ export function ClassProgressionControls({
     pending: PendingLevelUp,
     hpChoice: LevelUpHitPointChoice,
     replacement?: Omit<MysticDisciplineReplacement, 'classLevel'>,
+    cantripReplacement?: ArcaneWarriorReplacementRequest,
+    featReplacements: readonly FeatLevelUpReplacementRequest[] = [],
   ) => {
     if (
       !resolvePendingClass(pending, useGameDataStore.getState().gameData?.classes ?? allClasses)
     ) {
       toast.error('Restore the current class and subclass rules before adding a level.')
       return
+    }
+    if (
+      featReplacements.length &&
+      !hasCurrentCharacterSourceContext(
+        useCharacterStore.getState().activeCharacter,
+        character,
+        useGameDataStore.getState().gameData,
+        sourceData,
+      )
+    ) {
+      toast.error('The character or spell sources changed. Review the choices before confirming.')
+      return false
     }
     if (pending.kind === 'existing') {
       const targetIndex = classProgression.findIndex(
@@ -249,6 +281,8 @@ export function ClassProgressionControls({
           hpChoice,
           calculationContext,
           replacement,
+          cantripReplacement,
+          featReplacements,
         )
         commitProgression(applyCharacterCommandResult(character, result))
       } catch (error) {
@@ -262,7 +296,15 @@ export function ClassProgressionControls({
     const selectedClass = findClass(pending.className, pending.classSource)
     if (!selectedClass) return false
     try {
-      const result = advanceClassLevel(character, selectedClass, hpChoice, calculationContext)
+      const result = advanceClassLevel(
+        character,
+        selectedClass,
+        hpChoice,
+        calculationContext,
+        undefined,
+        cantripReplacement,
+        featReplacements,
+      )
       commitProgression(applyCharacterCommandResult(character, result))
       toast.success(`Added ${pending.className} (level 1).`)
     } catch (error) {
@@ -285,7 +327,11 @@ export function ClassProgressionControls({
       pending.classLevel,
     )
   const beginLevelUp = (pending: PendingLevelUp) => {
-    if (pending.kind !== 'existing' || !replacementOptions(pending)) {
+    if (
+      !cantripOptions.length &&
+      !replacementsForGain(pending).length &&
+      (pending.kind !== 'existing' || !replacementOptions(pending))
+    ) {
       const dieResult = Math.floor(pending.hitDie / 2) + 1
       commitLevelUp(pending, {
         className: pending.className,
@@ -299,6 +345,8 @@ export function ClassProgressionControls({
     }
     setDisciplineFrom('')
     setDisciplineTo('')
+    setArcaneReplacement(undefined)
+    setFeatReplacements([])
     setPendingLevelUp(pending)
   }
 
@@ -374,14 +422,20 @@ export function ClassProgressionControls({
   }
 
   const parsedHpDieResult = pendingLevelUp ? Math.floor(pendingLevelUp.hitDie / 2) + 1 : 0
-  const availableReplacements = pendingLevelUp ? replacementOptions(pendingLevelUp) : undefined
+  const availableReplacements =
+    pendingLevelUp?.kind === 'existing' ? replacementOptions(pendingLevelUp) : undefined
   const outgoing = availableReplacements?.outgoing.find(
     (slot) => getMysticDisciplineSlotKey(slot) === disciplineFrom,
   )
   const incoming = availableReplacements?.incoming.find(
     (row) => getPsionicKey(row.name, row.source) === disciplineTo,
   )
-  const replacementReady = !disciplineFrom || (!!outgoing?.current.source && !!incoming)
+  const replacementReady =
+    (!disciplineFrom || (!!outgoing?.current.source && !!incoming)) &&
+    (!arcaneReplacement || !!arcaneReplacement.to) &&
+    featReplacements.every((request) =>
+      isFeatLevelUpReplacementComplete(request, featReplacementOptions),
+    )
   const validHpDieResult =
     pendingLevelUp != null &&
     !!resolvePendingClass(pendingLevelUp) &&
@@ -400,31 +454,31 @@ export function ClassProgressionControls({
   const projectedEffectiveMaxHp =
     pendingLevelUp && validHpDieResult
       ? (() => {
-          const nextProgression = classProgression.map((entry) =>
-            entry.name === pendingLevelUp.className && entry.source === pendingLevelUp.classSource
-              ? { ...entry, levels: pendingLevelUp.classLevel }
-              : entry,
-          )
-          const preview = applyLevelUp(
-            character,
-            character.provenance,
-            nextProgression,
-            {
-              className: pendingLevelUp.className,
-              classSource: pendingLevelUp.classSource,
-              classLevel: pendingLevelUp.classLevel,
-              hitDie: pendingLevelUp.hitDie,
-              dieResult: parsedHpDieResult,
-              method: 'average',
-            },
-            calculationContext,
-          )
-          return preview.characterPatch.hitPoints?.current ?? currentEffectiveMaxHp
+          const rules = resolvePendingClass(pendingLevelUp)
+          if (!rules) return null
+          try {
+            const preview = advanceClassLevel(
+              character,
+              rules,
+              {
+                className: pendingLevelUp.className,
+                classSource: pendingLevelUp.classSource,
+                classLevel: pendingLevelUp.classLevel,
+                hitDie: pendingLevelUp.hitDie,
+                dieResult: parsedHpDieResult,
+                method: 'average',
+              },
+              calculationContext,
+            )
+            return preview.characterPatch.hitPoints?.current ?? currentEffectiveMaxHp
+          } catch {
+            return null
+          }
         })()
-      : currentEffectiveMaxHp
+      : null
 
   const handleConfirmHitPoints = () => {
-    if (!pendingLevelUp || !validHpDieResult || !replacementReady) return
+    if (!pendingLevelUp || projectedEffectiveMaxHp == null || !replacementReady) return
     const replacement =
       outgoing?.current.source && incoming
         ? {
@@ -445,6 +499,8 @@ export function ClassProgressionControls({
         method: 'average',
       },
       replacement,
+      arcaneReplacement,
+      featReplacements,
     )
     if (committed) setPendingLevelUp(null)
   }
@@ -652,9 +708,26 @@ export function ClassProgressionControls({
                   )}
                 </div>
               )}
+              {(cantripOptions.length > 0 || arcaneReplacement) && (
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold">Arcane Warrior cantrip</p>
+                  <ArcaneWarriorReplacementFields
+                    options={cantripOptions}
+                    value={arcaneReplacement}
+                    onChange={setArcaneReplacement}
+                  />
+                </div>
+              )}
+              {featReplacementOptions.length > 0 && (
+                <FeatLevelUpReplacementFields
+                  options={featReplacementOptions}
+                  value={featReplacements}
+                  onChange={setFeatReplacements}
+                />
+              )}
 
               <div className="rounded-md border border-border bg-workspace-pane p-4 text-center">
-                {validHpDieResult && hpIncrease != null ? (
+                {projectedEffectiveMaxHp != null && hpIncrease != null ? (
                   <>
                     <p className="text-sm text-muted-foreground">
                       Average
@@ -669,7 +742,7 @@ export function ClassProgressionControls({
                   </>
                 ) : (
                   <p className="text-sm text-muted-foreground">
-                    Restore the original class rules to add this level.
+                    Review the class and its current level before advancing.
                   </p>
                 )}
               </div>
@@ -688,7 +761,7 @@ export function ClassProgressionControls({
               Cancel
             </Button>
             <Button
-              disabled={!validHpDieResult || !replacementReady}
+              disabled={projectedEffectiveMaxHp == null || !replacementReady}
               onClick={handleConfirmHitPoints}
             >
               Confirm level up

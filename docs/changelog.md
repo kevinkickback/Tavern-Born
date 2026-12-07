@@ -24,7 +24,10 @@
 
 * Fixed initiative bonuses from 2014 Alert and Jack of All Trades
 * Fixed some feats failing to grant Expertise and some magic armor failing to grant its swimming speed
-* Fixed character sheet PDFs omitting some selected origin feats and their granted spells
+* Fixed Skilled's mixed skill and tool picks and missing spellcasting ability choices for feats
+* Fixed missing Pact of the Blade weapon picks, Warlock invocation choices, and Dragonmark spells
+* Fixed the missing Common language grant on some 2024 characters
+* Fixed character sheet PDFs omitting some selected choices, granted spells, multiclass levels, and damage cantrips
 * Fixed 2014 character sheet PDFs so they include custom organization names and descriptions
 
 ## ⚠️ Important

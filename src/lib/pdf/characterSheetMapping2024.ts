@@ -102,7 +102,8 @@ export function get2024SpellRows(viewModel: CharacterSheetViewModel) {
   return (
     viewModel.spellRowsForSheet ??
     viewModel.spellRows.filter(
-      (row) => row.prepared || row.castOnly || row.level === 'C' || !row.level,
+      (row) =>
+        row.prepared || row.castOnly || row.allowsSpellSlots || row.level === 'C' || !row.level,
     )
   )
 }
@@ -256,8 +257,12 @@ export function mapCharacterSheet2024(
     checkboxFields[mapping.proficiency] = !!skill?.proficient
   }
 
+  const attackRows = [
+    ...viewModel.weaponRows,
+    ...(variant === 'official' ? (viewModel.damageCantripRows ?? []) : []),
+  ]
   for (let index = 0; index < CAPACITY.weapons; index += 1) {
-    const row = viewModel.weaponRows[index]
+    const row = attackRows[index]
     textFields[`Text_${61 + index}`] = row?.name ?? ''
     textFields[`Text_${67 + index}`] = row?.attackBonus ?? ''
     textFields[`Text_${73 + index}`] = row
@@ -276,7 +281,11 @@ export function mapCharacterSheet2024(
     textFields[`Text_${182 + index}`] = row
       ? compactSpellText(
           [
-            viewModel.combinedSpellLayout && row.level !== 'C' && !row.prepared && !row.castOnly
+            viewModel.combinedSpellLayout &&
+            row.level !== 'C' &&
+            !row.prepared &&
+            !row.castOnly &&
+            !row.allowsSpellSlots
               ? 'Unprepared'
               : '',
             variant === 'official'

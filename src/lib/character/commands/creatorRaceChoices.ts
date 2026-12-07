@@ -1,6 +1,9 @@
 import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
+import { buildRaceLookup } from '@/lib/5etools/lookups'
+import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
+import { getSkilledToolPool } from '@/lib/character/featSkillSelections'
 import {
   type LanguageChoiceCatalog,
   matchLanguageChoice,
@@ -13,6 +16,7 @@ import { getFixedFeatOptionKey } from '@/lib/featGrants'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeKey } from '@/lib/provenance/normalization'
 import { isSelectedRaceOwner } from '@/lib/provenance/raceOwnership'
+import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
 import { confirmFeatOptionsCommand } from './confirmFeatOptions'
@@ -110,6 +114,12 @@ export function synchronizeCreatorRaceChoices(
           feats,
           spells,
           catalogs: lookups.classChoiceFeatureCatalogs,
+          lookups: {
+            ...lookups,
+            racesByKey: buildRaceLookup([parentRace]),
+          },
+          skilledTools: getSkilledToolPool(target.source, toolPools.tool),
+          toolPools,
         }),
       )
     } catch {
@@ -138,13 +148,30 @@ export function synchronizeCreatorRaceChoices(
           removeFeatChoiceCommand(current, current.provenance, id, oldFeat.name, oldFeat.source),
         )
       if (newFeat) {
-        if (!sameTarget || resetSetup)
-          apply(
-            resolveFeatChoiceCommand(current, current.provenance, id, {
+        if (!sameTarget || resetSetup) {
+          const currentChoice = current.provenance.choices.find(
+            (row) => row.id === id && row.domain === 'feats',
+          )
+          const native = currentChoice && isRevisedHumanFeatAddress(currentChoice)
+          const pool =
+            native && currentChoice
+              ? resolveCurrentOriginFeatChoicePool(feats, currentChoice, current, [], [parentRace])
+                  .exactOptionPool
+              : undefined
+          const result = resolveFeatChoiceCommand(
+            current,
+            current.provenance,
+            id,
+            {
               name: newFeat.name,
               source: newFeat.source,
-            }),
+            },
+            pool,
           )
+          if (native && result.provenanceUpdate === current.provenance)
+            throw new RangeError('Review the Human Origin feat on the Race step.')
+          apply(result)
+        }
         if (newFeat.options)
           applyFeatOptions(
             { ...newFeat, provenanceChoiceId: id },

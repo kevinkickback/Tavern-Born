@@ -724,7 +724,13 @@ function buildProgression(seed, edition) {
 }
 
 function buildFeatSelections(seed, edition) {
-  if (edition === '2014') return seed.feats.map((feat) => mapFeat(feat, edition))
+  if (edition === '2014')
+    return seed.feats.map((feat) =>
+      mapFeat(
+        feat.name === 'Resilient' ? { ...feat, options: { abilityScore: 'charisma' } } : feat,
+        edition,
+      ),
+    )
 
   const source = 'XPHB'
   return [
@@ -759,7 +765,7 @@ function buildFeatSelections(seed, edition) {
       source,
       description: '',
       prerequisites: '',
-      options: { abilityScore: 'constitution' },
+      options: { abilityScore: 'charisma' },
       className: 'Fighter',
       classSource: source,
       classLevel: 4,
@@ -797,6 +803,7 @@ function buildSpecialFeats(seed, edition, spellProfiles) {
             ...feat,
             options: {
               spellcastingClass: 'Wizard Spells',
+              ...(edition === '2024' && { spellcastingAbility: 'int' }),
               spells: [firstCantrip, secondCantrip, firstSpell],
             },
           }
@@ -943,6 +950,12 @@ function buildFixture(seed, edition) {
   const backgroundChoices = asArray(background.ability?.[0]?.choose?.weighted?.from)
     .slice(0, 2)
     .map((ability) => abilityNames[ability])
+  const resilientAbility = mappedFeats.find(({ name }) => name === 'Resilient')?.options
+    ?.abilityScore
+  const proficiencies = {
+    ...seed.proficiencies,
+    savingThrows: seed.proficiencies.savingThrows.filter((ability) => ability !== resilientAbility),
+  }
   const provenance = buildFixtureProvenance({
     edition,
     race,
@@ -956,7 +969,7 @@ function buildFixture(seed, edition) {
     classChoiceSelections,
     spellAttributions,
     equipment,
-    proficiencies: seed.proficiencies,
+    proficiencies,
     backgroundChoices,
   })
 
@@ -977,6 +990,7 @@ function buildFixture(seed, edition) {
     backgroundSource: background.source,
     classProgression: progression,
     features: classChoiceState.features,
+    proficiencies,
     feats: mappedFeats,
     specialFeats: mappedSpecialFeats,
     classFeatChoices: classChoiceState.classFeatChoices,

@@ -16,6 +16,7 @@ import { decodeClassProficiencyChoiceId } from '@/lib/5etools/classProficiencyId
 import { findClassReference } from '@/lib/5etools/classReference'
 import { resolveClassReference } from '@/lib/5etools/entityResolvers'
 import { decodeFavoredEnemyChoiceId } from '@/lib/5etools/favoredEnemyIdentity'
+import { isSuperiorTechnique } from '@/lib/5etools/optionalFeatureFollowUpRules'
 import { isRevisedAffinityChoiceId } from '@/lib/5etools/revisedElementalAffinity'
 import { formatAbilityBonus } from '@/lib/calculations/abilityScoreDisplay'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
@@ -63,6 +64,10 @@ import {
 import { hasNaturalExplorerRecovery } from '@/lib/character/naturalExplorerSelections'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { getOptionalClassAdoptionKey } from '@/lib/character/optionalClassFeatureIdentity'
+import {
+  getOptionalFeatureFollowUp,
+  resolveOptionalFeatureFollowUp,
+} from '@/lib/character/optionalFeatureChoices'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import {
@@ -233,6 +238,69 @@ export function validateClassChoices(
       .filter((selection) => !selection.inactive)
       .map((selection) => [selection.choiceId, selection]),
   )
+  if ([...selections.values()].some(({ selected }) => selected.some(isSuperiorTechnique))) {
+    const routes = getEffectiveClassChoiceFeatureRoutes(
+      character,
+      catalogs,
+      calculation.classChoices.prerequisites,
+    )
+    for (const { selection, option } of routes.selectedOptions) {
+      if (option.entityType !== 'optionalFeature' || !option.source || !isSuperiorTechnique(option))
+        continue
+      const entry = findClassReference(
+        { name: selection.className, source: selection.classSource },
+        entries,
+      )
+      const setup = getOptionalFeatureFollowUp(
+        character,
+        `${option.name}|${option.source}`,
+        catalogs,
+      )
+      if (!entry || !setup) continue
+      const value = option.optionalFeatureFollowUp
+      const resolved = resolveOptionalFeatureFollowUp(setup, value)
+      const id = JSON.stringify([
+        'optional-feature-follow-up',
+        selection.choiceId,
+        option.slotLevel,
+      ])
+      const destination = classChoiceTarget(entry, selection.classLevel, selection.choiceId)
+      collect?.(
+        classBuildChoice(
+          entry,
+          {
+            id,
+            issueIds: [id],
+            label: `${option.name} Maneuver`,
+            type: 'Features',
+            required: true,
+            status: resolved?.complete ? 'complete' : value ? 'invalid' : 'incomplete',
+            selected:
+              resolved?.picks.map(({ name, source }) => buildChoiceSource(name, source)) ?? [],
+            editor: {
+              kind: 'class-choice',
+              entry,
+              id: selection.choiceId,
+              level: selection.classLevel,
+            },
+          },
+          selection.classLevel,
+          selection,
+        ),
+      )
+      if (!resolved?.complete)
+        issues.push(
+          readinessIssue(
+            id,
+            'blocking',
+            'class',
+            `Finish setting up ${option.name}`,
+            'Choose a maneuver from the current sources and its saving throw ability.',
+            destination,
+          ),
+        )
+    }
+  }
   const companionStates = getCompanionSelectionStates(
     character,
     calculation.classChoices.classes,

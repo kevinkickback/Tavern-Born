@@ -10,7 +10,11 @@ import type { Spell5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { selectBonusSpellFixture } from '../fixtures/bonusSpellSelection'
-import { makeNonracialSourceCharacter } from '../fixtures/nonracialSourceCharacter'
+import {
+  makeFixedSpellPrintingCharacter,
+  makeNonracialSourceCharacter,
+  spellTrainingFeat,
+} from '../fixtures/nonracialSourceCharacter'
 import { createCurrentCharacterSheetViewModel } from '../fixtures/pdfTemplates'
 
 const special = (character: Character) =>
@@ -27,9 +31,10 @@ function setup(origin: '2014' | '2024' = '2024') {
   const other = 'XPHB'
   const feat =
     origin === '2024'
-      ? { name: 'Magic Initiate', source: 'XPHB', fixedGrant: true, grantVariant: 'cleric' }
+      ? spellTrainingFeat
       : { name: 'Magic Initiate', source: 'PHB', selectionKind: 'bonus' as const }
-  let initial = makeNonracialSourceCharacter(origin)
+  let initial =
+    origin === '2024' ? makeFixedSpellPrintingCharacter() : makeNonracialSourceCharacter(origin)
   if (origin === '2014') {
     initial = apply(initial, replaceBonusFeatSelectionsCommand(initial, initial.provenance, [feat]))
   }

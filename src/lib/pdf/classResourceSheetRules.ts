@@ -5,7 +5,9 @@ type ResourceRows = CharacterSheetViewModel['classResourceRows']
 type ResourceRow = ResourceRows[number]
 
 export function printsResourceRecovery(row: ResourceRow) {
-  return row.inherited || row.id === SORCERY_POINTS_ID || row.id === INNATE_SORCERY_ID
+  return (
+    row.inherited || row.featOwner || row.id === SORCERY_POINTS_ID || row.id === INNATE_SORCERY_ID
+  )
 }
 
 export function sheetResourceLabel(row: ResourceRow, rows: ResourceRows) {
