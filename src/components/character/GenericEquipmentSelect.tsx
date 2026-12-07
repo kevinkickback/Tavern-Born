@@ -25,9 +25,11 @@ export function GenericEquipmentSelect({
   choice,
   value,
   onChange,
-  ariaLabel = 'Choose a specific item',
+  ariaLabel = 'a specific item',
   layout,
 }: GenericEquipmentSelectProps) {
+  const action = value.length ? 'Change' : 'Choose'
+  const actionLabel = `${action} ${ariaLabel}`
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const confirmation = useRef(onChange)
@@ -106,11 +108,11 @@ export function GenericEquipmentSelect({
             variant="outline"
             size="sm"
             className={choicePickerButtonClass}
-            aria-label={value.length > 0 ? ariaLabel.replace(/^Choose /i, 'Edit ') : ariaLabel}
+            aria-label={actionLabel}
             disabled={items.length === 0}
             onClick={openPicker}
           >
-            {value.length > 0 ? 'Edit' : 'Choose'}
+            {action}
           </Button>
         </>
       ) : (
@@ -126,11 +128,11 @@ export function GenericEquipmentSelect({
             type="button"
             variant={value.length ? 'outline' : 'default'}
             size="sm"
-            aria-label={ariaLabel}
+            aria-label={actionLabel}
             className="h-7 shrink-0 text-xs"
             onClick={openPicker}
           >
-            {value.length ? 'Edit' : 'Choose'}
+            {action}
           </Button>
         </div>
       )}

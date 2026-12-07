@@ -113,7 +113,7 @@ test('saved repeated and unavailable picks initialize counts; Cancel does not co
     />,
   )
   expect((screen.getByRole('button', { name: 'Confirm' }) as HTMLButtonElement).disabled).toBe(true)
-  fireEvent.click(screen.getByRole('button', { name: 'Remove Missing sword' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Deselect Missing sword' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Longsword' }))
   fireEvent.click(screen.getByRole('button', { name: 'Increase Longsword quantity' }))
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))

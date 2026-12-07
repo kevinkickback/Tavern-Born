@@ -356,7 +356,7 @@ describe('SpellSelectionModal identity', () => {
     )
     await waitFor(() => expect(screen.getByText('Mage Hand')).toBeTruthy())
     expect(screen.getByText('Mage Hand').closest('button')?.disabled).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Mage Hand (XPHB)' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Deselect Mage Hand (XPHB)' }))
     expect(screen.getByText('Mage Hand').closest('button')?.disabled).toBe(false)
     fireEvent.click(screen.getByText('Mage Hand'))
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
@@ -385,6 +385,34 @@ describe('SpellSelectionModal identity', () => {
     expect(options.onConfirm).not.toHaveBeenCalled()
   })
 
+  test('a single racial swap preserves locked targets and cannot confirm a withdrawn draft pick', async () => {
+    const options = {
+      open: true,
+      onOpenChange: vi.fn(),
+      onConfirm: vi.fn(),
+      initialSelectedNames: ['Light|PHB'],
+      selectionMode: 'racial-choice' as const,
+      swapSingleRacialChoice: true,
+      categories: [{ key: 'selection', label: 'cantrips', max: 1, test: () => true }],
+      lockedNames: new Set(['Dancing Lights|PHB']),
+    }
+    const light = makeSpell('Light', 'PHB')
+    const locked = makeSpell('Dancing Lights', 'PHB')
+    const { rerender } = render(
+      <SpellSelectionModal {...options} spells={[light, locked, makeSpell('Mage Hand', 'PHB')]} />,
+    )
+    const replacement = await screen.findByText('Mage Hand')
+    expect(screen.getByText('Dancing Lights').closest('button')?.disabled).toBe(true)
+    fireEvent.click(replacement)
+    expect(replacement.closest('button')?.getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByText('Light').closest('button')?.getAttribute('aria-pressed')).toBe('false')
+    rerender(<SpellSelectionModal {...options} spells={[light, locked]} />)
+    const confirm = screen.getByRole<HTMLButtonElement>('button', { name: 'Confirm' })
+    expect(confirm.disabled).toBe(true)
+    fireEvent.click(confirm)
+    expect(options.onConfirm).not.toHaveBeenCalled()
+  })
+
   test.each([
     false,
     true,
@@ -404,7 +432,7 @@ describe('SpellSelectionModal identity', () => {
     await waitFor(() => expect(screen.getByText('Dancing Lights')).toBeTruthy())
     expect(screen.getByText('Dancing Lights').closest('button')?.disabled).toBe(true)
     if (remove) {
-      fireEvent.click(screen.getByRole('button', { name: 'Remove Mage Hand (XPHB)' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Deselect Mage Hand (XPHB)' }))
       expect(screen.getByText('Dancing Lights').closest('button')?.disabled).toBe(false)
       fireEvent.click(screen.getByText('Dancing Lights'))
     }

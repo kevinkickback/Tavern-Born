@@ -9,7 +9,7 @@ import type { ManagedClassSpellChoice, ManagedClassSpellSlot } from '@/types/cla
 import { getManagedClassSpellOwnerEntry, managedClassSpellId } from './managedClassSpellIdentity'
 
 function describeChoice(choice: ManagedClassSpellChoice | undefined) {
-  return choice
+  return choice && !choice.cleared
     ? { ...choice.target, policy: choice.policy, prepared: choice.prepare === true }
     : null
 }

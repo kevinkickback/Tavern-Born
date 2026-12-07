@@ -6,7 +6,6 @@ import {
   type CharacterSheetViewModel,
   formatSheetFeatName,
   formatViewModelModifier,
-  usesCustomOrganization,
 } from '@/lib/pdf/characterSheetViewModel'
 import {
   printsResourceRecovery,
@@ -266,11 +265,10 @@ export function mapCharacterSheet2014(viewModel: CharacterSheetViewModel): Chara
     'Racial Traits': racialTraits,
     'Background Feature': viewModel.backgroundFeature.name,
     'Background Feature Description': viewModel.backgroundFeature.description,
-    'Background_Organisation.Left': usesCustomOrganization(viewModel)
-      ? viewModel.customOrganizationSummary || viewModel.alliesAndOrganizationsSummary
-      : viewModel.alliesAndOrganizationsSummary,
+    'Background_Organisation.Left': viewModel.alliesAndOrganizationsSummary,
     'Background_Organisation.Right': organizationDetails,
-    'Background_Faction.Text': renderEntriesToText([character.details.faction || '']),
+    'Background_Faction.Text':
+      viewModel.customOrganizationName || renderEntriesToText([character.details.faction || '']),
     'Background_FactionRank.Text': renderEntriesToText([character.details.rank || '']),
     Background_Appearance: viewModel.appearanceSummary,
     Background_Enemies: character.details.nemesis || '',

@@ -17,7 +17,9 @@ import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { AdditionalContentBadge } from '@/components/character/AdditionalContentBadge'
 import { CharacterCard } from '@/components/character/CharacterCard'
+import { CharacterActionButtons } from '@/components/character/CharacterCardActions'
 import { CharacterContentOpeningDialog } from '@/components/character/CharacterContentOpeningDialog'
+import { CharacterFavoriteButton } from '@/components/character/CharacterFavoriteButton'
 import {
   CharacterLibraryControls,
   type LibraryFilter,
@@ -90,6 +92,7 @@ import { useGameDataStore } from '@/store/gameDataStore'
 import type { Character } from '@/types/character'
 
 const DELETE_CHARACTER_CONFIRMATION = 'delete-character'
+const FAVORITES_GROUP = Symbol('favorites')
 
 function downloadPreparedFile(file: PreparedCharacterDownload | PreparedLibraryRecoveryDownload) {
   const dataBlob = 'blob' in file ? file.blob : new Blob([file.text], { type: 'application/json' })
@@ -158,6 +161,11 @@ function CharacterListRow({
   const { ref: routeFocusRef, highlighted: routeFocusHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(highlighted)
   const name = character.name || 'Unnamed Character'
+  const actions = {
+    duplicate: () => onDuplicate(character),
+    export: () => onExport(character),
+    delete: () => onDelete(character.id),
+  }
   const summary =
     [getRaceDisplayName(character.race, character.subrace), character.classProgression[0]?.name]
       .filter(Boolean)
@@ -167,7 +175,7 @@ function CharacterListRow({
     <div
       ref={routeFocusRef}
       className={cn(
-        'relative flex min-h-14 items-center border-b border-border/70 px-3 transition-colors hover:bg-secondary/40',
+        '@container relative flex min-h-14 items-center border-b border-border/70 px-3 transition-colors hover:bg-secondary/40',
         isActive && 'bg-secondary/60',
         isSelected && 'bg-primary/10',
         routeFocusHighlighted && 'animate-route-focus',
@@ -187,9 +195,9 @@ function CharacterListRow({
         type="button"
         disabled={selectionMode && isLibraryPending}
         onClick={() => (selectionMode ? onToggleSelect(character.id) : onLoad(character.id))}
-        className="flex min-w-0 flex-1 items-center gap-3 py-2 text-left"
+        className="grid min-w-0 flex-1 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-2 py-2 text-left sm:flex sm:gap-3"
       >
-        <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
+        <div className="row-span-2 flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
           {character.portrait ? (
             <img
               src={resolvePortraitSrc(character.portrait)}
@@ -200,7 +208,7 @@ function CharacterListRow({
             <Users className="size-4 text-muted-foreground" />
           )}
         </div>
-        <div className="min-w-0 flex-1">
+        <div className="col-span-2 min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="truncate text-sm font-semibold">{name}</span>
             {isActive && (
@@ -212,44 +220,50 @@ function CharacterListRow({
           </div>
           <p className="truncate text-xs text-muted-foreground">{summary}</p>
         </div>
-        <span className="w-16 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+        <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground sm:w-16">
           Level {getTotalCharacterLevel(character)}
         </span>
-        <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground">
+        <span className="shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground sm:w-[4.5rem]">
           {getOriginEditionLabel(character.originSystem)}
         </span>
-        <span className="hidden w-24 shrink-0 text-right text-xs tabular-nums text-muted-foreground lg:block">
+        <span className="hidden w-24 shrink-0 text-xs tabular-nums text-muted-foreground lg:block">
           {new Date(character.lastModified).toLocaleDateString()}
         </span>
       </button>
       {!selectionMode && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="ml-2 size-8"
-              aria-label={`Actions for ${name}`}
-            >
-              <DotsThreeVertical />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem disabled={isLibraryPending} onSelect={() => onDuplicate(character)}>
-              <CopySimple /> Duplicate
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onExport(character)}>
-              <DownloadSimple /> Export
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              disabled={isLibraryPending}
-              variant="destructive"
-              onSelect={() => onDelete(character.id)}
-            >
-              <Trash /> Delete
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <div className="ml-1 flex shrink-0 items-center">
+          <CharacterFavoriteButton id={character.id} name={name} />
+          <div className="hidden items-center @min-[28rem]:flex">
+            <CharacterActionButtons name={name} actions={actions} pending={isLibraryPending} />
+          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-8 @min-[28rem]:hidden"
+                aria-label={`Actions for ${name}`}
+              >
+                <DotsThreeVertical />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem disabled={isLibraryPending} onSelect={actions.duplicate}>
+                <CopySimple /> Duplicate
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={actions.export}>
+                <DownloadSimple /> Export
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={isLibraryPending}
+                variant="destructive"
+                onSelect={actions.delete}
+              >
+                <Trash /> Delete
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       )}
     </div>
   )
@@ -284,6 +298,8 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const gameData = useGameDataStore((state) => state.gameData)
   const protectCatalog = useGameDataStore((state) => state.protectCatalog)
   const viewMode = useAppPreferencesStore((state) => state.characterViewMode)
+  const favoriteCharacterIds = useAppPreferencesStore((state) => state.favoriteCharacterIds)
+  const favorites = useMemo(() => new Set(favoriteCharacterIds), [favoriteCharacterIds])
   const [showCreateWizard, setShowCreateWizard] = useState(false)
   const [pendingChange, setPendingChange] = useState<PendingCharacterChange | null>(null)
   const changeOpen = pendingChange !== null
@@ -346,6 +362,8 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
       ].some((value) => value?.toLowerCase().includes(query))
     })
     sorted.sort((a, b) => {
+      const favoriteOrder = Number(favorites.has(b.id)) - Number(favorites.has(a.id))
+      if (favoriteOrder) return favoriteOrder
       if (sortBy === 'recent') {
         return new Date(b.lastModified).getTime() - new Date(a.lastModified).getTime()
       }
@@ -355,14 +373,15 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
       return getTotalCharacterLevel(a) - getTotalCharacterLevel(b)
     })
     return sorted
-  }, [characters, libraryFilter, needsAttention, searchQuery, sortBy])
+  }, [characters, favorites, libraryFilter, needsAttention, searchQuery, sortBy])
 
   const groupedCharacters = useMemo(() => {
     if (groupBy === 'none') return null
-    const groups = new Map<string, Character[]>()
+    const groups = new Map<string | typeof FAVORITES_GROUP, Character[]>()
     for (const character of sortedCharacters) {
-      let key: string
-      if (groupBy === 'class') {
+      let key: string | typeof FAVORITES_GROUP
+      if (favorites.has(character.id)) key = FAVORITES_GROUP
+      else if (groupBy === 'class') {
         key =
           character.classProgression.length > 1
             ? 'Multiclass'
@@ -372,7 +391,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
       groups.set(key, [...(groups.get(key) ?? []), character])
     }
     return groups
-  }, [groupBy, sortedCharacters])
+  }, [favorites, groupBy, sortedCharacters])
 
   const allSelected =
     sortedCharacters.length > 0 &&
@@ -450,6 +469,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
     (id: string, skipWarning = false) =>
       runLibraryAction(async () => {
         await deleteCharacters([id])
+        useAppPreferencesStore.getState().removeCharacterFavorites([id])
         if (skipWarning) dismissConfirmation(DELETE_CHARACTER_CONFIRMATION)
         toast.success('Character deleted')
         setSelectedCharacterIds((previous) => previous.filter((selectedId) => selectedId !== id))
@@ -495,6 +515,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const confirmDeleteSelected = () =>
     runLibraryAction(async () => {
       await deleteCharacters(selectedCharacterIds)
+      useAppPreferencesStore.getState().removeCharacterFavorites(selectedCharacterIds)
       setSelectedCharacterIds([])
       setSelectionMode(false)
       setConfirmBulkDeleteOpen(false)
@@ -772,7 +793,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                 className="h-9 gap-1.5 px-3"
                 onClick={() => exportLibrary(characters)}
               >
-                <DownloadSimple /> Export Library
+                <DownloadSimple /> Export library
               </Button>
             )}
           </div>
@@ -806,7 +827,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
             disabled={isLibraryPending || selectedCharacterIds.length === 0}
             onClick={handleExportSelected}
           >
-            <DownloadSimple /> Export Selected
+            <DownloadSimple /> Export selected
           </Button>
           <Button
             variant="destructive"
@@ -845,7 +866,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                 disabled={isLibraryPending}
                 onClick={requestCreate}
               >
-                <Plus /> New Character
+                <Plus /> Create character
               </Button>
             </div>
           </div>
@@ -861,13 +882,13 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                     disabled={isLibraryPending}
                     onClick={requestCreate}
                   >
-                    New Character
+                    Create character
                   </button>
                 </div>
                 {[...groupedCharacters.entries()].map(([group, groupCharacters]) => (
-                  <section key={group}>
+                  <section key={group === FAVORITES_GROUP ? 'favorites' : `group-${group}`}>
                     <div className="flex h-8 items-center gap-2 border-b border-border px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      {group}{' '}
+                      {group === FAVORITES_GROUP ? 'Favorites' : group}{' '}
                       <span className="font-normal tabular-nums">{groupCharacters.length}</span>
                     </div>
                     <div
@@ -892,14 +913,14 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                   <div className="grid aspect-[3/2] min-h-44 overflow-hidden rounded-xl border border-dashed border-border bg-muted/10 text-center">
                     <button
                       type="button"
-                      aria-label="New Character"
+                      aria-label="Create character"
                       data-character-action="new"
                       className="group relative flex min-h-0 cursor-pointer flex-col items-center justify-center gap-1.5 px-4 transition-colors hover:bg-primary/10 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                       disabled={isLibraryPending}
                       onClick={requestCreate}
                     >
                       <Plus className="size-5 text-muted-foreground transition-colors group-hover:text-primary" />
-                      <span className="text-sm font-semibold">New Character</span>
+                      <span className="text-sm font-semibold">Create character</span>
                       <span className="text-[11px] text-muted-foreground">Start from scratch</span>
                     </button>
                   </div>
@@ -912,7 +933,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                       disabled={isLibraryPending}
                       onClick={requestCreate}
                     >
-                      New Character
+                      Create character
                     </button>
                   </div>
                 )}
@@ -1026,14 +1047,14 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
               {isDiscardPending
                 ? 'Discarding…'
                 : switching
-                  ? 'Discard & Switch'
-                  : 'Discard & Continue'}
+                  ? 'Discard & switch'
+                  : 'Discard & continue'}
             </Button>
             <Button
               disabled={isChangePending}
               onClick={() => pendingChange && saveAndContinue(pendingChange)}
             >
-              {isLibraryPending ? 'Saving…' : switching ? 'Save & Switch' : 'Save & Continue'}
+              {isLibraryPending ? 'Saving…' : switching ? 'Save & switch' : 'Save & continue'}
             </Button>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1072,7 +1093,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                   void removeCharacter(pendingDeleteCharacterId, skipDeleteConfirmation)
               }}
             >
-              {isLibraryPending ? 'Deleting…' : 'Delete Character'}
+              {isLibraryPending ? 'Deleting…' : 'Delete character'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1102,7 +1123,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                 void confirmDeleteSelected()
               }}
             >
-              {isLibraryPending ? 'Deleting…' : 'Delete Selected'}
+              {isLibraryPending ? 'Deleting…' : 'Delete selected'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

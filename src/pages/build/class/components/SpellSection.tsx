@@ -7,13 +7,15 @@ import { Button } from '@/components/ui/button'
 import { resolveSpellReferenceFromMap } from '@/lib/calculations/spellIdentity'
 import { formatSpellLevel } from '@/lib/calculations/spellUtils'
 import type { Spell5e } from '@/types/5etools'
-import { countSpellGainChoices, type SpellGain } from '../model/levelsUtils'
+import { classSpellPickerLabel, countSpellGainChoices, type SpellGain } from '../model/levelsUtils'
 import type { SelectedFeatureState } from './DetailsPanel'
 
 interface BuildClassSpellSectionProps {
   level: number
   spellGain: SpellGain
+  isCurrentLevel: boolean
   chosenNames: string[]
+  hasEarnedChoice: boolean
   unavailableCount?: number
   complete?: boolean
   spellByReference: Map<string, Spell5e>
@@ -27,7 +29,9 @@ interface BuildClassSpellSectionProps {
 export function BuildClassSpellSection({
   level,
   spellGain,
+  isCurrentLevel,
   chosenNames,
+  hasEarnedChoice,
   unavailableCount = 0,
   complete,
   spellByReference,
@@ -56,6 +60,7 @@ export function BuildClassSpellSection({
         spellGain.spellbookSpecialty &&
           `${spellGain.spellbookSpecialty.name} (${spellGain.spellbookSpecialty.count} choices)`,
         spellGain.canSwap && 'Optional bonus spell replacement',
+        spellGain.hasClassLevelReplacement && 'Spell replacement',
         hasRitualBook &&
           (spellGain.canTranscribeRituals ? 'Transcribe rituals' : 'Review transcribed rituals'),
       ]
@@ -65,7 +70,9 @@ export function BuildClassSpellSection({
       ? 'Transcribe rituals you’ve found'
       : spellGain.hasTranscribedRituals
         ? 'Review transcribed rituals'
-        : 'Replace one bonus spell'
+        : spellGain.hasClassLevelReplacement
+          ? 'Review the spell replacement at this level'
+          : 'Replace one bonus spell'
 
   return (
     <RaceChoiceRow
@@ -115,7 +122,7 @@ export function BuildClassSpellSection({
         aria-description={title}
         onClick={() => onOpenSpellPicker(level)}
       >
-        {chosenNames.length > 0 || (!hasNewSelections && hasRitualBook) ? 'Edit' : 'Choose'}
+        {classSpellPickerLabel(spellGain, hasEarnedChoice, isCurrentLevel ? 'choose' : 'review')}
       </Button>
     </RaceChoiceRow>
   )

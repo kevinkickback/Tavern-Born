@@ -93,7 +93,7 @@ export function WeaponInscriptionControl({
         </p>
       </div>
       <Button variant="outline" size="sm" onClick={open}>
-        {saved ? 'Edit inscription' : 'Inscribe weapon'}
+        {saved ? 'Reassign inscription' : 'Assign inscription'}
       </Button>
       <Dialog
         open={!!edit}

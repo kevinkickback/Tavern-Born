@@ -577,7 +577,7 @@ export function DataSourceConfigurator({
                         <Input
                           id={localPathId}
                           value={sourcePath}
-                          placeholder="Use Select Folder to browse"
+                          placeholder="Browse for a folder"
                           readOnly
                           disabled={isLoading}
                           className={cn(getValidationBorderClass(), checking && 'pr-10')}
@@ -591,7 +591,7 @@ export function DataSourceConfigurator({
                         className="gap-2 shrink-0"
                       >
                         <FolderOpen className="size-4" />
-                        {isValidating ? 'Selecting...' : 'Select Folder'}
+                        {isValidating ? 'Checking folder…' : 'Browse folders'}
                       </Button>
                     </div>
                   </div>
@@ -668,7 +668,7 @@ export function DataSourceConfigurator({
                   disabled={isLoading || isCatalogActivating || hasUnsavedChanges}
                   variant="outline"
                 >
-                  Remove Additional Content
+                  Remove additional content
                 </Button>
               )}
             <div className="flex gap-2 ml-auto">
@@ -686,8 +686,8 @@ export function DataSourceConfigurator({
                 >
                   <ArrowsLeftRight className="size-4" />
                   {dataSourceConfig.type === 'bundled'
-                    ? 'Add Additional Content'
-                    : 'Change Additional Content'}
+                    ? 'Add additional content'
+                    : 'Change additional content'}
                 </Button>
               )}
               {!selectorOnly && hasActiveDataSource && isSelectingDataSource && (
@@ -718,7 +718,7 @@ export function DataSourceConfigurator({
                     className={cn('size-4', isBackgroundRefreshing && 'motion-safe:animate-spin')}
                     aria-hidden
                   />
-                  {isBackgroundRefreshing ? 'Checking for updates…' : 'Check for Updates'}
+                  {isBackgroundRefreshing ? 'Checking for updates…' : 'Check for updates'}
                 </Button>
               )}
               {(!hasActiveDataSource || isSelectingDataSource || selectorOnly) && (
@@ -735,7 +735,9 @@ export function DataSourceConfigurator({
                       ? 'Check again'
                       : partial
                         ? 'Import working content'
-                        : 'Add Additional Content'}
+                        : hasActiveDataSource && dataSourceConfig.type !== 'bundled'
+                          ? 'Apply source change'
+                          : 'Add additional content'}
                 </Button>
               )}
             </div>
@@ -876,12 +878,12 @@ export function DataSourceConfigurator({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={isLoading}>Keep Additional Content</AlertDialogCancel>
+            <AlertDialogCancel disabled={isLoading}>Keep additional content</AlertDialogCancel>
             <AlertDialogAction
               disabled={isLoading || isCatalogActivating}
               onClick={() => void handleRestoreBundled()}
             >
-              Remove Additional Content
+              Remove additional content
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

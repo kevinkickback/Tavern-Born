@@ -58,7 +58,7 @@ describe('data source refresh feedback', () => {
     const user = userEvent.setup()
     render(<DataSourceConfigurator />)
 
-    await user.click(screen.getByRole('button', { name: 'Check for Updates' }))
+    await user.click(screen.getByRole('button', { name: 'Check for updates' }))
 
     const alert = await screen.findByRole('alert')
     expect(within(alert).getByText('Source check failed')).toBeTruthy()
@@ -70,7 +70,7 @@ describe('data source refresh feedback', () => {
     const loadCatalog = useGameDataStore.getState().loadCatalog
     useGameDataStore.setState({ isCatalogActivating: true })
     render(<DataSourceConfigurator />)
-    const check = screen.getByRole<HTMLButtonElement>('button', { name: 'Check for Updates' })
+    const check = screen.getByRole<HTMLButtonElement>('button', { name: 'Check for updates' })
     expect(check.disabled).toBe(true)
     await userEvent.click(check)
     expect(loadCatalog).not.toHaveBeenCalled()
@@ -105,7 +105,7 @@ describe('data source refresh feedback', () => {
     useGameDataStore.setState({ loadCatalog })
     render(<DataSourceConfigurator />)
 
-    await user.click(screen.getByRole('button', { name: 'Check for Updates' }))
+    await user.click(screen.getByRole('button', { name: 'Check for updates' }))
     const checking = screen.getByRole('button', {
       name: 'Checking for updates…',
     }) as HTMLButtonElement
@@ -116,7 +116,7 @@ describe('data source refresh feedback', () => {
     await user.click(checking)
     expect(loadCatalog).toHaveBeenCalledTimes(1)
     await act(finish)
-    expect(screen.getByRole('button', { name: 'Check for Updates' }).hasAttribute('disabled')).toBe(
+    expect(screen.getByRole('button', { name: 'Check for updates' }).hasAttribute('disabled')).toBe(
       false,
     )
     if (outcome === 'updated') expect(toast.info).toHaveBeenCalledWith('Game data ready for review')
@@ -162,7 +162,7 @@ describe('data source refresh feedback', () => {
     })
     render(<DataSourceConfigurator />)
 
-    await user.click(screen.getByRole('button', { name: 'Check for Updates' }))
+    await user.click(screen.getByRole('button', { name: 'Check for updates' }))
 
     expect(toast.info).toHaveBeenCalledWith('Additional content ready to restore')
     expect(screen.getByRole('button', { name: 'Restore additional content' })).toBeTruthy()
@@ -174,7 +174,7 @@ describe('data source refresh feedback', () => {
 
     expect(screen.getByText('Automatic update checks')).toBeTruthy()
 
-    await user.click(screen.getByRole('button', { name: 'Change Additional Content' }))
+    await user.click(screen.getByRole('button', { name: 'Change additional content' }))
 
     expect(screen.queryByText('Automatic update checks')).toBeNull()
 
@@ -202,9 +202,9 @@ describe('data source refresh feedback', () => {
     useGameDataStore.setState({ restoreBundledData })
     render(<DataSourceConfigurator onSourceLoaded={onSourceLoaded} />)
 
-    expect(screen.queryByRole('button', { name: 'Remove Additional Content' })).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Change Additional Content' }))
-    const revertButton = screen.getByRole('button', { name: 'Remove Additional Content' })
+    expect(screen.queryByRole('button', { name: 'Remove additional content' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Change additional content' }))
+    const revertButton = screen.getByRole('button', { name: 'Remove additional content' })
     expect(revertButton.className).toContain('border-warning')
     await user.click(revertButton)
 
@@ -213,7 +213,7 @@ describe('data source refresh feedback', () => {
     expect(confirmation.textContent).toContain('your characters will remain')
     expect(restoreBundledData).not.toHaveBeenCalled()
     await user.click(
-      within(confirmation).getByRole('button', { name: 'Remove Additional Content' }),
+      within(confirmation).getByRole('button', { name: 'Remove additional content' }),
     )
 
     await waitFor(() => {
@@ -274,9 +274,9 @@ describe('data source refresh feedback', () => {
     expect(screen.queryByText('Content updated:')).toBeNull()
     expect(screen.queryByText('Status:')).toBeNull()
     expect(screen.queryByText('Ready to use:')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Add Additional Content' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add additional content' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Use Included SRD' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Check for Updates' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull()
     expect(screen.queryByText('Automatic update checks')).toBeNull()
   })
 

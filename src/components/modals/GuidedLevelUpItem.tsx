@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react'
 import { CreatorChoiceComplete } from '@/components/character/RaceChoiceRow'
-import { cn } from '@/lib/utils'
 
 export const guidedLevelSurface = 'rounded-lg border border-border bg-workspace-pane'
 export const guidedLevelRow =
@@ -12,7 +11,6 @@ export function GuidedLevelUpItem({
   icon,
   complete,
   pending,
-  warning,
   summary,
   children,
 }: {
@@ -21,15 +19,11 @@ export function GuidedLevelUpItem({
   icon?: ReactNode
   complete?: boolean
   pending?: boolean
-  warning?: boolean
   summary?: ReactNode
   children?: ReactNode
 }) {
   return (
-    <section
-      data-guided-level-item=""
-      className={cn(guidedLevelSurface, warning && 'border-warning/35 bg-warning/5')}
-    >
+    <section data-guided-level-item="" className={guidedLevelSurface}>
       <div className={guidedLevelRow}>
         <div className="flex min-w-36 max-w-full flex-1 items-start gap-2">
           {icon && <span className="mt-0.5 shrink-0 text-primary">{icon}</span>}

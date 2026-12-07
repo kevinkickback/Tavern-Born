@@ -403,7 +403,13 @@ function AdvancementEditor({
           feats={controller.featModalFeats}
           maxSelections={1}
           minSelections={controller.featPickerReplacesAsi ? 1 : 0}
-          title={epicBoon ? 'Choose an Epic Boon or Feat' : 'Choose Feat'}
+          title={
+            controller.featPickerInitialSelectedIds.length
+              ? 'Change feat'
+              : epicBoon
+                ? 'Choose an Epic Boon or feat'
+                : 'Choose a feat'
+          }
           initialSelectedIds={controller.featPickerInitialSelectedIds}
           characterSnapshot={controller.featPickerSnapshot}
           requirePrerequisites={controller.revisedFeatSlot}

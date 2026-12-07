@@ -121,8 +121,8 @@ test('Hit Points, Hit Dice and class resources survive acknowledged Save and tra
     characterPersistenceSchema.array().parse(await readPersistedCharacters(page))[0]
   const before = await read()
 
-  const openHP = page.getByRole('button', { name: 'Manage Hit Points', exact: true })
-  const hp = page.getByRole('dialog', { name: 'Manage Hit Points' })
+  const openHP = page.getByRole('button', { name: 'Manage hit points', exact: true })
+  const hp = page.getByRole('dialog', { name: 'Manage hit points' })
   await openHP.click()
   await hp.getByLabel('Current HP', { exact: true }).fill('0')
   await hp.getByLabel('Temporary HP', { exact: true }).fill('3')
@@ -151,14 +151,14 @@ test('Hit Points, Hit Dice and class resources survive acknowledged Save and tra
   await page.getByRole('tab', { name: 'Class Resources', exact: true }).click()
   await page.getByRole('button', { name: 'Spend one Second Wind', exact: true }).click()
   await page.getByRole('button', { name: 'Spend one Action Surge', exact: true }).click()
-  await page.getByRole('button', { name: 'Restore All', exact: true }).click()
-  await page.getByRole('button', { name: 'Restore All', exact: true }).click()
+  await page.getByRole('button', { name: 'Restore all', exact: true }).click()
+  await page.getByRole('button', { name: 'Restore all', exact: true }).click()
   expect(await read()).toEqual(before)
 
   await page.getByRole('link', { name: 'Build', exact: true }).click()
   const history = page.getByRole('region', { name: 'Build history' })
   const hitPoints = history.getByRole('button', { name: /^Changed hit points/ })
-  await expect(hitPoints).toHaveCount(0)
+  await expect(hitPoints).toContainText('Unsaved')
   await page.evaluate(() => {
     const put = IDBObjectStore.prototype.put
     IDBObjectStore.prototype.put = function (value, key) {
@@ -173,10 +173,11 @@ test('Hit Points, Hit Dice and class resources survive acknowledged Save and tra
   await save.click()
   await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
   expect(await read()).toEqual(before)
-  await expect(hitPoints).toHaveCount(0)
+  await expect(hitPoints).toContainText('Unsaved')
   await save.click()
   await expect(save).toBeDisabled()
   await expect(hitPoints).toBeVisible()
+  await expect(hitPoints).not.toContainText('Unsaved')
   const saved = await read()
   expect(saved.hitPoints).toEqual({ current: 0, temporary: 3 })
   expect(saved.details.eyes).toBe('Amber')
@@ -221,7 +222,7 @@ test('Hit Points, Hit Dice and class resources survive acknowledged Save and tra
     expect(restored.characters[0].character.history).toEqual(saved.history)
   }
   await page.goto('/#/character-sheet/2014/official')
-  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  await page.getByRole('button', { name: 'Generate preview' }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
   const output = await PDFDocument.load(readFileSync(await (await download).path()))

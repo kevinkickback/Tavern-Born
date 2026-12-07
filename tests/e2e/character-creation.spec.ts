@@ -108,8 +108,8 @@ test('an exact Skilled origin feat survives Creator, Editor, Save retry and offi
   const name = 'Skilled Origin Journey'
   await page.goto('/')
   await ensureStartupPromptResolved(page, 'e2e-skilled-origin-history', gameData)
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const creator = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create new character' })
   const next = creator.getByRole('button', { name: 'Next', exact: true })
   await creator.getByLabel('Character Name').fill(name)
   await next.click()
@@ -123,7 +123,7 @@ test('an exact Skilled origin feat survives Creator, Editor, Save retry and offi
     await next.click()
     await expect(creator.getByRole('heading', { name: heading, exact: true })).toBeVisible()
   }
-  await creator.getByRole('button', { name: 'Configure feat', exact: true }).click()
+  await creator.getByRole('button', { name: 'Complete setup', exact: true }).click()
   const setup = page.getByRole('dialog', { name: 'Configure: Skilled', exact: true })
   for (const skill of ['Arcana', 'Medicine', 'Stealth']) {
     await setup.getByRole('checkbox', { name: skill, exact: true }).check()
@@ -162,7 +162,7 @@ test('an exact Skilled origin feat survives Creator, Editor, Save retry and offi
   await page.reload()
   await selectCharacterFromHome(page, name)
   await page.goto('/#/feats')
-  await page.getByRole('button', { name: 'Edit Setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit feat options', exact: true }).click()
   await page
     .getByRole('alertdialog', { name: 'Edit feat setup?' })
     .getByRole('button', { name: 'Continue', exact: true })
@@ -239,7 +239,7 @@ test('an exact Skilled origin feat survives Creator, Editor, Save retry and offi
   await expect(skills).toContainText('● History +3')
   await expect(skills).toContainText('○ Arcana +1')
   await page.goto('/#/character-sheet/2024/official')
-  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  await page.getByRole('button', { name: 'Generate preview' }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
   const output = await PDFDocument.load(readFileSync(await (await download).path()))
@@ -286,8 +286,8 @@ test('Creator keeps Skilled history in order through Race replay and mirrored ov
   }
   await page.goto('/')
   await ensureStartupPromptResolved(page, 'e2e-skilled-race-history', gameData)
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const creator = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create new character' })
   const next = creator.getByRole('button', { name: 'Next', exact: true })
   const setup = page.getByRole('dialog', { name: 'Configure: Skilled', exact: true })
   const finish = setup.getByRole('button', { name: 'Finish', exact: true })
@@ -296,8 +296,11 @@ test('Creator keeps Skilled history in order through Race replay and mirrored ov
   await creator.getByRole('button', { name: /5e Legacy/ }).click()
   await next.click()
   await next.click()
-  const picker = page.getByRole('dialog', { name: 'Select Feats' })
   const chooseFeat = async (name: string, action = 'Choose feat') => {
+    const picker = page.getByRole('dialog', {
+      name: action === 'Change feat' ? 'Change feat' : 'Choose a feat',
+      exact: true,
+    })
     await creator.getByRole('button', { name: action, exact: true }).click()
     await picker
       .getByRole('button')
@@ -324,13 +327,13 @@ test('Creator keeps Skilled history in order through Race replay and mirrored ov
   const fieldScholar = creator
     .getByRole('heading', { name: 'Field Scholar', exact: true })
     .locator('xpath=ancestor::section[1]')
-  await fieldScholar.getByRole('button', { name: 'Configure feat', exact: true }).click()
+  await fieldScholar.getByRole('button', { name: 'Complete setup', exact: true }).click()
   const scholarSetup = page.getByRole('dialog', { name: 'Configure: Field Scholar' })
   await scholarSetup.getByRole('checkbox', { name: /^animal handling$/i }).check()
   await scholarSetup.getByRole('button', { name: 'Finish', exact: true }).click()
   await chooseSkills(['Athletics', 'Deception', 'Nature'])
-  await chooseFeat('Alert', 'Edit feat')
-  await chooseFeat('Skilled', 'Edit feat')
+  await chooseFeat('Alert', 'Change feat')
+  await chooseFeat('Skilled', 'Change feat')
   await setup.getByRole('button', { name: 'Close', exact: true }).click()
   await next.click()
   await expect(creator.getByRole('heading', { name: 'Choose a class' })).toBeVisible()
@@ -357,7 +360,7 @@ test('Creator keeps Skilled history in order through Race replay and mirrored ov
   await page.getByRole('option', { name: 'History', exact: true }).click()
   await overlap.getByRole('combobox', { name: /Replace Animal Handling.*Field Scholar/i }).click()
   await page.getByRole('option', { name: 'Perception', exact: true }).click()
-  await overlap.getByRole('button', { name: 'Save & Continue' }).click()
+  await overlap.getByRole('button', { name: 'Save & continue' }).click()
   await expect(creator.getByRole('heading', { name: 'Set ability scores' })).toBeVisible()
   await creator.getByRole('button', { name: 'Race, completed' }).click()
   await next.click()
@@ -443,8 +446,8 @@ test('Creator starting equipment gives independent offers room beside included g
   })
   await page.reload()
   await ensureStartupPromptResolved(page, sourcePath)
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Create new character' })
   const next = dialog.getByRole('button', { name: 'Next', exact: true })
   await dialog.getByLabel('Character Name').fill('Equipment layout')
   for (const heading of ['Choose a ruleset', 'Choose sourcebooks', 'Choose a race']) {
@@ -502,8 +505,8 @@ test('the Included SRD message and Next are reachable in a compact Creator', asy
   })
   await page.evaluate(() => localStorage.setItem('tb:bundled-srd-intro:v1', '1'))
   await page.reload()
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const wizard = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const wizard = page.getByRole('dialog', { name: 'Create new character' })
   await wizard.getByLabel('Character Name').fill('SRD Explorer')
   await wizard.getByRole('button', { name: 'Next' }).click()
   await wizard.getByRole('button', { name: /5e Legacy/ }).click()
@@ -520,8 +523,8 @@ test('the Included SRD message and Next are reachable in a compact Creator', asy
 test('outside clicks retain wizard input and portalled choices remain usable', async ({ page }) => {
   await page.goto('/')
   await ensureStartupPromptResolved(page, 'e2e-wizard-dismissal', CHARACTER_CREATION_GAME_DATA)
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Create new character' })
   await dialog.getByLabel('Character Name').fill('Retained Wizard Hero')
 
   await dialog.getByRole('combobox', { name: 'Gender' }).click()
@@ -552,7 +555,7 @@ test('outside clicks retain wizard input and portalled choices remain usable', a
     .getByRole('button', { name: 'Discard changes' })
     .click()
   await expect(dialog).toBeHidden()
-  await page.getByRole('button', { name: 'New Character' }).first().click()
+  await page.getByRole('button', { name: 'Create character' }).first().click()
   await expect(dialog.getByLabel('Character Name')).toHaveValue('')
   await expect(currentStep).toHaveText('Basics')
 })
@@ -562,9 +565,9 @@ test('wizard exit confirmation keeps focus and input until discard is confirmed'
 }) => {
   await page.goto('/')
   await ensureStartupPromptResolved(page, 'e2e-wizard-discard', CHARACTER_CREATION_GAME_DATA)
-  const newCharacter = page.getByRole('button', { name: 'New Character' }).first()
+  const newCharacter = page.getByRole('button', { name: 'Create character' }).first()
   await newCharacter.click()
-  const wizard = page.getByRole('dialog', { name: 'Create New Character' })
+  const wizard = page.getByRole('dialog', { name: 'Create new character' })
   await wizard.getByLabel('Character Name').fill('Temporary name')
   await wizard.getByLabel('Character Name').fill('')
   await wizard.getByRole('button', { name: 'Close', exact: true }).click()
@@ -623,8 +626,8 @@ test('reverted source choices adopt late recommended defaults without losing dra
       { abbreviation: 'HB', name: 'Test additional content', group: 'other' },
     ],
   })
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const wizard = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const wizard = page.getByRole('dialog', { name: 'Create new character' })
   await wizard.getByLabel('Character Name').fill('Temporary name')
   await wizard.getByRole('button', { name: 'Next' }).click()
   await wizard.getByRole('button', { name: /5e Legacy/ }).click()
@@ -671,9 +674,9 @@ test('empty source selection survives refresh under discard confirmation', async
       { abbreviation: 'XGE', name: 'Recommended source', group: 'supplement' },
     ],
   })
-  const newCharacter = page.getByRole('button', { name: 'New Character' }).first()
+  const newCharacter = page.getByRole('button', { name: 'Create character' }).first()
   await newCharacter.click()
-  const wizard = page.getByRole('dialog', { name: 'Create New Character' })
+  const wizard = page.getByRole('dialog', { name: 'Create new character' })
   await wizard.getByLabel('Character Name').fill('Preserved empty sources')
   await wizard.getByRole('button', { name: 'Next' }).click()
   await wizard.getByRole('button', { name: /5e Legacy/ }).click()
@@ -722,11 +725,11 @@ test('Source guidance stays reachable while browsing and changing rule options',
     ],
   })
 
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Create new character' })
   await dialog.getByLabel('Character Name').fill('Warning Test')
   await expect(dialog.getByRole('button', { name: 'Upload' })).toBeInViewport()
-  await expect(dialog.getByRole('button', { name: 'Clear Portrait' })).toBeInViewport()
+  await expect(dialog.getByRole('button', { name: 'Clear portrait' })).toBeInViewport()
   const preview = dialog.getByRole('region', { name: 'Portrait card preview' })
   await expect(preview).toContainText('Level 1')
   await expect(preview.getByText('5e (2014)', { exact: true })).toBeVisible()
@@ -739,7 +742,7 @@ test('Source guidance stays reachable while browsing and changing rule options',
   await expect
     .poll(async () => Number(await zoom.getAttribute('aria-valuenow')))
     .toBeGreaterThan(Number(initialZoom))
-  await dialog.getByRole('button', { name: 'Reset View' }).click()
+  await dialog.getByRole('button', { name: 'Reset view' }).click()
   await expect(zoom).toHaveAttribute('aria-valuenow', initialZoom!)
   await dialog.getByRole('button', { name: 'Next' }).click()
 
@@ -800,10 +803,10 @@ test('Content search and scrolling retain source choices in compact Creator', as
     ...CHARACTER_CREATION_GAME_DATA,
     sources: [...CHARACTER_CREATION_GAME_DATA.sources, ...GAME_DATA_WITH_MANY_SOURCES.sources],
   })
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const wizard = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const wizard = page.getByRole('dialog', { name: 'Create new character' })
   await wizard.getByLabel('Character Name').fill('Content choices')
-  await expect(wizard.getByRole('button', { name: 'Clear Portrait' })).toBeInViewport()
+  await expect(wizard.getByRole('button', { name: 'Clear portrait' })).toBeInViewport()
   const originalScale = await page.evaluate(() => {
     const root = document.documentElement
     const previous = root.style.fontSize
@@ -811,10 +814,10 @@ test('Content search and scrolling retain source choices in compact Creator', as
     return previous
   })
   const previewControls = wizard.locator('[data-slot="portrait-image-controls"]')
-  const clearPortrait = previewControls.getByRole('button', { name: 'Clear Portrait' })
+  const clearPortrait = previewControls.getByRole('button', { name: 'Clear portrait' })
   await clearPortrait.scrollIntoViewIfNeeded()
   await expect(clearPortrait).toBeInViewport({ ratio: 1 })
-  await expect(previewControls.getByRole('button', { name: 'Reset View' })).toBeInViewport({
+  await expect(previewControls.getByRole('button', { name: 'Reset view' })).toBeInViewport({
     ratio: 1,
   })
   await page.evaluate((scale) => {
@@ -982,8 +985,8 @@ test('creates a complete character and persists it across a full reload', async 
   await page.reload()
   await ensureStartupPromptResolved(page, 'e2e-character-create-seed')
 
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Create new character' })
   const physicalTraits = [
     { label: 'Height', placeholder: `5'10"`, value: '1.8 m' },
     { label: 'Weight', placeholder: '180 lbs', value: '73 kg' },
@@ -1065,7 +1068,7 @@ test('creates a complete character and persists it across a full reload', async 
     await subclassPicker.getByRole('button').filter({ hasText: 'Champion' }).click()
     await subclassPicker.getByRole('button', { name: 'Confirm', exact: true }).click()
     await expect(subclassPicker).toBeHidden()
-    await expect(dialog.getByRole('button', { name: 'Edit Martial Archetype' })).toBeFocused()
+    await expect(dialog.getByRole('button', { name: 'Change martial archetype' })).toBeFocused()
     const classPackage = dialog.getByRole('combobox', { name: 'Class starting equipment choice 1' })
     await classPackage.click()
     await page.getByRole('option', { name: '3 gp', exact: true }).click()
@@ -1124,7 +1127,7 @@ test('creates a complete character and persists it across a full reload', async 
     const overlap = page.getByRole('alertdialog', { name: 'Replace overlapping proficiencies' })
     const history = overlap.getByRole('combobox', { name: 'Replace History for Fighter' })
     const insight = overlap.getByRole('combobox', { name: 'Replace Insight for Fighter' })
-    const saveReplacements = overlap.getByRole('button', { name: 'Save & Continue' })
+    const saveReplacements = overlap.getByRole('button', { name: 'Save & continue' })
     await expect(overlap).toHaveAccessibleDescription(
       /Acolyte background grants History and Insight/,
     )
@@ -1360,7 +1363,7 @@ test('creates a complete character and persists it across a full reload', async 
       expect(restored.characters[0].character.history).toEqual(saved.history)
     }
     await page.goto('/#/character-sheet/2014/official')
-    await page.getByRole('button', { name: 'Generate Preview' }).click()
+    await page.getByRole('button', { name: 'Generate preview' }).click()
     const download = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
     const output = await PDFDocument.load(readFileSync(await (await download).path()))
@@ -1421,8 +1424,8 @@ test('creates a character with unfinished Race, Class, and Background options', 
   })
   await page.reload()
   await ensureStartupPromptResolved(page, 'e2e-creator-unfinished-options')
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const creator = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create new character' })
   const next = creator.getByRole('button', { name: 'Next', exact: true })
   await creator.getByLabel('Character Name').fill('Unfinished Options')
   for (let index = 0; index < 3; index++) await next.click()
@@ -1540,6 +1543,12 @@ test('edits race options in the responsive Race step and saves the latest draft'
           level: 0,
           classes: { fromClassList: [{ name: 'Wizard', source: 'PHB' }] },
         }),
+        makeSpellFixture({
+          name: 'Mage Hand',
+          source: 'PHB',
+          level: 0,
+          classes: { fromClassList: [{ name: 'Wizard', source: 'PHB' }] },
+        }),
       ],
       languages: [
         ...CHARACTER_CREATION_GAME_DATA.languages,
@@ -1552,8 +1561,8 @@ test('edits race options in the responsive Race step and saves the latest draft'
   })
   await page.reload()
   await ensureStartupPromptResolved(page, 'e2e-creator-race-choices')
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Create new character' })
   const next = dialog.getByRole('button', { name: 'Next', exact: true })
   const choose = async (label: string | RegExp, option: string) => {
     await dialog.getByRole('combobox', { name: label }).click()
@@ -1593,7 +1602,7 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await expect
     .poll(() => description.evaluate((section) => section.scrollHeight - section.clientHeight))
     .toBe(0)
-  await expect(description.getByText(/^CON \+1 · Choose 1 ability/)).toBeVisible()
+  await expect(description.getByText(/^CON \+1 · 1 ability/)).toBeVisible()
   await expect(description.getByText(/^Common,/)).toBeVisible()
   await expect(description.getByText('Perception', { exact: true })).toBeVisible()
   await expect(description.getByText('Cold', { exact: true })).toBeVisible()
@@ -1642,29 +1651,42 @@ test('edits race options in the responsive Race step and saves the latest draft'
   await choose(/Trailborn spellcasting ability/, 'Intelligence')
   await expect(castingAbility).toHaveText('Intelligence')
   await expect(next).toBeEnabled()
-  const spellButton = choices.getByRole('button', { name: /(?:Choose|Edit) .*spell choice 1/ })
+  const spellButton = choices.getByRole('button', { name: /(?:Choose|Change) .*spell choice 1/ })
   const picker = page.getByRole('dialog', { name: 'Choose racial cantrips' })
-  const chooseLight = async () => {
+  const pickCantrip = async (name: string) => {
     await spellButton.click()
     await picker
       .getByRole('button')
-      .filter({ has: page.getByText('Light', { exact: true }) })
+      .filter({ has: page.getByText(name, { exact: true }) })
       .click()
-    await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
   }
-  await chooseLight()
-  const spellPill = choices.getByRole('button', { name: 'Remove Light from Trailborn cantrips' })
+  const confirmCantrip = picker.getByRole('button', { name: 'Confirm', exact: true })
+  await pickCantrip('Light')
+  await confirmCantrip.click()
+  const spellPill = choices.getByText('Light', { exact: true })
   await expect(spellPill).toBeVisible()
   await expect(spellButton).toBeVisible()
-  await expect(spellPill).toHaveAccessibleDescription('Source PHB')
+  await expect(
+    choices.getByRole('button', { name: 'Remove Light from Trailborn cantrips' }),
+  ).toHaveCount(0)
   await expect(
     spellPill.locator('xpath=ancestor::section[1]').getByText('Complete', { exact: true }),
   ).toBeVisible()
-  await spellPill.click()
+  await pickCantrip('Mage Hand')
+  await picker.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(spellPill).toBeVisible()
+  await pickCantrip('Mage Hand')
+  await confirmCantrip.click()
   await expect(spellPill).toHaveCount(0)
+  const mageHand = choices.getByText('Mage Hand', { exact: true })
+  await expect(mageHand).toBeVisible()
+  await pickCantrip('Mage Hand')
+  await confirmCantrip.click()
+  await expect(mageHand).toHaveCount(0)
   await expect(castingAbility).toHaveText('Intelligence')
   await expect(next).toBeEnabled()
-  await chooseLight()
+  await pickCantrip('Light')
+  await confirmCantrip.click()
   await castingAbility.click()
   await page.getByRole('option', { name: 'Clear selection', exact: true }).click()
   await expect(castingAbility).toBeVisible()
@@ -1817,7 +1839,8 @@ test('edits race options in the responsive Race step and saves the latest draft'
     created.history?.entries.filter(({ kind }) => kind === 'racial-spell-choice'),
   ).toMatchObject([
     { context: trailbornOwner, ownerType: 'race', before: [], after: ['Light|PHB'] },
-    { context: trailbornOwner, ownerType: 'race', before: ['Light|PHB'], after: [] },
+    { context: trailbornOwner, ownerType: 'race', before: ['Light|PHB'], after: ['Mage Hand|PHB'] },
+    { context: trailbornOwner, ownerType: 'race', before: ['Mage Hand|PHB'], after: [] },
     { context: trailbornOwner, ownerType: 'race', before: [], after: ['Light|PHB'] },
   ])
   expect(
@@ -1864,7 +1887,7 @@ test('edits race options in the responsive Race step and saves the latest draft'
   expect(await read()).toEqual(created)
   await page.keyboard.press('Enter')
   await selectLanguage(1, 'Elvish')
-  await languagesDialog.getByRole('button', { name: 'Done', exact: true }).click()
+  await languagesDialog.getByRole('button', { name: 'Apply', exact: true }).click()
 
   await page.goto('/#/build/background')
   await page.getByRole('combobox', { name: /^Language Proficiency · Acolyte.*Choice 1/ }).click()
@@ -1919,7 +1942,7 @@ test('edits race options in the responsive Race step and saves the latest draft'
     expect(restored.characters[0].character.history).toEqual(saved.history)
   }
   await page.goto('/#/character-sheet/2014/official')
-  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  await page.getByRole('button', { name: 'Generate preview' }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
   const output = await PDFDocument.load(readFileSync(await (await download).path()))
@@ -1975,8 +1998,8 @@ test('Creator can replace one spell granted by a background feat without clearin
     },
   })
   await page.reload()
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const creator = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create new character' })
   const next = creator.getByRole('button', { name: 'Next', exact: true })
   await creator.getByLabel('Character Name').fill('Temple Keeper')
   await next.click()
@@ -1987,23 +2010,24 @@ test('Creator can replace one spell granted by a background feat without clearin
     .getByRole('heading', { name: feature, exact: true })
     .locator('xpath=ancestor::section[1]')
   const picker = page.getByRole('dialog', { name: `Configure: ${feature}` })
-  await row.getByRole('button', { name: 'Configure feat' }).click()
+  await row.getByRole('button', { name: 'Complete setup' }).click()
   await picker.getByText('Light', { exact: true }).click()
   await picker.getByText('Guidance', { exact: true }).click()
   await picker.getByRole('button', { name: 'Finish', exact: true }).click()
   await expect(picker).toBeHidden()
   await expect(row.getByText('Complete', { exact: true })).toBeVisible()
-  await row.getByRole('button', { name: 'Remove Light', exact: true }).click()
-  await expect(row.getByRole('button', { name: 'Remove Light', exact: true })).toHaveCount(0)
-  await expect(row.getByRole('button', { name: 'Remove Guidance', exact: true })).toBeVisible()
-  await expect(row.getByText('Complete', { exact: true })).toHaveCount(0)
+  await expect(row.getByRole('button', { name: /^Remove (Light|Guidance)$/ })).toHaveCount(0)
+  await expect(row.getByText('Light', { exact: true })).toBeVisible()
+  await expect(row.getByText('Guidance', { exact: true })).toBeVisible()
   const edit = row.getByRole('button', { name: 'Edit feat options' })
   await expect(next).toBeEnabled()
   await edit.click()
+  await picker.getByText('Light', { exact: true }).click()
   await picker.getByText('Sacred Flame', { exact: true }).click()
   await picker.getByRole('button', { name: 'Finish', exact: true }).click()
-  await expect(row.getByRole('button', { name: 'Remove Sacred Flame', exact: true })).toBeVisible()
-  await expect(row.getByRole('button', { name: 'Remove Guidance', exact: true })).toBeVisible()
+  await expect(row.getByText('Light', { exact: true })).toHaveCount(0)
+  await expect(row.getByText('Sacred Flame', { exact: true })).toBeVisible()
+  await expect(row.getByText('Guidance', { exact: true })).toBeVisible()
   await expect(row.getByText('Complete', { exact: true })).toBeVisible()
   await next.click()
   await creator.getByRole('tab', { name: 'Standard Array' }).click()
@@ -2019,16 +2043,10 @@ test('Creator can replace one spell granted by a background feat without clearin
       feat,
       owner: 'fixed:',
       before: { spells: ['Guidance|XPHB', 'Light|XPHB'] },
-      after: { spells: ['Guidance|XPHB'] },
-    },
-    {
-      feat,
-      owner: 'fixed:',
-      before: { spells: ['Guidance|XPHB'] },
       after: { spells: ['Guidance|XPHB', 'Sacred Flame|XPHB'] },
     },
   ])
-  expect(new Set(entries?.map(({ operationId }) => operationId)).size).toBe(3)
+  expect(new Set(entries?.map(({ operationId }) => operationId)).size).toBe(2)
   for (const file of [prepareCharacterDownload(saved), prepareLibraryDownload([saved])]) {
     const restored = prepareCharacterImport(
       file.text,
@@ -2089,8 +2107,8 @@ test('configured Astral Drifter keeps its locked Cleric setup on a spell sheet f
   })
   await page.reload()
   await ensureStartupPromptResolved(page, sourcePath)
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const creator = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create new character' })
   const next = creator.getByRole('button', { name: 'Next', exact: true })
   await creator.getByLabel('Character Name').fill(name)
   await next.click()
@@ -2099,7 +2117,7 @@ test('configured Astral Drifter keeps its locked Cleric setup on a spell sheet f
   for (let step = 0; step < 3; step++) await next.click()
   await expect(creator.getByRole('heading', { name: 'Choose a background' })).toBeVisible()
   await expect(creator.getByRole('button', { name: /Astral Drifter/ })).toBeVisible()
-  await creator.getByRole('button', { name: 'Configure feat', exact: true }).click()
+  await creator.getByRole('button', { name: 'Complete setup', exact: true }).click()
   const picker = page.getByRole('dialog', { name: 'Configure: Magic Initiate' })
   await expect(picker.getByText('Choose 2 Cleric cantrips', { exact: true }).first()).toBeVisible()
   await expect(picker.getByText('Fire Bolt', { exact: true })).toHaveCount(0)
@@ -2148,7 +2166,7 @@ test('configured Astral Drifter keeps its locked Cleric setup on a spell sheet f
   await page.goto('/#/spells')
   await expect(page.getByText('Toll the Dead', { exact: true })).toBeVisible()
   await page.goto('/#/character-sheet/2014/official')
-  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  await page.getByRole('button', { name: 'Generate preview' }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
   const pdfPath = info.outputPath('astral-drifter.pdf')
@@ -2169,7 +2187,7 @@ test('configured Astral Drifter keeps its locked Cleric setup on a spell sheet f
   await save.click()
   await expect(save).toBeDisabled()
   await page.goto('/#/feats')
-  await page.getByRole('button', { name: 'Edit Setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit feat options', exact: true }).click()
   await page
     .getByRole('alertdialog', { name: 'Edit feat setup?' })
     .getByRole('button', { name: 'Continue', exact: true })
@@ -2238,8 +2256,8 @@ test('configured Lorehold Student uses the two-cantrip pool and saves its chosen
   })
   await page.reload()
   await ensureStartupPromptResolved(page, sourcePath)
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const creator = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create new character' })
   const next = creator.getByRole('button', { name: 'Next', exact: true })
   await creator.getByLabel('Character Name').fill(name)
   await next.click()
@@ -2248,7 +2266,7 @@ test('configured Lorehold Student uses the two-cantrip pool and saves its chosen
   await expect(book).toBeVisible()
   if ((await book.getAttribute('aria-pressed')) === 'false') await book.click()
   for (let step = 0; step < 3; step++) await next.click()
-  await creator.getByRole('button', { name: 'Configure feat', exact: true }).click()
+  await creator.getByRole('button', { name: 'Complete setup', exact: true }).click()
   const picker = page.getByRole('dialog', { name: 'Configure: Strixhaven Initiate' })
   const pickerNext = picker.getByRole('button', { name: 'Next', exact: true })
   await expect(
@@ -2286,7 +2304,7 @@ test('configured Lorehold Student uses the two-cantrip pool and saves its chosen
     }),
   )
   await page.goto('/#/feats')
-  await page.getByRole('button', { name: 'Edit Setup', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit feat options', exact: true }).click()
   await page
     .getByRole('alertdialog', { name: 'Edit feat setup?' })
     .getByRole('button', { name: 'Continue', exact: true })
@@ -2310,7 +2328,7 @@ test('configured Lorehold Student uses the two-cantrip pool and saves its chosen
     page.getByRole('dialog').getByText(/Once per long rest or with spell slots/),
   ).toBeVisible()
   await page.goto('/#/character-sheet/2014/official')
-  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  await page.getByRole('button', { name: 'Generate preview' }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
   const pdfPath = info.outputPath('lorehold-student.pdf')
@@ -2366,8 +2384,8 @@ test('configured Mage of High Sorcery changes its moon and reopens both feat spe
   })
   await page.reload()
   await ensureStartupPromptResolved(page, sourcePath)
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const creator = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create new character' })
   const next = creator.getByRole('button', { name: 'Next', exact: true })
   await creator.getByLabel('Character Name').fill(name)
   await next.click()
@@ -2376,7 +2394,7 @@ test('configured Mage of High Sorcery changes its moon and reopens both feat spe
   await expect(book).toBeVisible()
   if ((await book.getAttribute('aria-pressed')) === 'false') await book.click()
   for (let step = 0; step < 3; step++) await next.click()
-  await creator.getByRole('button', { name: 'Configure feat', exact: true }).click()
+  await creator.getByRole('button', { name: 'Complete setup', exact: true }).click()
   const picker = page.getByRole('dialog', { name: 'Configure: Initiate of High Sorcery' })
   const pickNext = picker.getByRole('button', { name: 'Next', exact: true })
   const pickBack = picker.getByRole('button', { name: 'Back', exact: true })
@@ -2434,7 +2452,7 @@ test('configured Mage of High Sorcery changes its moon and reopens both feat spe
     page.getByText(/Cast at level 1 once per long rest.*using any spell slots you have/),
   ).toHaveCount(2)
   await page.goto('/#/character-sheet/2014/official')
-  await page.getByRole('button', { name: 'Generate Preview' }).click()
+  await page.getByRole('button', { name: 'Generate preview' }).click()
   const download = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
   const pdfPath = info.outputPath('high-sorcery.pdf')
@@ -2475,8 +2493,8 @@ test('Creator can continue when there are fewer legal replacements than overlaps
   }
   await page.goto('/')
   await ensureStartupPromptResolved(page, 'e2e-creator-partial-overlap', gameData)
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const wizard = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const wizard = page.getByRole('dialog', { name: 'Create new character' })
   const next = wizard.getByRole('button', { name: 'Next', exact: true })
   await wizard.getByLabel('Character Name').fill('Limited Replacements')
   await next.click()
@@ -2508,7 +2526,7 @@ test('Creator can continue when there are fewer legal replacements than overlaps
   await expect(
     overlap.getByRole('combobox', { name: /^Replace Sleight of Hand for Kenku$/i }),
   ).toBeDisabled()
-  await overlap.getByRole('button', { name: 'Save & Continue' }).click()
+  await overlap.getByRole('button', { name: 'Save & continue' }).click()
   await expect(wizard.getByRole('heading', { name: 'Set ability scores' })).toBeVisible()
   await wizard.getByRole('button', { name: 'Background, completed' }).click()
   await next.click()
@@ -2585,8 +2603,8 @@ test('5.5e Creator replaces both race and class proficiencies in the Background 
   }
   await page.goto('/')
   await ensureStartupPromptResolved(page, 'e2e-creator-revised-overlap', gameData)
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const wizard = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const wizard = page.getByRole('dialog', { name: 'Create new character' })
   const next = wizard.getByRole('button', { name: 'Next', exact: true })
   await wizard.getByLabel('Character Name').fill('Revised Creator Overlap')
   await next.click()
@@ -2607,7 +2625,7 @@ test('5.5e Creator replaces both race and class proficiencies in the Background 
   await overlap.getByRole('combobox', { name: "Replace Thieves' Tools for Trailborn" }).click()
   await expect(page.getByRole('option', { name: "Thieves' Tools", exact: true })).toHaveCount(0)
   await page.getByRole('option', { name: 'Disguise Kit', exact: true }).click()
-  await overlap.getByRole('button', { name: 'Save & Continue' }).click()
+  await overlap.getByRole('button', { name: 'Save & continue' }).click()
   await expect(wizard.getByRole('heading', { name: 'Choose a background' })).toBeVisible()
   await next.click()
   await expect(overlap).toHaveAccessibleDescription(
@@ -2618,7 +2636,7 @@ test('5.5e Creator replaces both race and class proficiencies in the Background 
   await overlap.getByRole('combobox', { name: 'Replace History for Trailborn' }).click()
   await expect(page.getByRole('option', { name: 'Perception', exact: true })).toHaveCount(0)
   await page.getByRole('option', { name: 'Insight', exact: true }).click()
-  await overlap.getByRole('button', { name: 'Save & Continue' }).click()
+  await overlap.getByRole('button', { name: 'Save & continue' }).click()
   await expect(wizard.getByRole('heading', { name: 'Set ability scores' })).toBeVisible()
 
   await wizard.getByRole('button', { name: 'Race, completed' }).click()
@@ -2774,8 +2792,8 @@ test('revised background bonuses update review, starting HP, and the saved chara
   }
   await page.goto('/')
   await ensureStartupPromptResolved(page, 'e2e-character-desk-background', gameData)
-  await page.getByRole('button', { name: 'New Character' }).first().click()
-  const dialog = page.getByRole('dialog', { name: 'Create New Character' })
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Create new character' })
   const next = dialog.getByRole('button', { name: 'Next' })
   await dialog.getByLabel('Character Name').fill('Character Desk Hero')
   await next.click()
@@ -2809,11 +2827,14 @@ test('revised background bonuses update review, starting HP, and the saved chara
   }
   await expect(dialog.getByText('Magic Initiate (Cleric)', { exact: true })).toBeVisible()
   await expect(next).toBeEnabled()
-  await dialog.getByRole('button', { name: '+1 / +1 / +1', exact: true }).click()
+  await dialog.getByRole('radio', { name: '+1 / +1 / +1', exact: true }).click()
   const improvement = dialog.getByRole('group', { name: 'Ability Score Improvement' })
   await expect(improvement.getByText('Complete', { exact: true })).toBeVisible()
-  await expect(improvement.getByRole('combobox')).toHaveCount(0)
-  await dialog.getByRole('button', { name: 'Configure feat', exact: true }).click()
+  const evenBonuses = improvement.getByRole('group', { name: '+1 / +1 / +1', exact: true })
+  await expect(evenBonuses.getByRole('combobox')).toHaveCount(3)
+  const largerBonus = improvement.getByRole('combobox', { name: 'Background ability bonus +2' })
+  await expect(largerBonus).toBeDisabled()
+  await dialog.getByRole('button', { name: 'Complete setup', exact: true }).click()
   const originFeat = page.getByRole('dialog', { name: 'Configure: Magic Initiate', exact: true })
   await expect(originFeat).toBeVisible()
   await originFeat.getByRole('button', { name: 'Close', exact: true }).click()
@@ -2823,13 +2844,16 @@ test('revised background bonuses update review, starting HP, and the saved chara
   await dialog.getByRole('button', { name: /5.5e Revised/ }).click()
   for (let step = 0; step < 4; step++) await next.click()
   await expect(dialog.getByRole('heading', { name: 'Choose a background' })).toBeVisible()
-  await expect(dialog.getByRole('combobox', { name: 'Background ability bonus +2' })).toBeVisible()
-  await dialog.getByRole('button', { name: '+2 / +1', exact: true }).click()
-  await dialog.getByRole('combobox', { name: 'Background ability bonus +2' }).click()
+  await expect(largerBonus).toBeVisible()
+  await dialog.getByRole('radio', { name: '+2 / +1', exact: true }).click()
+  await expect(evenBonuses.getByRole('combobox').first()).toBeDisabled()
+  await largerBonus.click()
   await page.getByRole('option', { name: 'INT', exact: true }).click()
   await expect(next).toBeEnabled()
   await expect(dialog.getByRole('alert')).toHaveCount(0)
-  await dialog.getByRole('combobox', { name: 'Background ability bonus +1' }).click()
+  await improvement
+    .getByRole('combobox', { name: 'Background ability bonus +1', exact: true })
+    .click()
   await expect(page.getByRole('option', { name: 'INT', exact: true })).toHaveAttribute(
     'data-disabled',
     '',

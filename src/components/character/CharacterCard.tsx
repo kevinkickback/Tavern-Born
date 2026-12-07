@@ -2,11 +2,13 @@ import { type MouseEvent, memo } from 'react'
 import { AdditionalContentBadge } from '@/components/character/AdditionalContentBadge'
 import { CharacterCardActions } from '@/components/character/CharacterCardActions'
 import { CharacterCardFrame } from '@/components/character/CharacterCardFrame'
+import { CharacterFavoriteButton } from '@/components/character/CharacterFavoriteButton'
 import { Card } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { getCharacterClassEntries, getTotalCharacterLevel } from '@/lib/characterUtils'
 import { cn } from '@/lib/utils'
+import { useAppPreferencesStore } from '@/store/appPreferencesStore'
 import type { Character } from '@/types/character'
 
 interface CharacterCardProps {
@@ -40,6 +42,9 @@ export const CharacterCard = memo(function CharacterCard({
 }: CharacterCardProps) {
   const { ref: routeFocusRef, highlighted: routeFocusHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(highlighted)
+  const favorite = useAppPreferencesStore((state) =>
+    state.favoriteCharacterIds.includes(character.id),
+  )
 
   const handleCardClick = (event: MouseEvent<HTMLDivElement>) => {
     if (
@@ -68,6 +73,7 @@ export const CharacterCard = memo(function CharacterCard({
           '@container relative aspect-[3/2] overflow-hidden border motion-safe:transition-colors group-hover/card:border-accent',
           isActive && 'border-2 border-accent',
           isSelected && 'ring-2 ring-primary/50',
+          favorite && 'character-card-favorite',
           routeFocusHighlighted && 'animate-route-focus',
         )}
       >
@@ -100,6 +106,13 @@ export const CharacterCard = memo(function CharacterCard({
           <CharacterCardActions
             name={character.name}
             pending={isLibraryPending}
+            favorite={
+              <CharacterFavoriteButton
+                id={character.id}
+                name={character.name || 'Unnamed Character'}
+                onPortrait
+              />
+            }
             actions={{
               duplicate: () => onDuplicate(character),
               export: () => onExport(character),

@@ -65,7 +65,7 @@ async function showCard() {
   }
   return card()
 }
-async function open(label = 'Edit') {
+async function open(label = 'Change') {
   await showCard()
   const parent = card()
   fireEvent.click(

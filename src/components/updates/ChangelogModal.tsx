@@ -146,10 +146,10 @@ export function ChangelogModal({
           ) : updateAvailable && onOpenDownloadPage ? (
             <>
               <Button variant="outline" onClick={() => onOpenChange(false)}>
-                Not Now
+                Not now
               </Button>
               <Button onClick={handleOpenDownloadPage}>
-                Open Download Page <ArrowSquareOut size={14} />
+                Open download page <ArrowSquareOut size={14} />
               </Button>
             </>
           ) : (

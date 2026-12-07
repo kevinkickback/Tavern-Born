@@ -185,25 +185,30 @@ export function ArmorClassModal({ open, onOpenChange, trigger }: ArmorClassModal
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent className="max-h-[90vh] overflow-y-auto border-border bg-workspace-detail sm:max-w-xl">
-        <DialogHeader>
+      <DialogContent className="flex h-[42rem] max-h-full flex-col gap-3 overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-xl sm:px-6">
+        <DialogHeader className="shrink-0 pr-6">
           <DialogTitle className="flex items-center gap-2">
             <Shield className="size-5 text-primary" weight="fill" />
-            Manage Armor Class
+            Manage armor class
           </DialogTitle>
           <DialogDescription>
-            Review every active source and add manual bonuses or penalties without losing equipment
-            and Dexterity calculations.
+            Review AC sources, add bonuses or penalties, or set a fixed Armor Class.
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="overview" className="min-h-0">
-          <TabsList className="grid w-full grid-cols-2" aria-label="Armor Class management view">
+        <Tabs defaultValue="overview" className="min-h-0 flex-1">
+          <TabsList
+            className="grid w-full shrink-0 grid-cols-2"
+            aria-label="Armor Class management view"
+          >
             <TabsTrigger value="overview">Overview</TabsTrigger>
             <TabsTrigger value="manual">Manual changes</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="overview" className="space-y-5">
+          <TabsContent
+            value="overview"
+            className="min-h-0 space-y-5 overflow-y-auto overscroll-contain p-1"
+          >
             <section className="rounded-lg border border-border bg-workspace-pane p-4 text-center">
               <p className="text-sm text-muted-foreground">Armor Class</p>
               <p className="mt-1 text-4xl font-semibold tabular-nums text-primary">{previewAC}</p>
@@ -230,15 +235,18 @@ export function ArmorClassModal({ open, onOpenChange, trigger }: ArmorClassModal
             </p>
           </TabsContent>
 
-          <TabsContent value="manual" className="space-y-5">
-            <section className="space-y-3">
+          <TabsContent
+            value="manual"
+            className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-1"
+          >
+            <section className="space-y-2">
               <div>
                 <h3 className="text-sm font-semibold">Add a manual AC change</h3>
                 <p className="text-xs text-muted-foreground">
                   Use a positive number for a bonus or a negative number for a penalty.
                 </p>
               </div>
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_7rem_auto] sm:items-end">
+              <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] items-end gap-2 min-[420px]:grid-cols-[minmax(0,1fr)_6.5rem_auto]">
                 <div className="space-y-1.5">
                   <Label htmlFor={newLabelId}>What caused it?</Label>
                   <Input
@@ -258,7 +266,11 @@ export function ArmorClassModal({ open, onOpenChange, trigger }: ArmorClassModal
                     onChange={(event) => setNewAmount(event.target.value)}
                   />
                 </div>
-                <Button type="button" onClick={addAdjustment}>
+                <Button
+                  type="button"
+                  className="col-span-2 justify-self-end min-[420px]:col-span-1"
+                  onClick={addAdjustment}
+                >
                   <Plus />
                   Add
                 </Button>
@@ -281,7 +293,7 @@ export function ArmorClassModal({ open, onOpenChange, trigger }: ArmorClassModal
             <section className="space-y-2">
               <h3 className="text-sm font-semibold">Manual changes</h3>
               {adjustments.length === 0 ? (
-                <p className="rounded-md border border-dashed border-border p-3 text-center text-sm text-muted-foreground">
+                <p className="rounded-md border border-dashed border-border px-3 py-1.5 text-center text-sm text-muted-foreground">
                   None yet.
                 </p>
               ) : (
@@ -328,10 +340,10 @@ export function ArmorClassModal({ open, onOpenChange, trigger }: ArmorClassModal
               <summary className="cursor-pointer px-3 py-2 text-sm font-semibold">
                 More AC options
               </summary>
-              <div className="space-y-5 border-t border-border p-3">
-                <section className="space-y-2">
+              <div className="grid gap-3 border-t border-border px-3 py-2.5 sm:grid-cols-2">
+                <section className="space-y-1.5">
                   <div>
-                    <h4 className="text-sm font-medium">Set Armor Class directly</h4>
+                    <h4 className="text-sm font-medium">Set armor class directly</h4>
                     <p className="text-xs text-muted-foreground">
                       Equipment and Dexterity changes will still update your Armor Class.
                     </p>
@@ -339,19 +351,20 @@ export function ArmorClassModal({ open, onOpenChange, trigger }: ArmorClassModal
                   <div className="flex gap-2">
                     <Input
                       id={directArmorClassId}
-                      aria-label="Set Armor Class directly"
+                      aria-label="Set armor class directly"
                       type="number"
                       min={0}
+                      className="min-w-0"
                       value={directArmorClass}
                       onChange={(event) => setDirectArmorClass(event.target.value)}
                     />
                     <Button type="button" variant="outline" onClick={applyDirectArmorClass}>
-                      Set Armor Class
+                      Set armor class
                     </Button>
                   </div>
                 </section>
 
-                <section className="space-y-3 border-t border-border pt-4">
+                <section className="space-y-1.5 border-t border-border pt-2.5 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3">
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <Label htmlFor={overrideId}>Keep Armor Class fixed</Label>
@@ -381,7 +394,7 @@ export function ArmorClassModal({ open, onOpenChange, trigger }: ArmorClassModal
           </TabsContent>
         </Tabs>
 
-        <DialogFooter>
+        <DialogFooter className="shrink-0 flex-row justify-end">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>

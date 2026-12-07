@@ -43,7 +43,7 @@ test('Build applies Royal Envoy history and fallback together after the final co
     target: { value: 'Royal Envoy' },
   })
   fireEvent.click(screen.getByRole('button', { name: /required$/ }))
-  const edit = screen.getByRole('button', { name: /^Select Royal Envoy skills$/i })
+  const edit = screen.getByRole('button', { name: /^Choose Royal Envoy skills$/i })
   const openFallback = async () => {
     fireEvent.click(edit)
     const setup = within(await screen.findByRole('dialog'))
@@ -85,7 +85,7 @@ test('actual Banneret Class confirms history, uses the shared fallback modal and
   expect(saved.classChoiceSelections![0].proficiencyAtGain?.alreadyProficient).toBe(true)
   expect(saved.proficiencies.expertise).toEqual(['persuasion'])
   expect(saved.proficiencies.skills).toContain('insight')
-  fireEvent.click(card.getByRole('button', { name: 'Edit' }))
+  fireEvent.click(card.getByRole('button', { name: 'Change' }))
   dialog = within(screen.getByRole('dialog'))
   fireEvent.click(dialog.getByRole('button', { name: 'Correct setup' }))
   dialog = within(screen.getByRole('dialog'))

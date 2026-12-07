@@ -30,6 +30,7 @@ export type ManagedClassSpellDomain =
   | 'class-spellbook'
   | 'class-spellbook-specialty'
   | 'subclass-spell-replacement'
+  | 'class-level-spell-replacement'
   | 'class-arcanum'
   | 'feature-cantrip'
   | 'feature-prepared'
@@ -50,6 +51,8 @@ export interface ManagedClassSpellChoice {
   policy: ClassSpellSelectionPolicy
   /** Preparation requested for this learned spell, including while its rules are unavailable. */
   prepare?: true
+  /** A cleared replacement may retain its historical address for a later relearning. */
+  cleared?: true
 }
 export interface FeatureCastOnlyRules {
   castingTime?: string

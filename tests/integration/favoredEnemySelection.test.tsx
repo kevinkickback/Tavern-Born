@@ -108,7 +108,7 @@ test('replaces a confirmed Favored Enemy pair and clears the resulting partial s
   expect(active().classChoiceSelections![0].favoredEnemy).toEqual({ mode: 'type' })
   expect(active().proficiencies.languages).not.toContain('orc')
   expect(
-    screen.getByRole('button', { name: /^(Select|Change) Favored Enemy$/ }).closest('li')
+    screen.getByRole('button', { name: /^(Choose|Change) Favored Enemy$/ }).closest('li')
       ?.textContent,
   ).toContain('Selection required')
   await open()

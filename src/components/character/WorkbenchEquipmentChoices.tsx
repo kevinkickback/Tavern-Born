@@ -141,7 +141,7 @@ export function WorkbenchEquipmentChoices({
       {itemChoices.map((choice) => {
         const value = picker.itemChoices[choice.key] ?? []
         const title = formatEquipmentChoiceLabel(choice.token)
-        const label = `Choose ${title.toLowerCase()}, starting equipment choice ${block.index + 1}`
+        const label = `${title.toLowerCase()}, starting equipment choice ${block.index + 1}`
         const complete = isStartingEquipmentItemChoiceComplete(choice, value)
         if (choice.quantity === 1 && choice.candidates.length > 0) {
           const candidates = choice.candidates.flatMap((item) =>
@@ -162,7 +162,7 @@ export function WorkbenchEquipmentChoices({
             <WorkbenchChoiceSelect
               key={choice.key}
               title={title}
-              label={label}
+              label={`Choose ${label}`}
               placeholder="Choose item"
               options={options}
               selected={selected}

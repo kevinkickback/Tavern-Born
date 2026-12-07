@@ -1,4 +1,4 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { deflateSync } from 'node:zlib'
 import {
   decodePDFRawStream,
@@ -70,7 +70,12 @@ function recompressImages(source) {
 }
 
 // Both core pages contain character data. Supplements reuse the 2014 modules.
-for (const name of ['2024_Beaoudix_Character_Sheet.pdf', '2024_Official_Character_Sheet.pdf']) {
+const directory = 'public/pdf/2024'
+await mkdir(directory, { recursive: true })
+for (const [name, module] of [
+  ['2024_Beaoudix_Character_Sheet.pdf', 'beaoudix-main.pdf'],
+  ['2024_Official_Character_Sheet.pdf', 'wotc-main.pdf'],
+]) {
   const input = await readFile(`scripts/pdf-sources/${name}`)
   const source = await PDFDocument.load(input)
   recompressImages(source)
@@ -98,6 +103,6 @@ for (const name of ['2024_Beaoudix_Character_Sheet.pdf', '2024_Official_Characte
     ) !== JSON.stringify(sourceFields)
   )
     throw new Error(`The optimized ${name} must retain both pages and every editable field.`)
-  await writeFile(`public/pdf/${name}`, bytes)
-  console.log(`${name}: ${input.length} -> ${bytes.length} bytes`)
+  await writeFile(`${directory}/${module}`, bytes)
+  console.log(`${module}: ${input.length} -> ${bytes.length} bytes`)
 }

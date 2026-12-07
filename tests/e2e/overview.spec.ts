@@ -8,6 +8,89 @@ import {
   selectCharacterFromHome,
 } from './helpers/startup'
 
+test('stat dialogs keep their frame and footer stable while long content scrolls', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const actor = makeCharacterFixture({ name: 'Compact stats layout' })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'compact-stat-dialogs',
+    gameData: MINIMAL_GAME_DATA,
+    characters: [actor],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await page.setViewportSize({ width: 480, height: 480 })
+
+  const stats = page.getByRole('complementary', { name: 'Manual Adjustments' })
+  for (const [name, tabs, options, field, fixedToggle, fixedField] of [
+    [
+      'Manage hit points',
+      ['Level log', 'Manual changes'],
+      'More HP options',
+      'Set maximum HP directly',
+      'Keep maximum HP fixed',
+      'Fixed maximum HP',
+    ],
+    [
+      'Manage armor class',
+      ['Manual changes'],
+      'More AC options',
+      'Set armor class directly',
+      'Keep Armor Class fixed',
+      'Fixed Armor Class',
+    ],
+    ['Manage movement', [], 'Exact movement overrides', 'Burrow'],
+  ] as const) {
+    const trigger = stats.getByRole('button', { name, exact: true })
+    await trigger.click()
+    const dialog = page.getByRole('dialog', { name, exact: true })
+    const footer = dialog.getByRole('button', { name: 'Cancel', exact: true })
+    await expect(footer).toBeInViewport()
+    await dialog.evaluate(async (element) => {
+      await Promise.all(element.getAnimations().map((animation) => animation.finished))
+    })
+    const frame = await dialog.boundingBox()
+    const footerBox = await footer.boundingBox()
+    for (const tab of tabs) {
+      await dialog.getByRole('tab', { name: tab, exact: true }).click()
+      expect(await dialog.boundingBox()).toEqual(frame)
+      expect(await footer.boundingBox()).toEqual(footerBox)
+    }
+    const placeholder = dialog.getByText('None yet.', { exact: true })
+    await expect(placeholder).toBeVisible()
+    const summary = dialog.getByText(options, { exact: true })
+    await summary.click()
+    const override = dialog.getByRole('spinbutton', { name: field, exact: true })
+    await override.scrollIntoViewIfNeeded()
+    await expect(override).toBeInViewport()
+    expect(await dialog.boundingBox()).toEqual(frame)
+    expect(await footer.boundingBox()).toEqual(footerBox)
+    await page.setViewportSize({ width: 720, height: 640 })
+    await summary.click()
+    await summary.click()
+    const scrollRange = () =>
+      override.evaluate((input) => {
+        for (let parent = input.parentElement; parent; parent = parent.parentElement) {
+          if (getComputedStyle(parent).overflowY === 'auto')
+            return parent.scrollHeight - parent.clientHeight
+        }
+        throw new Error('Missing stat dialog scroll area')
+      })
+    await expect.poll(scrollRange).toBe(0)
+    await expect(placeholder).toBeInViewport()
+    if (fixedToggle && fixedField) {
+      await dialog.getByRole('switch', { name: fixedToggle }).click()
+      await expect(dialog.getByRole('spinbutton', { name: fixedField })).toBeInViewport()
+      await expect.poll(scrollRange).toBe(0)
+    }
+    await page.setViewportSize({ width: 480, height: 480 })
+    await page.keyboard.press('Escape')
+    await expect(trigger).toBeFocused()
+  }
+})
+
 test('Overview loads live character details and saves level changes', async ({ page }) => {
   await page.setViewportSize({ width: 1672, height: 1110 })
   const actor = makeCharacterFixture({
@@ -238,7 +321,7 @@ test('Overview loads live character details and saves level changes', async ({ p
   await skills.click()
   await expect(manual.getByRole('tablist')).toHaveCount(0)
   const stats = manual
-  const names = ['Manage Hit Points', 'Manage Armor Class', 'Manage Movement']
+  const names = ['Manage hit points', 'Manage armor class', 'Manage movement']
   for (const name of names) {
     const tile = stats.getByRole('button', { name, exact: true })
     await tile.click()
@@ -422,7 +505,7 @@ test('Overview keeps setup choices and class actions reachable at different widt
   }
   const expectTabbedActions = async () => {
     await expect(manual.getByRole('tablist')).toHaveCount(0)
-    await expect(manual.getByRole('button', { name: 'Manage Hit Points' })).toBeVisible()
+    await expect(manual.getByRole('button', { name: 'Manage hit points' })).toBeVisible()
   }
 
   await selectCharacterFromHome(page, states[0].name)
@@ -518,7 +601,7 @@ test('Overview keeps setup choices and class actions reachable at different widt
     await workspace.evaluate((body) => body.scrollWidth - body.clientWidth),
   ).toBeLessThanOrEqual(1)
   const stats = manual
-  for (const name of ['Manage Hit Points', 'Manage Armor Class', 'Manage Movement']) {
+  for (const name of ['Manage hit points', 'Manage armor class', 'Manage movement']) {
     const button = stats.getByRole('button', { name })
     await expect(button).toBeVisible()
   }

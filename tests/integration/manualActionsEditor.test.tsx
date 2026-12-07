@@ -73,6 +73,8 @@ describe('Manual actions controls', () => {
       active: true,
     })
 
+    expect(screen.getByText(/Action · \+4 to hit · Test range/)).toBeTruthy()
+    expect(screen.getByText('Test description.')).toBeTruthy()
     await user.click(screen.getByRole('switch', { name: 'Disable Test maneuver' }))
     expect(useCharacterStore.getState().activeCharacter?.manualActions?.[0]?.active).toBe(false)
     await user.click(screen.getByRole('switch', { name: 'Enable Test maneuver' }))

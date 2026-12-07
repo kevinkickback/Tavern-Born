@@ -10,7 +10,7 @@ async function open(page: Page) {
   await expect(page.getByRole('region', { name: 'Level 1 options' })).toBeVisible()
   await page
     .getByRole('group', { name: 'Favored Enemy', exact: true })
-    .getByRole('button', { name: /^(Choose|Edit)$/ })
+    .getByRole('button', { name: /^(Choose|Change)$/ })
     .click()
   return page.getByRole('dialog')
 }
