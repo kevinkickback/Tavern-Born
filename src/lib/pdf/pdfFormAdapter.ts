@@ -244,9 +244,10 @@ export async function fillCharacterSheetDocument(
         onTextTruncated,
         options.paragraphsReservedForOverflow,
       )
-    if (options.templateId === '2014-official')
-      normalizeOfficial2014TextAppearances(
+    if (options.templateId === '2014-official' || options.templateId === 'dnd-beyond')
+      fitStandardTextAppearances(
         form,
+        options.templateId,
         onTextTruncated,
         options.paragraphsReservedForOverflow,
       )
@@ -417,8 +418,9 @@ function enlargeMpmbSpellAbilityModifiers(
   }
 }
 
-function normalizeOfficial2014TextAppearances(
+function fitStandardTextAppearances(
   form: ReturnType<PDFDocument['getForm']>,
+  templateId: '2014-official' | 'dnd-beyond',
   onTextTruncated?: (fieldName: string) => void,
   paragraphsReservedForOverflow?: ReadonlySet<string>,
 ) {
@@ -428,11 +430,14 @@ function normalizeOfficial2014TextAppearances(
     const widget = field.acroField.getWidgets()[0]
     if (!widget) continue
     const { width, height } = widget.getRectangle()
-    const bounds = getOfficial2014FontBounds(
-      field.getName().replace(/^SpellPage\d+__/u, ''),
-      width,
-      height,
-    )
+    const name = field.getName().replace(/^SpellPage\d+__/u, '')
+    const bounds =
+      templateId === 'dnd-beyond'
+        ? {
+            min: height < 13 ? 6 : 8,
+            max: height < 13 ? 8 : height > 23 && !field.isMultiline() ? 14 : 10,
+          }
+        : getOfficial2014FontBounds(name, width, height)
     if (!bounds) continue
     if (!field.acroField.getDefaultAppearance())
       field.acroField.setDefaultAppearance(`/${font.name} ${bounds.max} Tf 0 g`)
@@ -443,7 +448,12 @@ function normalizeOfficial2014TextAppearances(
       const multiline = field.isMultiline()
       const borderWidth = widget.getBorderStyle()?.getWidth() ?? 0
       let fitted = fitPdfText(value, font, width, height, { ...bounds, multiline }, borderWidth)
-      if (field.getName() === 'ProficienciesLang' && multiline && value.includes('\n')) {
+      if (
+        templateId === '2014-official' &&
+        name === 'ProficienciesLang' &&
+        multiline &&
+        value.includes('\n')
+      ) {
         const spaced = fitPdfText(
           value.replace(/\n/g, '\n\n'),
           font,
@@ -455,7 +465,7 @@ function normalizeOfficial2014TextAppearances(
         if (!spaced.truncated) fitted = spaced
       }
       const main =
-        fitted.truncated && field.getName() === 'Features and Traits'
+        fitted.truncated && (name === 'Features and Traits' || name.startsWith('FeaturesTraits'))
           ? withoutReservedParagraphs(value, paragraphsReservedForOverflow)
           : value
       const visible =

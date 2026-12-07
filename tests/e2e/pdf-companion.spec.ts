@@ -133,7 +133,7 @@ test('2014 MPMB export fills the active creature companion page', async ({ page 
   await ensureStartupPromptResolved(page, 'e2e-pdf-companion')
   await openCharacterFromHome(page, character.name)
   await page.getByRole('button', { name: 'Character Sheet' }).click()
-  await page.getByRole('link', { name: '5e (2014) MorePurpleMoreBetter' }).click()
+  await page.getByRole('link', { name: 'MorePurpleMoreBetter' }).click()
   await expect(page.getByText('MorePurpleMoreBetter (2014)', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Generate preview' }).click()
   await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({ timeout: 30_000 })
@@ -152,8 +152,8 @@ test('2014 MPMB export fills the active creature companion page', async ({ page 
     'Maul',
   ])
 
-  await page.getByRole('link', { name: '5e (2014) Wizards of the Coast' }).click()
-  await expect(page.getByText('Wizards of the Coast (2014)', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Official 2014' }).click()
+  await expect(page.getByTitle('Official 2014', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Optional pages', exact: true }).click()
   await expect(page.getByRole('menuitemcheckbox', { name: 'Companion pages' })).toHaveAttribute(
     'aria-checked',

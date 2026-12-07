@@ -10,6 +10,7 @@ through `dist/`; the source forms must stay outside that runtime asset directory
 | `Companion_Sheet_Form.pdf` | Unmodified user-supplied companion form |
 | `2024_Beaoudix_Character_Sheet.pdf` | Lost Loot / u/Beaoudix core form |
 | `2024_Official_Character_Sheet.pdf` | WotC artwork with the audited AcroForm overlay |
+| `DnD_Beyond_Character_Sheet.pdf` | Clean four-page Beyond layout with newly generated editable fields |
 
 Source and runtime PDFs are deliberately both tracked: sources preserve regeneration inputs, while
 runtime forms let ordinary builds run without acquiring third-party originals or PDF tooling.
@@ -22,14 +23,16 @@ From the repository root with dependencies installed (Node 24 or newer):
 ```text
 node scripts/prepare-2014-pdf-modules.mjs
 node scripts/prepare-2024-pdf-modules.mjs
+node scripts/prepare-beyond-pdf.mjs
 ```
 
-The first command splits six modules into [`public/pdf/2014/`](../../public/pdf/2014/). The
-second preserves both core pages of each 2024 layout in
-[`wotc-main.pdf`](../../public/pdf/2024/wotc-main.pdf) and
-[`beaoudix-main.pdf`](../../public/pdf/2024/beaoudix-main.pdf). Both rebuild page/form
-relationships and prune unused fonts, thumbnails, and authoring metadata. The 2024 step also
-verifies lossless image recompression. Never flatten forms, rasterize
+The first command splits the classic forms and shared supplements into six modules in
+[`public/pdf/`](../../public/pdf/). The second preserves both core pages of
+[`official-2024.pdf`](../../public/pdf/official-2024.pdf) and
+[`lost-loot.pdf`](../../public/pdf/lost-loot.pdf). Both rebuild page/form relationships and
+prune unused fonts, thumbnails, and authoring metadata. The 2024 step also verifies lossless
+image recompression. The Beyond command writes separate combat, features/equipment, profile,
+and spell assets to the same directory. Never flatten forms, rasterize
 artwork, resize images, or reduce print quality to satisfy a size budget.
 
 Run the PDF field, assembly, and saved-output tests in `tests/lib/` and the
@@ -60,6 +63,13 @@ WotC 2024 import scales the Lost Loot widget geometry, then calibrates saves, tr
 components, attunement, and coins to the official artwork. Its separate Range column adds 30
 `SpellRange_N` fields. Component widgets need the calibrated row offset to match the printed
 diamonds. Text widgets must have transparent backgrounds so they cannot erase artwork lines.
+
+To rebuild the clean Beyond source from an authorized four-page character export, run
+`node scripts/prepare-beyond-pdf.mjs --source "path/to/export.pdf"`. The importer copies the
+artwork after removing annotations, then builds new blank widgets at the audited positions.
+The spell module uses uniform rows so level headings can follow the selected character's actual
+spells and slots. The source footer states personal photocopying permission. Confirm separate
+redistribution permission before publishing this asset.
 
 ## External form contracts
 

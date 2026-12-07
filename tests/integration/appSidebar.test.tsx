@@ -210,22 +210,23 @@ describe('desktop workspace navigation', () => {
     ).toBeNull()
   })
 
-  test('offers official and custom templates under each rules edition', () => {
+  test('offers five PDF layouts together and preserves the official routes', () => {
     renderSidebar('/character-sheet/2014/official')
 
     expect(
       screen.getByRole('button', { name: 'Character Sheet' }).getAttribute('aria-current'),
     ).toBe('page')
-    expect(screen.getByText('5e (2014) Templates')).toBeTruthy()
-    expect(screen.getByText('5.5e (2024) Templates')).toBeTruthy()
-    expect(
-      screen
-        .getByRole('link', { name: '5e (2014) Wizards of the Coast' })
-        .getAttribute('aria-current'),
-    ).toBe('page')
-    expect(screen.getByRole('link', { name: '5e (2014) MorePurpleMoreBetter' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: '5.5e (2024) Wizards of the Coast' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: '5.5e (2024) Lost Loot' })).toBeTruthy()
+    expect(screen.queryByText('5e (2014) Templates')).toBeNull()
+    expect(screen.queryByText('5.5e (2024) Templates')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Official 2014' }).getAttribute('aria-current')).toBe(
+      'page',
+    )
+    expect(screen.getByRole('link', { name: 'MorePurpleMoreBetter' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Official 2024' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Lost Loot' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'D&D Beyond' }).getAttribute('href')).toBe(
+      '/character-sheet/dnd-beyond',
+    )
   })
 
   test('shows a Settings sidebar and keeps a route back to the library', async () => {

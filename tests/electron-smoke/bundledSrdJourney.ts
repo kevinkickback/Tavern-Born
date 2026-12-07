@@ -317,7 +317,7 @@ test('creates and reloads both rules generations using only the Included SRD', a
 
     await test.step('generate the revised character sheet preview', async () => {
       await page.getByRole('button', { name: 'Character Sheet' }).click()
-      await page.getByRole('link', { name: '5.5e (2024) Wizards of the Coast' }).click()
+      await page.getByRole('link', { name: 'Official 2024' }).click()
       await page.getByRole('button', { name: 'Generate preview' }).click()
       await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({
         timeout: 60_000,
@@ -593,7 +593,7 @@ test('keeps configured origin choices from Creator through both official PDFs', 
       await expect.poll(() => existsSync(pdfPath)).toBe(true)
       return (await PDFDocument.load(await readFile(pdfPath))).getForm()
     }
-    const form = await exportSheet('5.5e (2024) Wizards of the Coast', 'aarakocra.pdf', true)
+    const form = await exportSheet('Official 2024', 'aarakocra.pdf', true)
     expect(form.getTextField('Text_2').getText()).toBe('Ruined')
     expect(form.getTextField('Text_3').getText()).toBe('Aarakocra')
     expect(form.getTextField('Text_60').getText()).toMatch(
@@ -643,7 +643,7 @@ test('keeps configured origin choices from Creator through both official PDFs', 
     await expect(summary.getByText('Initiative', { exact: true }).locator('..')).toContainText(
       initiative,
     )
-    const legacyForm = await exportSheet('5e (2014) Wizards of the Coast', 'ruined-2014.pdf')
+    const legacyForm = await exportSheet('Official 2014', 'ruined-2014.pdf')
     expect(legacyForm.getTextField('Initiative').getText()).toBe(initiative)
     expect(legacyForm.getTextField('Feat+Traits').getText()).toMatch(
       /^Alert:[^\n]*\+5 bonus to initiative\./m,

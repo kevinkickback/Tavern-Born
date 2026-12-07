@@ -122,7 +122,8 @@ test.each(
   await generateFilledCharacterSheetPdf(vm, await base.save(), '2024-official', {
     text: { descriptions, overflow: 'notes' },
     pages: { notes: includeNotes, spells: false, companion: false },
-    loadNotes: async () => new Uint8Array(readFileSync('public/pdf/2014/mpmb-notes.pdf')),
+    loadNotes: async () =>
+      new Uint8Array(readFileSync('public/pdf/more-purple-more-better-notes.pdf')),
     onReport: (value) => {
       report = value
     },

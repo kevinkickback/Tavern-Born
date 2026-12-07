@@ -16,6 +16,11 @@ export const CHARACTER_SHEET_CAPACITIES = {
   '2014-official': {
     weapons: 3,
   },
+  'dnd-beyond': {
+    weapons: 6,
+    equipment: 26,
+    attunements: 3,
+  },
   '2024': {
     weapons: 6,
     spells: 30,

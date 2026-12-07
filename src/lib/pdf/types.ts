@@ -3,12 +3,16 @@ import type { AbilityName } from '@/types/character'
 export type CharacterSheetEdition = '2014' | '2024'
 type CharacterSheetVariant = 'official' | 'custom'
 
-export type CharacterSheetTemplateId = `${CharacterSheetEdition}-${CharacterSheetVariant}`
+export type CharacterSheetTemplateId =
+  | `${CharacterSheetEdition}-${CharacterSheetVariant}`
+  | 'dnd-beyond'
+
+export type SpellSheetStyle = 'built-in' | 'official-2014' | 'dnd-beyond'
 
 type CharacterSheetMappingId = CharacterSheetTemplateId
 export type CharacterSheetCleanupProfile = 'standard' | 'mpmb-2014'
 
-type OptionalCharacterSheetPageId = 'spells' | 'companion' | 'notes'
+type OptionalCharacterSheetPageId = 'features' | 'profile' | 'spells' | 'companion' | 'notes'
 export type CharacterSheetPageOptions = Partial<Record<OptionalCharacterSheetPageId, boolean>>
 
 export type SheetContentChoices = Partial<Record<string, string[]>>
@@ -18,6 +22,7 @@ export interface SheetPresentationOptions {
   overflow?: 'notes' | 'ellipsis'
   images?: SheetImageMode
   spellLayout?: 'standard' | 'combined'
+  spellSheetStyle?: SpellSheetStyle
   combinedSpellcastingAbility?: AbilityName
 }
 export const DEFAULT_SHEET_PRESENTATION_OPTIONS = {
@@ -25,7 +30,9 @@ export const DEFAULT_SHEET_PRESENTATION_OPTIONS = {
   overflow: 'ellipsis',
   images: 'color',
   spellLayout: 'standard',
-} as const satisfies Required<Omit<SheetPresentationOptions, 'combinedSpellcastingAbility'>>
+} as const satisfies Required<
+  Omit<SheetPresentationOptions, 'combinedSpellcastingAbility' | 'spellSheetStyle'>
+>
 export interface SheetOverflowSection {
   id: string
   title: string
@@ -49,7 +56,7 @@ interface CharacterSheetAttribution {
 
 export interface CharacterSheetTemplate {
   id: CharacterSheetTemplateId
-  edition: CharacterSheetEdition
+  edition?: CharacterSheetEdition
   variant: CharacterSheetVariant
   editionLabel: string
   name: string

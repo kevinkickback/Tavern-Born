@@ -23,13 +23,13 @@ const TEMPLATE_CASES: Record<'2014' | '2024', readonly TemplateCase[]> = {
   '2014': [
     {
       id: '2014-official',
-      accessibleName: '5e (2014) Wizards of the Coast',
+      accessibleName: 'Official 2014',
       expectedFileName: 'Full-Coverage Test Character (2014).pdf',
       expectedPageCount: 4,
     },
     {
       id: '2014-custom',
-      accessibleName: '5e (2014) MorePurpleMoreBetter',
+      accessibleName: 'MorePurpleMoreBetter',
       expectedFileName: 'Full-Coverage Test Character (2014).pdf',
       expectedPageCount: 7,
     },
@@ -37,13 +37,13 @@ const TEMPLATE_CASES: Record<'2014' | '2024', readonly TemplateCase[]> = {
   '2024': [
     {
       id: '2024-official',
-      accessibleName: '5.5e (2024) Wizards of the Coast',
+      accessibleName: 'Official 2024',
       expectedFileName: 'Full-Coverage Test Character (2024).pdf',
       expectedPageCount: 2,
     },
     {
       id: '2024-custom',
-      accessibleName: '5.5e (2024) Lost Loot',
+      accessibleName: 'Lost Loot',
       expectedFileName: 'Full-Coverage Test Character (2024).pdf',
       expectedPageCount: 2,
     },
@@ -231,7 +231,7 @@ test('MPMB preview and download honor the three image modes', async ({ page }, i
   await selectCharacterFromHome(page, character.name)
   await page.goto('/#/character-sheet/2014/custom')
 
-  const template = await PDFDocument.load(fs.readFileSync('public/pdf/2014/mpmb-main.pdf'))
+  const template = await PDFDocument.load(fs.readFileSync('public/pdf/more-purple-more-better.pdf'))
   const bounds = template.getPage(3).getSize()
   const centers = ['Portrait', 'Symbol'].map((name) => {
     const { x, y, width, height } = template
@@ -390,6 +390,75 @@ for (const edition of ['2014', '2024'] as const) {
     await expect(ability).toHaveText('Intelligence')
   })
 }
+
+test('@focused chooses Beyond pages and remembers the standalone spell sheet', async ({
+  page,
+}, info) => {
+  const fixture = characterPersistenceSchema.parse(
+    JSON.parse(fs.readFileSync('tests/fixtures/equipment-e2e.tbc', 'utf8')),
+  )
+  const character = characterPersistenceSchema.parse({
+    ...fixture,
+    name: 'Beyond Preview',
+    originSystem: '2024',
+    details: { ...fixture.details, playerName: 'Table Player', backstory: 'A new beginning.' },
+  })
+  const sourcePath = 'e2e-pdf-beyond'
+  await page.goto('/')
+  await seedAppState(page, { sourcePath, characters: [character] })
+  await page.reload()
+  await ensureStartupPromptResolved(page, sourcePath)
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('button', { name: 'Character Sheet' }).click()
+  await page.getByRole('link', { name: 'D&D Beyond' }).click()
+  await expect(page.getByText('Different from character ruleset', { exact: true })).toHaveCount(0)
+  const pagesButton = page.getByRole('button', { name: 'Optional pages' })
+  const toggle = async (name: string, previous: boolean) => {
+    await pagesButton.click()
+    const option = page.getByRole('menuitemcheckbox', { name })
+    await expect(option).toHaveAttribute('aria-checked', String(previous))
+    await option.click()
+    await page.keyboard.press('Escape')
+  }
+  const download = async (name: string) => {
+    await page.getByRole('button', { name: 'Generate preview' }).click()
+    await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({ timeout: 45_000 })
+    await expect(page.getByText('Rendering preview…')).toHaveCount(0, { timeout: 45_000 })
+    const result = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Download PDF' }).click()
+    const file = info.outputPath(name)
+    await (await result).saveAs(file)
+    return PDFDocument.load(fs.readFileSync(file))
+  }
+  await pagesButton.click()
+  const spells = page.getByRole('menuitemcheckbox', { name: 'Spellcasting pages' })
+  if ((await spells.getAttribute('aria-checked')) === 'false') await spells.click()
+  await page.keyboard.press('Escape')
+  const all = await download('beyond-all.pdf')
+  expect(all.getForm().getTextField('PLAYER NAME').getText()).toBe('Table Player')
+  expect(all.getForm().getTextField('Backstory').getText()).toBe('A new beginning.')
+  expect(all.getForm().getFieldMaybe('spellCastingClass0')).toBeDefined()
+  await toggle('Features and equipment', true)
+  await toggle('Character details', true)
+
+  const customize = page.getByRole('button', { name: 'Customize PDF' })
+  const style = page.getByRole('combobox', { name: 'Spell sheet' })
+  await customize.click()
+  await expect(style).toHaveText('D&D Beyond')
+  await style.click()
+  await page.getByRole('option', { name: 'Official 2014' }).click()
+  await page.getByRole('button', { name: 'Done' }).click()
+  const alternate = await download('beyond-with-official-spells.pdf')
+  expect(alternate.getForm().getFieldMaybe('CharacterName2')).toBeUndefined()
+  expect(alternate.getForm().getFieldMaybe('Backstory')).toBeUndefined()
+  expect(alternate.getForm().getFieldMaybe('spellCastingClass0')).toBeUndefined()
+  expect(alternate.getForm().getFieldMaybe('Spellcasting Class 2')).toBeDefined()
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.goto('/#/character-sheet/dnd-beyond')
+  await customize.click()
+  await expect(style).toHaveText('Official 2014')
+})
 
 test('@focused exports every official and custom character-sheet template', async ({
   page,

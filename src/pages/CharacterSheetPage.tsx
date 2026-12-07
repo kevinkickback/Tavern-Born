@@ -47,7 +47,7 @@ import {
   type CharacterSheetSupplementBytes,
   createPdfAssetLoader,
   getCharacterSheetAssetPlan,
-  PDF_2014_ASSETS,
+  PDF_PAGE_ASSETS,
 } from '@/lib/pdf/characterSheetAssets'
 import { getOptionalCharacterSheetPages } from '@/lib/pdf/characterSheetPages'
 import {
@@ -57,6 +57,7 @@ import {
   getCharacterSheetTemplate,
   projectCharacterSheetViewModel,
 } from '@/lib/pdf/characterSheetPdf'
+import { resolveSpellSheetStyle } from '@/lib/pdf/characterSheetTemplates'
 import { getPdfExportPreflight, getPdfPreviewNotes } from '@/lib/pdf/exportPreflight'
 import { isCombinedSpellOverflow, planSheetContent } from '@/lib/pdf/sheetContent'
 import {
@@ -176,18 +177,28 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
   const textOptions: SheetPresentationOptions =
     preferences[selectionContext]?.text ?? DEFAULT_SHEET_PRESENTATION_OPTIONS
   const { spellLayout, combinedSpellcastingAbility } = textOptions
+  const spellSheetStyle = resolveSpellSheetStyle(templateId, textOptions.spellSheetStyle)
   const contentPlan = useMemo(
     () =>
       viewModel
         ? planSheetContent(viewModel, templateId, contentChoices, pageChoices, {
             spellLayout,
             combinedSpellcastingAbility,
+            spellSheetStyle,
           })
         : null,
-    [viewModel, templateId, contentChoices, pageChoices, spellLayout, combinedSpellcastingAbility],
+    [
+      viewModel,
+      templateId,
+      contentChoices,
+      pageChoices,
+      spellLayout,
+      combinedSpellcastingAbility,
+      spellSheetStyle,
+    ],
   )
   const baseOptionalPages = viewModel
-    ? getOptionalCharacterSheetPages(viewModel, templateId, pageChoices)
+    ? getOptionalCharacterSheetPages(viewModel, templateId, pageChoices, spellSheetStyle)
     : []
   const pageKey = JSON.stringify([pageChoices, contentChoices, textOptions])
   const pagesHintPosition = useAnchoredHintPosition({
@@ -247,6 +258,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
               pageChoices,
               currentPreview?.report,
               textOptions.spellLayout === 'combined' ? contentPlan?.viewModel : undefined,
+              spellSheetStyle,
             ),
             textOptions.images,
           )
@@ -259,6 +271,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
       pageChoices,
       currentPreview,
       contentPlan,
+      spellSheetStyle,
       textOptions.images,
       textOptions.spellLayout,
     ],
@@ -276,7 +289,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
       setIsGenerating(true)
       setErrorMessage(null)
 
-      const plan = getCharacterSheetAssetPlan(viewModel, templateId, pageChoices)
+      const plan = getCharacterSheetAssetPlan(viewModel, templateId, pageChoices, spellSheetStyle)
       const loaded = await Promise.all(
         plan.map(async (part) => ({ id: part.id, bytes: await loadPdfAsset(part.path) })),
       )
@@ -296,7 +309,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
           supplements,
           content: contentChoices,
           text: textOptions,
-          loadNotes: () => loadPdfAsset(PDF_2014_ASSETS.notes),
+          loadNotes: () => loadPdfAsset(PDF_PAGE_ASSETS.notes),
           onReport: (result) => {
             report = result
           },
@@ -324,7 +337,16 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
     } finally {
       if (!handle.canceled) setIsGenerating(false)
     }
-  }, [character, templateId, viewModel, pageChoices, pageKey, contentChoices, textOptions])
+  }, [
+    character,
+    templateId,
+    viewModel,
+    pageChoices,
+    pageKey,
+    contentChoices,
+    textOptions,
+    spellSheetStyle,
+  ])
 
   const handleDownload = () => {
     if (!pdfBytes || isGenerating) return
@@ -357,7 +379,8 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
     return <NoCharCard icon={<FilePdf weight="duotone" />} noun="generate a character sheet PDF" />
   }
 
-  const rulesetMismatch = character.originSystem !== selectedTemplate.edition
+  const rulesetMismatch =
+    selectedTemplate.edition && character.originSystem !== selectedTemplate.edition
   return (
     <WorkspacePage>
       <WorkspacePaneHeader
@@ -549,10 +572,11 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
         supportsImages={
           !!(selectedTemplate.portraitFieldName || selectedTemplate.organizationImageFieldName)
         }
-        spellLayoutEdition={
-          viewModel && (viewModel.spellcastingSources.length > 0 || viewModel.spellRows.length > 0)
-            ? selectedTemplate.edition
-            : undefined
+        spellSheetStyle={spellSheetStyle}
+        supportsBuiltInSpells={selectedTemplate.edition === '2024'}
+        showSpellLayout={
+          !!viewModel &&
+          (viewModel.spellcastingSources.length > 0 || viewModel.spellRows.length > 0)
         }
         spellcastingAbilities={contentPlan?.spellcastingAbilities ?? []}
         onTextChange={(text) => {

@@ -9,9 +9,7 @@ describe('bundled file URLs', () => {
     expect(getBundledFileUrl('/assets/images/ui/logo.png', './')).toBe(
       './assets/images/ui/logo.png',
     )
-    expect(getBundledFileUrl('pdf/2024/beaoudix-main.pdf', './')).toBe(
-      './pdf/2024/beaoudix-main.pdf',
-    )
+    expect(getBundledFileUrl('pdf/lost-loot.pdf', './')).toBe('./pdf/lost-loot.pdf')
     expect(getClassIconUrl(' Wizard ', './')).toBe('./assets/images/ui/icons/wizard.svg')
     expect(resolvePortraitSrc('/assets/images/characters/portrait.jpg', './')).toBe(
       './assets/images/characters/portrait.jpg',
