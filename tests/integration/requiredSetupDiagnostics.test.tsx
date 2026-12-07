@@ -21,6 +21,8 @@ import { BuildChoicesPage } from '@/pages/build/choices/BuildChoicesPage'
 import { BuildClassPage } from '@/pages/build/class/ClassPage'
 import { useClassChoiceController } from '@/pages/build/class/hooks/useClassChoiceController'
 import { BuildOverviewPage } from '@/pages/build/overview/OverviewPage'
+// Browser coverage exercises the cold import. These tests start from the mounted controls.
+import '@/pages/build/overview/OverviewSections'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Class5e, ClassFeature } from '@/types/5etools'
