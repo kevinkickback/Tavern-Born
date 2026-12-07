@@ -21,9 +21,9 @@ export const CHARACTER_SHEET_TEMPLATES = [
     optionalPages: [
       {
         id: 'spells',
-        label: 'Spellcasting pages',
+        label: 'Spellcasting page',
       },
-      { id: 'companion', label: 'Companion pages' },
+      { id: 'companion', label: 'Companion page' },
       { id: 'notes', label: 'Notes page' },
     ],
     attribution: {
@@ -44,7 +44,7 @@ export const CHARACTER_SHEET_TEMPLATES = [
     portraitFieldName: 'Portrait',
     organizationImageFieldName: 'Symbol',
     optionalPages: [
-      { id: 'spells', label: 'Spellcasting pages' },
+      { id: 'spells', label: 'Spellcasting page' },
       {
         id: 'companion',
         label: 'Companion page',
@@ -73,7 +73,7 @@ export const CHARACTER_SHEET_TEMPLATES = [
     mappingId: '2024-official',
     cleanupProfile: 'standard',
     optionalPages: [
-      { id: 'companion', label: 'Companion pages' },
+      { id: 'companion', label: 'Companion page' },
       { id: 'notes', label: 'Notes page' },
     ],
     attribution: {
@@ -92,7 +92,7 @@ export const CHARACTER_SHEET_TEMPLATES = [
     mappingId: '2024-custom',
     cleanupProfile: 'standard',
     optionalPages: [
-      { id: 'companion', label: 'Companion pages' },
+      { id: 'companion', label: 'Companion page' },
       { id: 'notes', label: 'Notes page' },
     ],
     attribution: {
@@ -113,8 +113,8 @@ export const CHARACTER_SHEET_TEMPLATES = [
     cleanupProfile: 'standard',
     portraitFieldName: 'CHARACTER IMAGE',
     optionalPages: [
-      { id: 'spells', label: 'Spellcasting pages' },
-      { id: 'companion', label: 'Companion pages' },
+      { id: 'spells', label: 'Spellcasting page' },
+      { id: 'companion', label: 'Companion page' },
       { id: 'notes', label: 'Notes page' },
     ],
     attribution: {

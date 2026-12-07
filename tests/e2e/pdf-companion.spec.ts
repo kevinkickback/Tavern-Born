@@ -155,7 +155,7 @@ test('2014 MPMB export fills the active creature companion page', async ({ page 
   await page.getByRole('link', { name: 'Official 2014' }).click()
   await expect(page.getByTitle('Official 2014', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Optional pages', exact: true }).click()
-  await expect(page.getByRole('menuitemcheckbox', { name: 'Companion pages' })).toHaveAttribute(
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Companion page' })).toHaveAttribute(
     'aria-checked',
     'true',
   )

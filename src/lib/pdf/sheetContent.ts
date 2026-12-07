@@ -324,7 +324,12 @@ export function planSheetContent(
         text: unknown.map((row) => row.name + ' — spell level unknown').join('\n'),
       })
   }
-  const castingLimit = builtInSpells ? 1 : mpmb ? 2 : combined ? 1 : Infinity
+  const castingLimit =
+    builtInSpells || (!mpmb && combined && spellSheetStyle === 'dnd-beyond')
+      ? 1
+      : mpmb
+        ? 2
+        : Infinity
   if (spellcastingSources.length > castingLimit)
     overflow.push({
       id: 'capacity:spellcasting-profiles',

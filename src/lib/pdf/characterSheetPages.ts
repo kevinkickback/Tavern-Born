@@ -32,7 +32,7 @@ export function getOptionalCharacterSheetPages(
   const pages =
     template.edition === '2024' &&
     resolveSpellSheetStyle(templateId, spellSheetStyle) !== 'built-in'
-      ? [{ id: 'spells' as const, label: 'Spellcasting pages' }, ...options]
+      ? [{ id: 'spells' as const, label: 'Spellcasting page' }, ...options]
       : options
   return pages.map((page) => ({
     ...page,

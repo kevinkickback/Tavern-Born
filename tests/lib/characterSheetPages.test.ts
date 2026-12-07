@@ -40,6 +40,26 @@ describe('optional PDF pages', () => {
     const vm = blank()
     vm.character.details.backstory = 'A quiet history.'
     vm.backstorySummary = 'A quiet history.'
+    vm.proficienciesSummary = 'Languages: Common'
+    vm.racialTraitsSummary = 'Shared trait text.'
+    vm.actions = [
+      {
+        id: 'example-bonus-action',
+        name: 'Step Aside',
+        kind: 'bonus-action',
+        description: 'Move five feet.',
+        source: { kind: 'manual', name: 'Step Aside' },
+        active: true,
+      },
+      {
+        id: 'example-reaction',
+        name: 'Stand Fast',
+        kind: 'reaction',
+        description: 'Stay where you are.',
+        source: { kind: 'manual', name: 'Stand Fast' },
+        active: true,
+      },
+    ]
     vm.spellRows = Array.from({ length: 48 }, (_, index) => ({
       id: `spell-${index}`,
       name: `Test Spell ${index + 1}`,
@@ -95,8 +115,17 @@ describe('optional PDF pages', () => {
     )
     const form = doc.getForm()
     expect(doc.getPageCount()).toBe(5)
+    expect(form.getTextField('ProficienciesLang').getText()).toBe('Languages: Common')
+    expect(form.getTextField('Actions1').getText()).toBe(
+      'Step Aside (Bonus Action): Move five feet',
+    )
+    expect(form.getTextField('Actions2').getText()).toBe(
+      'Stand Fast (Reaction): Stay where you are',
+    )
     expect(form.getTextField('CharacterName2').getText()).toBe('Optional Pages')
+    expect(form.getTextField('FeaturesTraits1').getText()).toBe('Shared trait text.')
     expect(form.getTextField('Backstory').getText()).toBe('A quiet history.')
+    expect(form.getTextField('spellName0').getText()).toBe('Level 1')
     expect(form.getTextField('spellSource0').getText()).toBe('1/4 slots expended')
     expect(form.getTextField('spellPrepared1').getText()).toBe('X')
     expect(form.getTextField('spellCastingTime1').getText()).toBe('1BA')
@@ -107,6 +136,7 @@ describe('optional PDF pages', () => {
     expect(form.getTextField('spellSaveHit2').getText()).toBe('INT')
     expect(form.getTextField('spellNotes2').getText()).toBe('Wizard: INT 17, Warlock: INT 15')
     expect(form.getTextField('spellPage1').getText()).toBe('PHB 100')
+    expect(form.getTextField('SpellPage2__spellName0').getText()).toBe('Level 1 (continued)')
     expect(form.getTextField('SpellPage2__spellName2').getText()).toBe('Test Spell 48')
     expect(form.getTextField('Pact Magic Level 2 Expended').getText()).toBe('1')
     expect(form.getTextField('Pact Magic Level 2 Expended').acroField.getWidgets()[0].P()).toBe(

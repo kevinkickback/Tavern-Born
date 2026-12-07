@@ -340,7 +340,7 @@ test('Save & switch retries a failed spell edit and keeps it in the reopened app
   expect(contentsByCaster('Sorcerer')).not.toContain('Magic Missile')
   await page.getByRole('button', { name: 'Customize PDF' }).click()
   const settings = page.getByRole('dialog', { name: 'Customize PDF' })
-  await settings.getByRole('combobox', { name: 'Spell layout' }).click()
+  await settings.getByRole('combobox', { name: 'Spell Page Layout' }).click()
   await page.getByRole('option', { name: 'Combined spell page' }).click()
   await settings.getByRole('combobox', { name: 'Spellcasting ability' }).click()
   await page.getByRole('option', { name: 'Intelligence', exact: true }).click()

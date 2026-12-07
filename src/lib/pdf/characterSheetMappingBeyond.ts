@@ -12,8 +12,6 @@ import {
 import { formatSheetResource } from './classResourceSheetRules'
 import type { CharacterSheetFieldMap } from './types'
 
-const header = (label: string) => `=== ${label.toUpperCase()} ===`
-const section = (label: string, value: string) => (value.trim() ? `${header(label)}\n${value}` : '')
 const abilityLabel = (ability: string) => ability[0].toUpperCase() + ability.slice(1)
 const skillFields: Record<string, string> = {
   'animal handling': 'Animal',
@@ -44,6 +42,12 @@ const castingTimeUnits: Record<string, string> = {
   hour: 'h',
   day: 'd',
 }
+const actionTimings = {
+  action: 'Action',
+  'bonus-action': 'Bonus Action',
+  reaction: 'Reaction',
+  special: 'Special',
+} as const
 
 function compactCastingTime(value: string) {
   if (/^ritual(?: only)?$/iu.test(value)) return 'Rit.'
@@ -66,10 +70,12 @@ function identity(vm: CharacterSheetViewModel, suffix = '') {
 
 function mapBeyondCombat(vm: CharacterSheetViewModel): CharacterSheetFieldMap {
   const { character } = vm
-  const byTiming = (kind: 'action' | 'bonus-action' | 'reaction' | 'special') =>
+  const byTiming = (kind: keyof typeof actionTimings) =>
     vm.actions
       .filter((action) => action.kind === kind && action.active)
-      .map((action) => formatActionEntry(action, true))
+      .map((action) =>
+        formatActionEntry({ ...action, name: `${action.name} (${actionTimings[kind]})` }, true),
+      )
       .join('\n\n')
   const textFields: Record<string, string> = {
     ...identity(vm),
@@ -87,23 +93,9 @@ function mapBeyondCombat(vm: CharacterSheetViewModel): CharacterSheetFieldMap {
     HD: `${getHitDiceUsedTotal(character.hitDiceUsed)} used`,
     AdditionalSenses: vm.visionSummary,
     Defenses: vm.defensiveTraits.join('\n'),
-    ProficienciesLang: [
-      section('Armor', character.proficiencies.armor.join(', ')),
-      section('Weapons', character.proficiencies.weapons.join(', ')),
-      section('Tools', vm.toolProficiencies.join(', ')),
-      section('Languages', vm.languagesSummary),
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
-    Actions1: [
-      section('Actions', byTiming('action')),
-      section('Bonus Actions', byTiming('bonus-action')),
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
-    Actions2: [section('Reactions', byTiming('reaction')), section('Special', byTiming('special'))]
-      .filter(Boolean)
-      .join('\n\n'),
+    ProficienciesLang: vm.proficienciesSummary,
+    Actions1: [byTiming('action'), byTiming('bonus-action')].filter(Boolean).join('\n\n'),
+    Actions2: [byTiming('reaction'), byTiming('special')].filter(Boolean).join('\n\n'),
   }
   const checkboxFields: Record<string, boolean> = { Inspiration: !!character.inspiration }
   for (const [index, skill] of ['perception', 'insight', 'investigation'].entries()) {
@@ -154,19 +146,11 @@ function mapBeyondFeatures(vm: CharacterSheetViewModel): CharacterSheetFieldMap 
     .map((row) => formatSheetResource(row, vm.classResourceRows, true))
     .join('\n')
   const paragraphs = [
-    section(
-      'Class features',
-      [resources, vm.classFeaturesSummary2014].filter(Boolean).join('\n\n'),
-    ),
-    section(
-      vm.character.originSystem === '2014' ? 'Racial traits' : 'Species traits',
-      vm.racialTraitsSummary,
-    ),
-    section(
-      'Background',
-      [vm.backgroundFeature.name, vm.backgroundFeature.description].filter(Boolean).join('\n'),
-    ),
-    section('Feats', vm.featsSummary),
+    resources,
+    vm.classFeaturesSummary2014,
+    vm.racialTraitsSummary,
+    [vm.backgroundFeature.name, vm.backgroundFeature.description].filter(Boolean).join('\n'),
+    vm.featsSummary,
   ]
     .filter(Boolean)
     .join('\n\n')
@@ -322,7 +306,7 @@ export function mapBeyondSpellPages(vm: CharacterSheetViewModel): CharacterSheet
       if (!rows.length && !slot?.max) continue
       const title = level === 0 ? 'Cantrips' : `Level ${level}`
       const heading = (continued = false) => {
-        textFields[`spellName${row}`] = header(continued ? `${title} (continued)` : title)
+        textFields[`spellName${row}`] = continued ? `${title} (continued)` : title
         textFields[`spellSource${row}`] = slot?.max ? `${slot.used}/${slot.max} slots expended` : ''
         row++
       }

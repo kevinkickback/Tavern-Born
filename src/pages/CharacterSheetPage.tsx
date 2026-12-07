@@ -379,8 +379,6 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
     return <NoCharCard icon={<FilePdf weight="duotone" />} noun="generate a character sheet PDF" />
   }
 
-  const rulesetMismatch =
-    selectedTemplate.edition && character.originSystem !== selectedTemplate.edition
   return (
     <WorkspacePage>
       <WorkspacePaneHeader
@@ -392,12 +390,14 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
           {selectedTemplate.name}
         </p>
 
-        {rulesetMismatch && (
-          <Badge variant="outline" className="ml-2 h-6 shrink-0 gap-1.5 text-warning-foreground">
-            <Warning className="size-3.5" />
-            Different from character ruleset
-          </Badge>
-        )}
+        <Badge
+          variant={selectedTemplate.edition ? `edition-${selectedTemplate.edition}` : 'outline'}
+          className="h-6"
+        >
+          {selectedTemplate.edition
+            ? `Designed for ${selectedTemplate.editionLabel}`
+            : 'Designed for both editions'}
+        </Badge>
 
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           <Button

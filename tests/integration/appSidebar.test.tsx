@@ -217,7 +217,7 @@ describe('desktop workspace navigation', () => {
       screen.getByRole('button', { name: 'Character Sheet' }).getAttribute('aria-current'),
     ).toBe('page')
     const navigation = screen.getByRole('complementary', { name: 'Character Sheet navigation' })
-    expect(within(navigation).getByText('Template', { exact: true })).toBeTruthy()
+    expect(within(navigation).getByText('Templates', { exact: true })).toBeTruthy()
     expect(screen.queryByText('5e (2014) Templates')).toBeNull()
     expect(screen.queryByText('5.5e (2024) Templates')).toBeNull()
     expect(screen.getByRole('link', { name: 'Official 2014' }).getAttribute('aria-current')).toBe(

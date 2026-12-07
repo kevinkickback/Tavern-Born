@@ -165,11 +165,11 @@ export function SheetContentDialog({
               />
             )}
             <SheetOption<SpellSheetStyle>
-              label="Spell sheet"
+              label="Spell Sheet Design"
               description={
                 supportsBuiltInSpells
-                  ? 'Standalone sheets leave the built-in spell list blank.'
-                  : 'Choose the form used for spellcasting pages.'
+                  ? 'Choose a design. Standalone sheets leave the built-in spell list blank.'
+                  : 'Choose the design for your spellcasting page.'
               }
               value={spellSheetStyle}
               choices={[
@@ -181,14 +181,8 @@ export function SheetContentDialog({
             />
             {showSpellLayout && (
               <SheetOption
-                label="Spell layout"
-                description={
-                  spellSheetStyle === 'dnd-beyond'
-                    ? 'Combined groups all casting sources and tracks Pact Magic separately.'
-                    : separateSpellPages
-                      ? 'Combined puts spells on one page and tracks Pact Magic separately.'
-                      : 'Combined includes unprepared spells and tracks Pact Magic separately.'
-                }
+                label="Spell Page Layout"
+                description="Combined puts spells from different sources on the same page."
                 value={text.spellLayout ?? DEFAULT_SHEET_PRESENTATION_OPTIONS.spellLayout}
                 choices={[
                   [
