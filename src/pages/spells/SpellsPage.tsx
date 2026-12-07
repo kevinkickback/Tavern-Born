@@ -310,6 +310,7 @@ export function SpellsPage() {
                   entry,
                   spell,
                   context ?? {},
+                  { castingFeature: daily.declaration.feature.name },
                 ))),
       )
       map.set(

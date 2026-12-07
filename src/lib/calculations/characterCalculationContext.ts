@@ -96,6 +96,7 @@ import {
   projectEpicBoonSlots,
   withoutEpicBoonSelection,
 } from '@/lib/character/epicBoonSlots'
+import { createFeatSpellListExpansionLookup } from '@/lib/character/featSpellListExpansion'
 import { getFighterStylePair } from '@/lib/character/fighterStyleChoices'
 import {
   applySpellbookSpecialtyPreparation,
@@ -543,10 +544,15 @@ export function createCharacterCalculationContext(
     spellsByKey: primaryLookups.spellsByKey,
     rawSpellsByKey: rawLookups.spellsByKey,
   })
+  const currentFeats =
+    primaryLookups.featExpertiseFeats ??
+    primaryLookups.classChoiceFeatureCatalogs?.featExpertiseFeats ??
+    Object.values(primaryLookups.featsByKey ?? {})
   const managedSpellContext = {
     catalogs: primaryLookups.classChoiceFeatureCatalogs,
     spellsByKey: primaryLookups.spellsByKey,
     oathSpellSourceByKey: rawLookups.spellsByKey,
+    featSpellListExpansions: createFeatSpellListExpansionLookup(currentFeats, primaryLookups),
     classicSpellReprints:
       character.originSystem === '2024' &&
       character.classProgression.some(
@@ -575,10 +581,6 @@ export function createCharacterCalculationContext(
       primaryLookups,
     ),
   }
-  const currentFeats =
-    primaryLookups.featExpertiseFeats ??
-    primaryLookups.classChoiceFeatureCatalogs?.featExpertiseFeats ??
-    Object.values(primaryLookups.featsByKey ?? {})
   character = refreshRevisedHumanFeatState(
     character,
     managedSpellContext.currentRaceResolution?.parentRace,

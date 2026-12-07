@@ -1566,6 +1566,78 @@ test('Mark of Healing keeps its selectable casting ability and both earned spell
   }
 })
 
+test('a House Jorasco heir prepares Healing Word through Paladin before choosing a feat ability', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const paladin = parseClassDocument(read('class/class-paladin'), 'class/class-paladin.json')
+  const feats = parseFeats(read('feats')).filter(
+    ({ name, source }) => name === 'Mark of Healing' && source === 'EFA',
+  )
+  const background = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).find(
+    ({ name, source }) => name === 'House Jorasco Heir' && source === 'EFA',
+  )!
+  const spells = parseSpells(
+    read('spells/spells-xphb').spell.filter(
+      ({ name }: { name: string }) => name === 'Healing Word',
+    ),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const base = makeCharacterFixture({
+    name: 'House Jorasco Paladin',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'EFA'],
+    classProgression: [{ name: 'Paladin', source: 'XPHB', levels: 1 }],
+  })
+  const actor = applyCharacterCommandResult(
+    base,
+    applyBackgroundSelectionCommand(base, base.provenance, background, [], new Map()),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'eberron-casting-list',
+    characters: [actor],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      classes: paladin.classes as Class5e[],
+      classFeatures: paladin.classFeatures as ClassFeature[],
+      classCastingSources: paladin.classCastingSources,
+      backgrounds: [background],
+      feats,
+      spells,
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+        {
+          abbreviation: 'EFA',
+          name: 'Eberron: Forge of the Artificer',
+          group: 'setting',
+          year: 2025,
+        },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await page.goto('/#/spells')
+  const row = page.getByRole('listitem').filter({
+    has: page.getByRole('button', { name: 'Healing Word', exact: true }),
+  })
+  await row.getByTitle('Not prepared — click to prepare').click()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.fixedFeatOptions).toBeUndefined()
+  expect(
+    saved.spells.spellProfiles.find(({ className }) => className === 'Paladin')?.preparedSpells,
+  ).toContain('Healing Word|XPHB')
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await page.goto('/#/spells')
+  await expect(row.getByTitle('Prepared — click to unprepare')).toBeVisible()
+})
+
 test('Magic Connoisseur chooses the exact Magic Initiate copy in Feats', async ({ page }) => {
   test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
   const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))

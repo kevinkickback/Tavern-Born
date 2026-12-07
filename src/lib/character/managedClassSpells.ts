@@ -410,6 +410,8 @@ function hasDefaultManagedSpellRoute(
       owner: slot[0],
       requestedTarget: slot[2],
       expandedAtGain: state.expandedAtGain,
+      castingFeature: state.authority.declaration.feature.name,
+      acquisitionLevel: slot[3],
     }) ||
     (state.secrets === 'xphb' && hasBardMagicalSecretsRoute(character, spell, state.secrets))
   )

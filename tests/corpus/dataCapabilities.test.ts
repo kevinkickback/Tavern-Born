@@ -16,6 +16,7 @@ import { getClassicFixedBackgroundFeat } from '@/lib/5etools/classicBackgroundFe
 import { findLayerDependencyIssues, loadGameDataSourceStack } from '@/lib/5etools/contentLayers'
 import { getCoreFeatSpellRule } from '@/lib/5etools/coreFeatSpellRules'
 import { FiveEToolsDataLoader } from '@/lib/5etools/dataLoader'
+import { getFeatSpellListExpansion } from '@/lib/5etools/featSpellListExpansion'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { getItemRulesEntries } from '@/lib/5etools/itemTypeEntries'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
@@ -83,6 +84,7 @@ import { getFeatProficiencyPickerPools } from '@/lib/character/featProficiencyCh
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
 import { getFightingInitiateOptions } from '@/lib/character/fightingInitiate'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
+import { getManagedClassSpellPool } from '@/lib/character/managedClassSpells'
 import { getMartialAdeptOptions } from '@/lib/character/martialAdept'
 import { getMetamagicAdeptOptions } from '@/lib/character/metamagicAdept'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
@@ -654,6 +656,172 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     )
     expect(getCoreFeatSpellRule({ ...feat, entries: JSON.parse(altered) })).toBeUndefined()
   }, 20000)
+
+  it('adds a background Dragonmark spell to each earned casting list independently of feat setup', () => {
+    const allowedSources = ['XPHB', 'EFA']
+    const catalog = filterCharacterGameData(gameData, { originSystem: '2024', allowedSources })
+    const lookups = {
+      ...buildGameDataLookups(catalog),
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(catalog),
+    }
+    const background = catalog.backgrounds.find(
+      ({ name, source }) => name === 'House Jorasco Heir' && source === 'EFA',
+    )!
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources,
+      classProgression: [
+        { name: 'Paladin', source: 'XPHB', levels: 1 },
+        { name: 'Warlock', source: 'XPHB', levels: 2 },
+      ],
+    })
+    const calculate = (character: Character) =>
+      createCharacterCalculationContext(character, lookups, gameData.lookups)
+    const useBackground = (character: Character, selected: typeof background) =>
+      applyCharacterCommandResult(
+        character,
+        applyBackgroundSelectionCommand(
+          character,
+          character.provenance,
+          selected,
+          [],
+          lookups.itemLookup,
+        ),
+      )
+    const actor = useBackground(base, background)
+    const paladin = toClassProfileId('Paladin', 'XPHB')
+    const pactSlot = getManagedClassSpellSlots(actor.classProgression[1]).find(
+      (slot) => slot[1] === 'class-known',
+    )!
+    const healingWord = 'Healing Word|XPHB'
+    const learn = (character: Character) =>
+      applyCharacterCommandResult(
+        character,
+        setManagedClassSpellChoiceCommand(
+          character,
+          character.provenance,
+          {
+            slot: pactSlot,
+            target: { name: 'Healing Word', source: 'XPHB' },
+            expected: null,
+            expectedEmptyRevision: character.managedClassSpellRevision ?? 0,
+            policy: 'default',
+          },
+          calculate(character).classChoices.spellContext,
+        ),
+      )
+    const prepare = (character: Character, reference: string) =>
+      applyCharacterCommandResult(
+        character,
+        setDailyClassSpellPreparedCommand(
+          character,
+          character.provenance,
+          paladin,
+          reference,
+          true,
+          calculate(character).classChoices.spellContext,
+        ),
+      )
+    expect(() => learn(base)).toThrow(/list/)
+    expect(() => prepare(base, healingWord)).toThrow(/list/)
+    expect(calculate(actor).featCastings).toEqual([])
+    const pactPool = getManagedClassSpellPool(
+      actor,
+      pactSlot,
+      calculate(actor).classChoices.spellContext,
+    )
+    expect(pactPool.defaultReferences).toContain('healing word|xphb')
+    expect(pactPool.defaultReferences).not.toContain('prayer of healing|xphb')
+    const saved = characterPersistenceSchema.parse(
+      JSON.parse(JSON.stringify(prepare(prepare(learn(actor), healingWord), 'Bless|XPHB'))),
+    )
+    expect(calculate(saved).character.spells.spellProfiles).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: paladin, preparedSpells: [healingWord, 'Bless|XPHB'] }),
+        expect.objectContaining({
+          id: toClassProfileId('Warlock', 'XPHB'),
+          spellsKnown: [healingWord],
+        }),
+      ]),
+    )
+    expect(calculate(saved).featCastings).toEqual([])
+    const filtered = calculate({ ...saved, allowedSources: ['XPHB'] })
+    expect(filtered.managedClassSpellStatuses[0]?.active).toBe(false)
+    expect(
+      filtered.character.spells.spellProfiles.find(({ id }) => id === paladin)?.preparedSpells,
+    ).toEqual(['Bless|XPHB'])
+    const other = catalog.backgrounds.find(
+      ({ name, source }) => name === 'Soldier' && source === 'XPHB',
+    )!
+    const removed = useBackground(saved, other)
+    const suspended = calculate(removed)
+    expect(suspended.managedClassSpellStatuses).toContainEqual(
+      expect.objectContaining({
+        choice: expect.objectContaining({ target: { name: 'Healing Word', source: 'XPHB' } }),
+        active: false,
+      }),
+    )
+    expect(
+      suspended.character.spells.spellProfiles.find(({ id }) => id === paladin)?.preparedSpells,
+    ).toEqual(['Bless|XPHB'])
+    const restored = calculate(useBackground(removed, background))
+    expect(
+      restored.character.spells.spellProfiles.find(({ id }) => id === paladin)?.preparedSpells,
+    ).toEqual([healingWord, 'Bless|XPHB'])
+    expect(
+      restored.managedClassSpellStatuses.some(
+        ({ active, choice }) => active && choice.target.name === 'Healing Word',
+      ),
+    ).toBe(true)
+  }, 20000)
+
+  it('uses the class gain that grants a Dragonmark when validating prior spellbook picks', () => {
+    const allowedSources = ['XPHB', 'EFA']
+    const catalog = filterCharacterGameData(gameData, { originSystem: '2024', allowedSources })
+    const lookups = {
+      ...buildGameDataLookups(catalog),
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(catalog),
+    }
+    const feat = catalog.feats.find(
+      ({ name, source }) => name === 'Mark of Healing' && source === 'EFA',
+    )!
+    const wizard = { name: 'Wizard', source: 'XPHB', levels: 4 }
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources,
+      classProgression: [wizard],
+    })
+    const actor = applyCharacterCommandResult(
+      base,
+      replaceFeatSelectionsCommand(base, base.provenance, [
+        { ...feat, className: wizard.name, classSource: wizard.source, classLevel: 4 },
+      ]),
+    )
+    const context = createCharacterCalculationContext(actor, lookups, gameData.lookups)
+    const at = (level: number) =>
+      getManagedClassSpellSlots(wizard).find(
+        (slot) => slot[1] === 'class-spellbook' && slot[3] === level,
+      )!
+    const before = getManagedClassSpellPool(actor, at(1), context.classChoices.spellContext)
+    const after = getManagedClassSpellPool(actor, at(4), context.classChoices.spellContext)
+    expect(before.defaultReferences).not.toContain('healing word|xphb')
+    expect(after.defaultReferences).toContain('healing word|xphb')
+    expect(after.defaultReferences).toContain('prayer of healing|xphb')
+    expect(after.defaultReferences).not.toContain('mass healing word|xphb')
+
+    const unrelatedTable = JSON.parse(
+      JSON.stringify(feat.entries).replace(
+        "added to that feature's spell list",
+        'always prepared for you',
+      ),
+    )
+    const conflictingRank = JSON.parse(JSON.stringify(feat.additionalSpells))
+    conflictingRank[0].expanded.s2.push(conflictingRank[0].expanded.s1.pop())
+    expect(getFeatSpellListExpansion({ ...feat, entries: unrelatedTable })).toBeUndefined()
+    expect(
+      getFeatSpellListExpansion({ ...feat, additionalSpells: conflictingRank }),
+    ).toBeUndefined()
+  })
 
   it('uses the feat increase for a fixed prepared spell and preserves normal slot concentration', async () => {
     const allowedSources = ['XPHB', 'FRHoF']
