@@ -39,6 +39,11 @@ describe('CharacterCard', () => {
     expect(edition.textContent).toBe('5e (2014)')
     expect(edition.parentElement?.firstElementChild).toBe(edition)
     expect(screen.queryByLabelText(/Additional content/)).toBeNull()
+    const favorite = screen.getByRole('button', { name: 'Favorite Accessible Hero' })
+    await user.click(favorite)
+    expect(favorite.getAttribute('aria-pressed')).toBe('true')
+    expect(onLoad).not.toHaveBeenCalled()
+    await user.click(favorite)
     const detailIcons = container.querySelectorAll('[data-slot="character-card-detail-icon"]')
     expect(detailIcons).toHaveLength(3)
     for (const icon of detailIcons) {

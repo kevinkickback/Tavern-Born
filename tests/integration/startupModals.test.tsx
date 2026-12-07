@@ -466,7 +466,7 @@ describe('startup integration: loading overlay and startup modal', () => {
     ).toBeTruthy()
     expect(screen.queryByText('Data Source Configurator')).toBeNull()
 
-    await user.click(screen.getByRole('button', { name: 'Get Started' }))
+    await user.click(screen.getByRole('button', { name: 'Get started' }))
 
     expect(localStorageMock.setItem).toHaveBeenCalledWith('tb:bundled-srd-intro:v1', '1')
     expect(screen.queryByText('Welcome to Tavern Born')).toBeNull()
@@ -513,9 +513,9 @@ describe('startup integration: loading overlay and startup modal', () => {
     })
 
     render(<DataSourceStartupModal />)
-    await user.click(screen.getByRole('button', { name: 'Add Additional Content' }))
+    await user.click(screen.getByRole('button', { name: 'Add additional content' }))
 
-    expect(screen.getByText('Add Additional Content')).toBeTruthy()
+    expect(screen.getByText('Add additional content')).toBeTruthy()
     expect(screen.getByText('Data Source Configurator')).toBeTruthy()
     expect(screen.getByText('Expand your character choices.')).toBeTruthy()
 

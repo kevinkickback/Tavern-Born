@@ -24,6 +24,7 @@ interface Props {
   profiles: SpellProfile[]
   owners: NativeRacialSpellOwner[] | null
   layout?: 'workbench'
+  hideSpellTagRemoval?: boolean
   focusedRacialAbilityId?: string
   exact?: { choiceId?: string; control?: 'suite' | 'ability' }
   onSetSuite: (profileId: string, suiteId: string | undefined) => void
@@ -37,6 +38,7 @@ export function NativeRacialSpellControls({
   profiles,
   owners,
   layout,
+  hideSpellTagRemoval = false,
   focusedRacialAbilityId,
   exact,
   onSetSuite,
@@ -144,7 +146,7 @@ export function NativeRacialSpellControls({
             (other) => other.id !== choice.id && !!other.isCantrip === !!choice.isCantrip,
           )
           const choiceTitle = repeated ? `${title} · Choice ${index + 1}` : title
-          const action = isWorkbench && !choice.selected.length ? 'Choose' : 'Edit'
+          const action = choice.selected.length ? 'Change' : 'Choose'
           const controls = (
             <>
               <Button
@@ -184,15 +186,19 @@ export function NativeRacialSpellControls({
                     : undefined
                 }
                 description={source ? `Source ${source}` : undefined}
-                remove={{
-                  label: `Remove ${name} from ${label} ${choiceTitle.toLowerCase()}`,
-                  onClick: () =>
-                    onClearChoice(
-                      profile.id,
-                      choice.id,
-                      choice.selected.filter((pick) => pick !== reference),
-                    ),
-                }}
+                remove={
+                  hideSpellTagRemoval
+                    ? undefined
+                    : {
+                        label: `Remove ${name} from ${label} ${choiceTitle.toLowerCase()}`,
+                        onClick: () =>
+                          onClearChoice(
+                            profile.id,
+                            choice.id,
+                            choice.selected.filter((pick) => pick !== reference),
+                          ),
+                      }
+                }
               >
                 {name}
               </CreatorChoicePill>

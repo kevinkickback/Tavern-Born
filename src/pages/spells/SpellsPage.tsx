@@ -60,6 +60,7 @@ import { formatSpellDisplayName } from '@/lib/calculations/spellUtils'
 import { hasCurrentClassSpellListRoute } from '@/lib/character/classSpellAuthority'
 import { getDailyClassSpellAccess } from '@/lib/character/dailyClassSpells'
 import {
+  getManagedClassSpellDomain,
   isManagedClassSpellProfile,
   managedClassSpellId,
 } from '@/lib/character/managedClassSpellIdentity'
@@ -359,12 +360,13 @@ export function SpellsPage() {
           : getSpellNameKey
       const alwaysPreparedSet = new Set(profile.alwaysPreparedSpells?.map(spellIdentity))
       const managed = (calculationContext?.managedClassSpellStatuses ?? []).filter(
-        ({ active, choice }) => active && isManagedClassSpellProfile(choice.slot, profile),
+        ({ active, choice, supersededAt }) =>
+          active && supersededAt === undefined && isManagedClassSpellProfile(choice.slot, profile),
       )
       const managedNames = (domain: 'class-known' | 'class-arcanum') =>
         new Set(
           managed.flatMap(({ choice }) =>
-            choice.slot[1] === domain
+            getManagedClassSpellDomain(choice.slot) === domain
               ? [getSpellReferenceKey(choice.target.name, choice.target.source)]
               : [],
           ),
@@ -907,7 +909,7 @@ export function SpellsPage() {
               <ScrollArea className="flex-1 overflow-hidden">
                 <div className="@container mx-auto w-full max-w-7xl px-3 pt-2 pb-4">
                   {calculationContext?.managedClassSpellStatuses
-                    .filter((row) => !row.active)
+                    .filter((row) => !row.active && !row.choice.cleared)
                     .map((row) => {
                       const entry = character.classProgression.find(
                         (entry) =>
@@ -1073,7 +1075,7 @@ export function SpellsPage() {
         open={bonusSpellModalOpen}
         onOpenChange={setBonusSpellModalOpen}
         returnFocusRef={addButtonRef}
-        title="Add Bonus Spells"
+        title="Add bonus spells"
         spells={allSpells}
         characterSpellNames={characterSpellNames}
         onConfirm={handleConfirmBonusSpells}

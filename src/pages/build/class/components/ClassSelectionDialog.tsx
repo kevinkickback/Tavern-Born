@@ -48,7 +48,7 @@ export function ClassSelectionDialog({
     >
       <DialogContent className="sm:max-w-2xl flex flex-col gap-4 max-h-[80vh]">
         <DialogHeader>
-          <DialogTitle>Choose a Class</DialogTitle>
+          <DialogTitle>Choose a class</DialogTitle>
           <DialogDescription>Select your character's class</DialogDescription>
         </DialogHeader>
 

@@ -147,9 +147,9 @@ describe('BuildAbilityScoresPage', () => {
     renderPage()
 
     const section = within(screen.getByRole('region', { name: 'Ability Score Improvements' }))
-    const add = section.getByRole('button', { name: 'Add Improvement' })
+    const add = section.getByRole('button', { name: 'Add improvement' })
     await user.click(add)
-    const slots = within(screen.getByRole('dialog', { name: 'Choose an ASI Slot' }))
+    const slots = within(screen.getByRole('dialog', { name: 'Choose an ASI slot' }))
     expect(slots.getByRole('button', { name: /Fighter · Level 6/ })).toBeTruthy()
     expect(slots.queryByRole('button', { name: /Fighter · Level (4|8)/ })).toBeNull()
     await user.click(slots.getByRole('button', { name: /Rogue · Level 4/ }))
@@ -160,7 +160,7 @@ describe('BuildAbilityScoresPage', () => {
     expect(section.getByText('STR +2')).toBeTruthy()
     expect(section.getByText('1 ASI slot available')).toBeTruthy()
 
-    const edit = section.getByRole('button', { name: 'Edit Rogue · Level 4 improvement' })
+    const edit = section.getByRole('button', { name: 'Reassign Rogue · Level 4 bonuses' })
     const warning = () => within(screen.getByRole('alertdialog'))
     await user.click(section.getByRole('button', { name: 'Remove Rogue · Level 4 improvement' }))
     await user.click(warning().getByRole('checkbox', { name: 'Don’t warn me again' }))
@@ -168,7 +168,7 @@ describe('BuildAbilityScoresPage', () => {
       const currentCatalog = useGameDataStore.getState().gameData!
       useGameDataStore.setState({ gameData: { ...currentCatalog } })
     })
-    await user.click(warning().getByRole('button', { name: 'Remove Improvement' }))
+    await user.click(warning().getByRole('button', { name: 'Remove improvement' }))
     expect(section.getByText('STR +2')).toBeTruthy()
     expect(isConfirmationDismissed('change-class-improvement')).toBe(false)
 
@@ -180,7 +180,7 @@ describe('BuildAbilityScoresPage', () => {
     await user.click(warning().getByRole('checkbox', { name: 'Don’t warn me again' }))
     await user.click(warning().getByRole('button', { name: 'Continue' }))
     await user.click(picker().getByRole('button', { name: /^DEX\b/ }))
-    await user.click(picker().getByRole('button', { name: 'Assign' }))
+    await user.click(picker().getByRole('button', { name: 'Reassign' }))
     expect(section.queryByText('STR +2')).toBeNull()
     expect(section.getByText('DEX +2')).toBeTruthy()
 
@@ -223,7 +223,7 @@ describe('BuildAbilityScoresPage', () => {
     renderPage()
 
     const section = within(screen.getByRole('region', { name: 'Ability Score Improvements' }))
-    expect(section.getByRole('button', { name: 'Add Improvement' })).toBeTruthy()
+    expect(section.getByRole('button', { name: 'Add improvement' })).toBeTruthy()
 
     act(() => {
       useCharacterStore.setState({ activeCharacter: character, characters: [character] })

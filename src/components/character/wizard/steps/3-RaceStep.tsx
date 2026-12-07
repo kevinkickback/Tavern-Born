@@ -1,11 +1,13 @@
 import { MagnifyingGlass, X } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { AbilityBonusAlternatives } from '@/components/character/AbilityBonusAlternatives'
 import { RacialAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
 import { RaceSizeOption, SubraceOption } from '@/components/character/RaceIdentityOptions'
 import { Input } from '@/components/ui/input'
 import { useRetainedToolProficiencyPools } from '@/hooks/data/useGameData'
 import { getAsiDisplay } from '@/lib/calculations/abilityScoreDisplay'
 import { getRaceAbilityData, hasFlexibleRaceOriginAsi } from '@/lib/calculations/abilityScores'
+import { getOtherRaceAbilityChoices } from '@/lib/calculations/originAbilityChoices'
 import {
   normalizeRaceSelectionForOriginSystem,
   usesRaceOriginBenefits,
@@ -246,13 +248,21 @@ export function RaceStep({
     selectedRace && selectedSubrace
       ? getSubraceDisplayName(selectedRace.name, selectedSubrace.name)
       : undefined
-  const abilityOffers = [getAsiDisplay(parent, 0, undefined, child).join(' · ')]
-  if (hasFlexibleRaceOriginAsi(parent, child))
-    abilityOffers.push(getAsiDisplay(parent, 1, undefined, child).join(' · '))
+  const abilityOffers = (
+    hasFlexibleRaceOriginAsi(parent, child) ? ([0, 1] as const) : ([0] as const)
+  )
+    .map((index) => getAsiDisplay(parent, index, undefined, child).join(' · '))
+    .filter(Boolean)
+  const otherAbilityChoices = getOtherRaceAbilityChoices(parent, child, data.raceAsiBlockIndex)
   const facts = [
     {
       label: 'Ability Scores',
-      value: showsRaceBonuses ? abilityOffers.filter(Boolean).join(' or ') : '',
+      value:
+        showsRaceBonuses && abilityOffers.length > 0 ? (
+          <AbilityBonusAlternatives options={abilityOffers} />
+        ) : (
+          ''
+        ),
     },
     { label: 'Languages', value: languages },
     { label: 'Skill Proficiencies', value: skills.join(', ') },
@@ -405,10 +415,14 @@ export function RaceStep({
                   layout="inline"
                   data={asi}
                   selections={data.raceAsiChoices}
-                  distribution={data.raceAsiBlockIndex}
-                  onDistributionChange={
-                    hasFlexibleRaceOriginAsi(parent, child)
-                      ? (value) => onChange({ raceAsiBlockIndex: value, raceAsiChoices: [] })
+                  distribution={
+                    otherAbilityChoices
+                      ? {
+                          active: data.raceAsiBlockIndex,
+                          otherChoices: otherAbilityChoices,
+                          onChange: (value) =>
+                            onChange({ raceAsiBlockIndex: value, raceAsiChoices: [] }),
+                        }
                       : undefined
                   }
                   onChoicesChange={(raceAsiChoices) => onChange({ raceAsiChoices })}
@@ -426,6 +440,7 @@ export function RaceStep({
                       scope="race"
                       groups={groups || undefined}
                       laterOriginDraft={laterOriginDraft}
+                      hideSpellTagRemoval
                     />
                   </CharacterEditingContext.Provider>
                 )

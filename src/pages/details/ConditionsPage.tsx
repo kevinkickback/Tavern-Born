@@ -441,7 +441,7 @@ export function ConditionsPage() {
                     disabled={!canRestoreHitDice}
                     onClick={resetHitDiceUsed}
                   >
-                    Restore All
+                    Restore all
                   </Button>
                 </div>
               </div>
@@ -731,7 +731,7 @@ export function ConditionsPage() {
                       disabled={!resources.some(({ canEdit }) => canEdit)}
                       onClick={resetAll}
                     >
-                      Restore All
+                      Restore all
                     </Button>
                   )}
                 </div>

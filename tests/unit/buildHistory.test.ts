@@ -2,7 +2,7 @@ import { expect, test } from 'vitest'
 import { encodeRaceSpellIdentity } from '@/lib/5etools/raceSpellIdentity'
 import { getNativeRacialProfileId } from '@/lib/calculations/nativeRacialSpells'
 import { appendCharacterHistory } from '@/lib/character/characterSpellHistory'
-import { groupBuildHistory } from '@/pages/build/choices/buildHistory'
+import { buildHistoryRows } from '@/pages/build/choices/buildHistory'
 import type { PendingCharacterHistoryEntry } from '@/types/characterHistory'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -17,7 +17,7 @@ function activity(entry: PendingCharacterHistoryEntry) {
   const character = characterPersistenceSchema.parse(
     makeCharacterFixture({ history: appendCharacterHistory(undefined, [entry]) }),
   )
-  return groupBuildHistory(character.history!.entries)[0].lead
+  return buildHistoryRows(character.history!.entries)[0]
 }
 
 test('narrowing a multiple-feat origin choice does not label its retained feat as newly selected', () => {

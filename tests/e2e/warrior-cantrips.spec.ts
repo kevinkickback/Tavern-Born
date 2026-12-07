@@ -28,7 +28,11 @@ async function openSetup(page: Page, name: string) {
   const section = page
     .getByRole('region', { name: 'Level 2 options' })
     .getByRole('group', { name: 'Spell Selection', exact: true })
-  await section.getByRole('button', { name: /^(Choose|Edit)$/ }).click()
+  await section
+    .getByRole('button', {
+      name: /^(Choose spells|Change spells|Manage rituals|Choose replacement spell)$/,
+    })
+    .click()
   return page.getByRole('dialog', { name: `${name} spells at level 2`, exact: true })
 }
 
@@ -101,15 +105,14 @@ test('Arcane Warrior replaces one cantrip per level through Guided and direct ad
   }
   await page.getByRole('button', { name: 'Level up character' }).click()
   await chooseReplacement('Fire Bolt', 'Mage Hand')
-  const wizard = page.getByRole('dialog', { name: 'Level Up', exact: true })
+  const wizard = page.getByRole('dialog', { name: 'Level up', exact: true })
   await wizard.getByRole('button', { name: 'Next', exact: true }).click()
-  await wizard.getByRole('button', { name: 'Review level' }).click()
   await wizard.getByRole('button', { name: 'Apply level' }).click()
   await expect(wizard).toBeHidden()
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   await page.getByRole('button', { name: 'Add a level to Fighter', exact: true }).first().click()
   await chooseReplacement('Chill Touch', 'Fire Bolt')
-  await page.getByRole('button', { name: 'Confirm Level Up', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm level up', exact: true }).click()
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   const savedOptions = async () =>
     characterPersistenceSchema
@@ -230,15 +233,14 @@ test('revised Magic Initiate replaces a cantrip and a first-level spell on separ
   }
   await page.getByRole('button', { name: 'Level up character' }).click()
   await replace('Druidcraft', 'Shillelagh', 'Entangle')
-  const guided = page.getByRole('dialog', { name: 'Level Up', exact: true })
+  const guided = page.getByRole('dialog', { name: 'Level up', exact: true })
   await guided.getByRole('button', { name: 'Next', exact: true }).click()
-  await guided.getByRole('button', { name: 'Review level' }).click()
   await guided.getByRole('button', { name: 'Apply level' }).click()
   await expect(guided).toBeHidden()
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   await page.getByRole('button', { name: 'Add a level to Fighter', exact: true }).first().click()
   await replace('Goodberry', 'Entangle', 'Druidcraft')
-  await page.getByRole('button', { name: 'Confirm Level Up', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm level up', exact: true }).click()
   const save = page.getByRole('button', { name: 'Save character', exact: true })
   await save.click()
   await expect(save).toBeDisabled()
@@ -366,7 +368,7 @@ test('Metamagic Adept exchanges a stored option at an earned ASI through Class',
   await page.getByRole('option', { name: 'Blind Fighting (TCE)', exact: true }).click()
   await page.getByRole('combobox', { name: /New Fighting Initiate.*option/ }).click()
   await page.getByRole('option', { name: 'Superior Technique (TCE)', exact: true }).click()
-  const confirm = page.getByRole('button', { name: 'Confirm Level Up', exact: true })
+  const confirm = page.getByRole('button', { name: 'Confirm level up', exact: true })
   await expect(confirm).toBeDisabled()
   await page.getByRole('combobox', { name: /Fighting Initiate.*maneuver$/, exact: false }).click()
   await page.getByRole('option', { name: 'Trip Attack (XPHB)', exact: true }).click()
@@ -468,7 +470,7 @@ for (const [name, source] of [
       await picker.getByText(target, { exact: true }).click()
       await picker.getByRole('button', { name: 'Confirm', exact: true }).click()
     }
-    await draft.getByRole('button', { name: 'Finish', exact: true }).click()
+    await draft.getByRole('button', { name: 'Apply spell choices', exact: true }).click()
     await expect(draft).toHaveCount(0)
     await page.getByRole('link', { name: 'Spells', exact: true }).click()
     const classSpells = page.getByRole('tab', { name: new RegExp('^' + name + ' ') })

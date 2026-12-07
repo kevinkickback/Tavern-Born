@@ -41,9 +41,24 @@ export function AbilityBonusSection({
   )
 }
 
-export function AbilityBonusRow({ label, children }: { label: string; children: ReactNode }) {
+export function AbilityBonusRow({
+  label,
+  children,
+  wideControls = false,
+}: {
+  label: string
+  children: ReactNode
+  wideControls?: boolean
+}) {
   return (
-    <li className="grid min-w-0 items-center gap-2 py-2 @min-[28rem]:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)]">
+    <li
+      className={cn(
+        'grid min-w-0 items-center gap-2 py-2',
+        wideControls
+          ? '@min-[28rem]:grid-cols-[minmax(6rem,1fr)_minmax(0,3fr)]'
+          : '@min-[28rem]:grid-cols-[minmax(8rem,1fr)_minmax(0,2fr)]',
+      )}
+    >
       <span className="min-w-0 text-sm font-medium">{label}</span>
       <div className="flex min-w-0 flex-wrap items-center gap-2 @min-[28rem]:justify-end">
         {children}

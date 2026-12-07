@@ -1,4 +1,18 @@
-import type { BackgroundAbilityData } from './abilityScores'
+import {
+  type BackgroundAbilityData,
+  getRaceAbilityData,
+  hasFlexibleRaceOriginAsi,
+  type RaceLineageAsiBlockIndex,
+} from './abilityScores'
+
+export function getOtherRaceAbilityChoices(
+  race: Parameters<typeof getRaceAbilityData>[0],
+  subrace: Parameters<typeof getRaceAbilityData>[1],
+  active: RaceLineageAsiBlockIndex,
+) {
+  if (!hasFlexibleRaceOriginAsi(race, subrace)) return undefined
+  return getRaceAbilityData(race, subrace, active === 0 ? 1 : 0).choices
+}
 
 export function isFixedBackgroundAbilityBlock(block?: BackgroundAbilityData['blocks'][number]) {
   return (

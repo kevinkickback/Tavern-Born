@@ -22,17 +22,21 @@ import {
 } from '@/lib/5etools/bardSpellSources'
 import { isCircleOfTheLand } from '@/lib/5etools/circleOfTheLand'
 import {
+  getClassLevelSpellReplacement,
   getClassSpellProfilePolicy,
   getManagedClassSpellRule,
+  makeClassLevelSpellReplacementSlot,
 } from '@/lib/5etools/classCastingRules'
 import {
   type ClassCastingCatalog,
   createClassCastingSourceAccess,
   getClassCastingGainAuthority,
   getClassCastingLevelAccess,
+  getCurrentClassCastingProducer,
 } from '@/lib/5etools/classCastingSource'
 import { getClassicSorcererReplacementRule } from '@/lib/5etools/classicSorcererBonusSpells'
 import { findClassReference } from '@/lib/5etools/classReference'
+import { getDeclaredSpellReplacement } from '@/lib/5etools/classSpellReplacementSource'
 import {
   getClericArcanaSpellChoices,
   getClericArcanaSpellRule,
@@ -89,7 +93,7 @@ import {
   knowsIndependentMinorIllusion,
 } from '@/lib/5etools/wizardTraditionSpellSources'
 import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
-import { getAbilityModifier } from '@/lib/calculations/gameRules'
+import { getAbilityModifier, getASILevelsFromClass } from '@/lib/calculations/gameRules'
 import { getClassPreparationLimit } from '@/lib/calculations/preparedSpellLimits'
 import {
   formatSpellReference,
@@ -115,12 +119,16 @@ import {
 } from './directClassPreparedSpells'
 import { getEffectiveClassChoiceFeatureRoutes } from './effectiveClassChoiceFeatures'
 import {
+  getClassLevelSpellReplacementGroup,
+  getManagedClassSpellDomain,
   getManagedClassSpellOwnerEntry,
   isManagedClassSpellProfile,
   makeManagedClassSpellTag,
   managedClassSpellId,
+  managedClassSpellUniquenessGroup,
 } from './managedClassSpellIdentity'
 import { stripManagedClassSpellState } from './managedClassSpellState'
+import { createOptionalClassFeatureActivity } from './optionalClassFeatureActivity'
 import {
   type ClassFixedSpellGrant,
   type ClassFixedSpellStatus,
@@ -149,6 +157,8 @@ export interface ManagedClassSpellStatus {
   prepared?: boolean
   castingNote?: string
   specialtyAlwaysPrepared?: boolean
+  /** The acquisition still fills its earned slot. This printing stops contributing at this gain. */
+  supersededAt?: number
 }
 
 function resolveSlot(
@@ -158,11 +168,15 @@ function resolveSlot(
   classes: readonly Class5e[] = currentClasses(character, context),
   gainAuthority = getClassCastingGainAuthority,
   spellTargets?: ReadonlyMap<string, Spell5e | undefined>,
+  replacementLevel?: number,
+  knowsOrdinary?: (address: ManagedClassSpellSlot, name: string) => boolean,
 ) {
+  const gainLevel = replacementLevel ?? slot[3]
   if (
     slot[1] === 'feature-cantrip' ||
     slot[1] === 'feature-prepared' ||
     slot[1] === 'subclass-spell-replacement' ||
+    slot[1] === 'class-level-spell-replacement' ||
     slot[1] === 'class-spellbook-specialty'
   )
     return 'Use this selected feature’s spell choices.'
@@ -181,7 +195,7 @@ function resolveSlot(
       : undefined
   const rule = baseCasting ? baseCasting.rule : getManagedClassSpellRule(slot)?.rule
   if (!rule) return 'The saved class spell ownership is invalid.'
-  if (!entry || entry.levels < slot[3] || entry.levels < rule.declaration.level)
+  if (!entry || entry.levels < gainLevel || entry.levels < rule.declaration.level)
     return 'This spell choice is not earned by the selected class or subclass.'
   if (!context?.catalogs || !context.spellsByKey)
     return 'Restore the current class and spell sources.'
@@ -195,13 +209,13 @@ function resolveSlot(
   const { declaration } = rule
   const castingOwner = baseCasting?.owner ?? owner
   const authority =
-    arcana || inheritedSavant
+    arcana || inheritedSavant || (replacementLevel && slot[1] === 'class-known')
       ? getClassCastingLevelAccess(
           catalog,
           castingOwner,
           declaration.target,
           declaration.level,
-          slot[3],
+          gainLevel,
         )
       : gainAuthority(
           catalog,
@@ -274,16 +288,22 @@ function resolveSlot(
         owner[1] === 'bard' &&
         owner[2] === 'xphb' &&
         slot[1] === 'class-known' &&
-        slot[3] >= 10
+        gainLevel >= 10
       ? 'xphb'
       : undefined
   const secrets =
-    secretPrinting && getCurrentBardMagicalSecrets(classes, catalog, secretPrinting, slot[3])
+    secretPrinting &&
+    getCurrentBardMagicalSecrets(
+      classes,
+      catalog,
+      secretPrinting,
+      classicSecrets ? slot[3] : gainLevel,
+    )
       ? secretPrinting
       : undefined
   if (classicSecrets && !secrets)
     return 'Restore the current Magical Secrets feature and its spell schedule.'
-  let fixedAtGain = getEarnedSubclassSpellGrants(classData, entry, slot[3], {
+  let fixedAtGain = getEarnedSubclassSpellGrants(classData, entry, gainLevel, {
     selections: character.classChoiceSelections,
     character,
     catalogs: context?.catalogs,
@@ -295,7 +315,7 @@ function resolveSlot(
     character.managedClassSpellChoices?.find(
       (choice) =>
         choice.slot[1] === 'subclass-spell-replacement' &&
-        choice.slot[3] <= slot[3] &&
+        choice.slot[3] <= gainLevel &&
         getManagedClassSpellOwnerEntry(choice.slot, [entry]),
     )
   if (bonus) {
@@ -304,7 +324,8 @@ function resolveSlot(
       bonus.slot,
       spellTargets ?? indexSorcererReplacementTargets(context),
       context,
-      slot[3] + 1,
+      gainLevel + 1,
+      knowsOrdinary,
     )
     for (const choice of replay.current.values()) {
       const replacement = getClassicSorcererReplacementRule(choice.slot)
@@ -324,7 +345,7 @@ function resolveSlot(
     slot[1] === 'class-cantrip' && norm(entry.name) === 'artificer'
       ? getArtificerGrantedCantrip(getCurrentArtificerRules(character, context?.catalogs))
       : undefined
-  if (fixedCantrip && fixedCantrip.feature.level <= slot[3]) {
+  if (fixedCantrip && fixedCantrip.feature.level <= gainLevel) {
     fixedAtGain.push({
       spellName: fixedCantrip.reference,
       isCantrip: true,
@@ -349,7 +370,9 @@ function resolveSlot(
     privileged,
     savant,
     allowed,
-    secrets,
+    // Classic Magical Secrets counts as a Bard spell for replacement. Its unrestricted list
+    // applies to the acquisition only (2014 Sage Advice Compendium, Bard).
+    secrets: replacementLevel && classicSecrets ? undefined : secrets,
     classData,
     lore,
     arcana: arcana && arcanaChoice ? { ...arcana, classes: arcanaChoice.classes } : undefined,
@@ -720,14 +743,385 @@ export function getManagedSpellSchoolAccess(
     : { schools: state.authority.rule.schools, privileged: state.privileged }
 }
 
+const knowsOrdinaryAtGain =
+  (statuses: readonly ManagedClassSpellStatus[]) =>
+  (address: ManagedClassSpellSlot, name: string) =>
+    statuses.some(
+      ({ choice, active, supersededAt }) =>
+        active &&
+        (supersededAt === undefined || supersededAt > address[3]) &&
+        getManagedClassSpellDomain(choice.slot) === 'class-known' &&
+        choice.slot[3] <= address[3] &&
+        choice.slot[0][1] === address[0][1] &&
+        choice.slot[0][2] === address[0][2] &&
+        getSpellNameKey(choice.target.name) === name,
+    )
+
+const arcanumCastingNote =
+  'Mystic Arcanum — once per long rest, without expending a spell slot. Uses are not tracked.'
+type ActiveManagedSpell = {
+  choice: ManagedClassSpellChoice
+  spell: Spell5e
+  entry: CharacterClassEntry
+  authority: NonNullable<ReturnType<typeof getClassCastingLevelAccess>>
+}
+
+function classLevelReplacementState(
+  character: Character,
+  slot: ManagedClassSpellSlot,
+  context?: ManagedClassSpellContext,
+  classes?: readonly Class5e[],
+  gainAuthority?: typeof getClassCastingGainAuthority,
+  targets?: ReadonlyMap<string, Spell5e | undefined>,
+  knowsOrdinary?: (address: ManagedClassSpellSlot, name: string) => boolean,
+) {
+  const replacement = getClassLevelSpellReplacement(slot)
+  if (!replacement) return 'This class does not earn this replacement.'
+  const state = resolveSlot(
+    character,
+    replacement.acquisition,
+    context,
+    classes,
+    gainAuthority,
+    targets,
+    slot[3],
+    knowsOrdinary,
+  )
+  if (typeof state === 'string') return state
+  const { authority } = state
+  const outgoing = (targets ?? indexSorcererReplacementTargets(context)).get(replacement.outgoing)
+  if (
+    !outgoing ||
+    ((outgoing.level === 0) !== (replacement.domain === 'class-cantrip') &&
+      !isClassicMagicalSecretsSlot(replacement.acquisition))
+  )
+    return 'Restore the exact outgoing spell in this replacement’s spell category.'
+  const { optionalTarget } = replacement
+  let entries: unknown = authority.declaration.feature.entries
+  if (optionalTarget) {
+    const optional = createOptionalClassFeatureActivity(character, context?.catalogs).states.find(
+      ({ root, state }) =>
+        state === 'active' &&
+        root.target === optionalTarget &&
+        JSON.stringify(root.owner) === JSON.stringify(slot[0]),
+    )
+    if (!optional?.current || !getASILevelsFromClass(state.classData).includes(slot[3]))
+      return 'Restore the adopted optional feature and its Ability Score Improvement gain.'
+    entries = optional.current.entries
+  } else {
+    const required = authority.rule.requiresDeclaration
+    if (required && context?.catalogs) {
+      entries = getCurrentClassCastingProducer(
+        context.catalogs,
+        slot[0],
+        required.target,
+        required.level,
+      )?.declaration.feature.entries
+    }
+    if (
+      replacement.domain === 'class-known' &&
+      authority.effective.preparedSpellsChange?.startsWith('rest')
+    )
+      return 'This class changes its prepared spells during a rest.'
+  }
+  if (
+    !getDeclaredSpellReplacement(
+      entries,
+      replacement.domain,
+      optionalTarget ? 'asi' : 'level-up',
+      slot[3],
+      replacement.outgoing,
+    )
+  )
+    return 'This casting feature does not offer this replacement at the current gain.'
+  const atGain: ManagedClassSpellSlot = [...replacement.acquisition]
+  atGain[3] = slot[3]
+  return { state, atGain, replacement }
+}
+
+function classLevelReplacementTargetError(
+  character: Character,
+  spell: Spell5e,
+  checked: Exclude<ReturnType<typeof classLevelReplacementState>, string>,
+  context: ManagedClassSpellContext | undefined,
+  directPrepared: ReturnType<typeof getDirectClassPreparedSpellGrants>,
+  pactRitual: ReturnType<typeof getClassicPactRitualProjection>,
+  optionalFixed: ReadonlySet<string>,
+) {
+  const { atGain, state, replacement } = checked
+  if (getSpellNameKey(spell.name) === getSpellNameKey(replacement.outgoing))
+    return 'Choose a different spell to replace it with.'
+  if (
+    !permitted(state.allowed, spell.source) ||
+    !hasDefaultManagedSpellRoute(character, spell, atGain, state, context)
+  )
+    return 'Choose a spell from the current list for this class.'
+  if (
+    isDirectPreparationAtGain(directPrepared, atGain, spell) ||
+    isClassicPactRitualAtGain(pactRitual, atGain, spell) ||
+    optionalFixed.has(getSpellNameKey(spell.name))
+  )
+    return 'Choose another spell; this class already grants that spell at this level.'
+  return targetError(spell, atGain, state)
+}
+
+function replayClassLevelSpellReplacements(
+  character: Character,
+  context: ManagedClassSpellContext | undefined,
+  classes: readonly Class5e[],
+  targets: ReadonlyMap<string, Spell5e | undefined>,
+  directPrepared: ReturnType<typeof getDirectClassPreparedSpellGrants>,
+  pactRitual: ReturnType<typeof getClassicPactRitualProjection>,
+  active: ActiveManagedSpell[],
+  statuses: ManagedClassSpellStatus[],
+  gainAuthority: typeof getClassCastingGainAuthority,
+) {
+  const replacements = statuses.filter(
+    ({ choice }) => choice.slot[1] === 'class-level-spell-replacement',
+  )
+  if (!replacements.length) return active
+  const access = new Map(statuses.map((status) => [status.choice, status]))
+  const affectedOwners = new Set(
+    replacements.map(({ choice }) =>
+      getManagedClassSpellOwnerEntry(choice.slot, character.classProgression),
+    ),
+  )
+  const effective = new Map<string, ActiveManagedSpell>()
+  const events = [
+    ...active
+      .filter(({ entry }) => affectedOwners.has(entry))
+      .map((grant) => ({
+        status: access.get(grant.choice)!,
+        grant,
+      })),
+    ...replacements.map((status) => ({ status, grant: undefined })),
+  ].sort((a, b) => a.status.choice.slot[3] - b.status.choice.slot[3])
+  const ordinaryAtGain = knowsOrdinaryAtGain(statuses)
+  for (const { status, grant } of events) {
+    const { choice } = status
+    if (choice.cleared) continue
+    if (grant) {
+      if (
+        [...effective.values()].some(
+          (other) =>
+            other.entry === grant.entry &&
+            managedClassSpellUniquenessGroup(
+              getClassLevelSpellReplacement(other.choice.slot)?.acquisition ?? other.choice.slot,
+            ) === managedClassSpellUniquenessGroup(choice.slot) &&
+            getSpellNameKey(other.spell.name) === getSpellNameKey(grant.spell.name),
+        )
+      ) {
+        status.active = false
+        status.reason =
+          'This class already knows this spell at this gain. Restore the earlier spell replacement or change this choice.'
+      } else effective.set(managedClassSpellId(choice.slot), grant)
+      continue
+    }
+    const checked = classLevelReplacementState(
+      character,
+      choice.slot,
+      context,
+      classes,
+      gainAuthority,
+      targets,
+      ordinaryAtGain,
+    )
+    if (typeof checked === 'string') {
+      status.reason = checked
+      continue
+    }
+    const { replacement, state, atGain } = checked
+    const acquisitionId = managedClassSpellId(replacement.acquisition)
+    const before = effective.get(acquisitionId)
+    const spell = targets.get(getSpellReferenceKey(choice.target.name, choice.target.source))
+    if (
+      !before ||
+      getSpellReferenceKey(before.spell.name, before.spell.source) !== replacement.outgoing
+    ) {
+      status.reason = 'Restore the exact spell being replaced at this gain.'
+      continue
+    }
+    if (!spell || choice.policy !== 'default') {
+      status.reason = 'Restore the exact replacement spell printing.'
+      continue
+    }
+    status.reason = classLevelReplacementTargetError(
+      character,
+      spell,
+      checked,
+      context,
+      directPrepared,
+      pactRitual,
+      getOptionalClassFixedSpellNamesAtGain(character, atGain, context?.catalogs),
+    )
+    if (status.reason) continue
+    if (
+      [...effective.values()].some(
+        (other) =>
+          other.entry === state.entry &&
+          getSpellNameKey(other.spell.name) === getSpellNameKey(spell.name),
+      )
+    ) {
+      status.reason = 'This class already knows that spell at this gain.'
+      continue
+    }
+    status.active = true
+    if (replacement.domain === 'class-arcanum') status.castingNote = arcanumCastingNote
+    access.get(before.choice)!.supersededAt = choice.slot[3]
+    effective.set(acquisitionId, { choice, spell, entry: state.entry, authority: state.authority })
+  }
+  return [...active.filter(({ entry }) => !affectedOwners.has(entry)), ...effective.values()]
+}
+
+export function getClassLevelSpellReplacementOffers(
+  character: Character,
+  entry: CharacterClassEntry,
+  context: ManagedClassSpellContext | undefined,
+  statuses: readonly ManagedClassSpellStatus[],
+): ManagedClassSpellSlot[] {
+  if (!context) return []
+  const optionalTargets = character.variantRules?.optionalClassFeatures
+    ? createOptionalClassFeatureActivity(character, context.catalogs).states.flatMap(
+        ({ state, root }) =>
+          state === 'active' &&
+          root.owner[0] === 'class' &&
+          norm(entry.name) === root.owner[1] &&
+          norm(entry.source) === root.owner[2]
+            ? [root.target]
+            : [],
+      )
+    : []
+  const hasCandidates = new Map<string, boolean>()
+  const offers = new Map<string, ManagedClassSpellSlot>()
+  const targets = indexSorcererReplacementTargets(context)
+  for (const { choice, active, supersededAt } of statuses) {
+    if (choice.cleared || !getManagedClassSpellOwnerEntry(choice.slot, [entry])) continue
+    if (choice.slot[3] === entry.levels && choice.slot[1] === 'class-level-spell-replacement') {
+      offers.set(managedClassSpellId(choice.slot), choice.slot)
+      continue
+    }
+    if (
+      !active ||
+      (supersededAt !== undefined && supersededAt < entry.levels) ||
+      choice.slot[3] >= entry.levels
+    )
+      continue
+    const acquisition = getClassLevelSpellReplacement(choice.slot)?.acquisition ?? choice.slot
+    const outgoing = getSpellReferenceKey(choice.target.name, choice.target.source)
+    for (const target of [null, ...optionalTargets]) {
+      const offer = makeClassLevelSpellReplacementSlot(acquisition, outgoing, entry.levels, target)
+      if (offers.has(managedClassSpellId(offer))) continue
+      const checked = classLevelReplacementState(
+        character,
+        offer,
+        context,
+        undefined,
+        undefined,
+        targets,
+      )
+      if (typeof checked === 'string') continue
+      const key = JSON.stringify([acquisition[2], acquisition[1], checked.state.privileged, target])
+      if (!hasCandidates.has(key))
+        hasCandidates.set(
+          key,
+          getManagedClassSpellPool(character, offer, context, statuses).spells.length > 0,
+        )
+      if (hasCandidates.get(key)) offers.set(managedClassSpellId(offer), offer)
+    }
+  }
+  return [...offers.values()]
+}
+
 export function getManagedClassSpellPool(
   character: Character,
   slot: ManagedClassSpellSlot,
   sourceContext?: ManagedClassSpellContext,
   projectedStatuses?: readonly ManagedClassSpellStatus[],
 ) {
-  if (slot[1] === 'subclass-spell-replacement')
-    return getSorcererBonusSpellReplacementPool(character, slot, sourceContext)
+  if (slot[1] === 'subclass-spell-replacement') {
+    const statuses = character.managedClassSpellChoices?.some(
+      ({ slot }) => slot[1] === 'class-level-spell-replacement',
+    )
+      ? (projectedStatuses ?? projectManagedClassSpellState(character, sourceContext).statuses)
+      : undefined
+    return getSorcererBonusSpellReplacementPool(
+      character,
+      slot,
+      sourceContext,
+      statuses && knowsOrdinaryAtGain(statuses),
+    )
+  }
+  if (slot[1] === 'class-level-spell-replacement') {
+    const classes = currentClasses(character, sourceContext)
+    const targets = indexSorcererReplacementTargets(sourceContext)
+    const checked = classLevelReplacementState(
+      character,
+      slot,
+      sourceContext,
+      classes,
+      undefined,
+      targets,
+    )
+    if (typeof checked === 'string')
+      return {
+        spells: [] as Spell5e[],
+        defaultReferences: new Set<string>(),
+        maxSpellLevel: 0,
+        allowedLevels: [] as number[],
+        schools: undefined,
+        privileged: false,
+        reason: checked,
+      }
+    const { state, atGain, replacement } = checked
+    const current =
+      projectedStatuses ?? projectManagedClassSpellState(character, sourceContext).statuses
+    const group = getClassLevelSpellReplacementGroup(slot)
+    const occupied = new Set(
+      current.flatMap(({ active, choice, supersededAt }) =>
+        active &&
+        (supersededAt === undefined || supersededAt >= slot[3]) &&
+        choice.slot[3] <= slot[3] &&
+        getManagedClassSpellOwnerEntry(choice.slot, [state.entry]) &&
+        getClassLevelSpellReplacementGroup(choice.slot) !== group
+          ? [getSpellNameKey(choice.target.name)]
+          : [],
+      ),
+    )
+    const direct = getDirectClassPreparedSpellGrants(character, classes, sourceContext?.catalogs)
+    const ritual = getClassicPactRitualProjection(character, sourceContext, targets)
+    const fixed = getOptionalClassFixedSpellNamesAtGain(character, atGain, sourceContext?.catalogs)
+    const spells = [...targets.values()].filter(
+      (spell): spell is Spell5e =>
+        !!spell &&
+        !occupied.has(getSpellNameKey(spell.name)) &&
+        !classLevelReplacementTargetError(
+          character,
+          spell,
+          checked,
+          sourceContext,
+          direct,
+          ritual,
+          fixed,
+        ),
+    )
+    const maxSpellLevel = state.authority.maxSpellLevel
+    return {
+      spells,
+      defaultReferences: new Set(
+        spells.map((spell) => getSpellReferenceKey(spell.name, spell.source)),
+      ),
+      maxSpellLevel,
+      allowedLevels:
+        replacement.domain === 'class-cantrip'
+          ? [0]
+          : replacement.domain === 'class-arcanum'
+            ? [maxSpellLevel]
+            : Array.from({ length: maxSpellLevel }, (_, index) => index + 1),
+      schools: state.authority.rule.schools,
+      privileged: state.privileged,
+      reason: undefined,
+    }
+  }
   if (slot[1] === 'feature-cantrip' || isSelectedInvocationRitualSlot(slot)) {
     const saved = character.managedClassSpellChoices?.find(
       (row) => managedClassSpellId(row.slot) === managedClassSpellId(slot),
@@ -910,12 +1304,7 @@ export function projectManagedClassSpellState(
     }
     return access.gain(...args)
   }
-  const active: Array<{
-    choice: ManagedClassSpellChoice
-    spell: Spell5e
-    entry: CharacterClassEntry
-    authority: NonNullable<ReturnType<typeof getClassCastingLevelAccess>>
-  }> = []
+  const acquired: ActiveManagedSpell[] = []
   const featurePools = new Map<string, ReturnType<typeof getSelectedFeatureCantripPool>>()
   for (const choice of character.managedClassSpellChoices ?? []) {
     const status: ManagedClassSpellStatus = { choice, active: false }
@@ -927,6 +1316,7 @@ export function projectManagedClassSpellState(
       choice.slot[1] === 'feature-cantrip' ||
       choice.slot[1] === 'feature-prepared' ||
       choice.slot[1] === 'subclass-spell-replacement' ||
+      choice.slot[1] === 'class-level-spell-replacement' ||
       choice.slot[1] === 'class-spellbook-specialty'
     )
       continue
@@ -968,11 +1358,22 @@ export function projectManagedClassSpellState(
       continue
     }
     status.active = true
-    if (choice.slot[1] === 'class-arcanum')
-      status.castingNote =
-        'Mystic Arcanum — once per long rest, without expending a spell slot. Uses are not tracked.'
-    active.push({ choice, spell, entry, authority })
+    if (choice.slot[1] === 'class-arcanum') status.castingNote = arcanumCastingNote
+    acquired.push({ choice, spell, entry, authority })
   }
+  const active = invalid
+    ? acquired
+    : replayClassLevelSpellReplacements(
+        character,
+        context,
+        classes,
+        targets,
+        directPrepared,
+        pactRitual,
+        acquired,
+        statuses,
+        gainAuthority,
+      )
   // Saved fixed tags are intent, just like saved profile cells. Only the current
   // selected provider and exact visible target can contribute to the shared view.
   let provenance = {
@@ -1023,7 +1424,7 @@ export function projectManagedClassSpellState(
   }
   for (const { choice, spell, entry } of active) {
     if (
-      choice.slot[1] === 'class-cantrip' &&
+      getManagedClassSpellDomain(choice.slot) === 'class-cantrip' &&
       inheritsRevisedInvocations(entry, context?.catalogs?.classCastingSources) &&
       hasCurrentClassSpellListRoute(character, entry, spell, context ?? {}, { directOnly: true })
     )
@@ -1264,6 +1665,10 @@ export function projectManagedClassSpellState(
       firstReplacement.choice.slot,
       targets,
       context,
+      undefined,
+      statuses.some(({ choice }) => choice.slot[1] === 'class-level-spell-replacement')
+        ? knowsOrdinaryAtGain(statuses)
+        : undefined,
     )
     for (const status of statuses) {
       if (!replay.statuses.has(status.choice)) continue

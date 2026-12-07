@@ -241,7 +241,7 @@ describe('HitPointsModal', () => {
     const desiredMaximum = screen.getByLabelText('Set maximum HP directly')
     await user.clear(desiredMaximum)
     await user.type(desiredMaximum, '15')
-    await user.click(screen.getByRole('button', { name: 'Set Maximum' }))
+    await user.click(screen.getByRole('button', { name: 'Set maximum HP' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(useCharacterStore.getState().activeCharacter?.hitPointAdjustments).toEqual([
@@ -309,7 +309,7 @@ describe('HitPointsModal', () => {
     const desiredMaximum = screen.getByLabelText('Set maximum HP directly')
     await user.clear(desiredMaximum)
     await user.type(desiredMaximum, '18')
-    await user.click(screen.getByRole('button', { name: 'Set Maximum' }))
+    await user.click(screen.getByRole('button', { name: 'Set maximum HP' }))
     await user.click(screen.getByRole('button', { name: 'Save' }))
 
     expect(useCharacterStore.getState().activeCharacter?.hitPointAdjustments).toEqual([

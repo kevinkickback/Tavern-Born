@@ -1,5 +1,5 @@
 import { MagicWand, Star } from '@phosphor-icons/react'
-import { useLayoutEffect, useMemo } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { useChoiceDetails } from '@/components/character/ChoiceDetails'
 import {
@@ -45,6 +45,11 @@ import {
   getManagedClassSpellOwnerEntry,
   managedClassSpellId,
 } from '@/lib/character/managedClassSpellIdentity'
+import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
+import {
+  getClassLevelSpellReplacementOffers,
+  getManagedClassSpellPool,
+} from '@/lib/character/managedClassSpells'
 import { formatProficiencyLabel } from '@/lib/displayLabels'
 import { classChoiceReadinessId } from '@/lib/navigation/readinessFocus'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
@@ -56,6 +61,7 @@ import { useClassAsiFeatController } from '@/pages/build/class/hooks/useClassAsi
 import { useClassChoiceController } from '@/pages/build/class/hooks/useClassChoiceController'
 import { useClassSpellChoiceController } from '@/pages/build/class/hooks/useClassSpellChoiceController'
 import { getCreatorClassSpellStatus } from '@/pages/build/class/model/creatorClassSpellStatus'
+import { classSpellPickerLabel, isEarnedSpellChoice } from '@/pages/build/class/model/levelsUtils'
 import { getClassChoiceGainCount } from '@/pages/build/class/model/pageUtils'
 import type { OptionalFeatureLike } from '@/types/5etools'
 import type { Character, CharacterClassEntry } from '@/types/character'
@@ -67,10 +73,12 @@ export function GuidedLevelChoices({
   character,
   entry,
   onAvailabilityChange,
+  onEmpty,
 }: {
   character: Character
   entry: CharacterClassEntry
   onAvailabilityChange?: (available: boolean) => void
+  onEmpty?: () => void
 }) {
   const gameData = useFilteredGameData()
   const showDetails = useChoiceDetails()
@@ -139,6 +147,7 @@ export function GuidedLevelChoices({
       asi.setOptionsPendingFeat({ ...feat, classFeatChoiceId: choiceId }),
   })
   const casting = useClassSpellChoiceController(rules, subclass)
+  const [spellPicker, setSpellPicker] = useState<'spells' | 'replacement' | null>(null)
   const boon = level === EPIC_BOON_LEVEL ? asi.epicBoonSlot : undefined
   const earned = choices.choices.filter(
     (choice) =>
@@ -171,11 +180,9 @@ export function GuidedLevelChoices({
     }).met
   const actionable = earned.filter(
     (choice) =>
-      !creator ||
       (choices.optionViewsByChoiceId.get(choice.id) ?? []).some(
         (view) => isClassChoiceOptionEligible(view) && meetsPrerequisites(view),
-      ) ||
-      (choices.selectedViewsByChoiceId.get(choice.id)?.length ?? 0) > 0,
+      ) || (choices.selectedViewsByChoiceId.get(choice.id)?.length ?? 0) > 0,
   )
   const pendingChoiceIds = new Set(
     actionable
@@ -220,11 +227,31 @@ export function GuidedLevelChoices({
   )
   const spellStatus = useMemo(() => {
     if (!calculation) return { available: !!spellGain, pending: false, complete: false }
-    return getCreatorClassSpellStatus(character, entry, calculation)
-  }, [calculation, spellGain, entry, character])
+    return getCreatorClassSpellStatus(character, entry, calculation, !creator)
+  }, [calculation, spellGain, entry, character, creator])
+  const replacementSlots = useMemo(() => {
+    if (creator || !calculation) return []
+    const { catalogs, prerequisites, spellContext } = calculation.classChoices
+    const ordinary = getClassLevelSpellReplacementOffers(
+      character,
+      entry,
+      spellContext,
+      calculation.managedClassSpellStatuses,
+    )
+    if (!spellGain?.canSwap) return ordinary
+    const bonus = getManagedClassSpellSlots(entry, character, catalogs, prerequisites).filter(
+      (slot) =>
+        slot[1] === 'subclass-spell-replacement' &&
+        slot[3] === level &&
+        (character.managedClassSpellChoices?.some(
+          (choice) => managedClassSpellId(choice.slot) === managedClassSpellId(slot),
+        ) ||
+          getManagedClassSpellPool(character, slot, spellContext).spells.length > 0),
+    )
+    return [...ordinary, ...bonus]
+  }, [calculation, character, creator, entry, level, spellGain])
   const hasSeparateSpellEdits =
-    !creator &&
-    (spellGain?.canSwap || spellGain?.canTranscribeRituals || spellGain?.spellbookSpecialty)
+    !creator && (spellGain?.canTranscribeRituals || spellGain?.spellbookSpecialty)
   const guidedAsiComplete =
     !!abilityChoice ||
     (!!chosenFeat &&
@@ -240,12 +267,18 @@ export function GuidedLevelChoices({
             calculation.classChoices.catalogs,
             calculation.lookups.primary,
           ).complete)))
-  const showSpells = spellStatus.available || (!creator && !!spellGain)
-  const available = actionable.length > 0 || hasAsi || showSpells
-  useLayoutEffect(() => onAvailabilityChange?.(available), [available, onAvailabilityChange])
+  const showSpells = spellStatus.available || !!hasSeparateSpellEdits
+  const available = actionable.length > 0 || hasAsi || showSpells || replacementSlots.length > 0
+  useLayoutEffect(() => {
+    onAvailabilityChange?.(available)
+    if (!available) onEmpty?.()
+  }, [available, onAvailabilityChange, onEmpty])
   const spellsChosen = (calculation?.managedClassSpellStatuses ?? []).filter(
     ({ choice }) =>
-      choice.slot[3] === level && getManagedClassSpellOwnerEntry(choice.slot, [entry]),
+      choice.slot[1] !== 'subclass-spell-replacement' &&
+      choice.slot[1] !== 'class-level-spell-replacement' &&
+      choice.slot[3] === level &&
+      getManagedClassSpellOwnerEntry(choice.slot, [entry]),
   )
   const spellPills = spellsChosen.map(({ active, choice, reason }) => {
     const { slot, target } = choice
@@ -279,7 +312,7 @@ export function GuidedLevelChoices({
             : (reason ?? 'This saved spell is currently unavailable.')
         }
         remove={
-          specialty
+          creator || specialty
             ? undefined
             : {
                 label: `Remove ${label}`,
@@ -300,8 +333,12 @@ export function GuidedLevelChoices({
   const spellActions = (spellsChosen.length > 0 ||
     !spellStatus.complete ||
     hasSeparateSpellEdits) && (
-    <Button size="sm" variant="outline" onClick={() => casting.setPickerLevel(level)}>
-      {spellsChosen.length > 0 ? 'Edit spells' : 'Choose spells'}
+    <Button size="sm" variant="outline" onClick={() => setSpellPicker('spells')}>
+      {classSpellPickerLabel(
+        spellGain,
+        spellsChosen.some(({ choice }) => isEarnedSpellChoice(choice.slot)),
+        'separate',
+      )}
     </Button>
   )
   const spellDetail =
@@ -313,7 +350,6 @@ export function GuidedLevelChoices({
         `${spellGain.spells} ${spellGain.spells === 1 ? 'spell' : 'spells'}${spellGain.maxSpellLevel > 0 ? ` (up to ${getOrdinalForm(spellGain.maxSpellLevel)} level)` : ''}`,
       spellGain.savantSpellbook?.name,
       spellGain.spellbookSpecialty?.name,
-      spellGain.canSwap && 'Optional spell replacement',
       spellGain.canTranscribeRituals && 'Transcribe rituals',
     ]
       .filter(Boolean)
@@ -348,6 +384,7 @@ export function GuidedLevelChoices({
         spells={chosenFeat.options?.spells}
         resolveDetails={spellDetails}
         onChange={
+          !creator &&
           !boon &&
           featRules &&
           chosenFeat.options &&
@@ -375,7 +412,7 @@ export function GuidedLevelChoices({
     <>
       {showAsiAction && (
         <Button size="sm" variant="outline" onClick={() => asi.setAsiPickerLevel(level)}>
-          {abilityChoice ? 'Edit ability scores' : 'Improve ability scores'}
+          {abilityChoice ? 'Reassign bonuses' : 'Assign bonuses'}
         </Button>
       )}
       {showFeatAction && (
@@ -387,7 +424,7 @@ export function GuidedLevelChoices({
             asi.setFeatPickerOpen(true)
           }}
         >
-          {chosenFeat ? 'Edit feat' : 'Choose feat'}
+          {chosenFeat ? 'Change feat' : 'Choose feat'}
         </Button>
       )}
       {abilityChoice && (
@@ -486,12 +523,12 @@ export function GuidedLevelChoices({
                   <Button
                     size="sm"
                     variant="outline"
-                    aria-label={`${picked ? 'Edit' : 'Choose'} ${choice.label}`}
+                    aria-label={`${picked ? 'Change' : 'Choose'} ${choice.label}`}
                     onClick={() =>
                       choices.open(choice, progressive === undefined ? undefined : level)
                     }
                   >
-                    {picked ? 'Edit' : 'Choose'}
+                    {picked ? 'Change' : 'Choose'}
                   </Button>
                 </>
               )
@@ -547,7 +584,7 @@ export function GuidedLevelChoices({
                       spells={options?.spells}
                       resolveDetails={spellDetails}
                       onChange={
-                        options && !isArcanaCastingFeat(feat.name, feat.source)
+                        !creator && options && !isArcanaCastingFeat(feat.name, feat.source)
                           ? (spellsSelected) =>
                               asi.commitFeatWithOptions(
                                 { ...feat, classFeatChoiceId: choice.id, initialOptions: options },
@@ -655,8 +692,16 @@ export function GuidedLevelChoices({
           </GuidedLevelUpItem>
         ))}
 
-      {!creator && !available && (
-        <p className="text-sm text-muted-foreground">This level has no additional choices.</p>
+      {replacementSlots.length > 0 && (
+        <GuidedLevelUpItem
+          title="Spell replacement"
+          detail="Replace a previously learned spell with a different one."
+          icon={<MagicWand className="size-4" weight="duotone" aria-hidden />}
+        >
+          <Button size="sm" variant="outline" onClick={() => setSpellPicker('replacement')}>
+            Choose spell
+          </Button>
+        </GuidedLevelUpItem>
       )}
       {choices.activeChoice && (
         <ClassChoiceSelectionModal
@@ -721,16 +766,19 @@ export function GuidedLevelChoices({
           onDismiss={() => asi.setOptionsPendingFeat(null)}
         />
       )}
-      {casting.pickerLevel !== null && calculation && (
+      {spellPicker && calculation && (
         <ManagedClassSpellsDialog
           character={character}
           entry={entry}
           level={level}
           context={calculation.classChoices.spellContext}
           statuses={calculation.managedClassSpellStatuses}
+          editSlots={spellPicker === 'replacement' ? replacementSlots : undefined}
+          showReplacements={spellPicker === 'replacement'}
+          finishLabel={spellPicker === 'replacement' ? 'Finish' : undefined}
           onFinish={casting.finishClassSpellChoices}
           onOpenChange={(open) => {
-            if (!open) casting.setPickerLevel(null)
+            if (!open) setSpellPicker(null)
           }}
         />
       )}

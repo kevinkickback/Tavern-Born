@@ -10,7 +10,7 @@ async function open(page: Page, label: string) {
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Level 3 options' })).toBeVisible()
   await page
-    .getByRole('button', { name: new RegExp(`^(Choose|Edit) ${label}$`) })
+    .getByRole('button', { name: new RegExp(`^(Choose|Change) ${label}$`) })
     .or(
       page
         .getByRole('group', { name: label, exact: true })
@@ -93,7 +93,7 @@ for (const edition of ['2014', '2024'] as const)
         if (edition === '2014') {
           await page.getByRole('button', { name: 'Character Sheet' }).click()
           await page.getByRole('link', { name: '5e (2014) Wizards of the Coast' }).click()
-          await page.getByRole('button', { name: 'Generate Preview' }).click()
+          await page.getByRole('button', { name: 'Generate preview' }).click()
           const downloading = page.waitForEvent('download')
           await page.getByRole('button', { name: 'Download PDF', exact: true }).click()
           const pdfPath = info.outputPath('legacy-bard-initiative.pdf')

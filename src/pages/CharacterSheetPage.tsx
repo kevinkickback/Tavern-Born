@@ -225,6 +225,8 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
 
   const characterName = character?.name?.trim() || 'Unnamed Character'
   const downloadName = `${getSafeFileName(characterName)}.pdf`
+  const pdfExportLabel =
+    typeof window.electronAPI?.savePdfFile === 'function' ? 'Save PDF' : 'Download PDF'
   const exportNotes = useMemo(
     () =>
       currentPreview && viewModel
@@ -402,7 +404,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
                   disabled={isGenerating}
                   className="h-8 gap-1.5"
                 >
-                  Optional Pages
+                  Optional pages
                   <CaretDown className="size-3.5" />
                 </Button>
               </DropdownMenuTrigger>
@@ -454,7 +456,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
             className="h-8 gap-1.5"
           >
             <DownloadSimple className="size-4" weight="bold" />
-            {isSaving ? 'Saving PDF…' : 'Download PDF'}
+            {isSaving ? 'Saving PDF…' : pdfExportLabel}
           </Button>
         </div>
       </WorkspacePaneHeader>
@@ -464,7 +466,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
         onDismiss={dismissPagesHint}
         dismissLabel="Dismiss PDF options hint"
       >
-        Use Customize PDF to choose entries and description settings. Optional Pages adds or removes
+        Use Customize PDF to choose entries and description settings. Optional pages adds or removes
         companion, spell, and notes pages where available.
       </AnchoredHint>
 
@@ -509,7 +511,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
                 <p className="text-sm font-semibold">Preview could not be generated</p>
                 <p className="text-sm text-muted-foreground">{errorMessage}</p>
                 <Button type="button" variant="outline" size="sm" onClick={handleGenerate}>
-                  Try Again
+                  Try again
                 </Button>
               </div>
             </div>
@@ -521,12 +523,12 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
                 <FilePdf className="mx-auto size-10 text-muted-foreground/45" weight="duotone" />
                 <h2 className="mt-3 text-sm font-semibold">Preview not generated</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Preview and download your character sheet as a PDF. Customize PDF controls content
-                  and descriptions; Optional Pages lets you choose extra pages.
+                  Preview and export your character sheet as a PDF. Customize PDF controls content
+                  and descriptions; Optional pages lets you choose extra pages.
                 </p>
                 <Button type="button" size="sm" onClick={handleGenerate} className="mt-4 gap-1.5">
                   <ArrowsClockwise className="size-4" />
-                  Generate Preview
+                  Generate preview
                 </Button>
               </div>
             </div>

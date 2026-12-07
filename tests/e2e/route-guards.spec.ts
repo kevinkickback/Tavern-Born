@@ -213,7 +213,7 @@ test('every character-only route redirects to the empty library without an activ
       await page.goto(`/#${route}`)
       await expect(page).toHaveURL(/\/#\/$/)
       await expect(page.getByRole('heading', { name: 'No Characters Yet' })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'New Character' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Create character' })).toBeVisible()
       await expect(page.getByRole('button', { name: 'Import' })).toBeVisible()
     })
   }

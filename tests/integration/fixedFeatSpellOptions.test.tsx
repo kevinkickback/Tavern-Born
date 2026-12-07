@@ -92,7 +92,7 @@ function seed(
 }
 
 function editSetup() {
-  fireEvent.click(screen.getByRole('button', { name: 'Edit Setup' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Edit feat options' }))
   fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
 }
 
@@ -263,7 +263,7 @@ test('a missing saved printing blocks finishing instead of borrowing another pri
 
 test('new fixed feat spell choices continue to honor allowed sources', () => {
   seed([requested, unselected], false)
-  fireEvent.click(screen.getByRole('button', { name: 'Complete Setup' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Complete setup' }))
   expect(screen.getByText('No matching spells found.')).toBeTruthy()
   expect(screen.queryByRole('checkbox')).toBeNull()
   expect(screen.getByRole('button', { name: /Finish/ }).hasAttribute('disabled')).toBe(true)

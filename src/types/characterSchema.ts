@@ -142,6 +142,7 @@ const managedClassSpellChoiceSchema = z
         'class-spellbook',
         'class-spellbook-specialty',
         'subclass-spell-replacement',
+        'class-level-spell-replacement',
         'class-arcanum',
         'feature-cantrip',
         'feature-prepared',
@@ -164,6 +165,7 @@ const managedClassSpellChoiceSchema = z
     revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
     policy: z.enum(['default', 'ignore-class-list']),
     prepare: z.literal(true).optional(),
+    cleared: z.literal(true).optional(),
   })
   .strict()
 

@@ -114,7 +114,7 @@ export function FeatSelectionModal({
   feats,
   maxSelections,
   minSelections = 0,
-  title = 'Select Feats',
+  title,
   initialSelectedIds = [],
   characterSnapshot,
   prerequisiteSnapshotForFeat,
@@ -238,7 +238,7 @@ export function FeatSelectionModal({
     <SelectionModal
       open={open}
       onOpenChange={onOpenChange}
-      title={title}
+      title={title ?? (initialSelectedIds.length ? 'Change feat' : 'Choose a feat')}
       items={feats}
       getItemId={getFeatSelectionKey}
       renderCard={renderCard}

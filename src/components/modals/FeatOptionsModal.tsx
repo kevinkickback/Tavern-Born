@@ -165,7 +165,7 @@ const SpellcastingClassStep = memo(function SpellcastingClassStep({
         <SelectTrigger>
           <SelectValue
             placeholder={
-              placeholder ?? (step.kind === 'featVariant' ? 'Select an option…' : 'Select a class…')
+              placeholder ?? (step.kind === 'featVariant' ? 'Choose an option…' : 'Choose a class…')
             }
           />
         </SelectTrigger>

@@ -192,6 +192,7 @@ export function ClassAbilityImprovements({
       <AbilityBonusSection
         title="Ability Score Improvements"
         icon={<SlidersHorizontal className="size-4" />}
+        className={applied.length === 0 ? 'pb-3' : undefined}
         actions={
           available.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
@@ -206,7 +207,7 @@ export function ClassAbilityImprovements({
                 }}
               >
                 <Plus aria-hidden />
-                Add Improvement
+                Add improvement
               </Button>
             </div>
           )
@@ -233,8 +234,8 @@ export function ClassAbilityImprovements({
                       variant="ghost"
                       size="icon"
                       className="size-8"
-                      aria-label={`Edit ${label} improvement`}
-                      title="Edit improvement"
+                      aria-label={`Reassign ${label} bonuses`}
+                      title="Reassign bonuses"
                       onClick={() => requestChange('edit', slot, choice)}
                     >
                       <PencilSimple aria-hidden />
@@ -264,7 +265,7 @@ export function ClassAbilityImprovements({
       >
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>Choose an ASI Slot</DialogTitle>
+            <DialogTitle>Choose an ASI slot</DialogTitle>
             <DialogDescription>
               Choose the class and level that grant this increase.
             </DialogDescription>
@@ -299,8 +300,8 @@ export function ClassAbilityImprovements({
           <AlertDialogHeader>
             <AlertDialogTitle>
               {warning?.action === 'remove'
-                ? 'Remove Ability Score Improvement?'
-                : 'Edit Ability Score Improvement?'}
+                ? 'Remove ability score improvement?'
+                : 'Reassign ability score bonuses?'}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {warning && (
@@ -338,7 +339,7 @@ export function ClassAbilityImprovements({
                   dismissConfirmation(CHANGE_IMPROVEMENT_CONFIRMATION)
               }}
             >
-              {warning?.action === 'remove' ? 'Remove Improvement' : 'Continue'}
+              {warning?.action === 'remove' ? 'Remove improvement' : 'Continue'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

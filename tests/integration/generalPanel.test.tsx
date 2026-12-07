@@ -91,7 +91,7 @@ describe('general update settings', () => {
 
     render(<GeneralPanel />)
 
-    expect(screen.getByText('Automatically Check for Updates')).toBeTruthy()
+    expect(screen.getByText('Automatically check for updates')).toBeTruthy()
     expect(
       screen.getByText(
         'Check for new releases when Tavern Born starts and notify you when one is available.',

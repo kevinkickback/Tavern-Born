@@ -282,7 +282,7 @@ export interface CharacterSheetViewModel {
   languageLabels: string[]
   languagesSummary: string
   featsSummary: string
-  customOrganizationSummary: string
+  customOrganizationName: string
   carriedWeight: string
   carryingCapacity: number
   sizeSummary: string
@@ -577,9 +577,13 @@ function buildAlliesAndOrganizationsSummary(
     })
     .join('\n')
   const selectionKey = character.details.organizationSelectionKey
-  const organizationDescription = organizations.find(
-    (organization) => getOrganizationKey(organization.name, organization.source) === selectionKey,
-  )?.description
+  const organizationDescription =
+    selectionKey === CUSTOM_ORGANIZATION_KEY
+      ? character.details.organizationCustomDescription
+      : organizations.find(
+          (organization) =>
+            getOrganizationKey(organization.name, organization.source) === selectionKey,
+        )?.description
   return [toPdfPlainText(organizationDescription), allySummary].filter(Boolean).join('\n\n')
 }
 
@@ -1460,7 +1464,7 @@ export function projectCharacterSheetViewModel(
       ),
     ),
     ...calculationContext.managedClassSpellStatuses.flatMap((status) =>
-      status.active && status.castingNote
+      status.active && status.supersededAt === undefined && status.castingNote
         ? [`${status.choice.target.name} (${status.choice.target.source}): ${status.castingNote}`]
         : [],
     ),
@@ -1642,13 +1646,10 @@ export function projectCharacterSheetViewModel(
         return body ? `${name}: ${body}` : name
       })
       .join('\n\n'),
-    customOrganizationSummary: [
-      character.details.organizationCustomName,
-      character.details.organizationCustomDescription,
-    ]
-      .filter((part) => !!part && part.trim().length > 0)
-      .map(toPdfPlainText)
-      .join('\n'),
+    customOrganizationName:
+      character.details.organizationSelectionKey === CUSTOM_ORGANIZATION_KEY
+        ? toPdfPlainText(character.details.organizationCustomName).trim()
+        : '',
     carriedWeight: character.equipment
       .reduce((sum, item) => sum + (item.weight ?? 0) * (item.quantity ?? 1), 0)
       .toFixed(1),
@@ -1683,8 +1684,4 @@ export function projectCharacterSheetViewModel(
 
 export function formatViewModelModifier(value: number): string {
   return formatModifier(value)
-}
-
-export function usesCustomOrganization(viewModel: CharacterSheetViewModel): boolean {
-  return viewModel.character.details.organizationSelectionKey === CUSTOM_ORGANIZATION_KEY
 }

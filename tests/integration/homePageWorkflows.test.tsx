@@ -156,7 +156,7 @@ describe('home page integration workflows', () => {
       sessionBundledSource: null,
       protectCatalog,
     })
-    useAppPreferencesStore.setState({ characterViewMode: 'gallery' })
+    useAppPreferencesStore.setState({ characterViewMode: 'gallery', favoriteCharacterIds: [] })
   })
 
   afterEach(() => {
@@ -246,7 +246,7 @@ describe('home page integration workflows', () => {
     )
     const requestSwitch = async () => {
       await user.click(screen.getByRole('button', { name: 'load-affected' }))
-      await user.click(screen.getByRole('button', { name: 'Discard & Switch' }))
+      await user.click(screen.getByRole('button', { name: 'Discard & switch' }))
     }
     const dialog = () => screen.getByRole('dialog', { name: 'Additional content unavailable' })
     await requestSwitch()
@@ -292,6 +292,7 @@ describe('home page integration workflows', () => {
     const user = userEvent.setup()
     const first = makeCharacterFixture({ id: 'first', name: 'First' })
     useCharacterStore.setState({ characters: [first] })
+    useAppPreferencesStore.getState().toggleCharacterFavorite(first.id)
     let rejectDelete: (error: Error) => void = () => undefined
     const deletion = vi
       .spyOn(useCharacterStore.getState(), 'deleteCharacters')
@@ -306,7 +307,7 @@ describe('home page integration workflows', () => {
     const successesBefore = vi.mocked(toast.success).mock.calls.length
     const optOut = screen.getByRole('checkbox', { name: 'Don’t warn me again' })
     await user.click(optOut)
-    await user.click(screen.getByRole('button', { name: 'Delete Character' }))
+    await user.click(screen.getByRole('button', { name: 'Delete character' }))
     expect(screen.getByRole('button', { name: 'Deleting…' }).hasAttribute('disabled')).toBe(true)
     expect(useCharacterStore.getState().characters).toEqual([first])
     expect(vi.mocked(toast.success).mock.calls.length).toBe(successesBefore)
@@ -317,12 +318,14 @@ describe('home page integration workflows', () => {
     expect(toast.error).toHaveBeenCalledWith('Storage unavailable')
     expect(screen.getByText('Delete character?')).toBeTruthy()
     expect(useCharacterStore.getState().characters).toEqual([first])
+    expect(useAppPreferencesStore.getState().favoriteCharacterIds).toEqual([first.id])
     expect(isConfirmationDismissed('delete-character')).toBe(false)
-    await user.click(screen.getByRole('button', { name: 'Delete Character' }))
+    await user.click(screen.getByRole('button', { name: 'Delete character' }))
     await waitFor(() => expect(screen.queryByText('Delete character?')).toBeNull())
     expect(deletion).toHaveBeenCalledTimes(2)
     expect(toast.success).toHaveBeenCalledWith('Character deleted')
     expect(useCharacterStore.getState().characters).toEqual([])
+    expect(useAppPreferencesStore.getState().favoriteCharacterIds).toEqual([])
     expect(isConfirmationDismissed('delete-character')).toBe(true)
   })
 
@@ -336,15 +339,15 @@ describe('home page integration workflows', () => {
       .spyOn(useCharacterStore.getState(), 'deleteCharacters')
       .mockRejectedValueOnce(new Error('Storage unavailable'))
     render(<HomeWithSidebar />)
-    await user.click(screen.getByRole('button', { name: 'Select Multiple' }))
+    await user.click(screen.getByRole('button', { name: 'Select multiple' }))
     await user.click(screen.getByRole('button', { name: 'select-first' }))
     await user.click(screen.getByRole('button', { name: 'select-second' }))
     await user.click(screen.getByRole('button', { name: /^Delete$/ }))
-    await user.click(screen.getByRole('button', { name: 'Delete Selected' }))
+    await user.click(screen.getByRole('button', { name: 'Delete selected' }))
     expect(screen.getByText('2 selected')).toBeTruthy()
     expect(screen.getByText('Delete selected characters?')).toBeTruthy()
     expect(useCharacterStore.getState().characters).toEqual([first, second])
-    await user.click(screen.getByRole('button', { name: 'Delete Selected' }))
+    await user.click(screen.getByRole('button', { name: 'Delete selected' }))
     await waitFor(() => expect(screen.queryByText('Delete selected characters?')).toBeNull())
     expect(deletion.mock.calls).toEqual([[['first', 'second']], [['first', 'second']]])
     expect(useCharacterStore.getState().characters).toEqual([])
@@ -383,7 +386,7 @@ describe('home page integration workflows', () => {
     render(<HomePage />)
 
     expect(screen.getByText('No Characters Yet')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'New Character' }))
+    await user.click(screen.getByRole('button', { name: 'Create character' }))
     expect(screen.getByText('Character Wizard Open')).toBeTruthy()
   })
 
@@ -471,7 +474,7 @@ describe('home page integration workflows', () => {
     await user.keyboard('{Escape}')
     expect(screen.getByRole('alertdialog')).toBeTruthy()
 
-    const downloadButton = screen.getByRole('button', { name: 'Download Backup' })
+    const downloadButton = screen.getByRole('button', { name: 'Download backup' })
     await user.click(downloadButton)
     expect(toast.error).toHaveBeenCalledWith('Could not export the character backup.', {
       description: 'Download unavailable',
@@ -525,7 +528,7 @@ describe('home page integration workflows', () => {
     await act(async () => rejectWrite(new Error('Storage unavailable')))
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Storage unavailable'))
     expect(
-      (screen.getByRole('button', { name: 'Download Backup' }) as HTMLButtonElement).disabled,
+      (screen.getByRole('button', { name: 'Download backup' }) as HTMLButtonElement).disabled,
     ).toBe(false)
     expect((screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement).disabled).toBe(
       false,
@@ -549,14 +552,14 @@ describe('home page integration workflows', () => {
 
     render(<HomeWithSidebar />)
 
-    await user.click(screen.getByRole('button', { name: 'Select Multiple' }))
+    await user.click(screen.getByRole('button', { name: 'Select multiple' }))
 
     await user.click(screen.getByRole('button', { name: 'select-c1' }))
 
     await user.click(screen.getByRole('button', { name: /^Delete$/ }))
 
     expect(screen.getByText('Delete selected characters?')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Delete Selected' }))
+    await user.click(screen.getByRole('button', { name: 'Delete selected' }))
 
     expect(useCharacterStore.getState().characters.map((c) => c.id)).toEqual(['c2'])
   })
@@ -677,7 +680,7 @@ describe('home page integration workflows', () => {
     await user.click(views.getByRole('button', { name: 'List view' }))
 
     expect(useAppPreferencesStore.getState().characterViewMode).toBe('list')
-    expect(screen.getByRole('button', { name: 'Actions for Alpha' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Favorite Alpha' })).toBeTruthy()
     expect(screen.getByText('Dragonborn (Draconblood: Brass) · Fighter')).toBeTruthy()
     expect(useCharacterStore.getState().characters[0].subrace).toBe(
       'Dragonborn (Draconblood; Brass)',
@@ -689,7 +692,7 @@ describe('home page integration workflows', () => {
     )
   })
 
-  test('puts Import and Export in the toolbar and keeps New Character in the collection', () => {
+  test('puts Import and Export in the toolbar and keeps Create character in the collection', () => {
     useCharacterStore.setState({
       characters: [makeCharacterFixture({ id: 'c1', name: 'Alpha' })],
       activeCharacterId: null,
@@ -701,13 +704,13 @@ describe('home page integration workflows', () => {
 
     expect(toolbar).toBeTruthy()
     expect(
-      within(toolbar as HTMLElement).queryByRole('button', { name: 'New Character' }),
+      within(toolbar as HTMLElement).queryByRole('button', { name: 'Create character' }),
     ).toBeNull()
     expect(within(toolbar as HTMLElement).getByRole('button', { name: 'Import' })).toBeTruthy()
     expect(
-      within(toolbar as HTMLElement).getByRole('button', { name: 'Export Library' }),
+      within(toolbar as HTMLElement).getByRole('button', { name: 'Export library' }),
     ).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'New Character' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Create character' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Import' })).toBeTruthy()
   })
 
@@ -726,7 +729,7 @@ describe('home page integration workflows', () => {
 
     await user.click(screen.getByRole('button', { name: 'delete-c1' }))
     expect(screen.getByText('Delete character?')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Delete Character' }))
+    await user.click(screen.getByRole('button', { name: 'Delete character' }))
 
     expect(useCharacterStore.getState().characters.map((c) => c.id)).toEqual(['c2'])
   })
@@ -786,7 +789,7 @@ describe('home page integration workflows', () => {
     expect(useCharacterStore.getState().characters[0].name).toBe('Alpha')
   })
 
-  test('a dirty New Character waits for Save & Continue and stays open on a failed save', async () => {
+  test('a dirty Create character waits for Save & continue and stays open on a failed save', async () => {
     const user = userEvent.setup()
     const saved = makeCharacterFixture({ id: 'current', name: 'Current' })
     const draft = { ...saved, name: 'Current draft' }
@@ -804,7 +807,7 @@ describe('home page integration workflows', () => {
       saveActiveCharacter: persist,
     })
     render(<HomePage />)
-    const create = screen.getByRole('button', { name: 'New Character' })
+    const create = screen.getByRole('button', { name: 'Create character' })
     const alert = () =>
       within(
         screen.getByRole('alertdialog', {
@@ -817,16 +820,16 @@ describe('home page integration workflows', () => {
     expect(useCharacterStore.getState().activeCharacter).toBe(draft)
     expect(screen.queryByText('Character Wizard Open')).toBeNull()
     await user.click(create)
-    await user.click(alert().getByRole('button', { name: 'Save & Continue' }))
+    await user.click(alert().getByRole('button', { name: 'Save & continue' }))
     await waitFor(() => expect(persist).toHaveBeenCalledOnce())
     expect(screen.queryByText('Character Wizard Open')).toBeNull()
     expect(useCharacterStore.getState().characters[0]).toBe(saved)
-    await user.click(alert().getByRole('button', { name: 'Save & Continue' }))
+    await user.click(alert().getByRole('button', { name: 'Save & continue' }))
     expect(await screen.findByText('Character Wizard Open')).toBeTruthy()
     expect(useCharacterStore.getState().characters[0]).toBe(draft)
   })
 
-  test('Discard & Continue restores the saved character and opens the creator without saving', async () => {
+  test('Discard & continue restores the saved character and opens the creator without saving', async () => {
     const user = userEvent.setup()
     const saved = makeCharacterFixture({ id: 'current', name: 'Current' })
     const draft = { ...saved, name: 'Current draft' }
@@ -848,11 +851,11 @@ describe('home page integration workflows', () => {
     })
     render(<HomePage />)
 
-    await user.click(screen.getByRole('button', { name: 'New Character' }))
+    await user.click(screen.getByRole('button', { name: 'Create character' }))
     const dialog = screen.getByRole('alertdialog', {
       name: 'Save changes before creating a character?',
     })
-    await user.click(within(dialog).getByRole('button', { name: 'Discard & Continue' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Discard & continue' }))
 
     expect(dialog.getAttribute('aria-busy')).toBe('true')
     expect(
@@ -937,7 +940,7 @@ describe('home page integration workflows', () => {
 
     await user.click(screen.getByRole('button', { name: 'load-target' }))
     const confirmation = screen.getByRole('alertdialog', { name: 'Save changes before switching?' })
-    const save = () => within(confirmation).getByRole('button', { name: 'Save & Switch' })
+    const save = () => within(confirmation).getByRole('button', { name: 'Save & switch' })
     await user.click(save())
     expect(
       within(confirmation).getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled,
@@ -1056,10 +1059,10 @@ describe('home page integration workflows', () => {
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
 
     render(<HomeWithSidebar />)
-    await user.click(screen.getByRole('button', { name: 'Export Library' }))
-    await user.click(screen.getByRole('button', { name: 'Select Multiple' }))
+    await user.click(screen.getByRole('button', { name: 'Export library' }))
+    await user.click(screen.getByRole('button', { name: 'Select multiple' }))
     await user.click(screen.getByRole('button', { name: 'select-first' }))
-    await user.click(screen.getByRole('button', { name: 'Export Selected' }))
+    await user.click(screen.getByRole('button', { name: 'Export selected' }))
 
     expect(downloads).toHaveLength(2)
     expect(downloads.every((link) => link.download.endsWith('.tbclib'))).toBe(true)
@@ -1085,7 +1088,7 @@ describe('home page integration workflows', () => {
     vi.stubGlobal('electronAPI', { saveCharacterFile })
 
     render(<HomeWithSidebar />)
-    const exportLibrary = screen.getByRole('button', { name: 'Export Library' })
+    const exportLibrary = screen.getByRole('button', { name: 'Export library' })
     await user.click(exportLibrary)
     await user.click(exportLibrary)
     expect(saveCharacterFile).toHaveBeenCalledTimes(1)
@@ -1096,9 +1099,9 @@ describe('home page integration workflows', () => {
     await act(async () => completeSave(true))
     expect(toast.success).toHaveBeenCalledWith('2 characters exported')
 
-    await user.click(screen.getByRole('button', { name: 'Select Multiple' }))
+    await user.click(screen.getByRole('button', { name: 'Select multiple' }))
     await user.click(screen.getByRole('button', { name: 'select-first' }))
-    const exportSelected = screen.getByRole('button', { name: 'Export Selected' })
+    const exportSelected = screen.getByRole('button', { name: 'Export selected' })
     await user.click(exportSelected)
     expect(toast.success).toHaveBeenCalledTimes(1)
     expect(toast.error).not.toHaveBeenCalled()

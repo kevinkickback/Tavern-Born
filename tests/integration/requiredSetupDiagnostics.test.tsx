@@ -105,7 +105,7 @@ test('Overview navigates to the offered shared ancestry selector at the earned l
   fireEvent.click(issue)
   const route = screen.getByLabelText('Current route').textContent!
   expect(route).toContain('/build/choices')
-  const select = await screen.findByRole('button', { name: 'Select Dragon Ancestor' })
+  const select = await screen.findByRole('button', { name: 'Choose Dragon Ancestor' })
   await waitFor(() => expect(document.activeElement).toBe(select))
   fireEvent.click(select)
   expect(await screen.findByRole('heading', { name: 'Choose Dragon Ancestor' })).toBeTruthy()
@@ -322,7 +322,7 @@ test.each([
   })
   expect(screen.queryByText(`Restore or clear ${name}`)).toBeNull()
   fireEvent.click(setup().getByRole('link', { name: /^Finish Canny expertise/ }))
-  fireEvent.click(await screen.findByRole('button', { name: 'Select Canny expertise' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Choose Canny expertise' }))
   expect(await screen.findByRole('heading', { name: 'Choose Canny expertise' })).toBeTruthy()
   fireEvent.click(within(screen.getByRole('dialog')).getByText('Cancel', { selector: 'button' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -333,12 +333,12 @@ test.each([
   if (optionalFeatures.getAttribute('aria-expanded') === 'false') fireEvent.click(optionalFeatures)
   expect(screen.getByText(/Source unavailable/)).toBeTruthy()
   if (name === 'Deft Explorer')
-    expect(screen.queryByRole('button', { name: 'Select Canny expertise' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Choose Canny expertise' })).toBeNull()
   await act(async () => {
     useGameDataStore.setState({ gameData: exact })
   })
   expect(screen.queryByText(/Source unavailable/)).toBeNull()
-  expect(screen.getByRole('button', { name: 'Select Canny expertise' })).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Choose Canny expertise' })).toBeTruthy()
   expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(saved)
 })
 

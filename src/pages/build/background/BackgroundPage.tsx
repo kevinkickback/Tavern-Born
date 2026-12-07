@@ -2,6 +2,7 @@ import { Scroll, Star } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
+import { AbilityBonusAlternatives } from '@/components/character/AbilityBonusAlternatives'
 import { BackgroundAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
 import {
   type ChoiceDetails,
@@ -280,7 +281,7 @@ export function BuildBackgroundPage() {
     (!fixedAssignment ||
       bgAsiData.blocks.length > 1 ||
       !isBackgroundAbilitySelectionComplete(bgAsiData, blockIndex, abilityChoices))
-  const abilityOffers = formatBackgroundAbilityPatterns(bgAsiData).join(' or ')
+  const abilityOffers = formatBackgroundAbilityPatterns(bgAsiData)
   const hasOptions =
     hasAbilityOptions ||
     hasEquipmentActions ||
@@ -500,13 +501,17 @@ export function BuildBackgroundPage() {
                           {selectedBg.edition === 'one' ? '2024 rules' : '2014 rules'}
                         </span>
                       </div>
-                      {(abilityOffers || offeredFeats.length > 0) && (
+                      {(abilityOffers.length > 0 || offeredFeats.length > 0) && (
                         <div className="mt-3 flex flex-wrap items-start gap-x-6 gap-y-3 border-t border-border pt-3">
-                          {abilityOffers && (
+                          {abilityOffers.length > 0 && (
                             <div className="min-w-0">
                               <h4 className="text-xs font-semibold">Ability Bonuses</h4>
                               <p className="mt-1 max-w-prose text-xs text-muted-foreground">
-                                {abilityOffers}
+                                {character.originSystem === '2024' ? (
+                                  <AbilityBonusAlternatives options={abilityOffers} />
+                                ) : (
+                                  abilityOffers.join(' or ')
+                                )}
                               </p>
                             </div>
                           )}

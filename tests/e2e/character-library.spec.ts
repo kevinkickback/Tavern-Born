@@ -76,9 +76,9 @@ test('sidebar views, filters, sort and group compose with toolbar search', async
   )
   await expect(filters.getByRole('button', { name: 'Pending Choices 3' })).toBeVisible()
   await expect(toolbar.getByRole('button', { name: 'Import', exact: true })).toBeVisible()
-  await expect(toolbar.getByRole('button', { name: 'Export Library' })).toBeVisible()
+  await expect(toolbar.getByRole('button', { name: 'Export library' })).toBeVisible()
   await expect(toolbar.getByRole('button', { name: /^(grid|gallery|list) view$/i })).toHaveCount(0)
-  await expect(toolbar.getByRole('button', { name: 'Select Multiple' })).toHaveCount(0)
+  await expect(toolbar.getByRole('button', { name: 'Select multiple' })).toHaveCount(0)
   await expect(toolbar.getByRole('combobox')).toHaveCount(0)
 
   await filters.getByRole('button', { name: '5.5e (2024) 1' }).click()
@@ -86,14 +86,14 @@ test('sidebar views, filters, sort and group compose with toolbar search', async
   await search.fill('Alpha')
   await expect(renderedNames).toHaveCount(0)
   await expect(toolbar.getByRole('button', { name: 'Import', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'New Character', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Create character', exact: true })).toBeVisible()
   await search.clear()
 
-  await group.getByRole('button', { name: 'Select Multiple' }).click()
+  await group.getByRole('button', { name: 'Select multiple' }).click()
   await page.getByRole('button', { name: 'Select visible', exact: true }).click()
   await filters.getByRole('button', { name: '5e (2014) 2' }).click()
   await expect(page.getByText('1 selected (1 hidden)')).toBeVisible()
-  await group.getByRole('button', { name: 'Cancel Selection' }).click()
+  await group.getByRole('button', { name: 'Cancel selection' }).click()
 
   await sidebar.getByRole('combobox', { name: 'Sort', exact: true }).click()
   await page.getByRole('option', { name: 'Name (A–Z)' }).click()
@@ -112,11 +112,14 @@ test('sidebar views, filters, sort and group compose with toolbar search', async
   await expect(listView).toHaveAttribute('aria-pressed', 'true')
   await expect(gridView).toHaveAttribute('aria-pressed', 'false')
   await expect(renderedNames).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Actions for Alpha Hero' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Duplicate Alpha Hero' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Export Alpha Hero' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Delete Alpha Hero' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Actions for Alpha Hero' })).toBeHidden()
   const alphaRow = page.getByRole('button', { name: /^Alpha Hero/ })
-  await expect(alphaRow.getByText('Level 1', { exact: true })).toBeVisible()
-  await expect(alphaRow.getByText('5e (2014)', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Actions for Charlie Revised' })).toHaveCount(0)
+  await expect(alphaRow.getByText('Level 1', { exact: true })).toHaveCSS('text-align', 'left')
+  await expect(alphaRow.getByText('5e (2014)', { exact: true })).toHaveCSS('text-align', 'left')
+  await expect(page.getByRole('button', { name: 'Duplicate Charlie Revised' })).toHaveCount(0)
   await filters.getByRole('button', { name: '5.5e (2024) 1' }).click()
   const revisedRow = page.getByRole('button', { name: /^Charlie Revised/ })
   await expect(revisedRow.getByText('5.5e (2024)', { exact: true })).toBeVisible()
@@ -233,6 +236,60 @@ test('secondary sidebar stays collapsed across workspaces and reloads', async ({
   await expect(appearance).toHaveAttribute('aria-current', 'page')
 })
 
+test('character favorites stay with the same character in both views and across reloads', async ({
+  page,
+}) => {
+  const alpha = page.getByRole('button', { name: 'Favorite Alpha Hero', exact: true })
+  const bravo = page.getByRole('button', { name: 'Favorite Bravo Mage', exact: true })
+  const favoriteButtons = page.getByRole('button', { name: /^Favorite / })
+  const sidebar = page.getByRole('complementary', { name: 'Characters navigation' })
+  await sidebar.getByRole('combobox', { name: 'Sort', exact: true }).click()
+  await page.getByRole('option', { name: 'Name (Z–A)' }).click()
+  await expect(favoriteButtons.first()).toHaveAccessibleName('Favorite Bravo Mage')
+  await alpha.focus()
+  await alpha.press('Space')
+  await expect(alpha).toHaveAttribute('aria-pressed', 'true')
+  await expect(bravo).toHaveAttribute('aria-pressed', 'false')
+  await expect(favoriteButtons.first()).toHaveAccessibleName('Favorite Alpha Hero')
+  await expect(alpha).toBeFocused()
+  const card = page.locator('[data-slot="character-card-hit-area"]').filter({ has: alpha })
+  const hoverActions = card.locator('[data-slot="character-card-actions"]')
+  await expect(hoverActions.getByRole('button').first()).toHaveAccessibleName('Favorite Alpha Hero')
+  const favoriteBorder = card.locator('.character-card-favorite')
+  const animation = () =>
+    favoriteBorder.evaluate((el) => getComputedStyle(el, '::after').animationName)
+  await expect.poll(animation).toBe('character-favorite-shine')
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect.poll(animation).toBe('none')
+  await expect(page.getByRole('heading', { name: 'Alpha Hero', exact: true })).toBeVisible()
+
+  await sidebar.getByRole('combobox', { name: 'Group', exact: true }).click()
+  await page.getByRole('option', { name: 'Class', exact: true }).click()
+  await expect(page.locator('main section').first()).toContainText('Favorites')
+  await page.getByRole('button', { name: 'List view' }).click()
+  await alpha.focus()
+  await alpha.press('Space')
+  await expect(alpha).toHaveAttribute('aria-pressed', 'false')
+  await expect(alpha).toBeFocused()
+  await expect(alpha).toBeInViewport()
+  await alpha.press('Space')
+  await expect(alpha).toHaveAttribute('aria-pressed', 'true')
+  await expect(favoriteButtons.first()).toHaveAccessibleName('Favorite Alpha Hero')
+  await expect(page.getByRole('button', { name: /^Alpha Hero/ })).toBeVisible()
+  const originalViewport = page.viewportSize()!
+  await page.setViewportSize({ width: 420, height: originalViewport.height })
+  await expect(page.getByRole('button', { name: 'Actions for Alpha Hero' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Duplicate Alpha Hero' })).toBeHidden()
+  await page.setViewportSize(originalViewport)
+  await page.reload()
+  await ensureStartupPromptResolved(page, 'e2e-library-seed')
+  await expect(alpha).toHaveAttribute('aria-pressed', 'true')
+  await alpha.click()
+  await expect(alpha).toHaveAttribute('aria-pressed', 'false')
+  await page.getByRole('button', { name: 'Grid view' }).click()
+  await expect(alpha).toHaveAttribute('aria-pressed', 'false')
+})
+
 test('character deletion persists and its confirmation can be skipped and restored', async ({
   page,
 }) => {
@@ -275,7 +332,7 @@ test('character deletion persists and its confirmation can be skipped and restor
     await requestDelete('Bravo Mage')
     await expect(skipWarning).not.toBeChecked()
     await skipWarning.check()
-    await dialog.getByRole('button', { name: 'Delete Character' }).click()
+    await dialog.getByRole('button', { name: 'Delete character' }).click()
     await expect(page.getByText('Character deleted')).toBeVisible()
     await expect(main.getByText('Bravo Mage')).toHaveCount(0)
     await expect(main.getByText('Alpha Hero').first()).toBeVisible()
@@ -392,7 +449,7 @@ test('gallery shows multiclass details and keeps card actions reachable', async 
   )
 
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.getByRole('button', { name: 'Select Multiple' }).click()
+  await page.getByRole('button', { name: 'Select multiple' }).click()
   const selectionBox = (await hitArea.boundingBox())!
   await hitArea.click({ position: { x: selectionBox.width / 2, y: selectionBox.height - 1 } })
   await expect(card.getByRole('checkbox', { name: `Select ${names[0]}` })).toBeChecked()
@@ -448,7 +505,7 @@ test('exports and restores a complete library backup with collision-safe identit
   page,
 }) => {
   const downloadEvent = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export Library' }).click()
+  await page.getByRole('button', { name: 'Export library' }).click()
   const download = await downloadEvent
   expect(download.suggestedFilename()).toMatch(/\.tbclib$/)
   const backup = JSON.parse(fs.readFileSync(await download.path(), 'utf8')) as {
@@ -511,7 +568,7 @@ test('startup downloads all incompatible originals in one library backup', async
   const filenames: string[] = []
   page.on('download', (download) => filenames.push(download.suggestedFilename()))
   const downloadEvent = page.waitForEvent('download')
-  await dialog.getByRole('button', { name: 'Download Backup' }).click()
+  await dialog.getByRole('button', { name: 'Download backup' }).click()
   const download = await downloadEvent
   expect(download.suggestedFilename()).toMatch(
     /^tavern-born-legacy-backup-\d{4}-\d{2}-\d{2}\.tbclib$/,

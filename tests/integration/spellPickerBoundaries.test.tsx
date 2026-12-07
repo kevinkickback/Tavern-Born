@@ -98,7 +98,7 @@ test('the racial page selects another enabled printing while retaining independe
     </TooltipProvider>,
   )
   fireEvent.click(screen.getByRole('tab', { name: /^Racial/ }))
-  fireEvent.click(screen.getByRole('button', { name: 'Edit Caster spell choice 1' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Choose Caster spell choice 1' }))
   const dialog = within(screen.getByRole('dialog'))
   await waitFor(() => expect(dialog.getAllByText('Light')).toHaveLength(2))
   const lights = dialog.getAllByText('Light')

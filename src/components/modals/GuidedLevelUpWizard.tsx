@@ -1,5 +1,5 @@
 import { Heart, Scroll, Sword, Users } from '@phosphor-icons/react'
-import { useId, useMemo, useRef, useState } from 'react'
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { ArcaneWarriorReplacementFields } from '@/components/character/ArcaneWarriorReplacementFields'
@@ -98,8 +98,14 @@ function ClassLevelTargets({
   onSelect: (key: string) => void
 }) {
   const selectedKey = selected && classKey(selected)
+  const twoColumns = candidates.length >= 4
   return (
-    <fieldset className="grid max-h-56 min-w-0 gap-1.5 overflow-y-auto px-0.5 py-0.5">
+    <fieldset
+      className={cn(
+        'grid max-h-56 min-w-0 gap-1.5 overflow-y-auto px-0.5 py-0.5',
+        twoColumns && 'grid-cols-2',
+      )}
+    >
       <legend className="sr-only">Classes</legend>
       {candidates.map(({ entry }) => {
         const key = classKey(entry)
@@ -110,12 +116,21 @@ function ClassLevelTargets({
             <span className="grid size-9 shrink-0 place-items-center rounded-md border border-primary/20 bg-primary/10 text-primary">
               {icon ? <img src={icon} alt="" className="size-5" /> : <Sword className="size-4" />}
             </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-semibold">{entry.name}</span>
-              <span className="block text-xs text-muted-foreground">{entry.source}</span>
-            </span>
-            <span className="shrink-0 text-xs font-semibold tabular-nums text-primary">
-              Level {entry.levels} → {entry.levels + 1}
+            <span
+              className={cn(
+                'flex min-w-0 flex-1',
+                twoColumns ? 'flex-col items-start' : 'items-center justify-between gap-2',
+              )}
+            >
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold wrap-anywhere">{entry.name}</span>
+                <span className="block text-xs text-muted-foreground wrap-anywhere">
+                  {entry.source}
+                </span>
+              </span>
+              <span className="shrink-0 text-xs font-semibold tabular-nums text-primary">
+                Level {entry.levels} → {entry.levels + 1}
+              </span>
             </span>
           </>
         )
@@ -159,6 +174,19 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
   const [mode, setMode] = useState<'advance' | 'multiclass'>('advance')
   const [ignoreRequirements, setIgnoreRequirements] = useState(false)
   const [step, setStep] = useState<'setup' | 'subclass' | 'choices' | 'review'>('setup')
+  const [reviewFromChoices, setReviewFromChoices] = useState(false)
+  const content = useRef<HTMLDivElement>(null)
+  const previousStep = useRef(step)
+  useLayoutEffect(() => {
+    if (previousStep.current === step) return
+    previousStep.current = step
+    content.current?.scrollTo(0, 0)
+    content.current?.focus({ preventScroll: true })
+  }, [step])
+  const skipChoices = useCallback(() => {
+    setReviewFromChoices(false)
+    setStep('review')
+  }, [])
   const [editingSession, setEditingSession] = useState<{
     key: string
     store: ReturnType<typeof createCharacterEditingDraft>
@@ -173,6 +201,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
   const [arcaneReplacement, setArcaneReplacement] = useState<ArcaneWarriorReplacementRequest>()
   const [featReplacements, setFeatReplacements] = useState<FeatLevelUpReplacementRequest[]>([])
   const rollId = useId()
+  const gainsId = useId()
   const ignoreRequirementsId = useId()
   const hasClass = !!character && getCharacterClassEntries(character).length > 0
   const invalidated = active !== character || raw !== catalog
@@ -495,6 +524,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
     }
     if (step === 'subclass' && (subclassPending || preview.choiceError)) return
     if (step === 'choices') {
+      setReviewFromChoices(true)
       setStep('review')
       return
     }
@@ -503,6 +533,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
     } else {
       setEditingSession({ key: editKey, store: createCharacterEditingDraft(preview.projected) })
     }
+    setReviewFromChoices(false)
     setStep('choices')
   }
 
@@ -542,11 +573,11 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
         if (!open) onClose()
       }}
     >
-      <DialogContent className="flex max-h-[85vh] flex-col overflow-hidden border-border bg-workspace-detail sm:max-w-xl">
+      <DialogContent className="flex h-[min(42rem,85dvh)] max-h-full flex-col overflow-hidden border-border bg-workspace-detail sm:max-w-xl">
         <DialogHeader className="-mx-6 -mt-6 shrink-0 border-b border-border bg-surface-raised px-6 py-4 pr-12">
           <div className="flex items-center gap-2 text-left">
             <Scroll className="size-5 shrink-0 text-primary" weight="duotone" aria-hidden />
-            <DialogTitle className="shrink-0">Level Up</DialogTitle>
+            <DialogTitle className="shrink-0">Level up</DialogTitle>
             {character && (
               <span className="min-w-0 truncate text-sm text-muted-foreground">
                 {character.name}
@@ -568,7 +599,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
                   : 'Review changes before applying'}
           </DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 space-y-4 overflow-y-auto">
+        <div ref={content} tabIndex={-1} className="min-h-0 flex-1 space-y-4 overflow-y-auto">
           {invalidated && (
             <p role="alert" className="text-sm text-warning">
               The character or source rules changed. Reopen the wizard for a fresh draft.
@@ -591,8 +622,9 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
             </p>
           )}
           {!invalidated && !atLevelCap && hasClass && step === 'setup' && (
-            <div className="space-y-4">
+            <div className="flex max-h-full flex-col gap-4">
               <Tabs
+                className="shrink-0"
                 value={mode}
                 onValueChange={(value) => {
                   const nextMode = value === 'multiclass' ? 'multiclass' : 'advance'
@@ -675,71 +707,87 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
                   )}
                 </TabsContent>
               </Tabs>
-              {selected && preview && character && setupCharacter && setupContext && (
-                <section aria-label="Level gains" className="space-y-3">
-                  <h3 className="font-semibold">
-                    {selected.entry.name} level {selected.entry.levels + 1} gains
-                  </h3>
-                  <GuidedLevelUpReview
-                    character={character}
-                    projected={setupCharacter}
-                    before={preview.before}
-                    after={setupContext}
-                    rules={selected.rules}
-                    classLevel={selected.entry.levels + 1}
-                    subclass={preview.selectedSubclass}
-                    subclassAvailable={preview.eligible.length > 0}
-                    levelPreview
-                  />
+              <div className="flex min-h-16 flex-col gap-2">
+                <h3 id={gainsId} className="shrink-0 font-semibold">
+                  Level gains
+                </h3>
+                <section
+                  key={mode + target}
+                  aria-labelledby={gainsId}
+                  // biome-ignore lint/a11y/noNoninteractiveTabindex: The scrollable gains preview needs keyboard access.
+                  tabIndex={0}
+                  className="overflow-y-auto rounded-lg border border-border bg-workspace-pane [scrollbar-gutter:stable]"
+                >
+                  {selected && preview && character && setupCharacter && setupContext ? (
+                    <GuidedLevelUpReview
+                      character={character}
+                      projected={setupCharacter}
+                      before={preview.before}
+                      after={setupContext}
+                      rules={selected.rules}
+                      classLevel={selected.entry.levels + 1}
+                      subclass={preview.selectedSubclass}
+                      subclassAvailable={preview.eligible.length > 0}
+                      levelPreview
+                    />
+                  ) : (
+                    <p className="px-3 py-2.5 text-sm text-muted-foreground">
+                      {mode === 'multiclass' && multiclasses.length
+                        ? 'Choose a class to preview its first level.'
+                        : 'No level gains to preview.'}
+                    </p>
+                  )}
                 </section>
-              )}
+              </div>
               {disciplines && (
-                <GuidedLevelUpItem
-                  title="Known discipline"
-                  summary={
-                    <div className="space-y-2">
-                      <Select
-                        value={disciplineFrom || 'keep'}
-                        onValueChange={(value) => {
-                          setDisciplineFrom(value === 'keep' ? '' : value)
-                          setDisciplineTo('')
-                        }}
-                      >
-                        <SelectTrigger aria-label="Discipline to replace">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="keep">Keep current disciplines</SelectItem>
-                          {disciplines.outgoing.map((slot) => (
-                            <SelectItem
-                              key={getMysticDisciplineSlotKey(slot)}
-                              value={getMysticDisciplineSlotKey(slot)}
-                            >
-                              {slot.current.name} ({slot.current.source})
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      {disciplineFrom && (
-                        <Select value={disciplineTo} onValueChange={setDisciplineTo}>
-                          <SelectTrigger aria-label="New discipline">
-                            <SelectValue placeholder="Choose a discipline" />
+                <div className="shrink-0">
+                  <GuidedLevelUpItem
+                    title="Known discipline"
+                    summary={
+                      <div className="space-y-2">
+                        <Select
+                          value={disciplineFrom || 'keep'}
+                          onValueChange={(value) => {
+                            setDisciplineFrom(value === 'keep' ? '' : value)
+                            setDisciplineTo('')
+                          }}
+                        >
+                          <SelectTrigger aria-label="Discipline to replace">
+                            <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {disciplines.incoming.map((row) => {
-                              const key = getPsionicKey(row.name, row.source)
-                              return (
-                                <SelectItem key={key} value={key}>
-                                  {row.name} ({row.source})
-                                </SelectItem>
-                              )
-                            })}
+                            <SelectItem value="keep">Keep current disciplines</SelectItem>
+                            {disciplines.outgoing.map((slot) => (
+                              <SelectItem
+                                key={getMysticDisciplineSlotKey(slot)}
+                                value={getMysticDisciplineSlotKey(slot)}
+                              >
+                                {slot.current.name} ({slot.current.source})
+                              </SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
-                      )}
-                    </div>
-                  }
-                />
+                        {disciplineFrom && (
+                          <Select value={disciplineTo} onValueChange={setDisciplineTo}>
+                            <SelectTrigger aria-label="New discipline">
+                              <SelectValue placeholder="Choose a discipline" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {disciplines.incoming.map((row) => {
+                                const key = getPsionicKey(row.name, row.source)
+                                return (
+                                  <SelectItem key={key} value={key}>
+                                    {row.name} ({row.source})
+                                  </SelectItem>
+                                )
+                              })}
+                            </SelectContent>
+                          </Select>
+                        )}
+                      </div>
+                    }
+                  />
+                </div>
               )}
               {selected && cantripOptions.length > 0 && (
                 <GuidedLevelUpItem
@@ -766,8 +814,8 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
                 />
               )}
               {editingSession && editKey !== editingSession.key && (
-                <p className="text-xs text-muted-foreground">
-                  Changing the class or a replacement starts a new set of choices.
+                <p className="shrink-0 text-xs text-muted-foreground">
+                  Continuing with a different class or replacement starts a new set of choices.
                 </p>
               )}
             </div>
@@ -826,6 +874,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
                 key={classKey(editedEntry)}
                 character={edited}
                 entry={editedEntry}
+                onEmpty={skipChoices}
               />
             </CharacterEditingContext.Provider>
           )}
@@ -885,7 +934,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
               </>
             )}
         </div>
-        <DialogFooter className="shrink-0">
+        <DialogFooter className="shrink-0 flex-row flex-wrap justify-end">
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
@@ -894,9 +943,9 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
               variant="outline"
               onClick={() =>
                 setStep(
-                  step === 'review'
+                  step === 'review' && reviewFromChoices
                     ? 'choices'
-                    : step === 'choices' && preview?.eligible.length
+                    : step !== 'subclass' && preview?.eligible.length
                       ? 'subclass'
                       : 'setup',
                 )

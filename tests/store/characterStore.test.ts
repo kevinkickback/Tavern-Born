@@ -24,6 +24,7 @@ vi.mock('@/lib/storage/idb-storage', () => ({
 }))
 
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { applyRaceSelectionCommand } from '@/lib/character/commands/raceCommands'
 import {
   CURRENT_CHARACTER_SCHEMA_VERSION,
   UNSUPPORTED_CHARACTER_SCHEMA_VERSION_MESSAGE,
@@ -1258,13 +1259,33 @@ describe('characterStore', () => {
 
   test('does not clear an edit made while a save is pending', async () => {
     const existing = makeCharacterFixture({ id: 'edit-during-save', name: 'Before' })
-    const draft = { ...existing, name: 'Saving' }
     await useCharacterStore.setState({
       characters: [existing],
       activeCharacterId: existing.id,
-      activeCharacter: draft,
-      isActiveCharacterDirty: true,
+      activeCharacter: existing,
+      isActiveCharacterDirty: false,
     })
+    const updateRace = (raceName: string, name: string) => {
+      const store = useCharacterStore.getState()
+      const opening = store.activeCharacter!
+      const change = applyRaceSelectionCommand(
+        opening,
+        opening.provenance,
+        { name: raceName, source: 'PHB', size: ['M'] },
+        undefined,
+        0,
+        () => [],
+      )
+      store.updateCharacter(existing.id, {
+        ...change.characterPatch,
+        provenance: change.provenanceUpdate,
+        name,
+      })
+    }
+    updateRace('Dwarf', 'Saving')
+    const draft = useCharacterStore.getState().activeCharacter!
+    const [firstChange] = useCharacterStore.getState().getDraftHistory(draft) ?? []
+    expect(firstChange).toMatchObject({ kind: 'origin-race', after: { parent: { name: 'Dwarf' } } })
     let finishWrite: (() => void) | undefined
     storageMocks.setItem.mockImplementationOnce(
       () =>
@@ -1275,7 +1296,7 @@ describe('characterStore', () => {
 
     const save = useCharacterStore.getState().saveActiveCharacter()
     await vi.waitFor(() => expect(finishWrite).toBeTypeOf('function'))
-    useCharacterStore.getState().updateCharacter(existing.id, { name: 'Edited Again' })
+    updateRace('Elf', 'Edited Again')
     finishWrite?.()
     await save
 
@@ -1283,6 +1304,13 @@ describe('characterStore', () => {
     expect(state.characters[0]?.name).toBe('Saving')
     expect(state.activeCharacter?.name).toBe('Edited Again')
     expect(state.hasUnsavedChanges()).toBe(true)
+    expect(state.characters[0]?.history?.entries).toEqual([{ ...firstChange, order: 1 }])
+    expect(state.getDraftHistory(state.activeCharacter!)).toEqual([
+      expect.objectContaining({
+        kind: 'origin-race',
+        after: { parent: { name: 'Elf', source: 'PHB' } },
+      }),
+    ])
   })
 
   test('updateCharacter updates non-active character directly', async () => {

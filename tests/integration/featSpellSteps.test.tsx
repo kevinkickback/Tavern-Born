@@ -137,7 +137,7 @@ function enabled(name: RegExp, value = true) {
 }
 function openEdit(name = feat.name) {
   const card = screen.getByRole('button', { name: `Select ${name}` }).parentElement!
-  fireEvent.click(within(card).getByRole('button', { name: /^Edit Setup$/ }))
+  fireEvent.click(within(card).getByRole('button', { name: /^Edit feat options$/ }))
   click(/^Continue$/)
 }
 function page() {
@@ -272,9 +272,11 @@ test.each([
   page()
   const card = screen.getByRole('button', { name: `Select ${feat.name}` }).parentElement!
   expect(within(card).getByText('Feat data unavailable')).toBeTruthy()
-  expect(within(card).queryByRole('button', { name: /Complete Setup|Edit Setup/ })).toBeNull()
+  expect(
+    within(card).queryByRole('button', { name: /Complete setup|Edit feat options/ }),
+  ).toBeNull()
   fireEvent.click(within(card).getByRole('button', { name: /Remove/ }))
-  click(/^Remove Feat$/)
+  click(/^Remove feat$/)
   const active = useCharacterStore.getState().activeCharacter!
   expect(active.provenance.choices[0].selected).toEqual([])
   expect(active.provenance.feats.training).toBeUndefined()
@@ -641,7 +643,7 @@ afterEach(cleanup)
 test.each([
   'ordinary',
   'bonus',
-] as const)('normal Complete Setup and Finish use only the requested copy through durable reopen: %s', async (selectionKind) => {
+] as const)('normal Complete setup and Finish use only the requested copy through durable reopen: %s', async (selectionKind) => {
   let character = selectedCopies('ordinary', 'bonus')
   const independentKind = selectionKind === 'ordinary' ? 'bonus' : 'ordinary'
   const independentOptions = { spells: ['Other Spark|TEST', 'Ray|TEST'] }
@@ -668,7 +670,7 @@ test.each([
   fireEvent.click(
     screen.getByRole('tab', { name: selectionKind === 'bonus' ? /^Bonus/ : /^Character/ }),
   )
-  click(/^Complete Setup$/)
+  click(/^Complete setup$/)
   fireEvent.click(box(/^Spark/))
   click(/Next/)
   fireEvent.click(box(/^Ray/))
@@ -750,7 +752,7 @@ test('confirming the bonus picker without its catalog preserves the configured s
   useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
   page()
   fireEvent.click(screen.getByRole('tab', { name: /^Bonus/ }))
-  fireEvent.click(screen.getByRole('button', { name: /^Add Feat$/ }))
+  fireEvent.click(screen.getByRole('button', { name: /^Manage bonus feats$/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
   const retained = useCharacterStore.getState().activeCharacter!
   expect(retained.specialFeats).toEqual(character.specialFeats)
@@ -758,7 +760,7 @@ test('confirming the bonus picker without its catalog preserves the configured s
   expect(retained.spells).toEqual(character.spells)
   expect(characterPersistenceSchema.safeParse(retained).success).toBe(true)
   fireEvent.click(screen.getByRole('button', { name: 'Remove Training' }))
-  click(/^Remove Feat$/)
+  click(/^Remove feat$/)
   const removed = useCharacterStore.getState().activeCharacter!
   expect(removed.specialFeats).toEqual([])
   expect(removed.provenance.spells.spark).toBeUndefined()

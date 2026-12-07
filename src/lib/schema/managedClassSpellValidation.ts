@@ -1,5 +1,6 @@
 import { getBardLoreSpellRule, isClassicMagicalSecretsSlot } from '@/lib/5etools/bardSpellSources'
 import {
+  getClassLevelSpellReplacement,
   getClassSpellProfilePolicy,
   isCatalogDerivedClassSpellSlot,
   isManagedClassSpellSlot,
@@ -16,6 +17,8 @@ import {
 } from '@/lib/5etools/selectedFeatureSpellIdentity'
 import { getSpellNameKey, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import {
+  getClassLevelSpellReplacementGroup,
+  getManagedClassSpellDomain,
   getManagedClassSpellOwnerEntry,
   isManagedClassSpellProfile,
   isManagedClassSpellTag,
@@ -38,6 +41,53 @@ export const isIndependentFixedClassSpell = (profile: SpellProfile, reference: s
       getSpellReferenceKey(fixed) === getSpellReferenceKey(reference),
   )
 
+const logicalSpellKey = (choice: NonNullable<Character['managedClassSpellChoices']>[number]) =>
+  JSON.stringify([
+    choice.slot[0].slice(1, 3),
+    managedClassSpellUniquenessGroup(choice.slot),
+    getSpellNameKey(choice.target.name),
+  ])
+
+function inspectChronologicalChoices(choices: NonNullable<Character['managedClassSpellChoices']>) {
+  const current = new Map<string, (typeof choices)[number]>()
+  const duplicates = new Set<(typeof choices)[number]>()
+  // A prior swap can be dormant for source reasons. Preserve every structurally reachable
+  // predecessor without allowing an unrelated or cleared record to materialize a spell.
+  const possible = new Map<string, Set<string>>()
+  const materializableSwaps = new Set<(typeof choices)[number]>()
+  const ordered = [...choices].sort(
+    (a, b) =>
+      a.slot[3] - b.slot[3] ||
+      Number(a.slot[1] === 'class-level-spell-replacement') -
+        Number(b.slot[1] === 'class-level-spell-replacement'),
+  )
+  for (const choice of ordered) {
+    const swap = getClassLevelSpellReplacement(choice.slot)
+    if (swap) {
+      const id = managedClassSpellId(swap.acquisition)
+      const previous = possible.get(id)
+      if (!choice.cleared && previous?.has(swap.outgoing)) {
+        materializableSwaps.add(choice)
+        previous.add(getSpellReferenceKey(choice.target.name, choice.target.source))
+      }
+      const predecessor = current.get(id)
+      if (
+        predecessor &&
+        getSpellReferenceKey(predecessor.target.name, predecessor.target.source) === swap.outgoing
+      ) {
+        current.set(managedClassSpellId(swap.acquisition), { ...choice, slot: swap.acquisition })
+      }
+      continue
+    }
+    if ([...current.values()].some((other) => logicalSpellKey(other) === logicalSpellKey(choice)))
+      duplicates.add(choice)
+    const id = managedClassSpellId(choice.slot)
+    current.set(id, choice)
+    possible.set(id, new Set([getSpellReferenceKey(choice.target.name, choice.target.source)]))
+  }
+  return { duplicates, materializableSwaps }
+}
+
 /** Strict saved relation only. A valid relation supplies no current rules or casting permission. */
 export function getInvalidManagedClassSpellPaths(character: Character): Path[] {
   const invalid: Path[] = []
@@ -49,6 +99,10 @@ export function getInvalidManagedClassSpellPaths(character: Character): Path[] {
   )
     invalid.push(['managedClassSpellRevision'])
   const byId = new Map<string, (typeof choices)[number]>()
+  const levelReplacementGroups = new Set<string>()
+  const chronology = choices.some(({ slot }) => slot[1] === 'class-level-spell-replacement')
+    ? inspectChronologicalChoices(choices)
+    : undefined
   const logical = new Set<string>()
   const revisions = new Set<number>()
   const replacementGains = new Set<string>()
@@ -69,11 +123,8 @@ export function getInvalidManagedClassSpellPaths(character: Character): Path[] {
     const id = managedClassSpellId(choice.slot)
     const replacement = getClassicSorcererReplacementRule(choice.slot)
     const replacementGain = JSON.stringify(choice.slot.slice(0, 4))
-    const key = JSON.stringify([
-      choice.slot[0].slice(1, 3),
-      managedClassSpellUniquenessGroup(choice.slot),
-      getSpellNameKey(choice.target.name),
-    ])
+    const levelReplacementGroup = getClassLevelSpellReplacementGroup(choice.slot)
+    const logicalKey = logicalSpellKey(choice)
     if (
       !isManagedClassSpellSlot(choice.slot) ||
       (isCatalogDerivedClassSpellSlot(choice.slot) &&
@@ -87,6 +138,11 @@ export function getInvalidManagedClassSpellPaths(character: Character): Path[] {
           !hasSavedSelectedFeatureSpellOwner(character, choice.slot) ||
           choice.policy !== 'default')) ||
       (choice.slot[1] === 'class-spellbook-specialty' && choice.policy !== 'default') ||
+      (levelReplacementGroup !== undefined &&
+        (choice.policy !== 'default' ||
+          (!choice.cleared && levelReplacementGroups.has(levelReplacementGroup)) ||
+          (getManagedClassSpellOwnerEntry(choice.slot, character.classProgression)?.levels ?? 0) <
+            choice.slot[3])) ||
       (replacement &&
         (character.originSystem !== '2014' ||
           replacementGains.has(replacementGain) ||
@@ -113,20 +169,22 @@ export function getInvalidManagedClassSpellPaths(character: Character): Path[] {
       revisions.has(choice.revision) ||
       !['default', 'ignore-class-list'].includes(choice.policy) ||
       Object.keys(choice).some(
-        (key) => !['slot', 'target', 'revision', 'policy', 'prepare'].includes(key),
+        (key) => !['slot', 'target', 'revision', 'policy', 'prepare', 'cleared'].includes(key),
       ) ||
       Object.keys(choice.target).length !== 2 ||
       !isPlainSpellIdentityPart(choice.target.name) ||
       !isPlainSpellIdentityPart(choice.target.source) ||
+      (choice.cleared !== undefined && (choice.cleared !== true || !levelReplacementGroup)) ||
       (choice.prepare !== undefined &&
         (choice.prepare !== true || choice.slot[1] !== 'class-spellbook')) ||
       byId.has(id) ||
-      logical.has(key)
+      (chronology?.duplicates.has(choice) ?? logical.has(logicalKey))
     )
       invalid.push(['managedClassSpellChoices', index])
+    logical.add(logicalKey)
     byId.set(id, choice)
     if (replacement) replacementGains.add(replacementGain)
-    logical.add(key)
+    if (levelReplacementGroup && !choice.cleared) levelReplacementGroups.add(levelReplacementGroup)
     revisions.add(choice.revision)
   })
 
@@ -192,16 +250,16 @@ export function getInvalidManagedClassSpellPaths(character: Character): Path[] {
           (choice) =>
             getSpellReferenceKey(choice.target.name, choice.target.source) === key &&
             (field === 'cantrips'
-              ? choice.slot[1] === 'class-cantrip' ||
+              ? getManagedClassSpellDomain(choice.slot) === 'class-cantrip' ||
                 choice.slot[1] === 'feature-cantrip' ||
                 isClassicMagicalSecretsSlot(choice.slot) ||
                 !!getBardLoreSpellRule(choice.slot)
               : field === 'spellsKnown'
-                ? choice.slot[1] === 'class-known' ||
+                ? getManagedClassSpellDomain(choice.slot) === 'class-known' ||
                   choice.slot[1] === 'subclass-spell-replacement' ||
                   choice.slot[1] === 'feature-prepared' ||
                   choice.slot[1] === 'class-spellbook' ||
-                  choice.slot[1] === 'class-arcanum'
+                  getManagedClassSpellDomain(choice.slot) === 'class-arcanum'
                 : choice.slot[1] === 'class-spellbook' && choice.prepare === true),
         )
         if (
@@ -220,6 +278,7 @@ export function getInvalidManagedClassSpellPaths(character: Character): Path[] {
       invalid.push(path)
   })
 
+  const materializedLineages = new Set<string>()
   for (const [name, tags] of Object.entries(character.provenance.spells)) {
     tags.forEach((tag, index) => {
       const path: Path = ['provenance', 'spells', name, index]
@@ -233,6 +292,9 @@ export function getInvalidManagedClassSpellPaths(character: Character): Path[] {
         return
       }
       const choice = byId.get(tag.grantVariant ?? '')
+      const lineage =
+        choice &&
+        managedClassSpellId(getClassLevelSpellReplacement(choice.slot)?.acquisition ?? choice.slot)
       const matchingProfiles = choice
         ? profiles.filter((profile) => isManagedClassSpellProfile(choice.slot, profile))
         : []
@@ -240,11 +302,17 @@ export function getInvalidManagedClassSpellPaths(character: Character): Path[] {
       const fields =
         choice && (isClassicMagicalSecretsSlot(choice.slot) || getBardLoreSpellRule(choice.slot))
           ? (['cantrips', 'spellsKnown'] as const)
-          : choice?.slot[1] === 'class-cantrip' || choice?.slot[1] === 'feature-cantrip'
+          : choice &&
+              (getManagedClassSpellDomain(choice.slot) === 'class-cantrip' ||
+                choice.slot[1] === 'feature-cantrip')
             ? (['cantrips'] as const)
             : (['spellsKnown'] as const)
       if (
         !choice ||
+        !lineage ||
+        materializedLineages.has(lineage) ||
+        (choice.slot[1] === 'class-level-spell-replacement' &&
+          !chronology?.materializableSwaps.has(choice)) ||
         choice.slot[1] === 'class-spellbook-specialty' ||
         name !== getSpellNameKey(name) ||
         !isPlainSpellIdentityPart(name) ||
@@ -262,6 +330,7 @@ export function getInvalidManagedClassSpellPaths(character: Character): Path[] {
           ).length !== 1)
       )
         invalid.push(path)
+      else materializedLineages.add(lineage)
     })
   }
 

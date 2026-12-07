@@ -26,7 +26,11 @@ import type {
 import { characterizeSpellHistoryOwner } from './characterSpellHistory'
 import { getDailyClassSpellEntry } from './dailyClassSpells'
 import { dailySpellHistoryReference } from './independentSpellHistory'
-import { isManagedClassSpellProfile, managedClassSpellId } from './managedClassSpellIdentity'
+import {
+  getManagedClassSpellDomain,
+  isManagedClassSpellProfile,
+  managedClassSpellId,
+} from './managedClassSpellIdentity'
 
 interface AcceptedCatalog {
   data: GameData
@@ -88,7 +92,7 @@ function spellStatuses(calculation: CharacterCalculationContext) {
         isManagedClassSpellProfile(choice.slot, candidate),
       )
       const levelUpPrepared =
-        choice.slot[1] === 'class-known' &&
+        getManagedClassSpellDomain(choice.slot) === 'class-known' &&
         calculation.classCasting.details.some(
           ({ profileId, isLevelOnlyPreparedCaster }) =>
             profileId === profile?.id && isLevelOnlyPreparedCaster,

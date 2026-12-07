@@ -694,7 +694,7 @@ function SelectionModalInner<T>({
                   key={id}
                   variant="outline"
                   size="sm"
-                  aria-label={`Remove ${label}`}
+                  aria-label={`Deselect ${label}`}
                   onClick={() =>
                     setSelectedIds((previous) => {
                       const next = new Set(previous)

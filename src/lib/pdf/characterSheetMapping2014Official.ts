@@ -305,6 +305,10 @@ export function mapCharacterSheet2014Official(
     return [[attack, damage, details].filter(Boolean).join('; ')]
   })
   const sections = getOfficial2014SectionText(viewModel)
+  const factionName = [character.details.faction, character.details.rank]
+    .filter(Boolean)
+    .map((value) => renderEntriesToText([value]))
+    .join(' — ')
   const textFields: Record<string, string> = {
     ClassLevel: character.classProgression
       .filter((entry) => entry.name)
@@ -354,11 +358,13 @@ export function mapCharacterSheet2014Official(
     Eyes: character.details.eyes || '',
     Skin: character.details.skin || '',
     Hair: character.details.hair || '',
-    Allies: viewModel.alliesAndOrganizationsSummary,
-    FactionName: [character.details.faction, character.details.rank]
+    Allies: [
+      viewModel.alliesAndOrganizationsSummary,
+      viewModel.customOrganizationName && factionName,
+    ]
       .filter(Boolean)
-      .map((value) => renderEntriesToText([value]))
-      .join(' — '),
+      .join('\n\n'),
+    FactionName: viewModel.customOrganizationName || factionName,
     Backstory: viewModel.backstorySummary,
     'Feat+Traits': limitOfficial2014SectionText('Feat+Traits', sections['Feat+Traits']),
     Treasure: limitOfficial2014SectionText('Treasure', sections.Treasure),

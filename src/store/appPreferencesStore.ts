@@ -49,6 +49,7 @@ interface AppPreferencesState {
   secondarySidebarOpen: boolean
   compendiumFiltersOpen: boolean
   characterViewMode: CharacterViewMode
+  favoriteCharacterIds: string[]
   portraitPreviewMode: PortraitPreviewMode
   setHomeCardSize: (size: number) => void
   setThemeAccent: (accent: AccentTheme) => void
@@ -59,6 +60,8 @@ interface AppPreferencesState {
   toggleSecondarySidebar: () => void
   setCompendiumFiltersOpen: (open: boolean) => void
   setCharacterViewMode: (mode: CharacterViewMode) => void
+  toggleCharacterFavorite: (id: string) => void
+  removeCharacterFavorites: (ids: readonly string[]) => void
   setPortraitPreviewMode: (mode: PortraitPreviewMode) => void
 }
 
@@ -74,6 +77,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
       secondarySidebarOpen: true,
       compendiumFiltersOpen: true,
       characterViewMode: 'gallery',
+      favoriteCharacterIds: [],
       portraitPreviewMode: 'card',
 
       setHomeCardSize: (size) => set({ homeCardSize: clampHomeCardSize(size) }),
@@ -81,6 +85,16 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         set((state) => ({ secondarySidebarOpen: !state.secondarySidebarOpen })),
       setCompendiumFiltersOpen: (open) => set({ compendiumFiltersOpen: open }),
       setCharacterViewMode: (mode) => set({ characterViewMode: mode }),
+      toggleCharacterFavorite: (id) =>
+        set(({ favoriteCharacterIds }) => ({
+          favoriteCharacterIds: favoriteCharacterIds.includes(id)
+            ? favoriteCharacterIds.filter((favoriteId) => favoriteId !== id)
+            : [...favoriteCharacterIds, id],
+        })),
+      removeCharacterFavorites: (ids) =>
+        set(({ favoriteCharacterIds }) => ({
+          favoriteCharacterIds: favoriteCharacterIds.filter((id) => !ids.includes(id)),
+        })),
       setPortraitPreviewMode: (mode) => set({ portraitPreviewMode: mode }),
 
       setUiScale: (scale) => set({ uiScale: scale }),
@@ -106,6 +120,7 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         secondarySidebarOpen: state.secondarySidebarOpen,
         compendiumFiltersOpen: state.compendiumFiltersOpen,
         characterViewMode: state.characterViewMode,
+        favoriteCharacterIds: state.favoriteCharacterIds,
         portraitPreviewMode: state.portraitPreviewMode,
       }),
       onRehydrateStorage: () => (state) => {
@@ -121,6 +136,9 @@ export const useAppPreferencesStore = create<AppPreferencesState>()(
         state.secondarySidebarOpen = state.secondarySidebarOpen !== false
         state.compendiumFiltersOpen = state.compendiumFiltersOpen !== false
         state.characterViewMode = state.characterViewMode === 'list' ? 'list' : 'gallery'
+        state.favoriteCharacterIds = Array.isArray(state.favoriteCharacterIds)
+          ? state.favoriteCharacterIds.filter((id) => typeof id === 'string' && id !== '')
+          : []
         state.portraitPreviewMode = state.portraitPreviewMode === 'pdf' ? 'pdf' : 'card'
         const validScales: number[] = [...UI_SCALE_OPTIONS]
         state.uiScale = validScales.includes(state.uiScale) ? state.uiScale : DEFAULT_UI_SCALE

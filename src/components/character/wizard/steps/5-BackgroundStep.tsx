@@ -1,5 +1,6 @@
 import { MagnifyingGlass, X } from '@phosphor-icons/react'
 import { useEffect, useMemo, useState } from 'react'
+import { AbilityBonusAlternatives } from '@/components/character/AbilityBonusAlternatives'
 import { BackgroundAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
 import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
@@ -226,7 +227,13 @@ export function BackgroundStep({
               )}
               {abilityPatterns.length > 0 && (
                 <DetailRow label="Ability Score Bonuses">
-                  <p className="text-sm text-muted-foreground">{abilityPatterns.join(' or ')}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {data.originSystem === '2024' ? (
+                      <AbilityBonusAlternatives options={abilityPatterns} />
+                    ) : (
+                      abilityPatterns.join(' or ')
+                    )}
+                  </p>
                 </DetailRow>
               )}
               {originFeats.length > 0 && (

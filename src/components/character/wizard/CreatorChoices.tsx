@@ -56,6 +56,7 @@ export function CreatorChoices({
   groups,
   laterOriginDraft,
   editFeatsHere = true,
+  hideSpellTagRemoval = false,
   focusedChoiceId,
   focusedRacialAbilityId,
   exactChoiceId,
@@ -68,6 +69,7 @@ export function CreatorChoices({
   groups?: ReturnType<typeof getCreatorChoiceGroups>
   laterOriginDraft?: Character
   editFeatsHere?: boolean
+  hideSpellTagRemoval?: boolean
   focusedChoiceId?: string
   focusedRacialAbilityId?: string
   exactChoiceId?: string
@@ -280,7 +282,7 @@ export function CreatorChoices({
                     setFeatChoiceId(choice.id)
                   }}
                 >
-                  {existing ? 'Edit feat' : 'Choose feat'}
+                  {existing ? 'Change feat' : 'Choose feat'}
                 </Button>
               )}
               {unavailable && (
@@ -333,7 +335,10 @@ export function CreatorChoices({
                   spells={options?.spells}
                   resolveDetails={spellDetails}
                   onChange={
-                    target && options && !isArcanaCastingFeat(target.name, target.source)
+                    !hideSpellTagRemoval &&
+                    target &&
+                    options &&
+                    !isArcanaCastingFeat(target.name, target.source)
                       ? (spells) => replaceFeatSpells(target, options, spells)
                       : undefined
                   }
@@ -474,7 +479,7 @@ export function CreatorChoices({
             variant="outline"
             onClick={() => setFeatOptions({ feat, target: owner.target, options: owner.options })}
           >
-            {owner.options ? 'Edit feat options' : 'Configure feat'}
+            {owner.options ? 'Edit feat options' : 'Complete setup'}
           </Button>
         )
         return (
@@ -498,7 +503,7 @@ export function CreatorChoices({
               spells={options?.spells}
               resolveDetails={spellDetails}
               onChange={
-                options && !isArcanaCastingFeat(feat.name, feat.source)
+                !hideSpellTagRemoval && options && !isArcanaCastingFeat(feat.name, feat.source)
                   ? (spells) => replaceFeatSpells(owner.target, options, spells)
                   : undefined
               }
@@ -512,6 +517,7 @@ export function CreatorChoices({
           profiles={racialProfiles}
           owners={racialOwners}
           layout="workbench"
+          hideSpellTagRemoval={hideSpellTagRemoval}
           focusedRacialAbilityId={focusedRacialAbilityId}
           exact={exactRacialSpell}
           onSetSuite={spellActions.setRacialSpellSuite}
@@ -608,7 +614,10 @@ export function CreatorChoices({
           title={activeSpell.isCantrip ? 'Choose racial cantrips' : 'Choose racial spells'}
           spells={rules.spells}
           initialSelectedNames={activeSpell.selected}
-          replaceSelectedSpell={activeSpell.count === 1 && activeSpell.selected.length > 0}
+          replaceSelectedSpell={
+            !hideSpellTagRemoval && activeSpell.count === 1 && activeSpell.selected.length > 0
+          }
+          swapSingleRacialChoice={hideSpellTagRemoval && activeSpell.count === 1}
           allowedSpellReferences={allowedSpellReferences}
           classListOverrides={allowedSpellReferences}
           selectionMode="racial-choice"

@@ -333,7 +333,7 @@ for (const initialHash of ['', '#/build', '#/build/overview']) {
         busy: 'false',
         workspaceInert: true,
       })
-      await expect(page.getByRole('button', { name: 'New Character' }).first()).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Create character' }).first()).toBeVisible()
     } finally {
       home.release()
     }
@@ -479,7 +479,7 @@ test('installs a deferred download directly from App Updates', async ({ page }) 
 
   await page.getByRole('link', { name: 'Appearance' }).click()
   await page.getByRole('link', { name: 'General' }).click()
-  const install = page.getByRole('button', { name: 'Install Update', exact: true })
+  const install = page.getByRole('button', { name: 'Install update', exact: true })
   await expect(install).toBeVisible()
   await expect(page.getByRole('button', { name: 'Check Now' })).toHaveCount(0)
   await expect(page.getByText('v1.2.3 is ready.', { exact: false })).toBeVisible()
@@ -561,7 +561,7 @@ test('recovers a failed deferred update from App Updates after startup', async (
   const ready = page.getByRole('dialog', { name: 'Update Ready' })
   await ready.getByRole('button', { name: 'Later', exact: true }).click()
   await expect(ready).toBeHidden()
-  await expect(page.getByRole('button', { name: 'Install Update', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Install update', exact: true })).toBeVisible()
   await expect(failedPackage).toHaveCount(0)
 })
 
@@ -659,8 +659,8 @@ test('startup data source modal supports remote/local setup flow', async ({ page
   await expect(page.getByRole('heading', { name: 'Welcome to Tavern Born' })).toBeVisible()
   await expect(page.getByText(/includes the 2014 and 2024 5e SRDs/)).toBeVisible()
 
-  await page.getByRole('button', { name: 'Add Additional Content' }).click()
-  await expect(page.getByRole('heading', { name: 'Add Additional Content' })).toBeVisible()
+  await page.getByRole('button', { name: 'Add additional content' }).click()
+  await expect(page.getByRole('heading', { name: 'Add additional content' })).toBeVisible()
   await expect(page.getByText('Expand your character choices.')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Choose a Source' })).toBeVisible()
   await expect(page.getByRole('link', { name: '5etools community wiki' })).toBeVisible()
@@ -668,13 +668,13 @@ test('startup data source modal supports remote/local setup flow', async ({ page
 
   await page.getByRole('button', { name: 'Back' }).click()
   await expect(page.getByRole('heading', { name: 'Welcome to Tavern Born' })).toBeVisible()
-  await page.getByRole('button', { name: 'Add Additional Content' }).click()
+  await page.getByRole('button', { name: 'Add additional content' }).click()
 
   await expect(page.getByRole('tab', { name: 'Online' })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'This Computer' })).toBeVisible()
 
   await page.getByRole('tab', { name: 'This Computer' }).click()
-  await expect(page.getByRole('button', { name: 'Select Folder' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Browse folders' })).toBeVisible()
 
   await page.getByRole('tab', { name: 'Online' }).click()
   await expect(page.getByLabel('Web Address')).toBeVisible()

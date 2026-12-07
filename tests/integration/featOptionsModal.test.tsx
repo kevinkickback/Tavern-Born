@@ -114,7 +114,7 @@ describe('FeatOptionsModal', () => {
 
     const selector = screen.getByRole('combobox')
     expect(selector.getAttribute('data-disabled')).toBeNull()
-    expect(selector.textContent).toContain('Select a class')
+    expect(selector.textContent).toContain('Choose a class')
   })
 
   test('shows the saved spell first when editing a multi-spell feat step', () => {

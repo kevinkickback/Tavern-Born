@@ -31,7 +31,7 @@ export const ErrorFallback = ({ error, resetErrorBoundary }: ErrorFallbackProps)
 
         <Button onClick={resetErrorBoundary} className="w-full" variant="outline">
           <RefreshCwIcon />
-          Try Again
+          Try again
         </Button>
       </div>
     </div>

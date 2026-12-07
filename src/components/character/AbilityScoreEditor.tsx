@@ -179,7 +179,7 @@ export function AbilityScoreEditor({
                     aria-label={`${ability} base score`}
                     className="h-8 w-[84px] px-2 text-sm [&_span]:truncate"
                   >
-                    <SelectValue placeholder="Choose…" />
+                    <SelectValue placeholder="Assign score" />
                   </SelectTrigger>
                   <SelectContent className="w-[84px] min-w-[84px]">
                     {STANDARD_ARRAY.map((value) => (

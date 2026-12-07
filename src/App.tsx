@@ -152,7 +152,7 @@ function CloseConfirmDialog() {
       if (draft.hasUnsavedChanges()) await draft.saveActiveCharacter()
       const current = useCharacterStore.getState()
       if (current.editSession !== draft.editSession || current.hasUnsavedChanges()) {
-        toast.error('Your draft changed while saving. Select Save & Close again.')
+        toast.error('Your draft changed while saving. Select Save & close again.')
         return
       }
       window.electronAPI?.forceClose()
@@ -183,10 +183,10 @@ function CloseConfirmDialog() {
               setOpen(false)
             }}
           >
-            Discard & Close
+            Discard & close
           </Button>
           <Button disabled={isPending} onClick={saveAndClose}>
-            {isPending ? 'Saving…' : 'Save & Close'}
+            {isPending ? 'Saving…' : 'Save & close'}
           </Button>
         </AlertDialogFooter>
       </AlertDialogContent>

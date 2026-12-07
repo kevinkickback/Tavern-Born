@@ -120,7 +120,7 @@ describe('PortraitPicker transform controls', () => {
     })
     fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } })
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Use uploaded portrait 1' })).toBeTruthy(),
+      expect(screen.getByRole('button', { name: 'Choose uploaded portrait 1' })).toBeTruthy(),
     )
     const uploadedSrc = (screen.getByAltText('Uploaded portrait 1') as HTMLImageElement).src
     expect((screen.getByAltText('Character portrait card preview') as HTMLImageElement).src).toBe(
@@ -129,15 +129,15 @@ describe('PortraitPicker transform controls', () => {
 
     cleanup()
     render(<PickerHarness />)
-    await screen.findByRole('button', { name: 'Use uploaded portrait 1' })
-    fireEvent.click(screen.getByRole('button', { name: 'Use uploaded portrait 1' }))
+    await screen.findByRole('button', { name: 'Choose uploaded portrait 1' })
+    fireEvent.click(screen.getByRole('button', { name: 'Choose uploaded portrait 1' }))
     expect((screen.getByAltText('Character portrait card preview') as HTMLImageElement).src).toBe(
       uploadedSrc,
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete uploaded portrait 1' }))
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Use uploaded portrait 1' })).toBeNull(),
+      expect(screen.queryByRole('button', { name: 'Choose uploaded portrait 1' })).toBeNull(),
     )
     expect((screen.getByAltText('Character portrait card preview') as HTMLImageElement).src).toBe(
       uploadedSrc,
@@ -148,7 +148,7 @@ describe('PortraitPicker transform controls', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Upload' }).hasAttribute('disabled')).toBe(false),
     )
-    expect(screen.queryByRole('button', { name: 'Use uploaded portrait 1' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Choose uploaded portrait 1' })).toBeNull()
   })
 
   test('a pending upload cannot replace a later portrait choice', async () => {
@@ -163,7 +163,7 @@ describe('PortraitPicker transform controls', () => {
     })
     fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } })
     fireEvent.click(screen.getByRole('button', { name: 'Placeholder 1' }))
-    await screen.findByRole('button', { name: 'Use uploaded portrait 1' })
+    await screen.findByRole('button', { name: 'Choose uploaded portrait 1' })
 
     expect(onPortraitChange).toHaveBeenCalledTimes(1)
     expect(onPortraitChange).toHaveBeenLastCalledWith(PLACEHOLDER_PORTRAITS[0])
