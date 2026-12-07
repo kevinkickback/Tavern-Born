@@ -8,7 +8,7 @@ export interface FeatOptionReplacement {
 
 export type ArcaneWarriorCantripReplacement = FeatOptionReplacement
 
-export interface MagicInitiateSpellReplacement extends FeatOptionReplacement {
+interface MagicInitiateSpellReplacement extends FeatOptionReplacement {
   spellLevel: 0 | 1
 }
 

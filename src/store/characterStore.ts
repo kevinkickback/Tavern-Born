@@ -9,10 +9,6 @@ import {
   captureAbilityAssignment,
   readAbilityAssignment,
 } from '@/lib/character/abilityAssignmentHistory'
-import {
-  captureCatalogCharacterHistory,
-  catalogWorkCheckpoint,
-} from '@/lib/character/catalogCharacterHistory'
 import { withFeatChoiceHistory } from '@/lib/character/characterFeatHistory'
 import {
   type ConfirmedProficiencyEdit,
@@ -458,16 +454,28 @@ export const useCharacterStore = create<CharacterState>()(
           const prior = priorLibrary.characters.length
             ? await settleOnAbort(readPrior(), signal)
             : null
-          const checkpoint = catalogWorkCheckpoint(signal)
-          const affected = prior
-            ? await captureCatalogCharacterHistory(prior, next, priorLibrary.characters, checkpoint)
-            : null
-          signal.throwIfAborted()
-          if (!affected?.size) {
+          const commitWithoutHistory = async () => {
+            signal.throwIfAborted()
             const entry = await commit({ expected })
             publish(entry)
             return entry
           }
+          if (!prior || prior.contentFingerprint === next.contentFingerprint)
+            return commitWithoutHistory()
+
+          const { captureCatalogCharacterHistory, catalogWorkCheckpoint } = await settleOnAbort(
+            import('@/lib/character/catalogCharacterHistory'),
+            signal,
+          )
+          const checkpoint = catalogWorkCheckpoint(signal)
+          const affected = await captureCatalogCharacterHistory(
+            prior,
+            next,
+            priorLibrary.characters,
+            checkpoint,
+          )
+          if (!affected.size) return commitWithoutHistory()
+          signal.throwIfAborted()
 
           const changes = new Map<Character, Character>()
           for (const [character, events] of affected) {

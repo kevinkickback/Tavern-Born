@@ -73,7 +73,7 @@ export function getSkilledSkillPool(
   return getSkilledSkillAuthority(saved, effective, target, feats, skillNames)?.pool ?? []
 }
 
-export function canChooseSkilledSkills(pool: readonly string[], selections: FeatOptionSelections) {
+function canChooseSkilledSkills(pool: readonly string[], selections: FeatOptionSelections) {
   const skills = (selections.skills ?? []).map(normalizeKey)
   return (
     skills.length <= 3 &&

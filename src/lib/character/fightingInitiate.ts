@@ -17,7 +17,7 @@ import {
 } from './optionalFeatSelections'
 import { getFeatOptionalFeatureOptions } from './optionalFeatureChoices'
 
-export function isCurrentFightingStyle(
+function isCurrentFightingStyle(
   {
     entityType,
     name,
