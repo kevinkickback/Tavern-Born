@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -88,15 +88,11 @@ describe('About panel', () => {
         .getAttribute('aria-expanded'),
     ).toBe('true')
     expect(screen.getByRole('link', { name: 'Lost Loot (u/Beaoudix)' })).toBeTruthy()
-    const optionalPages = within(screen.getByRole('list', { name: 'Optional PDF pages' }))
-    expect(optionalPages.getByText(/spellcasting pages by Wizards of the Coast/)).toBeTruthy()
-    expect(
-      optionalPages.getByText('Notes and companion pages by MorePurpleMoreBetter (Joost Wijnen).'),
-    ).toBeTruthy()
-    expect(optionalPages.getByRole('link', { name: 'Companion Sheet Form' })).toBeTruthy()
-    expect(optionalPages.getByRole('link', { name: 'CyrilianTales' }).getAttribute('href')).toBe(
+    expect(screen.getByText('Companion Sheet Form')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'CyrilianTales' }).getAttribute('href')).toBe(
       'https://www.dmsguild.com/en/browse?authorName=%22CyrilianTales%22',
     )
+    expect(screen.queryByText('Optional PDF pages')).toBeNull()
     expect(screen.queryByText(/Optional (spellcasting pages use|notes page by)/)).toBeNull()
   })
 })
