@@ -1,4 +1,42 @@
 <details>
+<summary><strong>v1.0.0</strong></summary>
+
+## ✨ Changes
+
+* Renamed Builder to Editor, reorganized navigation, and introduced the following page updates:
+    - Added a new Build Manager page for viewing and editing all available character choices, complete with a history timeline
+    - Updated Race, Class, and Background pages with a dedicated options panel containing all choices associated with your selection
+    - Redesigned the Spells page with clearer spell lists and additional filters
+    - Moved quick level-up and multiclass controls to the Class page (guided level-up still accessible by the level up button on any editor page)
+    - Added PDF portrait preview and editing directly to the Portrait page
+    - Redesigned the ability score bonus selector to make it easier to compare and choose ability score bonuses
+* Improved guided level-up with a better preview of what you gain and a cleaner review step
+* Improved the Manual Actions form with clearer fields for timing, attacks, saves, and recovery
+* Improved the Character Creator with clearer options and the ability to advance without completing all required selections
+* Expanded support for replacing class spells and cantrips during level-up
+* Expanded support for background-granted feats and their associated choices
+* Added favorites feature to character cards and lists that pins them to the top
+* Downloaded app updates can now be installed on the next launch or through Settings → General
+* Improved loading performance when opening the Overview and Compendium pages
+* Added a D&D Beyond character sheet template for PDF export
+
+## 🐛 Fixes
+
+* Fixed initiative bonuses from 2014 Alert and Jack of All Trades
+* Fixed some feats failing to grant Expertise and some magic armor failing to grant its swimming speed
+* Fixed Skilled's mixed skill and tool picks and missing spellcasting ability choices for feats
+* Fixed missing Pact of the Blade weapon picks, Warlock invocation choices, and Dragonmark spells
+* Fixed the missing Common language grant on some 2024 characters
+* Fixed character sheet PDFs omitting some selected choices, granted spells, multiclass levels, and damage cantrips
+* Fixed 2014 character sheet PDFs so they include custom organization names and descriptions
+
+## ⚠️ Important
+
+* Characters created before v1.0.0 are no longer supported and must be recreated. All characters created from v1.0.0 onward will be compatible with future versions of the app.
+
+</details>
+
+<details>
 <summary><strong>v0.8.1</strong></summary>
 
 ## 🐛 Fixes (v0.8.1)

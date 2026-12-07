@@ -2,10 +2,11 @@
 
 <img src="docs/assets/logo_name.png" alt="Tavern Born Logo" width="500"/>
 
-**A desktop Dungeons & Dragons 5th Edition character creator**
+**A desktop character creator and PDF exporter for Dungeons & Dragons**
 
-[![Electron](https://img.shields.io/badge/Electron-Latest-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
-[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+[![Latest](https://img.shields.io/badge/Latest-v1.0.0-brightgreen)](https://github.com/kevinkickback/Tavern-Born/releases/latest)
+[![Electron](https://img.shields.io/badge/Electron-45.3.2-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
+![Platforms: Windows, Linux, macOS](https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-8757BC)
 [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![5etools](https://img.shields.io/badge/Data-5etools-orange)](https://wiki.tercept.net/en/home)
 
@@ -13,14 +14,13 @@
 
 ## ✨ Features
 
-- **Step-by-step character creation** — Race, class, background, and ability scores with source filtering
-- **Level-up wizard** — Multiclassing, ASI/feat selection, automatic feature detection, and fixed, rolled, or manually entered HP gains
-- **Combat stat management** — Track current and temporary HP, lasting HP/AC bonuses or penalties, and optional fixed maximum values from the character header
-- **Spell management** — Class spell lists, preparation, and multiclass slot calculation
-- **Equipment & inventory** — Item management with encumbrance tracking
-- **Multiple ability score methods** — Point Buy, Standard Array, Rolling, or Manual Entry
-- **Character rules and details** — Review rules and sources after creation, manage portraits and characteristics, and track conditions and exhaustion
-- **PDF export** — Generate a printable character sheet as a PDF
+- **Offline first.** Create characters, browse bundled rules, and export PDFs without an internet connection.
+- **5e (2014) & 5.5e (2024) rulesets.** Choose an edition and sourcebooks for each character.
+- **Quick & guided leveling.** Advance or multiclass directly and finish pending choices later, or follow the step-by-step wizard.
+- **Spells and equipment.** Set up spellbooks, prepared spells, and gear.
+- **Character library.** Find, favorite, duplicate, and back up characters.
+- **Modern UI.** Choose light or dark mode, an accent color, and an interface scale.
+- **PDF templates.** Choose from multiple layouts when exporting a character sheet.
 
 ## 📸 Screenshots
 
@@ -29,6 +29,14 @@
 
 ![Home](docs/assets/home.png)
 *Browse and manage your characters*
+
+</details>
+
+<details>
+<summary>🧭 Overview</summary>
+
+![Overview](docs/assets/overview.png)
+*See character stats, pending choices, and key details at a glance*
 
 </details>
 
