@@ -21,12 +21,15 @@ const freeCastWithRecharge =
 const freeCast = /^you can cast (?:it|(?:this|the) spell) without (?:expending )?a spell slot$/
 const recharge =
   /^once you cast (?:it|(?:this|the) spell) in this way, you can't do so again until you finish a long rest$/
+const freeCastConcentrationProtection =
+  /^when you cast <spell> without a spell slot using this benefit, taking damage (?:can't|cannot) break your concentration on the spell$/
 
 type FixedFeatSpellRule = {
   kind: 'fixed-ability'
   abilities: string[]
   reference: string
   prepared: boolean
+  freeCastDamageCannotBreakConcentration?: true
 }
 
 const revisedFixedSpell = Symbol('revised fixed feat spell')
@@ -34,7 +37,7 @@ type ProjectedFeat = Feat5e & { [revisedFixedSpell]?: FixedFeatSpellRule }
 const rules = new WeakMap<Feat5e, FixedFeatSpellRule | null>()
 
 /** The independent ability and free/slot cast must describe the same fixed spell. */
-function hasIndependentFixedSpellBenefit(
+function readIndependentFixedSpellBenefit(
   entries: Feat5e['entries'],
   reference: string,
   abilities: readonly string[],
@@ -49,7 +52,7 @@ function hasIndependentFixedSpellBenefit(
         tag?.name === 'spell' ? [getSpellReferenceKey(tag.fields[0], tag.fields[1] || 'PHB')] : [],
       )
     if (!spells.includes(reference)) continue
-    if (spells.some((spell) => spell !== reference)) return false
+    if (spells.some((spell) => spell !== reference)) return
     spellGroups.push(
       segments
         .map((paragraph) =>
@@ -64,33 +67,46 @@ function hasIndependentFixedSpellBenefit(
   const acquisition = prepared
     ? 'you always have the <spell> spell prepared'
     : 'you learn the <spell> spell'
-  const benefits = spellGroups.filter((text) => {
-    const sentences = text
+  const benefits = spellGroups.flatMap((text) => {
+    const benefitSentences = text
       .split('.')
       .map((sentence) => sentence.trim())
       .filter(Boolean)
+    const conditions = benefitSentences.filter((sentence) =>
+      freeCastConcentrationProtection.test(sentence),
+    )
+    if (conditions.length > 1) return []
+    const sentences = benefitSentences.filter(
+      (sentence) => !freeCastConcentrationProtection.test(sentence),
+    )
     if (!sentences.includes(acquisition) || !sentences.some((sentence) => slotCast.test(sentence)))
-      return false
+      return []
     const [ability, ...otherAbilities] = sentences
       .map((sentence) => abilityChoice.exec(sentence))
       .filter((match) => match !== null)
-    if (!ability || otherAbilities.length) return false
+    if (!ability || otherAbilities.length) return []
     const listed = ability[1] ?? ability[2]
-    return (
+    const valid =
       mentalAbilities.every(([key, label]) => listed.includes(label) === abilities.includes(key)) &&
       ((sentences.length === 4 &&
         sentences.some((sentence) => freeCastWithRecharge.test(sentence))) ||
         (sentences.length === 5 &&
           sentences.some((sentence) => freeCast.test(sentence)) &&
           sentences.some((sentence) => recharge.test(sentence))))
-    )
+    return valid ? [{ text, protectsConcentration: conditions.length === 1 }] : []
   })
-  return (
+  const [benefit] = benefits
+  if (
     benefits.length === 1 &&
     !spellGroups.some(
-      (text) => text !== benefits[0] && /\b(?:cast(?:s|ing)?|prepared|learns?)\b/.test(text),
+      (text) => text !== benefit.text && /\b(?:cast(?:s|ing)?|prepared|learns?)\b/.test(text),
     )
   )
+    return {
+      ...(benefit.protectsConcentration && {
+        freeCastDamageCannotBreakConcentration: true as const,
+      }),
+    }
 }
 
 function readFixedFeatSpellRule(feat: Feat5e): FixedFeatSpellRule | undefined {
@@ -133,8 +149,8 @@ function readFixedFeatSpellRule(feat: Feat5e): FixedFeatSpellRule | undefined {
       return
     const reference = getSpellReferenceKey(grant.spellName)
     const prepared = grant.source === 'prepared'
-    if (hasIndependentFixedSpellBenefit(feat.entries, reference, abilities, prepared))
-      return { kind: 'fixed-ability', abilities, reference, prepared }
+    const benefit = readIndependentFixedSpellBenefit(feat.entries, reference, abilities, prepared)
+    if (benefit) return { kind: 'fixed-ability', abilities, reference, prepared, ...benefit }
   } catch {
     // An unsupported source declaration cannot supply automatic casting.
   }

@@ -201,6 +201,7 @@ type CoreCasting = {
   spellList?: CoreFeatSpellList['name']
   canReplace?: boolean
   fixedSpellPrepared?: boolean
+  freeCastDamageCannotBreakConcentration?: true
 }
 
 function resolveFixedFeatSpell(reference: string, lookups?: EntityLookupSet) {
@@ -418,6 +419,7 @@ export function resolveCoreFeatSpellCasting(
       leveled: [`${spell.name}|${spell.source}`],
       complete: true,
       fixedSpellPrepared: rule.prepared,
+      freeCastDamageCannotBreakConcentration: rule.freeCastDamageCannotBreakConcentration,
     }
   }
   if (rule.kind === 'increased-ability') {
@@ -755,6 +757,15 @@ export function projectCoreFeatSpells(
         lookups.classChoiceFeatureCatalogs,
       )
     const id = `feat:${getFeatSelectionKey(target)}:${getFeatOptionOwnerKey(target)}`
+    const grantsFreeCastAndSlots =
+      kind === 'revised-initiate' ||
+      kind === 'inherited-list' ||
+      kind === 'fixed-ability' ||
+      kind === 'alignment-list' ||
+      kind === 'increased-ability'
+    const freeCastNote = casting.freeCastDamageCannotBreakConcentration
+      ? 'Cast once per long rest without a spell slot. Taking damage cannot break concentration on this free casting. You can also cast it using a spell slot.'
+      : 'Cast once per long rest without a spell slot. You can also cast it using a spell slot.'
     castings.push({
       source: data.source,
       profile: {
@@ -773,24 +784,15 @@ export function projectCoreFeatSpells(
       },
       spellUses: leveled.map((reference) => ({
         reference,
-        allowsSpellSlots:
-          !!prepared ||
-          classicClassSlots ||
-          kind === 'fixed-ability' ||
-          kind === 'alignment-list' ||
-          kind === 'increased-ability',
+        allowsSpellSlots: !!prepared || classicClassSlots || grantsFreeCastAndSlots,
         ...(kind === 'classic-ritual' && { ritualOnly: true }),
         note:
           kind === 'classic-ritual'
             ? 'Cast only as a ritual while holding your ritual book. Casting takes 10 minutes longer than normal.'
             : kind === 'revised-ritual'
               ? 'Always prepared. Cast as a ritual or with an appropriate spell slot.'
-              : kind === 'revised-initiate' ||
-                  kind === 'inherited-list' ||
-                  kind === 'fixed-ability' ||
-                  kind === 'alignment-list' ||
-                  kind === 'increased-ability'
-                ? 'Cast once per long rest without a spell slot. You can also cast it using a spell slot.'
+              : grantsFreeCastAndSlots
+                ? freeCastNote
                 : classicClassSlots
                   ? 'Cast once per long rest at its lowest level. You can also cast it with your class’s spell slots.'
                   : 'Cast once per long rest at its lowest level. Regular slot casting follows your class spellcasting rules.',

@@ -1356,6 +1356,72 @@ for (const [edition, core] of [
   })
 }
 
+test('Child of the Sun shows concentration protection on the free cast after reopening', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const feat = parseFeats(read('feats')).find(
+    ({ name, source }) => name === 'Child of the Sun' && source === 'LFL',
+  )!
+  const background = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).find(
+    ({ name, source }) => name === 'Lorwyn Expert' && source === 'LFL',
+  )!
+  const spells = parseSpells(
+    read('spells/spells-xphb').spell.filter(({ name }: { name: string }) => name === 'Faerie Fire'),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const actor = makeCharacterFixture({
+    name: 'Lorwyn Expert',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'LFL'],
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 1 }],
+  })
+  const acquired = applyCharacterCommandResult(
+    actor,
+    applyBackgroundSelectionCommand(actor, actor.provenance, background, [], new Map()),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'child-of-the-sun-free-cast',
+    characters: [acquired],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      backgrounds: [background],
+      feats: [feat],
+      spells,
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+        { abbreviation: 'LFL', name: 'Lorwyn: First Light', group: 'setting', year: 2025 },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await page.goto('/#/feats?view=character')
+  await page.getByRole('button', { name: 'Complete setup', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: `Configure: ${feat.name}` })
+  await setup.getByRole('button', { name: 'Wisdom', exact: true }).click()
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(setup).toBeHidden()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.fixedFeatOptions?.['child of the sun|lfl|']).toEqual({ spellcastingAbility: 'wis' })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await page.goto('/#/spells')
+  const spell = page.getByRole('listitem').filter({
+    has: page.getByText('Faerie Fire', { exact: true }),
+  })
+  await expect(spell.getByText('Granted', { exact: true })).toBeVisible()
+  await expect(
+    spell.getByText(/damage cannot break concentration on this free casting/i),
+  ).toBeVisible()
+  await expect(spell.getByTitle('Concentration', { exact: true })).toBeVisible()
+})
+
 test('Magic Connoisseur chooses the exact Magic Initiate copy in Feats', async ({ page }) => {
   test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
   const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))

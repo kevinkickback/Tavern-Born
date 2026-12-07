@@ -455,12 +455,111 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     expect(
       createCharacterCalculationContext(saved, withoutHex, gameData.lookups).featCastings,
     ).toEqual([])
-    for (const name of ['Child of the Sun', 'Enclave Magic']) {
-      const other = catalog.feats.find((row) => row.name === name)!
-      expect(other).toBeDefined()
-      expect(getCoreFeatSpellRule(other)).toBeUndefined()
-    }
+    const linkedAbility = catalog.feats.find(({ name }) => name === 'Enclave Magic')!
+    expect(linkedAbility).toBeDefined()
+    expect(getCoreFeatSpellRule(linkedAbility)).toBeUndefined()
   })
+
+  it('applies concentration protection only to the fixed feat spell’s free cast', async () => {
+    const allowedSources = ['XPHB', 'LFL']
+    const catalog = filterCharacterGameData(gameData, { originSystem: '2024', allowedSources })
+    const lookups = buildGameDataLookups(catalog)
+    const feat = catalog.feats.find(
+      ({ name, source }) => name === 'Child of the Sun' && source === 'LFL',
+    )!
+    const background = catalog.backgrounds.find(
+      ({ name, source }) => name === 'Lorwyn Expert' && source === 'LFL',
+    )!
+    const reference = 'Faerie Fire|XPHB'
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources,
+      background: '',
+      race: '',
+      classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 1 }],
+    })
+    const actor = applyCharacterCommandResult(
+      base,
+      applyBackgroundSelectionCommand(base, base.provenance, background, [], lookups.itemLookup),
+    )
+    const separateSpell = applyCharacterCommandResult(
+      actor,
+      setProfileSpells(
+        actor,
+        actor.provenance,
+        SPECIAL_SPELL_PROFILE_ID,
+        [],
+        [reference],
+        lookups.spellsByKey,
+      ),
+    )
+    const target = { name: feat.name, source: feat.source, fixedGrant: true as const }
+    const confirm = (state: Character, options: FeatOptionSelections) =>
+      confirmFeatOptionsCommand(
+        state,
+        target,
+        getSavedFeatOptions(state, state.provenance, target) ?? {},
+        options,
+        { effectiveCharacter: state, feats: catalog.feats, spells: catalog.spells, lookups },
+      )
+    const saved = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        separateSpell,
+        confirm(separateSpell, { spellcastingAbility: 'wis' }),
+      ),
+    )
+    expect(getCoreFeatSpellRule(feat)).toMatchObject({
+      kind: 'fixed-ability',
+      freeCastDamageCannotBreakConcentration: true,
+    })
+    const result = createCharacterCalculationContext(saved, lookups, gameData.lookups)
+    expect(result.featCastings).toMatchObject([
+      {
+        profile: { spellsKnown: [reference], castingAbility: 'wis' },
+        spellUses: [
+          {
+            reference,
+            allowsSpellSlots: true,
+            note: expect.stringMatching(
+              /once per long rest.*damage cannot break concentration on this free casting.*using a spell slot/i,
+            ),
+          },
+        ],
+      },
+    ])
+    const spell = catalog.spells.find(
+      ({ name, source }) => name === 'Faerie Fire' && source === 'XPHB',
+    )
+    expect(spell?.duration).toEqual(
+      expect.arrayContaining([expect.objectContaining({ concentration: true })]),
+    )
+    const sheet = createCharacterSheetViewModel(saved, gameData.lookups!, lookups)
+    const pdf = await PDFDocument.load(await generateTestCharacterSheet(sheet, '2024-official'))
+    const printed = pdf
+      .getForm()
+      .getFields()
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+    expect(printed).toContain('Faerie Fire')
+    expect(printed).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/damage cannot break concentration on this free casting/i),
+      ]),
+    )
+    const cleared = applyCharacterCommandResult(saved, confirm(saved, {}))
+    const remaining = createCharacterCalculationContext(cleared, lookups, gameData.lookups)
+    expect(remaining.featCastings).toEqual([])
+    expect(
+      remaining.character.spells.spellProfiles.find(({ id }) => id === SPECIAL_SPELL_PROFILE_ID)
+        ?.spellsKnown,
+    ).toEqual([reference])
+
+    const changedText = JSON.stringify(feat.entries).replace(
+      'without a spell slot using this benefit',
+      'using a spell slot',
+    )
+    expect(JSON.parse(changedText)).not.toEqual(feat.entries)
+    expect(getCoreFeatSpellRule({ ...feat, entries: JSON.parse(changedText) })).toBeUndefined()
+  }, 20000)
 
   it.each([
     { edition: '2014' as const, core: 'PHB' },
