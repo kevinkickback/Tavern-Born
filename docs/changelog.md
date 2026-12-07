@@ -9,7 +9,7 @@
     - Redesigned the Spells page with clearer spell lists and additional filters
     - Moved quick level-up and multiclass controls to the Class page (guided level-up still accessible by the level up button on any editor page)
     - Added PDF portrait preview and editing directly to the Portrait page
-    - Reddesigned the ability score bonus selector to make it easier to compare and choose ability score bonuses
+    - Redesigned the ability score bonus selector to make it easier to compare and choose ability score bonuses
 * Improved guided level-up with a better preview of what you gain and a cleaner review step
 * Improved the Manual Actions form with clearer fields for timing, attacks, saves, and recovery
 * Improved the Character Creator with clearer options and the ability to advance without completing all required selections
