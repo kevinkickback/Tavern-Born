@@ -18,6 +18,7 @@
 * Added favorites feature to character cards and lists that pins them to the top
 * Downloaded app updates can now be installed on the next launch or through Settings → General
 * Improved loading performance when opening the Overview and Compendium pages
+* Added a D&D Beyond character sheet template for PDF export
 
 ## 🐛 Fixes
 
@@ -29,6 +30,8 @@
 ## ⚠️ Important
 
 * Characters created before v1.0.0 are no longer supported and must be recreated. All characters created from v1.0.0 onward will be compatible with future versions of the app.
+
+</details>
 
 <details>
 <summary><strong>v0.8.1</strong></summary>
