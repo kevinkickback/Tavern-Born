@@ -41,6 +41,7 @@ type PreparedSpellUnlock = { reference: string; level: number }
 type FixedFeatSpellRule = {
   kind: 'fixed-ability'
   abilities: string[]
+  cantrip?: string
   references: string[]
   prepared: boolean
   unlocks?: PreparedSpellUnlock[]
@@ -56,12 +57,12 @@ const rules = new WeakMap<Feat5e, FixedFeatSpellRule | null>()
 /** The ability and free/slot cast must describe the same fixed spell. */
 function readFixedSpellBenefit(
   entries: Feat5e['entries'],
-  references: readonly string[],
-  abilities: readonly string[],
-  prepared: boolean,
-  fromIncrease: boolean,
+  { references, abilities, prepared, castingFromAbilityIncrease, cantrip }: FixedFeatSpellRule,
+  primaryLevel: number | undefined,
   unlocks: readonly PreparedSpellUnlock[],
+  mentionsOnlyLeveledAbility: boolean,
 ) {
+  const primarySpells = cantrip ? [...references, cantrip] : references
   const spellGroups: Array<{
     text: string
     hasThresholds: boolean
@@ -75,7 +76,12 @@ function readFixedSpellBenefit(
         tag?.name === 'spell' ? [getSpellReferenceKey(tag.fields[0], tag.fields[1] || 'PHB')] : [],
       )
       const text = segments
-        .map(({ text, tag }) => (tag?.name === 'spell' ? '<spell>' : (tag?.fields[0] ?? text)))
+        .map(({ text, tag }) => {
+          if (tag?.name !== 'spell') return tag?.fields[0] ?? text
+          return getSpellReferenceKey(tag.fields[0], tag.fields[1] || 'PHB') === cantrip
+            ? '<cantrip>'
+            : '<spell>'
+        })
         .join('')
         .toLowerCase()
       return { spells, text }
@@ -92,7 +98,7 @@ function readFixedSpellBenefit(
       !described.some(({ spells }) =>
         spells.some(
           (spell) =>
-            references.includes(spell) || unlocks.some(({ reference }) => reference === spell),
+            primarySpells.includes(spell) || unlocks.some(({ reference }) => reference === spell),
         ),
       )
     )
@@ -100,14 +106,14 @@ function readFixedSpellBenefit(
     const baseParagraphs = described.filter((paragraph) => !thresholdParagraphs.includes(paragraph))
     const spells = baseParagraphs.flatMap((paragraph) => paragraph.spells)
     if (
-      spells.some((spell) => references.includes(spell)) &&
-      spells.some((spell) => !references.includes(spell))
+      spells.some((spell) => primarySpells.includes(spell)) &&
+      spells.some((spell) => !primarySpells.includes(spell))
     )
       return
     spellGroups.push({
       text: baseParagraphs.map((paragraph) => paragraph.text).join(' '),
       hasThresholds: !!thresholdParagraphs.length,
-      hasAllSpells: references.every((reference) => spells.includes(reference)),
+      hasAllSpells: primarySpells.every((reference) => spells.includes(reference)),
       hasUnlocks:
         thresholdParagraphs.length === unlocks.length &&
         unlocks.every(
@@ -120,7 +126,9 @@ function readFixedSpellBenefit(
   const acquisition = plural
     ? 'you always have the <spell> and <spell> spells prepared'
     : prepared
-      ? 'you always have the <spell> spell prepared'
+      ? primaryLevel
+        ? `when you reach character level ${primaryLevel}, you also always have the <spell> spell prepared`
+        : `you ${cantrip ? 'also ' : ''}always have the <spell> spell prepared`
       : 'you learn the <spell> spell'
   const benefits = spellGroups.flatMap((group) => {
     const { text, hasUnlocks, hasAllSpells } = group
@@ -131,30 +139,40 @@ function readFixedSpellBenefit(
       .filter(Boolean)
     const knownCondition = (sentence: string) =>
       freeCastConcentrationProtection.test(sentence) ||
-      (fromIncrease && freeCastWithoutConcentration.test(sentence))
+      (castingFromAbilityIncrease && freeCastWithoutConcentration.test(sentence))
     const conditions = benefitSentences.filter(knownCondition)
     if (conditions.length > 1 || (conditions.length && (plural || unlocks.length))) return []
     const sentences = benefitSentences.filter((sentence) => !knownCondition(sentence))
     const slots = plural ? slotsForEachSpell : slotCast
     const uses = plural ? freeCastForEachSpell : freeCastWithRecharge
-    if (!sentences.includes(acquisition) || !sentences.some((sentence) => slots.test(sentence)))
+    if (
+      !sentences.includes(acquisition) ||
+      (cantrip && !sentences.includes('you know the <cantrip> cantrip')) ||
+      !sentences.some((sentence) => slots.test(sentence))
+    )
       return []
-    const abilityPattern = fromIncrease ? abilityFromIncrease : abilityChoice
+    const abilityPattern = castingFromAbilityIncrease ? abilityFromIncrease : abilityChoice
     const [ability, ...otherAbilities] = sentences
       .map((sentence) => abilityPattern.exec(sentence))
       .filter((match) => match !== null)
     if (!ability || otherAbilities.length) return []
     const allSpellsAbility = ability[0].includes('for these spells')
-    if ((plural && !allSpellsAbility) || (!plural && !unlocks.length && allSpellsAbility)) return []
+    if (
+      ((plural || (cantrip && !mentionsOnlyLeveledAbility)) && !allSpellsAbility) ||
+      (!plural && !cantrip && !unlocks.length && allSpellsAbility)
+    )
+      return []
     const listed = ability[1] ?? ability[2] ?? ''
+    const baseSentenceCount = cantrip ? 5 : 4
     const valid =
-      (fromIncrease ||
+      (castingFromAbilityIncrease ||
         mentalAbilities.every(
           ([key, label]) => listed.includes(label) === abilities.includes(key),
         )) &&
-      ((sentences.length === 4 && sentences.some((sentence) => uses.test(sentence))) ||
+      ((sentences.length === baseSentenceCount &&
+        sentences.some((sentence) => uses.test(sentence))) ||
         (!plural &&
-          sentences.length === 5 &&
+          sentences.length === baseSentenceCount + 1 &&
           sentences.some((sentence) => freeCast.test(sentence)) &&
           sentences.some((sentence) => recharge.test(sentence))))
     return valid ? [{ group, condition: conditions[0] }] : []
@@ -202,8 +220,11 @@ function readFixedFeatSpellRule(feat: Feat5e): FixedFeatSpellRule | undefined {
       includeGrantUsage: true,
       allowInheritedAbility: !!increased,
     })
-    const starting = block.grants.filter((grant) => !grant.level)
-    const [grant] = starting
+    const learned = block.grants.filter((grant) => grant.source === 'known')
+    const [cantripGrant] = learned
+    const leveled = block.grants.filter((grant) => grant.source !== 'known')
+    const starting = leveled.filter((grant) => !grant.level)
+    const [grant] = leveled
     const prepared = grant?.source === 'prepared'
     const abilities = block.abilityOptions ?? increased
     if (
@@ -216,9 +237,15 @@ function readFixedFeatSpellRule(feat: Feat5e): FixedFeatSpellRule | undefined {
           !increased.every((ability) => abilities.includes(ability)))) ||
       !grant ||
       starting.length > 2 ||
+      learned.length > 1 ||
+      (cantripGrant &&
+        (!prepared ||
+          !cantripGrant.isCantrip ||
+          !!cantripGrant.level ||
+          cantripGrant.usage !== 'direct')) ||
       ((!prepared || increased) && (block.grants.length !== 1 || block.expanded?.length)) ||
       (grant.source !== 'innate' && !prepared) ||
-      block.grants.some(
+      leveled.some(
         (spell) =>
           spell.source !== grant.source ||
           spell.isCantrip ||
@@ -228,29 +255,46 @@ function readFixedFeatSpellRule(feat: Feat5e): FixedFeatSpellRule | undefined {
     )
       return
     const references = starting.map((spell) => getSpellReferenceKey(spell.spellName))
-    const unlocks = block.grants
+    // The published feat prepares both spells. EFA's native schedule can omit the
+    // second one. The exact authored benefit below still has to verify both.
+    if (
+      feat.name === 'Mark of Detection' &&
+      feat.source === 'EFA' &&
+      references.length === 1 &&
+      references[0] === 'detect magic|xphb'
+    )
+      references.push('detect poison and disease|xphb')
+    const unlocks = leveled
       .filter((spell) => spell.level)
       .map((spell) => ({ reference: getSpellReferenceKey(spell.spellName), level: spell.level }))
+    const cantrip = cantripGrant && getSpellReferenceKey(cantripGrant.spellName)
+    // Message requires no save, attack or ability modifier. The printed ability
+    // clause describes the prepared spell, and the native ability covers the group.
+    const mentionsOnlyLeveledAbility =
+      feat.name === 'Mark of Scribing' && feat.source === 'EFA' && cantrip === 'message|xphb'
+    const delayedPrimary =
+      !references.length && cantrip && unlocks.length === 1 ? unlocks[0] : undefined
+    if (!references.length && !delayedPrimary) return
     const declaredReferences = [...references, ...unlocks.map((spell) => spell.reference)]
+    if (cantrip) declaredReferences.push(cantrip)
     if (new Set(declaredReferences).size !== declaredReferences.length) return
+    const rule: FixedFeatSpellRule = {
+      kind: 'fixed-ability',
+      abilities,
+      references,
+      prepared,
+      ...(cantrip && { cantrip }),
+      ...(unlocks.length && { unlocks }),
+      ...(increased && { castingFromAbilityIncrease: true as const }),
+    }
     const benefit = readFixedSpellBenefit(
       feat.entries,
-      references,
-      abilities,
-      prepared,
-      !!increased,
-      unlocks,
+      delayedPrimary ? { ...rule, references: [delayedPrimary.reference] } : rule,
+      delayedPrimary?.level,
+      delayedPrimary ? [] : unlocks,
+      mentionsOnlyLeveledAbility,
     )
-    if (benefit)
-      return {
-        kind: 'fixed-ability',
-        abilities,
-        references,
-        prepared,
-        ...(unlocks.length && { unlocks }),
-        ...(increased && { castingFromAbilityIncrease: true as const }),
-        ...benefit,
-      }
+    if (benefit) return { ...rule, ...benefit }
   } catch {
     // An unsupported source declaration cannot supply automatic casting.
   }
@@ -270,13 +314,17 @@ export function getFixedFeatSpellRule(feat: Feat5e): FixedFeatSpellRule | undefi
 export function projectFixedFeatSpellReprint(feat: Feat5e, revised: (reference: string) => string) {
   const rule = getFixedFeatSpellRule(feat)
   if (!rule) return feat
+  const cantrip = rule.cantrip && revised(rule.cantrip)
   const references = rule.references.map(revised)
   const unlocks = rule.unlocks?.map(({ level, reference }) => ({
     level,
     reference: revised(reference),
   }))
   const changed =
+    cantrip !== rule.cantrip ||
     references.some((reference, index) => reference !== rule.references[index]) ||
     unlocks?.some(({ reference }, index) => reference !== rule.unlocks?.[index].reference)
-  return changed ? { ...feat, [revisedFixedSpell]: { ...rule, references, unlocks } } : feat
+  return changed
+    ? { ...feat, [revisedFixedSpell]: { ...rule, references, unlocks, cantrip } }
+    : feat
 }

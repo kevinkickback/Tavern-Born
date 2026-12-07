@@ -206,9 +206,14 @@ type CoreCasting = {
   freeCastNeedsNoConcentration?: true
 }
 
-function resolveFixedFeatSpell(reference: string, lookups?: EntityLookupSet) {
+function resolveFixedFeatSpell(reference: string, lookups?: EntityLookupSet, cantrip = false) {
   const spell = resolveSpellReference(reference, lookups?.spellsByKey ?? {})
-  if (spell && spell.level > 0 && !spell.sourceIdentityConflict && hasUniqueSpellRouteSource(spell))
+  if (
+    spell &&
+    (cantrip ? spell.level === 0 : spell.level > 0) &&
+    !spell.sourceIdentityConflict &&
+    hasUniqueSpellRouteSource(spell)
+  )
     return spell
 }
 
@@ -229,6 +234,7 @@ export function isCoreFixedFeatSpellMissing(
   return (
     rule?.kind === 'fixed-ability' &&
     !rule.castingFromAbilityIncrease &&
+    !(rule.cantrip && resolveFixedFeatSpell(rule.cantrip, lookups, true)) &&
     !getFixedFeatSpellReferences(rule, character).some((reference) =>
       resolveFixedFeatSpell(reference, lookups),
     )
@@ -430,6 +436,7 @@ export function resolveCoreFeatSpellCasting(
             normalizeAbilityName(score) === normalizeAbilityName(options.abilityScore ?? ''),
         )
       : options.spellcastingAbility
+    const cantrip = rule.cantrip && resolveFixedFeatSpell(rule.cantrip, lookups, true)
     const leveled = getFixedFeatSpellReferences(rule, character).flatMap((reference) => {
       const spell = resolveFixedFeatSpell(reference, lookups)
       return spell ? [`${spell.name}|${spell.source}`] : []
@@ -437,14 +444,14 @@ export function resolveCoreFeatSpellCasting(
     if (
       !ability ||
       !rule.abilities.includes(ability) ||
-      (!leveled.length && !rule.castingFromAbilityIncrease) ||
+      (!cantrip && !leveled.length && !rule.castingFromAbilityIncrease) ||
       Object.keys(options).some((option) => option !== key)
     )
       return
     return {
       kind: rule.kind,
       ability,
-      cantrips: [],
+      cantrips: cantrip ? [`${cantrip.name}|${cantrip.source}`] : [],
       leveled,
       complete: true,
       fixedSpellPrepared: rule.prepared,

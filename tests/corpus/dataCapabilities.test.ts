@@ -565,6 +565,181 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     expect(getCoreFeatSpellRule({ ...feat, entries: JSON.parse(changedText) })).toBeUndefined()
   }, 20000)
 
+  it('uses one feat ability for a known cantrip and its later prepared spell', async () => {
+    const allowedSources = ['XPHB', 'EFA']
+    const catalog = filterCharacterGameData(gameData, { originSystem: '2024', allowedSources })
+    const lookups = {
+      ...buildGameDataLookups(catalog),
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(catalog),
+    }
+    const feat = catalog.feats.find(
+      ({ name, source }) => name === 'Mark of Storm' && source === 'EFA',
+    )!
+    const fighter = catalog.classes.find(
+      ({ name, source }) => name === 'Fighter' && source === 'XPHB',
+    )!
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources,
+      classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 2 }],
+      abilityScores: {
+        strength: 10,
+        dexterity: 10,
+        constitution: 10,
+        intelligence: 8,
+        wisdom: 12,
+        charisma: 16,
+      },
+    })
+    const actor = applyCharacterCommandResult(
+      base,
+      replaceBonusFeatSelectionsCommand(base, base.provenance, [feat]),
+    )
+    const target = { name: feat.name, source: feat.source, selectionKind: 'bonus' as const }
+    expect(deriveFeatOptionSteps(feat)).toMatchObject([
+      { kind: 'spellcastingAbility', from: ['int', 'wis', 'cha'] },
+    ])
+    const saved = applyCharacterCommandResult(
+      actor,
+      confirmFeatOptionsCommand(
+        actor,
+        target,
+        {},
+        { spellcastingAbility: 'cha' },
+        {
+          effectiveCharacter: actor,
+          feats: catalog.feats,
+          spells: catalog.spells,
+          lookups,
+        },
+      ),
+    )
+    const calculate = (character: Character) =>
+      createCharacterCalculationContext(character, lookups, gameData.lookups)
+    const early = calculate(saved)
+    expect(early.featCastings).toMatchObject([
+      {
+        profile: {
+          castingAbility: 'cha',
+          cantrips: ['Thunderclap|XPHB'],
+          alwaysPreparedSpells: [],
+        },
+        detail: { spellSaveDC: 13 },
+        spellUses: [],
+      },
+    ])
+    const grown = applyCharacterCommandResult(
+      saved,
+      advanceClassLevel(
+        saved,
+        fighter,
+        {
+          className: 'Fighter',
+          classSource: 'XPHB',
+          classLevel: 3,
+          hitDie: 10,
+          dieResult: 6,
+          method: 'average',
+        },
+        early,
+      ),
+    )
+    const reopened = characterPersistenceSchema.parse(JSON.parse(JSON.stringify(grown)))
+    expect(calculate(reopened).featCastings).toMatchObject([
+      {
+        profile: {
+          castingAbility: 'cha',
+          cantrips: ['Thunderclap|XPHB'],
+          alwaysPreparedSpells: ['Gust of Wind|XPHB'],
+        },
+        spellUses: [
+          {
+            reference: 'Gust of Wind|XPHB',
+            allowsSpellSlots: true,
+            note: expect.stringMatching(/once per long rest/),
+          },
+        ],
+      },
+    ])
+    const sheet = createCharacterSheetViewModel(reopened, gameData.lookups!, lookups)
+    const pdf = await PDFDocument.load(await generateTestCharacterSheet(sheet, '2024-official'))
+    const printed = pdf
+      .getForm()
+      .getFields()
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+    expect(printed).toEqual(expect.arrayContaining(['Thunderclap', 'Gust of Wind']))
+    const lowered = applyCharacterCommandResult(
+      reopened,
+      applyLevelDown(reopened, reopened.provenance, calculate(reopened), fighter),
+    )
+    expect(calculate(lowered).featCastings[0]?.profile).toMatchObject({
+      cantrips: ['Thunderclap|XPHB'],
+      alwaysPreparedSpells: [],
+    })
+    const invalidSource = JSON.parse(
+      JSON.stringify(feat.entries).replace('Thunderclap|XPHB', 'Thunderclap|XGE'),
+    )
+    expect(getCoreFeatSpellRule({ ...feat, entries: invalidSource })).toBeUndefined()
+  }, 20000)
+
+  it('retains the published Scribing and Detection grants despite their native data differences', () => {
+    const catalog = filterCharacterGameData(gameData, {
+      originSystem: '2024',
+      allowedSources: ['XPHB', 'EFA'],
+    })
+    const lookups = buildGameDataLookups(catalog)
+    const setup = (name: string) => {
+      const feat = catalog.feats.find((row) => row.name === name && row.source === 'EFA')!
+      const base = makeCharacterFixture({
+        originSystem: '2024',
+        allowedSources: ['XPHB', 'EFA'],
+        classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 3 }],
+      })
+      const actor = applyCharacterCommandResult(
+        base,
+        replaceBonusFeatSelectionsCommand(base, base.provenance, [feat]),
+      )
+      const target = { name, source: feat.source, selectionKind: 'bonus' as const }
+      const saved = applyCharacterCommandResult(
+        actor,
+        confirmFeatOptionsCommand(
+          actor,
+          target,
+          {},
+          { spellcastingAbility: 'wis' },
+          {
+            effectiveCharacter: actor,
+            feats: catalog.feats,
+            spells: catalog.spells,
+            lookups,
+          },
+        ),
+      )
+      return createCharacterCalculationContext(saved, lookups, gameData.lookups).featCastings[0]
+    }
+    expect(setup('Mark of Scribing')).toMatchObject({
+      profile: {
+        cantrips: ['Message|XPHB'],
+        alwaysPreparedSpells: ['Comprehend Languages|XPHB', 'Magic Mouth|XPHB'],
+      },
+    })
+    expect(setup('Mark of Detection')).toMatchObject({
+      profile: {
+        alwaysPreparedSpells: [
+          'Detect Magic|XPHB',
+          'Detect Poison and Disease|XPHB',
+          'See Invisibility|XPHB',
+        ],
+      },
+      spellUses: expect.arrayContaining([
+        expect.objectContaining({
+          reference: 'Detect Poison and Disease|XPHB',
+          allowsSpellSlots: true,
+        }),
+      ]),
+    })
+  })
+
   it('unlocks a fixed feat spell at total character level and keeps earlier prepared spells', async () => {
     const allowedSources = ['XPHB', 'EFA']
     const catalog = filterCharacterGameData(gameData, { originSystem: '2024', allowedSources })

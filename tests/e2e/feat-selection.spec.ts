@@ -1356,6 +1356,69 @@ for (const [edition, core] of [
   })
 }
 
+test('Mark of Storm can configure its cantrip before the higher-level spell unlocks', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const feat = parseFeats(read('feats')).find(
+    ({ name, source }) => name === 'Mark of Storm' && source === 'EFA',
+  )!
+  const spells = parseSpells(
+    read('spells/spells-xphb').spell.filter(({ name }: { name: string }) =>
+      ['Thunderclap', 'Gust of Wind'].includes(name),
+    ),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const base = makeCharacterFixture({
+    name: 'A Lyrandar Apprentice',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'EFA'],
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 2 }],
+  })
+  const actor = applyCharacterCommandResult(
+    base,
+    replaceBonusFeatSelectionsCommand(base, base.provenance, [feat]),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'mark-of-storm-before-unlock',
+    characters: [actor],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      feats: [feat],
+      spells,
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+        {
+          abbreviation: 'EFA',
+          name: 'Eberron: Forge of the Artificer',
+          group: 'setting',
+          year: 2025,
+        },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await page.goto('/#/feats?view=bonus')
+  await page.getByRole('button', { name: 'Complete setup', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Configure: Mark of Storm' })
+  await setup.getByRole('button', { name: 'Charisma', exact: true }).click()
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(setup).toBeHidden()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.specialFeats?.[0]?.options).toEqual({ spellcastingAbility: 'cha' })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await page.goto('/#/spells')
+  await expect(page.getByText('Thunderclap', { exact: true })).toBeVisible()
+  await expect(page.getByText('Gust of Wind', { exact: true })).toHaveCount(0)
+})
+
 test('Child of the Sun shows concentration protection on the free cast after reopening', async ({
   page,
 }) => {
