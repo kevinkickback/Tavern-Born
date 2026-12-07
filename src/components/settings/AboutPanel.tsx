@@ -1,5 +1,5 @@
 import { Books, Code, GithubLogo, Globe, Heart } from '@phosphor-icons/react'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
   Accordion,
@@ -24,6 +24,7 @@ const TECH_STACK = [
 
 export function AboutPanel() {
   const location = useLocation()
+  const optionalPdfAttributionId = useId()
   const [appVersion, setAppVersion] = useState('')
   const [srdManifest, setSrdManifest] = useState<BundledManifest | null>(null)
 
@@ -165,18 +166,38 @@ export function AboutPanel() {
                 </li>
               ))}
               <li className="@min-[640px]:col-span-2">
-                <p className="font-medium text-foreground">Companion Sheet Form</p>
-                <p>
-                  Optional companion sheet.{' '}
-                  <a
-                    href="https://www.dmsguild.com/en/product/318155/companion-sheet-form"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="text-primary underline underline-offset-2"
-                  >
-                    Support the creator on DMs Guild.
-                  </a>
+                <p id={optionalPdfAttributionId} className="font-medium text-foreground">
+                  Optional PDF pages
                 </p>
+                <ul
+                  aria-labelledby={optionalPdfAttributionId}
+                  className="ml-4 list-disc space-y-0.5"
+                >
+                  <li>
+                    Official 2014 and D&amp;D Beyond spellcasting pages by Wizards of the Coast.
+                  </li>
+                  <li>Notes and companion pages by MorePurpleMoreBetter (Joost Wijnen).</li>
+                  <li>
+                    <a
+                      href="https://www.dmsguild.com/en/product/318155/companion-sheet-form"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-primary underline underline-offset-2"
+                    >
+                      Companion Sheet Form
+                    </a>
+                    {' by '}
+                    <a
+                      href="https://www.dmsguild.com/en/browse?authorName=%22CyrilianTales%22"
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-primary underline underline-offset-2"
+                    >
+                      CyrilianTales
+                    </a>
+                    .
+                  </li>
+                </ul>
               </li>
             </ul>
           </AccordionContent>

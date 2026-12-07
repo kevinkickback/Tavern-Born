@@ -28,7 +28,6 @@ export const CHARACTER_SHEET_TEMPLATES = [
     ],
     attribution: {
       credit: 'Official Dungeons & Dragons 5th Edition character sheet by Wizards of the Coast.',
-      notice: 'Optional notes page by MorePurpleMoreBetter (Joost Wijnen).',
     },
   },
   {
@@ -58,8 +57,6 @@ export const CHARACTER_SHEET_TEMPLATES = [
       credit: 'D&D 5th Edition Character Record Sheet by',
       creatorName: 'MorePurpleMoreBetter (Joost Wijnen)',
       creatorUrl: 'https://www.flapkan.com/',
-      notice:
-        'Optional spellcasting pages use the official 2014 Wizards of the Coast character sheet.',
     },
   },
   {
