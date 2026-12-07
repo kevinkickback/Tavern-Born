@@ -7364,270 +7364,325 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     )
   })
 
-  it.each([
+  describe.each([
     ['2014', 'PHB'],
     ['2024', 'XPHB'],
-  ] as const)('%s moon and plane choices unlock only their exact follow-on feats', async (edition, core) => {
-    const allowedSources = [core, 'DSotDQ', 'SatO']
-    const filtered = (sources = allowedSources) =>
-      filterCharacterGameData(gameData, { originSystem: edition, allowedSources: sources })
-    const catalog = filtered()
-    const lookup = (current = catalog) => ({
-      ...buildGameDataLookups(current),
-      featExpertiseFeats: current.feats,
-      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(current),
-    })
-    const lookups = lookup()
-    const calculate = (actor: Character, current = lookups) =>
-      createCharacterCalculationContext(actor, current, gameData.lookups)
-    const read = (actor: Character) =>
-      characterPersistenceSchema.parse(JSON.parse(JSON.stringify(actor)))
-    const base = makeCharacterFixture({
-      originSystem: edition,
-      allowedSources,
-      background: '',
-      backgroundSource: undefined,
-      classProgression: [{ name: 'Wizard', source: core, levels: 4 }],
-    })
-    const chooseBackground = (name: string, source: string) => {
-      const row = catalog.backgrounds.find(
-        (background) => background.name === name && background.source === source,
-      )!
-      return applyCharacterCommandResult(
-        base,
-        applyBackgroundSelectionCommand(base, base.provenance, row, [], lookups.itemLookup),
-      )
-    }
-    const owned = (name: string, source: string) =>
-      catalog.feats.find((feat) => feat.name === name && feat.source === source)!
-    const moons = [
-      ['Nuitari', 'Adept of the Black Robes', 'False Life', 'Hex'],
-      ['Lunitari', 'Adept of the Red Robes', 'Disguise Self', 'Feather Fall'],
-      ['Solinari', 'Adept of the White Robes', 'Shield', 'Protection from Evil and Good'],
-    ] as const
-    const planes = [
-      ['Chaotic Outer Plane', 'Cohort of Chaos', 'Minor Illusion', 'poison'],
-      ['Evil Outer Plane', 'Baleful Scion', 'Chill Touch', 'necrotic'],
-      ['Good Outer Plane', 'Righteous Heritor', 'Sacred Flame', 'radiant'],
-      ['Lawful Outer Plane', 'Agent of Order', 'Guidance', 'force'],
-      ['The Outlands', 'Outlands Envoy', 'Mage Hand', 'psychic'],
-    ] as const
-    const status = (
-      actor: Character,
-      names: readonly string[],
-      source: string,
-      current = lookups,
-    ) => {
-      const snapshot = buildPrerequisiteSnapshot({
-        character: actor,
-        featCatalog: current.featExpertiseFeats,
-        featOriginLookups: current,
-        classChoiceFeatureCatalogs: current.classChoiceFeatureCatalogs,
+  ] as const)('%s conditional feat prerequisites', (edition, core) => {
+    const makeFixture = () => {
+      const allowedSources = [core, 'DSotDQ', 'SatO']
+      const filtered = (sources = allowedSources) =>
+        filterCharacterGameData(gameData, { originSystem: edition, allowedSources: sources })
+      const catalog = filtered()
+      const lookup = (current = catalog) => ({
+        ...buildGameDataLookups(current),
+        featExpertiseFeats: current.feats,
+        classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(current),
       })
-      return names.map((name) => checkAllPrerequisites(owned(name, source), snapshot).status)
-    }
-    const confirm = (
-      actor: Character,
-      name: string,
-      source: string,
-      options: FeatOptionSelections,
-      before: FeatOptionSelections = {},
-    ) =>
-      read(
-        applyCharacterCommandResult(
-          actor,
-          confirmFeatOptionsCommand(actor, { name, source, fixedGrant: true }, before, options, {
-            effectiveCharacter: calculate(actor).character,
-            feats: catalog.feats,
-            spells: catalog.spells,
-            lookups,
-          }),
-        ),
-      )
-    const mage = chooseBackground('Mage of High Sorcery', 'DSotDQ')
-    const initiate = 'Initiate of High Sorcery'
-    const moonNames = moons.map(([, name]) => name)
-    expect(status(mage, moonNames, 'DSotDQ')).toEqual(moonNames.map(() => 'unmet'))
-    for (const [index, [moon, , first, second]] of moons.entries()) {
-      const selected = [first, second].map((spell) => `${spell}|${core}`)
-      const options = {
-        featVariant: moon,
-        spellcastingAbility: 'int',
-        spells: [`Light|${core}`, ...selected],
-      } satisfies FeatOptionSelections
-      const saved = confirm(mage, initiate, 'DSotDQ', options)
-      expect(status(saved, moonNames, 'DSotDQ')).toEqual(
-        moonNames.map((_, position) => (position === index ? 'met' : 'unmet')),
-      )
-      expect(status(calculate(saved).character, moonNames, 'DSotDQ')[index]).toBe('met')
-      expect(calculate(saved).featCastings[0]?.profile.cantrips).toEqual([`Light|${core}`])
-      expect(calculate(saved).featCastings[0]?.spellUses.map(({ reference }) => reference)).toEqual(
-        selected,
-      )
-      if (moon !== 'Solinari') continue
-      const trimmed = confirm(
-        saved,
-        initiate,
-        'DSotDQ',
-        { ...options, spells: options.spells.slice(0, 2) },
-        saved.fixedFeatOptions?.['initiate of high sorcery|dsotdq|'],
-      )
-      expect(status(trimmed, moonNames, 'DSotDQ')[index]).toBe('met')
-      const cleared = confirm(
-        saved,
-        initiate,
-        'DSotDQ',
-        { ...options, spells: [] },
-        saved.fixedFeatOptions?.['initiate of high sorcery|dsotdq|'],
-      )
-      expect(status(cleared, moonNames, 'DSotDQ')[index]).toBe('met')
-      const key = 'initiate of high sorcery|dsotdq|'
-      const pending = read({
-        ...saved,
-        fixedFeatOptions: { [key]: { featVariant: moon, spellcastingAbility: 'int' } },
-      })
-      expect(status(pending, moonNames, 'DSotDQ')[index]).toBe('unmet')
-      for (const spell of ['Sacred Flame', 'Magic Missile', 'Comprehend Languages']) {
-        const reopened = read(
-          applyCharacterCommandResult(
-            saved,
-            editFeatOptionsCommand(
-              saved,
-              saved.provenance,
-              { name: initiate, source: 'DSotDQ', fixedGrant: true },
-              options,
-              { ...options, spells: [`${spell}|${core}`, ...selected] },
-              catalog.spells,
-            ),
-          ),
-        )
-        expect(reopened.fixedFeatOptions?.[key].spells).toContain(`${spell}|${core}`)
-        expect(status(reopened, moonNames, 'DSotDQ')[index], spell).toBe('unmet')
-      }
-      const withdrawn = lookup(filtered([core, 'SatO']))
-      expect(status(saved, moonNames, 'DSotDQ', withdrawn)[index]).not.toBe('met')
-      expect(calculate(saved, withdrawn).featCastings[0]).toBeUndefined()
-    }
-
-    const scion = 'Scion of the Outer Planes'
-    const planeNames = planes.map(([, name]) => name)
-    const gate = chooseBackground('Gate Warden', 'SatO')
-    expect(status(gate, planeNames, 'SatO')).toEqual(planeNames.map(() => 'unmet'))
-    expect(status(gate, ['Planar Wanderer'], 'SatO')).toEqual(['met'])
-    const withoutStatement = lookup({
-      ...catalog,
-      backgrounds: catalog.backgrounds.map((row) =>
-        row.name === 'Gate Warden' && row.source === 'SatO' ? { ...row, entries: [] } : row,
-      ),
-    })
-    const outlands = confirm(gate, scion, 'SatO', {
-      featVariant: 'The Outlands',
-      spellcastingAbility: 'wis',
-    })
-    expect(status(outlands, ['Planar Wanderer', 'Outlands Envoy'], 'SatO')).toEqual(['met', 'met'])
-    expect(
-      status(outlands, ['Planar Wanderer', 'Outlands Envoy'], 'SatO', withoutStatement),
-    ).not.toContain('met')
-    expect(calculate(outlands, withoutStatement).planarInfusion).toBeUndefined()
-    const independent = applyCharacterCommandResult(
-      outlands,
-      replaceBonusFeatSelectionsCommand(outlands, outlands.provenance, [
-        { name: scion, source: 'SatO' },
-      ]),
-    )
-    expect(status(independent, ['Planar Wanderer'], 'SatO', withoutStatement)).toEqual(['met'])
-    const unreadableScion = {
-      ...(JSON.parse(JSON.stringify(owned(scion, 'SatO'))) as Feat5e),
-      additionalSpells: [],
-    }
-    expect(
-      status(gate, ['Planar Wanderer'], 'SatO', {
-        ...lookups,
-        featExpertiseFeats: [unreadableScion],
-      }),
-    ).toEqual(['met'])
-    expect(
-      status(outlands, ['Planar Wanderer'], 'SatO', {
-        ...withoutStatement,
-        featExpertiseFeats: [unreadableScion],
-      }),
-    ).not.toContain('met')
-    if (edition === '2024') {
-      const otherProvider = {
-        ...catalog.backgrounds.find((row) => row.name === 'Gate Warden' && row.source === 'SatO')!,
-        name: 'Planar Visitor',
-        entries: [],
-      }
-      const withOtherProvider = lookup({
-        ...catalog,
-        backgrounds: [...catalog.backgrounds, otherProvider],
-      })
-      const visitor = applyCharacterCommandResult(
-        base,
-        applyBackgroundSelectionCommand(
-          base,
-          base.provenance,
-          otherProvider,
-          [],
-          lookups.itemLookup,
-        ),
-      )
-      expect(status(visitor, ['Planar Wanderer'], 'SatO', withOtherProvider)).toEqual(['met'])
-      const disputed = {
-        ...gameData,
-        lookups: undefined,
-        spells: gameData.spells.map((spell) =>
-          spell.name === 'Guidance' && spell.source === 'PHB'
-            ? { ...spell, sourceIdentityConflict: true as const }
-            : spell,
-        ),
-      }
-      const blockedCatalog = filterCharacterGameData(disputed, {
+      const lookups = lookup()
+      const calculate = (actor: Character, current = lookups) =>
+        createCharacterCalculationContext(actor, current, gameData.lookups)
+      const read = (actor: Character) =>
+        characterPersistenceSchema.parse(JSON.parse(JSON.stringify(actor)))
+      const base = makeCharacterFixture({
         originSystem: edition,
         allowedSources,
+        background: '',
+        backgroundSource: undefined,
+        classProgression: [{ name: 'Wizard', source: core, levels: 4 }],
       })
-      expect(() =>
-        confirmFeatOptionsCommand(
-          gate,
-          { name: scion, source: 'SatO', fixedGrant: true },
-          {},
-          { featVariant: 'Lawful Outer Plane', spellcastingAbility: 'wis' },
-          {
-            effectiveCharacter: gate,
-            feats: blockedCatalog.feats,
-            lookups: lookup(blockedCatalog),
-          },
+      const chooseBackground = (name: string, source: string) => {
+        const row = catalog.backgrounds.find(
+          (background) => background.name === name && background.source === source,
+        )!
+        return applyCharacterCommandResult(
+          base,
+          applyBackgroundSelectionCommand(base, base.provenance, row, [], lookups.itemLookup),
+        )
+      }
+      const owned = (name: string, source: string) =>
+        catalog.feats.find((feat) => feat.name === name && feat.source === source)!
+      const status = (
+        actor: Character,
+        names: readonly string[],
+        source: string,
+        current = lookups,
+      ) => {
+        const snapshot = buildPrerequisiteSnapshot({
+          character: actor,
+          featCatalog: current.featExpertiseFeats,
+          featOriginLookups: current,
+          classChoiceFeatureCatalogs: current.classChoiceFeatureCatalogs,
+        })
+        return names.map((name) => checkAllPrerequisites(owned(name, source), snapshot).status)
+      }
+      const confirm = (
+        actor: Character,
+        name: string,
+        source: string,
+        options: FeatOptionSelections,
+        before: FeatOptionSelections = {},
+        effectiveCharacter = calculate(actor).character,
+      ) =>
+        read(
+          applyCharacterCommandResult(
+            actor,
+            confirmFeatOptionsCommand(actor, { name, source, fixedGrant: true }, before, options, {
+              effectiveCharacter,
+              feats: catalog.feats,
+              spells: catalog.spells,
+              lookups,
+            }),
+          ),
+        )
+      return {
+        calculate,
+        catalog,
+        chooseBackground,
+        confirm,
+        filtered,
+        lookup,
+        read,
+        status,
+        allowedSources,
+        base,
+        lookups,
+        owned,
+      }
+    }
+
+    it('moon choices unlock only their exact Adept feats', () => {
+      const { calculate, catalog, chooseBackground, confirm, filtered, lookup, read, status } =
+        makeFixture()
+      const moons = [
+        ['Nuitari', 'Adept of the Black Robes', 'False Life', 'Hex'],
+        ['Lunitari', 'Adept of the Red Robes', 'Disguise Self', 'Feather Fall'],
+        ['Solinari', 'Adept of the White Robes', 'Shield', 'Protection from Evil and Good'],
+      ] as const
+      const mage = chooseBackground('Mage of High Sorcery', 'DSotDQ')
+      const effectiveMage = calculate(mage).character
+      const initiate = 'Initiate of High Sorcery'
+      const moonNames = moons.map(([, name]) => name)
+      expect(status(mage, moonNames, 'DSotDQ')).toEqual(moonNames.map(() => 'unmet'))
+      for (const [index, [moon, , first, second]] of moons.entries()) {
+        const selected = [first, second].map((spell) => `${spell}|${core}`)
+        const options = {
+          featVariant: moon,
+          spellcastingAbility: 'int',
+          spells: [`Light|${core}`, ...selected],
+        } satisfies FeatOptionSelections
+        const saved = confirm(mage, initiate, 'DSotDQ', options, {}, effectiveMage)
+        expect(status(saved, moonNames, 'DSotDQ')).toEqual(
+          moonNames.map((_, position) => (position === index ? 'met' : 'unmet')),
+        )
+        const context = calculate(saved)
+        expect(status(context.character, moonNames, 'DSotDQ')[index]).toBe('met')
+        expect(context.featCastings[0]?.profile.cantrips).toEqual([`Light|${core}`])
+        expect(context.featCastings[0]?.spellUses.map(({ reference }) => reference)).toEqual(
+          selected,
+        )
+        if (moon !== 'Solinari') continue
+        const trimmed = confirm(
+          saved,
+          initiate,
+          'DSotDQ',
+          { ...options, spells: options.spells.slice(0, 2) },
+          saved.fixedFeatOptions?.['initiate of high sorcery|dsotdq|'],
+        )
+        expect(status(trimmed, moonNames, 'DSotDQ')[index]).toBe('met')
+        const cleared = confirm(
+          saved,
+          initiate,
+          'DSotDQ',
+          { ...options, spells: [] },
+          saved.fixedFeatOptions?.['initiate of high sorcery|dsotdq|'],
+        )
+        expect(status(cleared, moonNames, 'DSotDQ')[index]).toBe('met')
+        const key = 'initiate of high sorcery|dsotdq|'
+        const pending = read({
+          ...saved,
+          fixedFeatOptions: { [key]: { featVariant: moon, spellcastingAbility: 'int' } },
+        })
+        expect(status(pending, moonNames, 'DSotDQ')[index]).toBe('unmet')
+        for (const spell of ['Sacred Flame', 'Magic Missile', 'Comprehend Languages']) {
+          const reopened = read(
+            applyCharacterCommandResult(
+              saved,
+              editFeatOptionsCommand(
+                saved,
+                saved.provenance,
+                { name: initiate, source: 'DSotDQ', fixedGrant: true },
+                options,
+                { ...options, spells: [`${spell}|${core}`, ...selected] },
+                catalog.spells,
+              ),
+            ),
+          )
+          expect(reopened.fixedFeatOptions?.[key].spells).toContain(`${spell}|${core}`)
+          expect(status(reopened, moonNames, 'DSotDQ')[index], spell).toBe('unmet')
+        }
+        const withdrawn = lookup(filtered([core, 'SatO']))
+        expect(status(saved, moonNames, 'DSotDQ', withdrawn)[index]).not.toBe('met')
+        expect(calculate(saved, withdrawn).featCastings[0]).toBeUndefined()
+      }
+    })
+
+    it('plane choices unlock only their exact follow-on feats and project their effects', async () => {
+      const {
+        allowedSources,
+        base,
+        calculate,
+        catalog,
+        chooseBackground,
+        confirm,
+        lookup,
+        lookups,
+        owned,
+        status,
+      } = makeFixture()
+      const planes = [
+        ['Chaotic Outer Plane', 'Cohort of Chaos', 'Minor Illusion', 'poison'],
+        ['Evil Outer Plane', 'Baleful Scion', 'Chill Touch', 'necrotic'],
+        ['Good Outer Plane', 'Righteous Heritor', 'Sacred Flame', 'radiant'],
+        ['Lawful Outer Plane', 'Agent of Order', 'Guidance', 'force'],
+        ['The Outlands', 'Outlands Envoy', 'Mage Hand', 'psychic'],
+      ] as const
+      const scion = 'Scion of the Outer Planes'
+      const planeNames = planes.map(([, name]) => name)
+      const gate = chooseBackground('Gate Warden', 'SatO')
+      const philosopher = chooseBackground('Planar Philosopher', 'SatO')
+      const effectiveGate = calculate(gate).character
+      const effectivePhilosopher = calculate(philosopher).character
+      expect(status(gate, planeNames, 'SatO')).toEqual(planeNames.map(() => 'unmet'))
+      expect(status(gate, ['Planar Wanderer'], 'SatO')).toEqual(['met'])
+      const withoutStatement = lookup({
+        ...catalog,
+        backgrounds: catalog.backgrounds.map((row) =>
+          row.name === 'Gate Warden' && row.source === 'SatO' ? { ...row, entries: [] } : row,
         ),
-      ).toThrow('Complete the required feat choices using the current sources.')
-    }
-    for (const [index, [plane, , cantrip, damageType]] of planes.entries()) {
-      const background = index % 2 === 0 ? gate : chooseBackground('Planar Philosopher', 'SatO')
-      const saved = confirm(background, scion, 'SatO', {
-        featVariant: plane,
-        spellcastingAbility: 'wis',
       })
-      expect(status(saved, planeNames, 'SatO')).toEqual(
-        planeNames.map((_, position) => (position === index ? 'met' : 'unmet')),
+      const outlands = confirm(
+        gate,
+        scion,
+        'SatO',
+        { featVariant: 'The Outlands', spellcastingAbility: 'wis' },
+        {},
+        effectiveGate,
       )
-      const context = calculate(saved)
-      expect(context.featCastings[0]?.profile.cantrips).toEqual([`${cantrip}|${core}`])
-      expect(context.effects.declarations).toContainEqual(
-        expect.objectContaining({ target: { kind: 'damage-resistance', damageType } }),
+      expect(status(outlands, ['Planar Wanderer', 'Outlands Envoy'], 'SatO')).toEqual([
+        'met',
+        'met',
+      ])
+      expect(
+        status(outlands, ['Planar Wanderer', 'Outlands Envoy'], 'SatO', withoutStatement),
+      ).not.toContain('met')
+      expect(calculate(outlands, withoutStatement).planarInfusion).toBeUndefined()
+      const independent = applyCharacterCommandResult(
+        outlands,
+        replaceBonusFeatSelectionsCommand(outlands, outlands.provenance, [
+          { name: scion, source: 'SatO' },
+        ]),
       )
-      if (plane !== 'The Outlands') continue
-      const view = createCharacterSheetViewModel(saved, gameData.lookups!, lookups)
-      const pdf = await PDFDocument.load(
-        await generateTestCharacterSheet(view, `${edition}-official`),
-      )
-      const text = pdf
-        .getForm()
-        .getFields()
-        .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
-        .join(' ')
-        .replace(/\s+/g, ' ')
-      expect(text).toMatch(/Scion of the Outer Planes \(The Outlands\).*psychic resistance/i)
-      expect(text).toContain(cantrip)
-    }
+      expect(status(independent, ['Planar Wanderer'], 'SatO', withoutStatement)).toEqual(['met'])
+      const unreadableScion = {
+        ...(JSON.parse(JSON.stringify(owned(scion, 'SatO'))) as Feat5e),
+        additionalSpells: [],
+      }
+      expect(
+        status(gate, ['Planar Wanderer'], 'SatO', {
+          ...lookups,
+          featExpertiseFeats: [unreadableScion],
+        }),
+      ).toEqual(['met'])
+      expect(
+        status(outlands, ['Planar Wanderer'], 'SatO', {
+          ...withoutStatement,
+          featExpertiseFeats: [unreadableScion],
+        }),
+      ).not.toContain('met')
+      if (edition === '2024') {
+        const otherProvider = {
+          ...catalog.backgrounds.find(
+            (row) => row.name === 'Gate Warden' && row.source === 'SatO',
+          )!,
+          name: 'Planar Visitor',
+          entries: [],
+        }
+        const withOtherProvider = lookup({
+          ...catalog,
+          backgrounds: [...catalog.backgrounds, otherProvider],
+        })
+        const visitor = applyCharacterCommandResult(
+          base,
+          applyBackgroundSelectionCommand(
+            base,
+            base.provenance,
+            otherProvider,
+            [],
+            lookups.itemLookup,
+          ),
+        )
+        expect(status(visitor, ['Planar Wanderer'], 'SatO', withOtherProvider)).toEqual(['met'])
+        const disputed = {
+          ...gameData,
+          lookups: undefined,
+          spells: gameData.spells.map((spell) =>
+            spell.name === 'Guidance' && spell.source === 'PHB'
+              ? { ...spell, sourceIdentityConflict: true as const }
+              : spell,
+          ),
+        }
+        const blockedCatalog = filterCharacterGameData(disputed, {
+          originSystem: edition,
+          allowedSources,
+        })
+        expect(() =>
+          confirmFeatOptionsCommand(
+            gate,
+            { name: scion, source: 'SatO', fixedGrant: true },
+            {},
+            { featVariant: 'Lawful Outer Plane', spellcastingAbility: 'wis' },
+            {
+              effectiveCharacter: gate,
+              feats: blockedCatalog.feats,
+              lookups: lookup(blockedCatalog),
+            },
+          ),
+        ).toThrow('Complete the required feat choices using the current sources.')
+      }
+      for (const [index, [plane, , cantrip, damageType]] of planes.entries()) {
+        const [background, effectiveBackground] =
+          index % 2 === 0 ? [gate, effectiveGate] : [philosopher, effectivePhilosopher]
+        const saved = confirm(
+          background,
+          scion,
+          'SatO',
+          { featVariant: plane, spellcastingAbility: 'wis' },
+          {},
+          effectiveBackground,
+        )
+        expect(status(saved, planeNames, 'SatO')).toEqual(
+          planeNames.map((_, position) => (position === index ? 'met' : 'unmet')),
+        )
+        const context = calculate(saved)
+        expect(context.featCastings[0]?.profile.cantrips).toEqual([`${cantrip}|${core}`])
+        expect(context.effects.declarations).toContainEqual(
+          expect.objectContaining({ target: { kind: 'damage-resistance', damageType } }),
+        )
+        if (plane !== 'The Outlands') continue
+        const view = createCharacterSheetViewModel(saved, gameData.lookups!, lookups)
+        const pdf = await PDFDocument.load(
+          await generateTestCharacterSheet(view, `${edition}-official`),
+        )
+        const text = pdf
+          .getForm()
+          .getFields()
+          .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+          .join(' ')
+          .replace(/\s+/g, ' ')
+        expect(text).toMatch(/Scion of the Outer Planes \(The Outlands\).*psychic resistance/i)
+        expect(text).toContain(cantrip)
+      }
+    })
   })
 
   it.each([
@@ -7853,275 +7908,287 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     )
   })
 
-  it.each([
+  describe.each([
     ['2014', 'PHB'],
     ['2024', 'XPHB'],
-  ] as const)('%s inherited feat spells retain their exact prerequisite casting ability', async (edition, core) => {
-    const allowedSources = [core, 'DSotDQ', 'SatO', 'SCC', 'TCE']
-    const catalog = filterCharacterGameData(gameData, { originSystem: edition, allowedSources })
-    const lookups = {
-      ...buildGameDataLookups(catalog),
-      featExpertiseFeats: catalog.feats,
-      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(catalog),
-    }
-    const calculate = (actor: Character, current = lookups) =>
-      createCharacterCalculationContext(actor, current, gameData.lookups)
-    const base = makeCharacterFixture({
-      originSystem: edition,
-      allowedSources,
-      background: '',
-      backgroundSource: undefined,
-      classProgression: [{ name: 'Fighter', source: core, levels: 4 }],
-    })
-    const choose = (name: string, source: string) =>
-      applyCharacterCommandResult(
-        base,
-        applyBackgroundSelectionCommand(
+  ] as const)('%s inherited feat spells', (edition, core) => {
+    const makeFixture = () => {
+      const allowedSources = [core, 'DSotDQ', 'SatO', 'SCC', 'TCE']
+      const catalog = filterCharacterGameData(gameData, { originSystem: edition, allowedSources })
+      const lookups = {
+        ...buildGameDataLookups(catalog),
+        featExpertiseFeats: catalog.feats,
+        classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(catalog),
+      }
+      const calculate = (actor: Character, current = lookups) =>
+        createCharacterCalculationContext(actor, current, gameData.lookups)
+      const base = makeCharacterFixture({
+        originSystem: edition,
+        allowedSources,
+        background: '',
+        backgroundSource: undefined,
+        classProgression: [{ name: 'Fighter', source: core, levels: 4 }],
+      })
+      const choose = (name: string, source: string) =>
+        applyCharacterCommandResult(
           base,
-          base.provenance,
-          catalog.backgrounds.find((row) => row.name === name && row.source === source)!,
-          [],
-          lookups.itemLookup,
-        ),
-      )
-    const confirm = (
-      actor: Character,
-      target: Parameters<typeof confirmFeatOptionsCommand>[1],
-      selections: FeatOptionSelections,
-      expected: FeatOptionSelections = {},
-    ) =>
-      characterPersistenceSchema.parse(
-        JSON.parse(
-          JSON.stringify(
-            applyCharacterCommandResult(
-              actor,
-              confirmFeatOptionsCommand(actor, target, expected, selections, {
-                effectiveCharacter: calculate(actor).character,
-                feats: catalog.feats,
-                spells: catalog.spells,
-                lookups,
-              }),
+          applyBackgroundSelectionCommand(
+            base,
+            base.provenance,
+            catalog.backgrounds.find((row) => row.name === name && row.source === source)!,
+            [],
+            lookups.itemLookup,
+          ),
+        )
+      const confirm = (
+        actor: Character,
+        target: Parameters<typeof confirmFeatOptionsCommand>[1],
+        selections: FeatOptionSelections,
+        expected: FeatOptionSelections = {},
+        effectiveCharacter = calculate(actor).character,
+      ) =>
+        characterPersistenceSchema.parse(
+          JSON.parse(
+            JSON.stringify(
+              applyCharacterCommandResult(
+                actor,
+                confirmFeatOptionsCommand(actor, target, expected, selections, {
+                  effectiveCharacter,
+                  feats: catalog.feats,
+                  spells: catalog.spells,
+                  lookups,
+                }),
+              ),
             ),
           ),
+        )
+      const acquire = (actor: Character, name: string, source: string) =>
+        applyCharacterCommandResult(
+          actor,
+          replaceFeatSelectionsCommand(actor, actor.provenance, [
+            { name, source, className: 'Fighter', classSource: core, classLevel: 4 },
+          ]),
+        )
+      return { acquire, calculate, choose, confirm, lookups, allowedSources }
+    }
+
+    it('Adept spell picks inherit and track the matching Initiate ability', async () => {
+      const { acquire, calculate, choose, confirm, lookups } = makeFixture()
+      const initiate = { name: 'Initiate of High Sorcery', source: 'DSotDQ', fixedGrant: true }
+      const mage = choose('Mage of High Sorcery', 'DSotDQ')
+      const moons = [
+        [
+          'Nuitari',
+          'Adept of the Black Robes',
+          'False Life',
+          'Hex',
+          edition === '2014' ? 'Blindness/Deafness|PHB' : "Tasha's Mind Whip|TCE",
+        ],
+        [
+          'Lunitari',
+          'Adept of the Red Robes',
+          'Disguise Self',
+          'Feather Fall',
+          edition === '2024' ? 'Blindness/Deafness|XPHB' : 'Invisibility|PHB',
+        ],
+        [
+          'Solinari',
+          'Adept of the White Robes',
+          'Shield',
+          'Detect Evil and Good',
+          'Borrowed Knowledge|SCC',
+        ],
+      ] as const
+      for (const [moon, robe, first, second, spell] of moons) {
+        const options = {
+          featVariant: moon,
+          spellcastingAbility: 'wis',
+          spells: [`Light|${core}`, `${first}|${core}`, `${second}|${core}`],
+        } satisfies FeatOptionSelections
+        const prepared = confirm(mage, initiate, options)
+        const pending = acquire(prepared, robe, 'DSotDQ')
+        const target = { name: robe, source: 'DSotDQ', selectionKind: 'ordinary' as const }
+        const effectivePending = calculate(pending).character
+        const confirmRobe = (selections: FeatOptionSelections) =>
+          confirm(pending, target, selections, {}, effectivePending)
+        expect(() => confirmRobe({ spells: [`Shatter|${core}`] })).toThrow(/eligible 2nd-level/)
+        expect(() => confirmRobe({ spells: [`Shield|${core}`] })).toThrow(/eligible 2nd-level/)
+        expect(() => confirmRobe({ spells: [spell], spellcastingAbility: 'cha' })).toThrow()
+        const actor = confirmRobe({ spells: [spell] })
+        const casting = (draft: Character, current = lookups) =>
+          calculate(draft, current).featCastings.find(({ profile }) => profile.label === robe)
+        const confirmedCasting = casting(actor)
+        expect(actor.feats[0].options).toEqual({ spells: [spell] })
+        expect(confirmedCasting?.profile).toMatchObject({
+          castingAbility: 'wis',
+          spellsKnown: [spell],
+        })
+        expect(confirmedCasting?.spellUses[0]).toMatchObject({
+          reference: spell,
+          allowsSpellSlots: true,
+          note: expect.stringMatching(/level 2 once per long rest.*appropriate spell slot/i),
+        })
+        if (moon !== 'Solinari') continue
+        const sheet = createCharacterSheetViewModel(actor, gameData.lookups!, lookups)
+        expect(sheet.actions).toContainEqual(
+          expect.objectContaining({ name: robe, kind: 'reaction', active: true }),
+        )
+        const adeptPdf = await PDFDocument.load(
+          await generateTestCharacterSheet(sheet, `${edition}-official`),
+        )
+        const adeptText = adeptPdf
+          .getForm()
+          .getFields()
+          .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+          .join(' ')
+          .replace(/\s+/g, ' ')
+        expect(adeptText).toMatch(/Borrowed Knowledge.*Adept of the White Robes.*level 2/i)
+        const established = actor.fixedFeatOptions?.['initiate of high sorcery|dsotdq|']
+        const reapplied = confirm(
+          actor,
+          initiate,
+          { ...options, spellcastingAbility: 'cha' },
+          established,
+        )
+        expect(casting(reapplied)?.profile.castingAbility).toBe('cha')
+        const archived = confirm(
+          actor,
+          initiate,
+          {
+            featVariant: 'Lunitari',
+            spellcastingAbility: 'wis',
+            spells: [`Light|${core}`, `Disguise Self|${core}`, `Feather Fall|${core}`],
+          },
+          established,
+        )
+        expect(casting(archived)).toBeUndefined()
+        expect(archived.feats[0].options).toEqual({ spells: [spell] })
+        expect(
+          createCharacterSheetViewModel(archived, gameData.lookups!, lookups).actions.some(
+            ({ name }) => name === robe,
+          ),
+        ).toBe(false)
+        expect(
+          casting(actor, {
+            ...lookups,
+            spellsByKey: Object.fromEntries(
+              Object.entries(lookups.spellsByKey).filter(([, row]) => row.source !== 'SCC'),
+            ),
+          }),
+        ).toBeUndefined()
+      }
+    })
+
+    it('Outlands Envoy spells use the exact Scion ability through source and ownership changes', async () => {
+      const { acquire, allowedSources, calculate, choose, confirm, lookups } = makeFixture()
+      const scion = confirm(
+        choose('Gate Warden', 'SatO'),
+        { name: 'Scion of the Outer Planes', source: 'SatO', fixedGrant: true },
+        { featVariant: 'The Outlands', spellcastingAbility: 'int' },
+      )
+      const scionDexterity = calculate(scion).abilityScores.total.dexterity
+      const pendingEnvoy = acquire(scion, 'Outlands Envoy', 'SatO')
+      const envoyCasting = (context: ReturnType<typeof calculate>) =>
+        context.featCastings.find(({ profile }) => profile.label === 'Outlands Envoy')
+      expect(envoyCasting(calculate(pendingEnvoy))?.profile.spellsKnown).toEqual([
+        `Misty Step|${core}`,
+        `Tongues|${core}`,
+      ])
+      const envoy = confirm(
+        pendingEnvoy,
+        { name: 'Outlands Envoy', source: 'SatO', selectionKind: 'ordinary' },
+        { abilityScore: 'dex' },
+      )
+      const confirmedEnvoy = calculate(envoy)
+      const confirmedEnvoyCasting = envoyCasting(confirmedEnvoy)
+      expect(confirmedEnvoy.abilityScores.total.dexterity).toBe(scionDexterity + 1)
+      expect(confirmedEnvoyCasting?.profile.castingAbility).toBe('int')
+      expect(confirmedEnvoyCasting?.spellUses).toMatchObject([
+        { note: expect.stringMatching(/level 2 once per long rest/) },
+        {
+          note: expect.stringMatching(
+            /level 3 once per long rest.*without expending a spell slot or using material components/,
+          ),
+        },
+      ])
+      expect(
+        envoyCasting(
+          calculate(envoy, {
+            ...lookups,
+            spellsByKey: Object.fromEntries(
+              Object.entries(lookups.spellsByKey).filter(([, spell]) => spell.name !== 'Tongues'),
+            ),
+          }),
+        )?.profile.spellsKnown,
+      ).toEqual([`Misty Step|${core}`])
+      const scionTarget = { name: 'Scion of the Outer Planes', source: 'SatO', fixedGrant: true }
+      const establishedScion = { featVariant: 'The Outlands', spellcastingAbility: 'int' } as const
+      const lawful = { featVariant: 'Lawful Outer Plane', spellcastingAbility: 'int' } as const
+      const scionKey = 'scion of the outer planes|sato|'
+      const switched = confirm(envoy, scionTarget, lawful, envoy.fixedFeatOptions?.[scionKey])
+      const staleSlot = characterPersistenceSchema.parse({
+        ...envoy,
+        classProgression: [
+          { name: 'Fighter', source: core, levels: 3 },
+          { name: 'Rogue', source: core, levels: 1 },
+        ],
+      })
+      const duplicate = characterPersistenceSchema.parse(
+        applyCharacterCommandResult(
+          envoy,
+          replaceBonusFeatSelectionsCommand(envoy, envoy.provenance, [
+            { name: 'Outlands Envoy', source: 'SatO' },
+          ]),
         ),
       )
-    const acquire = (actor: Character, name: string, source: string) =>
-      applyCharacterCommandResult(
-        actor,
-        replaceFeatSelectionsCommand(actor, actor.provenance, [
-          { name, source, className: 'Fighter', classSource: core, classLevel: 4 },
-        ]),
-      )
-    const initiate = { name: 'Initiate of High Sorcery', source: 'DSotDQ', fixedGrant: true }
-    const mage = choose('Mage of High Sorcery', 'DSotDQ')
-    const moons = [
-      [
-        'Nuitari',
-        'Adept of the Black Robes',
-        'False Life',
-        'Hex',
-        edition === '2014' ? 'Blindness/Deafness|PHB' : "Tasha's Mind Whip|TCE",
-      ],
-      [
-        'Lunitari',
-        'Adept of the Red Robes',
-        'Disguise Self',
-        'Feather Fall',
-        edition === '2024' ? 'Blindness/Deafness|XPHB' : 'Invisibility|PHB',
-      ],
-      [
-        'Solinari',
-        'Adept of the White Robes',
-        'Shield',
-        'Detect Evil and Good',
-        'Borrowed Knowledge|SCC',
-      ],
-    ] as const
-    for (const [moon, robe, first, second, spell] of moons) {
-      const options = {
-        featVariant: moon,
-        spellcastingAbility: 'wis',
-        spells: [`Light|${core}`, `${first}|${core}`, `${second}|${core}`],
-      } satisfies FeatOptionSelections
-      const prepared = confirm(mage, initiate, options)
-      const pending = acquire(prepared, robe, 'DSotDQ')
-      const target = { name: robe, source: 'DSotDQ', selectionKind: 'ordinary' as const }
-      expect(() => confirm(pending, target, { spells: [`Shatter|${core}`] })).toThrow(
-        /eligible 2nd-level/,
-      )
-      expect(() => confirm(pending, target, { spells: [`Shield|${core}`] })).toThrow(
-        /eligible 2nd-level/,
-      )
-      expect(() =>
-        confirm(pending, target, { spells: [spell], spellcastingAbility: 'cha' }),
-      ).toThrow()
-      const actor = confirm(pending, target, { spells: [spell] })
-      const casting = (draft: Character, current = lookups) =>
-        calculate(draft, current).featCastings.find(({ profile }) => profile.label === robe)
-      expect(actor.feats[0].options).toEqual({ spells: [spell] })
-      expect(casting(actor)?.profile).toMatchObject({ castingAbility: 'wis', spellsKnown: [spell] })
-      expect(casting(actor)?.spellUses[0]).toMatchObject({
-        reference: spell,
-        allowsSpellSlots: true,
-        note: expect.stringMatching(/level 2 once per long rest.*appropriate spell slot/i),
+      const withdrawn = filterCharacterGameData(gameData, {
+        originSystem: edition,
+        allowedSources: allowedSources.filter((source) => source !== 'SatO'),
       })
-      if (moon !== 'Solinari') continue
-      const sheet = createCharacterSheetViewModel(actor, gameData.lookups!, lookups)
-      expect(sheet.actions).toContainEqual(
-        expect.objectContaining({ name: robe, kind: 'reaction', active: true }),
+      const withdrawnLookups = {
+        ...buildGameDataLookups(withdrawn),
+        featExpertiseFeats: withdrawn.feats,
+        classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(withdrawn),
+      }
+      for (const [actor, current] of [
+        [switched, lookups],
+        [staleSlot, lookups],
+        [duplicate, lookups],
+        [envoy, withdrawnLookups],
+      ] as const) {
+        const context = calculate(actor, current)
+        expect(envoyCasting(context)).toBeUndefined()
+        expect(context.abilityScores.total.dexterity).toBe(scionDexterity)
+        expect(actor.feats[0].options).toEqual({ abilityScore: 'dex' })
+      }
+      expect(() =>
+        confirm(
+          staleSlot,
+          { name: 'Outlands Envoy', source: 'SatO', selectionKind: 'ordinary' },
+          { abilityScore: 'str' },
+          { abilityScore: 'dex' },
+        ),
+      ).toThrow(/prerequisite feat/)
+      const restored = confirm(
+        switched,
+        scionTarget,
+        establishedScion,
+        switched.fixedFeatOptions?.[scionKey],
       )
-      const adeptPdf = await PDFDocument.load(
-        await generateTestCharacterSheet(sheet, `${edition}-official`),
+      const restoredEnvoy = calculate(restored)
+      expect(envoyCasting(restoredEnvoy)?.profile.castingAbility).toBe('int')
+      expect(restoredEnvoy.abilityScores.total.dexterity).toBe(scionDexterity + 1)
+      const view = createCharacterSheetViewModel(envoy, gameData.lookups!, lookups)
+      expect(view.spellRows.find(({ name }) => name === 'Tongues')?.components).toMatch(/M/)
+      const print = await PDFDocument.load(
+        await generateTestCharacterSheet(view, `${edition}-official`),
       )
-      const adeptText = adeptPdf
+      const fields = print
         .getForm()
         .getFields()
         .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
-        .join(' ')
-        .replace(/\s+/g, ' ')
-      expect(adeptText).toMatch(/Borrowed Knowledge.*Adept of the White Robes.*level 2/i)
-      const established = actor.fixedFeatOptions?.['initiate of high sorcery|dsotdq|']
-      const reapplied = confirm(
-        actor,
-        initiate,
-        { ...options, spellcastingAbility: 'cha' },
-        established,
-      )
-      expect(casting(reapplied)?.profile.castingAbility).toBe('cha')
-      const archived = confirm(
-        actor,
-        initiate,
-        {
-          featVariant: 'Lunitari',
-          spellcastingAbility: 'wis',
-          spells: [`Light|${core}`, `Disguise Self|${core}`, `Feather Fall|${core}`],
-        },
-        established,
-      )
-      expect(casting(archived)).toBeUndefined()
-      expect(archived.feats[0].options).toEqual({ spells: [spell] })
-      expect(
-        createCharacterSheetViewModel(archived, gameData.lookups!, lookups).actions.some(
-          ({ name }) => name === robe,
-        ),
-      ).toBe(false)
-      expect(
-        casting(actor, {
-          ...lookups,
-          spellsByKey: Object.fromEntries(
-            Object.entries(lookups.spellsByKey).filter(([, row]) => row.source !== 'SCC'),
-          ),
-        }),
-      ).toBeUndefined()
-    }
-    const scion = confirm(
-      choose('Gate Warden', 'SatO'),
-      { name: 'Scion of the Outer Planes', source: 'SatO', fixedGrant: true },
-      { featVariant: 'The Outlands', spellcastingAbility: 'int' },
-    )
-    const pendingEnvoy = acquire(scion, 'Outlands Envoy', 'SatO')
-    const envoyCasting = (actor: Character, current = lookups) =>
-      calculate(actor, current).featCastings.find(
-        ({ profile }) => profile.label === 'Outlands Envoy',
-      )
-    expect(envoyCasting(pendingEnvoy)?.profile.spellsKnown).toEqual([
-      `Misty Step|${core}`,
-      `Tongues|${core}`,
-    ])
-    const envoy = confirm(
-      pendingEnvoy,
-      { name: 'Outlands Envoy', source: 'SatO', selectionKind: 'ordinary' },
-      { abilityScore: 'dex' },
-    )
-    expect(calculate(envoy).abilityScores.total.dexterity).toBe(
-      calculate(scion).abilityScores.total.dexterity + 1,
-    )
-    expect(envoyCasting(envoy)?.profile.castingAbility).toBe('int')
-    expect(envoyCasting(envoy)?.spellUses).toMatchObject([
-      { note: expect.stringMatching(/level 2 once per long rest/) },
-      {
-        note: expect.stringMatching(
-          /level 3 once per long rest.*without expending a spell slot or using material components/,
-        ),
-      },
-    ])
-    expect(
-      envoyCasting(envoy, {
-        ...lookups,
-        spellsByKey: Object.fromEntries(
-          Object.entries(lookups.spellsByKey).filter(([, spell]) => spell.name !== 'Tongues'),
-        ),
-      })?.profile.spellsKnown,
-    ).toEqual([`Misty Step|${core}`])
-    const scionTarget = { name: 'Scion of the Outer Planes', source: 'SatO', fixedGrant: true }
-    const establishedScion = { featVariant: 'The Outlands', spellcastingAbility: 'int' } as const
-    const lawful = { featVariant: 'Lawful Outer Plane', spellcastingAbility: 'int' } as const
-    const scionKey = 'scion of the outer planes|sato|'
-    const switched = confirm(envoy, scionTarget, lawful, envoy.fixedFeatOptions?.[scionKey])
-    const staleSlot = characterPersistenceSchema.parse({
-      ...envoy,
-      classProgression: [
-        { name: 'Fighter', source: core, levels: 3 },
-        { name: 'Rogue', source: core, levels: 1 },
-      ],
+      expect(fields.join(' ').replace(/\s+/g, ' ')).toMatch(/Tongues.*Outlands Envoy.*level 3/i)
     })
-    const duplicate = characterPersistenceSchema.parse(
-      applyCharacterCommandResult(
-        envoy,
-        replaceBonusFeatSelectionsCommand(envoy, envoy.provenance, [
-          { name: 'Outlands Envoy', source: 'SatO' },
-        ]),
-      ),
-    )
-    const withdrawn = filterCharacterGameData(gameData, {
-      originSystem: edition,
-      allowedSources: allowedSources.filter((source) => source !== 'SatO'),
-    })
-    const withdrawnLookups = {
-      ...buildGameDataLookups(withdrawn),
-      featExpertiseFeats: withdrawn.feats,
-      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(withdrawn),
-    }
-    for (const [actor, current] of [
-      [switched, lookups],
-      [staleSlot, lookups],
-      [duplicate, lookups],
-      [envoy, withdrawnLookups],
-    ] as const) {
-      expect(envoyCasting(actor, current)).toBeUndefined()
-      expect(calculate(actor, current).abilityScores.total.dexterity).toBe(
-        calculate(scion).abilityScores.total.dexterity,
-      )
-      expect(actor.feats[0].options).toEqual({ abilityScore: 'dex' })
-    }
-    expect(() =>
-      confirm(
-        staleSlot,
-        { name: 'Outlands Envoy', source: 'SatO', selectionKind: 'ordinary' },
-        { abilityScore: 'str' },
-        { abilityScore: 'dex' },
-      ),
-    ).toThrow(/prerequisite feat/)
-    const restored = confirm(
-      switched,
-      scionTarget,
-      establishedScion,
-      switched.fixedFeatOptions?.[scionKey],
-    )
-    expect(envoyCasting(restored)?.profile.castingAbility).toBe('int')
-    expect(calculate(restored).abilityScores.total.dexterity).toBe(
-      calculate(scion).abilityScores.total.dexterity + 1,
-    )
-    const view = createCharacterSheetViewModel(envoy, gameData.lookups!, lookups)
-    expect(view.spellRows.find(({ name }) => name === 'Tongues')?.components).toMatch(/M/)
-    const print = await PDFDocument.load(
-      await generateTestCharacterSheet(view, `${edition}-official`),
-    )
-    const fields = print
-      .getForm()
-      .getFields()
-      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
-    expect(fields.join(' ').replace(/\s+/g, ' ')).toMatch(/Tongues.*Outlands Envoy.*level 3/i)
   })
 
   it('repairs a legacy Aberrant Heir cantrip with a fixed Constitution rest-cast spell', async () => {
