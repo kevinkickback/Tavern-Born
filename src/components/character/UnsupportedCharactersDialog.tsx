@@ -41,8 +41,7 @@ export function UnsupportedCharactersDialog({
                 <strong className="text-primary">
                   Character saves created in v1.0.0 or later will work with future versions of
                   Tavern Born.
-                </strong>{' '}
-                We’re sorry for the inconvenience.
+                </strong>
               </p>
             </div>
           </AlertDialogDescription>
