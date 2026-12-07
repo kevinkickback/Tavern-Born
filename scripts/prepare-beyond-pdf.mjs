@@ -14,7 +14,10 @@ import { appendPdfForm } from '../src/lib/pdf/pdfAssembly.ts'
 import { omitPdfPages } from '../src/lib/pdf/pdfPageSelection.ts'
 
 const sourcePath = 'scripts/pdf-sources/DnD_Beyond_Character_Sheet.pdf'
-const modules = ['dnd-beyond', 'dnd-beyond-features', 'dnd-beyond-profile', 'dnd-beyond-spells']
+const modules = [
+  ['dnd-beyond', [0, 1, 2]],
+  ['dnd-beyond-spells', [3]],
+]
 const [argument, suppliedPath] = process.argv.slice(2)
 if ((argument || suppliedPath) && (argument !== '--source' || !suppliedPath)) {
   throw new Error('Usage: node scripts/prepare-beyond-pdf.mjs [--source path-to-export.pdf]')
@@ -88,17 +91,17 @@ async function cleanCharacterExport(input) {
 }
 
 const input = await PDFDocument.load(await readFile(suppliedPath ?? sourcePath))
-if (input.getPageCount() !== modules.length) throw new Error('Expected four D&D Beyond pages.')
+if (input.getPageCount() !== 4) throw new Error('Expected four D&D Beyond pages.')
 const clean = suppliedPath ? await cleanCharacterExport(input) : input
 const cleanBytes = suppliedPath ? await clean.save() : await readFile(sourcePath)
 if (suppliedPath) await writeFile(sourcePath, cleanBytes)
 
 await mkdir('public/pdf', { recursive: true })
-for (const [index, name] of modules.entries()) {
+for (const [name, pages] of modules) {
   const doc = await PDFDocument.load(cleanBytes)
   const selected = await omitPdfPages(
     doc,
-    doc.getPageIndices().filter((page) => page !== index),
+    doc.getPageIndices().filter((page) => !pages.includes(page)),
   )
   const output = await PDFDocument.create()
   await appendPdfForm(output, selected)

@@ -24,8 +24,6 @@ describe('character sheet template registry', () => {
         .sort(),
     ).toEqual([
       'companion.pdf',
-      'dnd-beyond-features.pdf',
-      'dnd-beyond-profile.pdf',
       'dnd-beyond-spells.pdf',
       'dnd-beyond.pdf',
       'lost-loot.pdf',

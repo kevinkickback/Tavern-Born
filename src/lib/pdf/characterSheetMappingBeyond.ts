@@ -64,7 +64,7 @@ function identity(vm: CharacterSheetViewModel, suffix = '') {
   return Object.fromEntries(labels.map((name, index) => [name + suffix, values[index]]))
 }
 
-export function mapBeyondMain(vm: CharacterSheetViewModel): CharacterSheetFieldMap {
+function mapBeyondCombat(vm: CharacterSheetViewModel): CharacterSheetFieldMap {
   const { character } = vm
   const byTiming = (kind: 'action' | 'bonus-action' | 'reaction' | 'special') =>
     vm.actions
@@ -149,7 +149,7 @@ export function mapBeyondMain(vm: CharacterSheetViewModel): CharacterSheetFieldM
   return { textFields, checkboxFields }
 }
 
-export function mapBeyondFeatures(vm: CharacterSheetViewModel): CharacterSheetFieldMap {
+function mapBeyondFeatures(vm: CharacterSheetViewModel): CharacterSheetFieldMap {
   const resources = vm.classResourceRows
     .map((row) => formatSheetResource(row, vm.classResourceRows, true))
     .join('\n')
@@ -221,7 +221,7 @@ export function mapBeyondFeatures(vm: CharacterSheetViewModel): CharacterSheetFi
   return { textFields, checkboxFields: {} }
 }
 
-export function mapBeyondProfile(vm: CharacterSheetViewModel): CharacterSheetFieldMap {
+function mapBeyondProfile(vm: CharacterSheetViewModel): CharacterSheetFieldMap {
   const { character, sizeSummary } = vm
   const { details } = character
   return {
@@ -252,6 +252,18 @@ export function mapBeyondProfile(vm: CharacterSheetViewModel): CharacterSheetFie
       Backstory: vm.backstorySummary.replace(/^Backstory: /u, ''),
     },
     checkboxFields: {},
+  }
+}
+
+export function mapBeyondMain(vm: CharacterSheetViewModel): CharacterSheetFieldMap {
+  const combat = mapBeyondCombat(vm)
+  return {
+    checkboxFields: combat.checkboxFields,
+    textFields: {
+      ...combat.textFields,
+      ...mapBeyondFeatures(vm).textFields,
+      ...mapBeyondProfile(vm).textFields,
+    },
   }
 }
 

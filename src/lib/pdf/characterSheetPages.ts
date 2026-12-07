@@ -10,8 +10,6 @@ export function getOptionalCharacterSheetPages(
   spellSheetStyle?: SpellSheetStyle,
 ) {
   const defaults: Required<CharacterSheetPageOptions> = {
-    features: true,
-    profile: true,
     spells:
       viewModel.spellcastingDetails.some(
         (detail) => detail.maxSpellLevel > 0 || (detail.cantripLimit ?? 0) > 0,

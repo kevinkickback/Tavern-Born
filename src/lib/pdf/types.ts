@@ -12,7 +12,7 @@ export type SpellSheetStyle = 'built-in' | 'official-2014' | 'dnd-beyond'
 type CharacterSheetMappingId = CharacterSheetTemplateId
 export type CharacterSheetCleanupProfile = 'standard' | 'mpmb-2014'
 
-type OptionalCharacterSheetPageId = 'features' | 'profile' | 'spells' | 'companion' | 'notes'
+type OptionalCharacterSheetPageId = 'spells' | 'companion' | 'notes'
 export type CharacterSheetPageOptions = Partial<Record<OptionalCharacterSheetPageId, boolean>>
 
 export type SheetContentChoices = Partial<Record<string, string[]>>

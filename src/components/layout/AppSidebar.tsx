@@ -166,6 +166,7 @@ const workspaces: Workspace[] = [
     matches: (pathname) => pathname.startsWith('/character-sheet'),
     groups: [
       {
+        label: 'Template',
         items: [
           ['Official 2014', '2014/official'],
           ['Official 2024', '2024/official'],

@@ -283,7 +283,7 @@ export function planSheetContent(
       }),
     )
   }
-  if (beyond && pages.features !== false) {
+  if (beyond) {
     equipment = select(
       'equipment',
       'Inventory',
@@ -337,7 +337,7 @@ export function planSheetContent(
         )
         .join('\n'),
     })
-  if (template.edition === '2024' || (beyond && pages.features !== false)) {
+  if (template.edition === '2024' || beyond) {
     const attuned = vm.magicItems.filter((item) => item.attuned)
     if (attuned.length > 3)
       overflow.push({

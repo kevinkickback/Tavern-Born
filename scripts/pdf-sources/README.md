@@ -31,8 +31,8 @@ The first command splits the classic forms and shared supplements into six modul
 [`official-2024.pdf`](../../public/pdf/official-2024.pdf) and
 [`lost-loot.pdf`](../../public/pdf/lost-loot.pdf). Both rebuild page/form relationships and
 prune unused fonts, thumbnails, and authoring metadata. The 2024 step also verifies lossless
-image recompression. The Beyond command writes separate combat, features/equipment, profile,
-and spell assets to the same directory. Never flatten forms, rasterize
+image recompression. The Beyond command keeps combat, features/equipment, and character
+details together in the base form and writes a separate spell asset. Never flatten forms, rasterize
 artwork, resize images, or reduce print quality to satisfy a size budget.
 
 Run the PDF field, assembly, and saved-output tests in `tests/lib/` and the

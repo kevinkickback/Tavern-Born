@@ -267,7 +267,6 @@ function isUnsupportedPdfEffect(
   effect: CharacterEffect,
   viewModel: CharacterSheetViewModel,
   report?: SheetExportReport,
-  pages?: CharacterSheetPageOptions,
   truncatedFields: readonly string[] = [],
 ): boolean {
   if (effect.operation.kind === 'conditional-note') {
@@ -283,11 +282,7 @@ function isUnsupportedPdfEffect(
     )
   }
   if (templateId === 'dnd-beyond') {
-    if (
-      effect.target.kind === 'carrying-capacity' &&
-      pages?.features !== false &&
-      !truncatedFields.includes('Encumbered')
-    )
+    if (effect.target.kind === 'carrying-capacity' && !truncatedFields.includes('Encumbered'))
       return false
     if (
       effect.target.kind === 'sense' &&
@@ -349,7 +344,7 @@ export function getPdfExportPreflight(
   const unsupportedEffects = effects.filter(
     (effect) =>
       isCharacterEffectActive(effect, effectContext) &&
-      isUnsupportedPdfEffect(templateId, effect, viewModel, report, pageChoices, truncatedFields),
+      isUnsupportedPdfEffect(templateId, effect, viewModel, report, truncatedFields),
   )
   const unsupportedIssues: ExportPreflightIssue[] = unsupportedEffects.map((effect) => ({
     id: `unsupported:${effect.id}`,

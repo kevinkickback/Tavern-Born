@@ -113,8 +113,6 @@ export const CHARACTER_SHEET_TEMPLATES = [
     cleanupProfile: 'standard',
     portraitFieldName: 'CHARACTER IMAGE',
     optionalPages: [
-      { id: 'features', label: 'Features and equipment' },
-      { id: 'profile', label: 'Character details' },
       { id: 'spells', label: 'Spellcasting pages' },
       { id: 'companion', label: 'Companion pages' },
       { id: 'notes', label: 'Notes page' },

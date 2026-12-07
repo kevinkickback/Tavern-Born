@@ -10,12 +10,7 @@ import {
   paginateOfficial2014SpellPages,
 } from '@/lib/pdf/characterSheetMapping2014Official'
 import { mapCharacterSheet2024, WEAPON_NOTES_START_2024 } from '@/lib/pdf/characterSheetMapping2024'
-import {
-  mapBeyondFeatures,
-  mapBeyondMain,
-  mapBeyondProfile,
-  mapBeyondSpellPages,
-} from '@/lib/pdf/characterSheetMappingBeyond'
+import { mapBeyondMain, mapBeyondSpellPages } from '@/lib/pdf/characterSheetMappingBeyond'
 import {
   getCharacterSheetTemplate,
   getDefaultCharacterSheetTemplateId,
@@ -320,8 +315,6 @@ export async function generateFilledCharacterSheetPdf(
     }
     let fields = selectMap(fullMap, (name) => kind(name) === part.id)
     let additionalSpellPages: CharacterSheetFieldMap[] | undefined
-    if (part.id === 'features') fields = mapBeyondFeatures(viewModel)
-    if (part.id === 'profile') fields = mapBeyondProfile(viewModel)
     if (part.id === 'spells') {
       firstStandaloneSpellPage ??= output.getPageCount()
       if (part.spellFields) fields = part.spellFields
@@ -342,7 +335,7 @@ export async function generateFilledCharacterSheetPdf(
             template.id === '2014-custom'
           ? 'WotC__'
           : ''
-    const includesPortrait = part.id === (beyond ? 'profile' : 'main')
+    const includesPortrait = part.id === 'main'
     const doc = await fillCharacterSheetDocument(source, fields, {
       templateId:
         part.id === 'spells'
@@ -360,8 +353,7 @@ export async function generateFilledCharacterSheetPdf(
       imageMode: options.text?.images,
       additionalSpellPages,
       spellPageIndex: 0,
-      paragraphsReservedForOverflow:
-        part.id === 'main' || part.id === 'features' ? paragraphsReservedForOverflow : undefined,
+      paragraphsReservedForOverflow: part.id === 'main' ? paragraphsReservedForOverflow : undefined,
       onTextTruncated: (name) => {
         const weapon = part.id === 'main' ? compactWeaponNotes.get(name) : undefined
         if (weapon) {
@@ -389,7 +381,7 @@ export async function generateFilledCharacterSheetPdf(
         }
       },
     })
-    if (part.id === 'main' || part.id === 'features') {
+    if (part.id === 'main') {
       for (const field of doc.getForm().getFields()) {
         if (field instanceof PDFTextField && summaryFields.includes(field.getName()))
           printedFeatureTexts.push(comparableNoteText(field.getText() ?? ''))
@@ -429,12 +421,9 @@ export async function generateFilledCharacterSheetPdf(
         viewModel.spellSlots.mergedPactWithUsage,
       )
   }
-  const summarizedResources =
-    beyond && options.pages?.features === false
-      ? []
-      : custom2014
-        ? original.classResourceRows.slice(0, resourceCapacity)
-        : original.classResourceRows
+  const summarizedResources = custom2014
+    ? original.classResourceRows.slice(0, resourceCapacity)
+    : original.classResourceRows
   const resourceLabelNotes = new Set<string>()
   const missingResources = summarizedResources.flatMap((row, index) => {
     const field = `Limited Feature ${index + 1}`

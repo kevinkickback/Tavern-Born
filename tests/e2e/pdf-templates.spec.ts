@@ -391,7 +391,7 @@ for (const edition of ['2014', '2024'] as const) {
   })
 }
 
-test('@focused chooses Beyond pages and remembers the standalone spell sheet', async ({
+test('@focused keeps all Beyond character pages and remembers the standalone spell sheet', async ({
   page,
 }, info) => {
   const fixture = characterPersistenceSchema.parse(
@@ -406,6 +406,16 @@ test('@focused chooses Beyond pages and remembers the standalone spell sheet', a
   const sourcePath = 'e2e-pdf-beyond'
   await page.goto('/')
   await seedAppState(page, { sourcePath, characters: [character] })
+  await page.evaluate((characterId) => {
+    localStorage.setItem(
+      'tb:sheet-export-preferences:v1',
+      JSON.stringify({
+        [`${characterId}:dnd-beyond`]: {
+          pages: { features: false, profile: false, spells: false, companion: false, notes: false },
+        },
+      }),
+    )
+  }, character.id)
   await page.reload()
   await ensureStartupPromptResolved(page, sourcePath)
   await selectCharacterFromHome(page, character.name)
@@ -413,13 +423,6 @@ test('@focused chooses Beyond pages and remembers the standalone spell sheet', a
   await page.getByRole('link', { name: 'D&D Beyond' }).click()
   await expect(page.getByText('Different from character ruleset', { exact: true })).toHaveCount(0)
   const pagesButton = page.getByRole('button', { name: 'Optional pages' })
-  const toggle = async (name: string, previous: boolean) => {
-    await pagesButton.click()
-    const option = page.getByRole('menuitemcheckbox', { name })
-    await expect(option).toHaveAttribute('aria-checked', String(previous))
-    await option.click()
-    await page.keyboard.press('Escape')
-  }
   const download = async (name: string) => {
     await page.getByRole('button', { name: 'Generate preview' }).click()
     await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({ timeout: 45_000 })
@@ -431,15 +434,20 @@ test('@focused chooses Beyond pages and remembers the standalone spell sheet', a
     return PDFDocument.load(fs.readFileSync(file))
   }
   await pagesButton.click()
+  await expect(page.getByRole('menuitemcheckbox')).toHaveCount(3)
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Features and equipment' })).toHaveCount(
+    0,
+  )
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Character details' })).toHaveCount(0)
   const spells = page.getByRole('menuitemcheckbox', { name: 'Spellcasting pages' })
-  if ((await spells.getAttribute('aria-checked')) === 'false') await spells.click()
+  await expect(spells).toHaveAttribute('aria-checked', 'false')
   await page.keyboard.press('Escape')
-  const all = await download('beyond-all.pdf')
+  const all = await download('beyond-base.pdf')
+  expect(all.getPageCount()).toBe(3)
   expect(all.getForm().getTextField('PLAYER NAME').getText()).toBe('Table Player')
+  expect(all.getForm().getTextField('CharacterName2').getText()).toBe('Beyond Preview')
   expect(all.getForm().getTextField('Backstory').getText()).toBe('A new beginning.')
-  expect(all.getForm().getFieldMaybe('spellCastingClass0')).toBeDefined()
-  await toggle('Features and equipment', true)
-  await toggle('Character details', true)
+  expect(all.getForm().getFieldMaybe('spellCastingClass0')).toBeUndefined()
 
   const customize = page.getByRole('button', { name: 'Customize PDF' })
   const style = page.getByRole('combobox', { name: 'Spell sheet' })
@@ -448,9 +456,13 @@ test('@focused chooses Beyond pages and remembers the standalone spell sheet', a
   await style.click()
   await page.getByRole('option', { name: 'Official 2014' }).click()
   await page.getByRole('button', { name: 'Done' }).click()
+  await pagesButton.click()
+  await spells.click()
+  await page.keyboard.press('Escape')
   const alternate = await download('beyond-with-official-spells.pdf')
-  expect(alternate.getForm().getFieldMaybe('CharacterName2')).toBeUndefined()
-  expect(alternate.getForm().getFieldMaybe('Backstory')).toBeUndefined()
+  expect(alternate.getPageCount()).toBe(4)
+  expect(alternate.getForm().getTextField('CharacterName2').getText()).toBe('Beyond Preview')
+  expect(alternate.getForm().getTextField('Backstory').getText()).toBe('A new beginning.')
   expect(alternate.getForm().getFieldMaybe('spellCastingClass0')).toBeUndefined()
   expect(alternate.getForm().getFieldMaybe('Spellcasting Class 2')).toBeDefined()
   await page.reload()
