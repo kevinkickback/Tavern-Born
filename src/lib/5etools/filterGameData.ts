@@ -1,7 +1,9 @@
 import { projectBackgroundFeatReprints } from '@/lib/5etools/backgroundRuleNormalization'
+import { projectFeatSpellReprints } from '@/lib/5etools/classicBackgroundSetupRules'
 import { createEmptyGameData } from '@/lib/5etools/emptyGameData'
 import { DataFilter } from '@/lib/5etools/filters'
 import { buildLegacySubclassChoiceCatalogs } from '@/lib/5etools/legacySubclassChoices'
+import { buildSpellLookup } from '@/lib/5etools/lookups'
 import { filterCharacterItems } from '@/lib/5etools/playerItemAvailability'
 import {
   buildDirectReprintReferences,
@@ -128,6 +130,11 @@ export function filterGameData(
     suppressedKeys,
     allowedSubclassKeys: legacySubclassKeys,
   })
+  const filteredFeats = DataFilter.filterFeats(feats, {
+    sources: compatibleAllowedSources,
+    suppressedKeys,
+    allowedKeys: legacyFeatKeys,
+  })
   return cacheFilteredData(gameData, cacheKey, {
     ...gameData,
     races: DataFilter.filterRaces(races, {
@@ -150,11 +157,13 @@ export function filterGameData(
       sources: compatibleAllowedSources,
       suppressedKeys,
     }),
-    feats: DataFilter.filterFeats(feats, {
-      sources: compatibleAllowedSources,
-      suppressedKeys,
-      allowedKeys: legacyFeatKeys,
-    }),
+    feats:
+      originSystem === '2024'
+        ? projectFeatSpellReprints(
+            filteredFeats,
+            gameData.lookups?.spellsByKey ?? buildSpellLookup(spells),
+          )
+        : filteredFeats,
     items: filterCharacterItems(items, {
       allowedSources: compatibleAllowedSources,
       originSystem,

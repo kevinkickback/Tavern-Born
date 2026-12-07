@@ -37,7 +37,7 @@ interface SpellcastingDetailsCardProps {
   spellcastingDetails: SpellcastingDetailLike[]
   racialProfiles?: RacialProfileLike[]
   racialSpellcastingDetails?: RacialSpellcastingDetail[]
-  featSpellcastingDetail?: RacialSpellcastingDetail
+  featSpellcastingDetails?: readonly RacialSpellcastingDetail[]
   hasMultipleSpellcastingClasses: boolean
   sharedSlots: SharedSlotLike[]
   pactSlots: PactSlotLike[]
@@ -67,23 +67,19 @@ export function SpellcastingDetailsCard({
   spellcastingDetails,
   racialProfiles = [],
   racialSpellcastingDetails = [],
-  featSpellcastingDetail,
+  featSpellcastingDetails = [],
   hasMultipleSpellcastingClasses,
   sharedSlots,
   pactSlots,
 }: SpellcastingDetailsCardProps) {
-  const hasAnySpellcasting = isSpellcaster || racialProfiles.length > 0 || featSpellcastingDetail
-  const featProfiles = featSpellcastingDetail
-    ? [
-        {
-          id: featSpellcastingDetail.profileId,
-          label: featSpellcastingDetail.sourceName,
-          castingAbility: featSpellcastingDetail.spellcastingAbility,
-          racial: undefined,
-        },
-      ]
-    : []
-
+  const hasAnySpellcasting =
+    isSpellcaster || racialProfiles.length > 0 || featSpellcastingDetails.length > 0
+  const featProfiles = featSpellcastingDetails.map((detail) => ({
+    id: detail.profileId,
+    label: detail.sourceName,
+    castingAbility: detail.spellcastingAbility,
+    racial: undefined,
+  }))
   return (
     <div className="space-y-4">
       {!hasAnySpellcasting ? (
@@ -153,10 +149,13 @@ export function SpellcastingDetailsCard({
             {[...racialProfiles, ...featProfiles].map((profile) => {
               const ability = profile.castingAbility
               const normalizedAbility = ability ? normalizeAbilityName(ability) : null
-              const isFeat = profile.id === featSpellcastingDetail?.profileId
-              const detail = isFeat
-                ? featSpellcastingDetail
-                : racialSpellcastingDetails.find((candidate) => candidate.profileId === profile.id)
+              const featDetail = featSpellcastingDetails.find(
+                (candidate) => candidate.profileId === profile.id,
+              )
+              const isFeat = !!featDetail
+              const detail =
+                featDetail ??
+                racialSpellcastingDetails.find((candidate) => candidate.profileId === profile.id)
               const spellSaveDC = detail?.spellSaveDC ?? null
               const spellAttackBonus = detail?.spellAttackBonus ?? null
 

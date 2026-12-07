@@ -59,3 +59,26 @@ export function makeNonracialSourceCharacter(originSystem: '2014' | '2024' = '20
   const manual = selectBonusSpellFixture(character, retainedSpell, 'cantrip')
   return { ...character, ...manual.characterPatch, provenance: manual.provenanceUpdate }
 }
+
+import { applyBackgroundSelectionCommand } from '@/lib/character/commands/backgroundCommands'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+
+export const spellTrainingFeat = {
+  name: 'Spell Training',
+  source: 'XPHB',
+  fixedGrant: true,
+  grantVariant: 'cleric',
+}
+export const spellTrainingBackground = {
+  name: 'Printing Acolyte',
+  source: 'XPHB',
+  feats: [{ 'spell training; cleric|xphb': true }],
+}
+
+export function makeFixedSpellPrintingCharacter() {
+  const base = makeNonracialSourceCharacter()
+  return applyCharacterCommandResult(
+    base,
+    applyBackgroundSelectionCommand(base, base.provenance, spellTrainingBackground, [], new Map()),
+  )
+}

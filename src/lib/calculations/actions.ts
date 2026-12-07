@@ -15,6 +15,7 @@ import {
 import { findClassReference } from '@/lib/5etools/classReference'
 import { permitsClassRuleSource } from '@/lib/5etools/earnedClassFeatureSource'
 import type { ResolvedRaceReference } from '@/lib/5etools/entityResolvers'
+import { isInheritedFeatSpellPrinting } from '@/lib/5etools/inheritedFeatSpellRules'
 import { getItemPropertyLabel, getItemPropertyUid } from '@/lib/5etools/itemProperties'
 import { resolveItemReferences } from '@/lib/5etools/itemResolvers'
 import { getEntityLookupKey } from '@/lib/5etools/lookups'
@@ -48,7 +49,11 @@ import {
   type ClassChoicePrerequisiteContext,
   getEffectiveClassChoiceFeatureRoutes,
 } from '@/lib/character/effectiveClassChoiceFeatures'
+import { getCurrentEldritchAdepts } from '@/lib/character/eldritchAdept'
+import { getCurrentFightingInitiates } from '@/lib/character/fightingInitiate'
 import type { ManagedClassSpellStatus } from '@/lib/character/managedClassSpells'
+import { getManeuverGrants } from '@/lib/character/maneuverGrants'
+import { getCurrentMetamagicAdepts } from '@/lib/character/metamagicAdept'
 import {
   createOptionalClassFeatureActivity,
   getActiveOptionalClassFeatureDeclarations,
@@ -56,12 +61,22 @@ import {
 import { optionalClassOwner } from '@/lib/character/optionalClassFeatureIdentity'
 import type { ClassFixedSpellStatus } from '@/lib/character/optionalClassFixedSpells'
 import {
+  getOptionalFeatureFollowUp,
+  resolveOptionalFeatureFollowUp,
+} from '@/lib/character/optionalFeatureChoices'
+import { getPactWeaponProjections } from '@/lib/character/pactWeapons'
+import {
+  findRevisedWeaponMasterChoice,
+  getRevisedFeatWeaponMasteries,
+} from '@/lib/character/revisedWeaponMaster'
+import {
   getClassicPassiveInvocationName,
   isBladeDependentInvocation,
   isPactBladeOption,
 } from '@/lib/character/warlockInvocationSource'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
 import { renderEntriesToText } from '@/lib/entryText'
+import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import type {
   Class5e,
   ClassFeature,
@@ -87,7 +102,7 @@ import type { CharacterEffect } from '@/types/effects'
 import type { AbilityName } from './abilityScores'
 import { type EffectResolutionContext, resolveNumericEffect } from './effects'
 import { getFeatureActionGroupId } from './featureActionGroups'
-import { getItemTypeCodes, getNormalizedItemTraits } from './itemClassification'
+import { getItemTypeCodes, isMagicWeaponPrinting } from './itemClassification'
 import {
   getFixedClassSpellCastingNotes,
   getManagedSpellCastingNotes,
@@ -97,6 +112,7 @@ import { getEffectiveRaceSize } from './raceUtils'
 import { isLevelOnlyPreparedCaster, isPreparedCaster } from './spellProfiles.casting'
 import { toClassProfileId } from './spellProfiles.constants'
 import { ensureSpellProfiles } from './spellProfiles.profiles'
+import { isStoneGiantKeenness } from './stoneGiantFeat'
 import { deriveStormAuraActions } from './stormAuraActions'
 
 function isWeapon(item: Equipment): boolean {
@@ -129,7 +145,9 @@ export interface WeaponActionProjectionContext {
 }
 
 export interface CharacterActionProjectionContext extends WeaponActionProjectionContext {
-  featCasting?: ClassicBackgroundFeatCasting
+  featCastings?: readonly ClassicBackgroundFeatCasting[]
+  featSpellTargetingNotes?: ReadonlyMap<string, readonly string[]>
+  activeInheritedFeatKeys?: ReadonlySet<string>
   effectiveSpellProfiles?: readonly SpellProfile[]
   managedClassSpellStatuses?: readonly ManagedClassSpellStatus[]
   fixedClassSpellStatuses?: readonly ClassFixedSpellStatus[]
@@ -203,7 +221,8 @@ export function deriveSpellActions(
     | 'effectiveSpellProfiles'
     | 'managedClassSpellStatuses'
     | 'fixedClassSpellStatuses'
-    | 'featCasting'
+    | 'featCastings'
+    | 'featSpellTargetingNotes'
   > = {},
 ): CharacterAction[] {
   const classesById = new Map<string, Class5e>()
@@ -230,20 +249,44 @@ export function deriveSpellActions(
 
   const spellStates = new Map<
     string,
-    { reference: string; active: boolean; featureKind?: CharacterAction['kind'] }
+    {
+      reference: string
+      active: boolean
+      ritualOnly: boolean
+      featureKind?: CharacterAction['kind']
+    }
   >()
-  const featSpellUse = (reference: string) =>
-    options.featCasting?.spellUses.find((use) => spellKey(use.reference) === spellKey(reference))
   const spellKey = (reference: string) => {
     const spell = resolveSpellReference(reference, spellsByKey)
     return spell ? getSpellReferenceKey(spell.name, spell.source) : getSpellReferenceKey(reference)
   }
-  const addSpell = (reference: string, active: boolean, featureKind?: CharacterAction['kind']) => {
+  const featUsesBySpell = new Map<
+    string,
+    Array<ClassicBackgroundFeatCasting['spellUses'][number] & { profileId: string; label: string }>
+  >()
+  for (const { profile, spellUses } of options.featCastings ?? []) {
+    for (const use of spellUses) {
+      const key = spellKey(use.reference)
+      const uses = featUsesBySpell.get(key) ?? []
+      uses.push({ ...use, profileId: profile.id, label: profile.label })
+      featUsesBySpell.set(key, uses)
+    }
+  }
+  const addSpell = (
+    reference: string,
+    active: boolean,
+    featureKind?: CharacterAction['kind'],
+    ritualOnly = false,
+  ) => {
     if (!getSpellNameKey(reference)) return
     const key = featureKind ? `${spellKey(reference)}:feature:${featureKind}` : spellKey(reference)
     const existing = spellStates.get(key)
-    if (existing) existing.active ||= active
-    else spellStates.set(key, { reference, active, featureKind })
+    if (!existing) {
+      spellStates.set(key, { reference, active, featureKind, ritualOnly: active && ritualOnly })
+    } else if (active) {
+      existing.ritualOnly = (!existing.active || existing.ritualOnly) && ritualOnly
+      existing.active = true
+    }
   }
   for (const profile of profiles) {
     const preparedKeys = new Set(
@@ -252,19 +295,43 @@ export function deriveSpellActions(
     const requiresPreparation = preparationRequiredByProfile.get(profile.id) ?? true
     for (const reference of profile.cantrips) addSpell(reference, true)
     for (const reference of profile.spellsKnown) {
+      const featUse = featUsesBySpell
+        .get(spellKey(reference))
+        ?.find((use) => use.profileId === profile.id)
       addSpell(
         reference,
         !!profile.alwaysPrepared ||
-          (profile.id === options.featCasting?.profile.id && !!featSpellUse(reference)) ||
+          !!featUse ||
           !requiresPreparation ||
           preparedKeys.has(spellKey(reference)) ||
           hasActiveMysticArcanum(options.managedClassSpellStatuses ?? [], reference, profile),
+        undefined,
+        featUse?.ritualOnly,
       )
     }
     for (const reference of profile.preparedSpells) addSpell(reference, true)
   }
-  for (const use of options.featCasting?.spellUses ?? [])
-    if (use.conditional) addSpell(use.reference, false)
+  for (const uses of featUsesBySpell.values()) {
+    for (const use of uses) {
+      if (use.conditional) addSpell(use.reference, false)
+      else if (use.castOnly || use.castingTime) {
+        const spell = resolveSpellReference(use.reference, spellsByKey)
+        if (!spell) continue
+        const baseKind = spellActionKind(spell.time[0]?.unit)
+        const featureKind = use.ritualOnly
+          ? 'special'
+          : use.castingTime
+            ? spellActionKind(use.castingTime)
+            : baseKind
+        addSpell(
+          use.reference,
+          true,
+          featureKind === baseKind ? undefined : featureKind,
+          use.ritualOnly,
+        )
+      }
+    }
+  }
   for (const status of options.fixedClassSpellStatuses ?? []) {
     if (!status.active || !status.castOnly) continue
     const spell = resolveSpellReference(status.reference, spellsByKey)
@@ -275,19 +342,20 @@ export function deriveSpellActions(
     addSpell(status.reference, true, kind === baseKind ? undefined : kind)
   }
 
-  return [...spellStates.values()].flatMap(({ reference, active, featureKind }) => {
+  return [...spellStates.values()].flatMap(({ reference, active, featureKind, ritualOnly }) => {
     const spell = resolveSpellReference(reference, spellsByKey)
     if (!spell) return []
-    const featSpell = featSpellUse(reference)
+    const featUses = featUsesBySpell.get(spellKey(reference)) ?? []
     return [
       {
         id: `spell:${encodeURIComponent(`${spell.name}|${spell.source}`)}${featureKind ? `:feature:${featureKind}` : ''}`,
         name: spell.name,
-        kind: featureKind ?? spellActionKind(spell.time[0]?.unit),
+        kind: featureKind ?? (ritualOnly ? 'special' : spellActionKind(spell.time[0]?.unit)),
         description: [
           ...getManagedSpellCastingNotes(options.managedClassSpellStatuses ?? [], reference),
           ...getFixedClassSpellCastingNotes(options.fixedClassSpellStatuses ?? [], reference),
-          ...(featSpell ? [`${options.featCasting?.profile.label}: ${featSpell.note}`] : []),
+          ...featUses.map(({ label, note }) => `${label}: ${note}`),
+          ...(options.featSpellTargetingNotes?.get(spellKey(reference)) ?? []),
           renderEntriesToText([...(spell.entries ?? []), ...(spell.entriesHigherLevel ?? [])]),
         ]
           .filter(Boolean)
@@ -296,7 +364,7 @@ export function deriveSpellActions(
         active,
         inactiveReason: active
           ? undefined
-          : featSpell?.conditional
+          : featUses.some(({ conditional }) => conditional)
             ? 'Requires an inscribed rune'
             : 'Not prepared',
         range: formatRange(spell.range),
@@ -312,6 +380,7 @@ type RulesTextActionContext = Pick<
   | 'classChoiceFeatureCatalogs'
   | 'classChoicePrerequisites'
   | 'feats'
+  | 'activeInheritedFeatKeys'
   | 'classFeaturesByKey'
   | 'optionalFeaturesByKey'
   | 'allowDeclaredFeatureAction'
@@ -355,6 +424,13 @@ function deriveFeatActions(
   ]
   const seen = new Set<string>()
   return selected.flatMap((feat) => {
+    // The exact printing has a resolved action with its confirmed ability and current authority.
+    if (isStoneGiantKeenness(feat)) return []
+    if (
+      isInheritedFeatSpellPrinting(feat.name, feat.source) &&
+      !context.activeInheritedFeatKeys?.has(getFeatSelectionKey(feat))
+    )
+      return []
     const key = getEntityLookupKey(feat.name, feat.source)
     if (seen.has(key)) return []
     seen.add(key)
@@ -674,11 +750,89 @@ export function deriveCharacterActions(
   character: Character,
   context: CharacterActionProjectionContext,
 ): CharacterAction[] {
+  const maneuvers = getManeuverGrants(character, context.classChoiceFeatureCatalogs).flatMap(
+    ({ actionPrefix, picks, ability, source }) =>
+      picks.map((feature) => {
+        const description = renderEntriesToText(feature.entries)
+        return {
+          id: `${actionPrefix}:${encodeURIComponent(getSpellReferenceKey(feature.reference))}`,
+          kind: inferRulesTextActionKind(description) ?? 'special',
+          name: feature.name,
+          description,
+          active: true,
+          source,
+          ...(/saving throw/i.test(description) && {
+            save: {
+              dc: 8 + context.proficiencyBonus + context.abilityModifiers[ability],
+            },
+          }),
+        } satisfies CharacterAction
+      }),
+  )
+  const metamagic = getCurrentMetamagicAdepts(
+    character,
+    context.classChoiceFeatureCatalogs,
+  ).flatMap(
+    ({ owner, setup, label }) =>
+      setup?.picks.map(
+        (feature) =>
+          ({
+            id: `feat:metamagic-adept:${encodeURIComponent(owner.focusKey)}:${encodeURIComponent(getSpellReferenceKey(feature.reference))}`,
+            kind: 'special',
+            name: feature.name,
+            description: renderEntriesToText(feature.entries),
+            active: true,
+            source: {
+              kind: 'feat',
+              name: [owner.target.name, label].filter(Boolean).join(' · '),
+              source: owner.target.source,
+            },
+          }) satisfies CharacterAction,
+      ) ?? [],
+  )
+  const catalogs = context.classChoiceFeatureCatalogs
+  const learnedOptions = [
+    ...getCurrentFightingInitiates(character, catalogs),
+    ...getCurrentEldritchAdepts(character, catalogs),
+  ].flatMap(
+    ({ owner, setup }) =>
+      setup?.picks.flatMap((option): CharacterAction[] => {
+        const description = renderEntriesToText(option.entries)
+        if (!description) return []
+        const rule = getOptionalFeatureFollowUp(character, option.reference, catalogs)
+        const target =
+          rule?.kind === 'invocation-spells' && rule.usage === 'target'
+            ? resolveOptionalFeatureFollowUp(
+                rule,
+                setup.followUps.get(getSpellReferenceKey(option.reference)),
+              )?.picks[0]
+            : undefined
+        if (rule?.kind === 'invocation-spells' && rule.usage === 'target' && !target) return []
+        return [
+          {
+            id: `feat-option:${encodeURIComponent(owner.focusKey)}:${encodeURIComponent(option.reference)}`,
+            kind: inferRulesTextActionKind(description) ?? 'passive',
+            name:
+              getInvocationCantripLabel({
+                ...option,
+                entityType: 'optionalFeature',
+                invocationCantrip: target,
+              }) ?? option.name,
+            description,
+            active: true,
+            source: { kind: 'feat', name: owner.target.name, source: owner.target.source },
+          },
+        ]
+      }) ?? [],
+  )
   return mergeCharacterActions(
     [
       ...deriveWeaponActions(character, context),
       ...deriveSpellActions(character, context.spellsByKey ?? {}, context),
       ...deriveRulesTextActions(character, context.race, context),
+      ...maneuvers,
+      ...metamagic,
+      ...learnedOptions,
     ],
     character.manualActions,
   )
@@ -735,13 +889,18 @@ export function deriveWeaponActions(
 ): CharacterAction[] {
   const effects = context.effects ?? []
   const effectContext = context.effectContext ?? {}
-  const weapons = character.equipment
+  const catalogs = context.classChoiceFeatureCatalogs
+  const pactWeapons = getPactWeaponProjections(character, catalogs)
+  const byEquipmentId = new Map(pactWeapons.map((pact) => [pact.equipment.id, pact]))
+  const weapons = [
+    ...character.equipment.filter((item) => !byEquipmentId.get(item.id)?.dismissed),
+    ...pactWeapons.flatMap((pact) => (pact.selection.kind === 'conjured' ? [pact.equipment] : [])),
+  ]
     .filter(isWeapon)
     .sort(
       (left, right) =>
         Number(right.equipped) - Number(left.equipped) || left.id.localeCompare(right.id),
     )
-  const catalogs = context.classChoiceFeatureCatalogs
   const weaponProficiencies = getCurrentWeaponProficiencies(character, catalogs?.classes)
   const masteryChoices = getEffectiveClassChoiceFeatureRoutes(
     character,
@@ -749,10 +908,12 @@ export function deriveWeaponActions(
     context.classChoicePrerequisites,
   ).masteredWeapons
   const masteredWeapons = new Set([...masteryChoices.values()].flatMap((keys) => [...keys]))
+  const featMasteredWeapons = getRevisedFeatWeaponMasteries(character, catalogs)
   const battleReady = hasTceBattleReady(character, catalogs?.classes)
   const itemSources = resolveItemReferences(weapons, context.itemLookup)
   return weapons.map((item, index) => {
-    const printing = itemSources[index]
+    const pact = byEquipmentId.get(item.id)
+    const printing = pact?.printing ?? itemSources[index]
     const itemData = printing?.sourceIdentityConflict ? undefined : printing
     const properties = item.properties ?? []
     const propertyKeys = properties.map((property) =>
@@ -772,23 +933,37 @@ export function deriveWeaponActions(
       item.source &&
       !printing.sourceIdentityConflict &&
       permitsClassRuleSource(character, printing.source) &&
-      getNormalizedItemTraits(printing).isWeapon &&
-      typeof printing.rarity === 'string' &&
-      !['', 'none', 'unknown'].includes(printing.rarity.trim().toLowerCase())
-    const ability =
+      isMagicWeaponPrinting(printing)
+    const regularAbility =
       magicWeapon &&
       context.abilityModifiers.intelligence > context.abilityModifiers[physicalAbility]
         ? 'intelligence'
         : physicalAbility
+    const ability = pact?.ability ?? regularAbility
     const generatedBase = !printing?.sourceIdentityConflict
       ? printing?.magicVariantGenerated?.base
       : undefined
+    const authoredBase =
+      character.originSystem === '2024' &&
+      !generatedBase &&
+      printing &&
+      typeof printing.baseItem === 'string' &&
+      item.source &&
+      !printing.sourceIdentityConflict &&
+      permitsClassRuleSource(character, printing.source) &&
+      getItemTypeCodes(printing.type).some((type) => type === 'M' || type === 'R')
+        ? findRevisedWeaponMasterChoice(printing.baseItem, catalogs?.itemsBase ?? [])
+        : undefined
     const proficient =
+      !!pact?.proficient ||
       isProficientWithWeapon(weaponProficiencies, item) ||
       (!!generatedBase &&
-        isProficientWithWeapon(weaponProficiencies, { ...item, ...generatedBase }))
-    const baseAttackBonus =
-      context.abilityModifiers[ability] + (proficient ? context.proficiencyBonus : 0)
+        isProficientWithWeapon(weaponProficiencies, { ...item, ...generatedBase })) ||
+      (!!authoredBase &&
+        !authoredBase.sourceIdentityConflict &&
+        isProficientWithWeapon(weaponProficiencies, authoredBase))
+    const abilityAndPactBonus = context.abilityModifiers[ability] + (pact?.bonus ?? 0)
+    const baseAttackBonus = abilityAndPactBonus + (proficient ? context.proficiencyBonus : 0)
     const attackBonus = Math.trunc(
       resolveNumericEffect(
         baseAttackBonus,
@@ -797,10 +972,11 @@ export function deriveWeaponActions(
         effectContext,
       ).value,
     )
+    const damageType = pact?.damageType ?? item.dmgType
     const damageBonus = Math.trunc(
       resolveNumericEffect(
-        context.abilityModifiers[ability],
-        { kind: 'damage', attackId: item.id, damageType: item.dmgType },
+        abilityAndPactBonus,
+        { kind: 'damage', attackId: item.id, damageType },
         effects,
         effectContext,
       ).value,
@@ -819,17 +995,16 @@ export function deriveWeaponActions(
           row.scfType === focusType &&
           !row.sourceIdentityConflict,
       )
-    const masteryName = generatedBase?.name ?? (focusStaff ? 'Quarterstaff' : item.name)
-    const masterySource = generatedBase?.source ?? item.source
-    const masteryItem =
+    const masteryName =
+      generatedBase?.name ?? authoredBase?.name ?? (focusStaff ? 'Quarterstaff' : item.name)
+    const masterySource = generatedBase?.source ?? authoredBase?.source ?? item.source
+    const masteryKey =
       masterySource &&
-      masteredWeapons.has(
-        getClassChoiceOptionKey({
-          entityType: 'item',
-          name: masteryName,
-          source: masterySource,
-        }),
-      )
+      getClassChoiceOptionKey({ entityType: 'item', name: masteryName, source: masterySource })
+    const usesClassMastery = !!masteryKey && masteredWeapons.has(masteryKey)
+    const usesFeatMastery = proficient && !!masteryKey && featMasteredWeapons.has(masteryKey)
+    const masteryItem =
+      usesClassMastery || usesFeatMastery
         ? context.classChoiceFeatureCatalogs?.itemsBase?.find(
             (row) =>
               row.name === masteryName &&
@@ -837,12 +1012,13 @@ export function deriveWeaponActions(
               !row.sourceIdentityConflict,
           )
         : undefined
-    const masteryReferences = masteryItem
-      ? generatedBase
-        ? printing?.mastery
-        : masteryItem.mastery
-      : undefined
-    const mastery = (masteryReferences ?? []).flatMap((reference) => {
+    const masteryReferences = new Set([
+      ...(usesClassMastery && masteryItem
+        ? ((generatedBase ? printing?.mastery : masteryItem.mastery) ?? [])
+        : []),
+      ...(usesFeatMastery ? (masteryItem?.mastery ?? []) : []),
+    ])
+    const mastery = [...masteryReferences].flatMap((reference) => {
       const parsed = parseMasteryReference(reference)
       return parsed ? [parsed] : []
     })
@@ -868,7 +1044,15 @@ export function deriveWeaponActions(
       id: `weapon:${item.id}`,
       name: item.name,
       kind: 'attack',
-      description: item.description?.trim() ?? '',
+      description: [
+        item.description?.trim(),
+        pact?.owner.rule.focus && 'Pact weapon and spellcasting focus.',
+        pact?.owner.upgrade?.focus && 'Pact weapon and spellcasting focus for Warlock spells.',
+        pact?.owner.rule.magicForResistance &&
+          'Pact weapon. Counts as magical against resistance and immunity to nonmagical attacks.',
+      ]
+        .filter(Boolean)
+        .join(' '),
       source: { kind: 'item', name: item.name, source: item.source, entityId: item.id },
       active: item.equipped,
       inactiveReason: item.equipped ? undefined : 'Not equipped',
@@ -880,7 +1064,7 @@ export function deriveWeaponActions(
         compactAttackDisadvantage: disadvantage.compact,
       }),
       range: item.range,
-      damage: [{ dice: item.dmg1, bonus: damageBonus, damageType: item.dmgType }],
+      damage: [{ dice: item.dmg1, bonus: damageBonus, damageType }],
       properties: propertyLabels,
       mastery,
     } satisfies CharacterAction

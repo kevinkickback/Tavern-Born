@@ -1,12 +1,112 @@
+import { existsSync, readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
+import { parseFeats, parseItems, parseOptionalFeatures } from '@/lib/5etools/parsers/basic'
+import { parseClassDocument } from '@/lib/5etools/parsers/classes'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import { replaceBonusFeatSelectionsCommand } from '@/lib/character/commands/featCommands'
+import type { Class5e, ClassFeature, GameData } from '@/types/5etools'
+import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeClassFixture, makeRaceFixture, makeSpellFixture } from '../fixtures/gameDataFixtures'
 import {
   MINIMAL_GAME_DATA,
   openCharacterFromHome,
+  readPersistedCharacters,
   seedAppState,
   selectCharacterFromHome,
 } from './helpers/startup'
+
+test('Overview conjures and releases the pact weapon learned through a feat', async ({ page }) => {
+  test.skip(!existsSync('data/optionalfeatures.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const source = 'XPHB'
+  const wizard = parseClassDocument(read('class/class-wizard'), 'class/class-wizard.json')
+  const feat = parseFeats(read('feats')).find(
+    ({ name, source }) => name === 'Eldritch Adept' && source === 'TCE',
+  )!
+  const actor = makeCharacterFixture({
+    name: 'Weapon pact from a feat',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'TCE'],
+    abilityScores: {
+      strength: 10,
+      dexterity: 14,
+      constitution: 12,
+      intelligence: 14,
+      wisdom: 10,
+      charisma: 18,
+    },
+    classProgression: [{ name: 'Wizard', source, levels: 4 }],
+    equipment: [],
+  })
+  const acquired = applyCharacterCommandResult(
+    actor,
+    replaceBonusFeatSelectionsCommand(actor, actor.provenance, [feat]),
+  )
+  acquired.specialFeats![0].options = {
+    optionalFeatures: ['Pact of the Blade|XPHB'],
+    spellcastingAbility: 'wis',
+  }
+  const itemsBase = (parseItems(read('items-base')) as GameData['itemsBase']).filter(
+    ({ name, source }) => ['Rapier', 'Longbow'].includes(name) && source === 'XPHB',
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-overview-pact-weapon',
+    characters: [characterPersistenceSchema.parse(acquired)],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      feats: [feat],
+      optionalfeatures: parseOptionalFeatures({
+        optionalfeature: read('optionalfeatures').optionalfeature.filter(
+          ({ name, source }: { name: string; source: string }) =>
+            name === 'Pact of the Blade' && source === 'XPHB',
+        ),
+      }),
+      itemsBase,
+      classes: wizard.classes as Class5e[],
+      classFeatures: wizard.classFeatures as ClassFeature[],
+      classCastingSources: wizard.classCastingSources,
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', year: 2024, group: 'core' },
+        {
+          abbreviation: 'TCE',
+          name: 'Tasha’s Cauldron of Everything',
+          year: 2020,
+          group: 'supplement',
+        },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, acquired.name)
+  await page.getByRole('tab', { name: 'Attacks & actions' }).click()
+  await page.getByRole('button', { name: 'Choose pact weapon' }).click()
+  const modal = page.getByRole('dialog', { name: 'Choose pact weapon' })
+  await expect(modal.getByRole('option', { name: 'Longbow (XPHB)' })).toHaveCount(0)
+  await modal
+    .getByRole('combobox', { name: 'Weapon', exact: true })
+    .selectOption({ label: 'Rapier (XPHB)' })
+  await modal.getByRole('checkbox', { name: /use charisma/i }).check()
+  await modal
+    .getByRole('combobox', { name: 'Damage type', exact: true })
+    .selectOption({ label: 'Radiant' })
+  await modal.getByRole('button', { name: 'Save pact weapon' }).click()
+  await expect(modal).toBeHidden()
+  const panel = page.getByRole('tabpanel', { name: 'Attacks & actions' })
+  await expect(panel.getByRole('button', { name: 'Rapier', exact: true })).toBeVisible()
+  const save = page.getByRole('button', { name: 'Save character' })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.pactWeapons).toMatchObject([
+    { kind: 'conjured', weapon: 'Rapier|XPHB', usePactAbility: true, damageType: 'R' },
+  ])
+  expect(saved.equipment).toEqual([])
+  await panel.getByRole('button', { name: 'Edit pact weapon' }).click()
+  await modal.getByRole('button', { name: 'Release weapon' }).click()
+  await expect(panel.getByRole('button', { name: 'Rapier', exact: true })).toHaveCount(0)
+})
 
 test('stat dialogs keep their frame and footer stable while long content scrolls', async ({
   page,

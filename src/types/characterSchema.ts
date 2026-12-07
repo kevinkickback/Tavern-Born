@@ -5,7 +5,10 @@ import { EPIC_BOON_LEVEL, isEpicBoonTarget } from '@/lib/5etools/epicBoonAdvance
 import { isSkilledFeatTarget } from '@/lib/5etools/featSkillRules'
 import { claimsKenseiChoice } from '@/lib/5etools/legacySubclassChoiceIdentity'
 import { decodePsionicChoiceId } from '@/lib/5etools/psionicIdentity'
-import { startingItemSelectionKey } from '@/lib/5etools/startingEquipmentIdentity'
+import {
+  exactStartingItemUid,
+  startingItemSelectionKey,
+} from '@/lib/5etools/startingEquipmentIdentity'
 import { isStormAuraChoiceId } from '@/lib/5etools/stormAuraIdentity'
 import { isEarnedWeaponInscription } from '@/lib/5etools/weaponInscriptionIdentity'
 import { ABILITY_NAMES } from '@/lib/calculations/abilityScores'
@@ -42,7 +45,10 @@ import {
 import { raceHistoryAddress } from '@/lib/character/originChoiceHistory'
 import { isReservedProficiencyCheckNoteId } from '@/lib/provenance/conditionalProficiencyIdentity'
 import {
+  getEarnedMagicInitiateId,
   getFeatSelectionKey,
+  getSelectedFeatOwnerKey,
+  isEarnedFeatOwner,
   isFeatSetupHistoryOwner,
   isOriginFeatHistoryOwner,
 } from '@/lib/provenance/featSelectionIdentity'
@@ -68,6 +74,7 @@ import {
 } from '@/lib/provenance/racialDefenseValidation'
 import { resolveRaceAsiChoicesInLedger } from '@/lib/provenance/resolveRaceAsiChoices'
 import { getInvalidSpecialSpellPaths } from '@/lib/provenance/specialSpellValidation'
+import { sourceTypes } from '@/lib/provenance/types'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
 import {
   getInvalidClassProficiencyPaths,
@@ -640,6 +647,16 @@ const runtimePoolHistoryEntry = playerHistoryBase
     { message: 'Resource history requires a change to the addressed pool.' },
   )
 
+const quickRitualHistoryEntry = playerHistoryBase
+  .extend({
+    kind: z.literal('quick-ritual'),
+    before: z.boolean(),
+    after: z.boolean(),
+    spell: z.string().refine(isPlainSpellReference).optional(),
+  })
+  .strict()
+  .refine(({ before, after, spell }) => before !== after && after === !!spell)
+
 const choiceHistoryOwner = z
   .object({
     className: nonBlankHistoryText,
@@ -874,14 +891,25 @@ const featSpellcastingAbilitySchema = z.enum(['str', 'dex', 'con', 'int', 'wis',
 const featSetupHistoryValue = z
   .object({
     spellcastingClass: featSetupHistoryName.optional(),
+    spellListOwner: nonBlankHistoryText.optional(),
     spellcastingAbility: featSpellcastingAbilitySchema.optional(),
     featVariant: featSetupHistoryName.optional(),
     spells: featSetupHistorySpellRefs.optional(),
+    ritualBookSpells: featSetupHistorySpellRefs.optional(),
     skills: orderedChoiceHistorySelection.min(1).optional(),
     languages: orderedChoiceHistorySelection.min(1).optional(),
     tools: orderedChoiceHistorySelection.min(1).optional(),
+    weapons: featSetupHistorySpellRefs.optional(),
+    weaponMastery: nonBlankHistoryText.refine((value) => !!exactStartingItemUid(value)).optional(),
     abilityScore: z.enum(ABILITY_NAMES).optional(),
+    savingThrow: z.enum(ABILITY_NAMES).optional(),
     optionalFeature: featSetupHistoryName.optional(),
+    optionalFeatures: featSetupHistorySpellRefs.optional(),
+    optionalFeatureFollowUps: z
+      .array(z.lazy(() => optionalFeatureFollowUpSchema))
+      .min(1)
+      .optional(),
+    maneuverAbility: z.enum(['str', 'dex']).optional(),
     expertiseSkill: nonBlankHistoryText.refine((value) => ALL_SKILLS.includes(value)).optional(),
   })
   .strict()
@@ -907,13 +935,25 @@ const featSetupHistoryEntry = playerHistoryBase
     const originMatches = owner.startsWith('choice:')
       ? !!origin && isOriginFeatHistoryOwner(owner, origin)
       : origin === undefined
+    const earned = slot && {
+      ...feat,
+      className: slot.name,
+      classSource: slot.source,
+      classLevel: slot.level,
+      epicBoonTarget: slot.epicBoonTarget,
+    }
     const slotMatches = owner.startsWith('class:')
       ? matchesClassFeatSetupSlot(owner, slot)
-      : !slot || owner === 'selection:ordinary'
+      : isEarnedFeatOwner(owner)
+        ? !!earned &&
+          owner ===
+            getSelectedFeatOwnerKey('ordinary', { ...earned, id: getEarnedMagicInitiateId(earned) })
+        : !slot || owner === 'selection:ordinary'
     return (
       originMatches &&
       slotMatches &&
-      !isSkilledFeatTarget(feat) &&
+      (!isSkilledFeatTarget(feat) ||
+        JSON.stringify(before.tools ?? []) !== JSON.stringify(after.tools ?? [])) &&
       !sameFeatHistoryOptions(before, after)
     )
   })
@@ -1130,6 +1170,7 @@ const characterHistorySchema = z
             hitPointAdjustmentHistoryEntry,
             hitPointDieHistoryEntry,
             runtimePoolHistoryEntry,
+            quickRitualHistoryEntry,
             classChoiceHistoryEntry,
             classAdoptionHistoryEntry,
             mysticReplacementHistoryEntry,
@@ -1440,24 +1481,53 @@ const classChoiceIdSchema = z
   .min(1)
   .refine((id) => !isEpicBoonMirrorId(id), 'Epic Boons require the level-19 advancement slot.')
 
-const characterClassChoiceOptionSchema = z.object({
-  entityType: z.enum([
-    'classFeature',
-    'subclassFeature',
-    'feat',
-    'item',
-    'optionalFeature',
-    'psionic',
-    'creature',
-    'featureOption',
-    'proficiency',
-  ]),
-  name: z.string().min(1),
-  source: z.string().optional(),
-  ref: z.string().min(1).optional(),
-  invocationCantrip: managedClassSpellChoiceSchema.shape.target.optional(),
-  slotLevel: historyClassLevel,
-})
+const exactOptionReferenceSchema = z.string().refine(isPlainSpellReference)
+const optionalFeatureFollowUpSchema = z
+  .strictObject({
+    parent: exactOptionReferenceSchema,
+    choices: z
+      .array(exactOptionReferenceSchema)
+      .min(1)
+      .refine((choices) => new Set(choices.map(getSpellNameKey)).size === choices.length),
+    ability: z.enum(['str', 'dex', 'con', 'int', 'wis', 'cha']).optional(),
+    copiedRituals: z.array(exactOptionReferenceSchema).min(1).optional(),
+  })
+  .refine(({ choices, copiedRituals, ability }) => {
+    if (!copiedRituals) return true
+    return (
+      !ability &&
+      new Set([...choices, ...copiedRituals].map(getSpellNameKey)).size ===
+        choices.length + copiedRituals.length
+    )
+  }, 'Copied rituals must be distinct from the initial selections.')
+
+const characterClassChoiceOptionSchema = z
+  .object({
+    entityType: z.enum([
+      'classFeature',
+      'subclassFeature',
+      'feat',
+      'item',
+      'optionalFeature',
+      'psionic',
+      'creature',
+      'featureOption',
+      'proficiency',
+    ]),
+    name: z.string().min(1),
+    source: z.string().optional(),
+    ref: z.string().min(1).optional(),
+    invocationCantrip: managedClassSpellChoiceSchema.shape.target.optional(),
+    optionalFeatureFollowUp: optionalFeatureFollowUpSchema.optional(),
+    slotLevel: historyClassLevel,
+  })
+  .refine(
+    (row) =>
+      !row.optionalFeatureFollowUp ||
+      (row.entityType === 'optionalFeature' &&
+        getSpellReferenceKey(row.optionalFeatureFollowUp.parent) ===
+          getSpellReferenceKey(`${row.name}|${row.source}`)),
+  )
 
 const characterClassChoiceSelectionSchema = z.object({
   choiceId: classChoiceIdSchema,
@@ -1507,16 +1577,130 @@ const featureSchema = z.object({
   level: finiteInteger().optional(),
 })
 
+const featOptionReplacementSchema = z.strictObject({
+  className: z.string().min(1),
+  classSource: z.string().min(1),
+  classLevel: finiteInteger().min(1).max(20),
+  from: z.string().refine(isPlainSpellReference),
+  to: z.string().refine(isPlainSpellReference),
+})
+
+const magicInitiateReplacementSchema = featOptionReplacementSchema
+  .extend({ spellLevel: z.union([z.literal(0), z.literal(1)]) })
+  .refine(({ from, to }) => getSpellNameKey(from) !== getSpellNameKey(to))
+
+const replacementGainUnique = (
+  rows: ReadonlyArray<{
+    className: string
+    classSource: string
+    classLevel: number
+  }>,
+) =>
+  new Set(
+    rows.map(({ className, classSource, classLevel }) =>
+      JSON.stringify([
+        normalizeOwnerIdentity(className),
+        normalizeOwnerIdentity(classSource),
+        classLevel,
+      ]),
+    ),
+  ).size === rows.length
+
 const featOptionSelectionsSchema = z.object({
   spellcastingClass: z.string().optional(),
+  spellListOwner: z.string().min(1).optional(),
   spellcastingAbility: featSpellcastingAbilitySchema.optional(),
   featVariant: z.string().trim().min(1).optional(),
   spells: z.array(z.string()).optional(),
+  ritualBookSpells: z.array(z.string().refine(isPlainSpellReference)).optional(),
+  arcaneWarriorReplacements: z
+    .array(
+      z.object({
+        className: z.string().min(1),
+        classSource: z.string().min(1),
+        classLevel: finiteInteger().min(1).max(20),
+        from: z.string().refine(isPlainSpellReference),
+        to: z.string().refine(isPlainSpellReference),
+      }),
+    )
+    .max(19)
+    .refine(
+      (rows) =>
+        new Set(
+          rows.map(({ className, classSource, classLevel }) =>
+            JSON.stringify([
+              normalizeOwnerIdentity(className),
+              normalizeOwnerIdentity(classSource),
+              classLevel,
+            ]),
+          ),
+        ).size === rows.length,
+    )
+    .optional(),
+  magicInitiateReplacements: z
+    .array(magicInitiateReplacementSchema)
+    .min(1)
+    .max(19)
+    .refine(replacementGainUnique)
+    .optional(),
+  featSpellReplacements: z
+    .array(
+      featOptionReplacementSchema
+        .extend({ spellLevel: finiteInteger().min(0).max(9) })
+        .refine(({ from, to }) => getSpellNameKey(from) !== getSpellNameKey(to)),
+    )
+    .min(1)
+    .max(19)
+    .refine(replacementGainUnique)
+    .optional(),
   skills: z.array(z.string()).optional(),
   languages: z.array(z.string()).optional(),
   tools: z.array(z.string()).optional(),
+  weapons: z
+    .array(z.string().refine((value) => !!exactStartingItemUid(value)))
+    .max(4)
+    .optional(),
+  weaponMastery: z
+    .string()
+    .refine((value) => !!exactStartingItemUid(value))
+    .optional(),
   abilityScore: z.string().optional(),
   optionalFeature: z.string().optional(),
+  optionalFeatures: z.array(exactOptionReferenceSchema).optional(),
+  optionalFeatureFollowUps: z
+    .array(optionalFeatureFollowUpSchema)
+    .min(1)
+    .refine(
+      (rows) =>
+        new Set(rows.map(({ parent }) => getSpellReferenceKey(parent))).size === rows.length,
+    )
+    .optional(),
+  optionalFeatureReplacements: z
+    .array(
+      featOptionReplacementSchema
+        .extend({ followUp: optionalFeatureFollowUpSchema.optional() })
+        .refine(
+          ({ from, to, followUp }) =>
+            getSpellNameKey(from) !== getSpellNameKey(to) &&
+            (!followUp || getSpellReferenceKey(followUp.parent) === getSpellReferenceKey(to)),
+        ),
+    )
+    .min(1)
+    .max(19)
+    .refine(
+      (rows) =>
+        new Set(
+          rows.map(({ className, classSource, classLevel }) =>
+            JSON.stringify([
+              normalizeOwnerIdentity(className),
+              normalizeOwnerIdentity(classSource),
+              classLevel,
+            ]),
+          ),
+        ).size === rows.length,
+    )
+    .optional(),
+  maneuverAbility: z.enum(['str', 'dex']).optional(),
   expertiseSkill: z
     .string()
     .refine((value) => ALL_SKILLS.includes(value))
@@ -1717,17 +1901,7 @@ const proficienciesSchema = z.object({
   savingThrows: z.array(z.string()),
 })
 
-const sourceTypeSchema = z.enum([
-  'race',
-  'subrace',
-  'class',
-  'subclass',
-  'background',
-  'feat',
-  'optionalFeature',
-  'manual',
-  'ASI',
-])
+const sourceTypeSchema = z.enum(sourceTypes)
 
 const grantTypeSchema = z.enum(['fixed', 'choice', 'placeholder'])
 
@@ -2091,6 +2265,29 @@ export const characterSchema = z
     classEquipmentItemChoices: z.record(z.string(), startingItemChoicesSchema).optional(),
     spells: spellSelectionSchema,
     equipment: z.array(equipmentSchema),
+    pactWeapons: z
+      .array(
+        z.discriminatedUnion('kind', [
+          z.strictObject({
+            kind: z.literal('conjured'),
+            owner: z.string().min(1),
+            weapon: exactOptionReferenceSchema,
+            usePactAbility: z.literal(true).optional(),
+            damageType: z.string().min(1).optional(),
+          }),
+          z.strictObject({
+            kind: z.literal('bonded'),
+            owner: z.string().min(1),
+            weapon: exactOptionReferenceSchema,
+            equipmentId: z.string().min(1),
+            dismissed: z.literal(true).optional(),
+            usePactAbility: z.literal(true).optional(),
+            damageType: z.string().min(1).optional(),
+          }),
+        ]),
+      )
+      .refine((rows) => new Set(rows.map(({ owner }) => owner)).size === rows.length)
+      .optional(),
     visions: z
       .array(
         z.object({
@@ -2157,6 +2354,7 @@ export const characterSchema = z
     hitDiceUsed: z.record(z.string(), finiteInteger().min(0)).optional(),
     ritualCasting: z.boolean().optional(),
     classResources: z.record(z.string(), finiteInteger().min(0)).optional(),
+    quickRitualUsed: z.literal(true).optional(),
     manualEffects: z.array(characterEffectSchema).optional(),
     suppressedEffectIds: z.array(z.string().min(1)).optional(),
     effectFlags: z.record(z.string(), z.boolean()).optional(),

@@ -20,10 +20,16 @@ import {
 } from '@/lib/character/commands/featCommands'
 import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
 import { withAdditionalFeatSkillProficiencies } from '@/lib/character/featSkillSelections'
+import { getRevisedMagicInitiateLists } from '@/lib/character/revisedMagicInitiate'
 import {
   getFeatSelectionKey,
   isExactOriginFeatChoice,
+  isRevisedMagicInitiate,
 } from '@/lib/provenance/featSelectionIdentity'
+import {
+  getSavedRevisedHumanFeat,
+  isRevisedHumanFeatAddress,
+} from '@/lib/provenance/revisedHumanFeatIdentity'
 import type { ChoiceDomain, ChoiceRecord, ProvenanceLedger } from '@/lib/provenance/types'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { emptyProvenance } from '@/store/characterStore'
@@ -32,7 +38,7 @@ import type { Feat5e, GameData, Spell5e } from '@/types/5etools'
 import type { AsiChoice, Character, FeatOptionSelections } from '@/types/character'
 
 function isCurrentFeatChoiceSelection(
-  rules: Pick<GameData, 'feats' | 'backgrounds'>,
+  rules: Pick<GameData, 'feats' | 'backgrounds' | 'races'>,
   choice: ChoiceRecord,
   character: Character,
   feat: { name: string; source?: string },
@@ -42,11 +48,13 @@ function isCurrentFeatChoiceSelection(
     choice,
     character,
     rules.backgrounds,
+    rules.races,
   ).eligibleFeats.some((option) => getFeatSelectionKey(option) === getFeatSelectionKey(feat))
 }
 
 export function useFeatProvenanceMutations(
   readAdditionalSkills?: (character: Character, feats: readonly Feat5e[]) => readonly string[],
+  readAdditionalTools?: (character: Character, feats: readonly Feat5e[]) => readonly string[],
 ) {
   const editingStore = useCharacterEditingStore()
   const mountedStore = useRef<typeof editingStore | null>(editingStore)
@@ -114,33 +122,59 @@ export function useFeatProvenanceMutations(
     (choiceId: string, feat: { name: string; source?: string }) => {
       if (!character || editingStore.getState().activeCharacter !== character) return false
       const choice = ledger.choices.find(({ id, domain }) => id === choiceId && domain === 'feats')
+      if (!choice) return false
+      const initiate = character.originSystem === '2024' && isRevisedMagicInitiate(feat)
+      const requiresExactPool =
+        isExactOriginFeatChoice(choice) ||
+        isRevisedHumanFeatAddress(choice) ||
+        (character.originSystem === '2024' &&
+          choice.sourceTag.sourceType === 'background' &&
+          !!getSavedRevisedHumanFeat(ledger))
       let exactOptionPool: string[] | undefined
-      if (choice && isExactOriginFeatChoice(choice)) {
+      if (initiate || requiresExactPool) {
         const rules = filterCharacterGameData(useGameDataStore.getState().gameData, {
           allowedSources: character.allowedSources,
           originSystem: character.originSystem,
           preferNewerPrintings: character.variantRules?.preferNewerPrintings,
         })
-        const current = resolveCurrentOriginFeatChoicePool(
-          rules.feats,
-          choice,
-          character,
-          rules.backgrounds,
-        )
-        if (
-          !current.eligibleFeats.some(
-            (option) => getFeatSelectionKey(option) === getFeatSelectionKey(feat),
-          )
-        ) {
-          toast.info('The feat or its background is unavailable from the current sources.')
-          return false
+        if (initiate) {
+          const matches = rules.feats.filter(isRevisedMagicInitiate)
+          if (
+            matches.length !== 1 ||
+            !getRevisedMagicInitiateLists(character, matches[0], calculation?.lookups.primary, {
+              ...feat,
+              provenanceChoiceId: choiceId,
+            }).length
+          ) {
+            toast.info('All Magic Initiate spell lists are already assigned or unavailable.')
+            return false
+          }
         }
-        exactOptionPool = current.exactOptionPool
+        if (requiresExactPool) {
+          const current = resolveCurrentOriginFeatChoicePool(
+            rules.feats,
+            choice,
+            character,
+            rules.backgrounds,
+            rules.races,
+          )
+          if (
+            !current.eligibleFeats.some(
+              (option) => getFeatSelectionKey(option) === getFeatSelectionKey(feat),
+            )
+          ) {
+            toast.info('The feat or its origin source is currently unavailable.')
+            return false
+          }
+          exactOptionPool = current.exactOptionPool
+        }
       }
-      applyCommand(resolveFeatChoiceCommand(character, ledger, choiceId, feat, exactOptionPool))
+      const result = resolveFeatChoiceCommand(character, ledger, choiceId, feat, exactOptionPool)
+      if (result.provenanceUpdate === ledger) return false
+      applyCommand(result)
       return true
     },
-    [character, ledger, applyCommand, editingStore],
+    [character, ledger, applyCommand, calculation, editingStore],
   )
 
   const removeFeatChoiceSelection = useCallback(
@@ -199,7 +233,7 @@ export function useFeatProvenanceMutations(
           )
         if (
           choice &&
-          isExactOriginFeatChoice(choice) &&
+          (isExactOriginFeatChoice(choice) || isRevisedHumanFeatAddress(choice)) &&
           !isCurrentFeatChoiceSelection(rules, choice, latest, feat)
         )
           throw new RangeError(
@@ -210,11 +244,13 @@ export function useFeatProvenanceMutations(
           effectiveCharacter: withAdditionalFeatSkillProficiencies(
             current.character,
             readAdditionalSkills?.(latest, rules.feats),
+            readAdditionalTools?.(latest, rules.feats),
           ),
           feats: rules.feats,
           spells: allSpells,
           catalogs: current.classChoices.catalogs,
           lookups: current.lookups.primary,
+          rawLookups: current.lookups.raw,
         })
         updateCharacter(
           latest.id,
@@ -231,7 +267,7 @@ export function useFeatProvenanceMutations(
         return false
       }
     },
-    [editingStore, characterId, editSession, readAdditionalSkills],
+    [editingStore, characterId, editSession, readAdditionalSkills, readAdditionalTools],
   )
 
   const clearFeatWithOptions = useCallback(

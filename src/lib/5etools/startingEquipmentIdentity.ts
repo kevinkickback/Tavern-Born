@@ -15,6 +15,12 @@ export function startingItemUid(
   return { name: parts[0].trim(), source: parts[1]?.trim() || defaultSource }
 }
 
+export function exactStartingItemUid(uid: string): StartingItemReference | undefined {
+  const ref = startingItemUid(uid, '')
+  if (!ref?.source || ![ref.name, ref.source].every((part) => !/[{}#\p{Cc}]/u.test(part))) return
+  return ref
+}
+
 export function itemGroupMemberReference(
   value: unknown,
   defaultSource: string,

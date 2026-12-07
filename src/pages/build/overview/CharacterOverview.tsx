@@ -13,6 +13,7 @@ import {
 } from '@phosphor-icons/react'
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useStore } from 'zustand'
+import { PactWeaponControls } from '@/components/character/PactWeaponControls'
 import { GameContent } from '@/components/editor/GameContent'
 import { RulesPreviewButton } from '@/components/editor/RulesPreviewButton'
 import { getSpellPreviewDescriptor } from '@/components/editor/rulesPreviewReferences'
@@ -470,6 +471,7 @@ function OverviewActionsPanel({ calculation }: { calculation: CharacterCalculati
 
   return (
     <>
+      <PactWeaponControls character={character} catalogs={calculation.classChoices.catalogs} />
       {nonSpellActions.length ? (
         <div className="overview-action-groups">
           {ACTION_GROUPS.map(({ kind, label }) => {
@@ -753,7 +755,7 @@ function OverviewFeatsPanel({ calculation }: { calculation: CharacterCalculation
 
 function OverviewSpellsPanel() {
   const spellcasting = useSpellSlots()
-  const { featCasting } = spellcasting
+  const { featCastings } = spellcasting
   const spellLookup = useSpellLookup()
   const { spells: availableSpells } = useFilteredGameData()
   const previewLookup = useRecursiveLookup()
@@ -786,12 +788,11 @@ function OverviewSpellsPanel() {
         ]
           .filter(Boolean)
           .join(' · ')
-        const featUse =
-          profile.id === featCasting?.profile.id
-            ? featCasting.spellUses.find(
-                (use) => getSpellReferenceKey(use.reference) === getSpellReferenceKey(reference),
-              )
-            : undefined
+        const featUse = featCastings
+          .find((casting) => casting.profile.id === profile.id)
+          ?.spellUses.find(
+            (use) => getSpellReferenceKey(use.reference) === getSpellReferenceKey(reference),
+          )
         const featStatus =
           featUse &&
           (featUse.allowsSpellSlots
@@ -821,7 +822,7 @@ function OverviewSpellsPanel() {
         ]
       })
     })
-  }, [spellcasting.spellProfiles, spellLookup, availableSpellKeys, featCasting])
+  }, [spellcasting.spellProfiles, spellLookup, availableSpellKeys, featCastings])
   const repeatedSpells = duplicateNames(spells)
   const spellcastingProfiles = [
     ...spellcasting.spellcastingDetails.map((detail) => ({
@@ -829,7 +830,7 @@ function OverviewSpellsPanel() {
       sourceName: detail.className,
     })),
     ...spellcasting.racialSpellcastingDetails,
-    ...(featCasting ? [featCasting.detail] : []),
+    ...featCastings.map(({ detail }) => detail),
   ]
 
   return (

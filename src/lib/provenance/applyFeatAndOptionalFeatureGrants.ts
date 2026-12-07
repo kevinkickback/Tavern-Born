@@ -20,11 +20,12 @@ export function applyFeatGrant(
   /** 'manual' when the player chose the feat via the ASI/feat selection UI. */
   grantedByManual: boolean,
   selectionKind: FeatSelectionKind = 'ordinary',
+  selectedFeat?: Parameters<typeof getSelectedFeatOwnerKey>[1],
 ): ProvenanceLedger {
   const tag = grantedByManual
     ? {
         ...makeSourceTag('manual', featName, 'choice', featSource),
-        grantVariant: getSelectedFeatOwnerKey(selectionKind),
+        grantVariant: getSelectedFeatOwnerKey(selectionKind, selectedFeat),
       }
     : { ...makeSourceTag('feat', featName, 'fixed', featSource), grantSource: featSource ?? '' }
   return addGrant(ledger, 'feats', featName, tag)

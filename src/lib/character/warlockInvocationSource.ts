@@ -1,4 +1,5 @@
 import { getClassChoiceSlotLevels } from '@/lib/5etools/classChoiceNormalization'
+import { DAMAGE_TYPE_LABELS } from '@/lib/5etools/constants'
 import { readDeclaredPactRitual } from '@/lib/5etools/declaredInvocationCasting'
 import { getCurrentDirectClassFeature } from '@/lib/5etools/directClassFeatureSource'
 import {
@@ -56,6 +57,50 @@ const bladeFields = new Set([
   'featureType',
   'entries',
 ])
+
+export function getCurrentPactBladeWeaponRule(
+  catalogs: ClassChoiceFeatureCatalogs,
+  source: NativeSource,
+) {
+  const reference = {
+    entityType: 'optionalFeature',
+    name: PACT_BLADE_NAME,
+    source: source.toUpperCase(),
+  } as const
+  const revised = source === 'xphb'
+  const leaf = getCurrentOptionalLeaf(catalogs, reference, revised ? 'EI' : 'PB', bladeFields)
+  const digest = leaf && getFeatureSourceDigest(leaf.entries, false)
+  if (!leaf || !(revised ? digest === revisedBladeBody : classicBladeBodies.has(digest ?? '')))
+    return
+  const body = leaf.entries.filter((entry) => typeof entry === 'string').join(' ')
+  const printedAbility = body.match(
+    /you can use your (\w+) modifier for the attack and damage rolls/i,
+  )?.[1]
+  const damage = body.match(/deal ([\w, ]+) damage or its normal damage type/i)?.[1]
+  const damageTypes =
+    damage?.split(/,\s*(?:or\s*)?/).flatMap((label) =>
+      Object.entries(DAMAGE_TYPE_LABELS)
+        .filter(([, name]) => norm(name) === norm(label))
+        .map(([code]) => code),
+    ) ?? []
+  return {
+    source: reference.source,
+    reference,
+    entries: leaf.entries,
+    ability: printedAbility ? toAbilityName(printedAbility) : undefined,
+    damageTypes,
+    focus: /use it as a \{@variantrule Spellcasting Focus\|/i.test(body),
+    proficiencyWhileWielded: /proficient with it while you wield it/i.test(body),
+    martialOrSimple: /Simple or Martial Melee weapon/i.test(body),
+    magicForResistance:
+      /counts as magical for the purpose of overcoming resistance and immunity/i.test(body),
+    canDismissBondedWeapon: /dismiss the weapon, shunting it into an extradimensional space/i.test(
+      body,
+    ),
+    excludesArtifact: /can't affect an artifact/i.test(body),
+    excludesSentient: /can't affect an artifact or a sentient weapon/i.test(body),
+  }
+}
 const invocationFields = new Set([...bladeFields, 'prerequisite', 'basicRules', 'basicRules2024'])
 const pactRitualFields = new Set([...bladeFields, 'additionalSpells', 'basicRules'])
 const classicPassiveInvocationNames = [
@@ -296,10 +341,9 @@ function getCurrentPactBladeAuthority(
       : getCurrentClassicPactBoon(cls, choice, catalogs))
   )
     return undefined
-  const leaf = getCurrentOptionalLeaf(catalogs, reference, revised ? 'EI' : 'PB', bladeFields)
-  const digest = leaf && getFeatureSourceDigest(leaf.entries, false)
-  return leaf && (revised ? digest === revisedBladeBody : classicBladeBodies.has(digest ?? ''))
-    ? { owner, choice, reference, entries: leaf.entries }
+  const weaponRule = getCurrentPactBladeWeaponRule(catalogs, source)
+  return weaponRule
+    ? { owner, choice, reference, entries: weaponRule.entries, weaponRule }
     : undefined
 }
 

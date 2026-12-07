@@ -1,13 +1,13 @@
-import { resolveArmorType } from '@/lib/calculations/armorClass'
 import { enforceArmorEquipmentRestrictions } from '@/lib/calculations/itemEquippable'
 import { reconcileSkillExpertise } from '@/lib/calculations/skills'
+import { equipmentFromItem } from '@/lib/character/equipmentFromItem'
 import { generateEquipmentId } from '@/lib/character/ids'
 import { updateStartingEquipmentQuantity } from '@/lib/character/startingEquipmentGrants'
 import { addGrant, makeSourceTag } from '@/lib/provenance'
 import { normalizeKey } from '@/lib/provenance/normalization'
 import type { ProvenanceLedger } from '@/lib/provenance/types'
 import type { Item5e } from '@/types/5etools'
-import type { Character, Equipment } from '@/types/character'
+import type { Character } from '@/types/character'
 import type { CharacterCommandResult } from './commandResult'
 import { reconcileExpertiseOwnership } from './expertiseCommands'
 
@@ -34,35 +34,6 @@ export function setEquipmentRestrictionsIgnoredCommand(
           equipment: enforceArmorEquipmentRestrictions(character.equipment, armorTraining, catalog)
             .equipment,
         }),
-  }
-}
-
-function buildEquipment(item: Item5e, occupied: ReadonlySet<string>): Equipment {
-  const armorType = resolveArmorType(item.type ?? '')
-  return {
-    id: generateEquipmentId(occupied),
-    name: item.name,
-    type: item.type ?? 'G',
-    quantity: 1,
-    equipped: false,
-    attuned: false,
-    description: '',
-    weight: item.weight,
-    value: item.value,
-    rarity: item.rarity,
-    reqAttune: Boolean(item.reqAttune),
-    ac: item.ac,
-    armorType: armorType === 'none' ? undefined : armorType,
-    weaponCategory: item.weaponCategory,
-    dmg1: item.dmg1,
-    dmg2: item.dmg2,
-    dmgType: item.dmgType,
-    properties: item.property,
-    range: item.range,
-    source: item.source,
-    wondrous: item.wondrous,
-    tattoo: item.tattoo,
-    focus: item.focus,
   }
 }
 
@@ -99,7 +70,7 @@ export function addManualEquipmentBatchCommand(
   ])
   let provenanceUpdate = ledger
   for (const item of items) {
-    const entry = buildEquipment(item, occupied)
+    const entry = equipmentFromItem(item, generateEquipmentId(occupied))
     occupied.add(entry.id)
     equipment.push(entry)
     provenanceUpdate = addGrant(

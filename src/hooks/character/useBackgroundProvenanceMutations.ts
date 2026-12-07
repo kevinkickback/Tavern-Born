@@ -76,12 +76,13 @@ export function useBackgroundProvenanceMutations() {
             genericSelections ?? (sameOwner ? (current.backgroundEquipmentItemChoices ?? {}) : {}),
             getEquipmentPolicy(current, 'background', bg),
             true,
+            sourceData?.feats,
           )
         },
         { packages: 'all', items: true },
       )
     },
-    [confirmEquipment, itemLookup, getEquipmentPolicy],
+    [confirmEquipment, itemLookup, getEquipmentPolicy, sourceData],
   )
 
   const applyBackgroundAbilityChoices = useCallback(

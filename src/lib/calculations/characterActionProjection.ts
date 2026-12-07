@@ -16,7 +16,15 @@ export function projectCharacterActions(
   raw: ActionLookupInputs,
   allowDeclaredFeatureAction?: CharacterActionProjectionContext['allowDeclaredFeatureAction'],
 ): CharacterAction[] {
-  const { character, classChoices, raceResolution, featCasting, giantStrike } = calculation
+  const {
+    character,
+    classChoices,
+    raceResolution,
+    featCastings,
+    giantStrike,
+    stoneThrow,
+    quickRitual,
+  } = calculation
   return [
     ...deriveCharacterActions(character, {
       ...raw,
@@ -25,10 +33,13 @@ export function projectCharacterActions(
       proficiencyBonus: getProficiencyBonus(getTotalCharacterLevel(character)),
       effects: calculation.effects.declarations,
       effectContext: calculation.effects.resolutionContext,
-      effectiveSpellProfiles: featCasting
-        ? [...character.spells.spellProfiles, featCasting.profile]
-        : character.spells.spellProfiles,
-      featCasting,
+      effectiveSpellProfiles: [
+        ...character.spells.spellProfiles,
+        ...featCastings.map(({ profile }) => profile),
+      ],
+      featCastings,
+      featSpellTargetingNotes: calculation.featSpellTargetingNotes,
+      activeInheritedFeatKeys: calculation.activeInheritedFeatKeys,
       managedClassSpellStatuses: calculation.managedClassSpellStatuses,
       fixedClassSpellStatuses: calculation.fixedClassSpellStatuses,
       classChoicePrerequisites: classChoices.prerequisites,
@@ -40,6 +51,25 @@ export function projectCharacterActions(
       feats: calculation.feats,
       allowDeclaredFeatureAction,
     }),
+    ...(stoneThrow ? [stoneThrow] : []),
+    ...(quickRitual
+      ? [
+          {
+            id: 'feat:ritual-caster:xphb:quick-ritual',
+            name: 'Quick Ritual',
+            kind: 'special' as const,
+            active: !quickRitual.used && quickRitual.spells.length > 0,
+            inactiveReason: quickRitual.used
+              ? 'Restore after a long rest'
+              : quickRitual.spells.length
+                ? undefined
+                : 'No prepared ritual spells',
+            description: quickRitual.description,
+            source: { kind: 'feat' as const, name: 'Ritual Caster', source: 'XPHB' },
+            recharge: { rest: 'long' as const, note: 'One shared use' },
+          },
+        ]
+      : []),
     ...(giantStrike
       ? [
           {

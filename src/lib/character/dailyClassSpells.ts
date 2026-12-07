@@ -152,7 +152,10 @@ export function projectDailyClassSpellIntent(
           ? 'Restore the exact prepared spell printing.'
           : !Number.isInteger(spell.level) || spell.level < 1 || spell.level > access.maxSpellLevel
             ? 'This spell is outside the level available to this class.'
-            : !fixed && !hasCurrentClassSpellListRoute(current, access.entry, spell, context ?? {})
+            : !fixed &&
+                !hasCurrentClassSpellListRoute(current, access.entry, spell, context ?? {}, {
+                  castingFeature: access.declaration.feature.name,
+                })
               ? 'Restore this class spell list, its optional feature selection, or an independent spell-list grant.'
               : undefined
       statuses.push({

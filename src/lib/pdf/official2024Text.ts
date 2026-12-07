@@ -53,26 +53,34 @@ export function fitOfficial2024Text(
   height: number,
   borderWidth = 0,
   scale = 1,
-): { text: string; fontSize: number; truncated: boolean } | null {
+): { text: string; appearanceText?: string; fontSize: number; truncated: boolean } | null {
   const bounds = getOfficial2024FontBounds(name)
   if (!bounds || !value) return null
   const id = Number(name.slice(5))
-  // These are lists, not paragraphs; spare blank lines otherwise hide later entries.
-  const normalized = [57, 58, 59, 60, 88, 89, 90].includes(id)
-    ? value.replace(/\n{2,}/g, '\n')
-    : value
+  // Blank lines between entries can push later entries out of the printed boxes.
+  const prose = [57, 58, 59, 60, 88, 89, 90].includes(id)
+  const normalized = prose ? value.replace(/\n{2,}/g, '\n') : value
 
-  // Lost Loot's scaled class-feature appearances can clip a glyph at a measured line edge.
-  const preWrap = scale > 1 && (id === 57 || id === 58)
+  // Keep a right gutter in the printed prose when a reader substitutes Helvetica.
+  const gutter = scale > 1 ? (id === 57 || id === 58 ? 2 : 0) : prose ? 4 : 0
   const fitted = fitPdfText(
     normalized,
     font,
-    width / scale - (preWrap ? 2 : 0),
+    width / scale - gutter,
     height / scale,
-    { ...bounds, preWrap },
+    { ...bounds, preWrap: gutter > 0 },
     borderWidth / scale,
   )
-  return { ...fitted, fontSize: fitted.fontSize * scale }
+  const appearanceText =
+    scale === 1 && gutter > 0 && !fitted.truncated && fitted.text !== normalized
+      ? fitted.text
+      : undefined
+  return {
+    ...fitted,
+    text: appearanceText === undefined ? fitted.text : normalized,
+    appearanceText,
+    fontSize: fitted.fontSize * scale,
+  }
 }
 
 /** Human-readable labels for every field in the two 2024 forms. */

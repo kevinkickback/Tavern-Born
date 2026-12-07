@@ -8,32 +8,23 @@ import {
   isFeatOptionTargetActive,
 } from '@/lib/character/commands/featCommandIdentity'
 import { getFixedFeatOptionKey, resolveFixedFeatGrant } from '@/lib/featGrants'
-import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import {
+  getFeatSelectionKey,
+  getFeatSetupOwnerIdentity,
+} from '@/lib/provenance/featSelectionIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { SourceTag } from '@/lib/provenance/types'
 import type { Feat5e } from '@/types/5etools'
 import type { Character, Feat, FeatOptionSelections } from '@/types/character'
 
-/** Read-only UI focus; this never becomes a saved feat option owner. */
+/** Exact identity shared by the setup UI and dependent choices. */
 export function getFeatSetupFocusKey(
   target: FeatOptionTarget,
   provider?: SourceTag,
 ): string | undefined {
   const owner = getFeatOptionOwnerKey(target)
   if (!owner || !target.name.trim() || !target.source?.trim()) return undefined
-  return JSON.stringify([
-    getFeatSelectionKey(target),
-    owner,
-    provider
-      ? [
-          provider.sourceType,
-          provider.sourceName,
-          provider.sourceRef ?? '',
-          provider.grantSource ?? '',
-          provider.grantVariant ?? '',
-        ]
-      : null,
-  ])
+  return getFeatSetupOwnerIdentity(target, owner, provider)
 }
 
 type FeatSetupTarget = FeatOptionTarget &
@@ -51,7 +42,15 @@ interface FeatSetupOwner {
 
 /** Current selected owners, including retained source-unavailable setup; no name-only borrowing. */
 export function getFeatSetupOwners(
-  character: Character,
+  character: Pick<
+    Character,
+    | 'feats'
+    | 'specialFeats'
+    | 'classFeatChoices'
+    | 'classProgression'
+    | 'provenance'
+    | 'fixedFeatOptions'
+  >,
   feats: readonly Feat5e[],
 ): FeatSetupOwner[] {
   const rows: FeatSetupOwner[] = []

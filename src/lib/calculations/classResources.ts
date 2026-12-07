@@ -41,6 +41,8 @@ import {
 import { getStandardSubclassResources } from '@/lib/5etools/standardSubclassResources'
 import { getAuthoredSubclassResource } from '@/lib/5etools/subclassResourceCasting'
 import type { ClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
+import { getManeuverGrantResources } from '@/lib/character/maneuverGrants'
+import { getMetamagicAdeptResources } from '@/lib/character/metamagicAdept'
 import { getTotalCharacterLevel } from '@/lib/characterUtils'
 import type { Class5e } from '@/types/5etools'
 import type { AbilityScores, Character, CharacterClassEntry } from '@/types/character'
@@ -125,7 +127,7 @@ export function getCharacterClassResources(
   const proficiencyBonus = getProficiencyBonus(getTotalCharacterLevel(character))
   const monk = getCurrentMonkBaseRules(character, catalogs)
   const ranger = getCurrentRangerFeatures(character, catalogs)
-  return character.classProgression.flatMap((entry) => {
+  const resources = character.classProgression.flatMap((entry) => {
     const level = entry.levels ?? 1
     const levelIndex = Math.max(0, Math.min(19, level - 1))
     const current = getCurrentResourceClass(character, entry, catalogs)
@@ -266,4 +268,9 @@ export function getCharacterClassResources(
       ]
     })
   })
+  return [
+    ...resources,
+    ...getManeuverGrantResources(character, catalogs),
+    ...getMetamagicAdeptResources(character, catalogs),
+  ]
 }

@@ -4,7 +4,8 @@ import { parseAdditionalSpellBlocks, parseAdditionalSpellFilter } from './additi
 export type { ParsedAdditionalSpellBlock as ParsedRaceSpellBlock } from './additionalSpells'
 
 /** Race-specific legacy filter convention; other actors require an explicit level. */
-export const parseChooseFilter = (filter: string) => parseAdditionalSpellFilter(filter, 0)
+export const parseChooseFilter = (filter: string) =>
+  parseAdditionalSpellFilter(filter, { filterLevelDefault: 0 })
 
 /** Race actors interpret multiple blocks as alternative suites. */
 export const parseRaceSpellBlocks = (blocks: RaceAdditionalSpells[] | undefined) =>

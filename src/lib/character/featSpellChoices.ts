@@ -1,8 +1,10 @@
+import { hasAuthoredSpellAttack } from '@/lib/5etools/coreFeatSpellRules'
 import { type FeatOptionStep, parseFeatSpellFilter } from '@/lib/5etools/parsers/featOptions'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { hasUniqueSpellRouteSource } from '@/lib/5etools/spellRouteSources'
 import { getSpellReferenceKey, parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { isSpellOnClassList } from '@/lib/calculations/spellProfiles'
+import { isRitualSpell } from '@/lib/calculations/spellUtils'
 import type { Spell5e } from '@/types/5etools'
 
 export function isOnExactFeatSpellPool(spell: Spell5e, pool: readonly string[]) {
@@ -17,11 +19,16 @@ export function createFeatSpellMatcher(
   filter: string,
   matchesClass: (spell: Spell5e, className: string) => boolean = isSpellOnClassList,
   pool?: readonly string[],
+  requireUniquePrinting = false,
 ): (spell: Spell5e) => boolean {
   const parsed = parseFeatSpellFilter(filter)
   return (spell) =>
     (!parsed.level || parsed.level.includes(spell.level)) &&
     (!parsed.school || parsed.school.includes(spell.school)) &&
+    (!parsed.ritual || isRitualSpell(spell)) &&
+    (!parsed.spellAttack || hasAuthoredSpellAttack(spell)) &&
+    (!requireUniquePrinting ||
+      (!spell.sourceIdentityConflict && hasUniqueSpellRouteSource(spell))) &&
     (!pool || isOnExactFeatSpellPool(spell, pool)) &&
     (!parsed.className || matchesClass(spell, parsed.className))
 }
@@ -48,7 +55,12 @@ export function assignSavedFeatSpells(
   const matchers = new Map(
     spellSteps.map(({ step, index }) => [
       index,
-      createFeatSpellMatcher(step.chooseFilter, matchesClass, step.pool),
+      createFeatSpellMatcher(
+        step.chooseFilter,
+        matchesClass,
+        step.pool,
+        step.requireUniquePrinting,
+      ),
     ]),
   )
   const candidates = saved.map((reference) => {

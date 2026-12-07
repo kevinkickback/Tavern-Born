@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { type PersistStorage, persist } from 'zustand/middleware'
 import { resolveRaceReference } from '@/lib/5etools/entityResolvers'
+import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { settleOnAbort } from '@/lib/abortable'
 import { MAX_CHARACTER_SIZE, MAX_PORTRAIT_SIZE } from '@/lib/calculations/gameRules'
 import { refreshNativeRacialSpellState } from '@/lib/calculations/nativeRacialSpells'
@@ -8,10 +9,6 @@ import {
   captureAbilityAssignment,
   readAbilityAssignment,
 } from '@/lib/character/abilityAssignmentHistory'
-import {
-  captureCatalogCharacterHistory,
-  catalogWorkCheckpoint,
-} from '@/lib/character/catalogCharacterHistory'
 import { withFeatChoiceHistory } from '@/lib/character/characterFeatHistory'
 import {
   type ConfirmedProficiencyEdit,
@@ -28,8 +25,10 @@ import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import { withOriginChoiceHistory } from '@/lib/character/originChoiceHistory'
 import { refreshRaceAbilityState } from '@/lib/character/raceAbilityState'
 import { refreshRacialDefenseState } from '@/lib/character/racialDefenseState'
+import { refreshRevisedHumanFeatState } from '@/lib/character/revisedHumanFeatState'
 import { refreshSpecialSpellKinds } from '@/lib/character/specialSpellState'
 import { applyAsiChoices } from '@/lib/provenance/applyAsiChoices'
+import { isRevisedHumanPrinting } from '@/lib/provenance/revisedHumanFeatIdentity'
 import {
   CURRENT_CHARACTER_SCHEMA_VERSION,
   UNSUPPORTED_CHARACTER_SCHEMA_VERSION_MESSAGE,
@@ -456,16 +455,28 @@ export const useCharacterStore = create<CharacterState>()(
           const prior = priorLibrary.characters.length
             ? await settleOnAbort(readPrior(), signal)
             : null
-          const checkpoint = catalogWorkCheckpoint(signal)
-          const affected = prior
-            ? await captureCatalogCharacterHistory(prior, next, priorLibrary.characters, checkpoint)
-            : null
-          signal.throwIfAborted()
-          if (!affected?.size) {
+          const commitWithoutHistory = async () => {
+            signal.throwIfAborted()
             const entry = await commit({ expected })
             publish(entry)
             return entry
           }
+          if (!prior || prior.contentFingerprint === next.contentFingerprint)
+            return commitWithoutHistory()
+
+          const { captureCatalogCharacterHistory, catalogWorkCheckpoint } = await settleOnAbort(
+            import('@/lib/character/catalogCharacterHistory'),
+            signal,
+          )
+          const checkpoint = catalogWorkCheckpoint(signal)
+          const affected = await captureCatalogCharacterHistory(
+            prior,
+            next,
+            priorLibrary.characters,
+            checkpoint,
+          )
+          if (!affected.size) return commitWithoutHistory()
+          signal.throwIfAborted()
 
           const changes = new Map<Character, Character>()
           for (const [character, events] of affected) {
@@ -915,6 +926,7 @@ function reconcileActiveRuleState() {
   if (useGameDataStore.getState().sessionBundledSource) return
   const { activeCharacter, reconcileCharacter } = useCharacterStore.getState()
   if (!activeCharacter) return
+  const { gameData } = useGameDataStore.getState()
   const resolution = resolveRaceReference(
     {
       name: activeCharacter.race,
@@ -922,19 +934,35 @@ function reconcileActiveRuleState() {
       subraceName: activeCharacter.subrace,
       subraceSource: activeCharacter.subraceSource,
     },
-    useGameDataStore.getState().gameData?.lookups ?? {},
+    gameData?.lookups ?? {},
   )
   const abilities = refreshRaceAbilityState(
     activeCharacter,
     resolution.parentRace,
     resolution.subraceData,
   )
-  const special = refreshSpecialSpellKinds(
-    refreshRacialDefenseState(abilities, resolution.parentRace, resolution.subraceData),
-    useGameDataStore.getState().gameData?.lookups?.spellsByKey,
+  const defenses = refreshRacialDefenseState(
+    abilities,
+    resolution.parentRace,
+    resolution.subraceData,
   )
+  const human =
+    activeCharacter.originSystem === '2024' &&
+    isRevisedHumanPrinting(activeCharacter.race, activeCharacter.raceSource)
+      ? filterCharacterGameData(gameData, {
+          allowedSources: activeCharacter.allowedSources,
+          originSystem: '2024',
+          preferNewerPrintings: activeCharacter.variantRules?.preferNewerPrintings,
+        }).races.filter(
+          ({ name, source }) =>
+            name === resolution.parentRace?.name && source === resolution.parentRace.source,
+        )
+      : []
+  const withHumanFeat =
+    human.length === 1 ? refreshRevisedHumanFeatState(defenses, human[0]) : defenses
+  const special = refreshSpecialSpellKinds(withHumanFeat, gameData?.lookups?.spellsByKey)
   const refreshed = refreshNativeRacialSpellState(special, resolution, {
-    spellsByKey: useGameDataStore.getState().gameData?.lookups?.spellsByKey,
+    spellsByKey: gameData?.lookups?.spellsByKey,
   })
   if (refreshed === activeCharacter) return
   const saved = reconcileCharacter(activeCharacter.id, {

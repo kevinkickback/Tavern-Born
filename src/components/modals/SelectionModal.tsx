@@ -71,6 +71,7 @@ export interface SelectionModalProps<T> {
   filterSections?: FilterSection[]
   categories?: CategoryLimit<T>[]
   selectionHint?: ReactNode
+  renderSelectionDetails?: (selected: readonly T[]) => ReactNode
   canSelect?: (item: T, selectedIds: Set<string>, allItems: T[]) => boolean
   isItemEligible?: (item: T) => boolean
   swapOnLimit?: boolean
@@ -127,6 +128,7 @@ function SelectionModalInner<T>({
   filterSections = [],
   categories = [],
   selectionHint,
+  renderSelectionDetails,
   canSelect,
   isItemEligible,
   swapOnLimit = false,
@@ -684,6 +686,7 @@ function SelectionModalInner<T>({
           {!quantitySelection && selectedItems.length > 0 && (
             <p className="text-xs text-muted-foreground truncate leading-none mt-1">{statusText}</p>
           )}
+          {renderSelectionDetails?.(selectedItems)}
           {unavailableSelections.length > 0 && (
             <fieldset className="mt-2 flex flex-wrap gap-1" aria-label="Unavailable selected items">
               {unavailableSelections.map(({ id, label }) => (

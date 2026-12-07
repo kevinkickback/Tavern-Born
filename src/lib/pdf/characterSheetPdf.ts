@@ -426,8 +426,9 @@ export async function generateFilledCharacterSheetPdf(
     : original.classResourceRows
   const resourceLabelNotes = new Set<string>()
   const missingResources = summarizedResources.flatMap((row, index) => {
+    if (!row.inherited && !row.featOwner) return []
     const field = `Limited Feature ${index + 1}`
-    if (clippedResourceLabels.has(field) && row.inherited) {
+    if (clippedResourceLabels.has(field)) {
       const id = `text-limit:${field}`
       const section = {
         id,
@@ -440,7 +441,6 @@ export async function generateFilledCharacterSheetPdf(
       resourceLabelNotes.add(id)
       return []
     }
-    if (!row.inherited) return []
     const text = formatSheetResource(row, original.classResourceRows, !custom2014)
     const normalized = comparableNoteText(text)
     const missing =
@@ -471,7 +471,9 @@ export async function generateFilledCharacterSheetPdf(
       section.id === 'resource-counter-details' ||
       resourceLabelNotes.has(section.id) ||
       (section.id === 'capacity:class-resources' &&
-        original.classResourceRows.slice(resourceCapacity).some((row) => row.inherited)) ||
+        original.classResourceRows
+          .slice(resourceCapacity)
+          .some((row) => row.inherited || row.featOwner)) ||
       actionDetails.some((detail) => detail.id === section.id),
   )
   const includeNotes =

@@ -304,7 +304,7 @@
       "description": "",
       "prerequisites": "",
       "options": {
-        "abilityScore": "constitution"
+        "abilityScore": "charisma"
       },
       "className": "Fighter",
       "classSource": "XPHB",
@@ -2128,6 +2128,7 @@
       "description": "",
       "options": {
         "spellcastingClass": "Wizard Spells",
+        "spellcastingAbility": "int",
         "spells": [
           "Friends|XPHB",
           "Light|XPHB",
@@ -2637,10 +2638,12 @@
         ],
         "charisma": [
           {
-            "sourceType": "manual",
-            "sourceName": "Full-coverage test fixture",
+            "sourceType": "feat",
+            "sourceName": "Resilient",
+            "sourceRef": "XPHB",
             "grantType": "choice",
-            "label": "User Choice"
+            "label": "Resilient",
+            "grantVariant": "selection:ordinary"
           }
         ]
       },
@@ -2721,7 +2724,7 @@
         }
       },
       {
-        "ability": "constitution",
+        "ability": "charisma",
         "value": 1,
         "sourceTag": {
           "sourceType": "feat",

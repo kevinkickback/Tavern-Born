@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
+import { isAuditedSkilledFeat } from '@/lib/5etools/featSkillRules'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
+import { parseFeats } from '@/lib/5etools/parsers/basic'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import {
   resolveCurrentOriginFeatChoicePool,
@@ -180,11 +182,13 @@ test('reopens one Rewarded feat with its setup and retracts only that choice on 
     selectedRefs: [skilled],
   })
 
-  const currentFeat = {
-    ...skilled,
-    entries: ['Gain three proficiencies.'],
-    skillToolLanguageProficiencies: [{ choose: [{ from: ['anySkill', 'anyTool'], count: 3 }] }],
-  }
+  const currentFeat = parseFeats(
+    JSON.parse(readFileSync('resources/srd/data/feats.json', 'utf8')),
+  ).find(({ name, source }) => name === skilled.name && source === skilled.source)!
+  const [malformed] = parseFeats({
+    feat: [{ ...currentFeat, entries: { 0: currentFeat.entries?.[0], length: 1 } }],
+  })
+  expect(isAuditedSkilledFeat(malformed)).toBe(false)
   const withoutBackground = { featsByKey: { 'Skilled|XPHB': currentFeat } }
   const restored = { ...withoutBackground, backgroundsByKey: { 'Rewarded|BMT': revisedBackground } }
   const withoutSavedPool = { ...choice, optionPool: [] }
@@ -254,7 +258,7 @@ test('reopens one Rewarded feat with its setup and retracts only that choice on 
     { ...skilled, description: '' },
   ])
   expect(createCharacterSheetViewModel(reopened, restored, restored).feats).toMatchObject([
-    { ...skilled, description: 'Gain three proficiencies.' },
+    { ...skilled, description: currentFeat.entries?.[0] },
   ])
 
   const replaced = select(reopened, lucky)

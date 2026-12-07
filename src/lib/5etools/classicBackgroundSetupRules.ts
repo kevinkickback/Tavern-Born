@@ -1,14 +1,27 @@
-import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
+import {
+  getSpellReferenceKey,
+  isSourceQualifiedSpellReference,
+} from '@/lib/calculations/spellIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
-import type { Feat5e } from '@/types/5etools'
+import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { AdditionalSpellBlock } from '@/types/additionalSpells'
+import type { FeatOptionSelections } from '@/types/character'
 import { parseAdditionalSpellBlocks } from './additionalSpells'
+import {
+  isBackgroundVariantFeat,
+  isGiantStrikeFeat,
+  isRuneShaperFeat,
+} from './classicBackgroundFeatRules'
+import { getClassicSpellReprints } from './classicSpellReprints'
+import { projectAlignmentFeatSpellReprint } from './coreFeatSpellRules'
+import { projectFixedFeatSpellReprint } from './fixedFeatSpellRules'
+import { projectIncreasedAbilityFeatSpellReprint } from './increasedAbilityFeatSpellRules'
 import { splitInlineTagSegments } from './inlineTagSegments'
 import { asArray, asObject } from './parsers/shared'
+import { isStrixhavenInitiate, projectStrixhavenCantripReprints } from './strixhavenSpellRules'
 
 const dsotdq = 'initiate of high sorcery|dsotdq'
 const scion = 'scion of the outer planes|sato'
-const strike = 'strike of the giants|bgg'
 const rune = 'rune shaper|bgg'
 
 function classicSetupFeatKey(name?: string, source?: string) {
@@ -30,13 +43,119 @@ const choices = ['int', 'wis', 'cha'] as const
 const lunarUsage =
   'You can cast each of the chosen 1st-level spells without a spell slot, and you must finish a long rest before you can cast them in this way again. You can also cast the spells using any spell slots you have.'
 
+type GiantStrikeRule = Extract<ReturnType<typeof getClassicBackgroundSetupRule>, { kind: 'strike' }>
+type SetupRule = NonNullable<ReturnType<typeof readClassicBackgroundSetupRule>>
+type SpellSetupRule = Exclude<SetupRule, { kind: 'strike' }>
+type SpellVariantRule = Exclude<SpellSetupRule, { kind: 'rune' }>
+const revisedSpellSetupRule = Symbol('revised background feat spell rule')
+
+export function getSelectedGiantStrike(rule: GiantStrikeRule, options?: FeatOptionSelections) {
+  if (
+    !options ||
+    options.spellcastingAbility ||
+    options.spells?.length ||
+    Object.keys(options).some(
+      (key) => !['featVariant', 'spellcastingAbility', 'spells'].includes(key),
+    )
+  )
+    return undefined
+  return rule.variants.find(({ name }) => name === options.featVariant)
+}
+
+export function getSelectedBackgroundSpellVariant(
+  rule: SpellVariantRule,
+  options?: FeatOptionSelections,
+) {
+  if (
+    !options ||
+    !rule.abilityOptions.some((ability) => ability === options.spellcastingAbility) ||
+    Object.keys(options).some(
+      (key) => !['featVariant', 'spellcastingAbility', 'spells'].includes(key),
+    )
+  )
+    return undefined
+  const spells = options.spells ?? []
+  if (
+    !spells.every(isSourceQualifiedSpellReference) ||
+    new Set(spells.map((ref) => getSpellReferenceKey(ref))).size !== spells.length
+  )
+    return undefined
+  if (rule.kind === 'plane')
+    return !spells.length
+      ? rule.variants.find((row) => row.name === options.featVariant)?.name
+      : undefined
+  const moon = rule.variants.find((row) => row.name === options.featVariant)
+  if (!moon || options.spells === undefined) return undefined
+  const limitedCount = spells.filter((ref) => moon.pool.includes(getSpellReferenceKey(ref))).length
+  if (limitedCount > 2 || spells.length - limitedCount > 1) return undefined
+  return moon.name
+}
+
+export function getClassicBackgroundSetupRule(feat: Feat5e): SetupRule | undefined {
+  return (
+    (feat as Feat5e & { [revisedSpellSetupRule]?: SpellSetupRule })[revisedSpellSetupRule] ??
+    readClassicBackgroundSetupRule(feat)
+  )
+}
+
+export function projectFeatSpellReprints(
+  feats: Feat5e[],
+  rawSpellsByKey: Readonly<Record<string, Spell5e>>,
+): Feat5e[] {
+  let reprints: ReturnType<typeof getClassicSpellReprints> | undefined
+  const revised = (ref: string) => {
+    reprints ??= getClassicSpellReprints(rawSpellsByKey)
+    const reprint = reprints.byClassic.get(ref)
+    return reprint && !reprint.classic.sourceIdentityConflict
+      ? getSpellReferenceKey(reprint.revised)
+      : ref
+  }
+  return feats.map((feat) => {
+    if (isStrixhavenInitiate(feat.name, feat.source))
+      return projectStrixhavenCantripReprints(feat, revised)
+    if (
+      !isBackgroundVariantFeat(feat.name, feat.source) &&
+      !isRuneShaperFeat(feat.name, feat.source)
+    )
+      return projectIncreasedAbilityFeatSpellReprint(
+        projectAlignmentFeatSpellReprint(projectFixedFeatSpellReprint(feat, revised), revised),
+        revised,
+      )
+    const rule = readClassicBackgroundSetupRule(feat)
+    if (!rule || rule.kind === 'strike') return feat
+    if (rule.kind === 'rune') {
+      return {
+        ...feat,
+        [revisedSpellSetupRule]: {
+          ...rule,
+          fixedReference: revised(rule.fixedReference),
+          runes: rule.runes.map((row) => ({ ...row, reference: revised(row.reference) })),
+        } satisfies SpellSetupRule,
+      }
+    }
+    return {
+      ...feat,
+      [revisedSpellSetupRule]:
+        rule.kind === 'moon'
+          ? {
+              ...rule,
+              variants: rule.variants.map((row) => ({ ...row, pool: row.pool.map(revised) })),
+            }
+          : {
+              ...rule,
+              variants: rule.variants.map((row) => ({ ...row, reference: revised(row.reference) })),
+            },
+    }
+  })
+}
+
 /** Exact source families that require a choice inside the already-owned feat. */
-export function getClassicBackgroundSetupRule(feat: Feat5e) {
+function readClassicBackgroundSetupRule(feat: Feat5e) {
   if (feat.sourceIdentityConflict || !Array.isArray(feat.entries)) return undefined
   const entries = feat.entries.map(asObject)
   const key = classicSetupFeatKey(feat.name, feat.source)
   try {
-    if (key === strike) {
+    if (isGiantStrikeFeat(feat.name, feat.source)) {
       const effects = entries.filter(
         (entry) =>
           entry.type === 'entries' &&

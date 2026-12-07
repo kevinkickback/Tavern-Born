@@ -85,6 +85,7 @@ import type { Spell5e } from '@/types/5etools'
 import type { RaceSpellChoice } from '@/types/character'
 import { NoCharCard } from '../_shared'
 import { NativeRacialSpellControls } from './components/NativeRacialSpellControls'
+import { QuickRitualControl } from './components/QuickRitualControl'
 import { type ClassSpellOffer, getClassSpellAcquisition } from './spellAcquisition'
 import { ALL_SPELL_FILTERS } from './spellFilters'
 
@@ -309,6 +310,7 @@ export function SpellsPage() {
                   entry,
                   spell,
                   context ?? {},
+                  { castingFeature: daily.declaration.feature.name },
                 ))),
       )
       map.set(
@@ -328,11 +330,14 @@ export function SpellsPage() {
               alwaysPrepared,
               isFixed: fixedSet.has(spellKey),
               removable: false,
-              castingNote: getFixedClassSpellCastingNotes(
-                calculationContext.fixedClassSpellStatuses,
-                formatSpellReference(spell.name, spell.source),
-                profile,
-              ).join(' '),
+              castingNote: [
+                ...getFixedClassSpellCastingNotes(
+                  calculationContext.fixedClassSpellStatuses,
+                  formatSpellReference(spell.name, spell.source),
+                  profile,
+                ),
+                ...(calculationContext.featSpellTargetingNotes.get(spellKey) ?? []),
+              ].join(' '),
             },
           }
         }),
@@ -346,16 +351,15 @@ export function SpellsPage() {
 
     for (const profile of spellProfiles) {
       const detail = detailsByProfileId.get(profile.id)
-      const featCasting = calculationContext?.featCasting
-      const featProfile = profile.id === featCasting?.profile.id
+      const featCasting = calculationContext?.featCastings.find(
+        (item) => item.profile.id === profile.id,
+      )
       const featUse = (reference: string) =>
-        featProfile
-          ? featCasting.spellUses.find(
-              (use) => getSpellReferenceKey(use.reference) === getSpellReferenceKey(reference),
-            )
-          : undefined
+        featCasting?.spellUses.find(
+          (use) => getSpellReferenceKey(use.reference) === getSpellReferenceKey(reference),
+        )
       const spellIdentity =
-        profile.type === 'class'
+        profile.type === 'class' || featCasting
           ? (reference: string) => getSpellReferenceKey(reference)
           : getSpellNameKey
       const alwaysPreparedSet = new Set(profile.alwaysPreparedSpells?.map(spellIdentity))
@@ -390,7 +394,7 @@ export function SpellsPage() {
         items.push({
           profileId: profile.id,
           profileLabel: getSpellProfileDisplayLabel(profile),
-          removable: profile.type !== 'racial' && !featProfile,
+          removable: profile.type !== 'racial' && !featCasting,
           alwaysPrepared,
           name,
           level: spell?.level ?? 0,
@@ -401,7 +405,13 @@ export function SpellsPage() {
         })
       }
 
-      for (const name of profile.spellsKnown) {
+      const leveled = new Map(
+        [...(featCasting ? profile.preparedSpells : []), ...profile.spellsKnown].map((name) => [
+          spellIdentity(name),
+          name,
+        ]),
+      )
+      for (const name of leveled.values()) {
         const spell = getSpellByName(name, profile)
         const spellKey = spellIdentity(name)
         const alwaysPrepared = !!profile.alwaysPrepared || alwaysPreparedSet.has(spellKey)
@@ -410,11 +420,14 @@ export function SpellsPage() {
         const ordinarilyKnown = ordinaryChoices.has(spellKey)
         const limited = featUse(name)
         const castOnly =
-          !!limited || (!ordinarilyKnown && !alwaysPrepared && arcanumChoices.has(spellKey))
+          (!!limited &&
+            !prepared &&
+            (limited.castOnly || (!limited.allowsSpellSlots && !limited.castingTime))) ||
+          (!ordinarilyKnown && !alwaysPrepared && arcanumChoices.has(spellKey))
         items.push({
           profileId: profile.id,
           profileLabel: getSpellProfileDisplayLabel(profile),
-          removable: profile.type !== 'racial' && !featProfile,
+          removable: profile.type !== 'racial' && !featCasting,
           alwaysPrepared,
           name,
           level: spell?.level ?? 1,
@@ -423,13 +436,17 @@ export function SpellsPage() {
           prepared,
           levelUpPrepared: ordinarilyKnown && detail?.isLevelOnlyPreparedCaster,
           castOnly: castOnly || undefined,
-          isFixed: isFixedProfileSpell(profile, ledger, name),
+          isFixed: !!featCasting || isFixedProfileSpell(profile, ledger, name),
         })
       }
 
-      if (featProfile) {
+      if (featCasting) {
         for (const use of featCasting.spellUses) {
-          if (!use.conditional) continue
+          if (
+            (!use.conditional && !use.castOnly) ||
+            (use.castOnly && leveled.has(spellIdentity(use.reference)))
+          )
+            continue
           const spell = getSpellByName(use.reference, profile)
           if (!spell) continue
           items.push({
@@ -473,7 +490,14 @@ export function SpellsPage() {
       }
     }
 
-    return items
+    const targetingNotes = calculationContext?.featSpellTargetingNotes
+    if (!targetingNotes?.size) return items
+    return items.map((item) => {
+      const notes = targetingNotes.get(getSpellReferenceKey(item.name))
+      return notes?.length
+        ? { ...item, castingNote: [item.castingNote, ...notes].filter(Boolean).join(' ') }
+        : item
+    })
   }, [calculationContext, detailsByProfileId, getSpellByName, ledger, spellByName, spellProfiles])
 
   const groupedItems = useMemo(() => {
@@ -526,7 +550,12 @@ export function SpellsPage() {
                   prepared: false,
                   isFixed: true,
                   castOnly: true,
-                  castingNote: rules,
+                  castingNote: [
+                    rules,
+                    ...(calculationContext?.featSpellTargetingNotes.get(
+                      getSpellReferenceKey(reference),
+                    ) ?? []),
+                  ].join(' '),
                 },
               ]
             : [],
@@ -876,7 +905,15 @@ export function SpellsPage() {
                   counts={spellCountsByView}
                   onChange={setSelectedSpellView}
                 />
-                <SpellAddButton offers={offers} addButtonRef={addButtonRef} />
+                <div className="flex items-center gap-2">
+                  {calculationContext?.quickRitual && (
+                    <QuickRitualControl
+                      character={character}
+                      ritual={calculationContext.quickRitual}
+                    />
+                  )}
+                  <SpellAddButton offers={offers} addButtonRef={addButtonRef} />
+                </div>
               </WorkspacePaneHeader>
               <SpellListHeader
                 total={spellCountsByView[spellView] ?? 0}
@@ -1020,7 +1057,9 @@ export function SpellsPage() {
                       spellcastingDetails={spellcastingDetails}
                       racialProfiles={racialProfiles.filter((profile) => profile.racial?.suite)}
                       racialSpellcastingDetails={racialSpellcastingDetails}
-                      featSpellcastingDetail={calculationContext?.featCasting?.detail}
+                      featSpellcastingDetails={calculationContext?.featCastings.map(
+                        ({ detail }) => detail,
+                      )}
                       hasMultipleSpellcastingClasses={hasMultipleSpellcastingClasses}
                       sharedSlots={sharedSlots}
                       pactSlots={pactSlots}

@@ -139,6 +139,7 @@ function getCurrentFeatSkillOwners(
           isExactOriginFeatChoice(declaration) ? selection : declaration,
           character,
           Object.values(lookups.backgroundsByKey ?? {}),
+          Object.values(lookups.racesByKey ?? {}),
         ).eligibleFeats.length === 1
       )
     }

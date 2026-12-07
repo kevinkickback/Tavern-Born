@@ -117,7 +117,11 @@ export function getFeatRows(
   const classFeats = new Map(
     selected.flatMap((feat) => {
       const slot = getFeatClassSlot(feat)
-      return slot ? [[getFeatSelectionKey(feat), { feat, slot }] as const] : []
+      const key = JSON.stringify([
+        getFeatSelectionKey(feat),
+        getSelectedFeatOwnerKey('ordinary', feat),
+      ])
+      return slot ? [[key, { feat, slot }] as const] : []
     }),
   )
   return Object.entries(ledger.feats).flatMap(([key, tags]) => {
@@ -128,10 +132,14 @@ export function getFeatRows(
         tag.sourceType === 'manual' &&
         tag.grantType === 'choice' &&
         normalizeKey(tag.sourceName) === key
-      const classFeat =
-        manualSelection && tag.grantVariant === getSelectedFeatOwnerKey('ordinary')
-          ? classFeats.get(getFeatSelectionKey({ name: tag.sourceName, source: tag.sourceRef }))
-          : undefined
+      const classFeat = manualSelection
+        ? classFeats.get(
+            JSON.stringify([
+              getFeatSelectionKey({ name: tag.sourceName, source: tag.sourceRef }),
+              tag.grantVariant,
+            ]),
+          )
+        : undefined
       const owner = classFeat
         ? formatFeatClassSlot(classFeat.slot, classes)
         : tag.sourceType === 'manual'

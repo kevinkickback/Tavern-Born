@@ -2,11 +2,13 @@ import {
   type FeatSelectionKind,
   getFeatSelectionKey,
   getSelectedFeatOwnerKey,
+  hasEarnedMagicInitiateId,
+  isEarnedFeatOwner,
 } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { makeSourceTag } from '@/lib/provenance/sourceLabels'
 import type { SourceTag } from '@/lib/provenance/types'
-import type { Character } from '@/types/character'
+import type { Character, Feat } from '@/types/character'
 
 export type FeatOptionTarget = {
   name: string
@@ -16,9 +18,10 @@ export type FeatOptionTarget = {
   provenanceChoiceId?: string
   classFeatChoiceId?: string
   selectionKind?: FeatSelectionKind
-}
+} & Pick<Feat, 'className' | 'classSource' | 'classLevel' | 'epicBoonTarget'> & { id?: string }
 
 export interface SelectedFeat {
+  id?: string
   name: string
   source?: string
   className?: string
@@ -52,7 +55,9 @@ export function getFeatOptionOwnerKey(feat: FeatOptionTarget): string | undefine
       feat.grantVariant !== undefined
     )
       return undefined
-    return getSelectedFeatOwnerKey(feat.selectionKind)
+    const owner = getSelectedFeatOwnerKey(feat.selectionKind, feat)
+    if (hasEarnedMagicInitiateId(feat) && !isEarnedFeatOwner(owner)) return undefined
+    return owner
   }
   if (feat.provenanceChoiceId) return `choice:${feat.provenanceChoiceId}`
   if (feat.classFeatChoiceId) return `class:${feat.classFeatChoiceId}`
@@ -104,6 +109,20 @@ export function isSameFeatOptionSource(tag: SourceTag, expected: SourceTag): boo
 
 export { getFeatSelectionKey }
 
+export function isSelectedFeatSetupRow(
+  entry: Pick<
+    Feat,
+    'name' | 'source' | 'id' | 'className' | 'classSource' | 'classLevel' | 'epicBoonTarget'
+  >,
+  target: FeatOptionTarget,
+) {
+  return (
+    getFeatSelectionKey(entry) === getFeatSelectionKey(target) &&
+    !!target.selectionKind &&
+    getSelectedFeatOwnerKey(target.selectionKind, entry) === getFeatOptionOwnerKey(target)
+  )
+}
+
 /** Selected and class owners must address exactly one active complete reference. */
 export function isFeatOptionTargetActive(
   character: Pick<Character, 'feats' | 'specialFeats' | 'classFeatChoices'>,
@@ -124,9 +143,7 @@ export function isFeatOptionTargetActive(
   if (!feat.selectionKind) return true
   const records =
     feat.selectionKind === 'ordinary' ? character.feats : (character.specialFeats ?? [])
-  return (
-    records.filter((entry) => getFeatSelectionKey(entry) === getFeatSelectionKey(feat)).length === 1
-  )
+  return records.filter((entry) => isSelectedFeatSetupRow(entry, feat)).length === 1
 }
 
 export function isSameGrantSource(tag: SourceTag, sourceTag: SourceTag): boolean {

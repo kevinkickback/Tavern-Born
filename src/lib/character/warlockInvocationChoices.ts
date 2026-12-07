@@ -59,6 +59,10 @@ export function getInvocationRepeatKey(option: NormalizedChoiceOptionReference) 
     : undefined
 }
 
+export function getInvocationOwnershipKey(option: NormalizedChoiceOptionReference) {
+  return getInvocationRepeatKey(option) ?? getSpellNameKey(option.name)
+}
+
 export function hasEarnedRevisedInvocationSlots(
   choice: NormalizedCharacterChoice,
   selected: readonly CharacterClassChoiceOption[],

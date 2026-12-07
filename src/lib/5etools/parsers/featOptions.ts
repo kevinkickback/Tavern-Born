@@ -1,6 +1,32 @@
 import type { Feat5e } from '@/types/5etools'
+import {
+  ARCANA_CASTING_ABILITIES,
+  getArcanaCastingFeatRule,
+  isArcanaCastingFeat,
+} from '../arcanaFeatSpellRules'
+import { isRuneShaperFeat } from '../classicBackgroundFeatRules'
 import { getClassicBackgroundSetupRule } from '../classicBackgroundSetupRules'
+import {
+  coreFeatCastingAbilities,
+  formatCoreFeatSpellFilter,
+  getCoreFeatSpellKind,
+  getCoreFeatSpellRule,
+  getPreparedRitualPickCount,
+  hasAlignmentFeatSpellLists,
+} from '../coreFeatSpellRules'
 import { getFeatSkillChoiceBlocks, hasExpertiseChoice } from '../featExpertiseRules'
+import {
+  getFeatOptionalFeatureKind,
+  getFeatOptionalFeatureSetupRule,
+} from '../featOptionalFeatureRules'
+import {
+  getFeatToolChoiceRule,
+  getResilientFeatRule,
+  getWeaponMasterFeatRule,
+} from '../featProficiencyRules'
+import { isAuditedSkilledFeat, isSkilledFeatTarget } from '../featSkillRules'
+import { getInheritedFeatSpellRule, isInheritedFeatSpellPrinting } from '../inheritedFeatSpellRules'
+import { getRevisedWeaponMasterRule, isRevisedWeaponMaster } from '../revisedWeaponMasterRules'
 import { getStrixhavenSpellRule } from '../strixhavenSpellRules'
 import { asArray, asObject } from './shared'
 
@@ -18,7 +44,7 @@ export type FeatOptionStep =
       kind: 'spellcastingClass'
       label: string
       /** Each class option drawn from the feat's additionalSpells entries. */
-      classOptions: Array<{ name: string; ability?: string }>
+      classOptions: Array<{ name: string; ability?: string; label?: string }>
     }
   | {
       kind: 'spells'
@@ -27,31 +53,42 @@ export type FeatOptionStep =
       /** Raw 5etools filter string, e.g. "level=0|class=Bard" */
       chooseFilter: string
       pool?: readonly string[]
+      requireUniquePrinting?: true
       optionLabels?: Readonly<Record<string, string>>
     }
   | {
       kind: 'proficiency'
       label: string
-      domain: 'skills' | 'languages' | 'tools'
+      domain: 'skills' | 'languages' | 'tools' | 'weapons'
       count: number
       /** Non-empty = constrained pool; empty/undefined = open-ended. */
       optionPool?: string[]
+      /** Skilled shares its picks with the tool proficiency catalog. */
+      includesTools?: true
     }
-  | { kind: 'abilityScore'; label: string; from: string[] }
+  | { kind: 'abilityScore'; label: string; from: string[]; setsSpellcastingAbility?: true }
   | { kind: 'spellcastingAbility'; label: string; from: string[] }
+  | { kind: 'spellListOwner'; label: string }
   | { kind: 'featVariant'; label: string; options: string[] }
   | { kind: 'optionalFeature'; label: string; featureType: string; count: number }
+  | { kind: 'optionalFeatures'; label: string; count: number }
+  | { kind: 'maneuverAbility'; label: string; from: readonly string[] }
+  | { kind: 'weaponMastery'; label: string }
   | { kind: 'expertise'; label: string }
 
 // ── Filter parser ─────────────────────────────────────────────────────────────
 
 /** Parse a 5etools spell-filter string into structured components. */
-export function parseFeatSpellFilter(filter: string): {
+interface FeatSpellFilter {
   level?: number[]
   school?: string[]
   className?: string
-} {
-  const result: { level?: number[]; school?: string[]; className?: string } = {}
+  ritual?: true
+  spellAttack?: true
+}
+
+export function parseFeatSpellFilter(filter: string): FeatSpellFilter {
+  const result: FeatSpellFilter = {}
   for (const part of filter.split('|')) {
     if (part.startsWith('level=')) {
       result.level = part
@@ -63,6 +100,10 @@ export function parseFeatSpellFilter(filter: string): {
       result.school = part.slice(7).split(';')
     } else if (part.startsWith('class=')) {
       result.className = part.slice(6)
+    } else if (part === 'components & miscellaneous=ritual') {
+      result.ritual = true
+    } else if (part === 'spell attack=m;r;o') {
+      result.spellAttack = true
     }
   }
   return result
@@ -98,6 +139,10 @@ function spellStepLabel(count: number, filter: string): string {
   const parsed = parseFeatSpellFilter(filter)
   const levelText = parsed.level?.map((l) => (l === 0 ? 'cantrip' : `${l}st-level`)).join('/')
   const classText = parsed.className ? ` ${parsed.className}` : ''
+  if (parsed.ritual)
+    return `Choose ${count}${classText} 1st-level ritual spell${count !== 1 ? 's' : ''}`
+  if (parsed.spellAttack)
+    return `Choose ${count}${classText} attack cantrip${count !== 1 ? 's' : ''}`
   return `Choose ${count}${classText} ${levelText ?? 'spell'}${count !== 1 ? 's' : ''}`
 }
 
@@ -107,12 +152,190 @@ function spellStepLabel(count: number, filter: string): string {
  * Derive wizard steps from a feat's structured 5etools fields.
  * Returns [] for feats with no follow-up choices required.
  */
-export function deriveFeatOptionSteps(feat: Feat5e): FeatOptionStep[] {
+export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOptionStep[] {
+  if (getFeatOptionalFeatureKind(feat)) {
+    const rule = getFeatOptionalFeatureSetupRule(feat)
+    if (!rule) return []
+    const steps: FeatOptionStep[] = [
+      { kind: 'optionalFeatures', label: rule.label, count: rule.count },
+    ]
+    if (rule.kind === 'maneuvers')
+      steps.push({
+        kind: 'maneuverAbility',
+        label: 'Choose the ability for your maneuver saving throw DC',
+        from: rule.abilities,
+      })
+    if (rule.kind === 'invocation')
+      steps.push({
+        kind: 'spellcastingAbility',
+        label: 'Choose the invocation’s spellcasting ability',
+        from: [...rule.abilities],
+      })
+    return steps
+  }
+  if (isRevisedWeaponMaster(feat)) {
+    const rule = getRevisedWeaponMasterRule(feat)
+    return rule
+      ? [
+          { kind: 'weaponMastery', label: 'Choose a proficient weapon to master' },
+          { kind: 'abilityScore', label: 'Choose an ability score to increase', from: rule.from },
+        ]
+      : []
+  }
+  const rule = getCoreFeatSpellRule(feat)
+  if (rule?.kind === 'increased-ability') {
+    const chooseFilter = formatCoreFeatSpellFilter(rule.spellChoice)
+    return [
+      {
+        kind: 'spells',
+        label: spellStepLabel(rule.spellChoice.count, chooseFilter),
+        count: rule.spellChoice.count,
+        chooseFilter,
+        requireUniquePrinting: true,
+      },
+      {
+        kind: 'abilityScore',
+        label: 'Choose an ability to increase and use for these spells',
+        from: rule.abilities,
+        setsSpellcastingAbility: true,
+      },
+    ]
+  }
+  if (getCoreFeatSpellKind(feat) || hasAlignmentFeatSpellLists(feat)) {
+    if (!rule || rule.kind === 'fixed-ability') return []
+    if (rule.kind === 'fixed-list')
+      return rule.lists[0].spellChoices.map((choice) => {
+        const chooseFilter = formatCoreFeatSpellFilter(choice)
+        return {
+          kind: 'spells',
+          label: spellStepLabel(choice.count, chooseFilter),
+          count: choice.count,
+          chooseFilter,
+          requireUniquePrinting: true,
+        }
+      })
+    if (rule.kind === 'inherited-list')
+      return [
+        {
+          kind: 'spellListOwner',
+          label: `Choose the ${rule.parent.name.replace(/^./, (value) => value.toUpperCase())} spell list to inherit`,
+        },
+        ...rule.lists[0].spellChoices.map(
+          ({ count, filter }): FeatOptionStep => ({
+            kind: 'spells',
+            label: `Choose a level ${filter.level} spell`,
+            chooseFilter: `level=${filter.level}`,
+            count,
+            requireUniquePrinting: true,
+          }),
+        ),
+        {
+          kind: 'abilityScore',
+          label: 'Choose an ability score to increase',
+          from: rule.abilities,
+        },
+      ]
+    if (rule.kind === 'revised-ritual') {
+      const count = getPreparedRitualPickCount(rule, Math.max(1, characterLevel))
+      const chooseFilter = formatCoreFeatSpellFilter(rule.spellChoices[0])
+      return [
+        {
+          kind: 'abilityScore',
+          label: 'Choose an ability to increase and use for these spells',
+          from: [...coreFeatCastingAbilities],
+        },
+        {
+          kind: 'spells',
+          label: spellStepLabel(count, chooseFilter),
+          count,
+          chooseFilter,
+          requireUniquePrinting: true,
+        },
+      ]
+    }
+    return [
+      {
+        kind: 'spellcastingClass',
+        label: 'Choose a spell list',
+        classOptions: rule.lists.map(({ label, ability }) => ({ name: label, ability })),
+      },
+      ...(rule.kind === 'revised-initiate' || rule.kind === 'alignment-list'
+        ? [
+            {
+              kind: 'spellcastingAbility' as const,
+              label: 'Choose a spellcasting ability',
+              from: [
+                ...(rule.kind === 'alignment-list' ? rule.abilities : coreFeatCastingAbilities),
+              ],
+            },
+          ]
+        : []),
+    ]
+  }
+  if (isSkilledFeatTarget(feat))
+    return isAuditedSkilledFeat(feat)
+      ? [
+          {
+            kind: 'proficiency',
+            domain: 'skills',
+            includesTools: true,
+            count: 3,
+            label: 'Choose 3 skill or tool proficiencies',
+          },
+        ]
+      : []
+  if (isArcanaCastingFeat(feat.name, feat.source)) {
+    const rule = getArcanaCastingFeatRule(feat)
+    if (!rule) return []
+    return [
+      ...(rule.kind === 'choice'
+        ? [
+            {
+              kind: 'spells' as const,
+              count: rule.count,
+              chooseFilter: rule.filter,
+              label: spellStepLabel(rule.count, rule.filter),
+            },
+          ]
+        : []),
+      {
+        kind: 'spellcastingAbility',
+        label: 'Choose a spellcasting ability',
+        from: [...ARCANA_CASTING_ABILITIES],
+      },
+    ]
+  }
+  const fixedSpell = rule?.kind === 'fixed-ability' ? rule : undefined
+  if (fixedSpell)
+    return [
+      fixedSpell.castingFromAbilityIncrease
+        ? {
+            kind: 'abilityScore',
+            label: 'Choose an ability to increase and use for this spell',
+            from: fixedSpell.abilities,
+            setsSpellcastingAbility: true,
+          }
+        : {
+            kind: 'spellcastingAbility',
+            label: 'Choose a spellcasting ability',
+            from: fixedSpell.abilities,
+          },
+    ]
   const steps: FeatOptionStep[] = []
 
   // additionalSpells ────────────────────────────────────────────────────────
   const additionalSpells = feat.additionalSpells as FeatAdditionalSpellEntry[] | undefined
-  if (Array.isArray(additionalSpells) && additionalSpells.length > 0) {
+  if (isInheritedFeatSpellPrinting(feat.name, feat.source)) {
+    const rule = getInheritedFeatSpellRule(feat)
+    if (rule?.kind === 'adept')
+      steps.push({
+        kind: 'spells',
+        label: spellStepLabel(1, rule.filter),
+        count: 1,
+        chooseFilter: rule.filter,
+        requireUniquePrinting: true,
+      })
+  } else if (Array.isArray(additionalSpells) && additionalSpells.length > 0) {
     const namedEntries = additionalSpells.filter(
       (e): e is FeatAdditionalSpellEntry & { name: string } => typeof e.name === 'string',
     )
@@ -137,6 +360,7 @@ export function deriveFeatOptionSteps(feat: Feat5e): FeatOptionStep[] {
     }
   }
 
+  const savingThrow = getResilientFeatRule(feat)
   // ability[].choose ────────────────────────────────────────────────────────
   for (const block of (feat.ability as Array<Record<string, unknown>> | undefined) ?? []) {
     if (typeof block.choose === 'object' && block.choose !== null) {
@@ -144,12 +368,41 @@ export function deriveFeatOptionSteps(feat: Feat5e): FeatOptionStep[] {
       if (Array.isArray(choose.from) && choose.from.length > 0) {
         steps.push({
           kind: 'abilityScore',
-          label: 'Choose an ability score to increase',
+          label: savingThrow
+            ? savingThrow.requiresNewSave
+              ? 'Choose an ability without saving throw proficiency'
+              : 'Choose an ability score and its saving throw proficiency'
+            : 'Choose an ability score to increase',
           from: choose.from,
         })
       }
     }
   }
+
+  const toolRule = getFeatToolChoiceRule(feat)
+  if (toolRule) {
+    const names =
+      toolRule.kind === 'tool'
+        ? 'tool'
+        : toolRule.kind === "artisan's tools"
+          ? "artisan's tool"
+          : 'musical instrument'
+    steps.push({
+      kind: 'proficiency',
+      domain: 'tools',
+      count: toolRule.count,
+      label: `Choose ${toolRule.count} ${names}${toolRule.count === 1 ? '' : 's'}`,
+      optionPool: toolRule.names,
+    })
+  }
+  const weaponRule = getWeaponMasterFeatRule(feat)
+  if (weaponRule)
+    steps.push({
+      kind: 'proficiency',
+      domain: 'weapons',
+      count: weaponRule.count,
+      label: 'Choose four simple or martial weapons',
+    })
 
   // skillProficiencies[].choose ─────────────────────────────────────────────
   for (const { count, pool } of getFeatSkillChoiceBlocks(feat)) {
@@ -173,7 +426,7 @@ export function deriveFeatOptionSteps(feat: Feat5e): FeatOptionStep[] {
         // "from" contains "anySkill"/"anyTool" sentinel values; treat as open-ended
         steps.push({
           kind: 'proficiency',
-          label: `Choose ${c.count ?? 1} skill or tool`,
+          label: `Choose ${c.count ?? 1} skill or tool proficiencies`,
           domain: 'skills',
           count: c.count ?? 1,
         })
@@ -298,7 +551,8 @@ export function deriveClassicBackgroundSetupSteps(
 /** True if the feat requires follow-up selections after being chosen. */
 export function hasFeatOptions(feat: Feat5e, fixedClassic = false): boolean {
   return (
-    (fixedClassic && !!getClassicBackgroundSetupRule(feat)) ||
+    ((fixedClassic || isRuneShaperFeat(feat.name, feat.source)) &&
+      !!getClassicBackgroundSetupRule(feat)) ||
     deriveFeatOptionSteps(feat).length > 0
   )
 }
@@ -310,7 +564,21 @@ export function hasFeatOptions(feat: Feat5e, fixedClassic = false): boolean {
 export function deriveSpellStepsForClass(
   feat: Feat5e,
   className: string,
-): Array<{ count: number; chooseFilter: string; label: string }> {
+): Array<Omit<Extract<FeatOptionStep, { kind: 'spells' }>, 'kind'>> {
+  if (getCoreFeatSpellKind(feat) || hasAlignmentFeatSpellLists(feat)) {
+    const rule = getCoreFeatSpellRule(feat)
+    if (!rule || !('lists' in rule)) return []
+    const list = rule.lists.find(({ label }) => label === className)
+    return (list?.spellChoices ?? []).map((choice) => {
+      const chooseFilter = formatCoreFeatSpellFilter(choice)
+      return {
+        count: choice.count,
+        chooseFilter,
+        label: spellStepLabel(choice.count, chooseFilter),
+        requireUniquePrinting: true,
+      }
+    })
+  }
   const additionalSpells = feat.additionalSpells as FeatAdditionalSpellEntry[] | undefined
   if (!Array.isArray(additionalSpells)) return []
   const entry = additionalSpells.find((e) => e.name === className)

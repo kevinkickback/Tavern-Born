@@ -12,6 +12,7 @@ import { useSpellProfileMutations } from '@/hooks/character/useSpellProfileMutat
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
 import { useRetainedToolProficiencyPools } from '@/hooks/data/useGameData'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
+import { isArcanaCastingFeat } from '@/lib/5etools/arcanaFeatSpellRules'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { resolveSpellReference } from '@/lib/5etools/spellResolvers'
 import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
@@ -27,6 +28,7 @@ import {
   isExactOriginFeatChoice,
 } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeKey } from '@/lib/provenance/normalization'
+import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
 import { NativeRacialSpellControls } from '@/pages/spells/components/NativeRacialSpellControls'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -92,7 +94,14 @@ export function CreatorChoices({
         : [],
     [laterOriginDraft],
   )
-  const featActions = useFeatProvenanceMutations(readAdditionalSkills)
+  const readAdditionalTools = useCallback(
+    (draft: Character, feats: readonly Feat5e[]) =>
+      laterOriginDraft
+        ? getCreatorRaceProficiencyReader(draft, laterOriginDraft, feats)('tools')
+        : [],
+    [laterOriginDraft],
+  )
+  const featActions = useFeatProvenanceMutations(readAdditionalSkills, readAdditionalTools)
   const confirmLanguage = useLanguageChoiceMutations()
   const profiles = context?.character.spells.spellProfiles ?? []
   const spellActions = useSpellProfileMutations(profiles)
@@ -163,9 +172,17 @@ export function CreatorChoices({
   )
   const featPool =
     openingFeat &&
-    resolveCurrentOriginFeatChoicePool(rules.feats, openingFeat, character, rules.backgrounds)
+    resolveCurrentOriginFeatChoicePool(
+      rules.feats,
+      openingFeat,
+      character,
+      rules.backgrounds,
+      rules.races,
+    )
   const activeFeat =
-    openingFeat && isExactOriginFeatChoice(openingFeat) && !featPool?.eligibleFeats.length
+    openingFeat &&
+    (isExactOriginFeatChoice(openingFeat) || isRevisedHumanFeatAddress(openingFeat)) &&
+    !featPool?.eligibleFeats.length
       ? undefined
       : openingFeat
   const snapshot = buildPrerequisiteSnapshot({
@@ -188,6 +205,18 @@ export function CreatorChoices({
     if (store.getState().activeCharacter !== character) return
     featActions.editFeatWithOptions(target, options, { ...options, spells }, rules.spells)
   }
+  const saveFeatOptions = (values: FeatOptionSelections) => {
+    if (
+      featOptions &&
+      featActions.editFeatWithOptions(
+        featOptions.target,
+        featOptions.options ?? {},
+        values,
+        rules.spells,
+      )
+    )
+      setFeatOptions(undefined)
+  }
 
   return (
     <div className="min-w-0">
@@ -197,10 +226,16 @@ export function CreatorChoices({
         const owner = `${sourceTag.sourceName}${sourceTag.sourceRef ? ` (${sourceTag.sourceRef})` : ''}`
         if (domain === 'feats') {
           const existing = getFeatChoiceSelectedRefs(choice)[0]
-          const exactPool = isExactOriginFeatChoice(choice)
-            ? resolveCurrentOriginFeatChoicePool(rules.feats, choice, character, rules.backgrounds)
-                .eligibleFeats
-            : undefined
+          const exactPool =
+            isExactOriginFeatChoice(choice) || isRevisedHumanFeatAddress(choice)
+              ? resolveCurrentOriginFeatChoicePool(
+                  rules.feats,
+                  choice,
+                  character,
+                  rules.backgrounds,
+                  rules.races,
+                ).eligibleFeats
+              : undefined
           const selectedRules =
             existing &&
             (exactPool ?? rules.feats).find(
@@ -302,6 +337,8 @@ export function CreatorChoices({
                       target,
                       selectedRules,
                       rules.feats,
+                      context.classChoices.catalogs,
+                      context.lookups.primary,
                     ).complete))
               }
             >
@@ -310,7 +347,10 @@ export function CreatorChoices({
                   spells={options?.spells}
                   resolveDetails={spellDetails}
                   onChange={
-                    !hideSpellTagRemoval && target && options
+                    !hideSpellTagRemoval &&
+                    target &&
+                    options &&
+                    !isArcanaCastingFeat(target.name, target.source)
                       ? (spells) => replaceFeatSpells(target, options, spells)
                       : undefined
                   }
@@ -451,7 +491,7 @@ export function CreatorChoices({
             variant="outline"
             onClick={() => setFeatOptions({ feat, target: owner.target, options: owner.options })}
           >
-            {owner.options ? 'Edit feat options' : 'Complete setup'}
+            {Object.keys(options ?? {}).length ? 'Edit feat options' : 'Complete setup'}
           </Button>
         )
         return (
@@ -475,7 +515,7 @@ export function CreatorChoices({
               spells={options?.spells}
               resolveDetails={spellDetails}
               onChange={
-                !hideSpellTagRemoval && options
+                !hideSpellTagRemoval && options && !isArcanaCastingFeat(feat.name, feat.source)
                   ? (spells) => replaceFeatSpells(owner.target, options, spells)
                   : undefined
               }
@@ -554,21 +594,15 @@ export function CreatorChoices({
             featOptions.target.grantVariant,
           )}
           proficientSkillNames={context.character.proficiencies.skills}
+          additionalProficientToolNames={
+            laterOriginDraft ? readAdditionalTools(character, rules.feats) : undefined
+          }
           additionalProficientSkillNames={
             laterOriginDraft ? readAdditionalSkills(character, rules.feats) : undefined
           }
           onDismiss={() => setFeatOptions(undefined)}
-          onFinish={(values) => {
-            if (
-              featActions.editFeatWithOptions(
-                featOptions.target,
-                featOptions.options ?? {},
-                values,
-                rules.spells,
-              )
-            )
-              setFeatOptions(undefined)
-          }}
+          onClear={featOptions.options ? () => saveFeatOptions({}) : undefined}
+          onFinish={saveFeatOptions}
         />
       )}
       {activeSpell && spellChoice && (

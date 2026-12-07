@@ -1,3 +1,4 @@
+import { formatSpellReference, getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { getHitPointLevelKey } from '@/lib/characterUtils'
 import type {
   Character,
@@ -6,6 +7,8 @@ import type {
   HitPointGain,
 } from '@/types/character'
 import type { PendingPlayerHistoryEntry, RuntimeHistoryChange } from '@/types/characterHistory'
+import { isPlainSpellReference } from './managedClassSpellIdentity'
+import type { QuickRitual } from './quickRitual'
 
 function recordRuntimeChanges(changes: RuntimeHistoryChange[]): PendingPlayerHistoryEntry[] {
   if (!changes.length) return []
@@ -18,6 +21,36 @@ function recordRuntimeChanges(changes: RuntimeHistoryChange[]): PendingPlayerHis
     at,
     operationId,
   }))
+}
+
+export function changeQuickRitualUse(
+  character: Character,
+  ritual: QuickRitual,
+  reference?: string,
+) {
+  const before = character.quickRitualUsed === true
+  const after = reference !== undefined
+  if (ritual.used !== before || before === after) return { patch: {}, events: [] }
+  const chosen =
+    reference && isPlainSpellReference(reference)
+      ? ritual.spells.find(
+          ({ name, source }) =>
+            getSpellReferenceKey(name, source) === getSpellReferenceKey(reference),
+        )
+      : undefined
+  if (after && !chosen) throw new RangeError('Choose a currently prepared ritual spell.')
+  return {
+    patch: { quickRitualUsed: after ? (true as const) : undefined },
+    events: recordRuntimeChanges([
+      {
+        kind: 'quick-ritual',
+        ownerLabel: 'Quick Ritual',
+        before,
+        after,
+        ...(chosen && { spell: formatSpellReference(chosen.name, chosen.source) }),
+      },
+    ]),
+  }
 }
 
 function adjustmentValue(adjustment?: HitPointAdjustment) {

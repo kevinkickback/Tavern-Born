@@ -126,10 +126,11 @@ async function exportTemplate(page: Page, template: TemplateCase, outputDirector
     await page.getByRole('option', { name: 'Names only', exact: true }).click()
     await dialog.getByRole('combobox', { name: 'Long text & extra entries' }).click()
     await page.getByRole('option', { name: 'Shorten with ellipsis', exact: true }).click()
-    await dialog.getByRole('button', { name: /^Attacks/ }).click()
-    await expect(dialog.getByRole('region', { name: 'Attacks' })).toBeVisible()
+    const attacks = dialog.getByRole('region', { name: 'Weapons & Damage Cantrips', exact: true })
+    await dialog.getByRole('button', { name: /^Weapons & Damage Cantrips/ }).click()
+    await expect(attacks).toBeVisible()
     await dialog.getByRole('button', { name: /^Spells/ }).click()
-    await expect(dialog.getByRole('region', { name: 'Attacks' })).toHaveCount(0)
+    await expect(attacks).toHaveCount(0)
     await dialog.getByRole('button', { name: /^Spells/ }).click()
     await page.screenshot({
       path: path.join(outputDirectory, 'pdf-settings-compact.png'),

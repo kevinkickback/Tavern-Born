@@ -6,6 +6,16 @@ import { parseAdditionalSpellBlocks, parseAdditionalSpellFilter } from './additi
 import { splitInlineTagSegments } from './inlineTagSegments'
 import { asArray, asObject } from './parsers/shared'
 
+const revisedCantripPool = Symbol('revised Strixhaven cantrip references')
+type RevisedStrixhavenFeat = Feat5e & { [revisedCantripPool]?: (reference: string) => string }
+
+export function projectStrixhavenCantripReprints(
+  feat: Feat5e,
+  revised: NonNullable<RevisedStrixhavenFeat[typeof revisedCantripPool]>,
+): RevisedStrixhavenFeat {
+  return { ...feat, [revisedCantripPool]: revised }
+}
+
 export function isStrixhavenInitiate(name?: string, source?: string) {
   return (
     normalizeOwnerIdentity(name) === 'strixhaven initiate' &&
@@ -111,7 +121,13 @@ export function getStrixhavenSpellRule(feat: Feat5e, variant?: string) {
     return {
       variantLabel: label,
       abilityOptions: blocks[0].abilityOptions ?? [],
-      cantrips: { count: referenceRows[0].length, level: 0, pool },
+      cantrips: {
+        count: referenceRows[0].length,
+        level: 0,
+        pool: pool.map(
+          (feat as RevisedStrixhavenFeat)[revisedCantripPool] ?? ((reference) => reference),
+        ),
+      },
       limited: blocks[0].choices[0],
       slotCasting: true,
     }

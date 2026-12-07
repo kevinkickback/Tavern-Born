@@ -2,7 +2,9 @@ import { Heart, Scroll, Sword, Users } from '@phosphor-icons/react'
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { useStore } from 'zustand'
+import { ArcaneWarriorReplacementFields } from '@/components/character/ArcaneWarriorReplacementFields'
 import { ClassToAddSelect } from '@/components/character/ClassToAddSelect'
+import { FeatLevelUpReplacementFields } from '@/components/character/FeatLevelUpReplacementFields'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -40,14 +42,21 @@ import {
   rollDie,
 } from '@/lib/calculations/gameRules'
 import { isSubclassEligible } from '@/lib/calculations/subclassEligibility'
+import { getArcaneWarriorReplacementOptions } from '@/lib/character/arcanaFeatCasting'
 import { captureProgressionHistory } from '@/lib/character/characterProgressionHistory'
 import { advanceClassLevel } from '@/lib/character/commands/advanceClassLevel'
+import type { ArcaneWarriorReplacementRequest } from '@/lib/character/commands/arcaneWarriorReplacement'
 import {
   getClassProgressionRestriction,
   selectSubclass,
 } from '@/lib/character/commands/classCommands'
 import type { CharacterCommandResult } from '@/lib/character/commands/commandResult'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import type { FeatLevelUpReplacementRequest } from '@/lib/character/commands/featLevelUpReplacement'
+import {
+  getFeatLevelUpReplacementChoices,
+  isFeatLevelUpReplacementComplete,
+} from '@/lib/character/commands/featLevelUpReplacement'
 import {
   getMysticDisciplineReplacementOptions,
   getMysticDisciplineSlotKey,
@@ -189,6 +198,8 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
   const subclassTrigger = useRef<HTMLButtonElement>(null)
   const [disciplineFrom, setDisciplineFrom] = useState('')
   const [disciplineTo, setDisciplineTo] = useState('')
+  const [arcaneReplacement, setArcaneReplacement] = useState<ArcaneWarriorReplacementRequest>()
+  const [featReplacements, setFeatReplacements] = useState<FeatLevelUpReplacementRequest[]>([])
   const rollId = useId()
   const gainsId = useId()
   const ignoreRequirementsId = useId()
@@ -254,13 +265,36 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
         : undefined,
     [before, character, mode, selected],
   )
+  const cantripOptions = useMemo(
+    () =>
+      character && before
+        ? getArcaneWarriorReplacementOptions(character, before.lookups.primary)
+        : [],
+    [before, character],
+  )
+  const featReplacementOptions = useMemo(
+    () =>
+      character && before && selected
+        ? getFeatLevelUpReplacementChoices(character, before.lookups.primary, {
+            className: selected.entry.name,
+            classSource: selected.entry.source,
+            classLevel: selected.entry.levels + 1,
+          })
+        : [],
+    [before, character, selected],
+  )
   const outgoing = disciplines?.outgoing.find(
     (slot) => getMysticDisciplineSlotKey(slot) === disciplineFrom,
   )
   const incoming = disciplines?.incoming.find(
     (row) => getPsionicKey(row.name, row.source) === disciplineTo,
   )
-  const replacementReady = !disciplineFrom || !!(outgoing?.current.source && incoming)
+  const replacementReady =
+    (!disciplineFrom || !!(outgoing?.current.source && incoming)) &&
+    (!arcaneReplacement || !!arcaneReplacement.to) &&
+    featReplacements.every((request) =>
+      isFeatLevelUpReplacementComplete(request, featReplacementOptions),
+    )
   const draft = useMemo(() => {
     if (
       !character ||
@@ -297,6 +331,8 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
         },
         before,
         replacement,
+        arcaneReplacement?.to ? arcaneReplacement : undefined,
+        featReplacements.filter(({ to }) => !!to),
       )
       const leveled = applyCharacterCommandResult(character, gain)
       const progression = getCharacterClassEntries(leveled)
@@ -407,6 +443,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
       }
     }
   }, [
+    arcaneReplacement,
     atLevelCap,
     before,
     character,
@@ -415,6 +452,7 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
     gainMethod,
     hitDie,
     invalidated,
+    featReplacements,
     incoming,
     raw,
     outgoing,
@@ -432,6 +470,8 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
           preview.selectedSubclass && getSubclassSelectionKey(preview.selectedSubclass),
           disciplineFrom,
           disciplineTo,
+          arcaneReplacement,
+          featReplacements,
         ])
       : undefined
   const editor =
@@ -472,6 +512,8 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
     setSubclass('')
     setDisciplineFrom('')
     setDisciplineTo('')
+    setArcaneReplacement(undefined)
+    setFeatReplacements([])
   }
 
   const nextStep = () => {
@@ -747,9 +789,33 @@ export default function GuidedLevelUpWizard({ onClose }: { onClose: () => void }
                   />
                 </div>
               )}
+              {selected && cantripOptions.length > 0 && (
+                <GuidedLevelUpItem
+                  title="Arcane Warrior cantrip"
+                  summary={
+                    <ArcaneWarriorReplacementFields
+                      options={cantripOptions}
+                      value={arcaneReplacement}
+                      onChange={setArcaneReplacement}
+                    />
+                  }
+                />
+              )}
+              {selected && featReplacementOptions.length > 0 && (
+                <GuidedLevelUpItem
+                  title="Feat replacements"
+                  summary={
+                    <FeatLevelUpReplacementFields
+                      options={featReplacementOptions}
+                      value={featReplacements}
+                      onChange={setFeatReplacements}
+                    />
+                  }
+                />
+              )}
               {editingSession && editKey !== editingSession.key && (
                 <p className="shrink-0 text-xs text-muted-foreground">
-                  Continuing with a different class or discipline starts a new set of choices.
+                  Continuing with a different class or replacement starts a new set of choices.
                 </p>
               )}
             </div>

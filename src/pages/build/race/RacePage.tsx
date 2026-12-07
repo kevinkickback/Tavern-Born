@@ -53,7 +53,7 @@ import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { featCategoryToFull } from '@/lib/5etools/classData'
 import { hasFeatOptions } from '@/lib/5etools/parsers/featOptions'
 import { getAsiDisplay } from '@/lib/calculations/abilityScoreDisplay'
-import { resolveFeatChoicePool } from '@/lib/calculations/featChoices'
+import { resolveCurrentOriginFeatChoicePool } from '@/lib/calculations/featChoices'
 import { getOtherRaceAbilityChoices } from '@/lib/calculations/originAbilityChoices'
 import { normalizeRaceSelectionForOriginSystem } from '@/lib/calculations/originSystem'
 import { buildPrerequisiteSnapshot } from '@/lib/calculations/prerequisites'
@@ -81,6 +81,7 @@ import {
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import { isSelectedRaceOwner } from '@/lib/provenance/raceOwnership'
+import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIdentity'
 import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
 import { useCharacterStore } from '@/store/characterStore'
@@ -98,7 +99,8 @@ export function BuildRacePage() {
   const { races, feats, spells, sources } = rules
   const { applyRaceSelection, applySubraceChange, applyRaceAsiChoices, applyRaceAsiDistribution } =
     useRaceProvenanceMutations()
-  const { resolveFeatChoiceSelection, editFeatWithOptions } = useFeatProvenanceMutations()
+  const { resolveFeatChoiceSelection, removeFeatChoiceSelection, editFeatWithOptions } =
+    useFeatProvenanceMutations()
   const { ledger } = useProvenanceLedger()
   const [raceSearch, setRaceSearch] = useState('')
   const [leftCollapsed, setLeftCollapsed] = useState(false)
@@ -229,9 +231,15 @@ export function BuildRacePage() {
   )
 
   const { eligibleFeats: featModalFeats, initialFilters: featModalInitialFilters } = useMemo(() => {
-    if (!activeFeatChoice) return { eligibleFeats: [], initialFilters: undefined }
-    return resolveFeatChoicePool(feats as Feat5e[], activeFeatChoice.optionPool)
-  }, [activeFeatChoice, feats])
+    if (!activeFeatChoice || !character) return { eligibleFeats: [], initialFilters: undefined }
+    return resolveCurrentOriginFeatChoicePool(
+      feats as Feat5e[],
+      activeFeatChoice,
+      character,
+      rules.backgrounds,
+      rules.races,
+    )
+  }, [activeFeatChoice, character, feats, rules.backgrounds, rules.races])
   const featModalSelectedIds = useMemo(() => {
     if (!activeFeatChoice) return []
     const selected = getFeatChoiceSelectedRefs(activeFeatChoice)[0]
@@ -263,7 +271,8 @@ export function BuildRacePage() {
         setActiveFeatChoiceId(null)
         return
       }
-      resolveFeatChoiceSelection(activeFeatChoiceId, { name: feat.name, source: feat.source })
+      if (!resolveFeatChoiceSelection(activeFeatChoiceId, { name: feat.name, source: feat.source }))
+        return
       setActiveFeatChoiceId(null)
       if (hasFeatOptions(feat)) {
         setOptionsPendingFeat({ target: { ...feat, provenanceChoiceId: activeFeatChoiceId } })
@@ -470,6 +479,16 @@ export function BuildRacePage() {
                   {selectedRaceFeatChoices.map((choice) => {
                     const selectedRef = getFeatChoiceSelectedRefs(choice)[0]
                     const isResolved = !!selectedRef
+                    const human = isRevisedHumanFeatAddress(choice)
+                    const eligible = human
+                      ? resolveCurrentOriginFeatChoicePool(
+                          feats as Feat5e[],
+                          choice,
+                          character,
+                          rules.backgrounds,
+                          rules.races,
+                        ).eligibleFeats
+                      : (feats as Feat5e[])
                     const hasLoadedOwner =
                       choice.sourceTag.sourceType === 'race'
                         ? Boolean(selectedRace)
@@ -479,7 +498,7 @@ export function BuildRacePage() {
                       .map((option) => featCategoryToFull(option.replace('category:', '')))
                       .join(', ')
                     const resolvedFeat = selectedRef?.source?.trim()
-                      ? (feats as Feat5e[]).find(
+                      ? eligible.find(
                           (feat) => getFeatSelectionKey(feat) === getFeatSelectionKey(selectedRef),
                         )
                       : undefined
@@ -490,6 +509,19 @@ export function BuildRacePage() {
                           <>
                             <CreatorChoicePill
                               description={selectedRef?.source}
+                              remove={
+                                human && selectedRef
+                                  ? {
+                                      label: `Remove ${selectedRef.name}`,
+                                      onClick: () =>
+                                        removeFeatChoiceSelection(
+                                          choice.id,
+                                          selectedRef.name,
+                                          selectedRef.source,
+                                        ),
+                                    }
+                                  : undefined
+                              }
                               action={
                                 resolvedFeat
                                   ? {
@@ -511,6 +543,7 @@ export function BuildRacePage() {
                               size="sm"
                               variant="ghost"
                               className="h-8 px-2 text-xs"
+                              disabled={human && !eligible.length}
                               onClick={() => setActiveFeatChoiceId(choice.id)}
                             >
                               Change feat
@@ -536,6 +569,7 @@ export function BuildRacePage() {
                             size="sm"
                             variant="outline"
                             className="h-8 gap-1.5 text-xs"
+                            disabled={human && !eligible.length}
                             onClick={() => setActiveFeatChoiceId(choice.id)}
                           >
                             <Star className="size-3.5" weight="duotone" />

@@ -29,6 +29,7 @@ import {
   type InvocationCantripsByOwner,
   isRevisedInvocationPoolId,
 } from '@/lib/5etools/warlockInvocationCantripSource'
+import { isInvocationPool } from '@/lib/character/atWillInvocationRules'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
 import { getEffectiveClassChoiceSelections } from '@/lib/character/classChoiceActivity'
 import { getFeatureOwnerKey, getInvocationCantripLabel } from '@/lib/character/classChoiceIdentity'
@@ -49,6 +50,7 @@ import {
 } from '@/lib/character/classProficiencySelections'
 import { applyClassChoiceSelectionCommand } from '@/lib/character/commands/classChoiceCommands'
 import { getCompanionSelectionStates } from '@/lib/character/companionSelections'
+import { getFeatInvocationKeys } from '@/lib/character/eldritchAdept'
 import {
   hasFavoredEnemyRecovery,
   isFavoredEnemySetupComplete,
@@ -77,7 +79,9 @@ import {
 import { getOptionalClassPoolSelectionSection } from '@/lib/character/optionalClassAdoptionRules'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { getOptionalPoolSelectionHandle } from '@/lib/character/optionalClassPoolSelections'
+import { getOptionalFeatureFollowUp } from '@/lib/character/optionalFeatureChoices'
 import { getSubclassConfigurations } from '@/lib/character/subclassConfigurations'
+import { getInvocationOwnershipKey } from '@/lib/character/warlockInvocationChoices'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Class5e, Race5e, Subclass5e } from '@/types/5etools'
@@ -290,13 +294,23 @@ export function useClassChoiceController({
       ),
     [choices, recoveries],
   )
+  const featInvocations = useMemo(
+    () =>
+      character && choices.some(isInvocationPool)
+        ? getFeatInvocationKeys(character, {
+            ...catalogs,
+            featExpertiseFeats: catalogs.feats,
+          })
+        : undefined,
+    [character, choices, catalogs],
+  )
   const optionViewsByChoiceId = useMemo(
     () =>
       new Map(
         choices.map((choice) => {
           const selected = persistedSelectionByChoiceId.get(choice.id)?.selected ?? []
           const state = featureOptionStates.find((entry) => entry.selection.choiceId === choice.id)
-          const views =
+          const baseViews =
             state?.options ??
             scopeFavoredEnemyOptions(
               choice,
@@ -314,6 +328,18 @@ export function useClassChoiceController({
               ),
               character?.classChoiceSelections ?? [],
             )
+          const views =
+            featInvocations?.size && isInvocationPool(choice)
+              ? baseViews.map((view) =>
+                  featInvocations.has(getInvocationOwnershipKey(view.reference))
+                    ? {
+                        ...view,
+                        availability: 'retained' as const,
+                        unavailableReason: 'Already learned through a feat.',
+                      }
+                    : view,
+                )
+              : baseViews
           return [
             choice.id,
             state
@@ -345,6 +371,7 @@ export function useClassChoiceController({
       featureOptionStates,
       character,
       knownWarlockCantrips,
+      featInvocations,
     ],
   )
   const selectionByChoiceId = persistedSelectionByChoiceId
@@ -558,7 +585,7 @@ export function useClassChoiceController({
       }),
     ),
   ]
-  const activeOptionViews =
+  const filteredOptionViews =
     otherGainKeys.size || unplacedKeys.size || activeGainLevel !== undefined
       ? allActiveOptionViews
           .filter((view) =>
@@ -587,6 +614,25 @@ export function useClassChoiceController({
                 : view,
           )
       : allActiveOptionViews
+  const activeOptionViews: ClassChoiceOptionView[] = filteredOptionViews.map((view) => {
+    const { name, source, entityType } = view.reference
+    if (!character || activeRemovalOnly || entityType !== 'optionalFeature' || !source) return view
+    const followUp = getOptionalFeatureFollowUp(
+      character,
+      `${name}|${source}`,
+      resolvedCatalogs,
+      'maneuver',
+    )
+    if (followUp?.kind !== 'maneuver') return view
+    const saved = activeSavedOptions.find(
+      (row) => getClassChoiceOptionKey(row) === getClassChoiceOptionKey(view.reference),
+    )
+    return {
+      ...view,
+      followUp,
+      reference: { ...view.reference, optionalFeatureFollowUp: saved?.optionalFeatureFollowUp },
+    }
+  })
   const activeOptionKeys = new Set(
     activeOptionViews.map(
       (option) => option.selectionKey ?? getClassChoiceOptionKey(option.reference),
@@ -708,7 +754,19 @@ export function useClassChoiceController({
       }
       selected = selected.flatMap((view) => {
         const live = currentViews.get(getClassChoiceOptionKey(view.reference))
-        return live ? [live] : []
+        return live
+          ? [
+              {
+                ...live,
+                reference: live.followUp
+                  ? {
+                      ...live.reference,
+                      optionalFeatureFollowUp: view.reference.optionalFeatureFollowUp,
+                    }
+                  : live.reference,
+              },
+            ]
+          : []
       })
     }
     const confirmedSelections = getConfirmedSelections(selected)
@@ -720,9 +778,15 @@ export function useClassChoiceController({
         (current.kind !== 'creature' ||
           !previousKeys.size ||
           companionStates.some((state) => state.selection.choiceId === current.id)) &&
-        confirmedSelections.every((option) =>
-          previousKeys.has(getClassChoiceOptionKey(option.reference)),
-        )
+        confirmedSelections.every(({ reference }) => {
+          const key = getClassChoiceOptionKey(reference)
+          const prior = activeSavedOptions.find((row) => getClassChoiceOptionKey(row) === key)
+          return (
+            previousKeys.has(key) &&
+            JSON.stringify(prior?.optionalFeatureFollowUp) ===
+              JSON.stringify(reference.optionalFeatureFollowUp)
+          )
+        })
       if (!unchanged) {
         applyClassChoiceSelection(
           current,

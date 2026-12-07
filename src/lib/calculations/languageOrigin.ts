@@ -106,3 +106,22 @@ export function ensureOriginLanguageBaseline(
   result = addChoicePlaceholder(result, buildOriginLanguageChoice())
   return result
 }
+
+/** Carry the fixed origin grant into the sheet and the independent language choice pool. */
+export function materializeOriginLanguages(
+  languages: string[],
+  ledger: ProvenanceLedger,
+  originSystem: OriginSystem,
+): string[] {
+  if (originSystem !== '2024' || languages.some(isCommonLanguage)) return languages
+  const key = normalizeKey(ORIGIN_2024_BASE_LANGUAGE)
+  const granted = ledger.proficiencies.languages[key]?.some(
+    (tag) =>
+      tag.grantType === 'fixed' &&
+      is2024OriginLanguageTag(tag) &&
+      !tag.sourceRef &&
+      !tag.grantSource &&
+      !tag.grantVariant,
+  )
+  return granted ? [...languages, key] : languages
+}

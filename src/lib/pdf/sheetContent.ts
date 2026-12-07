@@ -63,7 +63,13 @@ const spellLevel = (row: CharacterSheetSpellRow) =>
   row.level === 'C' ? 'Cantrip' : `Level ${row.level || '?'}`
 
 const spellStatus = (row: CharacterSheetSpellRow) =>
-  row.prepared ? 'Ready' : row.castOnly ? 'Feature cast' : 'Unprepared'
+  row.prepared
+    ? 'Ready'
+    : row.castOnly
+      ? 'Feature cast'
+      : row.allowsSpellSlots
+        ? 'Known'
+        : 'Unprepared'
 
 function formatSheetSpellOverflow(row: CharacterSheetSpellRow) {
   return [
@@ -170,16 +176,23 @@ export function planSheetContent(
   }
   const weaponRows = select(
     'weapons',
-    'Attacks',
-    [...vm.weaponRows].sort((a, b) => Number(b.active !== false) - Number(a.active !== false)),
+    template.id === '2024-official' ? 'Weapons & Damage Cantrips' : 'Attacks',
+    [
+      ...vm.weaponRows,
+      ...(template.id === '2024-official' ? (vm.damageCantripRows ?? []) : []),
+    ].sort((a, b) => Number(b.active !== false) - Number(a.active !== false)),
     capacity.weapons,
     (row, index) => ({
       id: row.id ?? `${row.name}:${index}`,
       name: row.name,
-      detail: row.active === false ? 'Not equipped' : 'Equipped / active',
+      detail: row.cantripCaster
+        ? `${row.cantripCaster} · ${row.attackBonus}`
+        : row.active === false
+          ? 'Not equipped'
+          : 'Equipped / active',
       text: [
         row.name,
-        `Attack ${row.attackBonus}`,
+        row.attackBonus.startsWith('DC ') ? row.attackBonus : `Attack ${row.attackBonus}`,
         `${row.damage} ${row.damageType}`,
         row.range,
         row.notes,
@@ -190,7 +203,9 @@ export function planSheetContent(
     }),
   )
   const spellRows = [...vm.spellRows].sort(
-    (a, b) => Number(b.prepared || b.castOnly) - Number(a.prepared || a.castOnly),
+    (a, b) =>
+      Number(!!(b.prepared || b.castOnly || b.allowsSpellSlots)) -
+      Number(!!(a.prepared || a.castOnly || a.allowsSpellSlots)),
   )
   if (combined) {
     const names = new Set<string>()
@@ -219,7 +234,13 @@ export function planSheetContent(
       text: formatSheetSpellOverflow(row),
     }),
     (row) =>
-      combined || !builtInSpells || row.prepared || row.castOnly || row.level === 'C' || !row.level,
+      combined ||
+      !builtInSpells ||
+      row.prepared ||
+      row.castOnly ||
+      row.allowsSpellSlots ||
+      row.level === 'C' ||
+      !row.level,
   )
   let actions = vm.actions
   let feats = vm.feats
@@ -422,6 +443,7 @@ export function planSheetContent(
     viewModel: {
       ...vm,
       weaponRows,
+      damageCantripRows: undefined,
       actions,
       feats,
       magicItems,

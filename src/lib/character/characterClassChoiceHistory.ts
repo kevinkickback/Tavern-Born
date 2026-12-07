@@ -46,7 +46,11 @@ export function classChoiceHistoryAddress(event: PendingPlayerHistoryEntry) {
 const ownerLabel = (owner: ChoiceOwner) => owner.subclassName ?? owner.className
 
 const optionKey = (option: CharacterClassChoiceOption) =>
-  JSON.stringify([option.slotLevel, getClassChoiceOptionKey(option)])
+  JSON.stringify([
+    option.slotLevel,
+    getClassChoiceOptionKey(option),
+    option.optionalFeatureFollowUp,
+  ])
 
 function value(selection?: CharacterClassChoiceSelection): ClassChoiceHistoryValue | null {
   if (!selection) return null
@@ -54,16 +58,27 @@ function value(selection?: CharacterClassChoiceSelection): ClassChoiceHistoryVal
   if (!selected.length && !favoredEnemy && !proficiencyAtGain) return null
   return {
     selected: selected
-      .map(({ entityType, name, source, ref, invocationCantrip, slotLevel }) => ({
-        entityType,
-        name,
-        slotLevel,
-        ...(source && { source }),
-        ...(ref && { ref }),
-        ...(invocationCantrip && {
-          invocationCantrip: { name: invocationCantrip.name, source: invocationCantrip.source },
+      .map(
+        ({
+          entityType,
+          name,
+          source,
+          ref,
+          invocationCantrip,
+          slotLevel,
+          optionalFeatureFollowUp,
+        }) => ({
+          entityType,
+          name,
+          slotLevel,
+          ...(source && { source }),
+          ...(ref && { ref }),
+          ...(optionalFeatureFollowUp && { optionalFeatureFollowUp }),
+          ...(invocationCantrip && {
+            invocationCantrip: { name: invocationCantrip.name, source: invocationCantrip.source },
+          }),
         }),
-      }))
+      )
       .sort((a, b) => optionKey(a).localeCompare(optionKey(b))),
     ...(favoredEnemy && { favoredEnemy }),
     ...(proficiencyAtGain && { proficiencyAtGain }),

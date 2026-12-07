@@ -9,7 +9,11 @@ import { deriveFeatOptionSteps, hasFeatOptions } from '@/lib/5etools/parsers/fea
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { buildFeatModalFeats } from '@/lib/calculations/featChoices'
 import { getAbilityScoreCap } from '@/lib/calculations/gameRules'
-import { buildPrerequisiteSnapshot, checkAllPrerequisites } from '@/lib/calculations/prerequisites'
+import {
+  buildPrerequisiteSnapshot,
+  checkAllPrerequisites,
+  hasStrictFeatPrerequisite,
+} from '@/lib/calculations/prerequisites'
 import { getFeatOptionOwnerKey } from '@/lib/character/commands/featCommandIdentity'
 import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
 import {
@@ -27,9 +31,13 @@ import {
 } from '@/lib/character/epicBoonSlots'
 import { getFeatPrerequisiteEvidence } from '@/lib/character/featPrerequisiteEvidence'
 import { getFeatSetupOwners } from '@/lib/character/featSetupOwners'
-import { getRevisedClassFeatSlot } from '@/lib/character/revisedClassFeatSlot'
+import {
+  getClassFeatAcquisitionProgression,
+  getRevisedClassFeatSlot,
+} from '@/lib/character/revisedClassFeatSlot'
+import { getRevisedMagicInitiateLists } from '@/lib/character/revisedMagicInitiate'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
-import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
+import { getFeatSelectionKey, isRevisedMagicInitiate } from '@/lib/provenance/featSelectionIdentity'
 import {
   applyClassAsiChoice,
   isAsiChoiceForSlot,
@@ -160,6 +168,7 @@ export function useClassAsiFeatController({
     const feat = feats.find((row) => getFeatSelectionKey(row) === getFeatSelectionKey(selected))
     if (!feat || !hasFeatOptions(feat)) return
     setOptionsPendingFeat({
+      ...selected,
       ...feat,
       selectionKind: 'ordinary',
       epicBoon: epicBoonEditContext(character, epicBoonSlot),
@@ -416,47 +425,111 @@ export function useClassAsiFeatController({
     feats,
     remainingAsiChoices,
   ])
+  const classicFeatPrerequisites = useMemo(() => {
+    if (!character || character.originSystem !== '2014' || !calculationContext || !featPickerLevel)
+      return undefined
+    const owner = findClassReference(
+      { name: viewingClass, source: viewingClassSource },
+      character.classProgression,
+    )
+    if (!owner || featPickerLevel > owner.levels) return undefined
+    const { progression, maximumCharacterLevel } = getClassFeatAcquisitionProgression(
+      character,
+      owner,
+      featPickerLevel,
+    )
+    return {
+      ...featPickerSnapshot,
+      progression,
+      maximumCharacterLevel,
+      ...getFeatPrerequisiteEvidence(
+        calculationContext.character,
+        calculationContext.classChoices.catalogs,
+        feats,
+        {
+          progression,
+          maximumLevel: maximumCharacterLevel,
+          originLookups: calculationContext.lookups.primary,
+        },
+      ),
+    }
+  }, [
+    character,
+    calculationContext,
+    viewingClass,
+    viewingClassSource,
+    featPickerLevel,
+    featPickerSnapshot,
+    feats,
+  ])
+  const prerequisiteSnapshotForFeat = (feat: Feat5e) =>
+    (hasStrictFeatPrerequisite(feat.name, feat.source) ? classicFeatPrerequisites : undefined) ??
+    featPickerSnapshot
+
   const featModalFeats = useMemo(() => {
     const counts = new Map<string, number>()
-    if (slot)
-      for (const feat of feats) {
-        const key = getFeatSelectionKey(feat)
-        counts.set(key, (counts.get(key) ?? 0) + 1)
-      }
+    for (const feat of feats) {
+      if (!slot && !hasStrictFeatPrerequisite(feat.name, feat.source)) continue
+      const key = getFeatSelectionKey(feat)
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    const ownerCharacter = epicFeatPicker
+      ? (withoutEpicPick ?? character)
+      : (calculationContext?.character ?? character)
+    const savedInitiateOwner = epicFeatPicker ? (withoutEpicPick ?? character) : character
     const owned = new Set(
-      slot && character
-        ? getFeatSetupOwners(epicFeatPicker ? (withoutEpicPick ?? character) : character, []).map(
-            (owner) => getFeatSelectionKey(owner.target),
-          )
+      ownerCharacter && counts.size
+        ? getFeatSetupOwners(ownerCharacter, []).map((owner) => getFeatSelectionKey(owner.target))
         : [],
     )
     const current = new Set(
       classAsiFeats.filter((feat) => feat.classLevel === featPickerLevel).map(getFeatSelectionKey),
     )
     const available = feats.filter((feat) => {
-      if (!revisedFeatSlot) return isNormallySelectableFeat(feat)
-      if (!slot) return false
       const key = getFeatSelectionKey(feat)
+      if (!revisedFeatSlot) {
+        if (!isNormallySelectableFeat(feat)) return false
+        return (
+          !hasStrictFeatPrerequisite(feat.name, feat.source) ||
+          (!feat.sourceIdentityConflict &&
+            counts.get(key) === 1 &&
+            (current.has(key) || !owned.has(key)))
+        )
+      }
+      if (!slot) return false
+      const openOriginFeat = feat.category === 'O' && !!slot.openFeatCategories
+      const canAcquire = isRevisedMagicInitiate(feat)
+        ? openOriginFeat &&
+          !!savedInitiateOwner &&
+          getRevisedMagicInitiateLists(
+            savedInitiateOwner,
+            feat,
+            calculationContext?.lookups.primary,
+          ).length > 0
+        : !owned.has(key) ||
+          (feat.repeatable === true &&
+            !deriveFeatOptionSteps(feat).some((step) => step.kind === 'spellcastingClass'))
       return (
         !!feat.source?.trim() &&
         feat.sourceIdentityConflict !== true &&
         counts.get(key) === 1 &&
         (!epicFeatPicker || !isEpicBoonAsiFeat(feat)) &&
-        (current.has(key) ||
-          !owned.has(key) ||
-          (feat.repeatable === true &&
-            !deriveFeatOptionSteps(feat).some((step) => step.kind === 'spellcastingClass'))) &&
+        (current.has(key) || canAcquire) &&
         (isNormallySelectableFeat(feat) ||
           (slot.openFeatCategories && (feat.category === 'O' || feat.category === 'EB')))
       )
     })
     if (epicFeatPicker) {
       const ordinaryElsewhere = new Set(withoutEpicPick?.feats.map(getFeatSelectionKey))
-      return available.filter((feat) => !ordinaryElsewhere.has(getFeatSelectionKey(feat)))
+      return available.filter(
+        (feat) => isRevisedMagicInitiate(feat) || !ordinaryElsewhere.has(getFeatSelectionKey(feat)),
+      )
     }
     const merged = buildFeatModalFeats({
       availableFeats: available,
-      selectedFeats: effectiveFeats,
+      selectedFeats: effectiveFeats.filter(
+        (feat) => !isRevisedMagicInitiate(feat) || current.has(getFeatSelectionKey(feat)),
+      ),
       createFallback: (selected) =>
         ({ name: selected.name, source: selected.source, entries: [] }) as Feat5e,
     })
@@ -474,7 +547,9 @@ export function useClassAsiFeatController({
         )
         .map(getFeatSelectionKey),
     )
-    return merged.filter((feat) => !assignedElsewhere.has(getFeatSelectionKey(feat)))
+    return merged.filter(
+      (feat) => isRevisedMagicInitiate(feat) || !assignedElsewhere.has(getFeatSelectionKey(feat)),
+    )
   }, [
     feats,
     effectiveFeats,
@@ -487,6 +562,7 @@ export function useClassAsiFeatController({
     slot,
     epicFeatPicker,
     withoutEpicPick,
+    calculationContext,
   ])
   const featPickerInitialSelectedIds = useMemo(() => {
     if (epicFeatPicker) return epicFeatPicker.feat ? [getFeatSelectionKey(epicFeatPicker.feat)] : []
@@ -566,7 +642,13 @@ export function useClassAsiFeatController({
       }
       const active = editingStore.getState().activeCharacter
       if (active && active !== character && hasFeatOptions(live)) {
+        const saved = active.feats.find(
+          (row) =>
+            getFeatSelectionKey(row) === key &&
+            isClassAsiFeatForSlot(row, viewingClass, viewingClassSource, featPickerLevel),
+        )
         setOptionsPendingFeat({
+          ...saved,
           ...live,
           selectionKind: 'ordinary',
           epicBoon: epicBoonEditContext(active, epicFeatPicker),
@@ -595,19 +677,28 @@ export function useClassAsiFeatController({
       setFeatPickerLevel(null)
       return
     }
-    if (revisedFeatSlot) {
+    if (
+      revisedFeatSlot ||
+      (selected && hasStrictFeatPrerequisite(selected.name, selected.source))
+    ) {
       if (selectedFeats.length > 1) return
       if (selected) {
         const key = getFeatSelectionKey(selected)
         const live = featModalFeats.find((feat) => getFeatSelectionKey(feat) === key)
-        if (!slot || !live || !checkAllPrerequisites(live, featPickerSnapshot).met) {
+        if (
+          (revisedFeatSlot && !slot) ||
+          !live ||
+          !checkAllPrerequisites(live, prerequisiteSnapshotForFeat(live)).met
+        ) {
           toast.info('Review this slot’s feat prerequisites and try again.')
           return
         }
         selectedFeats = [live]
       }
     }
-    const previousKeys = new Set(effectiveFeats.map(getFeatSelectionKey))
+    const previousKeys = new Set(
+      classAsiFeats.filter((feat) => feat.classLevel === featPickerLevel).map(getFeatSelectionKey),
+    )
     const otherFeats = effectiveFeats.filter(
       (feat) => !isClassAsiFeatForSlot(feat, viewingClass, viewingClassSource, featPickerLevel),
     )
@@ -622,7 +713,16 @@ export function useClassAsiFeatController({
     const newlyAdded = selectedFeats.find(
       (feat) => !previousKeys.has(getFeatSelectionKey(feat)) && hasFeatOptions(feat),
     )
-    if (newlyAdded) setOptionsPendingFeat({ ...newlyAdded, selectionKind: 'ordinary' })
+    if (newlyAdded) {
+      const saved = editingStore
+        .getState()
+        .activeCharacter?.feats.find(
+          (row) =>
+            getFeatSelectionKey(row) === getFeatSelectionKey(newlyAdded) &&
+            isClassAsiFeatForSlot(row, viewingClass, viewingClassSource, featPickerLevel),
+        )
+      if (saved) setOptionsPendingFeat({ ...saved, ...newlyAdded, selectionKind: 'ordinary' })
+    }
     setFeatPickerOpen(false)
     setFeatPickerLevel(null)
   }
@@ -722,7 +822,9 @@ export function useClassAsiFeatController({
       epicAsiPicker && epicBoonAsiBefore
         ? { existing: epicAsiPicker.asi?.abilityChanges }
         : undefined,
-    revisedFeatSlot,
+    requireFeatPrerequisites: (feat: Feat5e) =>
+      !!revisedFeatSlot || hasStrictFeatPrerequisite(feat.name, feat.source),
+    prerequisiteSnapshotForFeat,
     totalAsi,
     usedAsi:
       (calculationContext?.character.feats.length ?? character?.feats.length ?? 0) +
