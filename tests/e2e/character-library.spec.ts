@@ -598,7 +598,7 @@ test('startup downloads all incompatible originals in one library backup', async
   const originals = [
     {
       ...previous,
-      schemaVersion: 0,
+      schemaVersion: 15,
       retiredFields: { list: ['preserve', null, false], options: { enabled: true } },
     },
     { id: 'incomplete', schemaVersion: CURRENT_CHARACTER_SCHEMA_VERSION, originalValue: 'é' },

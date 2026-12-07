@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 
 interface UnsupportedCharactersDialogProps {
   count: number
+  hasPreV1Saves: boolean
   onExport: () => void
   onAcknowledge: () => void
   isPending?: boolean
@@ -19,6 +20,7 @@ interface UnsupportedCharactersDialogProps {
 
 export function UnsupportedCharactersDialog({
   count,
+  hasPreV1Saves,
   onExport,
   onAcknowledge,
   isPending = false,
@@ -36,13 +38,15 @@ export function UnsupportedCharactersDialog({
                 Tavern Born removed {count} character{plural} from your list because the save data
                 is incompatible or invalid.
               </p>
-              <p>
-                Support for characters created before v1.0.0 has ended.{' '}
-                <strong className="text-primary">
-                  Character saves created in v1.0.0 or later will work with future versions of
-                  Tavern Born.
-                </strong>
-              </p>
+              {hasPreV1Saves && (
+                <p>
+                  Support for characters created before v1.0.0 has ended.{' '}
+                  <strong className="text-primary">
+                    Character saves created in v1.0.0 or later will work with future versions of
+                    Tavern Born.
+                  </strong>
+                </p>
+              )}
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
