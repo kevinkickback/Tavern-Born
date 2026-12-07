@@ -16,7 +16,6 @@
 
 - **Offline first.** Create characters, browse bundled rules, and export PDFs without an internet connection.
 - **5e (2014) & 5.5e (2024) rulesets.** Choose an edition and sourcebooks for each character.
-- **Guided creation.** Choose a race or species, class, and background, then assign ability scores.
 - **Quick & guided leveling.** Advance or multiclass directly and finish pending choices later, or follow the step-by-step wizard.
 - **Spells and equipment.** Set up spellbooks, prepared spells, and gear.
 - **Character library.** Find, favorite, duplicate, and back up characters.
