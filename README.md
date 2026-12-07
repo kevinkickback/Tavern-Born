@@ -14,14 +14,22 @@
 
 ## ✨ Features
 
-- **Step-by-step character creation** — Race, class, background, and ability scores with source filtering
-- **Level-up wizard** — Multiclassing, ASI/feat selection, automatic feature detection, and fixed, rolled, or manually entered HP gains
-- **Combat stat management** — Track current and temporary HP, lasting HP/AC bonuses or penalties, and optional fixed maximum values from the character header
-- **Spell management** — Class spell lists, preparation, and multiclass slot calculation
-- **Equipment & inventory** — Item management with encumbrance tracking
-- **Multiple ability score methods** — Point Buy, Standard Array, Rolling, or Manual Entry
-- **Character rules and details** — Review rules and sources after creation, manage portraits and characteristics, and track conditions and exhaustion
-- **PDF export** — Generate a printable character sheet as a PDF
+### Build and advance a character
+
+- **Choose rules per character.** Play with 5e (2014) or 5.5e (2024) with included SRD material and optional 5etools-compatible data you supply. Revised characters can use Origin feats and Weapon Mastery where their choices grant them.
+- **Create a character step by step.** Pick a race or species, class, and background, then set ability scores with point buy, standard array, or manual entry for rolled or custom scores.
+- **Plan the next level.** Preview class gains before leveling up or multiclassing. Choose subclasses, feats, and ability score improvements when they become available. Use fixed hit point gains, roll, or enter a result.
+- **Review the build.** Overview puts key stats and pending choices in one place. The Build page brings your selections and saved change history together.
+
+### Manage spells, gear, and combat
+
+- **Spellcasting.** Browse class spell lists, build a Wizard spellbook, manage prepared spells, and see spell slots calculated for multiclass characters.
+- **Equipment and combat.** Equip gear and track carried weight, attunement, and currency. Adjust hit points and Armor Class, and track conditions and exhaustion.
+
+### Organize and export your characters
+
+- **Character library.** Find, favorite, or duplicate characters. Import and export individual characters or back up the whole library.
+- **Rules and PDF sheets.** Look up rules in the Compendium, personalize your character's portrait and details, and preview and export a PDF. Choose from several layouts, including D&D Beyond, with extra pages where the template supports them.
 
 ## 📸 Screenshots
 
