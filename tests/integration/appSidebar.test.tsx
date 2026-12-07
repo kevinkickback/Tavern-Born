@@ -223,9 +223,11 @@ describe('desktop workspace navigation', () => {
     expect(screen.getByRole('link', { name: 'Official 2014' }).getAttribute('aria-current')).toBe(
       'page',
     )
-    expect(screen.getByRole('link', { name: 'MorePurpleMoreBetter' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Official 2024' })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Lost Loot' })).toBeTruthy()
+    expect(
+      within(navigation)
+        .getAllByRole('link')
+        .map((link) => link.textContent),
+    ).toEqual(['Official 2014', 'Official 2024', 'D&D Beyond', 'Lost Loot', 'MorePurpleMoreBetter'])
     expect(screen.getByRole('link', { name: 'D&D Beyond' }).getAttribute('href')).toBe(
       '/character-sheet/dnd-beyond',
     )

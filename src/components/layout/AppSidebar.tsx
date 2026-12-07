@@ -171,8 +171,8 @@ const workspaces: Workspace[] = [
           ['Official 2014', '2014/official'],
           ['Official 2024', '2024/official'],
           ['D&D Beyond', 'dnd-beyond'],
-          ['MorePurpleMoreBetter', '2014/custom'],
           ['Lost Loot', '2024/custom'],
+          ['MorePurpleMoreBetter', '2014/custom'],
         ].map(([label, path]) => ({
           label,
           path: `/character-sheet/${path}`,

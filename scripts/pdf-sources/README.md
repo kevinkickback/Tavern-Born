@@ -68,8 +68,8 @@ To rebuild the clean Beyond source from an authorized four-page character export
 `node scripts/prepare-beyond-pdf.mjs --source "path/to/export.pdf"`. The importer copies the
 artwork after removing annotations, then builds new blank widgets at the audited positions.
 The spell module uses uniform rows so level headings can follow the selected character's actual
-spells and slots. The source footer states personal photocopying permission. Confirm separate
-redistribution permission before publishing this asset.
+spells and slots. The source footer states personal photocopying permission. The project owner
+confirmed permission to redistribute the supplied artwork with Tavern Born on 2026-12-06.
 
 ## External form contracts
 

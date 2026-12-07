@@ -513,9 +513,9 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
             {currentPreview.report.notesPageCount === 1 ? 'page' : 'pages'}.
           </p>
         )}
-        <div className="mx-auto min-h-full w-full max-w-[var(--workspace-collection-max-width)]">
+        <div className="mx-auto flex min-h-full w-full max-w-[var(--workspace-collection-max-width)] flex-col">
           {isGenerating && (
-            <div className="flex min-h-full items-center justify-center p-8">
+            <div className="flex flex-1 items-center justify-center p-8">
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <ArrowsClockwise className="size-4 animate-spin" weight="bold" />
                 Generating PDF preview…
@@ -524,7 +524,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
           )}
 
           {!isGenerating && errorMessage && (
-            <div className="flex min-h-full items-center justify-center p-8">
+            <div className="flex flex-1 items-center justify-center p-8">
               <div className="max-w-md space-y-3 text-center">
                 <Warning className="mx-auto size-8 text-destructive" weight="duotone" />
                 <p className="text-sm font-semibold">Preview could not be generated</p>
@@ -537,7 +537,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
           )}
 
           {!isGenerating && !errorMessage && !pdfBytes && (
-            <div className="flex min-h-full items-center justify-center p-8">
+            <div className="flex flex-1 items-center justify-center p-8">
               <div className="max-w-sm text-center">
                 <FilePdf className="mx-auto size-10 text-muted-foreground/45" weight="duotone" />
                 <h2 className="mt-3 text-sm font-semibold">Preview not generated</h2>

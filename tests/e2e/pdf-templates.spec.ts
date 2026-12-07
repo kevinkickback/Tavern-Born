@@ -432,6 +432,19 @@ test('@focused keeps all Beyond character pages and remembers the standalone spe
   const editionBadge = page.getByText('Originally designed for 5e (2014)', { exact: true })
   await expect(editionBadge).toBeVisible()
   await expect(editionBadge).toHaveClass(/amber-12/)
+  const placeholder = page.getByRole('heading', { name: 'Preview not generated' }).locator('..')
+  await expect(placeholder.getByRole('button', { name: 'Generate preview' })).toBeVisible()
+  const offset = await placeholder.evaluate((content) => {
+    const body = content.closest('[data-slot="workspace-body"]')
+    if (!body) throw new Error('The PDF preview body is missing.')
+    const panel = body.getBoundingClientRect()
+    const block = content.getBoundingClientRect()
+    return Math.max(
+      Math.abs(block.left + block.width / 2 - panel.left - panel.width / 2),
+      Math.abs(block.top + block.height / 2 - panel.top - panel.height / 2),
+    )
+  })
+  expect(offset).toBeLessThanOrEqual(2)
   const pagesButton = page.getByRole('button', { name: 'Optional pages' })
   const download = async (name: string) => {
     await page.getByRole('button', { name: 'Generate preview' }).click()
