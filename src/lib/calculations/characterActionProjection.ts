@@ -38,6 +38,7 @@ export function projectCharacterActions(
         ...featCastings.map(({ profile }) => profile),
       ],
       featCastings,
+      featSpellTargetingNotes: calculation.featSpellTargetingNotes,
       activeInheritedFeatKeys: calculation.activeInheritedFeatKeys,
       managedClassSpellStatuses: calculation.managedClassSpellStatuses,
       fixedClassSpellStatuses: calculation.fixedClassSpellStatuses,

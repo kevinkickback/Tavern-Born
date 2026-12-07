@@ -1356,6 +1356,69 @@ for (const [edition, core] of [
   })
 }
 
+test('Mark of Handling shows its targeting rule on an independently prepared spell', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const druid = parseClassDocument(read('class/class-druid'), 'class/class-druid.json')
+  const feats = parseFeats(read('feats')).filter(
+    ({ name, source }) => name === 'Mark of Handling' && source === 'EFA',
+  )
+  const background = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).find(
+    ({ name, source }) => name === 'House Vadalis Heir' && source === 'EFA',
+  )!
+  const spells = parseSpells(
+    read('spells/spells-xphb').spell.filter(
+      ({ name }: { name: string }) => name === 'Speak with Animals',
+    ),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const base = makeCharacterFixture({
+    name: 'House Vadalis Druid',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'EFA'],
+    classProgression: [{ name: 'Druid', source: 'XPHB', levels: 3 }],
+  })
+  const actor = applyCharacterCommandResult(
+    base,
+    applyBackgroundSelectionCommand(base, base.provenance, background, [], new Map()),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'mark-of-handling-independent-targeting',
+    characters: [actor],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      classes: druid.classes as Class5e[],
+      classFeatures: druid.classFeatures as ClassFeature[],
+      classCastingSources: druid.classCastingSources,
+      backgrounds: [background],
+      feats,
+      spells,
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+        {
+          abbreviation: 'EFA',
+          name: 'Eberron: Forge of the Artificer',
+          group: 'setting',
+          year: 2025,
+        },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await page.goto('/#/spells')
+  const row = page.getByRole('listitem').filter({
+    has: page.getByRole('button', { name: 'Speak with Animals', exact: true }),
+  })
+  await expect(row).toHaveCount(1)
+  await expect(
+    row.getByText(/can target a Monstrosity.*Intelligence score is 3 or lower/i),
+  ).toBeVisible()
+})
+
 test('Mark of Storm can configure its cantrip before the higher-level spell unlocks', async ({
   page,
 }) => {

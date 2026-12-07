@@ -35,6 +35,8 @@ const slotsForEachSpell =
   /^you can also cast these spells using any spell slots you have(?: of the appropriate level)?$/
 const freeCastForEachSpell =
   /^you can cast each spell once without a spell slot, and you regain the ability to cast it in that way when you finish a long rest$/
+const laterCreatureTarget =
+  /^when you reach character level ([1-9]|1\d|20), you can target (?:a|an) [a-z][a-z -]* when you cast <spell>(?: or <spell>)? if the creature's (?:strength|dexterity|constitution|intelligence|wisdom|charisma) score is \d+ or lower\.$/
 
 type PreparedSpellUnlock = { reference: string; level: number }
 
@@ -45,6 +47,7 @@ type FixedFeatSpellRule = {
   references: string[]
   prepared: boolean
   unlocks?: PreparedSpellUnlock[]
+  targeting?: { level: number; references: string[]; text: string }
   castingFromAbilityIncrease?: true
   freeCastDamageCannotBreakConcentration?: true
   freeCastNeedsNoConcentration?: true
@@ -63,6 +66,7 @@ function readFixedSpellBenefit(
   mentionsOnlyLeveledAbility: boolean,
 ) {
   const primarySpells = cantrip ? [...references, cantrip] : references
+  let targeting: FixedFeatSpellRule['targeting']
   const spellGroups: Array<{
     text: string
     hasThresholds: boolean
@@ -84,7 +88,7 @@ function readFixedSpellBenefit(
         })
         .join('')
         .toLowerCase()
-      return { spells, text }
+      return { spells, text, segments }
     })
     const thresholdParagraphs = described.filter(({ text }) => laterPreparedSpell.test(text))
     const matchesUnlock = (
@@ -110,6 +114,25 @@ function readFixedSpellBenefit(
       spells.some((spell) => !primarySpells.includes(spell))
     )
       return
+    const [paragraph] = baseParagraphs
+    const targetPermission = paragraph && laterCreatureTarget.exec(paragraph.text)
+    if (
+      prepared &&
+      targetPermission &&
+      described.length === 1 &&
+      spells.length &&
+      spells.every((spell) => references.includes(spell))
+    ) {
+      if (targeting) return
+      targeting = {
+        level: Number(targetPermission[1]),
+        references: [...new Set(spells)],
+        text: paragraph.segments
+          .map(({ tag, text }) => tag?.fields[2] || tag?.fields[0] || text)
+          .join(''),
+      }
+      continue
+    }
     spellGroups.push({
       text: baseParagraphs.map((paragraph) => paragraph.text).join(' '),
       hasThresholds: !!thresholdParagraphs.length,
@@ -187,6 +210,7 @@ function readFixedSpellBenefit(
     )
   )
     return {
+      ...(targeting && { targeting }),
       ...(benefit.condition &&
         (freeCastConcentrationProtection.test(benefit.condition)
           ? { freeCastDamageCannotBreakConcentration: true as const }
@@ -316,6 +340,10 @@ export function projectFixedFeatSpellReprint(feat: Feat5e, revised: (reference: 
   if (!rule) return feat
   const cantrip = rule.cantrip && revised(rule.cantrip)
   const references = rule.references.map(revised)
+  const targeting = rule.targeting && {
+    ...rule.targeting,
+    references: rule.targeting.references.map(revised),
+  }
   const unlocks = rule.unlocks?.map(({ level, reference }) => ({
     level,
     reference: revised(reference),
@@ -325,6 +353,6 @@ export function projectFixedFeatSpellReprint(feat: Feat5e, revised: (reference: 
     references.some((reference, index) => reference !== rule.references[index]) ||
     unlocks?.some(({ reference }, index) => reference !== rule.unlocks?.[index].reference)
   return changed
-    ? { ...feat, [revisedFixedSpell]: { ...rule, references, unlocks, cantrip } }
+    ? { ...feat, [revisedFixedSpell]: { ...rule, references, unlocks, cantrip, targeting } }
     : feat
 }

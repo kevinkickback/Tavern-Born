@@ -146,6 +146,7 @@ export interface WeaponActionProjectionContext {
 
 export interface CharacterActionProjectionContext extends WeaponActionProjectionContext {
   featCastings?: readonly ClassicBackgroundFeatCasting[]
+  featSpellTargetingNotes?: ReadonlyMap<string, readonly string[]>
   activeInheritedFeatKeys?: ReadonlySet<string>
   effectiveSpellProfiles?: readonly SpellProfile[]
   managedClassSpellStatuses?: readonly ManagedClassSpellStatus[]
@@ -221,6 +222,7 @@ export function deriveSpellActions(
     | 'managedClassSpellStatuses'
     | 'fixedClassSpellStatuses'
     | 'featCastings'
+    | 'featSpellTargetingNotes'
   > = {},
 ): CharacterAction[] {
   const classesById = new Map<string, Class5e>()
@@ -353,6 +355,7 @@ export function deriveSpellActions(
           ...getManagedSpellCastingNotes(options.managedClassSpellStatuses ?? [], reference),
           ...getFixedClassSpellCastingNotes(options.fixedClassSpellStatuses ?? [], reference),
           ...featUses.map(({ label, note }) => `${label}: ${note}`),
+          ...(options.featSpellTargetingNotes?.get(spellKey(reference)) ?? []),
           renderEntriesToText([...(spell.entries ?? []), ...(spell.entriesHigherLevel ?? [])]),
         ]
           .filter(Boolean)

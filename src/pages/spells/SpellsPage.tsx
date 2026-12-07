@@ -330,11 +330,14 @@ export function SpellsPage() {
               alwaysPrepared,
               isFixed: fixedSet.has(spellKey),
               removable: false,
-              castingNote: getFixedClassSpellCastingNotes(
-                calculationContext.fixedClassSpellStatuses,
-                formatSpellReference(spell.name, spell.source),
-                profile,
-              ).join(' '),
+              castingNote: [
+                ...getFixedClassSpellCastingNotes(
+                  calculationContext.fixedClassSpellStatuses,
+                  formatSpellReference(spell.name, spell.source),
+                  profile,
+                ),
+                ...(calculationContext.featSpellTargetingNotes.get(spellKey) ?? []),
+              ].join(' '),
             },
           }
         }),
@@ -487,7 +490,14 @@ export function SpellsPage() {
       }
     }
 
-    return items
+    const targetingNotes = calculationContext?.featSpellTargetingNotes
+    if (!targetingNotes?.size) return items
+    return items.map((item) => {
+      const notes = targetingNotes.get(getSpellReferenceKey(item.name))
+      return notes?.length
+        ? { ...item, castingNote: [item.castingNote, ...notes].filter(Boolean).join(' ') }
+        : item
+    })
   }, [calculationContext, detailsByProfileId, getSpellByName, ledger, spellByName, spellProfiles])
 
   const groupedItems = useMemo(() => {
@@ -540,7 +550,12 @@ export function SpellsPage() {
                   prepared: false,
                   isFixed: true,
                   castOnly: true,
-                  castingNote: rules,
+                  castingNote: [
+                    rules,
+                    ...(calculationContext?.featSpellTargetingNotes.get(
+                      getSpellReferenceKey(reference),
+                    ) ?? []),
+                  ].join(' '),
                 },
               ]
             : [],

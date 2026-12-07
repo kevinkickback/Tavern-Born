@@ -565,6 +565,114 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     expect(getCoreFeatSpellRule({ ...feat, entries: JSON.parse(changedText) })).toBeUndefined()
   }, 20000)
 
+  it('adds earned creature targeting to independently prepared spells before feat casting setup', async () => {
+    const allowedSources = ['XPHB', 'EFA']
+    const catalog = filterCharacterGameData(gameData, { originSystem: '2024', allowedSources })
+    const lookups = {
+      ...buildGameDataLookups(catalog),
+      classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(catalog),
+    }
+    const feat = catalog.feats.find(
+      ({ name, source }) => name === 'Mark of Handling' && source === 'EFA',
+    )!
+    const druid = toClassProfileId('Druid', 'XPHB')
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources,
+      classProgression: [{ name: 'Druid', source: 'XPHB', levels: 2 }],
+    })
+    const actor = applyCharacterCommandResult(
+      base,
+      replaceBonusFeatSelectionsCommand(base, base.provenance, [feat]),
+    )
+    const calculate = (character: Character) =>
+      createCharacterCalculationContext(character, lookups, gameData.lookups)
+    const prepare = (character: Character, reference: string) =>
+      applyCharacterCommandResult(
+        character,
+        setDailyClassSpellPreparedCommand(
+          character,
+          character.provenance,
+          druid,
+          reference,
+          true,
+          calculate(character).classChoices.spellContext,
+        ),
+      )
+    const animalSpells = ['Animal Friendship', 'Speak with Animals']
+    const prepared = prepare(actor, 'Animal Friendship|XPHB')
+    expect(calculate(prepared).featSpellTargetingNotes.size).toBe(0)
+    const earned = characterPersistenceSchema.parse({
+      ...prepared,
+      classProgression: [
+        ...prepared.classProgression,
+        {
+          name: 'Fighter',
+          source: 'XPHB',
+          levels: 1,
+        },
+      ],
+    })
+    const result = calculate(earned)
+    expect(result.featCastings).toEqual([])
+    const canTarget = /can target a Monstrosity.*Intelligence score is 3 or lower/i
+    for (const name of animalSpells) {
+      const action = projectCharacterActions(result, lookups).find((row) => row.name === name)
+      expect(action?.description).toMatch(canTarget)
+    }
+    const sheet = createCharacterSheetViewModel(earned, gameData.lookups!, lookups)
+    expect(sheet.spellRows.find(({ name }) => name === 'Speak with Animals')).toMatchObject({
+      prepared: true,
+      ritual: true,
+      range: 'Self',
+      castingNote: expect.stringMatching(canTarget),
+    })
+    const pdf = await PDFDocument.load(await generateTestCharacterSheet(sheet, '2024-official'))
+    const printed = pdf
+      .getForm()
+      .getFields()
+      .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : []))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+    expect(printed).toMatch(
+      /Animal Friendship · XPHB — Mark of Handling: .*?can target a Monstrosity.*?Intelligence score is 3 or lower/i,
+    )
+    const removed = applyCharacterCommandResult(
+      earned,
+      replaceBonusFeatSelectionsCommand(earned, earned.provenance, []),
+    )
+    const after = calculate(removed)
+    expect(after.featSpellTargetingNotes.size).toBe(0)
+    expect(
+      after.character.spells.spellProfiles.find(({ id }) => id === druid)?.preparedSpells,
+    ).toContain('Animal Friendship|XPHB')
+    const retainedAction = projectCharacterActions(after, lookups).find(
+      ({ name }) => name === 'Speak with Animals',
+    )
+    expect(retainedAction?.active).toBe(true)
+    expect(retainedAction?.description).not.toMatch(canTarget)
+    const target = { name: feat.name, source: feat.source, selectionKind: 'bonus' as const }
+    const finished = applyCharacterCommandResult(
+      earned,
+      confirmFeatOptionsCommand(
+        earned,
+        target,
+        {},
+        { spellcastingAbility: 'wis' },
+        {
+          effectiveCharacter: earned,
+          feats: catalog.feats,
+          spells: catalog.spells,
+          lookups,
+        },
+      ),
+    )
+    expect(calculate(finished).featCastings[0]?.profile.alwaysPreparedSpells).toEqual([
+      'Animal Friendship|XPHB',
+      'Speak with Animals|XPHB',
+    ])
+  }, 20000)
+
   it('uses one feat ability for a known cantrip and its later prepared spell', async () => {
     const allowedSources = ['XPHB', 'EFA']
     const catalog = filterCharacterGameData(gameData, { originSystem: '2024', allowedSources })

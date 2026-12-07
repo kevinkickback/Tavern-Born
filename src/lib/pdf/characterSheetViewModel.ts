@@ -680,6 +680,7 @@ function buildSpellRows(
   fixedStatuses: readonly ClassFixedSpellStatus[],
   invocationSpells: readonly AtWillInvocationSpellStatus[],
   featCastings: CharacterCalculationContext['featCastings'],
+  targetingNotes: CharacterCalculationContext['featSpellTargetingNotes'],
 ): CharacterSheetSpellRow[] {
   const prepared = new Set<string>()
   const cantrips = new Set<string>()
@@ -812,6 +813,7 @@ function buildSpellRows(
         ...getFixedClassSpellCastingNotes(fixedCasting, reference),
         ...matchingFeatUses.map(({ note }) => note),
         ...invocations.map(({ featureName, rules }) => `${featureName}: ${rules}`),
+        ...(targetingNotes.get(key) ?? []),
       ].join(' ')
       return {
         id: key,
@@ -1463,6 +1465,14 @@ export function projectCharacterSheetViewModel(
     (row) => row.spell,
   )
   const fixedSpells = calculationContext.fixedClassSpellStatuses
+  const targeting = calculationContext.featSpellTargetingNotes
+  const targetingReferences = new Map(
+    targeting.size
+      ? spellProfiles
+          .flatMap(spellProfileReferences)
+          .map((reference) => [getSpellReferenceKey(reference), reference] as const)
+      : [],
+  )
   const managedSpellCastingSummaries = [
     ...featCastings.flatMap(({ profile, spellUses }) =>
       spellUses.map(
@@ -1483,6 +1493,9 @@ export function projectCharacterSheetViewModel(
       const [name, source] = reference.split('|')
       return `${name} (${source}) — ${featureName}: ${rules}`
     }),
+    ...[...targetingReferences].flatMap(([key, reference]) =>
+      (targeting.get(key) ?? []).map((note) => `${reference.replace('|', ' · ')} — ${note}`),
+    ),
   ]
 
   const managedFeatureDescriptions = getMetamagicDescriptions(
@@ -1596,6 +1609,7 @@ export function projectCharacterSheetViewModel(
       fixedSpells,
       invocationSpells,
       featCastings,
+      calculationContext.featSpellTargetingNotes,
     ),
     spellcastingPages: spellPageSources.map((detail, index) => {
       const profiles = spellProfiles.filter((profile) => profile.id === detail.profileId)
@@ -1613,6 +1627,7 @@ export function projectCharacterSheetViewModel(
           fixedSpells,
           invocationSpells.filter((row) => row.profileId === detail.profileId),
           featCastings,
+          calculationContext.featSpellTargetingNotes,
         ),
       }
     }),

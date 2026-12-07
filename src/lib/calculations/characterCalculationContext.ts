@@ -230,6 +230,7 @@ export interface CharacterCalculationContext {
   quickRitual?: QuickRitual
   featCasting?: FeatCastingDetail
   featCastings: FeatCastingDetail[]
+  featSpellTargetingNotes: ReadonlyMap<string, readonly string[]>
   giantStrike: ReturnType<typeof projectClassicBackgroundFeatSpells>['giantStrike']
   stoneThrow?: ReturnType<typeof getStoneThrow>
   planarInfusion: ReturnType<typeof projectClassicBackgroundFeatSpells>['planarInfusion']
@@ -959,6 +960,7 @@ export function createCharacterCalculationContext(
     activeInheritedFeatKeys: featSpells.activeInheritedFeatKeys,
     featCasting: featSpells.castings.length ? featCastings[0] : undefined,
     featCastings,
+    featSpellTargetingNotes: coreFeatSpells.targetingNotes,
     classCasting,
     quickRitual: deriveQuickRitual(
       character,

@@ -739,6 +739,8 @@ export function projectCoreFeatSpells(
   rawFeatLookup?: EntityLookupSet['featsByKey'],
 ) {
   const castings: ClassicBackgroundFeatCasting[] = []
+  const targetingNotes = new Map<string, string[]>()
+  const characterLevel = getTotalCharacterLevel(character)
   const owners = getFeatSetupOwners(character, feats)
   const declaredPrintings = new Set(
     [
@@ -771,6 +773,20 @@ export function projectCoreFeatSpells(
       !hasCurrentFeatCastingOwner(character, owner, lookups)
     )
       continue
+    const rule = getCoreFeatSpellRule(data)
+    const targeting = rule?.kind === 'fixed-ability' ? rule.targeting : undefined
+    if (
+      targeting &&
+      targeting.level <= characterLevel &&
+      permitsClassRuleSource(character, data.source)
+    ) {
+      for (const reference of targeting.references) {
+        if (!resolveFixedFeatSpell(reference, lookups)) continue
+        const notes = targetingNotes.get(reference) ?? []
+        const note = `${data.name}: ${targeting.text}`
+        if (!notes.includes(note)) targetingNotes.set(reference, [...notes, note])
+      }
+    }
     const casting = resolveCoreFeatSpellCasting(character, target, data, options, lookups)
     if (!casting || (!casting.cantrips.length && !casting.leveled.length)) continue
     const { ability, cantrips, leveled, kind } = casting
@@ -857,5 +873,6 @@ export function projectCoreFeatSpells(
       )
     }),
     castings,
+    targetingNotes,
   }
 }
