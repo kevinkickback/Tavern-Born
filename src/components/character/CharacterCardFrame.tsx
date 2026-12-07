@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import type { CharacterClassEntry, OriginSystem, PortraitTransform } from '@/types/character'
 
 export const CHARACTER_CARD_REVEAL_CLASS =
-  'motion-safe:transition-opacity motion-safe:duration-200 motion-safe:ease-in-out [@media(hover:hover)_and_(not_(any-pointer:coarse))]:group-[&:not(:hover):not(:focus-within)]/card:pointer-events-none [@media(hover:hover)_and_(not_(any-pointer:coarse))]:group-[&:not(:hover):not(:focus-within)]/card:opacity-0'
+  'motion-safe:transition-opacity motion-safe:duration-200 motion-safe:ease-in-out [@media(hover:hover)_and_(not_(any-pointer:coarse))]:group-[&:not(:hover):not(:has(:focus-visible))]/card:pointer-events-none [@media(hover:hover)_and_(not_(any-pointer:coarse))]:group-[&:not(:hover):not(:has(:focus-visible))]/card:opacity-0'
 
 interface CharacterCardFrameProps {
   image?: string | null

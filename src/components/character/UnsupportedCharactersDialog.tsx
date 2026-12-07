@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 
 interface UnsupportedCharactersDialogProps {
   count: number
+  hasPreV1Saves: boolean
   onExport: () => void
   onAcknowledge: () => void
   isPending?: boolean
@@ -19,19 +20,35 @@ interface UnsupportedCharactersDialogProps {
 
 export function UnsupportedCharactersDialog({
   count,
+  hasPreV1Saves,
   onExport,
   onAcknowledge,
   isPending = false,
 }: UnsupportedCharactersDialogProps) {
   const plural = count === 1 ? '' : 's'
-  const compatibilityDescription = `Tavern Born found ${count} character${plural} that ${count === 1 ? 'is incompatible with the current version or contains invalid data' : 'are incompatible with the current version or contain invalid data'}. ${count === 1 ? 'It has' : 'They have'} been removed from the character list.`
 
   return (
     <AlertDialog open={count > 0}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Character compatibility issue</AlertDialogTitle>
-          <AlertDialogDescription>{compatibilityDescription}</AlertDialogDescription>
+          <AlertDialogDescription asChild>
+            <div className="space-y-3">
+              <p>
+                Tavern Born removed {count} character{plural} from your list because the save data
+                is incompatible or invalid.
+              </p>
+              {hasPreV1Saves && (
+                <p>
+                  Support for characters created before v1.0.0 has ended.{' '}
+                  <strong className="text-primary">
+                    Character saves created in v1.0.0 or later will work with future versions of
+                    Tavern Born.
+                  </strong>
+                </p>
+              )}
+            </div>
+          </AlertDialogDescription>
         </AlertDialogHeader>
         <p className="text-sm text-muted-foreground">
           Download a backup before continuing to keep the original data for recovery or use with a

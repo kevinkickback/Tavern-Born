@@ -24,6 +24,7 @@ export function CharacterFavoriteButton({
       size="icon"
       aria-label={`Favorite ${name}`}
       aria-pressed={favorite}
+      data-card-pointer-refocus={onPortrait ? '' : undefined}
       title={favorite ? 'Remove from favorites' : 'Add to favorites'}
       className={cn(
         'shrink-0 text-muted-foreground transition-colors',
