@@ -1764,6 +1764,80 @@ test('a House Jorasco heir prepares Healing Word through Paladin before choosing
   await expect(row.getByTitle('Prepared — click to unprepare')).toBeVisible()
 })
 
+test('Aberrant Heir selects a cantrip and one rest-cast Sorcerer spell in Feats', async ({
+  page,
+}) => {
+  test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
+  const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))
+  const feat = parseFeats(read('feats')).find(
+    ({ name, source }) => name === 'Aberrant Dragonmark' && source === 'EFA',
+  )!
+  const background = (parseBackgrounds(read('backgrounds')) as GameData['backgrounds']).find(
+    ({ name, source }) => name === 'Aberrant Heir' && source === 'EFA',
+  )!
+  const spells = parseSpells(
+    read('spells/spells-xphb').spell.filter(({ name }: { name: string }) =>
+      ['Fire Bolt', 'Burning Hands', 'Bless'].includes(name),
+    ),
+    { sourceLookup: read('generated/gendata-spell-source-lookup') },
+  ) as GameData['spells']
+  const base = makeCharacterFixture({
+    name: 'Unmarked Aberrant Heir',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'EFA'],
+    classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 1 }],
+  })
+  const actor = applyCharacterCommandResult(
+    base,
+    applyBackgroundSelectionCommand(base, base.provenance, background, [], new Map()),
+  )
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'aberrant-dragonmark-two-ranks',
+    characters: [actor],
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      backgrounds: [background],
+      feats: [feat],
+      spells,
+      sources: [
+        { abbreviation: 'XPHB', name: 'Player’s Handbook (2024)', group: 'core', year: 2024 },
+        {
+          abbreviation: 'EFA',
+          name: 'Eberron: Forge of the Artificer',
+          group: 'setting',
+          year: 2025,
+        },
+      ],
+    },
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await page.goto('/#/feats?view=character')
+  await page.getByRole('button', { name: 'Complete setup', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Configure: Aberrant Dragonmark' })
+  await setup.getByRole('checkbox', { name: /Fire Bolt/ }).check()
+  await setup.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(setup.getByRole('checkbox', { name: /Bless/ })).toHaveCount(0)
+  await setup.getByRole('checkbox', { name: /Burning Hands/ }).check()
+  await setup.getByRole('button', { name: 'Finish', exact: true }).click()
+  await expect(setup).toBeHidden()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const [saved] = characterPersistenceSchema.array().parse(await readPersistedCharacters(page))
+  expect(saved.fixedFeatOptions?.['aberrant dragonmark|efa|']).toEqual({
+    spells: ['Fire Bolt|XPHB', 'Burning Hands|XPHB'],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, actor.name)
+  await page.goto('/#/spells')
+  const spell = page.getByRole('listitem').filter({
+    has: page.getByText('Burning Hands', { exact: true }),
+  })
+  await expect(spell.getByText(/short or long rest/i)).toBeVisible()
+})
+
 test('Magic Connoisseur chooses the exact Magic Initiate copy in Feats', async ({ page }) => {
   test.skip(!existsSync('data/feats.json'), 'Configured 5etools data is required')
   const read = (file: string) => JSON.parse(readFileSync(`data/${file}.json`, 'utf8'))

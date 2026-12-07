@@ -261,6 +261,7 @@ export function getCoreFeatSpellListAuthority(
   rule: ReturnType<typeof getCoreFeatSpellRule>,
 ): Pick<Feat5e, 'source'> {
   if (rule?.kind === 'inherited-list') return rule.parent
+  if (rule?.kind === 'fixed-list') return { source: 'XPHB' }
   if (rule?.kind === 'alignment-list') {
     // Alignment-table filters name the core class lists without pinning a printing.
     return { source: character.originSystem === '2024' ? 'XPHB' : 'PHB' }
@@ -490,6 +491,8 @@ export function resolveCoreFeatSpellCasting(
   const isRevisedRitual = rule.kind === 'revised-ritual'
   const isRevisedInitiate = rule.kind === 'revised-initiate'
   const isAlignmentList = rule.kind === 'alignment-list'
+  const isFixedList = rule.kind === 'fixed-list'
+  if (isFixedList && !permitsClassRuleSource(character, feat.source)) return
   const aligned = isAlignmentList ? getAlignmentFeatSpellList(character, rule) : undefined
   const fixedAlignedSpell = isAlignmentList
     ? resolveFixedFeatSpell(rule.fixedReference, lookups)
@@ -507,14 +510,20 @@ export function resolveCoreFeatSpellCasting(
   )
     return
   const listAuthority = getCoreFeatSpellListAuthority(character, feat, rule)
-  const name = normalizeOwnerIdentity(aligned?.label ?? options.spellcastingClass)
+  const name = normalizeOwnerIdentity(
+    isFixedList ? rule.lists[0].label : (aligned?.label ?? options.spellcastingClass),
+  )
   const allowed = new Set<string>([
     'spells',
-    isRevisedRitual
-      ? 'abilityScore'
-      : isAlignmentList
-        ? 'spellcastingAbility'
-        : 'spellcastingClass',
+    ...(isFixedList
+      ? []
+      : [
+          isRevisedRitual
+            ? 'abilityScore'
+            : isAlignmentList
+              ? 'spellcastingAbility'
+              : 'spellcastingClass',
+        ]),
     ...(isRevisedInitiate ? ['spellcastingAbility', 'magicInitiateReplacements'] : []),
     ...(rule.kind === 'classic-ritual' ? ['ritualBookSpells'] : []),
     ...(inherited ? ['abilityScore', 'spellListOwner', 'featSpellReplacements'] : []),
@@ -535,7 +544,9 @@ export function resolveCoreFeatSpellCasting(
       ? getRevisedInitiateListSelection(character, target, feat, options, lookups)?.ability
       : rule.kind === 'alignment-list'
         ? rule.abilities.find((ability) => ability === options.spellcastingAbility)
-        : (inherited?.ability ?? list?.ability)
+        : isFixedList
+          ? rule.ability
+          : (inherited?.ability ?? list?.ability)
   if (!ability) return
 
   const references = options.spells ?? []
@@ -604,7 +615,7 @@ export function resolveCoreFeatSpellCasting(
       : -1
     if (spell && chosen >= 0) {
       matched[chosen].push(`${spell.name}|${spell.source}`)
-    } else if (isAlignmentList) {
+    } else if (isAlignmentList || isFixedList) {
       unmatched = true
     } else if (!classicRitual) {
       return
@@ -615,8 +626,8 @@ export function resolveCoreFeatSpellCasting(
     (!isAlignmentList || !!aligned) &&
     !unmatched &&
     choices.every((choice, index) => matched[index].length === choice.count)
-  if (!complete && !classicRitual && !isAlignmentList) return
-  if (isAlignmentList)
+  if (!complete && !classicRitual && !isAlignmentList && !isFixedList) return
+  if (isAlignmentList || isFixedList)
     for (const [index, choice] of choices.entries()) {
       if (matched[index].length > choice.count) matched[index] = []
     }
@@ -794,6 +805,7 @@ export function projectCoreFeatSpells(
       kind === 'revised-initiate' ||
       kind === 'revised-ritual' ||
       kind === 'inherited-list' ||
+      kind === 'fixed-list' ||
       casting.fixedSpellPrepared
     const classicKnownSpellClass =
       kind === 'classic-initiate' &&
@@ -815,9 +827,12 @@ export function projectCoreFeatSpells(
       kind === 'inherited-list' ||
       kind === 'fixed-ability' ||
       kind === 'alignment-list' ||
-      kind === 'increased-ability'
+      kind === 'increased-ability' ||
+      kind === 'fixed-list'
     const freeCastNote = [
-      'Cast once per long rest without a spell slot.',
+      kind === 'fixed-list'
+        ? 'Cast once without a spell slot. Regain this use after a short or long rest.'
+        : 'Cast once per long rest without a spell slot.',
       casting.freeCastDamageCannotBreakConcentration
         ? 'Taking damage cannot break concentration on this free casting.'
         : casting.freeCastNeedsNoConcentration

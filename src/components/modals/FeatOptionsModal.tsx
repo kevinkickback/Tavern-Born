@@ -1873,6 +1873,7 @@ export const FeatOptionsModal = memo(function FeatOptionsModal({
             fixedBackgroundSpells ||
             arcanaCasting ||
             coreRule?.kind === 'fixed-ability' ||
+            coreRule?.kind === 'fixed-list' ||
             alignmentRule ||
             increasedAbilityCasting) &&
             Object.keys(initialSelections ?? {}).length > 0 &&

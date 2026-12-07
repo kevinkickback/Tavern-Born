@@ -1,3 +1,4 @@
+import { getCoreFeatSpellKind } from '@/lib/5etools/coreFeatSpellRules'
 import type { EntityLookupSet } from '@/lib/5etools/entityResolvers'
 import { hasExpertiseChoice } from '@/lib/5etools/featExpertiseRules'
 import { getFeatOptionalFeatureKind } from '@/lib/5etools/featOptionalFeatureRules'
@@ -491,7 +492,13 @@ export function validateFeatSetup(
           : undefined
       const suspended = setup && 'suspended' in setup && setup.suspended
       const complete = (setup?.complete ?? isFeatSetupComplete(data, feat.options)) && !suspended
-      if (!data || !hasFeatOptions(data, isAuthoredFeatSpellSetupTarget(character, feat.target)))
+      const spellListUnavailable =
+        getCoreFeatSpellKind(feat.target) === 'fixed-list' && setup?.sourceAvailable === false
+      if (
+        !data ||
+        (!spellListUnavailable &&
+          !hasFeatOptions(data, isAuthoredFeatSpellSetupTarget(character, feat.target)))
+      )
         return []
       const featKey = getEntityLookupKey(data.name, data.source)
       const issueId = featSetupReadinessId(featKey, feat.className, feat.classLevel, feat.ownerKey)
@@ -505,11 +512,21 @@ export function validateFeatSetup(
           id: JSON.stringify(['feat-setup', featKey, owner]),
           issueIds: [issueId],
           ...buildChoiceOwner('feat', data.name, data.source),
-          detail: feat.className ? `${feat.className} · Level ${feat.classLevel}` : undefined,
+          detail: spellListUnavailable
+            ? 'Current spell rules unavailable'
+            : feat.className
+              ? `${feat.className} · Level ${feat.classLevel}`
+              : undefined,
           label: `${data.name} Options`,
           type: buildProvenanceChoiceTypes.featOptions,
           required: true,
-          status: complete ? 'complete' : options ? 'invalid' : 'incomplete',
+          status: spellListUnavailable
+            ? 'unavailable'
+            : complete
+              ? 'complete'
+              : options
+                ? 'invalid'
+                : 'incomplete',
           selected: options
             ? [
                 ...(options.skills ?? []),
@@ -541,7 +558,7 @@ export function validateFeatSetup(
                 ].filter((value): value is string => !!value),
               ]
             : [],
-          editor: { kind: 'feat-setup', target: feat.target },
+          ...(!spellListUnavailable && { editor: { kind: 'feat-setup', target: feat.target } }),
           destination,
         })
       }
@@ -551,9 +568,15 @@ export function validateFeatSetup(
           issueId,
           'blocking',
           'feats',
-          suspended ? `Review the ${data.name} prerequisite` : `Finish setting up ${data.name}`,
-          (suspended && 'suspensionReason' in setup && setup.suspensionReason) ||
-            'Follow-up choices for this feat are unfinished.',
+          spellListUnavailable
+            ? `Restore the ${data.name} spell rules`
+            : suspended
+              ? `Review the ${data.name} prerequisite`
+              : `Finish setting up ${data.name}`,
+          spellListUnavailable
+            ? 'The current source cannot verify spell choices for this feat.'
+            : (suspended && 'suspensionReason' in setup && setup.suspensionReason) ||
+                'Follow-up choices for this feat are unfinished.',
           destination,
         ),
       ]

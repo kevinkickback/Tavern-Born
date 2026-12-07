@@ -203,6 +203,17 @@ export function deriveFeatOptionSteps(feat: Feat5e, characterLevel = 1): FeatOpt
   }
   if (getCoreFeatSpellKind(feat) || hasAlignmentFeatSpellLists(feat)) {
     if (!rule || rule.kind === 'fixed-ability') return []
+    if (rule.kind === 'fixed-list')
+      return rule.lists[0].spellChoices.map((choice) => {
+        const chooseFilter = formatCoreFeatSpellFilter(choice)
+        return {
+          kind: 'spells',
+          label: spellStepLabel(choice.count, chooseFilter),
+          count: choice.count,
+          chooseFilter,
+          requireUniquePrinting: true,
+        }
+      })
     if (rule.kind === 'inherited-list')
       return [
         {

@@ -8124,6 +8124,150 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
     expect(fields.join(' ').replace(/\s+/g, ' ')).toMatch(/Tongues.*Outlands Envoy.*level 3/i)
   })
 
+  it('repairs a legacy Aberrant Heir cantrip with a fixed Constitution rest-cast spell', async () => {
+    const allowedSources = ['XPHB', 'EFA']
+    const catalog = filterCharacterGameData(gameData, { originSystem: '2024', allowedSources })
+    const lookups = buildGameDataLookups(catalog)
+    const feat = catalog.feats.find(
+      ({ name, source }) => name === 'Aberrant Dragonmark' && source === 'EFA',
+    )!
+    const background = catalog.backgrounds.find(
+      ({ name, source }) => name === 'Aberrant Heir' && source === 'EFA',
+    )!
+    const base = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources,
+      abilityScores: {
+        strength: 8,
+        dexterity: 10,
+        constitution: 16,
+        intelligence: 10,
+        wisdom: 12,
+        charisma: 8,
+      },
+      classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 1 }],
+    })
+    const actor = applyCharacterCommandResult(
+      base,
+      applyBackgroundSelectionCommand(base, base.provenance, background, [], lookups.itemLookup),
+    )
+    const target = { name: feat.name, source: feat.source, fixedGrant: true as const }
+    const cantrip = 'Fire Bolt|XPHB'
+    const chosen = 'Burning Hands|XPHB'
+    const legacy = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(
+        actor,
+        commitFeatOptionsCommand(
+          actor,
+          actor.provenance,
+          target,
+          { spells: [cantrip] },
+          catalog.spells,
+        ),
+      ),
+    )
+    const calculate = (character: Character) =>
+      createCharacterCalculationContext(character, lookups, gameData.lookups)
+    expect(deriveFeatOptionSteps(feat)).toMatchObject([
+      { kind: 'spells', chooseFilter: 'level=0|class=Sorcerer' },
+      { kind: 'spells', chooseFilter: 'level=1|class=Sorcerer' },
+    ])
+    expect(calculate(legacy).featCastings[0]?.profile.cantrips).toEqual([cantrip])
+    expect(
+      getFeatSetupStatus(
+        legacy,
+        calculate(legacy).character,
+        target,
+        catalog.feats,
+        undefined,
+        lookups,
+      ),
+    ).toMatchObject({ saved: true, complete: false })
+    const confirm = (options: FeatOptionSelections) =>
+      confirmFeatOptionsCommand(legacy, target, { spells: [cantrip] }, options, {
+        effectiveCharacter: legacy,
+        feats: catalog.feats,
+        spells: catalog.spells,
+        lookups,
+      })
+    expect(() => confirm({ spells: [cantrip, 'Bless|XPHB'] })).toThrow(/spell.*choices/)
+    expect(() => confirm({ spells: [cantrip, chosen], spellcastingAbility: 'cha' })).toThrow(
+      /spell.*choices/,
+    )
+    const saved = characterPersistenceSchema.parse(
+      JSON.parse(
+        JSON.stringify(applyCharacterCommandResult(legacy, confirm({ spells: [cantrip, chosen] }))),
+      ),
+    )
+    const result = calculate(saved)
+    expect(result.featCastings).toMatchObject([
+      {
+        profile: { cantrips: [cantrip], alwaysPreparedSpells: [chosen], castingAbility: 'con' },
+        detail: { spellcastingAbility: 'constitution', spellAttackBonus: 5, spellSaveDC: 13 },
+        spellUses: [
+          {
+            reference: chosen,
+            allowsSpellSlots: true,
+            note: expect.stringMatching(/short or long rest/i),
+          },
+        ],
+      },
+    ])
+    const retained = applyCharacterCommandResult(legacy, confirm({}))
+    expect(calculate(retained).featCastings).toHaveLength(0)
+    const conflicting = {
+      ...catalog,
+      feats: catalog.feats.map((row) =>
+        row === feat
+          ? {
+              ...row,
+              entries: JSON.parse(
+                JSON.stringify(row.entries).replace('Constitution is your', 'Wisdom is your'),
+              ),
+            }
+          : row,
+      ),
+    }
+    const changedLookups = buildGameDataLookups(conflicting)
+    const changed = createCharacterCalculationContext(saved, changedLookups, gameData.lookups)
+    expect(changed.featCastings).toEqual([])
+    const readiness = (calculation: typeof result) =>
+      getCharacterReadiness(saved, {
+        includeBuildChoices: true,
+        featsByKey: calculation.lookups.primary.featsByKey,
+        calculation,
+      })
+    const unavailable = readiness(changed)
+    expect(unavailable.issues).toContainEqual(
+      expect.objectContaining({
+        title: 'Restore the Aberrant Dragonmark spell rules',
+        severity: 'blocking',
+      }),
+    )
+    expect(unavailable.buildChoices).toContainEqual(
+      expect.objectContaining({
+        label: 'Aberrant Dragonmark Options',
+        selected: [cantrip, chosen],
+        status: 'unavailable',
+      }),
+    )
+    expect(readiness(result).buildChoices).toContainEqual(
+      expect.objectContaining({
+        label: 'Aberrant Dragonmark Options',
+        selected: [cantrip, chosen],
+        status: 'complete',
+      }),
+    )
+    const sheet = createCharacterSheetViewModel(saved, gameData.lookups!, lookups)
+    const pdf = await PDFDocument.load(await generateTestCharacterSheet(sheet, '2024-official'))
+    expect(
+      pdf
+        .getForm()
+        .getFields()
+        .flatMap((field) => (field instanceof PDFTextField ? [field.getText()] : [])),
+    ).toEqual(expect.arrayContaining(['Fire Bolt', 'Burning Hands']))
+  }, 20000)
+
   it('revised Rune Carver learns exact Rune Shaper spells as proficiency grows', async () => {
     const edition = '2024'
     const allowedSources = ['XPHB', 'BGG']

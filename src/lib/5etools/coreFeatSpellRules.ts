@@ -1,3 +1,4 @@
+import { normalizeAbilityName } from '@/lib/calculations/abilityScores'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
@@ -12,7 +13,7 @@ import {
 import { getFixedFeatSpellRule } from './fixedFeatSpellRules'
 import { getIncreasedAbilityFeatSpellRule } from './increasedAbilityFeatSpellRules'
 import { splitInlineTagSegments } from './inlineTagSegments'
-import { asArray, asObject } from './parsers/shared'
+import { asArray, asObject, entryTextGroups } from './parsers/shared'
 
 const classicLists = {
   Bard: 'cha',
@@ -35,7 +36,8 @@ type CoreFeatSpellKind =
   | 'classic-ritual'
   | 'revised-ritual'
   | 'inherited-list'
-type NamedSpellFeat = Exclude<CoreFeatSpellKind, 'revised-ritual' | 'inherited-list'>
+  | 'fixed-list'
+type NamedSpellFeat = Exclude<CoreFeatSpellKind, 'revised-ritual' | 'inherited-list' | 'fixed-list'>
 type SpellChoice = AdditionalSpellChoiceDescriptor & {
   filter: NonNullable<AdditionalSpellChoiceDescriptor['filter']>
 }
@@ -93,6 +95,7 @@ type CoreFeatSpellRule =
   | NonNullable<ReturnType<typeof getFixedFeatSpellRule>>
   | NonNullable<ReturnType<typeof getIncreasedAbilityFeatSpellRule>>
   | AlignmentFeatSpellRule
+  | { kind: 'fixed-list'; lists: [CoreFeatSpellList]; ability: string }
   | {
       kind: 'inherited-list'
       lists: CoreFeatSpellList[]
@@ -115,6 +118,8 @@ export function getCoreFeatSpellKind(feat: { name: string; source?: string }) {
       return 'revised-ritual'
     case 'magic connoisseur|au':
       return 'inherited-list'
+    case 'aberrant dragonmark|efa':
+      return 'fixed-list'
   }
 }
 
@@ -318,7 +323,7 @@ function matchesChoice(
   source: SpellChoice['source'],
   spellLevel: number,
   count: number,
-  facet?: 'ritual' | 'spellAttack',
+  facet?: 'ritual' | 'spellAttack' | 'shortRest',
 ) {
   return (
     !!choice &&
@@ -327,9 +332,74 @@ function matchesChoice(
     choice.count === count &&
     choice.filter.ritual === (facet === 'ritual' ? true : undefined) &&
     choice.filter.spellAttack === (facet === 'spellAttack' ? true : undefined) &&
-    choice.usage === (source === 'innate' ? 'daily:1' : 'direct') &&
+    choice.usage ===
+      (facet === 'shortRest' ? 'rest:1' : source === 'innate' ? 'daily:1' : 'direct') &&
     choice.dailyUses === (source === 'innate' ? 1 : undefined)
   )
+}
+
+function readFixedRestSpellList(
+  feat: Feat5e,
+  blocks: readonly ParsedAdditionalSpellBlock[],
+): Extract<CoreFeatSpellRule, { kind: 'fixed-list' }> | undefined {
+  const [block] = blocks
+  if (
+    blocks.length !== 1 ||
+    !block.ability ||
+    block.name ||
+    feat.ability ||
+    !hasOnlySpellChoices(block) ||
+    block.choices.length !== 2
+  )
+    return
+  const [cantrip, prepared] = block.choices
+  if (
+    !matchesChoice(cantrip, 'known', 0, 1) ||
+    !matchesChoice(prepared, 'prepared', 1, 1, 'shortRest') ||
+    block.choices.some(({ level }) => level !== 0)
+  )
+    return
+  const name = (Object.keys(classicLists) as SpellList[]).find((list) =>
+    block.choices.every(({ filter: { classes } }) => classes.length === 1 && classes[0] === list),
+  )
+  const ability = normalizeAbilityName(block.ability)
+  if (!name || !ability) return
+  const expected = [
+    `You know one cantrip of your choice from the ${name} spell list.`,
+    'Also, choose a level 1 spell from that spell list.',
+    'You always have that spell prepared.',
+    'You can cast it once without a spell slot, and you regain the ability to cast it in that way when you finish a Short Rest or Long Rest.',
+    'You can also cast this spell using any spell slots you have.',
+    `${ability} is your spellcasting ability for this spell.`,
+  ]
+    .join(' ')
+    .toLowerCase()
+  const matchingBenefits = [...entryTextGroups(feat.entries)].filter((paragraphs) => {
+    const segments = paragraphs.flatMap(splitInlineTagSegments)
+    const filters = segments.flatMap(({ tag }) => (tag?.name === 'filter' ? [tag] : []))
+    if (
+      filters.length !== 1 ||
+      filters[0].fields[1] !== 'spells' ||
+      filters[0].fields.slice(2).join('|') !== `level=0|class=${name}`
+    )
+      return false
+    const text = paragraphs
+      .map((paragraph) =>
+        splitInlineTagSegments(paragraph)
+          .map(({ tag, text }) => tag?.fields[0] ?? text)
+          .join(''),
+      )
+      .join(' ')
+      .toLowerCase()
+    return text === expected
+  })
+  return matchingBenefits.length === 1
+    ? {
+        kind: 'fixed-list',
+        ability: block.ability,
+        lists: [{ name, label: name, spellChoices: block.choices }],
+      }
+    : undefined
 }
 
 function readSpellList(
@@ -462,6 +532,7 @@ export function getCoreFeatSpellRule(feat: Feat5e): CoreFeatSpellRule | undefine
     return
   }
   if (kind === 'inherited-list') return readInheritedSpellLists(feat, published ?? [], blocks)
+  if (kind === 'fixed-list') return readFixedRestSpellList(feat, blocks)
   if (kind === 'revised-ritual') {
     const [block] = blocks
     const abilities = asArray(feat.ability).map(asObject)
