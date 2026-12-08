@@ -10,16 +10,35 @@ export const CUSTOM_COMPANION_SIZES = {
   G: 'Gargantuan',
 } as const
 
-export const CUSTOM_COMPANION_TYPE_MAX_LENGTH = 60
+export const MANUAL_COMPANION_TYPES = {
+  familiar: 'Familiar',
+  mount: 'Mount',
+  pet: 'Pet',
+  sidekick: 'Sidekick',
+  hireling: 'Hireling',
+  follower: 'Follower / Retainer',
+  custom: 'Custom Companion',
+} as const
+
+export type ManualCompanionType = keyof typeof MANUAL_COMPANION_TYPES
 export const MAX_CUSTOM_COMPANIONS = 20
 
-export const customCompanionSchema = z.strictObject({
-  id: z.uuid().transform((id) => id.toLowerCase()),
-  name: z.string().trim().min(1).max(COMPANION_NAME_MAX_LENGTH),
-  notes: z.string().trim().min(1).max(COMPANION_NOTES_MAX_LENGTH).optional(),
-  size: z.enum(['T', 'S', 'M', 'L', 'H', 'G']),
-  creatureType: z.string().trim().min(1).max(CUSTOM_COMPANION_TYPE_MAX_LENGTH),
-  armorClass: z.number().int().nonnegative().optional(),
-  maxHp: z.number().int().nonnegative().optional(),
-  walkingSpeed: z.number().int().nonnegative().optional(),
-})
+export const customCompanionSchema = z
+  .strictObject({
+    id: z.uuid().transform((id) => id.toLowerCase()),
+    name: z.string().trim().min(1).max(COMPANION_NAME_MAX_LENGTH),
+    notes: z.string().trim().min(1).max(COMPANION_NOTES_MAX_LENGTH).optional(),
+    size: z.enum(['T', 'S', 'M', 'L', 'H', 'G']),
+    companionType: z.enum(Object.keys(MANUAL_COMPANION_TYPES) as ManualCompanionType[]).optional(),
+    creatureType: z.string().trim().min(1).max(60).optional(),
+    armorClass: z.number().int().nonnegative().optional(),
+    maxHp: z.number().int().nonnegative().optional(),
+    walkingSpeed: z.number().int().nonnegative().optional(),
+  })
+  .refine(
+    ({ companionType, creatureType }) => companionType !== undefined || creatureType !== undefined,
+    {
+      message: 'A companion type is required.',
+      path: ['companionType'],
+    },
+  )

@@ -381,6 +381,9 @@ export function mapCharacterSheet2014(viewModel: CharacterSheetViewModel): Chara
           ...(companionSummary?.speed && companionSummary.speed !== companionSpeed
             ? [`Speed: ${companionSummary.speed}`]
             : []),
+          ...(companion?.manualCompanionType
+            ? [`Companion type: ${companion.manualCompanionType}`]
+            : []),
           ...(companion?.notes ? [`Notes: ${companion.notes}`, ''] : []),
           ...companionStat.core
             .filter((line) => line.label === 'Hit Points' && companionCreature?.hp?.average == null)

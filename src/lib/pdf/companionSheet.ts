@@ -139,7 +139,12 @@ export function buildCompanionSheetData(
     `${section.title.toUpperCase()}\n${renderCompanionEntries([...section.intro, ...section.entries])}`
   return {
     name: companion.name,
-    notes: companion.notes ?? '',
+    notes: [
+      companion.manualCompanionType && `Companion type: ${companion.manualCompanionType}`,
+      companion.notes,
+    ]
+      .filter(Boolean)
+      .join('\n\n'),
     creature: creature?.name ?? companion.name,
     boundTo: companion.name ? vm.character.name : '',
     size: summary?.sizes.join('/') ?? '',

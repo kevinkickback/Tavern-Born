@@ -1,4 +1,5 @@
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import { MANUAL_COMPANION_TYPES } from '@/lib/schema/customCompanionSchema'
 import type { Class5e, Creature5e } from '@/types/5etools'
 import type { Character, CharacterCompanionDetails } from '@/types/character'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
@@ -65,6 +66,7 @@ export function getCustomCompanionRows(character: Pick<Character, 'customCompani
       source: creature.source,
       creature,
       custom,
+      companionTypeLabel: MANUAL_COMPANION_TYPES[custom.companionType ?? 'custom'],
     }
   })
 }

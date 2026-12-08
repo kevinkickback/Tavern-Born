@@ -26,16 +26,32 @@ describe('characterPersistenceSchema', () => {
     }
     const reopened = characterPersistenceSchema.parse({
       ...character,
-      customCompanions: [companion],
+      customCompanions: [
+        companion,
+        {
+          id: 'bc8223e2-b7b3-4ebf-b72a-8fe1a80e5d43',
+          name: 'Willow',
+          size: 'S',
+          companionType: 'familiar',
+        },
+      ],
     })
     expect(reopened.customCompanions).toEqual([
       { ...companion, name: 'Pebble', creatureType: 'Construct' },
+      {
+        id: 'bc8223e2-b7b3-4ebf-b72a-8fe1a80e5d43',
+        name: 'Willow',
+        size: 'S',
+        companionType: 'familiar',
+      },
     ])
     expect(reopened.classChoiceSelections).toEqual(character.classChoiceSelections)
     expect(characterPersistenceSchema.parse(character).customCompanions).toBeUndefined()
     for (const customCompanions of [
       [companion, { ...companion, id: companion.id.toUpperCase() }],
       [{ ...companion, className: 'Ranger' }],
+      [{ ...companion, companionType: 'steel-defender' }],
+      [{ ...companion, creatureType: undefined }],
       [{ ...companion, walkingSpeed: Number.MAX_SAFE_INTEGER + 1 }],
     ]) {
       expect(characterPersistenceSchema.safeParse({ ...character, customCompanions }).success).toBe(

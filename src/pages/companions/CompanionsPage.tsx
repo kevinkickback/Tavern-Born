@@ -345,7 +345,9 @@ function CompanionDetail({
           >
             {companion.name}
           </h3>
-          <Badge variant="outline">{'custom' in companion ? 'Custom' : 'Beast Master'}</Badge>
+          <Badge variant="outline">
+            {'custom' in companion ? companion.companionTypeLabel : 'Beast Master'}
+          </Badge>
         </div>
         {stat?.subtitle && <p>{stat.subtitle}</p>}
         {'custom' in companion ? null : (
@@ -503,7 +505,7 @@ export function CompanionsPage() {
                 <span className="block">{row.name}</span>
                 <span className="block text-xs text-muted-foreground">
                   {'custom' in row
-                    ? 'Custom companion'
+                    ? `Manual · ${row.companionTypeLabel}`
                     : [
                         row.creature?.name ?? row.baseName,
                         row.source,
@@ -563,8 +565,7 @@ export function CompanionsPage() {
                     <PawPrint className="size-6 text-muted-foreground" aria-hidden />
                     <h3 className="font-display text-xl font-semibold">No companions yet</h3>
                     <p className="text-muted-foreground">
-                      Add a custom companion here. Class companions appear as part of the
-                      character’s build.
+                      Use Add companion to create a manual entry.
                     </p>
                   </div>
                 )}

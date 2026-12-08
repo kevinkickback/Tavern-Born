@@ -275,20 +275,36 @@ test('saves Beast Master companion edits and prints them in both companion forms
   await addCompanion.click()
   // Match the earned companion’s nickname to exercise independent selection and editing.
   await setup.getByLabel('Name', { exact: true }).fill('Sable')
-  await setup.getByLabel('Creature type').fill('Construct')
+  await setup.getByRole('combobox', { name: 'Companion type' }).click()
+  await expect(page.getByRole('option')).toHaveText([
+    'Familiar',
+    'Mount',
+    'Pet',
+    'Sidekick',
+    'Hireling',
+    'Follower / Retainer',
+    'Custom Companion',
+  ])
+  await page.screenshot({
+    path: testInfo.outputPath('companion-types.png'),
+    animations: 'disabled',
+  })
+  await page.getByRole('option', { name: 'Familiar', exact: true }).click()
   await setup.getByRole('combobox', { name: 'Size' }).click()
   await page.getByRole('option', { name: 'Small', exact: true }).click()
   await setup.getByLabel('Notes').fill('Made from river stones.')
   await setup.getByLabel('Armor Class', { exact: true }).fill('12')
   await setup.getByLabel('Max HP', { exact: true }).fill('9')
   await setup.getByLabel('Walk (ft.)', { exact: true }).fill('0')
-  await setup.getByRole('button', { name: 'Add custom companion' }).click()
+  await setup.getByRole('button', { name: 'Add companion', exact: true }).click()
   await expect(setup).toBeHidden()
-  await expect(sheet.getByText('Small construct')).toBeVisible()
+  await expect(sheet.getByText('Familiar', { exact: true })).toBeVisible()
   await expect(sheet.getByText('0 ft.', { exact: true })).toBeVisible()
 
   const customProfile = page.getByRole('form', { name: 'Custom companion profile' })
   await customProfile.getByLabel('Name', { exact: true }).fill('Pebble')
+  await customProfile.getByRole('combobox', { name: 'Companion type' }).click()
+  await page.getByRole('option', { name: 'Pet', exact: true }).click()
   await customProfile.getByRole('button', { name: 'Apply changes' }).click()
   await expect(sheet.getByRole('heading', { name: 'Pebble' })).toBeVisible()
   await selectSection('Stats')
@@ -315,7 +331,7 @@ test('saves Beast Master companion edits and prints them in both companion forms
       name: 'Pebble',
       notes: 'Made from river stones.',
       size: 'S',
-      creatureType: 'Construct',
+      companionType: 'pet',
       armorClass: 12,
       maxHp: 11,
       walkingSpeed: 0,
@@ -332,6 +348,7 @@ test('saves Beast Master companion edits and prints them in both companion forms
     .click()
   await expect(sheet.getByRole('heading', { name: 'Pebble' })).toBeVisible()
   await expect(sheet.getByText('Made from river stones.')).toBeVisible()
+  await expect(sheet.getByText('Pet', { exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: 'Character Sheet' }).click()
   await page.getByRole('link', { name: 'MorePurpleMoreBetter' }).click()
@@ -358,9 +375,9 @@ test('saves Beast Master companion edits and prints them in both companion forms
   expect(form.getTextField('Companion2__P4.AScomp.Comp.Desc.Name').getText()).toBe('Pebble')
   expect(form.getTextField('Companion2__P4.AScomp.Comp.Use.AC').getText()).toBe('12')
   expect(form.getTextField('Companion2__P4.AScomp.Comp.Use.HP.Max').getText()).toBe('11')
-  expect(form.getTextField('Companion2__P4.AScomp.Cnote.Left').getText()).toContain(
-    'Made from river stones.',
-  )
+  const printedManualNotes = form.getTextField('Companion2__P4.AScomp.Cnote.Left').getText()
+  expect(printedManualNotes).toContain('Companion type: Pet')
+  expect(printedManualNotes).toContain('Made from river stones.')
 
   await page.getByRole('link', { name: 'Official 2014' }).click()
   await expect(page.getByTitle('Official 2014', { exact: true })).toBeVisible()
@@ -407,7 +424,7 @@ test('saves Beast Master companion edits and prints them in both companion forms
   expect(officialForm.getTextField('Companion2__AC').getText()).toBe('12')
   expect(officialForm.getTextField('Companion2__MAX HP').getText()).toBe('11')
   expect(officialForm.getTextField('Companion2__personality').getText()).toBe(
-    'Made from river stones.',
+    'Companion type: Pet\n\nMade from river stones.',
   )
   expect(officialForm.getTextField('P5.ASnotes.Notes.Left')).toBeDefined()
 
@@ -426,7 +443,7 @@ test('saves Beast Master companion edits and prints them in both companion forms
   await expect(companionPicker).toBeVisible()
   await expect(addCompanion).toBeVisible()
   await companionPicker.click()
-  await page.getByRole('option', { name: /Pebble.*Custom companion/ }).click()
+  await page.getByRole('option', { name: /Pebble.*Manual · Pet/ }).click()
   await customProfile.getByRole('button', { name: 'Remove companion' }).click()
   await page
     .getByRole('alertdialog', { name: 'Remove Pebble?' })

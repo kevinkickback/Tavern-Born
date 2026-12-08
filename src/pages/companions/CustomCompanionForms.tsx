@@ -36,8 +36,8 @@ import {
 } from '@/lib/schema/companionTextLimits'
 import {
   CUSTOM_COMPANION_SIZES,
-  CUSTOM_COMPANION_TYPE_MAX_LENGTH,
   customCompanionSchema,
+  MANUAL_COMPANION_TYPES,
   MAX_CUSTOM_COMPANIONS,
 } from '@/lib/schema/customCompanionSchema'
 import { useCharacterStore } from '@/store/characterStore'
@@ -66,8 +66,8 @@ function applyCustomCompanions(draft: CharacterDraft, records: ManualCompanion[]
 }
 
 function profileFields(record: ManualCompanion) {
-  const { name, notes, size, creatureType } = record
-  return { name, notes, size, creatureType }
+  const { name, notes, size, companionType } = record
+  return { name, notes, size, companionType }
 }
 
 function statFields(record: ManualCompanion) {
@@ -80,7 +80,7 @@ function readProfile(form: FormData) {
     name: String(form.get('name') ?? '').trim(),
     notes: String(form.get('notes') ?? '').trim() || undefined,
     size: form.get('size'),
-    creatureType: String(form.get('creatureType') ?? '').trim(),
+    companionType: form.get('companionType'),
   }
 }
 
@@ -128,14 +128,19 @@ function CustomProfileFields({ companion }: { companion?: ManualCompanion }) {
           </Select>
         </div>
         <div className="space-y-2">
-          <Label htmlFor={`${id}-type`}>Creature type</Label>
-          <Input
-            id={`${id}-type`}
-            name="creatureType"
-            required
-            maxLength={CUSTOM_COMPANION_TYPE_MAX_LENGTH}
-            defaultValue={companion?.creatureType ?? 'Beast'}
-          />
+          <Label htmlFor={`${id}-type`}>Companion type</Label>
+          <Select name="companionType" defaultValue={companion?.companionType ?? 'custom'}>
+            <SelectTrigger id={`${id}-type`} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(MANUAL_COMPANION_TYPES).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
       <div className="space-y-2">
@@ -211,7 +216,7 @@ function NewCustomCompanionForm({
       ...readStats(form),
     })
     if (!result.success) {
-      setError('Enter a name, creature type, and valid whole numbers for any stats.')
+      setError('Enter a name, companion type, and valid whole numbers for any stats.')
       return
     }
     if (!applyCustomCompanions(draft, [...records, result.data])) {
@@ -237,7 +242,7 @@ function NewCustomCompanionForm({
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit">Add custom companion</Button>
+        <Button type="submit">Add companion</Button>
       </DialogFooter>
     </form>
   )
@@ -271,10 +276,7 @@ export function AddCompanionModal({
           <DialogTitle ref={title} tabIndex={-1}>
             Add companion
           </DialogTitle>
-          <DialogDescription>
-            Record a custom pet, mount, or ally. Class companions are gained through the character’s
-            build.
-          </DialogDescription>
+          <DialogDescription>Manual companions are available to every character.</DialogDescription>
         </DialogHeader>
         <NewCustomCompanionForm
           characterId={characterId}
@@ -326,7 +328,9 @@ export function CustomCompanionEditorForm({
     })
     if (!result.success) {
       setError(
-        isProfile ? 'Enter a name and creature type.' : 'Enter whole numbers of zero or more.',
+        isProfile
+          ? 'Enter a name and select a companion type.'
+          : 'Enter whole numbers of zero or more.',
       )
       return
     }

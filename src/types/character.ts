@@ -1,4 +1,5 @@
 import type { ProvenanceLedger } from '@/lib/provenance/types'
+import type { ManualCompanionType } from '@/lib/schema/customCompanionSchema'
 import type { FeatOptionSelections, OptionalFeatureFollowUpSelection } from '@/types/feat'
 import type { ItemPropertyReference } from './5etools'
 import type { CharacterAction } from './actions'
@@ -158,7 +159,9 @@ export interface CharacterCustomCompanion {
   name: string
   notes?: string
   size: RaceSize
-  creatureType: string
+  companionType?: ManualCompanionType
+  /** Creature description saved by the original manual companion editor. */
+  creatureType?: string
   armorClass?: number
   maxHp?: number
   walkingSpeed?: number

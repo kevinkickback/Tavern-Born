@@ -279,6 +279,7 @@ export interface CharacterSheetViewModel {
     classSource?: string
     creature?: Creature5e
     classicRangerLevel?: number
+    manualCompanionType?: string
   }>
   resolvedClasses: readonly Class5e[]
   mergedRace: Race5e | undefined
@@ -1516,13 +1517,16 @@ export function projectCharacterSheetViewModel(
     companions.push({ ...companion, classicRangerLevel: undefined })
   }
   companions.push(
-    ...getCustomCompanionRows(character).map(({ name, baseName, notes, source, creature }) => ({
-      name,
-      baseName,
-      notes,
-      source,
-      creature,
-    })),
+    ...getCustomCompanionRows(character).map(
+      ({ name, baseName, notes, source, creature, companionTypeLabel }) => ({
+        name,
+        baseName,
+        notes,
+        source,
+        creature,
+        manualCompanionType: companionTypeLabel,
+      }),
+    ),
   )
   const effectiveAbilityScores = calculationContext.abilityScores.total
   const level = getTotalCharacterLevel(character) || 1

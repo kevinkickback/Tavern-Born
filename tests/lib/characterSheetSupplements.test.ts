@@ -24,6 +24,7 @@ describe('Tavern Born PDF supplements', () => {
       name: 'Stillwater',
       size: 'T' as const,
       creatureType: 'Construct, spirit-touched',
+      companionType: 'sidekick' as const,
       walkingSpeed: 0,
     }
     character.customCompanions = [
@@ -39,6 +40,9 @@ describe('Tavern Born PDF supplements', () => {
     expect(officialForm.getTextField('Companion1__MAX HP').getText() ?? '').toBe('')
     expect(officialForm.getTextField('Companion1__Proficiency Bonus').getText() ?? '').toBe('')
     expect(officialForm.getTextField('Companion1__companion.1.0').getText() ?? '').toBe('')
+    expect(officialForm.getTextField('Companion1__personality').getText()).toBe(
+      'Companion type: Sidekick',
+    )
     expect(officialForm.getTextField('Companion1__companion.1.2').getText()).toContain(
       'spirit-touched',
     )
@@ -48,6 +52,9 @@ describe('Tavern Born PDF supplements', () => {
     expect(mpmbForm.getTextField('P4.AScomp.Comp.Desc.Name').getText()).toBe('Stillwater')
     expect(mpmbForm.getTextField('Companion2__P4.AScomp.Comp.Desc.Name').getText()).toBe('Cinder')
     expect(mpmbForm.getTextField('P4.AScomp.Comp.Use.Speed').getText()).toBe('0 ft.')
+    expect(mpmbForm.getTextField('P4.AScomp.Cnote.Left').getText()).toContain(
+      'Companion type: Sidekick',
+    )
     expect(mpmbForm.getTextField('P4.AScomp.Comp.Use.HP.Max').getText() ?? '').toBe('')
     expect(mpmbForm.getTextField('P4.AScomp.Comp.Use.Proficiency Bonus').getText() ?? '').toBe('')
   })
