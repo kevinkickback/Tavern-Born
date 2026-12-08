@@ -54,6 +54,12 @@ test('@focused Class header, level filter and replacement choices preserve indep
       character.classProgression[1],
     ],
   }
+  const level20Ranger = {
+    ...capped,
+    id: 'class-presentation-level-20-ranger',
+    name: 'Level 20 Ranger',
+    classProgression: [{ ...capped.classProgression[0], levels: 20 }],
+  }
   const singleClass = {
     ...character,
     id: 'class-presentation-single-class',
@@ -65,7 +71,7 @@ test('@focused Class header, level filter and replacement choices preserve indep
   await seedAppState(page, {
     sourcePath: 'e2e-class-presentation',
     gameData: data,
-    characters: [character, capped, singleClass],
+    characters: [character, capped, level20Ranger, singleClass],
     activeCharacterId: character.id,
   })
   await page.reload()
@@ -92,6 +98,29 @@ test('@focused Class header, level filter and replacement choices preserve indep
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Multiclass', exact: true })).toBeDisabled()
   await expect(switcherTip).toContainText(/switch between your classes/i)
+  await page.getByRole('button', { name: 'Characters', exact: true }).click()
+  await selectCharacterFromHome(page, level20Ranger.name)
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.getByRole('link', { name: 'Class', exact: true }).click()
+  const level20Features = page.getByRole('region', { name: 'Class features', exact: true })
+  const jumpToOptions = level20Features.getByRole('button', { name: 'Jump to Class Options' })
+  const level20Options = page.getByRole('region', { name: 'Class Options', exact: true })
+  const level20Filter = level20Options.getByRole('combobox', {
+    name: 'Filter class options by level',
+  })
+  const classRoute = page.url()
+  const removeLevel = page.getByRole('button', { name: 'Remove a level from Ranger' })
+  await removeLevel.focus()
+  await page.keyboard.press('Tab')
+  await expect(jumpToOptions).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(level20Filter).toBeFocused()
+  await expect(page).toHaveURL(classRoute)
+  await page.keyboard.press('ArrowDown')
+  await expect(page.getByRole('option', { name: 'Level 1', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(level20Filter).toBeFocused()
+  await page.setViewportSize({ width: 2560, height: 1440 })
   await page.getByRole('button', { name: 'Characters', exact: true }).click()
   await selectCharacterFromHome(page, character.name)
   await page.getByRole('link', { name: 'Class', exact: true }).click()

@@ -1,5 +1,5 @@
 import { Sword } from '@phosphor-icons/react'
-import { Fragment, type ReactNode, useMemo, useState } from 'react'
+import { Fragment, type ReactNode, useMemo, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import {
@@ -352,6 +352,7 @@ export function BuildClassLevelsPanel({
     )
 
   const classEntryKey = (entry: CharacterClassEntry) => `${entry.name}|${entry.source ?? ''}`
+  const classOptionsFilter = useRef<HTMLButtonElement>(null)
   const viewingEntry = classProgression.find(
     (entry) => entry.name === viewingClass && entry.source === viewingClassSource,
   )
@@ -975,9 +976,21 @@ export function BuildClassLevelsPanel({
             </div>
           ) : ruleFeatures.length ? (
             <section aria-label="Class features" className="px-4 py-2">
-              <h4 className="py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Class features
-              </h4>
+              <div className="flex flex-wrap items-center justify-between gap-x-2">
+                <h4 className="py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Class features
+                </h4>
+                {optionGroups.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => classOptionsFilter.current?.focus()}
+                  >
+                    Jump to Class Options
+                  </Button>
+                )}
+              </div>
               <BuildClassPassiveFeatureList
                 passiveFeatures={ruleFeatures}
                 focusLevel={focusIsOnAnOptionLevel ? undefined : focusLevel}
@@ -1011,6 +1024,7 @@ export function BuildClassLevelsPanel({
           headerAction={
             <Select value={selectedOptionLevel} onValueChange={setRequestedOptionLevel}>
               <SelectTrigger
+                ref={classOptionsFilter}
                 aria-label="Filter class options by level"
                 size="sm"
                 className="w-28 shrink-0 bg-background text-xs"

@@ -140,7 +140,8 @@ export function KeyboardShortcutsPanel() {
           <div>
             <h3 className="mb-1 border-b border-border-strong pb-2 font-semibold">Options pane</h3>
             <p className="pt-1 pb-1 text-muted-foreground">
-              With the pane’s Resize control focused.
+              On the Class page, use <strong>Jump to Class Options</strong> to reach the level
+              filter. The following keys work with the pane’s Resize control focused.
             </p>
             <ShortcutList shortcuts={optionsPane} />
           </div>
