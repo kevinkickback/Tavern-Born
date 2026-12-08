@@ -116,7 +116,7 @@ export function AppHeader() {
   return (
     <TooltipProvider delayDuration={300}>
       <header className="@container app-drag shrink-0 bg-workspace-canvas">
-        <div className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3 @min-[48rem]:grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)] @min-[48rem]:px-5">
+        <div className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3 @min-[48rem]:grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)]">
           <div className="flex min-w-0 items-center gap-3">
             {PageIcon && <PageIcon className="size-7 shrink-0 text-primary" weight="fill" />}
             <h1 className="truncate text-[length:var(--font-size-page-title)] font-semibold leading-[var(--line-height-page-title)] tracking-tight">
@@ -124,10 +124,10 @@ export function AppHeader() {
             </h1>
           </div>
 
-          <div className="app-no-drag order-last col-span-2 flex min-w-0 items-center justify-center empty:hidden @min-[48rem]:order-none @min-[48rem]:col-span-1 @min-[48rem]:px-4">
+          <div className="app-no-drag order-last col-span-2 flex min-w-0 items-center justify-center empty:hidden @min-[48rem]:order-none @min-[48rem]:col-span-1">
             {activeCharacter && pageDetails?.[0] !== '/build/overview' && (
-              <div className="flex min-w-0 items-center gap-2 py-1 @min-[48rem]:gap-4">
-                <div className="flex size-8 shrink-0 items-center @min-[48rem]:size-12 justify-center overflow-hidden rounded-md border border-border bg-muted text-base font-semibold text-muted-foreground">
+              <div className="flex min-w-0 items-center gap-3 py-1">
+                <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted text-base font-semibold text-muted-foreground">
                   {activeCharacter.portrait ? (
                     <img
                       src={resolvePortraitSrc(activeCharacter.portrait)}
