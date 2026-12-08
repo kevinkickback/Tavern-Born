@@ -98,7 +98,7 @@ describe('buildCreatureStatBlock', () => {
       type: 'beast',
       ac: [{ special: '13 + PB (natural armor)' }],
       hp: { special: '4 + four times your ranger level' },
-      speed: { walk: 10, fly: 60 },
+      speed: { walk: 10, fly: { number: 60, condition: '(while outdoors, in clear weather)' } },
       trait: [{ name: 'Flyby', entries: ["The beast doesn't provoke opportunity attacks."] }],
       action: [{ name: 'Shred', entries: ['Melee Weapon Attack.'] }],
     } as Creature5e)
@@ -107,7 +107,8 @@ describe('buildCreatureStatBlock', () => {
       subtitle: 'Small beast',
       armorClass: '13 + PB (natural armor)',
       hitPoints: '4 + four times your ranger level',
-      speed: '10 ft., fly 60 ft.',
+      speed: '10 ft., fly 60 ft. (while outdoors, in clear weather)',
+      speedLines: ['10 ft.', 'fly 60 ft. (while outdoors, in clear weather)'],
       speedModes: ['walk', 'fly'],
       traits: [{ name: 'Flyby' }],
       actions: [{ name: 'Shred' }],

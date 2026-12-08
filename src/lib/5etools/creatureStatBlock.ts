@@ -89,6 +89,7 @@ export interface CreatureChoiceSummary {
   armorClass: string
   hitPoints: string
   speed: string
+  speedLines: string[]
   speedModes: string[]
   traits: CreatureNamedContent[]
   actions: CreatureNamedContent[]
@@ -203,18 +204,16 @@ function formatSpeedValue(value: unknown): string {
   return [distance, condition].filter(Boolean).join(' ')
 }
 
-function formatSpeed(value: unknown): string {
-  if (!isRecord(value)) return ''
-  return Object.entries(value)
-    .flatMap(([mode, speed]) => {
-      if (mode === 'canHover' || speed === false || speed == null) return []
-      const formatted = Array.isArray(speed)
-        ? speed.map(formatSpeedValue).filter(Boolean).join(' or ')
-        : formatSpeedValue(speed)
-      if (!formatted) return []
-      return [mode === 'walk' ? formatted : `${mode} ${formatted}`]
-    })
-    .join(', ')
+function formatSpeedLines(value: unknown): string[] {
+  if (!isRecord(value)) return []
+  return Object.entries(value).flatMap(([mode, speed]) => {
+    if (mode === 'canHover' || speed === false || speed == null) return []
+    const formatted = Array.isArray(speed)
+      ? speed.map(formatSpeedValue).filter(Boolean).join(' or ')
+      : formatSpeedValue(speed)
+    if (!formatted) return []
+    return [mode === 'walk' ? formatted : `${mode} ${formatted}`]
+  })
 }
 
 function formatNestedList(value: unknown): string {
@@ -436,6 +435,7 @@ export function buildCreatureChoiceSummary(creature: Creature5e): CreatureChoice
   const creatureType = formatCreatureType(creature.type)
   const alignment = formatAlignment(record.alignment)
   const typeLine = [size, creatureType].filter(Boolean).join(' ')
+  const speedLines = formatSpeedLines(creature.speed)
   const speedModes = isRecord(creature.speed)
     ? Object.entries(creature.speed).flatMap(([mode, value]) =>
         mode === 'canHover' || value === false || value == null ? [] : [mode],
@@ -450,7 +450,8 @@ export function buildCreatureChoiceSummary(creature: Creature5e): CreatureChoice
     challengeValue: challengeRatingValue(creature.cr),
     armorClass: formatArmorClass(creature.ac),
     hitPoints: formatHitPoints(creature.hp),
-    speed: formatSpeed(creature.speed),
+    speed: speedLines.join(', '),
+    speedLines,
     speedModes,
     traits: namedContent(record.trait),
     actions: namedContent(record.action),

@@ -21,7 +21,6 @@ import {
   WorkspaceDetailContent,
   WorkspacePage,
   WorkspacePaneHeader,
-  WorkspaceToolbar,
 } from '@/components/workspace'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
@@ -38,6 +37,7 @@ import {
   COMPANION_NAME_MAX_LENGTH,
   COMPANION_NOTES_MAX_LENGTH,
 } from '@/lib/schema/companionTextLimits'
+import { cn } from '@/lib/utils'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { GameData } from '@/types/5etools'
@@ -227,7 +227,7 @@ function CompanionDetail({
   const facts = [
     ['Armor class', armorClass || summary?.armorClass],
     ['Max HP', maxHp || summary?.hitPoints],
-    ['Movement', summary?.speed],
+    ['Movement', summary?.speedLines.join('\n')],
     ['Hit Dice', hitDice],
   ]
   const formName = companion.creature?.name
@@ -263,7 +263,14 @@ function CompanionDetail({
                 <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   {label}
                 </dt>
-                <dd className="wrap-anywhere font-medium tabular-nums">{value || '—'}</dd>
+                <dd
+                  className={cn(
+                    'wrap-anywhere whitespace-pre-line font-medium tabular-nums',
+                    label === 'Max HP' && 'text-red-800 dark:text-red-400',
+                  )}
+                >
+                  {value || '—'}
+                </dd>
               </div>
             ))}
           </dl>
@@ -280,7 +287,7 @@ function CompanionDetail({
             ))}
           </dl>
           {stat.sections.map((section) => (
-            <section key={section.id} className="space-y-1.5">
+            <section key={section.id} className="space-y-1.5 border-t border-border pt-3">
               <h3 className="font-display text-lg font-semibold">{section.title}</h3>
               {withStableContentKeys([...section.intro, ...section.entries], section.id).map(
                 ({ entry, key }) => (
@@ -360,51 +367,54 @@ export function CompanionsPage() {
       })}`
     : '/build/class'
 
+  const companionControls = (
+    <div className="ml-auto flex min-w-0 flex-1 basis-56 items-center justify-end gap-2">
+      <Button asChild size="sm" className="shrink-0">
+        <Link to={addPath}>
+          <Plus aria-hidden />
+          Add companion
+        </Link>
+      </Button>
+      <Select
+        value={companion?.id ?? ''}
+        disabled={!companion}
+        onValueChange={(id) =>
+          navigate(companionDetailsPath(character.id, id), {
+            replace: true,
+            state: { companionPicker: true },
+          })
+        }
+      >
+        <SelectTrigger aria-label="Select companion" size="sm" className="w-44 min-w-0">
+          <SelectValue placeholder="No companions">
+            {companion && <span className="min-w-0 truncate">{companion.name}</span>}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent align="end" className="max-w-[min(24rem,calc(100vw-2rem))]">
+          {rows.map((row) => (
+            <SelectItem key={row.id} value={row.id}>
+              <span className="block min-w-0 whitespace-normal wrap-anywhere">
+                <span className="block">{row.name}</span>
+                <span className="block text-xs text-muted-foreground">
+                  {[
+                    row.creature?.name ?? row.baseName,
+                    row.source,
+                    !row.creature && 'Source unavailable',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </span>
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  )
+
   return (
     <WorkspacePage className="p-3">
       <h1 className="sr-only">Companions</h1>
-      <WorkspaceToolbar className="mb-3 justify-end rounded-lg border">
-        <Button asChild size="sm" className="shrink-0">
-          <Link to={addPath}>
-            <Plus aria-hidden />
-            Add companion
-          </Link>
-        </Button>
-        <Select
-          value={companion?.id ?? ''}
-          disabled={!companion}
-          onValueChange={(id) =>
-            navigate(companionDetailsPath(character.id, id), {
-              replace: true,
-              state: { companionPicker: true },
-            })
-          }
-        >
-          <SelectTrigger aria-label="Select companion" size="sm" className="min-w-0 w-56">
-            <SelectValue placeholder="No companions">
-              {companion && <span className="min-w-0 truncate">{companion.name}</span>}
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent align="end" className="max-w-[min(24rem,calc(100vw-2rem))]">
-            {rows.map((row) => (
-              <SelectItem key={row.id} value={row.id}>
-                <span className="block min-w-0 whitespace-normal wrap-anywhere">
-                  <span className="block">{row.name}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {[
-                      row.creature?.name ?? row.baseName,
-                      row.source,
-                      !row.creature && 'Source unavailable',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </span>
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </WorkspaceToolbar>
       <WorkspaceBody className="flex overflow-hidden">
         <SplitPane
           leftCollapsed={collapsedPane === 'left'}
@@ -418,7 +428,15 @@ export function CompanionsPage() {
           leftCollapseLabel="editor"
           left={
             <>
-              <WorkspacePaneHeader title="Companion editor" />
+              <WorkspacePaneHeader
+                title="Companion editor"
+                className={cn(
+                  'h-auto min-h-[var(--workspace-pane-header-height)] flex-wrap gap-y-1.5 py-1.5',
+                  collapsedPane === 'right' && '@min-[840px]:pr-20',
+                )}
+              >
+                {companionControls}
+              </WorkspacePaneHeader>
               <div className="min-h-0 flex-1 overflow-auto">
                 {companion ? (
                   <CompanionEditor
