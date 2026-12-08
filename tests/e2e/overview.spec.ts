@@ -530,6 +530,12 @@ test('Overview loads live character details and saves level changes', async ({ p
   })
   const shortRange = await scrollRange()
   await equipmentTab.click()
+  const scrollTabsRight = details.getByRole('button', {
+    name: 'Scroll character detail tabs right',
+  })
+  if ((await scrollTabsRight.isVisible()) && (await scrollTabsRight.isEnabled())) {
+    await scrollTabsRight.click()
+  }
   await expect(details.getByRole('button', { name: 'Lantern ×1', exact: true })).toBeVisible()
   await expect
     .poll(() => body.evaluate((element) => element.scrollWidth <= element.clientWidth))

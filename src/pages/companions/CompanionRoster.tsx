@@ -1,164 +1,92 @@
-import { ListBullets, MagnifyingGlass, PawPrint, SquaresFour } from '@phosphor-icons/react'
-import { type Ref, useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { PawPrint } from '@phosphor-icons/react'
+import type { Ref } from 'react'
 import type { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
-import { cn } from '@/lib/utils'
-import { AddCompanionModal } from './CustomCompanionForms'
+import type { Character } from '@/types/character'
+import { AddCompanionModal, RemoveCompanionCardButton } from './CustomCompanionForms'
+import { getCompanionCoverUrl, getDefaultCompanionCover } from './companionCovers'
 
 type Companion = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
-type RosterView = 'cards' | 'list'
-
-const sortOptions = [
-  ['name-asc', 'Name (A–Z)'],
-  ['name-desc', 'Name (Z–A)'],
-  ['type', 'Companion type'],
-] as const
 
 function companionType(companion: Companion) {
   return companion.kind === 'manual' ? companion.manualCompanionType : companion.label
 }
 
 export function CompanionRoster({
-  characterId,
+  character,
   companions,
   selectedId,
   addButton,
   onSelect,
   onCreated,
+  onRemoved,
 }: {
-  characterId: string
+  character: Character
   companions: readonly Companion[]
   selectedId?: string
   addButton: Ref<HTMLButtonElement>
   onSelect: (id: string, trigger: HTMLButtonElement) => void
   onCreated: (id: string) => void
+  onRemoved: (id: string) => void
 }) {
-  const [view, setView] = useState<RosterView>('cards')
-  const [query, setQuery] = useState('')
-  const [sort, setSort] = useState<string>('name-asc')
-  const search = query.trim().toLowerCase()
-  const results = companions
-    .filter((companion) =>
-      [companion.name, companion.baseName, companion.source, companionType(companion)].some(
-        (value) => value?.toLowerCase().includes(search),
-      ),
-    )
-    .sort((left, right) => {
-      const byName = left.name.localeCompare(right.name)
-      if (sort === 'type') return companionType(left).localeCompare(companionType(right)) || byName
-      return sort === 'name-desc' ? -byName : byName
-    })
+  const results = [...companions].sort((left, right) => left.name.localeCompare(right.name))
 
   return (
-    <div className="space-y-4 p-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <AddCompanionModal characterId={characterId} triggerRef={addButton} onCreated={onCreated} />
-        <div className="ml-auto inline-flex gap-0.5 rounded-md border border-border bg-muted/30 p-0.5">
-          <Button
-            type="button"
-            variant={view === 'cards' ? 'secondary' : 'ghost'}
-            size="sm"
-            aria-pressed={view === 'cards'}
-            onClick={() => setView('cards')}
-          >
-            <SquaresFour aria-hidden /> Cards
-          </Button>
-          <Button
-            type="button"
-            variant={view === 'list' ? 'secondary' : 'ghost'}
-            size="sm"
-            aria-pressed={view === 'list'}
-            onClick={() => setView('list')}
-          >
-            <ListBullets aria-hidden /> List
-          </Button>
-        </div>
-      </div>
-      {companions.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-44 flex-1">
-            <MagnifyingGlass
-              aria-hidden
-              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              type="search"
-              aria-label="Search companions"
-              placeholder="Search companions"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              className="pl-9"
-            />
-          </div>
-          <Select value={sort} onValueChange={setSort}>
-            <SelectTrigger aria-label="Sort companions">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {sortOptions.map(([value, label]) => (
-                <SelectItem key={value} value={value}>
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-      {results.length ? (
-        <ul
-          aria-label="Companion roster"
-          className={cn('grid gap-2', view === 'cards' && 'companion-roster-grid')}
-        >
-          {results.map((companion) => {
-            const selected = companion.id === selectedId
-            const type = companionType(companion)
-            const subtitle = [
-              type,
-              companion.kind === 'manual' ? 'Manual' : companion.source,
-              !companion.creature && 'Source unavailable',
-            ]
-              .filter(Boolean)
-              .join(' · ')
-            return (
-              <li key={companion.id} className="min-w-0">
-                <Button
-                  type="button"
-                  variant="outline"
-                  aria-pressed={selected}
-                  className={cn(
-                    'h-auto w-full justify-start gap-3 whitespace-normal p-3 text-left',
-                    view === 'cards' && 'companion-roster-card',
-                    selected && 'border-primary bg-primary/10',
-                  )}
-                  onClick={(event) => onSelect(companion.id, event.currentTarget)}
-                >
-                  <PawPrint aria-hidden className="shrink-0 text-primary" />
-                  <span className="min-w-0 space-y-1">
-                    <span className="block wrap-anywhere font-display font-semibold">
-                      {companion.name}
-                    </span>
-                    <span className="block wrap-anywhere text-xs text-muted-foreground">
-                      {subtitle}
-                    </span>
+    <div className="@container p-4">
+      <ul aria-label="Companion roster" className="companion-roster-grid">
+        <li className="companion-roster-item">
+          <AddCompanionModal
+            characterId={character.id}
+            triggerRef={addButton}
+            onCreated={onCreated}
+          />
+        </li>
+        {results.map((companion) => {
+          const subtitle = [
+            companionType(companion),
+            companion.kind === 'manual' ? 'Manual' : companion.source,
+          ]
+            .filter(Boolean)
+            .join(' · ')
+          const cover =
+            character.companionCovers?.[companion.id] ?? getDefaultCompanionCover(companion)
+          return (
+            <li key={companion.id} className="companion-roster-item">
+              <button
+                type="button"
+                aria-pressed={companion.id === selectedId}
+                className="companion-roster-card"
+                onClick={(event) => onSelect(companion.id, event.currentTarget)}
+              >
+                <img
+                  className="companion-roster-cover"
+                  src={getCompanionCoverUrl(cover)}
+                  alt=""
+                  loading="lazy"
+                />
+                <span className="companion-roster-card-text">
+                  <span className="companion-roster-card-name font-display" title={companion.name}>
+                    {companion.name}
                   </span>
-                </Button>
-              </li>
-            )
-          })}
-        </ul>
-      ) : (
-        <p className="text-sm text-muted-foreground">
-          {companions.length ? 'No companions match your search.' : 'No companions yet.'}
-        </p>
-      )}
+                  <span className="companion-roster-card-source">
+                    <PawPrint aria-hidden />
+                    <span>{subtitle}</span>
+                  </span>
+                  {!companion.creature && (
+                    <span className="companion-roster-card-status">Source unavailable</span>
+                  )}
+                </span>
+              </button>
+              {companion.kind === 'manual' && (
+                <RemoveCompanionCardButton
+                  characterId={character.id}
+                  companion={companion.custom}
+                  onRemoved={onRemoved}
+                />
+              )}
+            </li>
+          )
+        })}
+      </ul>
     </div>
   )
 }

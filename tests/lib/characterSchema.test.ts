@@ -64,6 +64,39 @@ describe('characterPersistenceSchema', () => {
     expectTypeOf<CharacterSchemaOutputContract>().toEqualTypeOf<true>()
   })
 
+  test('persists built-in covers for exact companion owners and rejects orphaned manual covers', () => {
+    const character = makeCharacterFixture()
+    const id = '5b831c9a-5f31-4d27-8f6f-81803afe4760'
+    const manualKey = `custom:${id}`
+    const sourceKey = JSON.stringify([
+      'grant',
+      '["ranger|phb","drakewarden|ftd"]',
+      'subclass-feature|drake companion|ranger|phb|drakewarden|ftd|3|ftd',
+      'creature|drake companion|ftd',
+    ])
+    const saved = {
+      ...character,
+      customCompanions: [{ id, name: 'Pebble', size: 'S', companionType: 'pet' }],
+      companionCovers: { [manualKey]: 'dog', [sourceKey]: 'drake' },
+    }
+    expect(characterPersistenceSchema.parse(saved).companionCovers).toEqual(saved.companionCovers)
+    expect(characterPersistenceSchema.parse(character).companionCovers).toBeUndefined()
+
+    const orphan = characterPersistenceSchema.safeParse({ ...saved, customCompanions: [] })
+    expect(orphan.error?.issues[0]?.path).toEqual(['companionCovers', manualKey])
+    const unsafeValue = characterPersistenceSchema.safeParse({
+      ...saved,
+      companionCovers: { [manualKey]: 'https://example.com/cover.png' },
+    })
+    expect(unsafeValue.error?.issues[0]?.path).toEqual(['companionCovers', manualKey])
+    const incompleteKey = '["grant","owner"]'
+    const malformedOwner = characterPersistenceSchema.safeParse({
+      ...saved,
+      companionCovers: { [incompleteKey]: 'drake' },
+    })
+    expect(malformedOwner.error?.issues[0]?.path).toEqual(['companionCovers', incompleteKey])
+  })
+
   test('accepts the current exported character fixture', () => {
     const fixture = JSON.parse(
       fs.readFileSync(path.resolve('tests/fixtures/equipment-e2e.tbc'), 'utf8'),

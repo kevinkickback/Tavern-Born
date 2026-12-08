@@ -1,4 +1,5 @@
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import type { CompanionCoverId } from '@/lib/schema/companionCoverIds'
 import { MANUAL_COMPANION_TYPES } from '@/lib/schema/customCompanionSchema'
 import type { Class5e, Creature5e } from '@/types/5etools'
 import type { Character, CharacterCompanionDetails } from '@/types/character'
@@ -117,6 +118,19 @@ export function updateCompanionDetails(
   const notes = input.notes?.trim()
   const next = { ...current }
   if (name || notes) next[id] = { ...(name && { name }), ...(notes && { notes }) }
+  else delete next[id]
+  return Object.keys(next).length ? next : undefined
+}
+
+export function updateCompanionCover(
+  current: Character['companionCovers'],
+  id: string,
+  cover?: CompanionCoverId,
+): Character['companionCovers'] {
+  if (current?.[id] === cover) return current
+
+  const next = { ...current }
+  if (cover) next[id] = cover
   else delete next[id]
   return Object.keys(next).length ? next : undefined
 }

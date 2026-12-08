@@ -33,15 +33,161 @@
     }
   }
 
+  @container (width < 16rem) {
+    .companion-pane-header {
+      height: auto;
+      min-height: var(--workspace-pane-header-height);
+    }
+  }
+
+  @container tab-strip (width < 14rem) {
+    .companion-header-tabs {
+      min-height: var(--workspace-pane-header-height);
+
+      > button {
+        max-width: 100cqw;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+
+      > button > svg {
+        display: none;
+      }
+    }
+  }
+
+  .companion-roster-grid {
+    @apply flex flex-wrap gap-2;
+    --companion-card-height: 9rem;
+  }
+
+  .companion-roster-item {
+    @apply relative min-w-0;
+    flex: 1 1 min(100%, 13rem);
+    max-width: 13.75rem;
+  }
+
+  @container (width < 26.5rem) {
+    .companion-roster-grid {
+      justify-content: center;
+    }
+  }
+
+  .companion-roster-delete {
+    @apply absolute top-2 right-2 z-20 size-7 border-border bg-card text-muted-foreground shadow-sm hover:border-destructive hover:bg-card hover:text-destructive motion-safe:transition-opacity;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .companion-roster-item:not(:hover):not(:focus-within) > .companion-roster-delete {
+      @apply pointer-events-none opacity-0;
+    }
+  }
+
   .companion-roster-card {
-    @apply min-h-24 flex-col items-start bg-surface-raised;
+    @apply relative isolate flex h-full w-full cursor-pointer items-end overflow-hidden rounded-xl border bg-card text-left text-card-foreground shadow-sm hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-safe:transition-colors;
+    min-height: var(--companion-card-height);
 
     &[aria-pressed="true"] {
-      @apply bg-primary/10;
+      @apply border-accent ring-1 ring-accent/50;
     }
 
+    &::after {
+      @apply pointer-events-none absolute inset-0;
+      content: "";
+      background: linear-gradient(
+        to right,
+        var(--card) 41%,
+        color-mix(in oklab, var(--card) 88%, transparent) 65%,
+        color-mix(in oklab, var(--card) 27%, transparent) 81%,
+        transparent 97%
+      );
+    }
+  }
+
+  .companion-roster-add-card {
+    @apply flex h-full w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border bg-muted/10 p-4 text-center text-sm font-semibold hover:border-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-safe:transition-colors;
+    min-height: var(--companion-card-height);
+
     > svg {
-      @apply size-5;
+      @apply size-5 text-muted-foreground;
+    }
+
+    &:hover > svg {
+      @apply text-primary;
+    }
+  }
+
+  .companion-roster-cover {
+    @apply pointer-events-none absolute inset-y-0 right-0 h-full select-none object-cover;
+    width: 66%;
+    object-position: left center;
+  }
+
+  .companion-roster-card-text {
+    @apply relative z-10 flex min-w-0 flex-col gap-1 px-2.5 py-3;
+    width: 72%;
+  }
+
+  .companion-roster-card-name {
+    @apply line-clamp-2 min-w-0 wrap-anywhere text-lg leading-tight font-bold text-foreground;
+  }
+
+  .companion-roster-card-source,
+  .companion-roster-card-status {
+    @apply wrap-anywhere text-xs font-medium text-foreground;
+  }
+
+  .companion-roster-card-source {
+    @apply flex items-start gap-1.5;
+
+    > svg {
+      @apply size-3.5 shrink-0 text-primary;
+    }
+
+    > span {
+      @apply line-clamp-2;
+    }
+  }
+
+  .companion-roster-card-status {
+    @apply font-semibold;
+  }
+
+  .companion-cover-dialog {
+    @apply max-h-[85dvh] overflow-y-auto sm:max-w-lg;
+  }
+
+  .companion-cover-options {
+    @apply grid gap-2;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.25rem), 1fr));
+  }
+
+  .companion-cover-option {
+    @apply flex min-w-0 cursor-pointer flex-col overflow-hidden rounded-lg border bg-card text-left text-sm font-medium hover:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring;
+
+    &[aria-pressed="true"] {
+      @apply border-accent ring-1 ring-accent/50;
+    }
+
+    > img {
+      @apply aspect-[5/4] w-full object-cover;
+    }
+
+    > span {
+      @apply wrap-anywhere px-2 py-1.5;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .companion-roster-cover {
+      display: none;
+    }
+
+    .companion-roster-card[aria-pressed="true"],
+    .companion-cover-option[aria-pressed="true"] {
+      border-color: Highlight;
+      border-style: double;
+      border-width: 3px;
     }
   }
 
@@ -72,10 +218,6 @@
   }
 
   @container (min-width: 420px) {
-    .companion-roster-grid {
-      @apply grid-cols-2;
-    }
-
     .companion-core-stats {
       @apply grid-cols-4;
     }

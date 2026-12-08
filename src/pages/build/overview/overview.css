@@ -25,6 +25,28 @@
     @apply mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-sm @min-[64rem]:grid-cols-3;
   }
 
+  .overview-scroll-tabs {
+    @apply h-auto flex-none border-b border-border;
+
+    .tabs-list-underline {
+      @apply min-w-max flex-nowrap border-b-0;
+    }
+  }
+
+  @container tab-strip (width < 14rem) {
+    .overview-scroll-tabs .tabs-list-underline {
+      > button {
+        max-width: 100cqw;
+        white-space: normal;
+        overflow-wrap: anywhere;
+      }
+
+      > button > svg {
+        display: none;
+      }
+    }
+  }
+
   .overview-detail-grid {
     @apply grid gap-1;
     grid-template-columns: repeat(
@@ -145,6 +167,7 @@
 
   .overview-portrait-dashboard {
     @apply grid min-w-0 gap-4 pb-4;
+    grid-template-columns: minmax(0, 1fr);
 
     .overview-portrait-summary {
       @apply min-w-0 overflow-hidden bg-workspace-detail;

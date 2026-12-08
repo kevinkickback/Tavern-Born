@@ -1,4 +1,4 @@
-import { Plus } from '@phosphor-icons/react'
+import { Plus, Trash } from '@phosphor-icons/react'
 import { type FormEvent, type Ref, useId, useRef, useState } from 'react'
 import {
   AlertDialog,
@@ -30,6 +30,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { updateCompanionCover } from '@/lib/character/companionDetails'
 import {
   COMPANION_NAME_MAX_LENGTH,
   COMPANION_NOTES_MAX_LENGTH,
@@ -39,13 +40,17 @@ import {
   customCompanionSchema,
   MANUAL_COMPANION_TYPES,
   MAX_CUSTOM_COMPANIONS,
+  type ManualCompanionType,
 } from '@/lib/schema/customCompanionSchema'
 import { useCharacterStore } from '@/store/characterStore'
 import type { CharacterCustomCompanion } from '@/types/character'
+import { useCompanionLiveField } from './useCompanionLiveField'
 
 type ManualCompanion = CharacterCustomCompanion
 type CharacterDraft = { characterId: string; session: symbol }
 type CustomSection = 'profile' | 'stats'
+type EditManualCompanion = (patch: Partial<Omit<ManualCompanion, 'id'>>) => boolean
+type ManualStat = 'armorClass' | 'maxHp' | 'walkingSpeed'
 
 function readCurrentCompanions(draft: CharacterDraft) {
   const state = useCharacterStore.getState()
@@ -55,24 +60,21 @@ function readCurrentCompanions(draft: CharacterDraft) {
   return state.activeCharacter.customCompanions ?? []
 }
 
-function applyCustomCompanions(draft: CharacterDraft, records: ManualCompanion[]) {
+function applyCustomCompanions(
+  draft: CharacterDraft,
+  records: ManualCompanion[],
+  removedId?: string,
+) {
   const state = useCharacterStore.getState()
   const before = state.activeCharacter
   if (state.editSession !== draft.session || before?.id !== draft.characterId) return false
   state.updateCharacter(draft.characterId, {
     customCompanions: records.length ? records : undefined,
+    ...(removedId && {
+      companionCovers: updateCompanionCover(before.companionCovers, `custom:${removedId}`),
+    }),
   })
   return useCharacterStore.getState().activeCharacter !== before
-}
-
-function profileFields(record: ManualCompanion) {
-  const { name, notes, size, companionType } = record
-  return { name, notes, size, companionType }
-}
-
-function statFields(record: ManualCompanion) {
-  const { armorClass, maxHp, walkingSpeed } = record
-  return { armorClass, maxHp, walkingSpeed }
 }
 
 function readProfile(form: FormData) {
@@ -84,27 +86,34 @@ function readProfile(form: FormData) {
   }
 }
 
-function readNumber(form: FormData, field: string) {
-  const value = String(form.get(field) ?? '').trim()
-  return value === '' ? undefined : Number(value)
-}
-
-function readStats(form: FormData) {
-  return {
-    armorClass: readNumber(form, 'armorClass'),
-    maxHp: readNumber(form, 'maxHp'),
-    walkingSpeed: readNumber(form, 'walkingSpeed'),
-  }
-}
-
-function CustomProfileFields({ companion }: { companion?: ManualCompanion }) {
+function CustomProfileFields({
+  companion,
+  onEdit,
+}: {
+  companion?: ManualCompanion
+  onEdit?: EditManualCompanion
+}) {
   const id = useId()
+  const name = useCompanionLiveField(
+    companion?.name ?? '',
+    (value) => onEdit?.({ name: value }) ?? true,
+  )
+  const notes = useCompanionLiveField(
+    companion?.notes ?? '',
+    (value) => onEdit?.({ notes: value.trim() || undefined }) ?? true,
+  )
+
   return (
     <>
       <div className="companion-form-fields grid grid-cols-1 gap-3">
         <div className="space-y-2">
           <Label htmlFor={`${id}-type`}>Companion type</Label>
-          <Select name="companionType" defaultValue={companion?.companionType ?? 'custom'}>
+          <Select
+            name="companionType"
+            defaultValue="custom"
+            value={onEdit ? (companion?.companionType ?? 'custom') : undefined}
+            onValueChange={(value) => onEdit?.({ companionType: value as ManualCompanionType })}
+          >
             <SelectTrigger id={`${id}-type`} className="w-full">
               <SelectValue />
             </SelectTrigger>
@@ -119,7 +128,12 @@ function CustomProfileFields({ companion }: { companion?: ManualCompanion }) {
         </div>
         <div className="space-y-2">
           <Label htmlFor={`${id}-size`}>Size</Label>
-          <Select name="size" defaultValue={companion?.size ?? 'M'}>
+          <Select
+            name="size"
+            defaultValue="M"
+            value={onEdit ? companion?.size : undefined}
+            onValueChange={(value) => onEdit?.({ size: value as ManualCompanion['size'] })}
+          >
             <SelectTrigger id={`${id}-size`} className="w-full">
               <SelectValue />
             </SelectTrigger>
@@ -140,8 +154,14 @@ function CustomProfileFields({ companion }: { companion?: ManualCompanion }) {
           name="name"
           required
           maxLength={COMPANION_NAME_MAX_LENGTH}
-          defaultValue={companion?.name}
+          aria-describedby={name['aria-invalid'] ? `${id}-name-error` : undefined}
+          {...(onEdit ? name : {})}
         />
+        {name['aria-invalid'] && (
+          <p id={`${id}-name-error`} className="text-sm text-destructive">
+            Enter a name.
+          </p>
+        )}
       </div>
       <div className="space-y-2">
         <Label htmlFor={`${id}-notes`}>Notes</Label>
@@ -149,36 +169,46 @@ function CustomProfileFields({ companion }: { companion?: ManualCompanion }) {
           id={`${id}-notes`}
           name="notes"
           maxLength={COMPANION_NOTES_MAX_LENGTH}
-          defaultValue={companion?.notes}
+          {...(onEdit ? notes : {})}
         />
       </div>
     </>
   )
 }
 
-function CustomStatsFields({ companion }: { companion?: ManualCompanion }) {
+function CustomStatField({
+  field,
+  label,
+  value,
+  onEdit,
+}: {
+  field: ManualStat
+  label: string
+  value?: number
+  onEdit: EditManualCompanion
+}) {
   const id = useId()
+  const live = useCompanionLiveField(value?.toString() ?? '', (text) =>
+    onEdit({ [field]: text === '' ? undefined : Number(text) }),
+  )
+
   return (
-    <div className="companion-manual-stats grid grid-cols-1 gap-3">
-      {(
-        [
-          ['armorClass', 'Armor Class'],
-          ['maxHp', 'Max HP'],
-          ['walkingSpeed', 'Walk (ft.)'],
-        ] as const
-      ).map(([field, label]) => (
-        <div key={field} className="space-y-2">
-          <Label htmlFor={`${id}-${field}`}>{label}</Label>
-          <Input
-            id={`${id}-${field}`}
-            name={field}
-            type="number"
-            min={0}
-            max={Number.MAX_SAFE_INTEGER}
-            defaultValue={companion?.[field]}
-          />
-        </div>
-      ))}
+    <div className="space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      <Input
+        id={id}
+        name={field}
+        type="number"
+        min={0}
+        max={Number.MAX_SAFE_INTEGER}
+        aria-describedby={live['aria-invalid'] ? `${id}-error` : undefined}
+        {...live}
+      />
+      {live['aria-invalid'] && (
+        <p id={`${id}-error`} className="text-sm text-destructive">
+          Enter a whole number of zero or more.
+        </p>
+      )}
     </div>
   )
 }
@@ -257,9 +287,10 @@ export function AddCompanionModal({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button ref={triggerRef} size="sm" className="shrink-0">
-          <Plus aria-hidden /> Add companion
-        </Button>
+        <button ref={triggerRef} type="button" className="companion-roster-add-card">
+          <Plus aria-hidden />
+          <span>Add companion</span>
+        </button>
       </DialogTrigger>
       <DialogContent
         onOpenAutoFocus={(event) => {
@@ -290,56 +321,72 @@ export function CustomCompanionEditorForm({
   characterId,
   companion,
   section,
-  onRemoved,
 }: {
   characterId: string
   companion: ManualCompanion
   section: CustomSection
-  onRemoved?: () => void
 }) {
   const session = useCharacterStore((state) => state.editSession)
-  const [error, setError] = useState('')
-  const [form, setForm] = useState(() => ({ session, revision: 0 }))
-  const applyButton = useRef<HTMLButtonElement>(null)
-  const removeButton = useRef<HTMLButtonElement>(null)
-  const [removal, setRemoval] = useState<{ draft: CharacterDraft; companion: ManualCompanion }>()
   const isProfile = section === 'profile'
-  const relevant = isProfile ? profileFields : statFields
-  const fieldsKey = JSON.stringify(relevant(companion))
 
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const draft = { characterId, session: form.session }
+  function edit(patch: Partial<Omit<ManualCompanion, 'id'>>) {
+    const draft = { characterId, session }
     const records = readCurrentCompanions(draft)
-    const current = records?.find((record) => record.id === companion.id)
-    if (!current || !records || JSON.stringify(relevant(current)) !== fieldsKey) {
-      setError('This companion changed. Review its current details before applying edits.')
-      return
-    }
-    const data = new FormData(event.currentTarget)
-    const result = customCompanionSchema.safeParse({
-      ...current,
-      ...(isProfile ? readProfile(data) : readStats(data)),
-    })
-    if (!result.success) {
-      setError(
-        isProfile
-          ? 'Enter a name and select a companion type.'
-          : 'Enter whole numbers of zero or more.',
-      )
-      return
-    }
-    if (JSON.stringify(current) === JSON.stringify(result.data)) {
-      setError('')
-      return
-    }
-    const accepted = applyCustomCompanions(
+    const current = records?.find(({ id }) => id === companion.id)
+    if (!records || !current) return false
+
+    const result = customCompanionSchema.safeParse({ ...current, ...patch })
+    if (!result.success) return false
+    if (JSON.stringify(current) === JSON.stringify(result.data)) return true
+
+    return applyCustomCompanions(
       draft,
       records.map((record) => (record.id === current.id ? result.data : record)),
     )
-    if (accepted) applyButton.current?.focus()
-    setError(accepted ? '' : 'The companion edits couldn’t be applied.')
   }
+
+  return (
+    <section
+      className="@container space-y-5 p-5"
+      aria-label={isProfile ? 'Custom companion profile' : 'Custom companion stats'}
+    >
+      <h3 className="text-xl font-semibold">{isProfile ? 'Profile' : 'Stats'}</h3>
+      {isProfile ? (
+        <CustomProfileFields companion={companion} onEdit={edit} />
+      ) : (
+        <div className="companion-manual-stats grid grid-cols-1 gap-3">
+          <CustomStatField
+            field="armorClass"
+            label="Armor Class"
+            value={companion.armorClass}
+            onEdit={edit}
+          />
+          <CustomStatField field="maxHp" label="Max HP" value={companion.maxHp} onEdit={edit} />
+          <CustomStatField
+            field="walkingSpeed"
+            label="Walk (ft.)"
+            value={companion.walkingSpeed}
+            onEdit={edit}
+          />
+        </div>
+      )}
+    </section>
+  )
+}
+
+export function RemoveCompanionCardButton({
+  characterId,
+  companion,
+  onRemoved,
+}: {
+  characterId: string
+  companion: ManualCompanion
+  onRemoved: (id: string) => void
+}) {
+  const session = useCharacterStore((state) => state.editSession)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [removal, setRemoval] = useState<{ draft: CharacterDraft; companion: ManualCompanion }>()
+  const [error, setError] = useState('')
 
   function remove() {
     if (!removal) return
@@ -347,117 +394,78 @@ export function CustomCompanionEditorForm({
     const records = readCurrentCompanions(draft)
     const current = records?.find((record) => record.id === original.id)
     if (!records || !current || JSON.stringify(current) !== JSON.stringify(original)) {
-      setError('This companion changed. Close this dialog and review it before removing it.')
+      setError('This companion changed. Close this dialog and try again.')
       return
     }
     if (
       !applyCustomCompanions(
         draft,
         records.filter((record) => record.id !== original.id),
+        original.id,
       )
     ) {
       setError('The companion couldn’t be removed.')
       return
     }
     setRemoval(undefined)
-    onRemoved?.()
+    onRemoved(`custom:${original.id}`)
   }
 
   return (
-    <>
-      <form
-        className="@container space-y-5 p-5"
-        aria-label={isProfile ? 'Custom companion profile' : 'Custom companion stats'}
-        onSubmit={submit}
+    <AlertDialog
+      open={!!removal}
+      onOpenChange={(open) => {
+        if (!open) {
+          setError('')
+          setRemoval(undefined)
+        }
+      }}
+    >
+      <Button
+        ref={trigger}
+        type="button"
+        variant="outline"
+        size="icon"
+        aria-label={`Delete ${companion.name}`}
+        aria-haspopup="dialog"
+        className="companion-roster-delete"
+        onClick={() => setRemoval({ draft: { characterId, session }, companion })}
       >
-        <h3 className="text-xl font-semibold">{isProfile ? 'Profile' : 'Stats'}</h3>
-        <div className="space-y-5" key={JSON.stringify([fieldsKey, form.revision])}>
-          {isProfile ? (
-            <CustomProfileFields companion={companion} />
-          ) : (
-            <CustomStatsFields companion={companion} />
-          )}
-        </div>
-        {error && !removal && (
+        <Trash aria-hidden />
+      </Button>
+      <AlertDialogContent
+        onCloseAutoFocus={(event) => {
+          event.preventDefault()
+          trigger.current?.focus({ preventScroll: true })
+        }}
+      >
+        <AlertDialogHeader>
+          <AlertDialogTitle className="wrap-anywhere">
+            Remove {removal?.companion.name}?
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            This removes the custom companion from the character draft. Save changes to keep the
+            removal.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}
           </p>
         )}
-        <div className="flex flex-wrap gap-2 border-t border-border pt-4">
-          <Button ref={applyButton} type="submit">
-            Apply changes
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => {
-              setError('')
-              setForm(({ revision }) => ({ session, revision: revision + 1 }))
-            }}
-          >
-            Discard edits
-          </Button>
-          {onRemoved && (
-            <Button
-              ref={removeButton}
-              type="button"
-              variant="ghost"
-              className="ml-auto text-destructive"
-              onClick={() => {
-                setError('')
-                setRemoval({ draft: { characterId, session }, companion })
-              }}
-            >
-              Remove companion
-            </Button>
-          )}
-        </div>
-      </form>
-      {onRemoved && (
-        <AlertDialog
-          open={!!removal}
-          onOpenChange={(open) => {
-            if (!open) {
-              setRemoval(undefined)
-              setError('')
-            }
-          }}
-        >
-          <AlertDialogContent
-            onCloseAutoFocus={(event) => {
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            onClick={(event) => {
               event.preventDefault()
-              removeButton.current?.focus()
+              remove()
             }}
           >
-            <AlertDialogHeader>
-              <AlertDialogTitle className="wrap-anywhere">
-                Remove {removal?.companion.name}?
-              </AlertDialogTitle>
-              <AlertDialogDescription>
-                This removes the custom companion from the character draft. Save changes to keep the
-                removal.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            {error && (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            )}
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction
-                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                onClick={(event) => {
-                  event.preventDefault()
-                  remove()
-                }}
-              >
-                Remove companion
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      )}
-    </>
+            Remove companion
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }

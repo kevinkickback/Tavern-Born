@@ -80,6 +80,7 @@ import {
   getInvalidClassProficiencyPaths,
   getInvalidClassProficiencySelectionIds,
 } from '@/lib/schema/classProficiencyValidation'
+import { COMPANION_COVER_IDS, isEarnedCompanionCoverKey } from '@/lib/schema/companionCoverIds'
 import {
   COMPANION_NAME_MAX_LENGTH,
   COMPANION_NOTES_MAX_LENGTH,
@@ -2344,6 +2345,15 @@ export const characterSchema = z
         message: 'Custom companion IDs must be unique within their character.',
       })
       .optional(),
+    companionCovers: z
+      .record(
+        z.union([
+          z.templateLiteral(['custom:', z.uuid()]),
+          z.string().refine(isEarnedCompanionCoverKey),
+        ]),
+        z.enum(COMPANION_COVER_IDS),
+      )
+      .optional(),
     mysticDisciplineReplacements: z
       .array(
         z.strictObject({
@@ -2387,6 +2397,18 @@ export const characterSchema = z
   })
   .strict()
   .superRefine((char, ctx) => {
+    for (const key of Object.keys(char.companionCovers ?? {})) {
+      if (
+        key.startsWith('custom:') &&
+        !char.customCompanions?.some(({ id }) => key === 'custom:' + id)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['companionCovers', key],
+          message: 'The companion cover must belong to an existing custom companion.',
+        })
+      }
+    }
     const editedHitDice = new Set<string>()
     char.hitPointLevelOverrides?.forEach((entry, index) => {
       const { className, classSource, classLevel } = entry

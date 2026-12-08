@@ -6,14 +6,13 @@ import {
   Sparkle,
   Sword,
 } from '@phosphor-icons/react'
-import { type FormEvent, type Ref, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type Ref, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
-import { toast } from 'sonner'
 import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { ScrollableTabStrip } from '@/components/ui/ScrollableTabStrip'
 import { type CompactPane, SplitPane } from '@/components/ui/SplitPane'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
@@ -46,8 +45,8 @@ import {
 import { cn } from '@/lib/utils'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { GameData } from '@/types/5etools'
 import type { Character } from '@/types/character'
+import { CompanionCoverPicker } from './CompanionCoverPicker'
 import {
   CompanionActionFields,
   CompanionEquipmentFields,
@@ -56,19 +55,12 @@ import {
 } from './CompanionFormPreviews'
 import { CompanionRoster } from './CompanionRoster'
 import { CustomCompanionEditorForm } from './CustomCompanionForms'
+import { useCompanionLiveField } from './useCompanionLiveField'
 import './companions.css'
 
 type EarnedCompanionRow = ReturnType<typeof getCompanionRows>[number]
 type CompanionRow = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
 type CompanionStats = ReturnType<typeof getCharacterCompanionStats>
-type CompanionDraft = {
-  session: symbol
-  sourceData: GameData | null
-  character: Character
-  name: string
-  notes: string
-}
-
 function CompanionProfile({
   character,
   companion,
@@ -80,74 +72,43 @@ function CompanionProfile({
 }) {
   const sourceData = useGameDataStore((state) => state.gameData)
   const editSession = useCharacterStore((state) => state.editSession)
-  const nameInput = useRef<HTMLInputElement>(null)
   const id = useId()
-  const [drafts, setDrafts] = useState<Record<string, CompanionDraft>>({})
-  const stored = drafts[companion.id]
-  const draft = stored?.session === editSession ? stored : undefined
-  const name = draft?.name ?? companion.details?.name ?? ''
-  const notes = draft?.notes ?? companion.notes ?? ''
-  const hasChanges = name !== (companion.details?.name ?? '') || notes !== (companion.notes ?? '')
+  const name = useCompanionLiveField(companion.details?.name ?? '', (value) => edit('name', value))
+  const notes = useCompanionLiveField(companion.details?.notes ?? '', (value) =>
+    edit('notes', value),
+  )
 
   function edit(field: 'name' | 'notes', value: string) {
-    setDrafts((current) => ({
-      ...current,
-      [companion.id]: {
-        ...(draft ?? { session: editSession, sourceData, character, name, notes }),
-        [field]: value,
-      },
-    }))
-  }
-
-  function clearDraft() {
-    setDrafts((current) => {
-      const next = { ...current }
-      delete next[companion.id]
-      return next
-    })
-    nameInput.current?.focus({ preventScroll: true })
-  }
-
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!draft || !hasChanges) return
     const state = useCharacterStore.getState()
     const current = state.activeCharacter
     const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
-    const previous = draft.character.companionDetails?.[companion.id]
-    const latest = current?.companionDetails?.[companion.id]
     if (
       !current ||
-      state.editSession !== draft.session ||
+      state.editSession !== editSession ||
       !hasCurrentCharacterSourceContext(
         current,
-        draft.character,
+        character,
         useGameDataStore.getState().gameData,
-        draft.sourceData,
+        sourceData,
       ) ||
-      previous?.name !== latest?.name ||
-      previous?.notes !== latest?.notes ||
       !getCompanionRows(
         current,
         catalogs?.classes ?? calculation.classChoices.classes,
         catalogs,
       ).some((row) => row.id === companion.id && row.beastMaster && row.creature)
     ) {
-      toast.error('The companion changed. Review its current details before editing again.')
-      clearDraft()
-      return
+      return false
     }
 
-    const { name, notes } = draft
-    if ((latest?.name ?? '') !== name.trim() || (latest?.notes ?? '') !== notes.trim()) {
-      state.updateCharacter(current.id, {
-        companionDetails: updateCompanionDetails(current.companionDetails, companion.id, {
-          name,
-          notes,
-        }),
-      })
-    }
-    clearDraft()
+    const details = current.companionDetails?.[companion.id]
+    if ((details?.[field] ?? '') === value.trim()) return true
+    state.updateCharacter(current.id, {
+      companionDetails: updateCompanionDetails(current.companionDetails, companion.id, {
+        ...details,
+        [field]: value,
+      }),
+    })
+    return useCharacterStore.getState().activeCharacter !== current
   }
 
   if (!companion.creature) {
@@ -155,17 +116,15 @@ function CompanionProfile({
   }
 
   return (
-    <form aria-label="Companion profile" className="space-y-5 p-5" onSubmit={apply}>
+    <section aria-label="Companion profile" className="space-y-5 p-5">
       <h3 className="text-xl font-semibold">Profile</h3>
       <div className="space-y-2">
         <Label htmlFor={`${id}-name`}>Name</Label>
         <Input
-          ref={nameInput}
           id={`${id}-name`}
           maxLength={COMPANION_NAME_MAX_LENGTH}
           placeholder={companion.baseName}
-          value={name}
-          onChange={(event) => edit('name', event.target.value)}
+          {...name}
         />
       </div>
       <div className="space-y-2">
@@ -174,32 +133,18 @@ function CompanionProfile({
           id={`${id}-notes`}
           className="companion-profile-notes"
           maxLength={COMPANION_NOTES_MAX_LENGTH}
-          value={notes}
-          onChange={(event) => edit('notes', event.target.value)}
+          {...notes}
         />
       </div>
       <div className="space-y-2">
-        <Label htmlFor={`${id}-appearance`}>Appearance</Label>
+        <Label htmlFor={`${id}-appearance`}>Appearance (preview)</Label>
         <Textarea
-          key={companion.id}
           id={`${id}-appearance`}
-          aria-describedby={`${id}-profile-help`}
           className="companion-profile-appearance"
           placeholder="Describe markings, colors, or distinctive features."
         />
       </div>
-      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
-        <Button type="submit" disabled={!hasChanges}>
-          Apply changes
-        </Button>
-        <Button type="button" variant="ghost" disabled={!hasChanges} onClick={clearDraft}>
-          Discard edits
-        </Button>
-      </div>
-      <p id={`${id}-profile-help`} className="text-sm text-muted-foreground">
-        Apply and save to keep the name and notes. Appearance is a preview.
-      </p>
-    </form>
+    </section>
   )
 }
 
@@ -219,23 +164,12 @@ function CompanionEditor({
   companion,
   calculation,
   stats,
-  onRemoved,
 }: {
   character: Character
   companion: CompanionRow
   calculation: CharacterCalculationContext
   stats: CompanionStats
-  onRemoved: () => void
 }) {
-  if (companion.kind !== 'manual' && (companion.kind !== 'choice' || !companion.beastMaster)) {
-    return (
-      <TabsContent value="profile" className="p-5 text-muted-foreground">
-        {companion.creature
-          ? `This companion’s stats come from ${companion.label}.`
-          : 'Restore the companion’s source to view its stats.'}
-      </TabsContent>
-    )
-  }
   return (
     <>
       <TabsContent
@@ -249,36 +183,53 @@ function CompanionEditor({
             characterId={character.id}
             companion={companion.custom}
             section="profile"
-            onRemoved={onRemoved}
+          />
+        ) : companion.kind === 'choice' && companion.beastMaster ? (
+          <CompanionProfile
+            key={companion.id}
+            character={character}
+            companion={companion}
+            calculation={calculation}
           />
         ) : (
-          <CompanionProfile character={character} companion={companion} calculation={calculation} />
+          <p className="px-5 pt-5 text-muted-foreground">
+            {companion.creature
+              ? `This companion’s stats come from ${companion.label}.`
+              : 'Restore the companion’s source to view its stats.'}
+          </p>
         )}
+        <CompanionCoverPicker
+          key={`cover:${companion.id}`}
+          character={character}
+          companion={companion}
+        />
       </TabsContent>
-      <div key={companion.id} className="contents">
-        {previewTabs.map(([value, label, , Fields]) => (
-          <TabsContent
-            key={value}
-            value={value}
-            forceMount
-            className="companion-tab-panel min-h-0 overflow-y-auto"
-          >
-            {value === 'stats' && 'custom' in companion ? (
-              <CustomCompanionEditorForm
-                characterId={character.id}
-                companion={companion.custom}
-                section="stats"
-              />
-            ) : (
-              <div className="space-y-5 p-5">
-                <h3 className="text-xl font-semibold">{label}</h3>
-                <p className="text-sm text-muted-foreground">Preview fields aren’t saved.</p>
-                <Fields stats={stats} />
-              </div>
-            )}
-          </TabsContent>
-        ))}
-      </div>
+      {isEditableCompanion(companion) && (
+        <div key={companion.id} className="contents">
+          {previewTabs.map(([value, label, , Fields]) => (
+            <TabsContent
+              key={value}
+              value={value}
+              forceMount
+              className="companion-tab-panel min-h-0 overflow-y-auto"
+            >
+              {value === 'stats' && 'custom' in companion ? (
+                <CustomCompanionEditorForm
+                  characterId={character.id}
+                  companion={companion.custom}
+                  section="stats"
+                />
+              ) : (
+                <div className="space-y-5 p-5">
+                  <h3 className="text-xl font-semibold">{label}</h3>
+                  <p className="text-sm text-muted-foreground">Preview fields aren’t saved.</p>
+                  <Fields stats={stats} />
+                </div>
+              )}
+            </TabsContent>
+          ))}
+        </div>
+      )}
     </>
   )
 }
@@ -422,7 +373,6 @@ function CompanionWorkspace({
   const [compactPane, setCompactPane] = useState<CompactPane>('left')
   const [collapsedPane, setCollapsedPane] = useState<CompactPane>()
   const addButton = useRef<HTMLButtonElement>(null)
-  const profileTab = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const rosterSelection = useRef<{ id: string; trigger: HTMLButtonElement }>(null)
   const rows = useMemo(() => {
@@ -480,17 +430,13 @@ function CompanionWorkspace({
     setCollapsedPane((pane) => (pane === 'right' ? undefined : pane))
   }
 
-  function openNewCompanion(id: string) {
+  function selectNewCompanion(id: string) {
     selectCompanion(id)
-    setSection('profile')
     setCompactPane('left')
-    requestAnimationFrame(() => profileTab.current?.focus({ preventScroll: true }))
   }
 
-  function returnToRoster() {
-    navigate(COMPANIONS_PATH, { replace: true })
-    setSection('roster')
-    setCompactPane('left')
+  function onCompanionRemoved(id: string) {
+    if (companion?.id === id) navigate(COMPANIONS_PATH, { replace: true })
     requestAnimationFrame(() => addButton.current?.focus())
   }
 
@@ -515,9 +461,16 @@ function CompanionWorkspace({
               <div className="@container flex h-full min-h-0 flex-col">
                 <WorkspacePaneHeader
                   ariaLabel="Companion editor"
-                  className={collapsedPane === 'right' ? '@min-[840px]:pr-20' : undefined}
+                  className={cn(
+                    'companion-pane-header',
+                    collapsedPane === 'right' && '@min-[840px]:pr-20',
+                  )}
                 >
-                  <div className="h-full min-w-0 flex-1 overflow-x-auto">
+                  <ScrollableTabStrip
+                    active={activeSection}
+                    label="companion tabs"
+                    stackNarrowControls
+                  >
                     <TabsList
                       aria-label="Companion editor sections"
                       className="companion-header-tabs"
@@ -526,7 +479,7 @@ function CompanionWorkspace({
                         <PawPrint aria-hidden />
                         Roster
                       </TabsTrigger>
-                      <TabsTrigger value="profile" ref={profileTab} disabled={!companion}>
+                      <TabsTrigger value="profile" disabled={!companion}>
                         <IdentificationCard aria-hidden />
                         Profile
                       </TabsTrigger>
@@ -537,7 +490,7 @@ function CompanionWorkspace({
                         </TabsTrigger>
                       ))}
                     </TabsList>
-                  </div>
+                  </ScrollableTabStrip>
                 </WorkspacePaneHeader>
                 <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                   <TabsContent
@@ -546,12 +499,13 @@ function CompanionWorkspace({
                     className="companion-tab-panel min-h-0 overflow-y-auto"
                   >
                     <CompanionRoster
-                      characterId={character.id}
+                      character={character}
                       companions={rows}
                       selectedId={companion?.id}
                       addButton={addButton}
                       onSelect={showDetails}
-                      onCreated={openNewCompanion}
+                      onCreated={selectNewCompanion}
+                      onRemoved={onCompanionRemoved}
                     />
                   </TabsContent>
                   {companion && stats && (
@@ -560,7 +514,6 @@ function CompanionWorkspace({
                       companion={companion}
                       calculation={calculation}
                       stats={stats}
-                      onRemoved={returnToRoster}
                     />
                   )}
                 </div>

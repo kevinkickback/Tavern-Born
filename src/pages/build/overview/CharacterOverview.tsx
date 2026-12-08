@@ -21,6 +21,7 @@ import { getSpellPreviewDescriptor } from '@/components/editor/rulesPreviewRefer
 import { SourcesAccordion } from '@/components/provenance/SourcesAccordion'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { ScrollableTabStrip } from '@/components/ui/ScrollableTabStrip'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useCharacterActions } from '@/hooks/character/useCharacterActions'
 import { useClassResources } from '@/hooks/character/useClassResources'
@@ -260,6 +261,7 @@ function OverviewDetails({
 }) {
   const panelsRef = useRef<HTMLDivElement>(null)
   const [tab, setTab] = useState<{ value: string; minBlockSize?: number }>({ value: 'skills' })
+  const active = tabs.some(({ id }) => id === tab.value) ? tab.value : 'skills'
 
   useEffect(() => {
     if (!tab.minBlockSize) return
@@ -304,19 +306,22 @@ function OverviewDetails({
       className="overview-section-surface min-w-0 rounded-xl border border-border"
     >
       <h2 className="text-lg font-semibold">Character Details</h2>
-      <Tabs
-        value={tabs.some(({ id }) => id === tab.value) ? tab.value : 'skills'}
-        onValueChange={selectTab}
-        className="mt-2 gap-0"
-      >
-        <TabsList aria-label="Character detail sections" variant="underline">
-          {tabs.map(({ id, label, icon: SectionIcon }) => (
-            <TabsTrigger key={id} value={id}>
-              <SectionIcon aria-hidden />
-              {label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
+      <Tabs value={active} onValueChange={selectTab} className="mt-2 gap-0">
+        <ScrollableTabStrip
+          active={active}
+          label="character detail tabs"
+          className="overview-scroll-tabs"
+          stackNarrowControls
+        >
+          <TabsList aria-label="Character detail sections" variant="underline">
+            {tabs.map(({ id, label, icon: SectionIcon }) => (
+              <TabsTrigger key={id} value={id}>
+                <SectionIcon aria-hidden />
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </ScrollableTabStrip>
         <div ref={panelsRef} style={{ minBlockSize: tab.minBlockSize }}>
           {tabs.map(({ id, panel }) => (
             <TabsContent
