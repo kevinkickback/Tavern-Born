@@ -14,7 +14,7 @@ import {
   Target,
   Trash,
 } from '@phosphor-icons/react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { GameContent } from '@/components/editor/GameContent'
 import { ItemSelectionModal } from '@/components/modals/ItemSelectionModal'
@@ -87,6 +87,7 @@ export function EquipmentPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const [addItemOpen, setAddItemOpen] = useState(false)
+  const inventoryAddItem = useRef<HTMLButtonElement>(null)
   const [inventoryCollapsed, setInventoryCollapsed] = useState(false)
   const [detailCollapsed, setDetailCollapsed] = useState(false)
   const [compactPane, setCompactPane] = useState<CompactPane>('left')
@@ -273,7 +274,12 @@ export function EquipmentPage() {
                         : 'Enforce armor slots and proficiency — click to ignore'}
                     </TooltipContent>
                   </Tooltip>
-                  <Button onClick={() => setAddItemOpen(true)} size="sm" className="h-8 gap-1.5">
+                  <Button
+                    ref={inventoryAddItem}
+                    onClick={() => setAddItemOpen(true)}
+                    size="sm"
+                    className="h-8 gap-1.5"
+                  >
                     <Plus className="size-4" />
                     Add item
                   </Button>
@@ -733,6 +739,7 @@ export function EquipmentPage() {
         textContext={itemTextContext}
         open={addItemOpen}
         onOpenChange={setAddItemOpen}
+        fallbackFocusRef={inventoryAddItem}
         items={equipmentItems}
         onManageSources={() => {
           setAddItemOpen(false)

@@ -248,6 +248,7 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
   await slots.getByRole('button', { name: /Rogue · Level 4/ }).click()
   const roguePicker = /Choose an ASI feat · Rogue · Level 4/
   await chooseFeat(roguePicker, 'Watchful Fixture')
+  await expect(add).toBeFocused()
   await expect(page.getByText('ASI · Rogue · Level 4', { exact: true })).toBeVisible()
   await expect(warning).toContainText('1 ASI slot available')
   await expect(inspector).toBeVisible()
@@ -257,6 +258,22 @@ test('Feats adds, replaces and removes an exact multiclass ASI slot', async ({ p
   await expect(page.getByText(/Always on the lookout/)).toBeVisible()
   await page.getByRole('button', { name: /^Sources\b/ }).click()
   await expect(page.getByText('(Rogue · Level 4)', { exact: true })).toBeVisible()
+
+  await add.click()
+  await addChoice.getByRole('button', { name: 'Choose an ASI feat' }).click()
+  const fighterPicker = page.getByRole('dialog', { name: /Choose an ASI feat · Fighter · Level 4/ })
+  await fighterPicker.waitFor({ state: 'attached' })
+  await page.keyboard.press('Escape')
+  await expect(fighterPicker).toBeHidden()
+  await expect(add).toBeFocused()
+
+  await add.click()
+  await addChoice.getByRole('button', { name: 'Add bonus feats' }).click()
+  const bonusPicker = page.getByRole('dialog', { name: 'Add bonus feats' })
+  await expect(bonusPicker).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(bonusPicker).toBeHidden()
+  await expect(add).toBeFocused()
 
   await add.click()
   await addChoice.getByRole('button', { name: 'Add bonus feats' }).click()

@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react'
+import { memo, type RefObject, useMemo } from 'react'
 import {
   type ActiveFilters,
   type FilterSection,
@@ -24,6 +24,7 @@ export interface ItemSelectionModalProps {
   textContext?: ItemTextContext
   open: boolean
   onOpenChange: (open: boolean) => void
+  fallbackFocusRef?: RefObject<HTMLElement | null>
   title?: string
   items: Item5e[]
   onConfirm: (items: Item5e[]) => void
@@ -337,6 +338,7 @@ export function ItemSelectionModal({
   textContext,
   open,
   onOpenChange,
+  fallbackFocusRef,
   title = 'Add item',
   items,
   onConfirm,
@@ -398,6 +400,7 @@ export function ItemSelectionModal({
     <SelectionModal<Item5e>
       open={open}
       onOpenChange={onOpenChange}
+      fallbackFocusRef={fallbackFocusRef}
       title={title}
       items={filteredItems}
       getItemId={(item) => `${item.name}|${item.source ?? ''}`}

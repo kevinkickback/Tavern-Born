@@ -728,12 +728,7 @@ export function CharacterCreationWizard({
       <DialogContent
         aria-describedby={undefined}
         viewportPortalHostRef={setPortalHost}
-        onOpenAutoFocus={(event) => {
-          const title = dialogTitle.current
-          if (!title) return
-          event.preventDefault()
-          title.focus({ preventScroll: true })
-        }}
+        initialFocusRef={dialogTitle}
         onCloseAutoFocus={(event) => {
           const target = getReturnFocusTarget?.()
           if (!target?.isConnected) return

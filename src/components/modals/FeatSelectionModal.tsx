@@ -1,5 +1,5 @@
 import { Warning } from '@phosphor-icons/react'
-import { memo, useCallback, useMemo } from 'react'
+import { memo, type RefObject, useCallback, useMemo } from 'react'
 import { RenderedEntryWithTooltip } from '@/components/editor/RenderedEntryWithTooltip'
 import {
   type ActiveFilters,
@@ -95,6 +95,7 @@ const FeatCard = memo(function FeatCard({
 export interface FeatSelectionModalProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  fallbackFocusRef?: RefObject<HTMLElement | null>
   feats: Feat5e[]
   maxSelections: number
   minSelections?: number
@@ -111,6 +112,7 @@ export interface FeatSelectionModalProps {
 export function FeatSelectionModal({
   open,
   onOpenChange,
+  fallbackFocusRef,
   feats,
   maxSelections,
   minSelections = 0,
@@ -238,6 +240,7 @@ export function FeatSelectionModal({
     <SelectionModal
       open={open}
       onOpenChange={onOpenChange}
+      fallbackFocusRef={fallbackFocusRef}
       title={title ?? (initialSelectedIds.length ? 'Change feat' : 'Choose a feat')}
       items={feats}
       getItemId={getFeatSelectionKey}
