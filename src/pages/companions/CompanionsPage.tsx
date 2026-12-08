@@ -1,4 +1,12 @@
-import { PawPrint, Plus } from '@phosphor-icons/react'
+import {
+  Backpack,
+  IdentificationCard,
+  PawPrint,
+  Plus,
+  SlidersHorizontal,
+  Sparkle,
+  Sword,
+} from '@phosphor-icons/react'
 import { type FormEvent, type Ref, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -225,10 +233,10 @@ function CompanionProfile({
 }
 
 const previewTabs = [
-  ['stats', 'Stats', CompanionStatsFields],
-  ['actions', 'Actions', CompanionActionFields],
-  ['traits', 'Traits', CompanionTraitFields],
-  ['equipment', 'Equipment', CompanionEquipmentFields],
+  ['stats', 'Stats', SlidersHorizontal, CompanionStatsFields],
+  ['actions', 'Actions', Sword, CompanionActionFields],
+  ['traits', 'Traits', Sparkle, CompanionTraitFields],
+  ['equipment', 'Equipment', Backpack, CompanionEquipmentFields],
 ] as const
 
 function CompanionEditor({
@@ -244,11 +252,15 @@ function CompanionEditor({
 }) {
   return (
     <Tabs defaultValue="profile" className="@container min-h-0 flex-1 gap-0">
-      <div className="shrink-0 overflow-x-auto border-b border-border bg-workspace-pane px-3 py-2">
-        <TabsList aria-label="Companion editor sections">
-          <TabsTrigger value="profile">Profile</TabsTrigger>
-          {previewTabs.map(([value, label]) => (
+      <div className="shrink-0 px-3 pt-2">
+        <TabsList aria-label="Companion editor sections" variant="underline">
+          <TabsTrigger value="profile">
+            <IdentificationCard aria-hidden />
+            Profile
+          </TabsTrigger>
+          {previewTabs.map(([value, label, SectionIcon]) => (
             <TabsTrigger key={value} value={value}>
+              <SectionIcon aria-hidden />
               {label}
             </TabsTrigger>
           ))}
@@ -262,7 +274,7 @@ function CompanionEditor({
         <CompanionProfile character={character} companion={companion} calculation={calculation} />
       </TabsContent>
       <div key={companion.id} className="contents">
-        {previewTabs.map(([value, label, Fields]) => (
+        {previewTabs.map(([value, label, , Fields]) => (
           <TabsContent
             key={value}
             value={value}

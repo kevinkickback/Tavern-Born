@@ -15,12 +15,19 @@ function Tabs({ className, ...props }: ComponentProps<typeof TabsPrimitive.Root>
   )
 }
 
-function TabsList({ className, ...props }: ComponentProps<typeof TabsPrimitive.List>) {
+function TabsList({
+  className,
+  variant = 'default',
+  ...props
+}: ComponentProps<typeof TabsPrimitive.List> & { variant?: 'default' | 'underline' }) {
   return (
     <TabsPrimitive.List
       data-slot="tabs-list"
       className={cn(
-        'inline-flex h-[var(--control-height-md)] w-fit items-center justify-center rounded-md border border-border-subtle bg-surface-raised p-0.5 text-muted-foreground',
+        'inline-flex items-center text-muted-foreground',
+        variant === 'underline'
+          ? 'tabs-list-underline'
+          : 'h-[var(--control-height-md)] w-fit justify-center rounded-md border border-border-subtle bg-surface-raised p-0.5',
         className,
       )}
       {...props}

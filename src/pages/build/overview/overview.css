@@ -199,18 +199,6 @@
       }
     }
 
-    .overview-portrait-detail-tabs {
-      @apply h-auto w-full flex-wrap justify-start gap-x-1 gap-y-1 rounded-none border-0 border-b border-border bg-transparent p-0;
-
-      > button {
-        @apply h-auto flex-none rounded-none border-x-0 border-t-0 border-b-2 px-2.5 py-2;
-      }
-
-      > [data-state="active"] {
-        @apply border-b-primary bg-primary/8 text-foreground shadow-none;
-      }
-    }
-
     .overview-portrait-detail-panel {
       @apply min-w-0 py-3 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary;
     }
@@ -310,12 +298,6 @@
         > :nth-child(2) {
           @apply border-s border-t-0 ps-5 pt-0;
         }
-      }
-    }
-
-    @container (min-width: 59rem) {
-      .overview-portrait-detail-tabs > button {
-        flex: 1 0 auto;
       }
     }
 

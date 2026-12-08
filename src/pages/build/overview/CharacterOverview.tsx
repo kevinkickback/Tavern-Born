@@ -294,7 +294,7 @@ function OverviewDetails({
     >
       <h2 className="text-lg font-semibold">Character Details</h2>
       <Tabs value={tab.value} onValueChange={selectTab} className="mt-2 gap-0">
-        <TabsList aria-label="Character detail sections" className="overview-portrait-detail-tabs">
+        <TabsList aria-label="Character detail sections" variant="underline">
           {tabs.map(({ id, label, icon: SectionIcon }) => (
             <TabsTrigger key={id} value={id}>
               <SectionIcon aria-hidden />
