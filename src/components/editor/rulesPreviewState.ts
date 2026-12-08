@@ -47,6 +47,7 @@ export type RulesPreviewAction =
   | { type: 'open-child'; parentId: string; preview: TransientRulesPreview }
   | { type: 'move-preview'; id: string; position: PreviewPosition }
   | { type: 'close-chain' }
+  | { type: 'dismiss-descriptor'; descriptor: RulesPreviewDescriptor }
   | { type: 'close-from'; id: string }
   | { type: 'close-descendants'; parentId: string }
   | { type: 'close-newest' }
@@ -127,6 +128,11 @@ export function rulesPreviewReducer(
     }
     case 'close-chain':
       return state.chain.length > 0 ? { ...state, chain: [] } : state
+    case 'dismiss-descriptor': {
+      if (state.pinned?.descriptor === action.descriptor) return initialRulesPreviewState
+      const index = state.chain.findIndex((preview) => preview.descriptor === action.descriptor)
+      return index < 0 ? state : { ...state, chain: state.chain.slice(0, index) }
+    }
     case 'close-from': {
       const index = state.chain.findIndex((preview) => preview.id === action.id)
       return index >= 0 ? { ...state, chain: state.chain.slice(0, index) } : state

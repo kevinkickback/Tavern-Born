@@ -140,7 +140,7 @@ function ChoiceField({
 function PreviewSection({ title, children }: { title: string; children: ReactNode }) {
   return (
     <fieldset className="min-w-0 space-y-3 border-t border-border pt-3">
-      <legend className="pr-3 font-display text-lg font-semibold">{title}</legend>
+      <legend className="pr-3 text-lg font-semibold">{title}</legend>
       {children}
     </fieldset>
   )

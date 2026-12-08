@@ -17,16 +17,32 @@
     display: none;
   }
 
-  .companion-picker-controls {
-    @apply basis-56;
+  .companion-header-tabs {
+    @apply h-full w-max min-w-full justify-start gap-4 rounded-none border-0 bg-transparent p-0;
+
+    > button {
+      @apply flex-none rounded-none border-0 border-b-2 border-transparent bg-transparent px-1 text-xs font-semibold shadow-none;
+    }
+
+    > button[data-state="active"] {
+      @apply border-primary bg-transparent text-foreground shadow-none;
+
+      > svg {
+        @apply text-primary;
+      }
+    }
   }
 
-  .companion-picker-trigger {
-    @apply w-44;
-  }
+  .companion-roster-card {
+    @apply min-h-24 flex-col items-start bg-surface-raised;
 
-  .companion-picker-options {
-    max-width: min(24rem, calc(100vw - 2rem));
+    &[aria-pressed="true"] {
+      @apply bg-primary/10;
+    }
+
+    > svg {
+      @apply size-5;
+    }
   }
 
   .companion-movement-value {
@@ -56,6 +72,10 @@
   }
 
   @container (min-width: 420px) {
+    .companion-roster-grid {
+      @apply grid-cols-2;
+    }
+
     .companion-core-stats {
       @apply grid-cols-4;
     }

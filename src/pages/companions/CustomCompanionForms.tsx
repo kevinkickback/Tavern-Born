@@ -101,32 +101,7 @@ function CustomProfileFields({ companion }: { companion?: ManualCompanion }) {
   const id = useId()
   return (
     <>
-      <div className="space-y-2">
-        <Label htmlFor={`${id}-name`}>Name</Label>
-        <Input
-          id={`${id}-name`}
-          name="name"
-          required
-          maxLength={COMPANION_NAME_MAX_LENGTH}
-          defaultValue={companion?.name}
-        />
-      </div>
       <div className="companion-form-fields grid grid-cols-1 gap-3">
-        <div className="space-y-2">
-          <Label htmlFor={`${id}-size`}>Size</Label>
-          <Select name="size" defaultValue={companion?.size ?? 'M'}>
-            <SelectTrigger id={`${id}-size`} className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.entries(CUSTOM_COMPANION_SIZES).map(([value, label]) => (
-                <SelectItem key={value} value={value}>
-                  {label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
         <div className="space-y-2">
           <Label htmlFor={`${id}-type`}>Companion type</Label>
           <Select name="companionType" defaultValue={companion?.companionType ?? 'custom'}>
@@ -142,6 +117,31 @@ function CustomProfileFields({ companion }: { companion?: ManualCompanion }) {
             </SelectContent>
           </Select>
         </div>
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-size`}>Size</Label>
+          <Select name="size" defaultValue={companion?.size ?? 'M'}>
+            <SelectTrigger id={`${id}-size`} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {Object.entries(CUSTOM_COMPANION_SIZES).map(([value, label]) => (
+                <SelectItem key={value} value={value}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor={`${id}-name`}>Name</Label>
+        <Input
+          id={`${id}-name`}
+          name="name"
+          required
+          maxLength={COMPANION_NAME_MAX_LENGTH}
+          defaultValue={companion?.name}
+        />
       </div>
       <div className="space-y-2">
         <Label htmlFor={`${id}-notes`}>Notes</Label>
@@ -213,10 +213,9 @@ function NewCustomCompanionForm({
     const result = customCompanionSchema.safeParse({
       id: crypto.randomUUID(),
       ...readProfile(form),
-      ...readStats(form),
     })
     if (!result.success) {
-      setError('Enter a name, companion type, and valid whole numbers for any stats.')
+      setError('Enter a name and select a companion type and size.')
       return
     }
     if (!applyCustomCompanions(draft, [...records, result.data])) {
@@ -229,10 +228,6 @@ function NewCustomCompanionForm({
   return (
     <form className="@container space-y-4" onSubmit={submit}>
       <CustomProfileFields />
-      <fieldset className="min-w-0 border-t border-border pt-3">
-        <legend className="pr-2 text-sm font-medium">Basic stats (optional)</legend>
-        <CustomStatsFields />
-      </fieldset>
       {error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
@@ -375,7 +370,7 @@ export function CustomCompanionEditorForm({
         aria-label={isProfile ? 'Custom companion profile' : 'Custom companion stats'}
         onSubmit={submit}
       >
-        <h3 className="font-display text-xl font-semibold">{isProfile ? 'Profile' : 'Stats'}</h3>
+        <h3 className="text-xl font-semibold">{isProfile ? 'Profile' : 'Stats'}</h3>
         <div className="space-y-5" key={JSON.stringify([fieldsKey, form.revision])}>
           {isProfile ? (
             <CustomProfileFields companion={companion} />

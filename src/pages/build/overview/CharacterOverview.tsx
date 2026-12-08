@@ -6,6 +6,7 @@ import {
   Heartbeat,
   type Icon,
   MagicWand,
+  PawPrint,
   Sparkle,
   Star,
   Sword,
@@ -57,6 +58,12 @@ import { getInvocationCantripLabel } from '@/lib/character/classChoiceIdentity'
 import { effectiveDeclaredEntries } from '@/lib/character/classFeatureActivityView'
 import { removeManualExpertiseCommand } from '@/lib/character/commands/expertiseCommands'
 import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
+import { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
+import {
+  formatCompanionRuleEntry,
+  getCharacterCompanionStats,
+  getCompanionStatFacts,
+} from '@/lib/character/companionStats'
 import { hasManualExpertise } from '@/lib/character/expertiseOwnership'
 import {
   createOptionalClassFeatureActivity,
@@ -117,6 +124,7 @@ function OverviewRuleEntry({
   entry,
   spell,
   lookup,
+  dismissWithTrigger,
 }: {
   id: string
   name: string
@@ -126,6 +134,7 @@ function OverviewRuleEntry({
   entry?: unknown
   spell?: Spell5e
   lookup: RecursiveLookup
+  dismissWithTrigger?: boolean
 }) {
   const subtitle = [source, status].filter(Boolean).join(' · ')
   const descriptor = useMemo(
@@ -146,9 +155,10 @@ function OverviewRuleEntry({
     [entry, id, lookup, name, spell, subtitle],
   )
   return (
-    <li className="overview-detail-item">
+    <li className="overview-detail-item wrap-anywhere">
       <RulesPreviewButton
         descriptor={descriptor}
+        dismissWithTrigger={dismissWithTrigger}
         label={showSource && subtitle ? `${name}, ${subtitle}` : undefined}
         className="overview-rules-preview"
       >
@@ -294,7 +304,11 @@ function OverviewDetails({
       className="overview-section-surface min-w-0 rounded-xl border border-border"
     >
       <h2 className="text-lg font-semibold">Character Details</h2>
-      <Tabs value={tab.value} onValueChange={selectTab} className="mt-2 gap-0">
+      <Tabs
+        value={tabs.some(({ id }) => id === tab.value) ? tab.value : 'skills'}
+        onValueChange={selectTab}
+        className="mt-2 gap-0"
+      >
         <TabsList aria-label="Character detail sections" variant="underline">
           {tabs.map(({ id, label, icon: SectionIcon }) => (
             <TabsTrigger key={id} value={id}>
@@ -1168,6 +1182,110 @@ function OverviewResourcesPanel({
   )
 }
 
+type OverviewCompanion = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
+const companionPreviewStatLabels: Record<string, string> = {
+  'Armor class': 'AC',
+  Movement: 'Speed',
+}
+
+function OverviewCompanionsPanel({
+  calculation,
+  companions,
+}: {
+  calculation: CharacterCalculationContext
+  companions: readonly OverviewCompanion[]
+}) {
+  const lookup = useRecursiveLookup()
+  const rows = useMemo(() => {
+    const duplicates = duplicateNames(companions)
+    return companions.map((companion) => {
+      const stats = getCharacterCompanionStats(companion, calculation)
+      const { stat, spellAttackBonus } = stats
+      const { core, details } = getCompanionStatFacts(stats)
+      const basicStats = core.filter(({ value }) => value)
+      const abilities = stat?.abilities.filter(({ score }) => score != null) ?? []
+      const entries: unknown[] = []
+
+      if (basicStats.length) {
+        entries.push({
+          type: 'table',
+          colLabels: basicStats.map(({ label }) => companionPreviewStatLabels[label] ?? label),
+          rows: [basicStats.map(({ value }) => value?.replace(/\n/g, ', '))],
+        })
+      }
+      if (abilities.length) {
+        entries.push({
+          type: 'table',
+          colLabels: abilities.map(({ label }) => label),
+          rows: [abilities.map(({ score, modifier }) => `${score} (${modifier})`)],
+        })
+      }
+      if (details.length) {
+        entries.push({
+          type: 'list',
+          items: details.map(({ label, value }) => ({
+            type: 'item',
+            name: `${label}.`,
+            entry: value,
+          })),
+        })
+      }
+      for (const { title, intro, entries: rules } of stat?.sections ?? []) {
+        entries.push({
+          type: 'entries',
+          name: title,
+          entries: [
+            ...intro.map((entry) => formatCompanionRuleEntry(entry, spellAttackBonus)),
+            {
+              type: 'list',
+              items: rules.map((entry) => formatCompanionRuleEntry(entry, spellAttackBonus)),
+            },
+          ],
+        })
+      }
+      if (!stat) entries.push('Restore the companion’s source to view its stats.')
+      if (companion.notes) {
+        const notes = companion.notes
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/\{/g, '&#123;')
+          .replace(/\r?\n/g, '<br>')
+        entries.push(`<p><strong>Notes.</strong> ${notes}</p>`)
+      }
+      const origin =
+        companion.kind === 'manual'
+          ? `Manual · ${companion.manualCompanionType}`
+          : [companion.label, companion.source].filter(Boolean).join(' · ')
+      const form = companion.baseName !== companion.name ? companion.baseName : undefined
+      return {
+        id: JSON.stringify(['companion', calculation.character.id, companion.id]),
+        name: companion.name,
+        source: [origin, form, stat?.subtitle].filter(Boolean).join(' · '),
+        showSource: duplicates.has(normalizeKey(companion.name)),
+        entries,
+      }
+    })
+  }, [calculation, companions])
+
+  return (
+    <ul className={DETAIL_GRID}>
+      {rows.map(({ id, name, source, showSource, entries }) => (
+        <OverviewRuleEntry
+          key={id}
+          id={id}
+          name={name}
+          source={source}
+          showSource={showSource}
+          entry={entries}
+          lookup={lookup}
+          dismissWithTrigger
+        />
+      ))}
+    </ul>
+  )
+}
+
 export function CharacterOverviewDetails({
   calculation,
   hitDicePools,
@@ -1179,6 +1297,14 @@ export function CharacterOverviewDetails({
   skillChecks: SkillsState
   sources: readonly { id: string; name: string; unavailable: boolean }[]
 }) {
+  const companions = useMemo(() => {
+    const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
+    return getCharacterCompanionRoster(
+      calculation.character,
+      catalogs?.classes ?? calculation.classChoices.classes,
+      catalogs,
+    ).managed
+  }, [calculation])
   const sourcesSection = (
     <>
       <h3 className="mb-2 overview-detail-heading">Content</h3>
@@ -1212,6 +1338,16 @@ export function CharacterOverviewDetails({
       icon: Backpack,
       panel: <OverviewEquipmentPanel calculation={calculation} />,
     },
+    ...(companions.length
+      ? [
+          {
+            id: 'companions',
+            label: 'Companions',
+            icon: PawPrint,
+            panel: <OverviewCompanionsPanel calculation={calculation} companions={companions} />,
+          },
+        ]
+      : []),
     {
       id: 'traits',
       label: 'Traits',
@@ -1245,5 +1381,5 @@ export function CharacterOverviewDetails({
     { id: 'sources', label: 'Sources', icon: Books, panel: sourcesSection },
   ]
 
-  return <OverviewDetails tabs={detailTabs} />
+  return <OverviewDetails key={calculation.character.id} tabs={detailTabs} />
 }

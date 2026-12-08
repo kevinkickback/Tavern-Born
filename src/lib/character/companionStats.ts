@@ -1,9 +1,12 @@
 import { buildCreatureChoiceSummary, buildCreatureStatBlock } from '@/lib/5etools/creatureStatBlock'
+import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import {
   getNumericCreatureArmorClass,
   scaleClassicCompanion,
 } from '@/lib/calculations/classicCompanion'
+import { getProficiencyBonus } from '@/lib/calculations/gameRules'
 import type { SpellcastingClassDetail } from '@/lib/calculations/spellProfiles.casting'
+import { getTotalCharacterLevel } from '@/lib/characterUtils'
 import type { Creature5e } from '@/types/5etools'
 import type { AbilityName, Character } from '@/types/character'
 
@@ -107,4 +110,69 @@ export function getCompanionStats(
     spellAttackBonus,
     hitDice,
   }
+}
+
+export function getCharacterCompanionStats(
+  companion: CompanionStatsSource,
+  calculation: CharacterCalculationContext,
+) {
+  return getCompanionStats(companion, {
+    classProgression: calculation.character.classProgression,
+    proficiencyBonus: getProficiencyBonus(getTotalCharacterLevel(calculation.character) || 1),
+    abilityModifiers: calculation.abilityScores.modifiers,
+    spellcastingDetails: calculation.classCasting.details,
+  })
+}
+
+export function getCompanionStatFacts(stats: ReturnType<typeof getCompanionStats>) {
+  const { armorClass, maxHp, hitDice, proficiency, summary, stat } = stats
+  return {
+    core: [
+      { label: 'Armor class', value: armorClass || summary?.armorClass },
+      { label: 'Max HP', value: maxHp || summary?.hitPoints },
+      { label: 'Movement', value: summary?.speedLines.join('\n') },
+      { label: 'Hit Dice', value: hitDice },
+    ],
+    details: [
+      ...(stat?.details.filter((line) => line.value !== '—') ?? []),
+      ...(stat?.challenge ? [{ label: 'Challenge', value: stat.challenge }] : []),
+      ...(proficiency ? [{ label: 'Proficiency Bonus', value: proficiency }] : []),
+    ],
+  }
+}
+
+const attackLabels: Record<string, string> = {
+  mw: 'Melee Weapon Attack',
+  rw: 'Ranged Weapon Attack',
+  ms: 'Melee Spell Attack',
+  rs: 'Ranged Spell Attack',
+  m: 'Melee Attack Roll',
+  r: 'Ranged Attack Roll',
+}
+
+export function formatCompanionRuleEntry(
+  entry: unknown,
+  spellAttackBonus: number | null | undefined,
+): unknown {
+  if (typeof entry === 'string') {
+    const spellAttack =
+      spellAttackBonus == null
+        ? 'your spell attack modifier'
+        : `${spellAttackBonus >= 0 ? '+' : ''}${spellAttackBonus}`
+    return entry
+      .replace(
+        /\{@(?:atk|atkr) (mw|rw|ms|rs|m|r)\}/gu,
+        (_, mode: string) => `{@atk ${attackLabels[mode]}:}`,
+      )
+      .replace(/\{@hitYourSpellAttack(?: [^}]+)?\}/gu, spellAttack)
+  }
+  if (Array.isArray(entry))
+    return entry.map((row) => formatCompanionRuleEntry(row, spellAttackBonus))
+  if (!entry || typeof entry !== 'object') return entry
+  return Object.fromEntries(
+    Object.entries(entry).map(([key, value]) => [
+      key,
+      formatCompanionRuleEntry(value, spellAttackBonus),
+    ]),
+  )
 }

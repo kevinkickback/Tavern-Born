@@ -399,6 +399,7 @@ test('Overview loads live character details and saves level changes', async ({ p
   await expect(manual.getByRole('button', { name: /Add a level to/ })).toHaveCount(0)
   await expect(summary.getByRole('region', { name: 'Passive checks' })).toHaveCount(0)
   const tabs = details.getByRole('tablist', { name: 'Character detail sections' })
+  await expect(tabs.getByRole('tab', { name: 'Companions', exact: true })).toHaveCount(0)
   const skills = tabs.getByRole('tab', { name: 'Skills', exact: true })
   await expect(skills).toHaveAttribute('aria-selected', 'true')
   const skillsPanel = details.getByRole('tabpanel', { name: 'Skills', exact: true })
