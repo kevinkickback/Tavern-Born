@@ -290,6 +290,78 @@ test('character favorites stay with the same character in both views and across 
   await expect(alpha).toHaveAttribute('aria-pressed', 'false')
 })
 
+test('Grid cards receive focus before Favorite and activate the character with Enter', async ({
+  page,
+}) => {
+  await page.getByRole('searchbox', { name: 'Search characters' }).fill('Alpha Hero')
+  await page.mouse.move(0, 0)
+
+  const card = page.locator('[data-slot="character-card-hit-area"]').filter({
+    has: page.getByRole('heading', { name: 'Alpha Hero', exact: true }),
+  })
+  const open = card.getByRole('button', { name: 'Alpha Hero', exact: true })
+  const create = page.getByRole('button', { name: 'Create character', exact: true })
+  await create.focus()
+  await page.keyboard.press('Tab')
+  await expect(open).toBeFocused()
+  await expect
+    .poll(() =>
+      card.evaluate((element) => {
+        const style = getComputedStyle(element)
+        return style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0
+      }),
+    )
+    .toBe(true)
+
+  expect(
+    await card.evaluate((element) => {
+      const { left, top, right, bottom } = element.getBoundingClientRect()
+      const corners = [
+        [left + 1, top + 1],
+        [right - 1, top + 1],
+        [left + 1, bottom - 1],
+        [right - 1, bottom - 1],
+      ]
+      return corners.every(([x, y]) => element.contains(document.elementFromPoint(x, y)))
+    }),
+  ).toBe(true)
+
+  const favorite = card.getByRole('button', { name: 'Favorite Alpha Hero' })
+  await page.keyboard.press('Tab')
+  await expect(favorite).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+
+  const warning = page.getByRole('dialog', { name: 'Additional content unavailable' })
+  await page.keyboard.press('Enter')
+  await expect(warning).toContainText('Alpha Hero')
+  await expect(
+    warning.getByRole('heading', { name: 'Additional content unavailable' }),
+  ).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(open).toBeFocused()
+
+  // Assistive technology can invoke the card while DOM focus is still on another control.
+  await page.getByRole('searchbox', { name: 'Search characters' }).focus()
+  await open.dispatchEvent('click')
+  await expect(warning).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(open).toBeFocused()
+
+  await page.keyboard.press('Enter')
+  await warning.getByRole('button', { name: 'Open with limited access' }).press('Enter')
+  await expect(page.locator('header').getByText('Alpha Hero', { exact: true })).toBeVisible()
+  await expect(open).toHaveAttribute('aria-current', 'true')
+  await expect(open).toBeFocused()
+
+  await create.focus()
+  await page.keyboard.press('Tab')
+  await expect(open).toBeFocused()
+  await open.click()
+  await page.mouse.move(0, 0)
+  await expect(card.locator('[data-slot="character-card-actions"]')).toHaveCSS('opacity', '0')
+  await expect(card).toHaveCSS('outline-style', 'none')
+})
+
 test('card details hide after pointer actions and reveal for keyboard focus', async ({ page }) => {
   const favorite = page.getByRole('button', { name: 'Favorite Alpha Hero', exact: true })
   const card = page.locator('[data-slot="character-card-hit-area"]').filter({ has: favorite })
@@ -371,7 +443,22 @@ test('character deletion persists and its confirmation can be skipped and restor
     await expect(dialog.getByText('This action cannot be undone.')).toBeVisible()
     await skipWarning.check()
     await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(main.getByRole('button', { name: 'Delete Bravo Mage' })).toBeFocused()
     await expect(main.getByText('Bravo Mage').first()).toBeVisible()
+  })
+
+  await test.step('return focus to the compact List actions menu trigger', async () => {
+    const viewport = page.viewportSize()!
+    await page.setViewportSize({ width: 620, height: viewport.height })
+    await page.getByRole('button', { name: 'List view' }).press('Enter')
+    const actions = main.getByRole('button', { name: 'Actions for Bravo Mage' })
+    await actions.press('Enter')
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).press('Enter')
+    await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(actions).toBeFocused()
+    await page.getByRole('button', { name: 'Grid view' }).press('Enter')
+    await page.setViewportSize(viewport)
   })
 
   await test.step('confirm with the opt-out and persist only the requested deletion', async () => {
@@ -382,6 +469,7 @@ test('character deletion persists and its confirmation can be skipped and restor
     const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Character deleted' })
     const bell = page.getByRole('button', { name: /^Notifications(?:, new activity)?$/ })
     await expect(toast).toBeVisible()
+    await expect(search).toBeFocused()
     const countdown = toast.locator('[data-app-toast-countdown]')
     await expect(countdown).toHaveCSS('animation-duration', '4s')
     await toast.hover()
@@ -495,6 +583,25 @@ test('character deletion persists and its confirmation can be skipped and restor
   })
 })
 
+test('bulk delete returns focus to Delete on cancel and Search after success', async ({ page }) => {
+  await page.getByRole('button', { name: 'Select multiple', exact: true }).press('Enter')
+  const checkbox = page.getByRole('checkbox', { name: 'Select Alpha Hero', exact: true })
+  await checkbox.press('Space')
+  const remove = page.getByRole('button', { name: 'Delete', exact: true })
+  const dialog = page.getByRole('alertdialog', { name: 'Delete selected characters?' })
+  await remove.press('Enter')
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(remove).toBeFocused()
+  await expect(checkbox).toBeChecked()
+  await page.keyboard.press('Enter')
+  await dialog.getByRole('button', { name: 'Delete selected', exact: true }).press('Enter')
+  await expect(dialog).toBeHidden()
+  await expect(remove).toHaveCount(0)
+  await expect(page.getByRole('searchbox', { name: 'Search characters' })).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'Bravo Mage', exact: true })).toBeVisible()
+})
+
 test('gallery shows multiclass details and keeps card actions reachable', async ({ page }) => {
   const names = [
     'Irelia Tisesh of the Ashen Court and Keeper of the Northern Gate',
@@ -540,13 +647,18 @@ test('gallery shows multiclass details and keeps card actions reachable', async 
     await expect(card.getByRole('list', { name: 'Class levels' }).getByRole('listitem')).toHaveText(
       ['Fighter 3', 'Wizard 2', 'Rogue 1'],
     )
-    await expect(card.getByLabel(/^Additional content\./)).toBeVisible()
+    await expect(card.getByText(/^Additional content\./)).toBeVisible()
 
     await card.hover()
     await expectDetailsRevealed()
     await expect(duplicate).toBeInViewport()
     const [title, badge] = await Promise.all([heading.boundingBox(), edition.boundingBox()])
     expect(title && badge).toBeTruthy()
+    const titleLineHeight = await heading.evaluate((element) =>
+      Number.parseFloat(getComputedStyle(element).lineHeight),
+    )
+    expect(title!.height).toBeLessThanOrEqual(2 * titleLineHeight + 1)
+    await expect(card.getByText('Level 6')).toBeInViewport({ ratio: 1 })
     const overlapWidth =
       Math.min(title!.x + title!.width, badge!.x + badge!.width) - Math.max(title!.x, badge!.x)
     const overlapHeight =
@@ -666,8 +778,9 @@ test('exports and restores a complete library backup with collision-safe identit
     'Bravo Mage',
   ])
 
+  const importButton = page.getByRole('button', { name: 'Import', exact: true })
   const chooserEvent = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Import' }).first().click()
+  await importButton.press('Enter')
   await (await chooserEvent).setFiles([
     {
       name: download.suggestedFilename(),
@@ -689,8 +802,9 @@ test('exports and restores a complete library backup with collision-safe identit
   await expect(dialog).toContainText('2 imported · 30 failed')
   await expect(dialog).toContainText('renamed to avoid a name collision')
   await expect(dialog).toContainText('assigned a new ID')
-  await dialog.getByRole('button', { name: 'Done' }).click()
-  await expect(page.getByRole('button', { name: 'Import', exact: true }).first()).toBeFocused()
+  await expect(dialog.getByRole('heading', { name: 'Character import' })).toBeFocused()
+  await dialog.getByRole('button', { name: 'Done' }).press('Enter')
+  await expect(importButton).toBeFocused()
 
   await page.setViewportSize({ width: 760, height: 540 })
   for (let index = 0; index < 8; index++) {

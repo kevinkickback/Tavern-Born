@@ -74,14 +74,6 @@ export function CharacterCardActions({
       data-slot="character-card-actions"
       aria-hidden={!props.actions || undefined}
       inert={!props.actions}
-      onPointerDownCapture={(event) => {
-        if (event.button !== 0 || event.pointerType === 'touch') return
-        const button =
-          event.target instanceof Element &&
-          event.target.closest('button[data-card-pointer-refocus]:focus-visible')
-        // Let the browser refocus an already keyboard-focused button in pointer mode.
-        if (button instanceof HTMLButtonElement) button.blur()
-      }}
       className={cn(
         'absolute bottom-3 left-2.5 z-10 grid gap-[3px]',
         favorite

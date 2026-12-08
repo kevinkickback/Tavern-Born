@@ -114,6 +114,27 @@ async function withPackage(use) {
 }
 
 const characterName = 'Packaged Smoke Hero'
+
+async function checkKeyboardNavigation(page) {
+  const skip = page.getByRole('link', { name: 'Skip to main content' })
+  await skip.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('main')).toBeFocused()
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  const shortcuts = page.getByRole('link', { name: 'Keyboard Shortcuts', exact: true })
+  await shortcuts.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Keyboard Navigation' })).toBeVisible()
+
+  const modifier = process.platform === 'darwin' ? 'Meta' : 'Control'
+  await page.keyboard.press(`${modifier}+n`)
+  const creator = page.getByRole('dialog', { name: 'Create new character', exact: true })
+  await expect(creator.getByRole('heading', { name: 'Create new character' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(creator).toBeHidden()
+  await expect(shortcuts).toBeFocused()
+}
 async function openCharacter(page) {
   await page.getByRole('heading', { level: 3, name: characterName, exact: true }).click()
   await expect(page.getByRole('banner').getByText(characterName, { exact: true })).toBeVisible({
@@ -150,6 +171,7 @@ try {
   })
   await withPackage(async (page) => {
     await openCharacter(page)
+    await checkKeyboardNavigation(page)
     if (checkMode === '--release-page') {
       const result = await page.evaluate(() => window.electronAPI.checkForUpdate())
       assert.equal(result.data?.status, 'available', JSON.stringify(result))
@@ -167,5 +189,5 @@ try {
   await rm(resolvedProfile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
 console.log(
-  `Electron ${expectedElectron} packaged launch, Included SRD, PDF, and saved reopen passed: ${executable}`,
+  `Electron ${expectedElectron} packaged launch, Included SRD, PDF, saved reopen, and keyboard checks passed: ${executable}`,
 )

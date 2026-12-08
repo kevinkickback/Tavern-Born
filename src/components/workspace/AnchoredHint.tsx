@@ -98,36 +98,37 @@ function AnchoredHintContent({
       ref={refs.setFloating}
       className={cn(
         'pointer-events-none z-[70]',
-        animate && 'animate-in fade-in-0 zoom-in-95 duration-200',
-        animate && (placeAbove ? 'slide-in-from-bottom-2' : 'slide-in-from-top-2'),
+        animate && 'motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-200',
+        animate &&
+          (placeAbove ? 'motion-safe:slide-in-from-bottom-2' : 'motion-safe:slide-in-from-top-2'),
       )}
       style={{ ...floatingStyles, width: `${width / 16}rem` }}
       role="status"
     >
       <div
         className={cn(
-          'pointer-events-none relative rounded-lg border border-accent/50 bg-accent px-3 py-2 text-sm text-accent-foreground shadow-2xl ring-1 ring-accent/20',
-          animate && 'animate-hint-bounce',
+          'pointer-events-none relative rounded-lg border border-border-strong bg-surface-raised px-3 py-2 text-sm text-foreground shadow-2xl',
+          animate && 'motion-safe:animate-hint-bounce',
           className,
         )}
       >
         <div
           ref={arrowRef}
           className={cn(
-            'absolute size-3.5 rotate-45 border-accent/50 bg-accent',
+            'absolute size-3.5 rotate-45 border-border-strong bg-surface-raised',
             placeAbove ? '-bottom-[7px] border-r border-b' : '-top-[7px] border-l border-t',
           )}
           style={{ left: arrowX ?? 18 }}
         />
         <button
           type="button"
-          className="pointer-events-auto absolute top-1.5 right-1.5 inline-flex size-6 cursor-pointer items-center justify-center rounded-md border border-white/35 bg-black/25 text-accent-foreground shadow-sm transition-colors hover:bg-black/40 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+          className="pointer-events-auto absolute top-1.5 right-1.5 inline-flex size-6 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
           onClick={onDismiss}
           aria-label={dismissLabel}
         >
           <X className="size-3.5" />
         </button>
-        <div className="pr-8 leading-snug text-accent-foreground/95">{children}</div>
+        <div className="pr-8 leading-snug">{children}</div>
       </div>
     </div>
   )

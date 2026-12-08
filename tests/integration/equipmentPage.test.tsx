@@ -122,7 +122,7 @@ describe('EquipmentPage item details', () => {
     expect(itemHeader.closest('[data-slot="scroll-area"]')).toBeNull()
     expect(
       screen
-        .getByRole('button', { name: 'Inspect Canonical Item' })
+        .getByRole('button', { name: /^Canonical Item\b/ })
         .closest('[data-slot="scroll-area"]'),
     ).not.toBeNull()
 
@@ -137,11 +137,11 @@ describe('EquipmentPage item details', () => {
       '@min-[380px]:grid-cols-5',
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect Custom Item' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Custom Item\b/ }))
     expect(screen.getByText('Stored custom description.')).toBeTruthy()
     expect(screen.queryByText(/Canonical rules text/)).toBeNull()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect Potion of Healing' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Potion of Healing\b/ }))
     expect(
       container
         .querySelector('[data-slot="item-detail-category-icon"]')
@@ -224,16 +224,16 @@ describe('EquipmentPage item details', () => {
     expect(preview.textContent).toContain('6 gp')
     expect(preview.textContent).toContain('3 lb')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect Warhammer' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Warhammer\b/ }))
     const facts = () => within(screen.getByRole('region', { name: 'Item statistics' }))
     expect(facts().getByText('15 gp')).toBeTruthy()
     expect(facts().getByText('1d8 Bludgeoning (1d10 versatile)')).toBeTruthy()
     expect(facts().getByText('Versatile')).toBeTruthy()
     expect(screen.getByText('No description is available for this item.')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect Sling' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Sling\b/ }))
     expect(facts().getByText('30/120')).toBeTruthy()
     expect(screen.getByText(/The range lists two numbers/)).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Inspect Dragon Scale Mail' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Dragon Scale Mail\b/ }))
     expect(screen.getByText('Player-authored notes for the saved group.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Black Dragon Scale Mail (DMG)' })).toBeTruthy()
   })

@@ -29,13 +29,9 @@ export function AdditionalContentBadge({
     <TooltipProvider delayDuration={250}>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Badge
-            variant="outline"
-            className={cn(badgeStyle, 'size-6 p-0', className)}
-            aria-label={`Additional content. ${EXPLANATION}`}
-          >
-            <Warning className="!size-4" weight="bold" />
-            <span className="sr-only">Additional content</span>
+          <Badge variant="outline" className={cn(badgeStyle, 'size-6 p-0', className)}>
+            <Warning className="!size-4" weight="bold" aria-hidden />
+            <span className="sr-only">Additional content. {EXPLANATION}</span>
           </Badge>
         </TooltipTrigger>
         <TooltipContent side="top" sideOffset={6} className="max-w-xs leading-relaxed">

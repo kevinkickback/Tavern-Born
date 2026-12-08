@@ -1,6 +1,13 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
 import XIcon from 'lucide-react/dist/esm/icons/x'
-import { type ComponentProps, createContext, type RefCallback, useContext } from 'react'
+import {
+  type ComponentProps,
+  createContext,
+  type RefCallback,
+  type RefObject,
+  useContext,
+  useRef,
+} from 'react'
 import { cn } from '@/lib/utils'
 import { DialogPortalContext } from './dialogPortalContext'
 
@@ -35,19 +42,51 @@ function DialogOverlay({ className, ...props }: ComponentProps<typeof DialogPrim
 function DialogContent({
   className,
   children,
+  initialFocusRef,
+  onOpenAutoFocus,
+  onKeyDown,
   onInteractOutside,
   closeDisabled = false,
   viewportPortalHostRef,
   ...props
 }: ComponentProps<typeof DialogPrimitive.Content> & {
   closeDisabled?: boolean
+  initialFocusRef?: RefObject<HTMLElement | null>
   viewportPortalHostRef?: RefCallback<HTMLDivElement>
 }) {
   const portal = useContext(DialogPortalContext)
   const modal = useContext(DialogModalContext)
+  const closeButton = useRef<HTMLButtonElement>(null)
   const content = (
     <DialogPrimitive.Content
       data-slot="dialog-content"
+      onOpenAutoFocus={(event) => {
+        onOpenAutoFocus?.(event)
+        const target = initialFocusRef?.current
+        if (event.defaultPrevented || !target?.isConnected) return
+        event.preventDefault()
+        target.focus({ preventScroll: true })
+      }}
+      onKeyDown={(event) => {
+        onKeyDown?.(event)
+        if (
+          event.defaultPrevented ||
+          !modal ||
+          event.key !== 'Tab' ||
+          !event.shiftKey ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.target !== initialFocusRef?.current
+        )
+          return
+
+        // The static starting point precedes the controls in the tab order.
+        const close = closeButton.current
+        if (!close || close.disabled) return
+        event.preventDefault()
+        close.focus()
+      }}
       onInteractOutside={(event) => {
         onInteractOutside?.(event)
         if (event.defaultPrevented) return
@@ -74,6 +113,7 @@ function DialogContent({
     >
       {children}
       <DialogPrimitive.Close
+        ref={closeButton}
         disabled={closeDisabled}
         className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-4 right-4 rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
       >

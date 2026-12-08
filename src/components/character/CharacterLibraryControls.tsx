@@ -65,7 +65,7 @@ function LibraryFilterOption({
     <li>
       <button
         type="button"
-        aria-label={count === null ? `${label}, checking characters` : `${label} ${count}`}
+        aria-description={count === null ? 'Checking characters' : undefined}
         aria-pressed={selected}
         onClick={onClick}
         className={cn(
@@ -79,8 +79,13 @@ function LibraryFilterOption({
           weight={selected ? 'fill' : 'regular'}
           aria-hidden="true"
         />
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-        <span className="text-xs tabular-nums text-muted-foreground">{count ?? '…'}</span>
+        <span className="min-w-0 flex-1 truncate">{label}</span>{' '}
+        <span
+          aria-hidden={count === null || undefined}
+          className="text-xs tabular-nums text-muted-foreground"
+        >
+          {count ?? '…'}
+        </span>
       </button>
     </li>
   )

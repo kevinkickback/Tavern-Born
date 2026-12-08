@@ -250,8 +250,24 @@ test('Save & switch retries a failed spell edit and keeps it in the reopened app
     }
   })
   await page.getByRole('button', { name: 'Characters', exact: true }).click()
-  await page.getByRole('heading', { level: 3, name: neighbor.name, exact: true }).click()
+  const create = page.getByRole('button', { name: 'Create character', exact: true })
+  await create.press('Enter')
+  const createConfirmation = page.getByRole('alertdialog', {
+    name: 'Save changes before creating a character?',
+  })
+  await expect(
+    createConfirmation.getByRole('button', { name: 'Cancel', exact: true }),
+  ).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(create).toBeFocused()
+
+  const neighborCard = page.getByRole('button', { name: neighbor.name, exact: true })
   const confirmation = page.getByRole('alertdialog', { name: 'Save changes before switching?' })
+  await neighborCard.press('Enter')
+  await expect(confirmation.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(neighborCard).toBeFocused()
+  await page.keyboard.press('Enter')
   const save = confirmation.getByRole('button', { name: 'Save & switch', exact: true })
   await save.click()
   await expect(page.getByText('Could not save character', { exact: true })).toBeVisible()
@@ -262,9 +278,14 @@ test('Save & switch retries a failed spell edit and keeps it in the reopened app
   await save.click()
   await expect(confirmation).toHaveCount(0)
   await expect(neighborName.or(limitedAccess).first()).toBeVisible()
-  if (await limitedAccess.isVisible())
-    await limitedAccess.getByRole('button', { name: 'Open with limited access' }).click()
+  if (await limitedAccess.isVisible()) {
+    await expect(
+      limitedAccess.getByRole('heading', { name: 'Additional content unavailable' }),
+    ).toBeFocused()
+    await limitedAccess.getByRole('button', { name: 'Open with limited access' }).press('Enter')
+  }
   await expect(neighborName).toBeVisible()
+  await expect(neighborCard).toBeFocused()
   const committed = characterPersistenceSchema
     .array()
     .parse(await readPersistedCharacters(page))

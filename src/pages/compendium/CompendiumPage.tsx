@@ -326,7 +326,7 @@ export function CompendiumPage() {
                               <span className="text-[10px] font-medium text-muted-foreground">
                                 {entry.type}
                               </span>
-                              <span className="text-[10px] text-muted-foreground/70">
+                              <span className="text-[10px] text-muted-foreground">
                                 {entry.source}
                               </span>
                             </div>

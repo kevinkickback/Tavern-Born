@@ -43,7 +43,6 @@ export function BuildClassPassiveFeatureList({
             }
             type="button"
             ref={index === focusIndex ? focus.ref : undefined}
-            aria-label={feature.name}
             aria-description={feature.level === undefined ? undefined : `Level ${feature.level}`}
             aria-pressed={selected}
             onClick={() => {
