@@ -102,12 +102,7 @@ export function AppHeader() {
   }, [activeCharacter])
 
   const handleSave = async () => {
-    if (!activeCharacter) return
-
-    if (!hasUnsavedChanges) {
-      toast.info('No changes to save')
-      return
-    }
+    if (!activeCharacter || !hasUnsavedChanges) return
 
     try {
       await saveActiveCharacter()
@@ -193,9 +188,11 @@ export function AppHeader() {
             <TooltipTrigger asChild>
               <Button
                 size="sm"
-                className="h-9 gap-2 px-3"
+                className="h-9 gap-2 px-3 aria-disabled:pointer-events-none aria-disabled:opacity-50"
                 aria-label="Save character"
-                disabled={!activeCharacter || !hasUnsavedChanges}
+                disabled={!activeCharacter}
+                aria-disabled={activeCharacter && !hasUnsavedChanges ? true : undefined}
+                tabIndex={hasUnsavedChanges ? undefined : -1}
                 onClick={handleSave}
               >
                 <FloppyDisk />

@@ -166,9 +166,9 @@ describe('app header character summary', () => {
     )
 
     expect(screen.queryByRole('button', { name: 'Level up character' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Save character' }).hasAttribute('disabled')).toBe(
-      true,
-    )
+    const save = screen.getByRole('button', { name: 'Save character' })
+    expect(save.getAttribute('aria-disabled')).toBe('true')
+    expect(save.tabIndex).toBe(-1)
     expect(screen.queryByRole('button', { name: 'Manage manual effects' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Manage manual actions' })).toBeNull()
   })

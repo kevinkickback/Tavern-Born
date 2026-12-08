@@ -297,6 +297,8 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const activeCharacterId = useCharacterStore((state) => state.activeCharacterId)
   const hasUnsavedChanges = useCharacterStore((state) => state.hasUnsavedChanges())
   const characterSearch = useRef<HTMLInputElement>(null)
+  const importButton = useRef<HTMLButtonElement>(null)
+  const importReportTitle = useRef<HTMLHeadingElement>(null)
   const opening = useCharacterContentOpening({ fallbackFocusRef: characterSearch })
   const { requestOpen, rememberTrigger, restoreFocus } = opening
   const deleteCharacters = useCharacterStore((state) => state.deleteCharacters)
@@ -805,10 +807,13 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
           </div>
           <div className="flex max-w-full flex-wrap items-center gap-1">
             <Button
+              ref={importButton}
               variant="ghost"
               size="sm"
-              className="h-9 gap-1.5 px-2"
-              disabled={isLibraryPending}
+              className="h-9 gap-1.5 px-2 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              aria-disabled={isLibraryPending || undefined}
+              aria-busy={isLibraryPending || undefined}
+              tabIndex={isLibraryPending ? -1 : undefined}
               onClick={handleImportCharacter}
             >
               <Upload /> Import
@@ -989,9 +994,21 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
         />
       )}
       <Dialog open={importReport !== null} onOpenChange={(open) => !open && setImportReport(null)}>
-        <DialogContent className="sm:max-w-xl">
+        <DialogContent
+          className="sm:max-w-xl"
+          initialFocusRef={importReportTitle}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            if (importButton.current?.isConnected) importButton.current.focus()
+            else characterSearch.current?.focus()
+          }}
+        >
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
+            <DialogTitle
+              ref={importReportTitle}
+              tabIndex={-1}
+              className="flex items-center gap-2 outline-none"
+            >
               <Users className="size-5 text-primary" weight="duotone" aria-hidden="true" />
               Character import results
             </DialogTitle>

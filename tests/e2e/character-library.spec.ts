@@ -672,8 +672,9 @@ test('exports and restores a complete library backup with collision-safe identit
     'Bravo Mage',
   ])
 
+  const importButton = page.getByRole('button', { name: 'Import', exact: true })
   const chooserEvent = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Import' }).first().click()
+  await importButton.press('Enter')
   await (await chooserEvent).setFiles({
     name: download.suggestedFilename(),
     mimeType: 'application/json',
@@ -683,7 +684,9 @@ test('exports and restores a complete library backup with collision-safe identit
   await expect(dialog).toContainText('2 imported · 0 failed')
   await expect(dialog).toContainText('renamed to avoid a name collision')
   await expect(dialog).toContainText('assigned a new ID')
-  await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(dialog.getByRole('heading', { name: 'Character import results' })).toBeFocused()
+  await dialog.getByRole('button', { name: 'Done' }).press('Enter')
+  await expect(importButton).toBeFocused()
 
   await expect
     .poll(async () => {
