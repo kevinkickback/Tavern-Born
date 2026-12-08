@@ -13,7 +13,8 @@ export function getRangerCompanion(
   const specialization = current?.specialization
   if (!current || specialization?.subclass.shortName !== 'Drakewarden') return undefined
   const feature = specialization.earned('Drake Companion')
-  const references = feature?.entries.flatMap((entry) =>
+  if (!feature) return undefined
+  const references = feature.entries.flatMap((entry) =>
     typeof entry === 'string'
       ? [
           ...entry.matchAll(
@@ -22,14 +23,25 @@ export function getRangerCompanion(
         ]
       : [],
   )
-  if (references?.length !== 1) return undefined
+  if (references.length !== 1) return undefined
   const [, name, source] = references[0]
-  if (norm(source) !== norm(feature?.source)) return undefined
+  if (norm(source) !== norm(feature.source)) return undefined
   const creatures = catalogs?.creatures?.filter(
     (creature) => norm(creature.name) === norm(name) && norm(creature.source) === norm(source),
   )
-  if (creatures?.length !== 1) return undefined
-  const [base] = creatures
+  const base = creatures?.length === 1 ? creatures[0] : undefined
+  const grant = {
+    target: feature.target,
+    name,
+    source,
+    className: current.owner.name,
+    classSource: current.owner.source,
+    subclassName: specialization.subclass.name,
+    subclassSource: specialization.subclass.source,
+    kind: 'feature' as const,
+  }
+  if (!base || base.sourceIdentityConflict || '_copy' in base)
+    return { ...grant, creature: undefined }
   const bond = specialization.earned('Bond of Fang and Scale')
   const perfected = specialization.earned('Perfected Bond')
   const items = (entries: readonly unknown[] | undefined) =>
@@ -67,10 +79,7 @@ export function getRangerCompanion(
         ),
     )
   return {
-    name: base.name,
-    source: base.source,
-    className: current.owner.name,
-    classSource: current.owner.source,
+    ...grant,
     creature: {
       ...base,
       ...(medium && { size: [large ? 'L' : 'M'] }),

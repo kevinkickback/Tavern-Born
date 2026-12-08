@@ -14,9 +14,17 @@ import {
 import { getFeatureOwnerKey } from './classChoiceIdentity'
 
 const companionRules = [
-  ['Artificer', 'Battle Smith', 'Steel Defender', 'Steel Defender', 'tce', 3],
-  ['Druid', 'Circle of Wildfire', 'Summon Wildfire Spirit', 'Wildfire Spirit', 'phb', 2],
-  ['Bard', 'College of Creation', 'Animating Performance', 'Dancing Item', 'phb', 6],
+  ['Artificer', 'Battle Smith', 'Steel Defender', 'Steel Defender', 'tce', 3, 'feature'],
+  [
+    'Druid',
+    'Circle of Wildfire',
+    'Summon Wildfire Spirit',
+    'Wildfire Spirit',
+    'phb',
+    2,
+    'reference',
+  ],
+  ['Bard', 'College of Creation', 'Animating Performance', 'Dancing Item', 'phb', 6, 'reference'],
 ] as const
 
 const defenderImprovement =
@@ -39,7 +47,7 @@ export function getTceCompanions(
         (norm(entry.source) === printing || (printing === 'phb' && entry.source === 'XPHB')),
     )
     if (!rule) return []
-    const [, , feature, creatureName, origin, printedLevel] = rule
+    const [, , feature, creatureName, origin, printedLevel, kind] = rule
     const cls = getCurrentSelectedClass(character, entry, catalogs)
     const subclasses = cls?.subclasses?.filter(
       (row) =>
@@ -66,10 +74,22 @@ export function getTceCompanions(
     )
       return []
     const creatures = catalogs.creatures?.filter(
-      (row) => row.name === creatureName && row.source === 'TCE',
+      (row) => norm(row.name) === norm(creatureName) && norm(row.source) === 'tce',
     )
-    const base = creatures?.length === 1 ? creatures[0] : undefined
-    if (!base || base.sourceIdentityConflict) return []
+    const exact = creatures?.length === 1 ? creatures[0] : undefined
+    const row = {
+      kind,
+      target,
+      name: creatureName,
+      source: 'TCE',
+      className: entry.name,
+      classSource: entry.source,
+      subclassName: subclass.name,
+      subclassSource: subclass.source,
+      creature: exact && !exact.sourceIdentityConflict && !('_copy' in exact) ? exact : undefined,
+    }
+    const base = row.creature
+    if (!base) return [row]
     const improved =
       creatureName === 'Steel Defender' && entry.levels >= 15
         ? getOwnedSubclassFeature(cls, subclass, defenderImprovement, scoped)
@@ -94,14 +114,6 @@ export function getTceCompanions(
         ),
       }),
     }
-    return [
-      {
-        name: creature.name,
-        source: creature.source,
-        className: entry.name,
-        classSource: entry.source,
-        creature,
-      },
-    ]
+    return [{ ...row, creature }]
   })
 }

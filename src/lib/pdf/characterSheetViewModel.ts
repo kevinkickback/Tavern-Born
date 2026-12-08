@@ -85,7 +85,7 @@ import {
   isSameFeatOptionSource,
   isSameGrantSource,
 } from '@/lib/character/commands/featCommandIdentity'
-import { getCompanionRows, getCustomCompanionRows } from '@/lib/character/companionDetails'
+import { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
 import { isDeclaredRevisedInvocationOption } from '@/lib/character/declaredInvocationPrerequisites'
 import { getEffectiveClassChoiceFeatureRoutes } from '@/lib/character/effectiveClassChoiceFeatures'
 import { getCurrentEldritchAdepts } from '@/lib/character/eldritchAdept'
@@ -111,9 +111,7 @@ import {
 } from '@/lib/character/optionalClassFeatureActivity'
 import type { ClassFixedSpellStatus } from '@/lib/character/optionalClassFixedSpells'
 import { CUSTOM_ORGANIZATION_KEY, getOrganizationKey } from '@/lib/character/organizationConstants'
-import { getRangerCompanion } from '@/lib/character/rangerCompanion'
 import { getRevisedFeatWeaponMasteries } from '@/lib/character/revisedWeaponMaster'
-import { getTceCompanions } from '@/lib/character/tceCompanions'
 import { isBladeDependentInvocation } from '@/lib/character/warlockInvocationSource'
 import {
   getCharacterClassEntries,
@@ -1490,44 +1488,27 @@ export function projectCharacterSheetViewModel(
     description: item.description?.trim() || descriptions.get(item) || '',
   }))
   const companionCatalogs = primaryLookups.classChoiceFeatureCatalogs
-  const companions: CharacterSheetViewModel['companions'] = getCompanionRows(
+  const { printable } = getCharacterCompanionRoster(
     character,
     companionCatalogs?.classes ?? calculationContext.classChoices.classes,
     companionCatalogs,
-  ).flatMap(
-    ({ creature, name, baseName, notes, source, className, classSource, classicRangerLevel }) =>
-      creature
-        ? [
-            {
-              name,
-              baseName,
-              notes,
-              source,
-              className,
-              classSource,
-              creature,
-              classicRangerLevel,
-            },
-          ]
-        : [],
   )
-  const drake = getRangerCompanion(character, companionCatalogs)
-  if (drake) companions.push({ ...drake, classicRangerLevel: undefined })
-  for (const companion of getTceCompanions(character, companionCatalogs)) {
-    companions.push({ ...companion, classicRangerLevel: undefined })
-  }
-  companions.push(
-    ...getCustomCompanionRows(character).map(
-      ({ name, baseName, notes, source, creature, companionTypeLabel }) => ({
-        name,
-        baseName,
-        notes,
-        source,
-        creature,
-        manualCompanionType: companionTypeLabel,
+  const companions: CharacterSheetViewModel['companions'] = printable.map((row) => {
+    const { name, source, creature } = row
+    return {
+      name,
+      source,
+      creature,
+      ...(row.kind === 'manual'
+        ? { baseName: row.baseName, notes: row.notes, manualCompanionType: row.manualCompanionType }
+        : { className: row.className, classSource: row.classSource }),
+      ...(row.kind === 'choice' && {
+        baseName: row.baseName,
+        notes: row.notes,
+        classicRangerLevel: row.classicRangerLevel,
       }),
-    ),
-  )
+    }
+  })
   const effectiveAbilityScores = calculationContext.abilityScores.total
   const level = getTotalCharacterLevel(character) || 1
   const proficiencyBonus = getProficiencyBonus(level)

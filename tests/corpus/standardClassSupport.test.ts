@@ -16,6 +16,7 @@ import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeat
 import { applyClassProgressionUpdate } from '@/lib/character/commands/classCommands'
 import { setDailyClassSpellPreparedCommand } from '@/lib/character/commands/dailyClassSpellCommands'
 import { setManagedClassSpellChoiceCommand } from '@/lib/character/commands/managedClassSpellCommands'
+import { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import { getManagedClassSpellPool } from '@/lib/character/managedClassSpells'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
@@ -355,11 +356,38 @@ test.skipIf(!hasCatalog).each(['2014', '2024'] as const)(
       expect(sheet(gain - 1).companions).toEqual([])
       const earned = sheet(gain)
       expect(earned.companions.map((row) => row.name)).toEqual([companion])
+      const roster = getCharacterCompanionRoster(
+        actor(name, subclass, gain),
+        primary.classChoiceClasses,
+        primary.classChoiceFeatureCatalogs,
+      )
+      expect(roster.managed.map((row) => row.name)).toEqual(name === 'Artificer' ? [companion] : [])
       expect(buildCompanionSheetData(earned, earned.companions[0]).maxHp).toBe(String(hp))
       const max = sheet(20)
       const projected = buildCompanionSheetData(max, max.companions[0])
       expect(projected.actions[0].damage).toMatch(/\+ 6/)
       if (name === 'Artificer') {
+        const catalogs = primary.classChoiceFeatureCatalogs
+        const defender = catalogs.creatures?.find(
+          (row) => row.name === 'Steel Defender' && row.source === 'TCE',
+        )
+        if (!defender) throw new Error('Missing exact TCE Steel Defender')
+        const duplicate = {
+          ...catalogs,
+          creatures: [
+            ...(catalogs.creatures ?? []),
+            { ...defender, name: 'steel defender', source: 'tce' },
+          ],
+        }
+        const ambiguous = getCharacterCompanionRoster(
+          actor(name, subclass, gain),
+          primary.classChoiceClasses,
+          duplicate,
+        )
+        expect(ambiguous.managed).toMatchObject([
+          { id: roster.managed[0].id, name: 'Steel Defender', creature: undefined },
+        ])
+        expect(ambiguous.printable).toEqual([])
         expect(projected).toMatchObject({ maxHp: '107', armorClass: '17', hitDice: '20d8' })
         const pdf = await PDFDocument.load(
           await generateTestCharacterSheet(

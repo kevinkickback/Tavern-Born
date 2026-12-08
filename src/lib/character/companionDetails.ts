@@ -3,8 +3,10 @@ import { MANUAL_COMPANION_TYPES } from '@/lib/schema/customCompanionSchema'
 import type { Class5e, Creature5e } from '@/types/5etools'
 import type { Character, CharacterCompanionDetails } from '@/types/character'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
-import { getClassChoiceOptionKey } from './classChoiceIdentity'
+import { getClassChoiceOptionKey, getFeatureOwnerKey } from './classChoiceIdentity'
 import { getCompanionSelectionStates, isRegisteredCompanionSelection } from './companionSelections'
+import { getRangerCompanion } from './rangerCompanion'
+import { getTceCompanions } from './tceCompanions'
 
 export function getCompanionRows(
   character: Character,
@@ -31,8 +33,10 @@ export function getCompanionRows(
     const details = beastMaster ? character.companionDetails?.[id] : undefined
     const baseName = family?.family.name ?? creature?.name ?? option.name
     return {
+      kind: 'choice' as const,
       id,
       beastMaster,
+      label: selection.subclassName ?? selection.label,
       baseName,
       name: details?.name ?? baseName,
       notes: details?.notes,
@@ -47,7 +51,7 @@ export function getCompanionRows(
 }
 
 /** A manual entry is an independent creature with only the statistics entered by the player. */
-export function getCustomCompanionRows(character: Pick<Character, 'customCompanions'>) {
+function getCustomCompanionRows(character: Pick<Character, 'customCompanions'>) {
   return (character.customCompanions ?? []).map((custom) => {
     const creature: Creature5e = {
       name: custom.name,
@@ -59,6 +63,7 @@ export function getCustomCompanionRows(character: Pick<Character, 'customCompani
       ...(custom.walkingSpeed != null && { speed: { walk: custom.walkingSpeed } }),
     }
     return {
+      kind: 'manual' as const,
       id: `custom:${custom.id}`,
       name: custom.name,
       notes: custom.notes,
@@ -66,9 +71,41 @@ export function getCustomCompanionRows(character: Pick<Character, 'customCompani
       source: creature.source,
       creature,
       custom,
-      companionTypeLabel: MANUAL_COMPANION_TYPES[custom.companionType ?? 'custom'],
+      manualCompanionType: MANUAL_COMPANION_TYPES[custom.companionType ?? 'custom'],
     }
   })
+}
+
+/** Project the current character once for management and for the printable supplements. */
+export function getCharacterCompanionRoster(
+  character: Character,
+  classes: readonly Class5e[],
+  catalogs: ClassChoiceFeatureCatalogs | undefined,
+) {
+  const drake = getRangerCompanion(character, catalogs)
+  const grants = [...(drake ? [drake] : []), ...getTceCompanions(character, catalogs)].map(
+    ({ target, subclassName, subclassSource, ...row }) => ({
+      ...row,
+      id: JSON.stringify([
+        'grant',
+        getFeatureOwnerKey(row.className, row.classSource, subclassName, subclassSource),
+        target,
+        getClassChoiceOptionKey({ entityType: 'creature', name: row.name, source: row.source }),
+      ]),
+      label: subclassName,
+      baseName: row.name,
+      notes: undefined,
+    }),
+  )
+  const rows = [
+    ...getCompanionRows(character, classes, catalogs, { includeUnavailableAdoptions: true }),
+    ...grants,
+    ...getCustomCompanionRows(character),
+  ]
+  return {
+    managed: rows.filter((row) => row.kind !== 'reference'),
+    printable: rows.filter((row) => row.creature !== undefined),
+  }
 }
 
 export function updateCompanionDetails(

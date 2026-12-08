@@ -20,11 +20,13 @@ import {
 import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
 import { setOptionalClassAdoptionCommand } from '@/lib/character/commands/optionalClassFeatureCommands'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
+import { companionDetailsPath } from '@/lib/navigation/companionNavigation'
 import type { Creature5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeClassCastingLayer } from '../fixtures/classCastingFixtures'
 import {
   addRangerArchetypeGain,
+  type OptionalDeclarationDocument,
   optionalDeclarationSources,
 } from '../fixtures/optionalClassDeclarationFixtures'
 import {
@@ -34,12 +36,16 @@ import {
   seedAppState,
 } from './helpers/startup'
 
-test('saves Beast Master companion edits and prints them in both companion forms', async ({
+test('keeps companion rosters character-specific and prints saved edits in both forms', async ({
   page,
 }, testInfo) => {
   test.setTimeout(60_000)
+  const bestiaryPath = 'data/bestiary'
+  const rangerPath = 'data/class/class-ranger.json'
   test.skip(
-    !fs.existsSync(path.resolve('data/bestiary/bestiary-tce.json')),
+    ![rangerPath, `${bestiaryPath}/bestiary-tce.json`, `${bestiaryPath}/bestiary-ftd.json`].every(
+      (file) => fs.existsSync(path.resolve(file)),
+    ),
     'Requires the external 5etools corpus',
   )
   let character = characterPersistenceSchema.parse(
@@ -47,13 +53,20 @@ test('saves Beast Master companion edits and prints them in both companion forms
       fs.readFileSync(path.resolve('tests/fixtures/companion-choice-character-2014.tbc'), 'utf8'),
     ),
   )
-  const bestiary = JSON.parse(
-    fs.readFileSync(path.resolve('data/bestiary/bestiary-tce.json'), 'utf8'),
-  ) as { monster: Creature5e[] }
-  const beast = bestiary.monster.find(
-    (creature) => creature.name === 'Beast of the Land' && creature.source === 'TCE',
-  )
-  expect(beast).toBeDefined()
+  const creature = (name: string, source: string) => {
+    const raw = JSON.parse(
+      fs.readFileSync(
+        path.resolve(`${bestiaryPath}/bestiary-${source.toLowerCase()}.json`),
+        'utf8',
+      ),
+    ) as { monster: Creature5e[] }
+    const exact = raw.monster.find((row) => row.name === name && row.source === source)
+    if (!exact) throw new Error(`Missing ${name}|${source} in the configured catalog`)
+    return exact
+  }
+  const rangerDocument = JSON.parse(
+    fs.readFileSync(path.resolve(rangerPath), 'utf8'),
+  ) as OptionalDeclarationDocument
   const optional = optionalDeclarationSources.documents.find(
     (row) => row.file === 'class/class-ranger.json',
   )!.data
@@ -72,9 +85,22 @@ test('saves Beast Master companion edits and prints them in both companion forms
       document[field] = combined
     }
     addRangerArchetypeGain(document)
+    document.subclass.push(
+      ...rangerDocument.subclass.filter(
+        (row) => row.name === 'Drakewarden' && row.source === 'FTD' && row.classSource === 'PHB',
+      ),
+    )
+    document.subclassFeature.push(
+      ...rangerDocument.subclassFeature.filter(
+        (row) =>
+          row.subclassShortName === 'Drakewarden' &&
+          row.source === 'FTD' &&
+          row.classSource === 'PHB',
+      ),
+    )
   })
   gameData.optionalfeatures = optionalDeclarationSources.optionalfeatures ?? []
-  gameData.creatures = beast ? [beast] : []
+  gameData.creatures = [creature('Beast of the Land', 'TCE'), creature('Drake Companion', 'FTD')]
   gameData.lookups = buildGameDataLookups(gameData)
   const catalogs = scopeClassChoiceFeatureCatalogs(
     buildClassChoiceFeatureCatalogs(gameData),
@@ -129,10 +155,27 @@ test('saves Beast Master companion edits and prints them in both companion forms
     provenance: selection.provenanceUpdate,
   })
 
+  const travelerCompanionId = crypto.randomUUID()
+  const traveler = characterPersistenceSchema.parse({
+    ...character,
+    id: crypto.randomUUID(),
+    name: 'Drakewarden traveler',
+    allowedSources: [...new Set([...(character.allowedSources ?? []), 'FTD'])],
+    classProgression: [
+      { name: 'Ranger', source: 'PHB', levels: 3, subclass: 'Drakewarden', subclassSource: 'FTD' },
+    ],
+    optionalClassFeatureAdoptions: [],
+    classChoiceSelections: character.classChoiceSelections?.filter(
+      (row) => row.kind !== 'creature',
+    ),
+    customCompanions: [
+      { id: travelerCompanionId, name: 'River Wren', size: 'T', companionType: 'familiar' },
+    ],
+  })
   await page.goto('/')
   await seedAppState(page, {
     sourcePath: 'e2e-pdf-companion',
-    characters: [character],
+    characters: [character, traveler],
     // Playwright's argument transport does not preserve Maps. Rebuild runtime indexes in-app.
     gameData: { ...gameData, lookups: undefined },
   })
@@ -301,6 +344,13 @@ test('saves Beast Master companion edits and prints them in both companion forms
   await expect(sheet.getByText('Familiar', { exact: true })).toBeVisible()
   await expect(sheet.getByText('0 ft.', { exact: true })).toBeVisible()
 
+  const overviewLink = editorNav.getByRole('link', { name: /^Overview\b/ })
+  const overviewCompanions = page.getByRole('region', { name: 'Companions', exact: true })
+  await overviewLink.click()
+  await expect(overviewCompanions.getByRole('link', { name: /Sable.*Beast Master/ })).toBeVisible()
+  await overviewCompanions.getByRole('link', { name: /Sable.*Manual.*Familiar/ }).click()
+  await expect(sheet.getByText('Familiar', { exact: true })).toBeVisible()
+
   const customProfile = page.getByRole('form', { name: 'Custom companion profile' })
   await customProfile.getByLabel('Name', { exact: true }).fill('Pebble')
   await customProfile.getByRole('combobox', { name: 'Companion type' }).click()
@@ -464,4 +514,30 @@ test('saves Beast Master companion edits and prints them in both companion forms
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect.poll(persistedDetails).toEqual([])
   await expect.poll(async () => (await savedCharacter())?.customCompanions).toBeUndefined()
+
+  await page.setViewportSize({ width: 1440, height: 1040 })
+  await overviewLink.click()
+  const previousCompanionLink = overviewCompanions.getByRole('link', { name: 'Beast of the Land' })
+  await expect(previousCompanionLink).toBeVisible()
+  await page.goto('/')
+  await openCharacterFromHome(page, traveler.name)
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
+  await overviewLink.click()
+  await expect(previousCompanionLink).toHaveCount(0)
+  await overviewCompanions.getByRole('link', { name: 'Drake Companion', exact: true }).click()
+  const drakeHeading = sheet.getByRole('heading', { name: 'Drake Companion', exact: true })
+  await expect(drakeHeading).toBeVisible()
+  await expect(sheet.getByText('Saving Throws', { exact: true })).toBeVisible()
+  await expect(sheet.getByText('darkvision 60 ft.', { exact: false })).toBeVisible()
+  await overviewLink.click()
+  await overviewCompanions.getByRole('link', { name: 'River Wren', exact: true }).click()
+  await expect(sheet.getByRole('heading', { name: 'River Wren', exact: true })).toBeVisible()
+  await page.evaluate(
+    (stalePath) => {
+      window.location.hash = stalePath
+    },
+    companionDetailsPath(character.id, `custom:${travelerCompanionId}`),
+  )
+  await expect(drakeHeading).toBeVisible()
+  await expect(sheet.getByRole('heading', { name: 'River Wren', exact: true })).toHaveCount(0)
 })

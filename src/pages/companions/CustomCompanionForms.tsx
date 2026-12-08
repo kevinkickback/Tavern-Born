@@ -111,7 +111,7 @@ function CustomProfileFields({ companion }: { companion?: ManualCompanion }) {
           defaultValue={companion?.name}
         />
       </div>
-      <div className="grid grid-cols-1 gap-3 @min-[310px]:grid-cols-2">
+      <div className="companion-form-fields grid grid-cols-1 gap-3">
         <div className="space-y-2">
           <Label htmlFor={`${id}-size`}>Size</Label>
           <Select name="size" defaultValue={companion?.size ?? 'M'}>
@@ -159,7 +159,7 @@ function CustomProfileFields({ companion }: { companion?: ManualCompanion }) {
 function CustomStatsFields({ companion }: { companion?: ManualCompanion }) {
   const id = useId()
   return (
-    <div className="grid grid-cols-1 gap-3 @min-[365px]:grid-cols-3">
+    <div className="companion-manual-stats grid grid-cols-1 gap-3">
       {(
         [
           ['armorClass', 'Armor Class'],

@@ -36,8 +36,8 @@ import type { CharacterCalculationContext } from '@/lib/calculations/characterCa
 import { getProficiencyBonus } from '@/lib/calculations/gameRules'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
 import {
+  getCharacterCompanionRoster,
   getCompanionRows,
-  getCustomCompanionRows,
   updateCompanionDetails,
 } from '@/lib/character/companionDetails'
 import { getCompanionStats } from '@/lib/character/companionStats'
@@ -60,9 +60,11 @@ import {
   CompanionTraitFields,
 } from './CompanionFormPreviews'
 import { AddCompanionModal, CustomCompanionEditorForm } from './CustomCompanionForms'
+import '@/components/ui/underlineTabs.css'
+import './companions.css'
 
 type EarnedCompanionRow = ReturnType<typeof getCompanionRows>[number]
-type CompanionRow = EarnedCompanionRow | ReturnType<typeof getCustomCompanionRows>[number]
+type CompanionRow = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
 type CompanionStats = ReturnType<typeof getCompanionStats>
 type CompanionDraft = {
   session: symbol
@@ -204,7 +206,7 @@ function CompanionProfile({
         <Label htmlFor={`${id}-notes`}>Notes</Label>
         <Textarea
           id={`${id}-notes`}
-          className="min-h-28 resize-y"
+          className="companion-profile-notes"
           maxLength={COMPANION_NOTES_MAX_LENGTH}
           value={notes}
           onChange={(event) => edit('notes', event.target.value)}
@@ -216,7 +218,7 @@ function CompanionProfile({
           key={companion.id}
           id={`${id}-appearance`}
           aria-describedby={`${id}-profile-help`}
-          className="min-h-20 resize-y"
+          className="companion-profile-appearance"
           placeholder="Describe markings, colors, or distinctive features."
         />
       </div>
@@ -255,6 +257,15 @@ function CompanionEditor({
   stats: CompanionStats
   onRemoved: () => void
 }) {
+  if (companion.kind !== 'manual' && (companion.kind !== 'choice' || !companion.beastMaster)) {
+    return (
+      <p className="p-5 text-muted-foreground">
+        {companion.creature
+          ? `This companion’s stats come from ${companion.label}.`
+          : 'Restore the companion’s source to view its stats.'}
+      </p>
+    )
+  }
   return (
     <Tabs defaultValue="profile" className="@container min-h-0 flex-1 gap-0">
       <div className="shrink-0 px-3 pt-2">
@@ -274,7 +285,7 @@ function CompanionEditor({
       <TabsContent
         value="profile"
         forceMount
-        className="min-h-0 overflow-y-auto data-[state=inactive]:hidden"
+        className="companion-tab-panel min-h-0 overflow-y-auto"
       >
         {'custom' in companion ? (
           <CustomCompanionEditorForm
@@ -294,7 +305,7 @@ function CompanionEditor({
             key={value}
             value={value}
             forceMount
-            className="min-h-0 overflow-y-auto data-[state=inactive]:hidden"
+            className="companion-tab-panel min-h-0 overflow-y-auto"
           >
             {value === 'stats' && 'custom' in companion ? (
               <CustomCompanionEditorForm
@@ -326,12 +337,17 @@ function CompanionDetail({
   headingRef: Ref<HTMLHeadingElement>
 }) {
   const recursiveLookup = useRecursiveLookup()
-  const { armorClass, maxHp, hitDice, summary, stat, spellAttackBonus } = stats
+  const { armorClass, maxHp, hitDice, proficiency, summary, stat, spellAttackBonus } = stats
   const facts = [
     ['Armor class', armorClass || summary?.armorClass],
     ['Max HP', maxHp || summary?.hitPoints],
     ['Movement', summary?.speedLines.join('\n')],
     ['Hit Dice', hitDice],
+  ]
+  const details = [
+    ...(stat?.details.filter((line) => line.value !== '—') ?? []),
+    ...(stat?.challenge ? [{ label: 'Challenge', value: stat.challenge }] : []),
+    ...(proficiency ? [{ label: 'Proficiency Bonus', value: proficiency }] : []),
   ]
   const formName = companion.creature?.name
   return (
@@ -346,7 +362,7 @@ function CompanionDetail({
             {companion.name}
           </h3>
           <Badge variant="outline">
-            {'custom' in companion ? companion.companionTypeLabel : 'Beast Master'}
+            {companion.kind === 'manual' ? companion.manualCompanionType : companion.label}
           </Badge>
         </div>
         {stat?.subtitle && <p>{stat.subtitle}</p>}
@@ -364,7 +380,7 @@ function CompanionDetail({
       </header>
       {stat ? (
         <>
-          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border @min-[420px]:grid-cols-4">
+          <dl className="companion-core-stats grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border">
             {facts.map(([label, value]) => (
               <div key={label} className="space-y-1 bg-surface-raised px-2 py-2 text-center">
                 <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -385,13 +401,25 @@ function CompanionDetail({
           {stat.abilities.some((ability) => ability.score != null) && (
             <dl
               aria-label="Ability scores"
-              className="grid grid-cols-3 gap-px overflow-hidden rounded-md border border-border bg-border @min-[300px]:grid-cols-6"
+              className="companion-ability-totals grid grid-cols-3 gap-px overflow-hidden rounded-md border border-border bg-border"
             >
               {stat.abilities.map((ability) => (
                 <div key={ability.key} className="bg-surface-raised px-2 py-1.5 text-center">
                   <dt className="text-xs font-semibold text-muted-foreground">{ability.label}</dt>
                   <dd className="font-medium tabular-nums">{ability.score ?? '—'}</dd>
                   <dd className="text-xs tabular-nums text-muted-foreground">{ability.modifier}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          {details.length > 0 && (
+            <dl aria-label="Additional creature statistics" className="space-y-2">
+              {details.map(({ label, value }) => (
+                <div key={label} className="flex flex-wrap items-baseline gap-x-2">
+                  <dt className="font-semibold">{label}</dt>
+                  <dd className="min-w-0">
+                    <GameContent entry={value} recursiveLookup={recursiveLookup} />
+                  </dd>
                 </div>
               ))}
             </dl>
@@ -439,15 +467,11 @@ export function CompanionsPage() {
   const rows = useMemo(() => {
     if (!character || !calculation) return []
     const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
-    return [
-      ...getCompanionRows(
-        character,
-        catalogs?.classes ?? calculation.classChoices.classes,
-        catalogs,
-        { includeUnavailableAdoptions: true },
-      ).filter((row) => row.beastMaster),
-      ...getCustomCompanionRows(character),
-    ]
+    return getCharacterCompanionRoster(
+      character,
+      catalogs?.classes ?? calculation.classChoices.classes,
+      catalogs,
+    ).managed
   }, [character, calculation])
   const requested =
     search.get('character') === character?.id
@@ -481,7 +505,7 @@ export function CompanionsPage() {
   }
 
   const companionControls = (
-    <div className="ml-auto flex min-w-0 flex-1 basis-56 items-center justify-end gap-2">
+    <div className="companion-picker-controls ml-auto flex min-w-0 flex-1 items-center justify-end gap-2">
       <AddCompanionModal
         key={character.id}
         characterId={character.id}
@@ -493,19 +517,23 @@ export function CompanionsPage() {
         disabled={!companion}
         onValueChange={(id) => selectCompanion(character.id, id)}
       >
-        <SelectTrigger aria-label="Select companion" size="sm" className="w-44 min-w-0">
+        <SelectTrigger
+          aria-label="Select companion"
+          size="sm"
+          className="companion-picker-trigger min-w-0"
+        >
           <SelectValue placeholder="No companions">
             {companion && <span className="min-w-0 truncate">{companion.name}</span>}
           </SelectValue>
         </SelectTrigger>
-        <SelectContent align="end" className="max-w-[min(24rem,calc(100vw-2rem))]">
+        <SelectContent align="end" className="companion-picker-options">
           {rows.map((row) => (
             <SelectItem key={row.id} value={row.id}>
               <span className="block min-w-0 whitespace-normal wrap-anywhere">
                 <span className="block">{row.name}</span>
                 <span className="block text-xs text-muted-foreground">
                   {'custom' in row
-                    ? `Manual · ${row.companionTypeLabel}`
+                    ? `Manual · ${row.manualCompanionType}`
                     : [
                         row.creature?.name ?? row.baseName,
                         row.source,

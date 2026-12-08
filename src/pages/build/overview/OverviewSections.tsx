@@ -10,7 +10,7 @@ import {
   characterUsesContentOutsideCatalog,
   getCachedGameDataAvailabilityIndex,
 } from '@/lib/character/additionalContentAvailability'
-import { getCompanionRows, getCustomCompanionRows } from '@/lib/character/companionDetails'
+import { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
 import { companionDetailsPath } from '@/lib/navigation/companionNavigation'
 import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import { getImplicitSource } from '@/lib/sourcePresets'
@@ -33,16 +33,17 @@ export function OverviewSections({
   const readiness = useCharacterReadiness(character, true)
   const companions = useMemo(() => {
     const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
-    return [
-      ...getCompanionRows(
-        character,
-        catalogs?.classes ?? calculation.classChoices.classes,
-        catalogs,
-        { includeUnavailableAdoptions: true },
-      ).filter((row) => row.beastMaster),
-      ...getCustomCompanionRows(character),
-    ]
+    return getCharacterCompanionRoster(
+      character,
+      catalogs?.classes ?? calculation.classChoices.classes,
+      catalogs,
+    ).managed
   }, [character, calculation])
+  const companionNameCounts = new Map<string, number>()
+  for (const companion of companions) {
+    const name = companion.name.toLowerCase()
+    companionNameCounts.set(name, (companionNameCounts.get(name) ?? 0) + 1)
+  }
   const gameData = useGameDataStore((state) => state.gameData)
   const usingIncludedSrd = useGameDataStore(
     (state) => !!state.sessionBundledSource || state.dataSourceConfig?.type === 'bundled',
@@ -99,6 +100,13 @@ export function OverviewSections({
                     className="wrap-anywhere font-medium text-primary underline-offset-4 hover:underline"
                   >
                     {companion.name}
+                    {(companionNameCounts.get(companion.name.toLowerCase()) ?? 0) > 1 && (
+                      <span className="ml-1 text-sm text-muted-foreground">
+                        {companion.kind === 'manual'
+                          ? `(Manual · ${companion.manualCompanionType})`
+                          : `(${[companion.label, companion.source].filter(Boolean).join(' · ')})`}
+                      </span>
+                    )}
                   </Link>
                 </li>
               ))}

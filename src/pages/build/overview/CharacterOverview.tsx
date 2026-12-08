@@ -75,6 +75,7 @@ import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import type { Spell5e } from '@/types/5etools'
 import type { CharacterAction } from '@/types/actions'
 import type { Feat, Feature } from '@/types/character'
+import '@/components/ui/underlineTabs.css'
 
 const ACTION_GROUPS: Array<{ kind: CharacterAction['kind']; label: string }> = [
   { kind: 'attack', label: 'Attacks' },

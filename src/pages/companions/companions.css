@@ -1,0 +1,67 @@
+@reference "../../styles/main.css";
+
+@layer utilities {
+  .companion-profile-notes {
+    @apply min-h-28 resize-y;
+  }
+
+  .companion-profile-appearance {
+    @apply min-h-20 resize-y;
+  }
+
+  .companion-rule-description {
+    @apply min-h-24 resize-y;
+  }
+
+  .companion-tab-panel[data-state="inactive"] {
+    display: none;
+  }
+
+  .companion-picker-controls {
+    @apply basis-56;
+  }
+
+  .companion-picker-trigger {
+    @apply w-44;
+  }
+
+  .companion-picker-options {
+    max-width: min(24rem, calc(100vw - 2rem));
+  }
+
+  .companion-movement-value {
+    flex: 1 1 6rem;
+  }
+
+  @container (min-width: 300px) {
+    .companion-ability-totals {
+      @apply grid-cols-6;
+    }
+  }
+
+  @container (min-width: 310px) {
+    .companion-form-fields {
+      @apply grid-cols-2;
+    }
+
+    .companion-form-ability-scores {
+      @apply grid-cols-3;
+    }
+  }
+
+  @container (min-width: 365px) {
+    .companion-manual-stats {
+      @apply grid-cols-3;
+    }
+  }
+
+  @container (min-width: 420px) {
+    .companion-core-stats {
+      @apply grid-cols-4;
+    }
+
+    .companion-form-abilities {
+      @apply grid-cols-2;
+    }
+  }
+}

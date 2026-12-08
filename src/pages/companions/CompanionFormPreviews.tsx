@@ -22,8 +22,8 @@ type CompanionStats = ReturnType<typeof getCompanionStats>
 const abilityLabels = ABILITY_NAMES.map(formatProficiencyLabel)
 const skillLabels = ALL_SKILLS.map(formatProficiencyLabel)
 const damageLabels = Object.values(DAMAGE_TYPE_LABELS).map(formatProficiencyLabel)
-const fieldGrid = 'grid grid-cols-1 gap-3 @min-[310px]:grid-cols-2'
-const scoreGrid = 'grid grid-cols-2 gap-3 @min-[310px]:grid-cols-3'
+const fieldGrid = 'companion-form-fields grid grid-cols-1 gap-3'
+const scoreGrid = 'companion-form-ability-scores grid grid-cols-2 gap-3'
 
 function Field({
   label,
@@ -65,7 +65,9 @@ function TextField({
 function TextAreaField({ label, placeholder }: { label: string; placeholder?: string }) {
   return (
     <Field label={label}>
-      {(id) => <Textarea id={id} className="min-h-24 resize-y" placeholder={placeholder} />}
+      {(id) => (
+        <Textarea id={id} className="companion-rule-description" placeholder={placeholder} />
+      )}
     </Field>
   )
 }
@@ -81,7 +83,7 @@ function SourceOverrideField({ label, source }: { label: string; source?: string
             ref={input}
             id={id}
             aria-describedby={hintId}
-            className="min-w-0 flex-[1_1_6rem]"
+            className="companion-movement-value min-w-0"
             type="number"
             min={0}
             value={value}
@@ -163,7 +165,7 @@ export function CompanionStatsFields({ stats }: { stats: CompanionStats }) {
         <p className="text-xs text-muted-foreground">
           Leave an override blank to keep the source value.
         </p>
-        <div className="grid grid-cols-1 gap-3 @min-[420px]:grid-cols-2">
+        <div className="companion-form-abilities grid grid-cols-1 gap-3">
           <SourceOverrideField
             label="Armor Class"
             source={stats.armorClass || stats.summary?.armorClass}

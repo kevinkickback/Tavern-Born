@@ -1,0 +1,21 @@
+@reference "../../styles/main.css";
+
+@layer utilities {
+  .tabs-list-underline {
+    @apply h-auto w-full flex-wrap justify-start gap-1 rounded-none border-0 border-b border-border bg-transparent p-0;
+
+    > button {
+      @apply h-auto flex-none rounded-none border-x-0 border-t-0 border-b-2 px-2.5 py-2;
+    }
+
+    > button[data-state="active"] {
+      @apply border-b-primary bg-primary/8 text-foreground shadow-none;
+    }
+  }
+
+  @container (min-width: 59rem) {
+    .tabs-list-underline > button {
+      flex: 1 0 auto;
+    }
+  }
+}

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { existsSync, readFileSync } from 'node:fs'
 import { expect, test } from 'vitest'
+import { resolveCopiedRecords } from '@/lib/5etools/copyResolution'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { getCurrentRangerFeatures } from '@/lib/5etools/rangerFeatureSource'
@@ -16,6 +17,7 @@ import { getEffectiveOwnerProficiencyChoices } from '@/lib/character/classProfic
 import { refreshClassProficiencyState } from '@/lib/character/classProficiencySelections'
 import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
 import { setHistoricalProficiencySetupCommand } from '@/lib/character/commands/historicalProficiencyCommands'
+import { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { buildCompanionSheetData } from '@/lib/pdf/companionSheet'
@@ -161,13 +163,35 @@ test.skipIf(!existsSync(file))(
         hitDice: '15d10',
         actions: [{ name: 'Bite', bonus: '+8', damage: '1d6 + 5 piercing' }],
       })
-      const withoutCreature = {
-        ...inputs,
-        classChoiceFeatureCatalogs: { ...catalogs, creatures: [] },
+      const actor = character(15, source)
+      const restored = getCharacterCompanionRoster(actor, data.classes, catalogs)
+      expect(restored.managed).toMatchObject([
+        { name: 'Drake Companion', creature: { name: 'Drake Companion', source: 'FTD' } },
+      ])
+      const unresolved = resolveCopiedRecords(
+        [{ ...drake, _copy: { name: 'Unavailable Drake Parent', source: 'FTD' } }],
+        'monster',
+      )
+      expect(unresolved.diagnostics).toHaveLength(1)
+      for (const creatures of [
+        [{ ...drake, source: 'MM' }],
+        [{ ...drake, sourceIdentityConflict: true }],
+        unresolved.records,
+        [{ ...drake, _copy: null }],
+      ]) {
+        const unavailableCatalog = { ...catalogs, creatures }
+        const unavailable = getCharacterCompanionRoster(actor, data.classes, unavailableCatalog)
+        expect(unavailable.managed).toMatchObject([
+          { id: restored.managed[0].id, source: 'FTD', creature: undefined },
+        ])
+        expect(unavailable.printable).toEqual([])
+        expect(
+          createCharacterSheetViewModel(actor, lookups, {
+            ...inputs,
+            classChoiceFeatureCatalogs: unavailableCatalog,
+          }).companions,
+        ).toEqual([])
       }
-      expect(
-        createCharacterSheetViewModel(character(15, source), lookups, withoutCreature).companions,
-      ).toEqual([])
       const pools = (level: number) =>
         getRangerJourneyResources(
           getCurrentRangerFeatures(character(level, source), catalogs),
