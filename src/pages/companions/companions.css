@@ -5,12 +5,18 @@
     @apply min-h-28 resize-y;
   }
 
-  .companion-profile-appearance {
-    @apply min-h-20 resize-y;
+  .companion-editor-section {
+    @apply min-w-0 space-y-5 p-5;
   }
 
-  .companion-rule-description {
-    @apply min-h-24 resize-y;
+  .companion-workspace {
+    container-name: companion-workspace;
+  }
+
+  @container companion-workspace (min-width: 840px) {
+    .companion-detail-duplicate {
+      display: none;
+    }
   }
 
   .companion-tab-panel[data-state="inactive"] {
@@ -73,12 +79,20 @@
     }
   }
 
+  .companion-roster-tools {
+    @apply absolute top-2 right-2 z-20 flex gap-1 motion-safe:transition-opacity;
+  }
+
+  .companion-roster-tool {
+    @apply size-7 border-border bg-card text-muted-foreground shadow-sm hover:border-primary hover:bg-card hover:text-primary;
+  }
+
   .companion-roster-delete {
-    @apply absolute top-2 right-2 z-20 size-7 border-border bg-card text-muted-foreground shadow-sm hover:border-destructive hover:bg-card hover:text-destructive motion-safe:transition-opacity;
+    @apply hover:border-destructive hover:text-destructive;
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .companion-roster-item:not(:hover):not(:focus-within) > .companion-roster-delete {
+    .companion-roster-item:not(:hover):not(:focus-within) > .companion-roster-tools {
       @apply pointer-events-none opacity-0;
     }
   }
@@ -155,10 +169,6 @@
 
   .companion-roster-card-status {
     @apply font-semibold;
-  }
-
-  .companion-cover-dialog {
-    @apply max-h-[85dvh] overflow-y-auto sm:max-w-lg;
   }
 
   .companion-add-dialog {
@@ -254,10 +264,6 @@
 
   .companion-cover-options {
     @apply grid gap-2;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.25rem), 1fr));
-  }
-
-  .companion-add-library .companion-cover-options {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 3.25rem), 1fr));
 
     > button {
@@ -274,8 +280,7 @@
   }
 
   .companion-cover-upload {
-    @apply min-w-0 gap-1.5 p-2 text-center font-medium focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-wait;
-    min-height: 5rem;
+    @apply min-w-0 text-center font-medium focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-wait;
   }
 
   .companion-cover-option {
@@ -287,10 +292,6 @@
 
     > img {
       @apply aspect-[5/4] w-full object-cover;
-    }
-
-    > span {
-      @apply wrap-anywhere px-2 py-1.5;
     }
   }
 
@@ -307,8 +308,8 @@
     }
   }
 
-  .companion-movement-value {
-    flex: 1 1 6rem;
+  .companion-profile-identity {
+    @apply grid gap-3;
   }
 
   @container (min-width: 300px) {
@@ -318,12 +319,8 @@
   }
 
   @container (min-width: 310px) {
-    .companion-form-fields {
-      @apply grid-cols-2;
-    }
-
-    .companion-form-ability-scores {
-      @apply grid-cols-3;
+    .companion-profile-identity {
+      grid-template-columns: minmax(0, 1fr) minmax(7rem, 0.35fr);
     }
   }
 
@@ -336,10 +333,6 @@
   @container (min-width: 420px) {
     .companion-core-stats {
       @apply grid-cols-4;
-    }
-
-    .companion-form-abilities {
-      @apply grid-cols-2;
     }
   }
 }

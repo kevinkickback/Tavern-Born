@@ -102,12 +102,6 @@ export function getCompanionCoverUrl(cover: CompanionCover) {
   return getBundledFileUrl(`assets/images/companions/${cover}.webp`)
 }
 
-export function getCompanionCoverLabel(cover: CompanionCover) {
-  return cover.startsWith(COMPANION_COVER_IMAGE_PREFIX)
-    ? 'Uploaded image'
-    : COMPANION_COVER_LABELS[cover as CompanionCoverId]
-}
-
 export function showAutomaticCoverOnError(image: HTMLImageElement, automatic: CompanionCoverId) {
   if (image.getAttribute('src')?.startsWith(COMPANION_COVER_IMAGE_PREFIX)) {
     image.src = getCompanionCoverUrl(automatic)

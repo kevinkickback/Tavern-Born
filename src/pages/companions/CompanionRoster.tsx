@@ -1,6 +1,7 @@
 import type { Ref } from 'react'
 import type { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
 import type { Character } from '@/types/character'
+import { CompanionCardEdit } from './CompanionCardEdit'
 import { CompanionCardFrame } from './CompanionCardFrame'
 import { AddCompanionModal, RemoveCompanionCardButton } from './CustomCompanionForms'
 import { getDefaultCompanionCover, readCompanionCoverAssignment } from './companionCovers'
@@ -69,13 +70,16 @@ export function CompanionRoster({
                   sourceUnavailable={!companion.creature}
                 />
               </button>
-              {companion.kind === 'manual' && (
-                <RemoveCompanionCardButton
-                  characterId={character.id}
-                  companion={companion.custom}
-                  onRemoved={onRemoved}
-                />
-              )}
+              <div className="companion-roster-tools">
+                <CompanionCardEdit character={character} companion={companion} />
+                {companion.kind === 'manual' && (
+                  <RemoveCompanionCardButton
+                    characterId={character.id}
+                    companion={companion.custom}
+                    onRemoved={onRemoved}
+                  />
+                )}
+              </div>
             </li>
           )
         })}

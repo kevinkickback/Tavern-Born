@@ -20,7 +20,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { ImageFramingSliders } from '@/components/ui/ImageFramingSliders'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -36,7 +35,7 @@ import { buildCreatureChoiceSummary } from '@/lib/5etools/creatureStatBlock'
 import { getNumericCreatureArmorClass } from '@/lib/calculations/classicCompanion'
 import { updateCompanionCover } from '@/lib/character/companionDetails'
 import { getCompanionPreset, getCompanionPresetOptions } from '@/lib/character/companionPresets'
-import type { CompanionCover, CompanionCoverAssignment } from '@/lib/schema/companionCoverIds'
+import type { CompanionCoverAssignment } from '@/lib/schema/companionCoverIds'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import {
   COMPANION_NAME_MAX_LENGTH,
@@ -52,13 +51,14 @@ import {
 } from '@/lib/schema/customCompanionSchema'
 import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
 import type { CharacterCustomCompanion, OriginSystem } from '@/types/character'
-import { CompanionCardFrame } from './CompanionCardFrame'
 import { CompanionCoverOptions } from './CompanionCoverPicker'
+import { CompanionCoverPreview } from './CompanionCoverPreview'
 import {
   createCompanionCoverAssignment,
   DEFAULT_COMPANION_COVER_TRANSFORM,
   getManualCompanionCover,
 } from './companionCovers'
+import { useCompanionCoverDraft } from './useCompanionCoverDraft'
 import { useCompanionLiveField } from './useCompanionLiveField'
 
 type ManualCompanion = CharacterCustomCompanion
@@ -105,7 +105,7 @@ function applyCustomCompanions(
     : null
 }
 
-function CompanionTypeField({
+export function CompanionTypeField({
   id,
   value,
   onChange,
@@ -179,12 +179,22 @@ function CustomProfileFields({
 
   return (
     <>
-      <div className="companion-form-fields grid grid-cols-1 gap-3">
-        <CompanionTypeField
-          id={`${id}-type`}
-          value={companion.companionType}
-          onChange={(companionType) => onEdit({ companionType })}
-        />
+      <div className="companion-profile-identity">
+        <div className="space-y-2">
+          <Label htmlFor={`${id}-name`}>Name</Label>
+          <Input
+            id={`${id}-name`}
+            required
+            maxLength={COMPANION_NAME_MAX_LENGTH}
+            aria-describedby={name['aria-invalid'] ? `${id}-name-error` : undefined}
+            {...name}
+          />
+          {name['aria-invalid'] && (
+            <p id={`${id}-name-error`} className="text-sm text-destructive">
+              Enter a name.
+            </p>
+          )}
+        </div>
         <CompanionSizeField
           id={`${id}-size`}
           value={companion.size}
@@ -192,23 +202,13 @@ function CustomProfileFields({
         />
       </div>
       <div className="space-y-2">
-        <Label htmlFor={`${id}-name`}>Name</Label>
-        <Input
-          id={`${id}-name`}
-          required
-          maxLength={COMPANION_NAME_MAX_LENGTH}
-          aria-describedby={name['aria-invalid'] ? `${id}-name-error` : undefined}
-          {...name}
-        />
-        {name['aria-invalid'] && (
-          <p id={`${id}-name-error`} className="text-sm text-destructive">
-            Enter a name.
-          </p>
-        )}
-      </div>
-      <div className="space-y-2">
         <Label htmlFor={`${id}-notes`}>Notes</Label>
-        <Textarea id={`${id}-notes`} maxLength={COMPANION_NOTES_MAX_LENGTH} {...notes} />
+        <Textarea
+          id={`${id}-notes`}
+          className="companion-profile-notes"
+          maxLength={COMPANION_NOTES_MAX_LENGTH}
+          {...notes}
+        />
       </div>
     </>
   )
@@ -273,9 +273,8 @@ function NewCustomCompanionForm({
   const [type, setType] = useState<SelectableManualCompanionType>()
   const [presetId, setPresetId] = useState<CompanionPresetId>()
   const [name, setName] = useState('')
-  const [cover, setCover] = useState<CompanionCover>()
-  const [transform, setTransform] = useState(DEFAULT_COMPANION_COVER_TRANSFORM)
-  const [uploading, setUploading] = useState(false)
+  const { cover, transform, setTransform, selectCover, uploading, setUploading } =
+    useCompanionCoverDraft()
   const [error, setError] = useState('')
   const presets = getCompanionPresetOptions(originSystem, type)
   const preset = presets.find(({ id }) => id === presetId)
@@ -291,13 +290,6 @@ function NewCustomCompanionForm({
     }
     setType(value)
     setPresetId(nextPreset?.id)
-  }
-
-  function selectCover(next?: CompanionCover) {
-    if ((next ?? automaticCover) !== (cover ?? automaticCover)) {
-      setTransform(DEFAULT_COMPANION_COVER_TRANSFORM)
-    }
-    setCover(next)
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -416,40 +408,20 @@ function NewCustomCompanionForm({
             <CompanionCoverOptions
               automatic={automaticCover}
               selected={cover}
-              compact
-              onChange={selectCover}
+              onChange={(next) => selectCover(next, automaticCover)}
               onBusyChange={setUploading}
             />
           </section>
         </div>
-        <aside className="companion-add-preview">
-          <WorkspacePaneHeader title="Cover preview" className="companion-add-pane-heading" />
-          <div className="companion-roster-card companion-preview-card">
-            <CompanionCardFrame
-              name={name.trim() || 'Unnamed companion'}
-              subtitle={type ? `${SELECTABLE_MANUAL_COMPANION_TYPES[type]} · Manual` : 'Manual'}
-              cover={cover ?? automaticCover}
-              automatic={automaticCover}
-              transform={transform}
-              imageAlt="Selected companion cover"
-            />
-          </div>
-          <WorkspacePaneHeader title="Adjust cover" className="companion-add-pane-heading" />
-          <ImageFramingSliders
-            value={transform}
-            disabled={uploading}
-            onChange={(updates) => setTransform((current) => ({ ...current, ...updates }))}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="w-full"
-            onClick={() => setTransform(DEFAULT_COMPANION_COVER_TRANSFORM)}
-          >
-            Reset view
-          </Button>
-        </aside>
+        <CompanionCoverPreview
+          name={name.trim() || 'Unnamed companion'}
+          subtitle={type ? `${SELECTABLE_MANUAL_COMPANION_TYPES[type]} · Manual` : 'Manual'}
+          cover={cover}
+          automatic={automaticCover}
+          transform={transform}
+          uploading={uploading}
+          onTransformChange={setTransform}
+        />
       </div>
       {error && (
         <p role="alert" className="companion-add-error">
@@ -554,10 +526,10 @@ export function CustomCompanionEditorForm({
 
   return (
     <section
-      className="@container space-y-5 p-5"
+      className="companion-editor-section @container"
       aria-label={isProfile ? 'Custom companion profile' : 'Custom companion stats'}
     >
-      <h3 className="text-xl font-semibold">{isProfile ? 'Profile' : 'Stats'}</h3>
+      {!isProfile && <h3 className="text-lg font-semibold">Stat overrides</h3>}
       {isProfile ? (
         <CustomProfileFields companion={companion} onEdit={edit} />
       ) : (
@@ -647,7 +619,7 @@ export function RemoveCompanionCardButton({
         size="icon"
         aria-label={`Delete ${companion.name}`}
         aria-haspopup="dialog"
-        className="companion-roster-delete"
+        className="companion-roster-tool companion-roster-delete"
         onClick={() => setRemoval({ draft: { characterId, session }, companion })}
       >
         <Trash aria-hidden />

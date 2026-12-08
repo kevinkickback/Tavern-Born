@@ -1,10 +1,8 @@
 import {
-  Backpack,
+  BookOpenText,
   IdentificationCard,
   PawPrint,
   SlidersHorizontal,
-  Sparkle,
-  Sword,
 } from '@phosphor-icons/react'
 import { type Ref, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -46,13 +44,6 @@ import { cn } from '@/lib/utils'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Character } from '@/types/character'
-import { CompanionCoverPicker } from './CompanionCoverPicker'
-import {
-  CompanionActionFields,
-  CompanionEquipmentFields,
-  CompanionStatsFields,
-  CompanionTraitFields,
-} from './CompanionFormPreviews'
 import { CompanionRoster } from './CompanionRoster'
 import { CustomCompanionEditorForm } from './CustomCompanionForms'
 import { useCompanionLiveField } from './useCompanionLiveField'
@@ -116,8 +107,7 @@ function CompanionProfile({
   }
 
   return (
-    <section aria-label="Companion profile" className="space-y-5 p-5">
-      <h3 className="text-xl font-semibold">Profile</h3>
+    <section aria-label="Companion profile" className="companion-editor-section">
       <div className="space-y-2">
         <Label htmlFor={`${id}-name`}>Name</Label>
         <Input
@@ -136,28 +126,15 @@ function CompanionProfile({
           {...notes}
         />
       </div>
-      <div className="space-y-2">
-        <Label htmlFor={`${id}-appearance`}>Appearance (preview)</Label>
-        <Textarea
-          id={`${id}-appearance`}
-          className="companion-profile-appearance"
-          placeholder="Describe markings, colors, or distinctive features."
-        />
-      </div>
     </section>
   )
 }
 
-const previewTabs = [
-  ['stats', 'Stats', SlidersHorizontal, CompanionStatsFields],
-  ['actions', 'Actions', Sword, CompanionActionFields],
-  ['traits', 'Traits', Sparkle, CompanionTraitFields],
-  ['equipment', 'Equipment', Backpack, CompanionEquipmentFields],
+const editorTabs = [
+  ['profile', 'Profile', IdentificationCard],
+  ['stats', 'Stats', SlidersHorizontal],
+  ['rules', 'Rules', BookOpenText],
 ] as const
-
-function isEditableCompanion(companion: CompanionRow) {
-  return companion.kind === 'manual' || (companion.kind === 'choice' && companion.beastMaster)
-}
 
 function CompanionEditor({
   character,
@@ -170,7 +147,6 @@ function CompanionEditor({
   calculation: CharacterCalculationContext
   stats: CompanionStats
 }) {
-  const manualPreset = companion.kind === 'manual' && companion.custom.preset
   return (
     <>
       <TabsContent
@@ -178,7 +154,7 @@ function CompanionEditor({
         forceMount
         className="companion-tab-panel min-h-0 overflow-y-auto"
       >
-        {'custom' in companion ? (
+        {companion.kind === 'manual' ? (
           <CustomCompanionEditorForm
             key={companion.id}
             characterId={character.id}
@@ -193,100 +169,80 @@ function CompanionEditor({
             calculation={calculation}
           />
         ) : (
-          <p className="px-5 pt-5 text-muted-foreground">
-            {companion.creature
-              ? `This companion’s stats come from ${companion.label}.`
-              : 'Restore the companion’s source to view its stats.'}
-          </p>
+          <section aria-label="Companion profile" className="companion-editor-section">
+            <h3 className="text-xl font-semibold">{companion.name}</h3>
+            <p className="text-sm text-muted-foreground">
+              {companion.creature
+                ? `Granted by ${companion.label} · ${companion.source}`
+                : 'Restore the companion’s source to view its profile.'}
+            </p>
+          </section>
         )}
-        <CompanionCoverPicker
-          key={`cover:${companion.id}`}
-          character={character}
-          companion={companion}
-        />
       </TabsContent>
-      {isEditableCompanion(companion) && (
-        <div key={companion.id} className="contents">
-          {previewTabs.map(([value, label, , Fields]) => (
-            <TabsContent
-              key={value}
-              value={value}
-              forceMount
-              className="companion-tab-panel min-h-0 overflow-y-auto"
-            >
-              {value === 'stats' && 'custom' in companion ? (
-                <CustomCompanionEditorForm
-                  characterId={character.id}
-                  companion={companion.custom}
-                  section="stats"
-                />
-              ) : manualPreset && value !== 'stats' ? (
-                <CompanionPresetPanel
-                  value={value}
-                  label={label}
-                  source={companion.source}
-                  stats={stats}
-                />
-              ) : (
-                <div className="space-y-5 p-5">
-                  <h3 className="text-xl font-semibold">{label}</h3>
-                  <p className="text-sm text-muted-foreground">Preview fields aren’t saved.</p>
-                  <Fields stats={stats} />
-                </div>
-              )}
-            </TabsContent>
-          ))}
-        </div>
-      )}
+      <TabsContent value="stats" className="companion-tab-panel min-h-0 overflow-y-auto">
+        {companion.kind === 'manual' ? (
+          <CustomCompanionEditorForm
+            key={companion.id}
+            characterId={character.id}
+            companion={companion.custom}
+            section="stats"
+          />
+        ) : (
+          <section aria-label="Source statistics" className="companion-editor-section">
+            <p className="text-sm text-muted-foreground">
+              {stats.stat
+                ? `Statistics from ${companion.label}.`
+                : 'Restore the companion’s source to view its statistics.'}
+            </p>
+            {stats.stat && <CompanionStatSummary stats={stats} />}
+          </section>
+        )}
+      </TabsContent>
+      <TabsContent value="rules" className="companion-tab-panel min-h-0 overflow-y-auto">
+        <CompanionRulesPanel companion={companion} stats={stats} />
+      </TabsContent>
     </>
   )
 }
 
-function CompanionPresetPanel({
-  value,
-  label,
-  source,
+function CompanionRulesPanel({
+  companion,
   stats,
 }: {
-  value: 'actions' | 'traits' | 'equipment'
-  label: string
-  source: string
+  companion: CompanionRow
   stats: CompanionStats
 }) {
   const lookup = useRecursiveLookup()
-  const sections =
-    stats.stat?.sections.filter(({ id }) =>
-      value === 'traits' ? id === 'traits' : id !== 'traits',
-    ) ?? []
+  const sections = stats.stat?.sections ?? []
   const rawGear = stats.creature?.gear
   const gear = (Array.isArray(rawGear) ? rawGear : [rawGear]).filter(
     (entry): entry is string => typeof entry === 'string',
   )
   return (
-    <div className="space-y-4 p-5">
-      <p className="text-sm text-muted-foreground">
-        {stats.creature?.name} · {source}
-      </p>
-      {value === 'equipment' ? (
-        <section className="space-y-2">
-          <h3 className="text-lg font-semibold">{label}</h3>
-          {gear.length > 0 ? (
-            <GameContent
-              entry={{ type: 'list', items: gear.map((uid) => `{@item ${uid}}`) }}
-              recursiveLookup={lookup}
-            />
-          ) : (
-            <p className="text-sm text-muted-foreground">The preset has no listed equipment.</p>
-          )}
-        </section>
-      ) : sections.length ? (
-        <CompanionRuleSections sections={sections} spellAttackBonus={stats.spellAttackBonus} />
-      ) : (
+    <section aria-label="Companion rules" className="companion-editor-section">
+      {(companion.kind !== 'manual' || companion.custom.preset) && stats.creature && (
         <p className="text-sm text-muted-foreground">
-          The preset has no listed {label.toLowerCase()}.
+          {stats.creature.name} · {companion.source}
         </p>
       )}
-    </div>
+      <CompanionRuleSections sections={sections} spellAttackBonus={stats.spellAttackBonus} />
+      {gear.length > 0 && (
+        <section className="space-y-2 border-t border-border pt-3">
+          <h3 className="text-lg font-semibold">Equipment</h3>
+          <GameContent
+            entry={{ type: 'list', items: gear.map((uid) => `{@item ${uid}}`) }}
+            recursiveLookup={lookup}
+          />
+        </section>
+      )}
+      {!sections.length && !gear.length && (
+        <p className="text-sm text-muted-foreground">
+          {stats.stat
+            ? 'This companion has no listed actions, traits, or equipment.'
+            : 'Restore the companion’s source to view its rules.'}
+        </p>
+      )}
+    </section>
   )
 }
 
@@ -314,18 +270,73 @@ function CompanionRuleSections({
   ))
 }
 
+function CompanionStatSummary({ stats }: { stats: CompanionStats }) {
+  const recursiveLookup = useRecursiveLookup()
+  const { stat } = stats
+  if (!stat) return null
+  const { core, details } = getCompanionStatFacts(stats)
+  return (
+    <>
+      <dl className="companion-core-stats grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border">
+        {core.map(({ label, value }) => (
+          <div key={label} className="space-y-1 bg-surface-raised px-2 py-2 text-center">
+            <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              {label}
+            </dt>
+            <dd
+              className={cn(
+                'wrap-anywhere whitespace-pre-line font-medium tabular-nums',
+                label !== 'Movement' && 'text-2xl leading-tight font-semibold',
+                label === 'Max HP' && 'text-red-800 dark:text-red-400',
+              )}
+            >
+              {value || '—'}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {stat.abilities.some((ability) => ability.score != null) && (
+        <dl
+          aria-label="Ability scores"
+          className="companion-ability-totals grid grid-cols-3 gap-px overflow-hidden rounded-md border border-border bg-border"
+        >
+          {stat.abilities.map((ability) => (
+            <div key={ability.key} className="bg-surface-raised px-2 py-1.5 text-center">
+              <dt className="text-xs font-semibold text-muted-foreground">{ability.label}</dt>
+              <dd className="font-medium tabular-nums">{ability.score ?? '—'}</dd>
+              <dd className="text-xs tabular-nums text-muted-foreground">{ability.modifier}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {details.length > 0 && (
+        <dl aria-label="Additional creature statistics" className="space-y-2">
+          {details.map(({ label, value }) => (
+            <div key={label} className="flex flex-wrap items-baseline gap-x-2">
+              <dt className="font-semibold">{label}</dt>
+              <dd className="min-w-0">
+                <GameContent entry={value} recursiveLookup={recursiveLookup} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </>
+  )
+}
+
 function CompanionDetail({
   companion,
   stats,
   headingRef,
+  editorSection,
 }: {
   companion: CompanionRow
   stats: CompanionStats
   headingRef: Ref<HTMLHeadingElement>
+  editorSection?: string
 }) {
-  const recursiveLookup = useRecursiveLookup()
   const { stat, spellAttackBonus } = stats
-  const { core, details } = getCompanionStatFacts(stats)
   const formName = companion.creature?.name
   return (
     <article aria-label="Companion sheet" className="@container min-w-0 space-y-5">
@@ -357,51 +368,21 @@ function CompanionDetail({
       </header>
       {stat ? (
         <>
-          <dl className="companion-core-stats grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border">
-            {core.map(({ label, value }) => (
-              <div key={label} className="space-y-1 bg-surface-raised px-2 py-2 text-center">
-                <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                  {label}
-                </dt>
-                <dd
-                  className={cn(
-                    'wrap-anywhere whitespace-pre-line font-medium tabular-nums',
-                    label !== 'Movement' && 'text-2xl leading-tight font-semibold',
-                    label === 'Max HP' && 'text-red-800 dark:text-red-400',
-                  )}
-                >
-                  {value || '—'}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          {stat.abilities.some((ability) => ability.score != null) && (
-            <dl
-              aria-label="Ability scores"
-              className="companion-ability-totals grid grid-cols-3 gap-px overflow-hidden rounded-md border border-border bg-border"
-            >
-              {stat.abilities.map((ability) => (
-                <div key={ability.key} className="bg-surface-raised px-2 py-1.5 text-center">
-                  <dt className="text-xs font-semibold text-muted-foreground">{ability.label}</dt>
-                  <dd className="font-medium tabular-nums">{ability.score ?? '—'}</dd>
-                  <dd className="text-xs tabular-nums text-muted-foreground">{ability.modifier}</dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          {details.length > 0 && (
-            <dl aria-label="Additional creature statistics" className="space-y-2">
-              {details.map(({ label, value }) => (
-                <div key={label} className="flex flex-wrap items-baseline gap-x-2">
-                  <dt className="font-semibold">{label}</dt>
-                  <dd className="min-w-0">
-                    <GameContent entry={value} recursiveLookup={recursiveLookup} />
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
-          <CompanionRuleSections sections={stat.sections} spellAttackBonus={spellAttackBonus} />
+          <div
+            className={cn(
+              'space-y-5',
+              editorSection === 'stats' &&
+                companion.kind !== 'manual' &&
+                'companion-detail-duplicate',
+            )}
+          >
+            <CompanionStatSummary stats={stats} />
+          </div>
+          <div
+            className={cn('space-y-5', editorSection === 'rules' && 'companion-detail-duplicate')}
+          >
+            <CompanionRuleSections sections={stat.sections} spellAttackBonus={spellAttackBonus} />
+          </div>
         </>
       ) : (
         <p className="text-muted-foreground">
@@ -479,9 +460,7 @@ function CompanionWorkspace({
 
   const companion = requested ?? rows[0]
   const stats = companion && getCharacterCompanionStats(companion, calculation)
-  const canCustomize = !!companion && isEditableCompanion(companion)
-  const activeSection =
-    !companion || section === 'roster' ? 'roster' : canCustomize ? section : 'profile'
+  const activeSection = companion ? section : 'roster'
 
   function selectCompanion(id: string) {
     navigate(companionDetailsPath(character.id, id), {
@@ -513,6 +492,7 @@ function CompanionWorkspace({
       <WorkspaceBody className="flex overflow-hidden">
         <Tabs value={activeSection} onValueChange={setSection} className="min-h-0 flex-1 gap-0">
           <SplitPane
+            className="companion-workspace"
             leftCollapsed={collapsedPane === 'left'}
             rightCollapsed={collapsedPane === 'right'}
             onLeftCollapsedChange={(collapsed) => setCollapsedPane(collapsed ? 'left' : undefined)}
@@ -546,12 +526,8 @@ function CompanionWorkspace({
                         <PawPrint aria-hidden />
                         Roster
                       </TabsTrigger>
-                      <TabsTrigger value="profile" disabled={!companion}>
-                        <IdentificationCard aria-hidden />
-                        Profile
-                      </TabsTrigger>
-                      {previewTabs.map(([value, label, Icon]) => (
-                        <TabsTrigger key={value} value={value} disabled={!canCustomize}>
+                      {editorTabs.map(([value, label, Icon]) => (
+                        <TabsTrigger key={value} value={value} disabled={!companion}>
                           <Icon aria-hidden />
                           {label}
                         </TabsTrigger>
@@ -597,6 +573,7 @@ function CompanionWorkspace({
                         companion={companion}
                         stats={stats}
                         headingRef={heading}
+                        editorSection={collapsedPane === 'left' ? undefined : activeSection}
                       />
                     ) : (
                       <p className="text-muted-foreground">No companion selected.</p>
