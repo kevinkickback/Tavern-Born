@@ -547,7 +547,7 @@ test('recovers a failed deferred update from App Updates after startup', async (
     })
   })
   const home = await holdCharacterLibrary(page)
-  const notice = page.getByText('Scheduled update could not be installed', { exact: true })
+  const notice = page.getByText('Scheduled update failed', { exact: true })
   try {
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect.poll(home.requested).toBe(true)
@@ -563,10 +563,10 @@ test('recovers a failed deferred update from App Updates after startup', async (
   await page.getByRole('button', { name: 'Notifications, new activity', exact: true }).click()
   await page
     .getByRole('dialog', { name: 'Notifications', exact: true })
-    .getByRole('button', { name: 'Details: Scheduled update could not be installed', exact: true })
+    .getByRole('button', { name: 'Details: Scheduled update failed', exact: true })
     .click()
   const failureDetails = page.getByRole('dialog', {
-    name: 'Scheduled update could not be installed',
+    name: 'Scheduled update failed',
   })
   await expect(failureDetails).toContainText('installer for v1.2.3 is missing')
   await failureDetails.getByRole('link', { name: 'App Updates', exact: true }).click()
@@ -582,6 +582,10 @@ test('recovers a failed deferred update from App Updates after startup', async (
     .locator('[data-sonner-toast]')
     .filter({ hasText: 'Update v1.2.3 available' })
   await expect(availableToast).toHaveCount(1)
+  await expect(availableToast.locator('[data-app-toast-countdown]')).toHaveCSS(
+    'animation-duration',
+    '8s',
+  )
   await page.getByRole('button', { name: 'Notifications, new activity', exact: true }).click()
   const history = page.getByRole('dialog', { name: 'Notifications', exact: true })
   const availableHistory = history
@@ -590,7 +594,7 @@ test('recovers a failed deferred update from App Updates after startup', async (
   await expect(availableHistory).toHaveCount(1)
   await expect(
     history.getByRole('button', {
-      name: 'Details: Scheduled update could not be installed',
+      name: 'Details: Scheduled update failed',
       exact: true,
     }),
   ).toHaveCount(1)

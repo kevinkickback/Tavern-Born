@@ -382,6 +382,25 @@ test('character deletion persists and its confirmation can be skipped and restor
     const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Character deleted' })
     const bell = page.getByRole('button', { name: /^Notifications(?:, new activity)?$/ })
     await expect(toast).toBeVisible()
+    const countdown = toast.locator('[data-app-toast-countdown]')
+    await expect(countdown).toHaveCSS('animation-duration', '4s')
+    await toast.hover()
+    await expect(countdown).toHaveCSS('animation-play-state', 'paused')
+    await bell.hover()
+    await expect(countdown).toHaveCSS('animation-play-state', 'running')
+    await page.keyboard.press('Alt+t')
+    await expect(page.locator('[data-sonner-toaster]')).toBeFocused()
+    await expect(countdown).toHaveCSS('animation-play-state', 'paused')
+    await page.keyboard.press('Escape')
+    await expect(countdown).toHaveCSS('animation-play-state', 'running')
+    await page.keyboard.press('Alt+t')
+    const closeToast = toast.getByRole('button', { name: 'Close toast' })
+    await closeToast.focus()
+    await expect(closeToast).toBeFocused()
+    await expect(countdown).toHaveCSS('animation-play-state', 'paused')
+    await page.keyboard.press('Escape')
+    await expect(countdown).toHaveCSS('animation-play-state', 'running')
+    await bell.focus()
     await expect(bell).toHaveAccessibleName('Notifications, new activity')
     const dot = bell.locator('[data-notification-dot]')
     await expect(dot).toBeVisible()
@@ -611,11 +630,12 @@ test('malformed and schema-invalid imports show distinct errors without changing
   await expect(page.getByText('Bravo Mage').first()).toBeVisible()
   await page.getByRole('button', { name: 'Notifications, new activity', exact: true }).click()
   const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
-  const failedImports = notifications
-    .getByRole('listitem')
-    .filter({ hasText: '0 imported · 1 failed' })
-    .getByRole('button', { name: 'Details: Character import results', exact: true })
+  const failedImports = notifications.getByRole('button', {
+    name: 'Details: Character import',
+    exact: true,
+  })
   await expect(failedImports).toHaveCount(2)
+  await expect(notifications).not.toContainText('0 imported · 1 failed')
   await failedImports.last().click()
   await expect(page.getByRole('region', { name: 'Notification details' })).toContainText(
     'malformed.tbc',
@@ -665,7 +685,7 @@ test('exports and restores a complete library backup with collision-safe identit
       ),
     },
   ])
-  const dialog = page.getByRole('dialog', { name: 'Character import results' })
+  const dialog = page.getByRole('dialog', { name: 'Character import' })
   await expect(dialog).toContainText('2 imported · 30 failed')
   await expect(dialog).toContainText('renamed to avoid a name collision')
   await expect(dialog).toContainText('assigned a new ID')
@@ -690,23 +710,21 @@ test('exports and restores a complete library backup with collision-safe identit
   const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
   await expect(notifications).toBeInViewport({ ratio: 1 })
   await expect(notifications.getByRole('heading', { name: 'Notifications' })).toBeFocused()
-  const sparseRows = notifications
-    .getByRole('listitem')
-    .filter({ hasText: '0 imported · 1 failed' })
-  await expect(sparseRows).toHaveCount(8)
+  const importRows = notifications.getByRole('listitem').filter({ hasText: 'Character import' })
+  await expect(importRows).toHaveCount(9)
+  await expect(notifications).not.toContainText('2 imported · 30 failed')
   const panelHeight = (await notifications.boundingBox())!.height
   const recent = notifications.getByRole('region', { name: 'Recent notifications' })
-  const importResult = notifications
-    .getByRole('listitem')
-    .filter({ hasText: '2 imported · 30 failed' })
-    .getByRole('button', { name: 'Details: Character import results', exact: true })
+  const importResult = importRows
+    .last()
+    .getByRole('button', { name: 'Details: Character import', exact: true })
   await expect(importResult).toHaveText('')
   await recent.press('End')
   await expect.poll(() => recent.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
   await importResult.press('Enter')
-  const details = page.getByRole('dialog', { name: 'Character import results' })
+  const details = page.getByRole('dialog', { name: 'Character import' })
   const report = details.getByRole('region', { name: 'Notification details' })
-  await expect(details.getByRole('heading', { name: 'Character import results' })).toBeFocused()
+  await expect(details.getByRole('heading', { name: 'Character import' })).toBeFocused()
   await expect.poll(() => report.evaluate((element) => element.scrollTop)).toBe(0)
   await expect(details).toContainText('Alpha Hero (Imported)')
   await expect(details).toContainText('assigned a new ID')
@@ -714,22 +732,20 @@ test('exports and restores a complete library backup with collision-safe identit
   await expect.poll(() => report.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
   await details.getByRole('button', { name: 'Back to notifications' }).press('Enter')
   await expect(importResult).toBeFocused()
-  await sparseRows
+  await importRows
     .first()
-    .getByRole('button', { name: 'Details: Character import results', exact: true })
+    .getByRole('button', { name: 'Details: Character import', exact: true })
     .click()
   await expect(details).toContainText('0 imported · 1 failed')
   await expect.poll(async () => (await details.boundingBox())?.height).toBeCloseTo(panelHeight, 0)
   await details.getByRole('button', { name: 'Back to notifications' }).press('Enter')
-  await sparseRows
+  await importRows
     .first()
-    .getByRole('button', { name: 'Delete notification: Character import results' })
+    .getByRole('button', { name: 'Delete notification: Character import' })
     .click()
-  await expect(sparseRows).toHaveCount(7)
+  await expect(importRows).toHaveCount(8)
   await expect(
-    sparseRows
-      .first()
-      .getByRole('button', { name: 'Delete notification: Character import results' }),
+    importRows.first().getByRole('button', { name: 'Delete notification: Character import' }),
   ).toBeFocused()
   await notifications.getByRole('button', { name: 'Clear all' }).press('Space')
   await expect(notifications.getByRole('status')).toHaveText('No notifications yet.')

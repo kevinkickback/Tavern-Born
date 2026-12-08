@@ -166,7 +166,7 @@ export function SourcesPanel({ readinessFocus }: { readinessFocus?: string | nul
     const removed = getRemovedSpellSelections(previous, accepted.spells.spellProfiles)
     if (!removed.length) return
 
-    const title = `${removed.length} spell${removed.length === 1 ? '' : 's'} removed (source disabled)`
+    const title = `${removed.length} spell${removed.length === 1 ? '' : 's'} removed`
     useNotificationStore.getState().recordSpellRemoval(title, removed)
     toast.warning(title, { history: false })
   }

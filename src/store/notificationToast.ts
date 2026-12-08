@@ -1,3 +1,5 @@
+import { CheckCircle, Info, WarningCircle, XCircle } from '@phosphor-icons/react'
+import { type AnimationEvent, createElement, Fragment } from 'react'
 import { toast as sonnerToast, type ToastT } from 'sonner'
 import { type ToastGroup, type ToastSeverity, useNotificationStore } from './notificationStore'
 
@@ -10,6 +12,48 @@ type ToastOptions = SonnerOptions & {
 
 const groupedToasts = new Map<string, { id: string | number; reopen: () => void }>()
 let latestToastId: string | number | undefined
+let nextCountdownId = 1
+const toastIcons = { error: XCircle, info: Info, success: CheckCircle, warning: WarningCircle }
+const DEFAULT_TOAST_DURATION = 4_000
+
+function showToast(severity: ToastSeverity, title: string, options: SonnerOptions) {
+  if (options.duration === Infinity) return sonnerToast[severity](title, options)
+
+  const duration = Math.max(0, options.duration || DEFAULT_TOAST_DURATION)
+  let expired = false
+  const countdown = createElement('span', {
+    key: nextCountdownId++,
+    'aria-hidden': true,
+    'data-app-toast-countdown': '',
+    style: { animationDuration: `${duration}ms` },
+    onAnimationEnd: (event: AnimationEvent<HTMLSpanElement>) => {
+      if (event.animationName !== 'app-toast-countdown' || expired) return
+      const surface = event.currentTarget.closest('[data-sonner-toast]')
+      if (surface?.getAttribute('data-removed') !== 'false') return
+      expired = true
+      try {
+        options.onAutoClose?.({ ...options, id, title, type: severity })
+      } finally {
+        sonnerToast.dismiss(id)
+      }
+    },
+  })
+  const id: ToastT['id'] = sonnerToast[severity](title, {
+    ...options,
+    // The visual countdown owns expiry so the bar and dismissal use one clock.
+    duration: Infinity,
+    icon: createElement(
+      Fragment,
+      null,
+      options.icon ?? createElement(toastIcons[severity], { 'aria-hidden': true }),
+      countdown,
+    ),
+    onDismiss: (dismissed) => {
+      if (!expired) options.onDismiss?.(dismissed)
+    },
+  })
+  return id
+}
 
 function showGroupedToast(
   severity: ToastSeverity,
@@ -29,13 +73,13 @@ function showGroupedToast(
     groupedToasts.delete(key)
     return active
   }
-  const id = sonnerToast[severity](title, {
+  const id = showToast(severity, title, {
     ...options,
     id: updateId,
     onAutoClose: (closed) => {
       const active = forget(closed)
-      // Sonner applies same-ID updates asynchronously. An older timeout can start
-      // exiting before the latest update renders, so move that result to a fresh toast.
+      // Sonner applies same-ID updates asynchronously. Move the pending result to
+      // a fresh toast if the older countdown expires before that update renders.
       if (active && active !== current) active.reopen()
       options.onAutoClose?.(closed)
     },
@@ -73,9 +117,7 @@ function completedToast(severity: ToastSeverity) {
     }
 
     if (group) return showGroupedToast(severity, title, group, visibleOptions)
-    const id = Object.keys(visibleOptions).length
-      ? sonnerToast[severity](title, visibleOptions)
-      : sonnerToast[severity](title)
+    const id = showToast(severity, title, visibleOptions)
     latestToastId = id
     return id
   }

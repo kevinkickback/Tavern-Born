@@ -1,10 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { HashRouter, Link, Navigate, Outlet, Route, Routes } from 'react-router-dom'
-import { Toaster } from 'sonner'
 import { reportCharacterSaveError } from '@/components/character/characterSaveFeedback'
 import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { AppLoadingOverlay } from '@/components/layout/AppLoadingOverlay'
+import { AppToaster } from '@/components/layout/AppToaster'
 import { RequireActiveCharacter } from '@/components/layout/RequireActiveCharacter'
 import { DataSourceStartupModal } from '@/components/settings/DataSourceStartupModal'
 import {
@@ -31,8 +31,6 @@ import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { useNotificationStore } from '@/store/notificationStore'
 import { toast } from '@/store/notificationToast'
-
-const TOAST_VIEWPORT_OFFSET = { bottom: 'var(--app-toast-bottom)', right: 'var(--app-toast-right)' }
 
 const ChangelogModal = lazy(() =>
   import('@/components/updates/ChangelogModal').then(({ ChangelogModal }) => ({
@@ -292,7 +290,7 @@ function App() {
   useEffect(() => {
     if (!canOpenStartupDialogs || !deferredUpdateNotice || downloadedVersion) return
     const id = 'deferred-app-update-failure'
-    toast.error('Scheduled update could not be installed', {
+    toast.error('Scheduled update failed', {
       id,
       history: false,
       description: deferredUpdateNotice,
@@ -439,11 +437,7 @@ function App() {
               <Route path="*" element={workspaceRoute} />
             </Routes>
           </AppLayout>
-          <Toaster
-            position="bottom-right"
-            offset={TOAST_VIEWPORT_OFFSET}
-            mobileOffset={TOAST_VIEWPORT_OFFSET}
-          />
+          <AppToaster />
           {(canOpenStartupDialogs || choosingRecoverySource) && <DataSourceStartupModal />}
           <AppLoadingOverlay
             initialRoutePending={!initialRouteReady}

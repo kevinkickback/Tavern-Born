@@ -40,6 +40,25 @@ describe('application status bar', () => {
     vi.unstubAllGlobals()
   })
 
+  test('keeps a retained description in details while the history row shows a title and date', async () => {
+    useNotificationStore.getState().recordToast({
+      severity: 'warning',
+      title: 'Character backup exported',
+      description: 'The backup exceeds the import limit.',
+    })
+    render(<AppStatusBar />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Notifications, new activity' }))
+    const history = screen.getByRole('dialog', { name: 'Notifications' })
+    expect(history.querySelector('time')?.dateTime).toBeTruthy()
+    expect(history.textContent).not.toContain('The backup exceeds the import limit.')
+
+    await user.click(screen.getByRole('button', { name: 'Details: Character backup exported' }))
+    expect(screen.getByRole('region', { name: 'Notification details' }).textContent).toContain(
+      'The backup exceeds the import limit.',
+    )
+  })
+
   test('acknowledges new history on open and keeps the accessible bell name in sync with the dot', async () => {
     const user = userEvent.setup()
     const { recordToast } = useNotificationStore.getState()

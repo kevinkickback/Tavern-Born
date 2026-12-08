@@ -81,7 +81,10 @@ test.each([
   expect(
     useCharacterStore.getState().activeCharacter!.optionalClassFeatureAdoptions,
   ).toBeUndefined()
-  expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/sources changed/))
+  expect(toast.error).toHaveBeenCalledWith(
+    expect.stringMatching(/sources changed/),
+    expect.any(Object),
+  )
 })
 
 test('captured Clear stays source-free after the catalog disappears', () => {

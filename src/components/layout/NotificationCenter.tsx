@@ -58,7 +58,7 @@ function getNotificationRows(entries: NotificationEntry[]) {
 }
 
 function hasNotificationDetails({ entries, latest }: NotificationRow) {
-  return entries.length > 1 || latest.kind !== 'toast'
+  return entries.length > 1 || latest.kind !== 'toast' || Boolean(latest.description)
 }
 
 function getNotificationTitle(entry: NotificationEntry, group = false) {
@@ -66,9 +66,9 @@ function getNotificationTitle(entry: NotificationEntry, group = false) {
     case 'toast':
       return (group && entry.group?.title) || entry.title
     case 'character-import':
-      return 'Character import results'
+      return 'Character import'
     case 'scheduled-update-failure':
-      return 'Scheduled update could not be installed'
+      return 'Scheduled update failed'
     case 'game-data-fallback':
       return gameDataFallbackCopy[entry.fallback].title
     case 'spell-removal':
@@ -80,7 +80,7 @@ function getNotificationSummary(entry: NotificationEntry) {
   if (entry.kind === 'toast') return entry.description
   if (entry.kind === 'scheduled-update-failure') return entry.message
   if (entry.kind === 'game-data-fallback') return gameDataFallbackCopy[entry.fallback].summary
-  if (entry.kind === 'spell-removal') return
+  if (entry.kind === 'spell-removal') return 'A source change removed these spell selections.'
   return `${entry.result.importedCount} imported · ${entry.result.failedCount} failed`
 }
 
@@ -417,9 +417,7 @@ export function NotificationCenter() {
                     entry.kind === 'toast' ? toastPresentation[entry.severity] : null
                   const Icon =
                     presentation?.icon ?? (entry.kind === 'character-import' ? Tray : WarningCircle)
-                  const summary = grouped
-                    ? `${row.entries.length} notifications`
-                    : getNotificationSummary(entry)
+                  const summary = grouped ? `${row.entries.length} notifications` : undefined
                   return (
                     <li key={row.id} className="flex items-start gap-2 px-1 py-2">
                       <Icon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />

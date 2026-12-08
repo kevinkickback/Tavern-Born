@@ -967,7 +967,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
               className="flex items-center gap-2 outline-none"
             >
               <Users className="size-5 text-primary" weight="duotone" aria-hidden="true" />
-              Character import results
+              Character import
             </DialogTitle>
             <DialogDescription>
               {importReport?.imported.length ?? 0} imported · {importReport?.failures.length ?? 0}{' '}

@@ -23,7 +23,7 @@ test('preserves immediate toast options and retains only explicitly safe failure
   const options = { action: { label: 'Retry', onClick: retry }, description: 'Local diagnostic' }
   const id = toast.error(raw, { ...options, history: { title: 'Could not save character' } })
   expect(id).toBe('error-id')
-  expect(sonner.error).toHaveBeenCalledWith(raw, options)
+  expect(sonner.error).toHaveBeenCalledWith(raw, expect.objectContaining(options))
   toast.dismiss(id)
   expect(sonner.dismiss).toHaveBeenCalledWith(id)
   expect(useNotificationStore.getState().entries).toMatchObject([
@@ -43,7 +43,10 @@ test('retains completed outcomes once per delivery while preserving separate act
   })
   toast.success('Character imported successfully', { history: false })
 
-  expect(sonner.success).toHaveBeenLastCalledWith('Character imported successfully')
+  expect(sonner.success).toHaveBeenLastCalledWith(
+    'Character imported successfully',
+    expect.objectContaining({ duration: Infinity }),
+  )
   expect(useNotificationStore.getState().entries).toMatchObject([
     { kind: 'toast', title: 'Update ready', description: 'Restart to install.' },
     { kind: 'toast', title: 'Character saved' },

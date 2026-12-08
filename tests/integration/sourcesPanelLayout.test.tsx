@@ -192,9 +192,7 @@ describe('Rules Additional Content panel layout', () => {
     expect(useCharacterStore.getState().isActiveCharacterDirty).toBe(true)
 
     await user.click(screen.getByRole('button', { name: 'Notifications, new activity' }))
-    await user.click(
-      screen.getByRole('button', { name: 'Details: 1 spell removed (source disabled)' }),
-    )
+    await user.click(screen.getByRole('button', { name: 'Details: 1 spell removed' }))
     const removed = within(screen.getByRole('list', { name: 'Removed spell selections' }))
     expect(removed.getAllByRole('listitem')).toHaveLength(1)
     expect(removed.getByRole('listitem').textContent).toContain('Toll the Dead')
