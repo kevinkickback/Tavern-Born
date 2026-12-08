@@ -439,8 +439,38 @@ test('Overview loads live character details and saves level changes', async ({ p
   await page.keyboard.press('Escape')
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   const selectedClass = page.getByRole('region', { name: 'Selected class' })
-  await selectedClass.getByRole('button', { name: 'Add a level to Fighter' }).click()
-  await expect(selectedClass.getByRole('status', { name: 'Class level' })).toHaveText('Level 4')
+  await page.clock.setFixedTime(new Date())
+  for (const level of [4, 5, 6]) {
+    await selectedClass.getByRole('button', { name: 'Add a level to Fighter' }).click()
+    await expect(selectedClass.getByRole('status', { name: 'Class level' })).toHaveText(
+      `Level ${level}`,
+    )
+  }
+  const bell = page.getByRole('button', { name: 'Notifications', exact: true })
+  await bell.click()
+  const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
+  const classGroup = notifications.getByRole('button', {
+    name: 'Details: Class level gains',
+    exact: true,
+  })
+  await expect(classGroup).toHaveCount(1)
+  await expect(notifications).toContainText('3 notifications')
+  await classGroup.click()
+  const results = page.getByRole('dialog', { name: 'Class level gains', exact: true })
+  await expect(results.getByRole('listitem')).toHaveCount(3)
+  await results
+    .getByRole('button', { name: 'Delete notification: Fighter is now level 5.' })
+    .click()
+  await expect(results.getByRole('listitem')).toHaveCount(2)
+  await expect(
+    results.getByRole('button', { name: 'Delete notification: Fighter is now level 4.' }),
+  ).toBeFocused()
+  await results.getByRole('button', { name: 'Back to notifications' }).click()
+  await expect(classGroup).toBeFocused()
+  await notifications.getByRole('button', { name: 'Delete group: Class level gains' }).click()
+  await expect(notifications).toContainText('No notifications yet.')
+  await page.keyboard.press('Escape')
+  await expect(bell).toBeFocused()
   await page.getByRole('link', { name: /^Overview\b/ }).click()
   await expect(page.getByTestId('character-save-status')).toHaveText('Unsaved changes')
 

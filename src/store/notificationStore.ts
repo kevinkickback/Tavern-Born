@@ -4,14 +4,17 @@ import type { CharacterImportReport } from '@/lib/character/characterImportRepor
 const MAX_NOTIFICATIONS = 30
 const MAX_IMPORT_ROWS_PER_OUTCOME = 40
 const MAX_DETAIL_LENGTH = 300
+const TOAST_GROUP_WINDOW_MS = 2_000
 
 export type ToastSeverity = 'error' | 'info' | 'success' | 'warning'
+export type ToastGroup = { key: string; title: string }
 
 interface ToastOutcome {
   severity: ToastSeverity
   title: string
   description?: string
   key?: string | number
+  group?: ToastGroup
 }
 
 interface RetainedImportReport {
@@ -24,7 +27,7 @@ interface RetainedImportReport {
 export type NotificationEntry = { id: number; createdAt: number } & (
   | { kind: 'character-import'; result: RetainedImportReport }
   | { kind: 'scheduled-update-failure'; failureKey: string; message: string }
-  | ({ kind: 'toast' } & ToastOutcome)
+  | ({ kind: 'toast'; groupId: number; groupStartedAt: number } & ToastOutcome)
 )
 
 interface NotificationState {
@@ -32,6 +35,8 @@ interface NotificationState {
   recordImport: (report: CharacterImportReport) => void
   recordScheduledUpdateFailure: (failureKey: string, message: string) => void
   recordToast: (outcome: ToastOutcome) => void
+  remove: (ids: readonly number[]) => void
+  clear: () => void
 }
 
 let nextId = 1
@@ -117,7 +122,7 @@ export const useNotificationStore = create<NotificationState>()((set) => ({
       }
     })
   },
-  recordToast: ({ key, severity, title, description }) => {
+  recordToast: ({ key, severity, title, description, group }) => {
     const safeTitle = boundedText(title)
     const safeDescription = description ? boundedText(description) : undefined
     set((state) => {
@@ -134,14 +139,34 @@ export const useNotificationStore = create<NotificationState>()((set) => ({
         return state
       }
 
+      const id = previous?.id ?? nextId++
+      const createdAt = Date.now()
+      const recentMatch =
+        key === undefined
+          ? state.entries.find(
+              (entry) =>
+                entry.kind === 'toast' &&
+                entry.key === undefined &&
+                entry.severity === severity &&
+                createdAt >= entry.groupStartedAt &&
+                createdAt - entry.groupStartedAt <= TOAST_GROUP_WINDOW_MS &&
+                (group
+                  ? entry.group?.key === group.key
+                  : !entry.group && entry.title === safeTitle),
+            )
+          : undefined
+      const groupMatch = recentMatch?.kind === 'toast' ? recentMatch : undefined
       const entry: NotificationEntry = {
-        id: previous?.id ?? nextId++,
-        createdAt: Date.now(),
+        id,
+        createdAt,
         kind: 'toast',
         key,
         severity,
         title: safeTitle,
         description: safeDescription,
+        group: group && { key: group.key, title: boundedText(group.title) },
+        groupId: groupMatch?.groupId ?? id,
+        groupStartedAt: groupMatch?.groupStartedAt ?? createdAt,
       }
       return {
         entries: prependEntry(
@@ -151,4 +176,7 @@ export const useNotificationStore = create<NotificationState>()((set) => ({
       }
     })
   },
+  remove: (ids) =>
+    set(({ entries }) => ({ entries: entries.filter(({ id }) => !ids.includes(id)) })),
+  clear: () => set({ entries: [] }),
 }))

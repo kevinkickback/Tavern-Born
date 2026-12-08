@@ -3,6 +3,17 @@ body:has([data-notification-center]) [data-sonner-toaster] {
   z-index: 30;
 }
 
+:root {
+  --app-toast-bottom: 3rem;
+  --app-toast-right: 24px;
+}
+
+@media (max-width: 600px) {
+  :root {
+    --app-toast-right: 16px;
+  }
+}
+
 @layer base {
   * {
     @apply border-border;

@@ -32,7 +32,7 @@ import { useGameDataStore } from '@/store/gameDataStore'
 import { useNotificationStore } from '@/store/notificationStore'
 import { toast } from '@/store/notificationToast'
 
-const TOAST_VIEWPORT_OFFSET = { bottom: '3rem' }
+const TOAST_VIEWPORT_OFFSET = { bottom: 'var(--app-toast-bottom)', right: 'var(--app-toast-right)' }
 
 const ChangelogModal = lazy(() =>
   import('@/components/updates/ChangelogModal').then(({ ChangelogModal }) => ({

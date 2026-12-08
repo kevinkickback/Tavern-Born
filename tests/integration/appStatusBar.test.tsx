@@ -8,6 +8,7 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { useNotificationStore } from '@/store/notificationStore'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
@@ -33,8 +34,35 @@ describe('application status bar', () => {
 
   afterEach(() => {
     cleanup()
+    useNotificationStore.getState().clear()
     vi.clearAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  test('keeps keyboard focus after the last group member is removed and a new notice arrives', async () => {
+    const user = userEvent.setup()
+    const { recordToast } = useNotificationStore.getState()
+    const group = { key: 'class-level-up:hero', title: 'Class level gains' }
+    recordToast({ severity: 'success', title: 'Fighter is now level 2.', group })
+    recordToast({ severity: 'success', title: 'Fighter is now level 3.', group })
+    render(<AppStatusBar />)
+
+    await user.click(screen.getByRole('button', { name: 'Notifications' }))
+    await user.click(screen.getByRole('button', { name: 'Details: Class level gains' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Delete notification: Fighter is now level 3.' }),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Delete notification: Fighter is now level 2.' }),
+    )
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Notifications' }))
+    await user.tab()
+    const close = screen.getByRole('button', { name: 'Close notifications' })
+    expect(document.activeElement).toBe(close)
+
+    await act(() => recordToast({ severity: 'info', title: 'Game data updated' }))
+    expect(screen.getByRole('button', { name: 'Details: Game data updated' })).toBeTruthy()
+    expect(document.activeElement).toBe(close)
   })
 
   test.each(['local', 'remote'] as const)('labels %s content in the same status slot', (type) => {

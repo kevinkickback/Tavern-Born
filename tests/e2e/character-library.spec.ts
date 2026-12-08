@@ -404,23 +404,37 @@ test('character deletion persists and its confirmation can be skipped and restor
     expect((toastBox?.x ?? 0) + (toastBox?.width ?? 0)).toBeGreaterThan(bellBox?.x ?? 0)
     await bell.click()
     const history = page.getByRole('dialog', { name: 'Notifications', exact: true })
+    let edgeCheck: { right: number; bottom: number; onTop: boolean } | null = null
     await expect
-      .poll(() =>
-        history.evaluate((panel) => {
-          const toast = document.querySelector('[data-sonner-toast]')
-          if (!toast) return false
-          const panelRect = panel.getBoundingClientRect()
-          const toastRect = toast.getBoundingClientRect()
-          const left = Math.max(panelRect.left, toastRect.left)
-          const right = Math.min(panelRect.right, toastRect.right)
-          const top = Math.max(panelRect.top, toastRect.top)
-          const bottom = Math.min(panelRect.bottom, toastRect.bottom)
-          if (left >= right || top >= bottom) return false
-          return panel.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
-        }),
-      )
-      .toBe(true)
-    const deletion = history.getByRole('button', { name: /Character deleted/ })
+      .poll(async () => {
+        edgeCheck =
+          (await history.evaluate((panel) => {
+            const toast = [...document.querySelectorAll('[data-sonner-toast]')].find((item) =>
+              item.textContent?.includes('Character deleted'),
+            )
+            if (!toast) return null
+            const panelRect = panel.getBoundingClientRect()
+            const toastRect = toast.getBoundingClientRect()
+            const left = Math.max(panelRect.left, toastRect.left)
+            const right = Math.min(panelRect.right, toastRect.right)
+            const top = Math.max(panelRect.top, toastRect.top)
+            const bottom = Math.min(panelRect.bottom, toastRect.bottom)
+            return {
+              right: Math.round(panelRect.right - toastRect.right),
+              bottom: Math.round(panelRect.bottom - toastRect.bottom),
+              onTop:
+                left < right &&
+                top < bottom &&
+                panel.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)),
+            }
+          })) ?? edgeCheck
+        return edgeCheck
+      })
+      .toEqual({ right: 0, bottom: 0, onTop: true })
+    const deletion = history.getByRole('button', {
+      name: 'Details: Character deleted',
+      exact: true,
+    })
     await expect(deletion).toHaveCount(1)
     await deletion.click()
     await expect(page.getByRole('dialog', { name: 'Character deleted' })).toBeVisible()
@@ -590,7 +604,10 @@ test('malformed and schema-invalid imports show distinct errors without changing
   await expect(page.getByText('Bravo Mage').first()).toBeVisible()
   await page.getByRole('button', { name: 'Notifications', exact: true }).click()
   const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
-  const failedImports = notifications.getByRole('button', { name: /0 imported · 1 failed/ })
+  const failedImports = notifications
+    .getByRole('listitem')
+    .filter({ hasText: '0 imported · 1 failed' })
+    .getByRole('button', { name: 'Details: Character import results', exact: true })
   await expect(failedImports).toHaveCount(2)
   await failedImports.last().click()
   await expect(page.getByRole('region', { name: 'Notification details' })).toContainText(
@@ -666,9 +683,16 @@ test('exports and restores a complete library backup with collision-safe identit
   const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
   await expect(notifications).toBeInViewport({ ratio: 1 })
   await expect(notifications.getByRole('heading', { name: 'Notifications' })).toBeFocused()
-  await expect(notifications.getByRole('button', { name: /0 imported · 1 failed/ })).toHaveCount(8)
+  const sparseRows = notifications
+    .getByRole('listitem')
+    .filter({ hasText: '0 imported · 1 failed' })
+  await expect(sparseRows).toHaveCount(8)
+  const panelHeight = (await notifications.boundingBox())!.height
   const recent = notifications.getByRole('region', { name: 'Recent notifications' })
-  const importResult = notifications.getByRole('button', { name: /2 imported · 30 failed/ })
+  const importResult = notifications
+    .getByRole('listitem')
+    .filter({ hasText: '2 imported · 30 failed' })
+    .getByRole('button', { name: 'Details: Character import results', exact: true })
   await importResult.scrollIntoViewIfNeeded()
   await expect.poll(() => recent.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
   await importResult.press('Enter')
@@ -682,6 +706,29 @@ test('exports and restores a complete library backup with collision-safe identit
   await expect.poll(() => report.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
   await details.getByRole('button', { name: 'Back to notifications' }).press('Enter')
   await expect(importResult).toBeFocused()
+  await sparseRows
+    .first()
+    .getByRole('button', { name: 'Details: Character import results', exact: true })
+    .click()
+  await expect(details).toContainText('0 imported · 1 failed')
+  await expect.poll(async () => (await details.boundingBox())?.height).toBeCloseTo(panelHeight, 0)
+  await details.getByRole('button', { name: 'Back to notifications' }).press('Enter')
+  await sparseRows
+    .first()
+    .getByRole('button', { name: 'Delete notification: Character import results' })
+    .click()
+  await expect(sparseRows).toHaveCount(7)
+  await expect(
+    sparseRows
+      .first()
+      .getByRole('button', { name: 'Delete notification: Character import results' }),
+  ).toBeFocused()
+  await notifications.getByRole('button', { name: 'Clear all' }).click()
+  await expect(notifications).toContainText('No notifications yet.')
+  await expect(notifications.getByRole('button', { name: 'Clear all' })).toBeDisabled()
+  await expect
+    .poll(async () => (await notifications.boundingBox())?.height)
+    .toBeCloseTo(panelHeight, 0)
   await page.keyboard.press('Escape')
   await expect(bell).toBeFocused()
   await expect(page.getByRole('button', { name: 'Expand secondary sidebar' })).toBeInViewport()

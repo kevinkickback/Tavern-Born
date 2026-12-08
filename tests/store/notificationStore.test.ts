@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { useNotificationStore } from '@/store/notificationStore'
 
 beforeEach(() => {
@@ -57,4 +57,45 @@ test('keeps separate imports but consolidates the same update failure in a bound
   )
   expect(imports.slice(0, 2)).toEqual(['Hero 31', 'Hero 31'])
   expect(imports[imports.length - 1]).toBe('Hero 4')
+})
+
+test('groups a rapid level burst without merging later results or other characters', () => {
+  let now = 10_000
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+  try {
+    const state = useNotificationStore.getState
+    const levels = { key: 'class-level-up:hero', title: 'Class level gains' }
+    for (let level = 1; level <= 20; level++) {
+      state().recordToast({ title: `Fighter level ${level}`, severity: 'success', group: levels })
+      now += 100
+    }
+    const burst = state().entries.filter((entry) => entry.kind === 'toast')
+    expect(new Set(burst.map(({ groupId }) => groupId)).size).toBe(1)
+    expect(burst.map(({ title }) => title)).toEqual(
+      Array.from({ length: 20 }, (_, index) => `Fighter level ${20 - index}`),
+    )
+
+    state().recordToast({
+      title: 'Another fighter leveled up',
+      severity: 'success',
+      group: { ...levels, key: 'class-level-up:other' },
+    })
+    now += 1
+    state().recordToast({ title: 'Added Wizard', severity: 'success', group: levels })
+    const [later, other] = state().entries
+    expect(later).toMatchObject({ kind: 'toast', groupId: later.id })
+    expect(other).toMatchObject({ kind: 'toast', groupId: other.id })
+
+    state().remove([burst[0].id])
+    expect(state().entries.some(({ id }) => id === burst[0].id)).toBe(false)
+    expect(
+      state().entries.filter(
+        (entry) => entry.kind === 'toast' && entry.groupId === burst[0].groupId,
+      ),
+    ).toHaveLength(19)
+    state().clear()
+    expect(state().entries).toEqual([])
+  } finally {
+    clock.mockRestore()
+  }
 })

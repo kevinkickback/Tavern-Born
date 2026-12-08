@@ -291,7 +291,9 @@ export function ClassProgressionControls({
         })
         return
       }
-      toast.success(`${pending.className} is now level ${pending.classLevel}.`)
+      toast.success(`${pending.className} is now level ${pending.classLevel}.`, {
+        history: { group: { key: `class-level-up:${character.id}`, title: 'Class level gains' } },
+      })
       return true
     }
 
@@ -308,7 +310,9 @@ export function ClassProgressionControls({
         featReplacements,
       )
       commitProgression(applyCharacterCommandResult(character, result))
-      toast.success(`Added ${pending.className} (level 1).`)
+      toast.success(`Added ${pending.className} (level 1).`, {
+        history: { group: { key: `class-level-up:${character.id}`, title: 'Class level gains' } },
+      })
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not add the class.', {
         history: { title: 'Could not add the class.' },

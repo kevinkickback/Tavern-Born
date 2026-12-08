@@ -1,9 +1,11 @@
 import { toast as sonnerToast } from 'sonner'
-import { type ToastSeverity, useNotificationStore } from './notificationStore'
+import { type ToastGroup, type ToastSeverity, useNotificationStore } from './notificationStore'
 
 type SonnerOptions = NonNullable<Parameters<typeof sonnerToast.info>[1]>
 type ToastOptions = SonnerOptions & {
-  history?: false | { title?: string; includeDescription?: boolean; key?: string }
+  history?:
+    | false
+    | { title?: string; includeDescription?: boolean; key?: string; group?: ToastGroup }
 }
 
 function completedToast(severity: ToastSeverity) {
@@ -19,6 +21,7 @@ function completedToast(severity: ToastSeverity) {
             ? options.description
             : undefined,
         key: history?.key ?? options?.id,
+        group: history?.group,
       })
     }
 

@@ -563,7 +563,7 @@ test('recovers a failed deferred update from App Updates after startup', async (
   await page.getByRole('button', { name: 'Notifications', exact: true }).click()
   await page
     .getByRole('dialog', { name: 'Notifications', exact: true })
-    .getByRole('button', { name: /Scheduled update could not be installed/ })
+    .getByRole('button', { name: 'Details: Scheduled update could not be installed', exact: true })
     .click()
   const failureDetails = page.getByRole('dialog', {
     name: 'Scheduled update could not be installed',
@@ -584,9 +584,14 @@ test('recovers a failed deferred update from App Updates after startup', async (
   await expect(availableToast).toHaveCount(1)
   await page.getByRole('button', { name: 'Notifications', exact: true }).click()
   const history = page.getByRole('dialog', { name: 'Notifications', exact: true })
-  await expect(history.getByRole('button', { name: /Update v1\.2\.3 available/ })).toHaveCount(1)
   await expect(
-    history.getByRole('button', { name: /Scheduled update could not be installed/ }),
+    history.getByRole('button', { name: 'Details: Update v1.2.3 available', exact: true }),
+  ).toHaveCount(1)
+  await expect(
+    history.getByRole('button', {
+      name: 'Details: Scheduled update could not be installed',
+      exact: true,
+    }),
   ).toHaveCount(1)
   await page.keyboard.press('Escape')
   await availableToast.getByRole('button', { name: 'View', exact: true }).click()
@@ -598,7 +603,9 @@ test('recovers a failed deferred update from App Updates after startup', async (
   await page.getByRole('button', { name: 'Check Now' }).click()
   await expect(availableToast).toHaveCount(1)
   await page.getByRole('button', { name: 'Notifications', exact: true }).click()
-  await expect(history.getByRole('button', { name: /Update v1\.2\.3 available/ })).toHaveCount(1)
+  await expect(
+    history.getByRole('button', { name: 'Details: Update v1.2.3 available', exact: true }),
+  ).toHaveCount(1)
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'App update available' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Download', exact: true }).click()

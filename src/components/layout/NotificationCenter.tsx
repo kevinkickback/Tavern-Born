@@ -1,15 +1,17 @@
 import {
   ArrowLeft,
   Bell,
+  CaretRight,
   CheckCircle,
   Info,
+  Trash,
   Tray,
   WarningCircle,
   X,
   XCircle,
 } from '@phosphor-icons/react'
-import * as Popover from '@radix-ui/react-popover'
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import * as Dialog from '@radix-ui/react-dialog'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CharacterImportReportDetails } from '@/components/character/CharacterImportReportDetails'
 import { Button } from '@/components/ui/button'
@@ -28,8 +30,25 @@ const toastPresentation = {
   warning: { icon: WarningCircle, label: 'Warning' },
 }
 
-function getNotificationTitle(entry: NotificationEntry) {
-  if (entry.kind === 'toast') return entry.title
+interface NotificationRow {
+  id: number
+  latest: NotificationEntry
+  entries: NotificationEntry[]
+}
+
+function getNotificationRows(entries: NotificationEntry[]) {
+  const rows = new Map<number, NotificationRow>()
+  for (const entry of entries) {
+    const id = entry.kind === 'toast' ? entry.groupId : entry.id
+    const row = rows.get(id)
+    if (row) row.entries.push(entry)
+    else rows.set(id, { id, latest: entry, entries: [entry] })
+  }
+  return [...rows.values()]
+}
+
+function getNotificationTitle(entry: NotificationEntry, group = false) {
+  if (entry.kind === 'toast') return (group && entry.group?.title) || entry.title
   return entry.kind === 'character-import'
     ? 'Character import results'
     : 'Scheduled update could not be installed'
@@ -41,35 +60,125 @@ function getNotificationSummary(entry: NotificationEntry) {
   return `${entry.result.importedCount} imported · ${entry.result.failedCount} failed`
 }
 
+function NotificationTime({ value }: { value: number }) {
+  return <time dateTime={new Date(value).toISOString()}>{notificationTime.format(value)}</time>
+}
+
+function DeleteNotificationButton({
+  label,
+  focusKey,
+  onDelete,
+}: {
+  label: string
+  focusKey: string
+  onDelete: () => void
+}) {
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
+      aria-label={label}
+      data-notification-focus={focusKey}
+      onClick={onDelete}
+    >
+      <Trash aria-hidden="true" />
+    </Button>
+  )
+}
+
+function NotificationDetails({ entry }: { entry: NotificationEntry }) {
+  const summary = getNotificationSummary(entry)
+  return (
+    <>
+      {summary && (
+        <p className="text-sm break-words text-muted-foreground">
+          <bdi>{summary}</bdi>
+        </p>
+      )}
+      {entry.kind === 'character-import' && (
+        <>
+          <CharacterImportReportDetails report={entry.result.report} />
+          {entry.result.shortened && (
+            <p className="text-xs text-muted-foreground">
+              Some report details were shortened or omitted.
+            </p>
+          )}
+        </>
+      )}
+      {entry.kind === 'scheduled-update-failure' && (
+        <Dialog.Close asChild>
+          <Button variant="outline" size="sm" asChild>
+            <Link to="/settings">App Updates</Link>
+          </Button>
+        </Dialog.Close>
+      )}
+      {entry.kind === 'toast' && (
+        <p className="text-xs text-muted-foreground">
+          {toastPresentation[entry.severity].label} · <NotificationTime value={entry.createdAt} />
+        </p>
+      )}
+    </>
+  )
+}
+
 export function NotificationCenter() {
   const entries = useNotificationStore((state) => state.entries)
-  const [selected, setSelected] = useState<NotificationEntry | null>(null)
+  const remove = useNotificationStore((state) => state.remove)
+  const clear = useNotificationStore((state) => state.clear)
+  const rows = useMemo(() => getNotificationRows(entries), [entries])
+  const [selection, setSelection] = useState<{ id: number; grouped: boolean } | null>(null)
+  const selected = selection && rows.find(({ id }) => id === selection.id)
   const title = useRef<HTMLHeadingElement>(null)
-  const rowButtons = useRef(new Map<number, HTMLButtonElement>())
-  const selectedRowId = useRef<number | null>(null)
-  const titleId = useId()
+  const panel = useRef<HTMLDivElement>(null)
+  const nextFocus = useRef<string | null>(null)
 
   useLayoutEffect(() => {
-    if (selected) {
-      title.current?.focus()
-    } else if (selectedRowId.current !== null) {
-      const returnTarget = rowButtons.current.get(selectedRowId.current) ?? title.current
-      returnTarget?.focus()
-      selectedRowId.current = null
-    }
-  }, [selected])
+    const selectionRemoved = selection !== null && !selected
+    const request = nextFocus.current ?? (selectionRemoved ? 'title' : null)
+    if (selectionRemoved) setSelection(null)
+    if (!request) return
+
+    nextFocus.current = null
+    const target =
+      rows.length && request !== 'title'
+        ? panel.current?.querySelector<HTMLButtonElement>(`[data-notification-focus="${request}"]`)
+        : undefined
+    const focusTarget = target ?? title.current
+    focusTarget?.focus()
+  }, [rows, selected, selection])
+
+  const deleteRow = (row: NotificationRow, index: number) => {
+    const neighbor = rows[index + 1] ?? rows[index - 1]
+    nextFocus.current = neighbor ? `row-delete-${neighbor.id}` : 'title'
+    remove(row.entries.map(({ id }) => id))
+  }
+
+  const deleteGroupMember = (row: NotificationRow, index: number) => {
+    const neighbor = row.entries[index + 1] ?? row.entries[index - 1]
+    nextFocus.current = neighbor ? `member-delete-${neighbor.id}` : 'title'
+    remove([row.entries[index].id])
+  }
+
+  const backToList = (id: number) => {
+    nextFocus.current = `details-${id}`
+    setSelection(null)
+  }
+
+  const selectedGroup = selected && (selection?.grouped || selected.entries.length > 1)
 
   return (
-    <Popover.Root
+    <Dialog.Root
+      modal={false}
       onOpenChange={(open) => {
         if (open) return
-        selectedRowId.current = null
-        setSelected(null)
+        nextFocus.current = null
+        setSelection(null)
       }}
     >
       <Tooltip>
         <TooltipTrigger asChild>
-          <Popover.Trigger asChild>
+          <Dialog.Trigger asChild>
             <button
               type="button"
               aria-label="Notifications"
@@ -77,52 +186,71 @@ export function NotificationCenter() {
             >
               <Bell aria-hidden="true" />
             </button>
-          </Popover.Trigger>
+          </Dialog.Trigger>
         </TooltipTrigger>
         <TooltipContent side="top" sideOffset={8}>
           Notifications
         </TooltipContent>
       </Tooltip>
 
-      <Popover.Portal>
-        <Popover.Content
-          side="top"
-          align="end"
-          sideOffset={8}
-          collisionPadding={12}
-          aria-labelledby={titleId}
+      <Dialog.Portal>
+        <Dialog.Content
+          ref={panel}
+          aria-describedby={undefined}
           data-notification-center=""
-          className="z-40 flex max-h-[min(32rem,var(--radix-popover-content-available-height))] w-96 max-w-[var(--radix-popover-content-available-width)] flex-col rounded-lg border border-border-strong bg-popover text-popover-foreground shadow-lg"
+          className="fixed right-[var(--app-toast-right)] bottom-[var(--app-toast-bottom)] z-40 flex h-[min(28rem,calc(100dvh_-_var(--app-toast-bottom)_-_0.75rem))] w-96 max-w-[calc(100vw_-_var(--app-toast-right)_-_0.75rem)] flex-col overflow-hidden rounded-lg border border-border-strong bg-popover text-popover-foreground shadow-lg"
           onOpenAutoFocus={(event) => {
             if (!title.current) return
             event.preventDefault()
             title.current.focus()
           }}
         >
-          <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
+          <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-2">
             {selected && (
               <Button
                 variant="ghost"
                 size="icon"
+                className="size-8"
                 aria-label="Back to notifications"
-                onClick={() => setSelected(null)}
+                onClick={() => backToList(selected.id)}
               >
                 <ArrowLeft aria-hidden="true" />
               </Button>
             )}
-            <h2
-              id={titleId}
+            <Dialog.Title
               ref={title}
               tabIndex={-1}
-              className="min-w-0 flex-1 font-semibold outline-none [overflow-wrap:anywhere]"
+              className="line-clamp-2 min-w-0 flex-1 font-semibold outline-none [overflow-wrap:anywhere]"
             >
-              {selected ? <bdi>{getNotificationTitle(selected)}</bdi> : 'Notifications'}
-            </h2>
-            <Popover.Close asChild>
-              <Button variant="ghost" size="icon" aria-label="Close notifications">
+              {selected ? (
+                <bdi>{getNotificationTitle(selected.latest, Boolean(selectedGroup))}</bdi>
+              ) : (
+                'Notifications'
+              )}
+            </Dialog.Title>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="shrink-0 text-muted-foreground hover:text-destructive"
+              disabled={rows.length === 0}
+              onClick={() => {
+                nextFocus.current = 'title'
+                clear()
+                setSelection(null)
+              }}
+            >
+              Clear all
+            </Button>
+            <Dialog.Close asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="size-8"
+                aria-label="Close notifications"
+              >
                 <X aria-hidden="true" />
               </Button>
-            </Popover.Close>
+            </Dialog.Close>
           </div>
 
           {selected ? (
@@ -131,95 +259,99 @@ export function NotificationCenter() {
               aria-label="Notification details"
               // biome-ignore lint/a11y/noNoninteractiveTabindex: Long notification details need keyboard scrolling.
               tabIndex={0}
-              className="min-h-0 space-y-3 overflow-y-auto p-4"
+              className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
             >
-              {getNotificationSummary(selected) && (
-                <p className="text-sm break-words text-muted-foreground">
-                  <bdi>{getNotificationSummary(selected)}</bdi>
-                </p>
-              )}
-              {selected.kind === 'character-import' ? (
-                <>
-                  <CharacterImportReportDetails report={selected.result.report} />
-                  {selected.result.shortened && (
-                    <p className="text-xs text-muted-foreground">
-                      Some report details were shortened or omitted.
-                    </p>
-                  )}
-                </>
-              ) : selected.kind === 'scheduled-update-failure' ? (
-                <Popover.Close asChild>
-                  <Button variant="outline" size="sm" asChild>
-                    <Link to="/settings">App Updates</Link>
-                  </Button>
-                </Popover.Close>
+              {selectedGroup ? (
+                <ul className="divide-y divide-border">
+                  {selected.entries.map((entry, index) => (
+                    <li key={entry.id} className="flex items-start gap-2 py-2 first:pt-0">
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-sm font-medium break-words">
+                          <bdi>{getNotificationTitle(entry)}</bdi>
+                        </p>
+                        <NotificationDetails entry={entry} />
+                      </div>
+                      <DeleteNotificationButton
+                        label={`Delete notification: ${getNotificationTitle(entry)}`}
+                        focusKey={`member-delete-${entry.id}`}
+                        onDelete={() => deleteGroupMember(selected, index)}
+                      />
+                    </li>
+                  ))}
+                </ul>
               ) : (
-                <p className="text-xs text-muted-foreground">
-                  {toastPresentation[selected.severity].label} ·{' '}
-                  <time dateTime={new Date(selected.createdAt).toISOString()}>
-                    {notificationTime.format(selected.createdAt)}
-                  </time>
-                </p>
+                <NotificationDetails entry={selected.latest} />
               )}
             </section>
-          ) : entries.length === 0 ? (
-            <p className="p-4 text-sm text-muted-foreground">No notifications yet.</p>
+          ) : rows.length === 0 ? (
+            <p role="status" className="p-4 text-sm text-muted-foreground">
+              No notifications yet.
+            </p>
           ) : (
             <section
               key="list"
               aria-label="Recent notifications"
-              className="min-h-0 overflow-y-auto p-2"
+              className="min-h-0 flex-1 overflow-y-auto p-2"
             >
-              <ul className="space-y-1">
-                {entries.map((entry) => {
+              <ul className="divide-y divide-border">
+                {rows.map((row, index) => {
+                  const entry = row.latest
+                  const grouped = row.entries.length > 1
+                  const label = getNotificationTitle(entry, grouped)
                   const presentation =
                     entry.kind === 'toast' ? toastPresentation[entry.severity] : null
                   const Icon =
                     presentation?.icon ?? (entry.kind === 'character-import' ? Tray : WarningCircle)
-                  const summary = getNotificationSummary(entry)
+                  const summary = grouped
+                    ? `${row.entries.length} notifications`
+                    : getNotificationSummary(entry)
                   return (
-                    <li key={entry.id}>
-                      <button
-                        type="button"
-                        className="flex w-full items-start gap-2 rounded-md px-2 py-2 text-left hover:bg-accent/10 focus-visible:outline-2 focus-visible:outline-ring"
-                        ref={(button) => {
-                          if (button) rowButtons.current.set(entry.id, button)
-                          else rowButtons.current.delete(entry.id)
-                        }}
-                        onClick={() => {
-                          selectedRowId.current = entry.id
-                          setSelected(entry)
-                        }}
-                      >
-                        <Icon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
-                        <span className="min-w-0 space-y-1">
-                          <span className="block text-sm font-medium break-words">
-                            {presentation && (
-                              <span className="sr-only">{presentation.label}: </span>
-                            )}
-                            <bdi>{getNotificationTitle(entry)}</bdi>
-                          </span>
-                          {summary && (
-                            <span className="block text-sm break-words text-muted-foreground">
-                              <bdi>{summary}</bdi>
-                            </span>
-                          )}
-                          <time
-                            dateTime={new Date(entry.createdAt).toISOString()}
-                            className="block text-xs text-muted-foreground"
-                          >
-                            {notificationTime.format(entry.createdAt)}
-                          </time>
-                        </span>
-                      </button>
+                    <li key={row.id} className="flex items-start gap-2 px-1 py-2">
+                      <Icon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-sm font-medium break-words">
+                          {presentation && <span className="sr-only">{presentation.label}: </span>}
+                          <bdi>{label}</bdi>
+                        </p>
+                        {summary && (
+                          <p className="text-sm break-words text-muted-foreground">
+                            <bdi>{summary}</bdi>
+                          </p>
+                        )}
+                        <p className="text-xs text-muted-foreground">
+                          <NotificationTime value={entry.createdAt} />
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-0.5">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="gap-1 px-2"
+                          aria-label={`Details: ${label}`}
+                          data-notification-focus={`details-${row.id}`}
+                          onClick={() => {
+                            nextFocus.current = 'title'
+                            setSelection({ id: row.id, grouped })
+                          }}
+                        >
+                          Details <CaretRight aria-hidden="true" />
+                        </Button>
+                        <DeleteNotificationButton
+                          label={
+                            grouped ? `Delete group: ${label}` : `Delete notification: ${label}`
+                          }
+                          focusKey={`row-delete-${row.id}`}
+                          onDelete={() => deleteRow(row, index)}
+                        />
+                      </div>
                     </li>
                   )
                 })}
               </ul>
             </section>
           )}
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
 }
