@@ -14,7 +14,12 @@ const desktopShortcuts = [
     key: 'S',
     icon: FloppyDisk,
   },
-  { action: 'Open Character Creator', scope: 'On Home', key: 'N', icon: UserPlus },
+  {
+    action: 'Open Character Creator',
+    scope: 'From any page in the desktop app',
+    key: 'N',
+    icon: UserPlus,
+  },
   { action: 'Export character sheet PDF', scope: 'On Character Sheet', key: 'P', icon: FilePdf },
 ]
 

@@ -609,6 +609,58 @@ test('first Tab can bypass the shell and reach the current workspace', async ({ 
   await expect(save).toBeVisible()
 })
 
+test('New Character opens over Settings and returns to the same focused control', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await seedBundledCache(page)
+  await page.evaluate(() => localStorage.setItem('tb:bundled-srd-intro:v1', '1'))
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'electronAPI', {
+      value: {
+        platform: 'win32',
+        getAppVersion: () => Promise.resolve('1.0.0'),
+        onConfirmClose: () => () => {},
+      },
+    })
+  })
+  await page.goto('/#/settings?section=shortcuts')
+  await page.reload()
+
+  const wizardModule = await holdWorkspaceModule(
+    page,
+    /\/src\/components\/character\/wizard\/CharacterCreationWizard\.tsx(?:\?|$)/,
+  )
+  const guide = page.getByRole('region', { name: 'Keyboard Shortcuts', exact: true })
+  await expect(page.getByTestId('app-loading-overlay')).toBeHidden()
+  await expect(guide.getByText('From any page in the desktop app')).toBeVisible()
+  await guide.focus()
+  const settingsUrl = page.url()
+  const loading = page.getByRole('dialog', { name: 'Opening Character Creator…' })
+  try {
+    await page.keyboard.press('Control+n')
+    await expect.poll(wizardModule.requested).toBe(true)
+    await expect(loading.getByRole('heading')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(loading).toBeHidden()
+    await expect(guide).toBeFocused()
+    await page.keyboard.press('Control+n')
+    await expect(loading).toBeVisible()
+  } finally {
+    wizardModule.release()
+  }
+
+  const creator = page.getByRole('dialog', { name: 'Create new character' })
+  await expect(creator.getByRole('heading', { name: 'Create new character' })).toBeFocused()
+  await expect(page).toHaveURL(settingsUrl)
+  await page.keyboard.press('Control+n')
+  await expect(creator).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(creator).toBeHidden()
+  await expect(guide).toBeFocused()
+  await expect(page).toHaveURL(settingsUrl)
+})
+
 test('opens and reads the Keyboard Shortcuts reference using the keyboard', async ({ page }) => {
   await page.setViewportSize({ width: 500, height: 420 })
   await page.goto('/')

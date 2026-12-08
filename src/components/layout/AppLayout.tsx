@@ -1,6 +1,7 @@
 import { WarningCircle } from '@phosphor-icons/react'
 import { type ReactNode, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import { CharacterCreatorProvider } from '@/components/character/CharacterCreatorProvider'
 import { isSettingsPath } from '@/lib/navigation/settingsNavigation'
 import { cn } from '@/lib/utils'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
@@ -72,9 +73,11 @@ export function AppLayout({ children, onOpenAppUpdate }: AppLayoutProps) {
           tabIndex={-1}
           className="min-h-0 flex-1 overflow-auto bg-workspace-canvas focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
         >
-          <CharacterLibrarySidebarContext.Provider value={librarySidebar}>
-            {children}
-          </CharacterLibrarySidebarContext.Provider>
+          <CharacterCreatorProvider fallbackFocusRef={workspaceMain}>
+            <CharacterLibrarySidebarContext.Provider value={librarySidebar}>
+              {children}
+            </CharacterLibrarySidebarContext.Provider>
+          </CharacterCreatorProvider>
         </main>
       </div>
       <AppStatusBar onOpenAppUpdate={onOpenAppUpdate} />

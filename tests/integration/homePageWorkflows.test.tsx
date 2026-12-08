@@ -1,9 +1,10 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { useState } from 'react'
+import { type ComponentProps, useState } from 'react'
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { CharacterCreatorProvider } from '@/components/character/CharacterCreatorProvider'
 import { AppSidebar } from '@/components/layout/AppSidebar'
 import { CharacterLibrarySidebarContext } from '@/components/layout/characterLibrarySidebar'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -18,7 +19,7 @@ import {
   isConfirmationDismissed,
   restoreDismissedConfirmations,
 } from '@/lib/storage/hints'
-import { HomePage } from '@/pages/HomePage'
+import { HomePage as LibraryPage } from '@/pages/HomePage'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -85,6 +86,14 @@ vi.mock('@/components/character/wizard/CharacterCreationWizard', () => ({
   CharacterCreationWizard: ({ open }: { open: boolean }) =>
     open ? <div>Character Wizard Open</div> : null,
 }))
+
+function HomePage(props: ComponentProps<typeof LibraryPage>) {
+  return (
+    <CharacterCreatorProvider>
+      <LibraryPage {...props} />
+    </CharacterCreatorProvider>
+  )
+}
 
 function resetCharacterStore() {
   useCharacterStore.setState({
@@ -353,7 +362,8 @@ describe('home page integration workflows', () => {
     expect(useCharacterStore.getState().characters).toEqual([])
   })
 
-  test('blocks repeated duplicate requests while pending and exposes storage failures', async () => {
+  test('blocks competing library commands while duplication is pending and exposes storage failures', async () => {
+    vi.stubGlobal('electronAPI', { platform: 'win32' })
     const user = userEvent.setup()
     const first = makeCharacterFixture({ id: 'first', name: 'First' })
     useCharacterStore.setState({ characters: [first] })
@@ -370,6 +380,9 @@ describe('home page integration workflows', () => {
     await user.dblClick(screen.getByRole('button', { name: 'duplicate-first' }))
     expect(duplication).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('status').textContent).toBe('Saving changes…')
+    await user.keyboard('{Control>}n{/Control}')
+    expect(screen.queryByText('Character Wizard Open')).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Opening Character Creator…' })).toBeNull()
     expect(useCharacterStore.getState().characters).toEqual([first])
     await act(() => {
       rejectDuplicate(new Error('Storage unavailable'))
@@ -379,6 +392,8 @@ describe('home page integration workflows', () => {
     await user.click(screen.getByRole('button', { name: 'duplicate-first' }))
     await waitFor(() => expect(useCharacterStore.getState().characters).toHaveLength(2))
     expect(toast.success).toHaveBeenCalledWith('Character duplicated')
+    await user.keyboard('{Control>}n{/Control}')
+    expect(await screen.findByText('Character Wizard Open')).toBeTruthy()
   })
 
   test('shows empty-state actions when there are no characters', async () => {
@@ -387,7 +402,7 @@ describe('home page integration workflows', () => {
 
     expect(screen.getByText('No Characters Yet')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Create character' }))
-    expect(screen.getByText('Character Wizard Open')).toBeTruthy()
+    expect(await screen.findByText('Character Wizard Open')).toBeTruthy()
   })
 
   test('marks external saved choices only while the exact rules are missing', () => {
