@@ -113,11 +113,13 @@ export function CompanionCoverPicker({
 export function CompanionCoverOptions({
   automatic,
   selected,
+  compact = false,
   onChange,
   onBusyChange,
 }: {
   automatic: CompanionCoverId
   selected?: CompanionCover
+  compact?: boolean
   onChange: (cover?: CompanionCover) => void
   onBusyChange?: (busy: boolean) => void
 }) {
@@ -171,19 +173,22 @@ export function CompanionCoverOptions({
           busy={busy}
           onFile={upload}
         />
-        <CoverOption
-          cover={automatic}
-          label="Automatic"
-          active={!selected}
-          onClick={() => choose()}
-        />
+        {!compact && (
+          <CoverOption
+            cover={automatic}
+            label="Automatic"
+            active={!selected}
+            onClick={() => choose()}
+          />
+        )}
         {COMPANION_COVER_IDS.map((cover) => (
           <CoverOption
             key={cover}
             cover={cover}
             label={COMPANION_COVER_LABELS[cover]}
-            active={selected === cover}
-            onClick={() => choose(cover)}
+            active={(selected ?? (compact ? automatic : undefined)) === cover}
+            compact={compact}
+            onClick={() => choose(compact && cover === automatic ? undefined : cover)}
           />
         ))}
       </div>
@@ -200,22 +205,25 @@ function CoverOption({
   cover,
   label,
   active,
+  compact,
   onClick,
 }: {
   cover: CompanionCoverId
   label: string
   active: boolean
+  compact?: boolean
   onClick: () => void
 }) {
   return (
     <ImageChoiceTile
       src={getCompanionCoverUrl(cover)}
       imageLoading="lazy"
+      aria-label={label}
       aria-pressed={active}
       className="companion-cover-option"
       onClick={onClick}
     >
-      <span>{label}</span>
+      {!compact && <span>{label}</span>}
     </ImageChoiceTile>
   )
 }

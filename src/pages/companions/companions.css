@@ -158,28 +158,75 @@
   }
 
   .companion-add-dialog {
+    @apply gap-0 bg-workspace-detail p-0;
     width: min(calc(100% - 2rem), 54rem);
     max-width: 54rem;
     max-height: calc(100dvh - 2rem);
     overflow-y: auto;
   }
 
-  .companion-add-layout {
-    @apply grid min-w-0 gap-5;
-    grid-template-columns: minmax(0, 1fr);
+  .companion-add-header {
+    @apply justify-center border-b border-border bg-workspace-canvas px-4 pr-14 sm:px-6 sm:pr-14;
+    min-height: 3.5rem;
+  }
 
-    > section {
+  .companion-add-layout {
+    @apply grid min-w-0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .companion-add-main,
+  .companion-add-preview {
+    @apply min-w-0 space-y-4 p-4 sm:p-6;
+  }
+
+  .companion-add-selects {
+    @apply grid grid-cols-2 gap-3;
+
+    > * {
       @apply min-w-0;
     }
   }
 
+  .companion-add-library {
+    @apply space-y-3 rounded-lg border border-border bg-workspace-pane p-3;
+  }
+
+  .companion-add-pane-heading {
+    @apply h-auto gap-2 border-0 bg-transparent p-0;
+
+    &::after {
+      @apply h-px flex-1 bg-border-strong content-[''];
+    }
+  }
+
+  .companion-add-library .companion-add-pane-heading h2 {
+    @apply text-sm font-semibold normal-case tracking-normal text-foreground;
+  }
+
+  .companion-add-preview {
+    @apply border-t border-border bg-workspace-canvas;
+  }
+
+  .companion-add-preview-image {
+    @apply mx-auto aspect-[4/3] w-full max-w-sm rounded-lg border border-border object-cover;
+  }
+
+  .companion-add-error {
+    @apply px-4 pb-3 text-sm text-destructive sm:px-6;
+  }
+
+  .companion-add-footer {
+    @apply border-t border-border bg-workspace-canvas px-4 py-3 sm:px-6;
+  }
+
   @media (min-width: 760px) {
     .companion-add-layout {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+      grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    }
 
-      > section {
-        @apply border-s border-border ps-5;
-      }
+    .companion-add-preview {
+      @apply border-s border-t-0;
     }
   }
 
@@ -200,8 +247,20 @@
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.25rem), 1fr));
   }
 
-  .companion-add-layout .companion-cover-options {
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 5rem), 1fr));
+  .companion-add-library .companion-cover-options {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 3.25rem), 1fr));
+
+    > button {
+      @apply aspect-square min-h-0;
+    }
+
+    .companion-cover-option > img {
+      @apply size-full;
+    }
+
+    .companion-cover-upload {
+      @apply gap-1 p-1;
+    }
   }
 
   .companion-cover-upload {

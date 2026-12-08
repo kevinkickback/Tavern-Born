@@ -30,6 +30,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { WorkspacePaneHeader } from '@/components/workspace/WorkspacePaneHeader'
 import { buildCreatureChoiceSummary } from '@/lib/5etools/creatureStatBlock'
 import { getNumericCreatureArmorClass } from '@/lib/calculations/classicCompanion'
 import { updateCompanionCover } from '@/lib/character/companionDetails'
@@ -50,11 +51,7 @@ import {
 import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
 import type { CharacterCustomCompanion, OriginSystem } from '@/types/character'
 import { CompanionCoverOptions } from './CompanionCoverPicker'
-import {
-  getCompanionCoverLabel,
-  getCompanionCoverUrl,
-  getManualCompanionCover,
-} from './companionCovers'
+import { getCompanionCoverUrl, getManualCompanionCover } from './companionCovers'
 import { useCompanionLiveField } from './useCompanionLiveField'
 
 type ManualCompanion = CharacterCustomCompanion
@@ -266,14 +263,12 @@ function NewCustomCompanionForm({
   const [type, setType] = useState<ManualCompanionType>('custom')
   const [presetId, setPresetId] = useState<CompanionPresetId>()
   const [customName, setCustomName] = useState<string>()
-  const [customSize, setCustomSize] = useState<ManualCompanion['size']>()
   const [cover, setCover] = useState<CompanionCover>()
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
   const presets = getCompanionPresetOptions(originSystem, type)
   const preset = presets.find(({ id }) => id === presetId)
   const name = customName ?? preset?.creature.name ?? ''
-  const size = customSize ?? preset?.size ?? 'M'
   const automaticCover = getManualCompanionCover(type, preset?.id)
   const summary = preset && buildCreatureChoiceSummary(preset.creature)
 
@@ -302,17 +297,15 @@ function NewCustomCompanionForm({
       setError(`A character can have up to ${MAX_CUSTOM_COMPANIONS} custom companions.`)
       return
     }
-    const form = new FormData(event.currentTarget)
     const result = customCompanionSchema.safeParse({
       id: crypto.randomUUID(),
       name,
-      notes: String(form.get('notes') ?? '').trim() || undefined,
-      size,
+      size: preset?.size ?? 'M',
       companionType: type,
       preset: preset?.id,
     })
     if (!result.success) {
-      setError('Enter a name and select a companion type and size.')
+      setError('Enter a name and select a companion type.')
       return
     }
     const failure = applyCustomCompanions(
@@ -328,25 +321,37 @@ function NewCustomCompanionForm({
   }
 
   return (
-    <form className="space-y-4" onSubmit={submit}>
+    <form className="min-w-0" onSubmit={submit}>
       <div className="companion-add-layout">
-        <div className="space-y-4">
-          <CompanionTypeField id={`${id}-type`} value={type} onChange={selectType} />
+        <div className="companion-add-main">
+          <div className="companion-add-selects">
+            <CompanionTypeField id={`${id}-type`} value={type} onChange={selectType} />
+            <div className="min-w-0 space-y-2">
+              <Label htmlFor={`${id}-preset`}>Preset</Label>
+              <Select value={preset?.id ?? 'none'} onValueChange={selectPreset}>
+                <SelectTrigger id={`${id}-preset`} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">No preset</SelectItem>
+                  {presets.map(({ id, creature }) => (
+                    <SelectItem key={id} value={id}>
+                      {creature.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
           <div className="space-y-2">
-            <Label htmlFor={`${id}-preset`}>Preset</Label>
-            <Select value={preset?.id ?? 'none'} onValueChange={selectPreset}>
-              <SelectTrigger id={`${id}-preset`} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">No preset</SelectItem>
-                {presets.map(({ id, creature }) => (
-                  <SelectItem key={id} value={id}>
-                    {creature.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label htmlFor={`${id}-name`}>Name</Label>
+            <Input
+              id={`${id}-name`}
+              required
+              maxLength={COMPANION_NAME_MAX_LENGTH}
+              value={name}
+              onChange={(event) => setCustomName(event.target.value)}
+            />
           </div>
           {preset && summary && (
             <section
@@ -390,50 +395,32 @@ function NewCustomCompanionForm({
               ) : null}
             </section>
           )}
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-name`}>Name</Label>
-            <Input
-              id={`${id}-name`}
-              required
-              maxLength={COMPANION_NAME_MAX_LENGTH}
-              value={name}
-              onChange={(event) => setCustomName(event.target.value)}
+          <section aria-label="Cover library" className="companion-add-library">
+            <WorkspacePaneHeader title="Cover library" className="companion-add-pane-heading" />
+            <CompanionCoverOptions
+              automatic={automaticCover}
+              selected={cover}
+              compact
+              onChange={setCover}
+              onBusyChange={setUploading}
             />
-          </div>
-          <CompanionSizeField id={`${id}-size`} value={size} onChange={setCustomSize} />
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-notes`}>Notes</Label>
-            <Textarea id={`${id}-notes`} name="notes" maxLength={COMPANION_NOTES_MAX_LENGTH} />
-          </div>
+          </section>
         </div>
-        <section aria-labelledby={`${id}-cover`} className="space-y-3">
-          <h3 id={`${id}-cover`} className="text-sm font-semibold">
-            Cover image
-          </h3>
-          <div className="flex items-center gap-3">
-            <img
-              className="size-16 rounded-md object-cover"
-              src={getCompanionCoverUrl(cover ?? automaticCover)}
-              alt=""
-            />
-            <span className="text-sm text-muted-foreground">
-              {cover ? getCompanionCoverLabel(cover) : 'Automatic'}
-            </span>
-          </div>
-          <CompanionCoverOptions
-            automatic={automaticCover}
-            selected={cover}
-            onChange={setCover}
-            onBusyChange={setUploading}
+        <aside className="companion-add-preview">
+          <WorkspacePaneHeader title="Cover preview" className="companion-add-pane-heading" />
+          <img
+            className="companion-add-preview-image"
+            src={getCompanionCoverUrl(cover ?? automaticCover)}
+            alt="Selected companion cover"
           />
-        </section>
+        </aside>
       </div>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="companion-add-error">
           {error}
         </p>
       )}
-      <DialogFooter>
+      <DialogFooter className="companion-add-footer">
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
@@ -473,11 +460,13 @@ export function AddCompanionModal({
           title.current?.focus()
         }}
       >
-        <DialogHeader>
+        <DialogHeader className="companion-add-header">
           <DialogTitle ref={title} tabIndex={-1}>
             Add companion
           </DialogTitle>
-          <DialogDescription>Manual companions are available to every character.</DialogDescription>
+          <DialogDescription className="sr-only">
+            Choose a companion type, optional preset, and cover image.
+          </DialogDescription>
         </DialogHeader>
         {open && (
           <NewCustomCompanionForm
