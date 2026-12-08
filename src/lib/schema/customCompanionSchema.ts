@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { ABILITY_CATALOG_FALLBACK, SKILL_CATALOG_FALLBACK } from '@/lib/5etools/rulesetMetadata'
 import { type CompanionPresetId, isCompanionPresetId } from './companionPresetIds'
 import { COMPANION_NAME_MAX_LENGTH, COMPANION_NOTES_MAX_LENGTH } from './companionTextLimits'
 
@@ -39,6 +40,41 @@ export const MAX_CUSTOM_COMPANIONS = 20
 export const MAX_COMPANION_RULES_PER_SECTION = 20
 export const COMPANION_RULE_NAME_MAX_LENGTH = 100
 export const COMPANION_RULE_DESCRIPTION_MAX_LENGTH = 2000
+export const COMPANION_MOVEMENT_MODES = ['walk', 'climb', 'fly', 'swim', 'burrow'] as const
+export const COMPANION_LIST_FIELDS = {
+  senses: 'Senses',
+  languages: 'Languages',
+  vulnerable: 'Damage vulnerabilities',
+  resist: 'Damage resistances',
+  immune: 'Damage immunities',
+  conditionImmune: 'Condition immunities',
+} as const
+
+const abilityKeys = z.enum(ABILITY_CATALOG_FALLBACK.map(({ abbreviation }) => abbreviation))
+const skillKeys = z.enum(SKILL_CATALOG_FALLBACK.map(({ name }) => name))
+const entryList = z.array(z.string().trim().min(1).max(120)).max(30).optional()
+const modifier = z.number().int().min(-99).max(99).nullable()
+const manualCompanionStatistics = z.strictObject({
+  ruleset: z.enum(['2014', '2024']).optional(),
+  challenge: z.string().trim().max(32).optional(),
+  hitDice: z.string().trim().max(60).optional(),
+  currentHp: z.number().int().nonnegative().optional(),
+  temporaryHp: z.number().int().nonnegative().optional(),
+  movement: z
+    .partialRecord(z.enum(COMPANION_MOVEMENT_MODES), z.number().int().nonnegative().nullable())
+    .optional(),
+  abilities: z.partialRecord(abilityKeys, z.number().int().min(1).max(99).nullable()).optional(),
+  saves: z.partialRecord(abilityKeys, modifier).optional(),
+  skills: z.partialRecord(skillKeys, modifier).optional(),
+  senses: entryList,
+  languages: entryList,
+  vulnerable: entryList,
+  resist: entryList,
+  immune: entryList,
+  conditionImmune: entryList,
+})
+
+export type ManualCompanionStatistics = z.infer<typeof manualCompanionStatistics>
 
 const companionRulesSchema = z
   .array(
@@ -64,6 +100,7 @@ export const customCompanionSchema = z
     armorClass: z.number().int().nonnegative().optional(),
     maxHp: z.number().int().nonnegative().optional(),
     walkingSpeed: z.number().int().nonnegative().optional(),
+    statistics: manualCompanionStatistics.optional(),
     actions: companionRulesSchema,
     traits: companionRulesSchema,
   })

@@ -167,6 +167,22 @@ function CompanionDetail({
       {stat ? (
         <>
           <CompanionStatSummary stats={stats} />
+          {companion.kind === 'manual' && (
+            <dl className="companion-runtime-stats">
+              <div>
+                <dt>Current HP</dt>
+                <dd>{companion.currentHp ?? '—'}</dd>
+              </div>
+              <div>
+                <dt>Temporary HP</dt>
+                <dd>{companion.temporaryHp}</dd>
+              </div>
+              <div>
+                <dt>Ruleset</dt>
+                <dd>{companion.ruleset}</dd>
+              </div>
+            </dl>
+          )}
           <CompanionRuleSections sections={stat.sections} spellAttackBonus={spellAttackBonus} />
           <CompanionEquipment stats={stats} />
         </>

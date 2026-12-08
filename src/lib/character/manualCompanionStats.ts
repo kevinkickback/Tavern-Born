@@ -1,0 +1,201 @@
+import { ABILITY_CATALOG_FALLBACK, SKILL_CATALOG_FALLBACK } from '@/lib/5etools/rulesetMetadata'
+import { formatModifier } from '@/lib/calculations/abilityScores'
+import { getNumericCreatureArmorClass } from '@/lib/calculations/classicCompanion'
+import { getAbilityModifier } from '@/lib/calculations/gameRules'
+import {
+  COMPANION_LIST_FIELDS,
+  COMPANION_MOVEMENT_MODES,
+  type ManualCompanionStatistics,
+} from '@/lib/schema/customCompanionSchema'
+import type { Creature5e } from '@/types/5etools'
+import type { CharacterCustomCompanion, OriginSystem } from '@/types/character'
+
+const abilities = ABILITY_CATALOG_FALLBACK.map(({ abbreviation }) => abbreviation)
+const skills = SKILL_CATALOG_FALLBACK.map(({ name }) => name)
+type ListKey = keyof typeof COMPANION_LIST_FIELDS
+const listKeys = Object.keys(COMPANION_LIST_FIELDS) as ListKey[]
+
+type CompanionStatField =
+  | 'creatureType'
+  | 'armorClass'
+  | 'maxHp'
+  | 'ruleset'
+  | 'challenge'
+  | 'hitDice'
+  | 'currentHp'
+  | 'temporaryHp'
+  | `movement.${(typeof COMPANION_MOVEMENT_MODES)[number]}`
+  | `abilities.${(typeof abilities)[number]}`
+  | `saves.${(typeof abilities)[number]}`
+  | `skills.${(typeof skills)[number]}`
+  | ListKey
+
+export type CompanionStatDraft = Partial<Record<CompanionStatField, string>>
+
+function toInput(value: unknown) {
+  return value === null
+    ? ''
+    : typeof value === 'string' || typeof value === 'number'
+      ? String(value)
+      : undefined
+}
+
+function listInput(value: unknown[] | undefined) {
+  return value?.filter((entry): entry is string => typeof entry === 'string').join(', ')
+}
+
+function numericInput(value: unknown) {
+  const input = toInput(value)
+  return input && Number.isFinite(Number(input)) ? String(Number(input)) : undefined
+}
+
+export function initialManualStatDraft(companion?: CharacterCustomCompanion): CompanionStatDraft {
+  const stats = companion?.statistics
+  const draft: CompanionStatDraft = {
+    creatureType: companion?.creatureType,
+    armorClass: toInput(companion?.armorClass),
+    maxHp: toInput(companion?.maxHp),
+    ruleset: stats?.ruleset,
+    challenge: stats?.challenge,
+    hitDice: stats?.hitDice,
+    currentHp: toInput(stats?.currentHp),
+    temporaryHp: toInput(stats?.temporaryHp),
+  }
+  for (const mode of COMPANION_MOVEMENT_MODES) {
+    draft[`movement.${mode}`] = toInput(
+      stats?.movement?.[mode] === undefined && mode === 'walk'
+        ? companion?.walkingSpeed
+        : stats?.movement?.[mode],
+    )
+  }
+  for (const key of abilities) {
+    draft[`abilities.${key}`] = toInput(stats?.abilities?.[key])
+    draft[`saves.${key}`] = toInput(stats?.saves?.[key])
+  }
+  for (const key of skills) draft[`skills.${key}`] = toInput(stats?.skills?.[key])
+  for (const key of listKeys) draft[key] = listInput(stats?.[key])
+  return draft
+}
+
+export function manualStatDefaults(creature: Creature5e | undefined, ruleset: OriginSystem) {
+  const type = creature?.type
+  const cr = creature?.cr
+  const defaults: CompanionStatDraft = {
+    creatureType: typeof type === 'object' ? type.type : type,
+    armorClass: toInput(getNumericCreatureArmorClass(creature?.ac?.[0])),
+    maxHp: toInput(creature?.hp?.average),
+    ruleset,
+    challenge: toInput(typeof cr === 'object' ? cr.cr : cr),
+    hitDice: creature?.hp?.formula,
+    temporaryHp: '0',
+  }
+  for (const mode of COMPANION_MOVEMENT_MODES) {
+    const speed = creature?.speed?.[mode]
+    defaults[`movement.${mode}`] = numericInput(
+      typeof speed === 'object' && speed !== null && 'number' in speed ? speed.number : speed,
+    )
+  }
+  for (const key of abilities) {
+    defaults[`abilities.${key}`] = toInput(creature?.[key])
+    defaults[`saves.${key}`] = numericInput(creature?.save?.[key])
+  }
+  for (const key of skills) defaults[`skills.${key}`] = numericInput(creature?.skill?.[key])
+  for (const key of listKeys) defaults[key] = listInput(creature?.[key])
+  return defaults
+}
+
+function numberMap<Key extends string>(
+  keys: readonly Key[],
+  value: (key: Key) => string | undefined,
+) {
+  const result: Partial<Record<Key, number | null>> = {}
+  for (const key of keys) {
+    const input = value(key)
+    if (input !== undefined) result[key] = input === '' ? null : Number(input)
+  }
+  return Object.keys(result).length ? result : undefined
+}
+
+export function readManualStatDraft(
+  draft: CompanionStatDraft,
+  previous?: ManualCompanionStatistics,
+) {
+  const movement = numberMap(COMPANION_MOVEMENT_MODES, (key) => draft[`movement.${key}`])
+  const walkingSpeed = movement?.walk
+  // Numeric walking overrides keep the existing persisted field.
+  if (typeof walkingSpeed === 'number') delete movement?.walk
+  const stats: ManualCompanionStatistics = {
+    ruleset: draft.ruleset as OriginSystem | undefined,
+    challenge: draft.challenge,
+    hitDice: draft.hitDice,
+    currentHp: draft.currentHp ? Number(draft.currentHp) : undefined,
+    temporaryHp: draft.temporaryHp ? Number(draft.temporaryHp) : undefined,
+    movement: movement && Object.keys(movement).length ? movement : undefined,
+    abilities: numberMap(abilities, (key) => draft[`abilities.${key}`]),
+    saves: numberMap(abilities, (key) => draft[`saves.${key}`]),
+    skills: numberMap(skills, (key) => draft[`skills.${key}`]),
+  }
+  for (const key of listKeys) {
+    const input = draft[key]
+    if (input !== undefined) {
+      stats[key] =
+        input === listInput(previous?.[key])
+          ? previous?.[key]
+          : input
+              .split(',')
+              .map((item) => item.trim())
+              .filter(Boolean)
+    }
+  }
+  return {
+    creatureType: draft.creatureType?.trim() || undefined,
+    armorClass: draft.armorClass ? Number(draft.armorClass) : undefined,
+    maxHp: draft.maxHp ? Number(draft.maxHp) : undefined,
+    walkingSpeed: walkingSpeed ?? undefined,
+    statistics: Object.values(stats).some((value) => value !== undefined) ? stats : undefined,
+  }
+}
+
+function withNumericOverrides(
+  defaults: Record<string, unknown> | undefined,
+  overrides: Record<string, number | null | undefined> | undefined,
+  format = (value: number): number | string => value,
+) {
+  if (!overrides) return defaults
+  const entries = { ...defaults }
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === null) delete entries[key]
+    else if (value !== undefined) entries[key] = format(value)
+  }
+  return entries
+}
+
+export function applyManualCompanionStats(base: Creature5e, companion: CharacterCustomCompanion) {
+  const { statistics: stats } = companion
+  if (!stats) return base
+  const creature: Creature5e = {
+    ...base,
+    ...(stats.challenge !== undefined && { cr: stats.challenge || undefined }),
+    ...(stats.hitDice !== undefined && { hp: { ...base.hp, formula: stats.hitDice || undefined } }),
+    speed: withNumericOverrides(base.speed, stats.movement),
+    save: withNumericOverrides(base.save, stats.saves, formatModifier),
+    skill: withNumericOverrides(base.skill, stats.skills, formatModifier),
+  }
+  for (const key of abilities) {
+    const score = stats.abilities?.[key]
+    if (score !== undefined) creature[key] = score ?? undefined
+  }
+  for (const key of listKeys) {
+    if (stats[key] !== undefined) creature[key] = stats[key]
+  }
+  if (stats.abilities?.wis !== undefined || stats.skills?.perception !== undefined) {
+    const perception = creature.skill?.perception
+    creature.passive =
+      typeof perception === 'number' || typeof perception === 'string'
+        ? 10 + Number(perception)
+        : creature.wis === undefined
+          ? undefined
+          : 10 + getAbilityModifier(creature.wis)
+  }
+  return creature
+}

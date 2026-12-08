@@ -24,7 +24,6 @@ import {
 import { Textarea } from '@/components/ui/textarea'
 import { WorkspacePaneHeader } from '@/components/workspace/WorkspacePaneHeader'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
-import { getNumericCreatureArmorClass } from '@/lib/calculations/classicCompanion'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
 import {
   getCompanionRows,
@@ -32,6 +31,11 @@ import {
   updateCompanionDetails,
 } from '@/lib/character/companionDetails'
 import { getCompanionPreset, getCompanionPresetOptions } from '@/lib/character/companionPresets'
+import {
+  initialManualStatDraft,
+  manualStatDefaults,
+  readManualStatDraft,
+} from '@/lib/character/manualCompanionStats'
 import { COMPANION_COVER_IDS } from '@/lib/schema/companionCoverIds'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import {
@@ -54,7 +58,8 @@ import type { Character, CompanionRuleEntry } from '@/types/character'
 import { CompanionCoverOptions } from './CompanionCoverPicker'
 import { CompanionCoverPreview } from './CompanionCoverPreview'
 import { CompanionPresetStatistics } from './CompanionPresetStatistics'
-import { CompanionSizeField, CompanionTypeField } from './CustomCompanionForms'
+import { CompanionStatsFields } from './CompanionStatsFields'
+import { CompanionTypeField } from './CustomCompanionForms'
 import {
   createCompanionCoverAssignment,
   DEFAULT_COMPANION_COVER_TRANSFORM,
@@ -195,11 +200,6 @@ function CompanionRuleEditor({
   )
 }
 
-function readStat(form: HTMLFormElement, field: string) {
-  const input = form.elements.namedItem(field)
-  return input instanceof HTMLInputElement && input.value !== '' ? input.valueAsNumber : undefined
-}
-
 export function CompanionSetupDialog({
   character,
   companion,
@@ -303,6 +303,8 @@ function CompanionSetupForm({
   const [notes, setNotes] = useState(initialNotes)
   const [type, setType] = useState(manual?.companionType)
   const [size, setSize] = useState(manual?.size)
+  const [initialStats] = useState(() => initialManualStatDraft(manual))
+  const [statDraft, setStatDraft] = useState(initialStats)
   const [presetId, setPresetId] = useState<CompanionPresetId | undefined>(manual?.preset)
   const [actions, setActions] = useState(() => (manual?.actions ?? []).map(makeRuleDraft))
   const [traits, setTraits] = useState(() => (manual?.traits ?? []).map(makeRuleDraft))
@@ -332,12 +334,11 @@ function CompanionSetupForm({
   }
   const baseline = selectedPreset?.creature
   const currentSize = size ?? selectedPreset?.size ?? 'M'
-  const walk = baseline?.speed?.walk
-  const statFields = [
-    ['armorClass', 'Armor Class', getNumericCreatureArmorClass(baseline?.ac?.[0])],
-    ['maxHp', 'Max HP', baseline?.hp?.average],
-    ['walkingSpeed', 'Walk (ft.)', typeof walk === 'number' ? walk : undefined],
-  ] as const
+  const presetRuleset = presetId
+    ? presetId.startsWith('2014:')
+      ? '2014'
+      : '2024'
+    : character.originSystem
   const subtitle =
     companion && companion.kind !== 'manual'
       ? [companion.label, companion.source].filter(Boolean).join(' · ')
@@ -394,7 +395,6 @@ function CompanionSetupForm({
     }
     let newId: string | undefined
     if (supportsManual) {
-      const form = event.currentTarget
       const result = customCompanionSchema.safeParse({
         ...manual,
         id: manual?.id ?? crypto.randomUUID(),
@@ -403,9 +403,7 @@ function CompanionSetupForm({
         size: currentSize,
         companionType: type,
         preset: presetId,
-        armorClass: readStat(form, 'armorClass'),
-        maxHp: readStat(form, 'maxHp'),
-        walkingSpeed: readStat(form, 'walkingSpeed'),
+        ...(statDraft !== initialStats && readManualStatDraft(statDraft, manual?.statistics)),
         actions: saveRules(actions, manual?.actions),
         traits: saveRules(traits, manual?.traits),
       })
@@ -485,18 +483,12 @@ function CompanionSetupForm({
         {active === 'type' && (
           <div className="companion-add-layout">
             <div className="companion-add-main">
-              <h3
-                data-active-step-heading
-                tabIndex={-1}
-                className="text-xl font-semibold outline-none"
-              >
-                Type
-              </h3>
               {(supportsManual || earnedProfile) && (
                 <div className="shrink-0 space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor={`${id}-name`}>Name</Label>
                     <Input
+                      data-active-step-heading
                       id={`${id}-name`}
                       required={supportsManual}
                       maxLength={COMPANION_NAME_MAX_LENGTH}
@@ -566,40 +558,28 @@ function CompanionSetupForm({
           <fieldset
             hidden={!editingStatsOrNotes}
             disabled={!editingStatsOrNotes}
-            className="companion-edit-fields"
+            className={
+              supportsManual
+                ? 'companion-edit-fields companion-edit-stats'
+                : 'companion-edit-fields'
+            }
           >
             <h3
               data-active-step-heading={editingStatsOrNotes || undefined}
               tabIndex={-1}
               className="text-xl font-semibold outline-none"
             >
-              {supportsManual ? 'Stat overrides' : 'Notes'}
+              {supportsManual ? 'Stats' : 'Notes'}
             </h3>
             {supportsManual && (
-              <>
-                <CompanionSizeField id={`${id}-size`} value={currentSize} onChange={setSize} />
-                {baseline && (
-                  <p className="text-sm text-muted-foreground">
-                    Empty fields use the preset’s statistics.
-                  </p>
-                )}
-                <div className="companion-manual-stats grid grid-cols-1 gap-3">
-                  {statFields.map(([key, label, placeholder]) => (
-                    <div key={key} className="space-y-2">
-                      <Label htmlFor={`${id}-${key}`}>{label}</Label>
-                      <Input
-                        id={`${id}-${key}`}
-                        name={key}
-                        type="number"
-                        min={0}
-                        max={Number.MAX_SAFE_INTEGER}
-                        defaultValue={manual?.[key]?.toString()}
-                        placeholder={placeholder?.toString()}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </>
+              <CompanionStatsFields
+                id={id}
+                size={currentSize}
+                onSizeChange={setSize}
+                draft={statDraft}
+                defaults={manualStatDefaults(baseline, presetRuleset)}
+                onChange={setStatDraft}
+              />
             )}
             <div className="space-y-2">
               <Label htmlFor={`${id}-notes`}>Notes</Label>

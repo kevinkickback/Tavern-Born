@@ -350,6 +350,8 @@ export function mapCharacterSheet2014(viewModel: CharacterSheetViewModel): Chara
     'P4.AScomp.Comp.Use.Speed': companionSpeed,
     'P4.AScomp.Comp.Use.AC': companionArmorClass,
     'P4.AScomp.Comp.Use.HP.Max': companionMaxHp,
+    'P4.AScomp.Comp.Use.HP.Current': String(companion?.currentHp ?? ''),
+    'P4.AScomp.Comp.Use.HP.Temp': String(companion?.temporaryHp ?? ''),
     'P4.AScomp.Comp.Use.Proficiency Bonus':
       companionCreature?.pbNote === 'equals your bonus'
         ? formatViewModelModifier(viewModel.proficiencyBonus)

@@ -1,7 +1,10 @@
 import type { ProvenanceLedger } from '@/lib/provenance/types'
 import type { CompanionCoverAssignment } from '@/lib/schema/companionCoverIds'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
-import type { ManualCompanionType } from '@/lib/schema/customCompanionSchema'
+import type {
+  ManualCompanionStatistics,
+  ManualCompanionType,
+} from '@/lib/schema/customCompanionSchema'
 import type { FeatOptionSelections, OptionalFeatureFollowUpSelection } from '@/types/feat'
 import type { ItemPropertyReference } from './5etools'
 import type { CharacterAction } from './actions'
@@ -169,6 +172,7 @@ export interface CharacterCustomCompanion {
   armorClass?: number
   maxHp?: number
   walkingSpeed?: number
+  statistics?: ManualCompanionStatistics
   actions?: CompanionRuleEntry[]
   traits?: CompanionRuleEntry[]
 }

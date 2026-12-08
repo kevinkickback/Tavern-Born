@@ -278,6 +278,8 @@ export interface CharacterSheetViewModel {
     creature?: Creature5e
     classicRangerLevel?: number
     manualCompanionType?: string
+    currentHp?: number
+    temporaryHp?: number
   }>
   resolvedClasses: readonly Class5e[]
   mergedRace: Race5e | undefined
@@ -1500,7 +1502,13 @@ export function projectCharacterSheetViewModel(
       source,
       creature,
       ...(row.kind === 'manual'
-        ? { baseName: row.baseName, notes: row.notes, manualCompanionType: row.manualCompanionType }
+        ? {
+            baseName: row.baseName,
+            notes: row.notes,
+            manualCompanionType: row.manualCompanionType,
+            currentHp: row.currentHp,
+            temporaryHp: row.temporaryHp,
+          }
         : { className: row.className, classSource: row.classSource }),
       ...(row.kind === 'choice' && {
         baseName: row.baseName,

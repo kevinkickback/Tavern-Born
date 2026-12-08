@@ -153,6 +153,8 @@ export function buildCompanionSheetData(
     alignment: summary?.alignment ?? '',
     armorClass: armorClass || summary?.armorClass || '',
     maxHp: maxHp || summary?.hitPoints || '',
+    currentHp: String(companion.currentHp ?? ''),
+    temporaryHp: String(companion.temporaryHp ?? ''),
     hitDice,
     proficiency,
     passive:

@@ -141,6 +141,50 @@
     container-type: inline-size;
   }
 
+  .companion-edit-stats {
+    @apply max-w-5xl;
+  }
+
+  .companion-stat-sections {
+    @apply grid gap-4;
+  }
+
+  .companion-stat-section {
+    @apply min-w-0 overflow-hidden rounded-lg border border-border bg-workspace-pane;
+  }
+
+  .companion-stat-section-body {
+    @apply space-y-3 p-3 sm:p-4;
+  }
+
+  .companion-stat-pair,
+  .companion-stat-inputs,
+  .companion-stat-movement,
+  .companion-stat-abilities,
+  .companion-stat-skills {
+    @apply grid gap-3;
+  }
+
+  .companion-stat-ability {
+    @apply min-w-0 space-y-3 rounded-md border border-border bg-surface-raised p-3;
+  }
+
+  .companion-runtime-stats {
+    @apply grid grid-cols-3 gap-2 text-sm;
+
+    > div {
+      @apply min-w-0 rounded-md bg-surface-raised px-2 py-1.5;
+    }
+
+    dt {
+      @apply text-xs font-medium text-muted-foreground;
+    }
+
+    dd {
+      @apply wrap-anywhere font-semibold tabular-nums;
+    }
+  }
+
   .companion-edit-footer {
     @apply shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-t border-border bg-workspace-canvas px-4 py-3 sm:px-6;
 
@@ -287,8 +331,26 @@
   }
 
   @container (min-width: 365px) {
-    .companion-manual-stats {
+    .companion-stat-inputs,
+    .companion-stat-abilities,
+    .companion-stat-skills,
+    .companion-stat-movement {
+      @apply grid-cols-2;
+    }
+  }
+
+  @container (min-width: 600px) {
+    .companion-stat-pair {
+      @apply grid-cols-2;
+    }
+
+    .companion-stat-skills,
+    .companion-stat-abilities {
       @apply grid-cols-3;
+    }
+
+    .companion-stat-movement {
+      @apply grid-cols-5;
     }
   }
 

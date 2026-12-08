@@ -5,6 +5,7 @@ import { getEffectiveCharacterMovement } from '@/lib/calculations/movement'
 import { resolveProficiencyChoiceCommand } from '@/lib/character/commands/featCommands'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
 import { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
+import { initialManualStatDraft, readManualStatDraft } from '@/lib/character/manualCompanionStats'
 import { applyRaceGrants } from '@/lib/provenance'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
 import type { Race5e } from '@/types/5etools'
@@ -15,6 +16,36 @@ import {
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 describe('characterPersistenceSchema', () => {
+  test('keeps imported conditional defense entries intact when updating another companion stat', () => {
+    const character = makeCharacterFixture()
+    const [companion] = characterPersistenceSchema.parse({
+      ...character,
+      customCompanions: [
+        {
+          id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+          name: 'Ash',
+          size: 'M',
+          companionType: 'pet',
+          statistics: { resist: ['Fire, except sunlight'] },
+        },
+      ],
+    }).customCompanions!
+    const stats = readManualStatDraft(
+      {
+        ...initialManualStatDraft(companion),
+        armorClass: '13',
+      },
+      companion.statistics,
+    )
+    const edited = characterPersistenceSchema.parse({
+      ...character,
+      customCompanions: [{ ...companion, ...stats }],
+    })
+    expect(getCharacterCompanionRoster(edited, [], undefined).managed[0]?.creature?.resist).toEqual(
+      ['Fire, except sunlight'],
+    )
+  })
+
   test('admits independent manual companions and rejects class claims or duplicate IDs', () => {
     const character = makeCharacterFixture()
     const companion = {

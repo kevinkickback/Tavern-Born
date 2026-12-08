@@ -263,7 +263,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(setup.getByLabel('Name', { exact: true })).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(setup.getByRole('combobox', { name: 'Companion type' })).toBeFocused()
-  await expect(setup.getByRole('heading', { name: 'Type', exact: true })).toBeVisible()
+  await expect(setup.getByRole('heading', { name: 'Type', exact: true })).toHaveCount(0)
   await expect(setup.getByRole('combobox', { name: 'Size' })).toHaveCount(0)
   await expect(setup.getByRole('textbox', { name: 'Notes' })).toHaveCount(0)
   await expect(setup.getByRole('spinbutton')).toHaveCount(0)
@@ -387,11 +387,17 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     animations: 'disabled',
   })
   await zoom.press('ArrowRight')
-  await nextStep('Stat overrides', setup)
+  await nextStep('Stats', setup)
   await expect(setup.getByRole('combobox', { name: 'Size' })).toHaveText('Large')
+  await expect(setup.getByRole('textbox', { name: 'Creature type' })).toHaveValue('beast')
+  await expect(setup.getByRole('textbox', { name: 'Hit Dice' })).toHaveValue('2d10 + 2')
+  await expect(setup.getByRole('spinbutton', { name: 'Current HP' })).toHaveValue('13')
+  await expect(setup.getByRole('spinbutton', { name: 'Temporary HP' })).toHaveValue('0')
+  await expect(setup.getByRole('spinbutton', { name: 'Walk (ft.)' })).toHaveValue('60')
+  await expect(setup.getByRole('combobox', { name: 'Ruleset' })).toHaveText('2014')
   await expect(setup.getByRole('textbox', { name: 'Notes' })).toBeVisible()
   const creationAc = setup.getByRole('spinbutton', { name: 'Armor Class' })
-  await expect(creationAc).toHaveAttribute('placeholder', '10')
+  await expect(creationAc).toHaveValue('10')
   await creationAc.fill('13')
   const back = setup.getByRole('button', { name: 'Back', exact: true })
   await back.click()
@@ -519,7 +525,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const previewTransform = await coverPreview.evaluate((node) => node.style.transform)
   const previewArtBounds = await coverPreview.locator('..').boundingBox()
   const previewCardBounds = await coverPreview.locator('../..').boundingBox()
-  await nextStep('Stat overrides', setup)
+  await nextStep('Stats', setup)
   await nextStep('Actions & Traits', setup)
   await setup.getByRole('button', { name: 'Add action' }).click()
   await expect(setup.getByRole('textbox', { name: 'Action name' })).toBeFocused()
@@ -586,7 +592,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     })
     .getByRole('button', { name: 'Edit Sable', exact: true })
   await editManualSable.press('Enter')
-  await expect(coverPicker.getByRole('heading', { name: 'Type', exact: true })).toBeVisible()
+  await expect(coverPicker.getByRole('heading', { name: 'Type', exact: true })).toHaveCount(0)
   await editName.fill('Pebble')
   await editRole('Pet')
   const editPreset = coverPicker.getByRole('combobox', { name: 'Preset' })
@@ -607,7 +613,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const editedTransform = await coverPicker
     .getByRole('img', { name: 'Selected companion cover' })
     .evaluate((node) => node.style.transform)
-  await nextStep('Stat overrides')
+  await nextStep('Stats')
   const customSize = coverPicker.getByRole('combobox', { name: 'Size' })
   await expect(customSize).toHaveText('Tiny')
   await customSize.click()
@@ -617,13 +623,37 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     profileSize,
   )
   const customHp = coverPicker.getByRole('spinbutton', { name: 'Max HP', exact: true })
-  await expect(customHp).toHaveAttribute('placeholder', '1')
+  await expect(customHp).toHaveValue('1')
   await coverPicker.getByRole('spinbutton', { name: 'Armor Class', exact: true }).fill('12')
   await coverPicker.getByRole('spinbutton', { name: 'Walk (ft.)', exact: true }).fill('0')
   await customHp.fill('-1')
   await coverPicker.getByRole('button', { name: 'Next', exact: true }).click()
-  await expect(coverPicker.getByRole('heading', { name: 'Stat overrides' })).toBeVisible()
+  await expect(coverPicker.getByRole('heading', { name: 'Stats' })).toBeVisible()
   await customHp.fill('11')
+  const currentHp = coverPicker.getByRole('spinbutton', { name: 'Current HP' })
+  await expect(currentHp).toHaveValue('11')
+  await currentHp.fill('7')
+  await coverPicker.getByRole('spinbutton', { name: 'Temporary HP' }).fill('3')
+  const dexterity = coverPicker.getByRole('region', { name: 'Dexterity', exact: true })
+  await expect(dexterity.getByRole('spinbutton', { name: 'Score' })).toHaveValue('13')
+  await dexterity.getByRole('spinbutton', { name: 'Score' }).fill('14')
+  await dexterity.getByRole('spinbutton', { name: 'Save' }).fill('3')
+  const perception = coverPicker.getByRole('spinbutton', { name: 'Perception' })
+  await expect(perception).toHaveValue('3')
+  await perception.fill('5')
+  const senses = coverPicker.getByRole('textbox', { name: 'Senses', exact: true })
+  await expect(senses).toHaveValue('darkvision 120 ft.')
+  await senses.fill('darkvision 100 ft.')
+  await coverPicker.getByRole('textbox', { name: 'Condition immunities' }).fill('Poisoned')
+  await coverPicker.getByRole('textbox', { name: 'Challenge rating' }).fill('1/4')
+  const ruleset = coverPicker.getByRole('combobox', { name: 'Ruleset' })
+  await ruleset.click()
+  await page.getByRole('option', { name: '2024', exact: true }).click()
+  await coverPicker.getByRole('heading', { name: 'Stats', exact: true }).scrollIntoViewIfNeeded()
+  await page.screenshot({
+    path: testInfo.outputPath('companion-stats.png'),
+    animations: 'disabled',
+  })
   await nextStep('Actions & Traits')
   await coverPicker.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(customHp).toHaveValue('11')
@@ -647,6 +677,14 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     '11',
   )
   await expect(movement).toContainText('fly 60 ft.')
+  await expect(
+    sheet.getByText('Current HP', { exact: true }).locator('..').locator('dd'),
+  ).toHaveText('7')
+  await expect(
+    sheet.getByText('Temporary HP', { exact: true }).locator('..').locator('dd'),
+  ).toHaveText('3')
+  await expect(sheet).toContainText('Perception +5')
+  await expect(sheet).toContainText('darkvision 100 ft.')
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   const savedCharacter = async () =>
     ((await readPersistedCharacters(page)) as (typeof character)[]).find(
@@ -663,6 +701,17 @@ test('keeps companion rosters character-specific and prints saved edits in both 
       armorClass: 12,
       maxHp: 11,
       walkingSpeed: 0,
+      statistics: {
+        challenge: '1/4',
+        ruleset: '2024',
+        currentHp: 7,
+        temporaryHp: 3,
+        abilities: { dex: 14 },
+        saves: { dex: 3 },
+        skills: { perception: 5 },
+        senses: ['darkvision 100 ft.'],
+        conditionImmune: ['Poisoned'],
+      },
     })
   expect((await savedCharacter())?.classChoiceSelections).toEqual(character.classChoiceSelections)
   const manualId = (await savedCharacter())?.customCompanions?.[0]?.id
@@ -678,6 +727,8 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   expect(imported.customCompanions?.[0]?.preset).toBe('2014:owl')
   expect(imported.customCompanions?.[0]?.actions?.[0]?.name).toBe('Dust Burst')
   expect(imported.customCompanions?.[0]?.traits?.[0]?.name).toBe('Watchful')
+  expect(imported.customCompanions?.[0]?.statistics?.currentHp).toBe(7)
+  expect(imported.customCompanions?.[0]?.statistics?.skills).toEqual({ perception: 5 })
   expect(imported.companionCovers?.[`custom:${manualId}`]).toEqual(savedAssignment)
   await page.goto('/')
   await page.reload()
@@ -723,6 +774,8 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   expect(form.getTextField('Companion2__P4.AScomp.Comp.Desc.Name').getText()).toBe('Pebble')
   expect(form.getTextField('Companion2__P4.AScomp.Comp.Use.AC').getText()).toBe('12')
   expect(form.getTextField('Companion2__P4.AScomp.Comp.Use.HP.Max').getText()).toBe('11')
+  expect(form.getTextField('Companion2__P4.AScomp.Comp.Use.HP.Current').getText()).toBe('7')
+  expect(form.getTextField('Companion2__P4.AScomp.Comp.Use.HP.Temp').getText()).toBe('3')
   const printedManualNotes = form.getTextField('Companion2__P4.AScomp.Cnote.Left').getText()
   expect(printedManualNotes).toContain('Companion type: Pet')
   expect(printedManualNotes).toContain('Made from river stones.')
@@ -774,10 +827,13 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   expect(officialForm.getTextField('Companion2__Attacks.3').getText()).toContain('Talons')
   expect(officialForm.getTextField('Companion2__Attacks.3').getText()).toContain('Dust Burst')
   expect(officialForm.getTextField('Companion2__Feats & Traits').getText()).toContain('Watchful')
-  expect(officialForm.getTextField('Companion2__passive wisdom (perception)').getText()).toBe('13')
+  expect(officialForm.getTextField('Companion2__passive wisdom (perception)').getText()).toBe('15')
+  expect(officialForm.getCheckBox('Companion2__irv.2.7.1').isChecked()).toBe(true)
   expect(officialForm.getTextField('Companion2__Attacks.0.0.2').getText()).toBe('1 slashing')
   expect(officialForm.getTextField('Companion2__AC').getText()).toBe('12')
   expect(officialForm.getTextField('Companion2__MAX HP').getText()).toBe('11')
+  expect(officialForm.getTextField('Companion2__current hit points').getText()).toBe('7')
+  expect(officialForm.getTextField('Companion2__temporary hit points').getText()).toBe('3')
   expect(officialForm.getTextField('Companion2__personality').getText()).toBe(
     'Companion type: Pet\n\nMade from river stones.',
   )
@@ -911,7 +967,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     'src',
     /\/horse\.webp$/,
   )
-  await nextStep('Stat overrides')
+  await nextStep('Stats')
   await nextStep('Actions & Traits')
   await finishEdit('River Wren')
   await expect(familiarCard.locator('img')).toHaveAttribute('src', /\/horse\.webp$/)
@@ -967,7 +1023,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   )
   await editRole('NPC Companion')
   await coverPicker.getByRole('button', { name: 'Traveler', exact: true }).click()
-  await nextStep('Stat overrides')
+  await nextStep('Stats')
   await editNotes.fill('Travels quietly.')
   await nextStep('Actions & Traits')
   await finishEdit('Ash')
@@ -978,7 +1034,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(sheet).toContainText('Spear')
   await editCard('Ash').press('Enter')
   await coverPicker.getByRole('button', { name: 'Dog', exact: true }).click()
-  await nextStep('Stat overrides')
+  await nextStep('Stats')
   await nextStep('Actions & Traits')
   await finishEdit('Ash')
   await expect(npcCard.locator('img')).toHaveAttribute('src', /\/dog\.webp$/)
