@@ -116,7 +116,7 @@ export function AppHeader() {
   return (
     <TooltipProvider delayDuration={300}>
       <header className="@container app-drag shrink-0 bg-workspace-canvas">
-        <div className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3 @min-[48rem]:grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)]">
+        <div className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3 @3xl:grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)]">
           <div className="flex min-w-0 items-center gap-3">
             {PageIcon && <PageIcon className="size-7 shrink-0 text-primary" weight="fill" />}
             <h1 className="truncate text-[length:var(--font-size-page-title)] font-semibold leading-[var(--line-height-page-title)] tracking-tight">
@@ -124,7 +124,7 @@ export function AppHeader() {
             </h1>
           </div>
 
-          <div className="app-no-drag order-last col-span-2 flex min-w-0 items-center justify-center empty:hidden @min-[48rem]:order-none @min-[48rem]:col-span-1">
+          <div className="app-no-drag order-last col-span-2 flex min-w-0 items-center justify-center empty:hidden @3xl:order-none @3xl:col-span-1">
             {activeCharacter && pageDetails?.[0] !== '/build/overview' && (
               <div className="flex min-w-0 items-center gap-3 py-1">
                 <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted text-base font-semibold text-muted-foreground">
@@ -164,7 +164,7 @@ export function AppHeader() {
             )}
           </div>
 
-          <div className="app-no-drag flex h-full min-w-0 items-center justify-end gap-2 @min-[48rem]:col-start-3 @min-[48rem]:row-start-1">
+          <div className="app-no-drag flex h-full min-w-0 items-center justify-end gap-2 @3xl:col-start-3 @3xl:row-start-1">
             {showLevelUp && (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -179,7 +179,7 @@ export function AppHeader() {
                     onClick={() => setLevelUpCharacterId(activeCharacter?.id)}
                   >
                     <TrendUp />
-                    <span className="hidden @min-[48rem]:inline">Level up</span>
+                    <span className="hidden @3xl:inline">Level up</span>
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent>Level up character</TooltipContent>
@@ -201,7 +201,7 @@ export function AppHeader() {
                   onClick={handleSave}
                 >
                   <FloppyDisk />
-                  <span className="hidden @min-[48rem]:inline">Save character</span>
+                  <span className="hidden @3xl:inline">Save character</span>
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
