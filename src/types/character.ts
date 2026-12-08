@@ -2,6 +2,7 @@ import type { ProvenanceLedger } from '@/lib/provenance/types'
 import type { CompanionCoverAssignment } from '@/lib/schema/companionCoverIds'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import type {
+  CompanionPresetRuleEdits,
   ManualCompanionStatistics,
   ManualCompanionType,
 } from '@/lib/schema/customCompanionSchema'
@@ -175,6 +176,7 @@ export interface CharacterCustomCompanion {
   statistics?: ManualCompanionStatistics
   actions?: CompanionRuleEntry[]
   traits?: CompanionRuleEntry[]
+  presetRuleEdits?: CompanionPresetRuleEdits
 }
 
 export interface CompanionRuleEntry {

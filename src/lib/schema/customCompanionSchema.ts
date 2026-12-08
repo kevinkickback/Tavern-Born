@@ -76,15 +76,39 @@ const manualCompanionStatistics = z.strictObject({
 
 export type ManualCompanionStatistics = z.infer<typeof manualCompanionStatistics>
 
+const companionRuleSchema = z.strictObject({
+  name: z.string().trim().min(1).max(COMPANION_RULE_NAME_MAX_LENGTH),
+  description: z.string().trim().min(1).max(COMPANION_RULE_DESCRIPTION_MAX_LENGTH),
+})
+
 const companionRulesSchema = z
-  .array(
-    z.strictObject({
-      name: z.string().trim().min(1).max(COMPANION_RULE_NAME_MAX_LENGTH),
-      description: z.string().trim().min(1).max(COMPANION_RULE_DESCRIPTION_MAX_LENGTH),
-    }),
-  )
+  .array(companionRuleSchema)
   .max(MAX_COMPANION_RULES_PER_SECTION)
   .optional()
+
+const companionPresetRuleChange = z.strictObject({
+  originalName: companionRuleSchema.shape.name,
+  replacement: companionRuleSchema.nullable(),
+})
+const companionPresetRuleChanges = z
+  .array(companionPresetRuleChange)
+  .max(MAX_COMPANION_RULES_PER_SECTION)
+  .refine(
+    (changes) => new Set(changes.map(({ originalName }) => originalName)).size === changes.length,
+    {
+      message: 'A preset rule can only be changed once per section.',
+    },
+  )
+  .optional()
+
+const companionPresetRuleEdits = z.strictObject({
+  preset: z.custom<CompanionPresetId>(isCompanionPresetId, 'Unknown companion preset.'),
+  actions: companionPresetRuleChanges,
+  traits: companionPresetRuleChanges,
+})
+
+export type CompanionPresetRuleEdit = z.infer<typeof companionPresetRuleChange>
+export type CompanionPresetRuleEdits = z.infer<typeof companionPresetRuleEdits>
 
 export const customCompanionSchema = z
   .strictObject({
@@ -103,6 +127,7 @@ export const customCompanionSchema = z
     statistics: manualCompanionStatistics.optional(),
     actions: companionRulesSchema,
     traits: companionRulesSchema,
+    presetRuleEdits: companionPresetRuleEdits.optional(),
   })
   .refine(
     ({ companionType, creatureType }) => companionType !== undefined || creatureType !== undefined,

@@ -6,6 +6,7 @@ import type { Character, CharacterCompanionDetails } from '@/types/character'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { getClassChoiceOptionKey, getFeatureOwnerKey } from './classChoiceIdentity'
 import { getCompanionPreset } from './companionPresets'
+import { applyManualCompanionRules } from './companionRules'
 import { getCompanionSelectionStates, isRegisteredCompanionSelection } from './companionSelections'
 import { applyManualCompanionStats } from './manualCompanionStats'
 import { getRangerCompanion } from './rangerCompanion'
@@ -58,7 +59,7 @@ function getCustomCompanionRows(character: Pick<Character, 'customCompanions' | 
   return (character.customCompanions ?? []).map((custom) => {
     const preset = custom.preset ? getCompanionPreset(custom.preset) : undefined
     const base = preset?.creature
-    const creature = applyManualCompanionStats(
+    const stats = applyManualCompanionStats(
       {
         ...base,
         name: base?.name ?? custom.name,
@@ -70,21 +71,10 @@ function getCustomCompanionRows(character: Pick<Character, 'customCompanions' | 
         ...(custom.walkingSpeed != null && {
           speed: { ...base?.speed, walk: custom.walkingSpeed },
         }),
-        ...(custom.actions?.length && {
-          action: [
-            ...(base?.action ?? []),
-            ...custom.actions.map(({ name, description }) => ({ name, entries: [description] })),
-          ],
-        }),
-        ...(custom.traits?.length && {
-          trait: [
-            ...(base?.trait ?? []),
-            ...custom.traits.map(({ name, description }) => ({ name, entries: [description] })),
-          ],
-        }),
       },
       custom,
     )
+    const creature = applyManualCompanionRules(stats, custom)
     return {
       kind: 'manual' as const,
       id: `custom:${custom.id}`,

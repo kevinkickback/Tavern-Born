@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -8,23 +7,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { WorkspacePaneHeader } from '@/components/workspace/WorkspacePaneHeader'
 import { ABILITY_CATALOG_FALLBACK, SKILL_CATALOG_FALLBACK } from '@/lib/5etools/rulesetMetadata'
 import { formatModifier } from '@/lib/calculations/abilityScores'
 import { getAbilityModifier } from '@/lib/calculations/gameRules'
 import type { CompanionStatDraft } from '@/lib/character/manualCompanionStats'
 import { COMPANION_LIST_FIELDS, COMPANION_MOVEMENT_MODES } from '@/lib/schema/customCompanionSchema'
 import type { CharacterCustomCompanion } from '@/types/character'
+import { CompanionEditorSection as StatsSection } from './CompanionEditorSection'
 import { CompanionSizeField } from './CustomCompanionForms'
-
-function StatsSection({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section aria-label={title} className="companion-stat-section">
-      <WorkspacePaneHeader title={title} />
-      <div className="companion-stat-section-body">{children}</div>
-    </section>
-  )
-}
 
 function titleCase(value: string) {
   return value.replace(/(^| )\p{L}/gu, (letter) => letter.toUpperCase())

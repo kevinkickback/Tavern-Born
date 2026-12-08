@@ -1,4 +1,4 @@
-import { PencilSimple, Plus, Trash } from '@phosphor-icons/react'
+import { PencilSimple, Plus } from '@phosphor-icons/react'
 import { type FormEvent, type Ref, useId, useRef, useState } from 'react'
 import { WizardNavigation } from '@/components/character/wizard/WizardNavigation'
 import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
@@ -31,6 +31,7 @@ import {
   updateCompanionDetails,
 } from '@/lib/character/companionDetails'
 import { getCompanionPreset, getCompanionPresetOptions } from '@/lib/character/companionPresets'
+import { type CompanionRuleSection, changePresetRule } from '@/lib/character/companionRules'
 import {
   initialManualStatDraft,
   manualStatDefaults,
@@ -43,12 +44,10 @@ import {
   COMPANION_NOTES_MAX_LENGTH,
 } from '@/lib/schema/companionTextLimits'
 import {
-  COMPANION_RULE_DESCRIPTION_MAX_LENGTH,
-  COMPANION_RULE_NAME_MAX_LENGTH,
+  type CompanionPresetRuleEdits,
   customCompanionSchema,
   getSelectableManualCompanionType,
   MANUAL_COMPANION_TYPES,
-  MAX_COMPANION_RULES_PER_SECTION,
   MAX_CUSTOM_COMPANIONS,
   type SelectableManualCompanionType,
 } from '@/lib/schema/customCompanionSchema'
@@ -58,6 +57,11 @@ import type { Character, CompanionRuleEntry } from '@/types/character'
 import { CompanionCoverOptions } from './CompanionCoverPicker'
 import { CompanionCoverPreview } from './CompanionCoverPreview'
 import { CompanionPresetStatistics } from './CompanionPresetStatistics'
+import {
+  CompanionRulesEditor,
+  createCompanionRuleDraft,
+  serializeCompanionRules,
+} from './CompanionRulesEditor'
 import { CompanionStatsFields } from './CompanionStatsFields'
 import { CompanionTypeField } from './CustomCompanionForms'
 import {
@@ -81,124 +85,6 @@ const typeStep = { id: 'type', label: 'Type' }
 const statsStep = { id: 'stats', label: 'Stats' }
 const notesStep = { id: 'notes', label: 'Notes' }
 const rulesStep = { id: 'rules', label: 'Actions & Traits' }
-
-type RuleDraft = CompanionRuleEntry & { key: string }
-
-function makeRuleDraft(entry: CompanionRuleEntry = { name: '', description: '' }): RuleDraft {
-  return { ...entry, key: crypto.randomUUID() }
-}
-
-function saveRules(drafts: RuleDraft[], initial?: CompanionRuleEntry[]) {
-  return drafts.length || initial?.length === 0
-    ? drafts.map(({ name, description }) => ({ name, description }))
-    : undefined
-}
-
-function CompanionRuleEditor({
-  label,
-  plural,
-  inherited,
-  drafts,
-  onChange,
-}: {
-  label: string
-  plural: string
-  inherited?: Array<{ name?: string }>
-  drafts: RuleDraft[]
-  onChange: (next: RuleDraft[]) => void
-}) {
-  const id = useId()
-  const list = useRef<HTMLDivElement>(null)
-  const add = useRef<HTMLButtonElement>(null)
-  const inheritedNames = inherited?.flatMap(({ name }) => (name ? [name] : []))
-
-  function addRule() {
-    onChange([...drafts, makeRuleDraft()])
-    requestAnimationFrame(() =>
-      list.current?.querySelector<HTMLInputElement>('fieldset:last-child input')?.focus(),
-    )
-  }
-
-  return (
-    <section aria-labelledby={id} className="space-y-3">
-      <h4 id={id} className="text-lg font-semibold">
-        {plural}
-      </h4>
-      {!!inheritedNames?.length && (
-        <p className="text-sm text-muted-foreground">
-          From the preset · {inheritedNames.join(', ')}
-        </p>
-      )}
-      <div ref={list} className="space-y-3">
-        {drafts.map((draft, index) => (
-          <fieldset key={draft.key} className="space-y-3 rounded-md border border-border px-3 pb-3">
-            <legend className="px-1 text-sm font-semibold">
-              {label} {index + 1}
-            </legend>
-            <div className="flex items-end gap-2">
-              <div className="min-w-0 flex-1 space-y-2">
-                <Label htmlFor={`${draft.key}-name`}>{label} name</Label>
-                <Input
-                  id={`${draft.key}-name`}
-                  required
-                  maxLength={COMPANION_RULE_NAME_MAX_LENGTH}
-                  value={draft.name}
-                  onChange={(event) =>
-                    onChange(
-                      drafts.map((entry) =>
-                        entry.key === draft.key ? { ...entry, name: event.target.value } : entry,
-                      ),
-                    )
-                  }
-                />
-              </div>
-              <Button
-                type="button"
-                size="icon"
-                variant="outline"
-                aria-label={`Remove ${label.toLowerCase()} ${index + 1}`}
-                onClick={() => {
-                  onChange(drafts.filter(({ key }) => key !== draft.key))
-                  requestAnimationFrame(() => add.current?.focus())
-                }}
-              >
-                <Trash aria-hidden />
-              </Button>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={`${draft.key}-description`}>{label} description</Label>
-              <Textarea
-                id={`${draft.key}-description`}
-                required
-                maxLength={COMPANION_RULE_DESCRIPTION_MAX_LENGTH}
-                value={draft.description}
-                onChange={(event) =>
-                  onChange(
-                    drafts.map((entry) =>
-                      entry.key === draft.key
-                        ? { ...entry, description: event.target.value }
-                        : entry,
-                    ),
-                  )
-                }
-              />
-            </div>
-          </fieldset>
-        ))}
-      </div>
-      <Button
-        ref={add}
-        type="button"
-        variant="outline"
-        disabled={drafts.length >= MAX_COMPANION_RULES_PER_SECTION}
-        onClick={addRule}
-      >
-        <Plus aria-hidden />
-        Add {label.toLowerCase()}
-      </Button>
-    </section>
-  )
-}
 
 export function CompanionSetupDialog({
   character,
@@ -306,8 +192,15 @@ function CompanionSetupForm({
   const [initialStats] = useState(() => initialManualStatDraft(manual))
   const [statDraft, setStatDraft] = useState(initialStats)
   const [presetId, setPresetId] = useState<CompanionPresetId | undefined>(manual?.preset)
-  const [actions, setActions] = useState(() => (manual?.actions ?? []).map(makeRuleDraft))
-  const [traits, setTraits] = useState(() => (manual?.traits ?? []).map(makeRuleDraft))
+  const [actions, setActions] = useState(() =>
+    (manual?.actions ?? []).map(createCompanionRuleDraft),
+  )
+  const [traits, setTraits] = useState(() => (manual?.traits ?? []).map(createCompanionRuleDraft))
+  const [ruleEditsByPreset, setRuleEditsByPreset] = useState<
+    Partial<Record<CompanionPresetId, CompanionPresetRuleEdits>>
+  >(() =>
+    manual?.presetRuleEdits ? { [manual.presetRuleEdits.preset]: manual.presetRuleEdits } : {},
+  )
   const [step, setStep] = useState(1)
   const [error, setError] = useState('')
   const body = useRef<HTMLDivElement>(null)
@@ -339,6 +232,12 @@ function CompanionSetupForm({
       ? '2014'
       : '2024'
     : character.originSystem
+  const currentRuleEdits = presetId && ruleEditsByPreset[presetId]
+  const exampleRuleset = presetId
+    ? presetRuleset
+    : statDraft.ruleset === '2014' || statDraft.ruleset === '2024'
+      ? statDraft.ruleset
+      : character.originSystem
   const subtitle =
     companion && companion.kind !== 'manual'
       ? [companion.label, companion.source].filter(Boolean).join(' · ')
@@ -354,6 +253,23 @@ function CompanionSetupForm({
     ) {
       setPresetId(undefined)
     }
+  }
+
+  function editPresetRule(
+    section: CompanionRuleSection,
+    original: CompanionRuleEntry,
+    replacement: CompanionRuleEntry | null,
+  ) {
+    if (!presetId) return
+    setRuleEditsByPreset((allEdits) => {
+      const previous = allEdits[presetId]
+      const next = changePresetRule(previous?.[section] ?? [], original, replacement)
+      const updated = { ...previous, preset: presetId, [section]: next.length ? next : undefined }
+      return {
+        ...allEdits,
+        [presetId]: updated.actions?.length || updated.traits?.length ? updated : undefined,
+      }
+    })
   }
 
   function goToStep(next: number) {
@@ -404,8 +320,9 @@ function CompanionSetupForm({
         companionType: type,
         preset: presetId,
         ...(statDraft !== initialStats && readManualStatDraft(statDraft, manual?.statistics)),
-        actions: saveRules(actions, manual?.actions),
-        traits: saveRules(traits, manual?.traits),
+        actions: serializeCompanionRules(actions, manual?.actions),
+        traits: serializeCompanionRules(traits, manual?.traits),
+        presetRuleEdits: currentRuleEdits,
       })
       if (!result.success) {
         setError('Check the companion’s profile, statistics, actions, and traits.')
@@ -594,7 +511,7 @@ function CompanionSetupForm({
           </fieldset>
         )}
         {active === 'rules' && (
-          <div className="companion-edit-fields">
+          <div className="companion-edit-fields companion-edit-stats">
             <h3
               data-active-step-heading
               tabIndex={-1}
@@ -602,23 +519,30 @@ function CompanionSetupForm({
             >
               Actions &amp; Traits
             </h3>
-            <p className="text-sm text-muted-foreground">
-              Add entries to the companion’s stat block. Preset entries are included automatically.
-            </p>
-            <CompanionRuleEditor
-              label="Action"
-              plural="Actions"
-              inherited={baseline?.action}
-              drafts={actions}
-              onChange={setActions}
-            />
-            <CompanionRuleEditor
-              label="Trait"
-              plural="Traits"
-              inherited={baseline?.trait}
-              drafts={traits}
-              onChange={setTraits}
-            />
+            <div className="companion-stat-pair">
+              <CompanionRulesEditor
+                section="actions"
+                edition={exampleRuleset}
+                creature={baseline}
+                changes={currentRuleEdits?.actions}
+                drafts={actions}
+                onChangeDrafts={setActions}
+                onChangePreset={(original, replacement) =>
+                  editPresetRule('actions', original, replacement)
+                }
+              />
+              <CompanionRulesEditor
+                section="traits"
+                edition={exampleRuleset}
+                creature={baseline}
+                changes={currentRuleEdits?.traits}
+                drafts={traits}
+                onChangeDrafts={setTraits}
+                onChangePreset={(original, replacement) =>
+                  editPresetRule('traits', original, replacement)
+                }
+              />
+            </div>
           </div>
         )}
       </div>

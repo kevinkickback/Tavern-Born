@@ -16,6 +16,40 @@ import {
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 describe('characterPersistenceSchema', () => {
+  test('scopes companion rule replacements and explicit removals to the exact preset', () => {
+    const character = makeCharacterFixture()
+    const wolf = {
+      id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+      name: 'Ash',
+      size: 'M',
+      companionType: 'pet',
+      preset: '2024:wolf',
+      actions: [{ name: 'Bite', description: 'A second, independently authored bite.' }],
+      presetRuleEdits: {
+        preset: '2024:wolf',
+        actions: [{ originalName: 'Bite', replacement: null }],
+        traits: [{ originalName: 'Pack Tactics', replacement: null }],
+      },
+    }
+    const saved = characterPersistenceSchema.parse({ ...character, customCompanions: [wolf] })
+    const [row] = getCharacterCompanionRoster(saved, [], undefined).managed
+    expect(row?.creature?.action).toEqual([
+      {
+        name: 'Bite',
+        entries: ['A second, independently authored bite.'],
+      },
+    ])
+    expect(row?.creature?.trait).toEqual([])
+
+    const changedPreset = characterPersistenceSchema.parse({
+      ...character,
+      customCompanions: [{ ...wolf, preset: '2014:wolf' }],
+    })
+    const [older] = getCharacterCompanionRoster(changedPreset, [], undefined).managed
+    expect(older?.creature?.action?.map(({ name }) => name)).toEqual(['Bite', 'Bite'])
+    expect(older?.creature?.trait?.map(({ name }) => name)).toContain('Pack Tactics')
+  })
+
   test('keeps imported conditional defense entries intact when updating another companion stat', () => {
     const character = makeCharacterFixture()
     const [companion] = characterPersistenceSchema.parse({

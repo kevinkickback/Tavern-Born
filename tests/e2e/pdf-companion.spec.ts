@@ -527,11 +527,18 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const previewCardBounds = await coverPreview.locator('../..').boundingBox()
   await nextStep('Stats', setup)
   await nextStep('Actions & Traits', setup)
+  const talonsTag = '{@atk mw} {@hit 3} to hit, reach 5 ft., one target. {@h}1 slashing damage.'
+  await expect(
+    setup
+      .getByRole('group', { name: 'Preset action: Talons' })
+      .getByRole('textbox', { name: 'Description' }),
+  ).toHaveValue(talonsTag)
   await setup.getByRole('button', { name: 'Add action' }).click()
-  await expect(setup.getByRole('textbox', { name: 'Action name' })).toBeFocused()
-  await setup.getByRole('textbox', { name: 'Action name' }).fill('Dust Cloud')
-  await setup
-    .getByRole('textbox', { name: 'Action description' })
+  const dustCloud = setup.getByRole('group', { name: /^Custom action/ })
+  await expect(dustCloud.getByRole('textbox', { name: 'Action name' })).toBeFocused()
+  await dustCloud.getByRole('textbox', { name: 'Action name' }).fill('Dust Cloud')
+  await dustCloud
+    .getByRole('textbox', { name: 'Description' })
     .fill('Scatters dust with a flap of its wings.')
   await setup.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(setup).toBeHidden()
@@ -658,21 +665,56 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await coverPicker.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(customHp).toHaveValue('11')
   await nextStep('Actions & Traits')
-  const actionName = coverPicker.getByRole('textbox', { name: 'Action name' })
+  const editedTalons = coverPicker.getByRole('group', { name: 'Preset action: Talons' })
+  await editedTalons.getByRole('textbox', { name: 'Action name' }).fill('Hooked Talons')
+  await editedTalons
+    .getByRole('textbox', { name: 'Description' })
+    .fill(talonsTag.replace('{@hit 3}', '{@hit 4}'))
+  await coverPicker
+    .getByRole('button', { name: 'Remove Keen Hearing and Sight', exact: true })
+    .click()
+  const actionsPanel = coverPicker.getByRole('region', { name: 'Actions', exact: true })
+  const traitsPanel = coverPicker.getByRole('region', { name: 'Traits', exact: true })
+  const actionName = actionsPanel
+    .getByRole('group', { name: /^Custom action/ })
+    .getByRole('textbox', { name: 'Action name' })
   await expect(actionName).toHaveValue('Dust Cloud')
   await actionName.fill('Dust Burst')
   await coverPicker.getByRole('button', { name: 'Add trait' }).click()
-  await coverPicker.getByRole('textbox', { name: 'Trait name' }).fill('Watchful')
-  await coverPicker
-    .getByRole('textbox', { name: 'Trait description' })
+  const watchful = traitsPanel.getByRole('group', { name: /^Custom trait/ })
+  await watchful.getByRole('textbox', { name: 'Trait name' }).fill('Watchful')
+  await watchful
+    .getByRole('textbox', { name: 'Description' })
     .fill(
       'You can add your proficiency bonus to any ability check or saving throw in our house rules.',
     )
+  await actionsPanel.getByRole('combobox', { name: 'Action preset' }).click()
+  await page.getByRole('option', { name: /Multiattack.*Scout.*SRD 5.1/ }).click()
+  await actionsPanel.getByRole('button', { name: 'Insert preset', exact: true }).click()
+  await traitsPanel.getByRole('combobox', { name: 'Trait preset' }).click()
+  await page.getByRole('option', { name: /Pack Tactics.*Wolf.*SRD 5.1/ }).click()
+  await traitsPanel.getByRole('button', { name: 'Insert preset', exact: true }).click()
+  await traitsPanel.getByRole('button', { name: 'Pack Tactics', exact: true }).hover()
+  await expect(
+    page
+      .getByRole('dialog', { name: 'Pack Tactics preview', exact: true })
+      .getByRole('button', { name: 'incapacitated', exact: true }),
+  ).toBeVisible()
+  await coverPicker
+    .getByRole('heading', { name: 'Actions & Traits', exact: true })
+    .scrollIntoViewIfNeeded()
+  await page.screenshot({
+    path: testInfo.outputPath('companion-actions-traits.png'),
+    animations: 'disabled',
+  })
   await finishEdit('Pebble')
   await expect(roster.getByRole('button', { name: /Pebble.*Pet.*Manual/ })).toBeVisible()
   await expect(sheet.getByRole('heading', { name: 'Pebble', exact: true })).toBeVisible()
   await expect(sheet.getByText('Flyby', { exact: true })).toBeVisible()
   await expect(sheet.getByText('Watchful', { exact: true })).toBeVisible()
+  await expect(sheet.getByText('Keen Hearing and Sight', { exact: true })).toHaveCount(0)
+  await expect(sheet.getByText('Hooked Talons', { exact: true })).toBeVisible()
+  await expect(sheet.getByText('Pack Tactics', { exact: true })).toBeVisible()
   await expect(sheet.getByText('Max HP', { exact: true }).locator('..').locator('dd')).toHaveText(
     '11',
   )
@@ -727,6 +769,19 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   expect(imported.customCompanions?.[0]?.preset).toBe('2014:owl')
   expect(imported.customCompanions?.[0]?.actions?.[0]?.name).toBe('Dust Burst')
   expect(imported.customCompanions?.[0]?.traits?.[0]?.name).toBe('Watchful')
+  expect(imported.customCompanions?.[0]?.presetRuleEdits).toEqual({
+    preset: '2014:owl',
+    actions: [
+      {
+        originalName: 'Talons',
+        replacement: {
+          name: 'Hooked Talons',
+          description: talonsTag.replace('{@hit 3}', '{@hit 4}'),
+        },
+      },
+    ],
+    traits: [{ originalName: 'Keen Hearing and Sight', replacement: null }],
+  })
   expect(imported.customCompanions?.[0]?.statistics?.currentHp).toBe(7)
   expect(imported.customCompanions?.[0]?.statistics?.skills).toEqual({ perception: 5 })
   expect(imported.companionCovers?.[`custom:${manualId}`]).toEqual(savedAssignment)
@@ -824,9 +879,16 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   expect(officialForm.getTextField('Companion1__Attacks.3').getText()).toContain('Maul')
   expect(officialForm.getTextField('Companion2__companion name').getText()).toBe('Pebble')
   expect(officialForm.getTextField('Companion2__companion.0.0').getText()).toBe('Owl')
-  expect(officialForm.getTextField('Companion2__Attacks.3').getText()).toContain('Talons')
+  expect(officialForm.getTextField('Companion2__Attacks.3').getText()).toContain('Hooked Talons')
   expect(officialForm.getTextField('Companion2__Attacks.3').getText()).toContain('Dust Burst')
+  expect(officialForm.getTextField('Companion2__Attacks.3').getText()).toContain('Multiattack')
   expect(officialForm.getTextField('Companion2__Feats & Traits').getText()).toContain('Watchful')
+  expect(officialForm.getTextField('Companion2__Feats & Traits').getText()).toContain(
+    'Pack Tactics',
+  )
+  expect(officialForm.getTextField('Companion2__Feats & Traits').getText()).not.toContain(
+    'Keen Hearing and Sight',
+  )
   expect(officialForm.getTextField('Companion2__passive wisdom (perception)').getText()).toBe('15')
   expect(officialForm.getCheckBox('Companion2__irv.2.7.1').isChecked()).toBe(true)
   expect(officialForm.getTextField('Companion2__Attacks.0.0.2').getText()).toBe('1 slashing')

@@ -157,6 +157,22 @@
     @apply space-y-3 p-3 sm:p-4;
   }
 
+  .companion-rule-toolbar {
+    @apply flex flex-wrap items-center gap-2;
+  }
+
+  .companion-rule-preset {
+    @apply min-w-0 grow;
+  }
+
+  .companion-rule-entry {
+    @apply min-w-0 space-y-3 rounded-md border border-border bg-surface-raised px-3 pb-3;
+
+    legend {
+      @apply max-w-full px-1 text-sm font-semibold text-muted-foreground;
+    }
+  }
+
   .companion-stat-pair,
   .companion-stat-inputs,
   .companion-stat-movement,
