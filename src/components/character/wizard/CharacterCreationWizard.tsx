@@ -110,6 +110,7 @@ import { sameWizardValue } from './wizardState'
 interface CharacterCreationWizardProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  getReturnFocusTarget?: () => HTMLElement | null
 }
 
 const STEP_COMPONENTS = {
@@ -156,7 +157,9 @@ function originForm(data: CharacterWizardData) {
 export function CharacterCreationWizard({
   open: requestedOpen,
   onOpenChange,
+  getReturnFocusTarget,
 }: CharacterCreationWizardProps) {
+  const dialogTitle = useRef<HTMLHeadingElement>(null)
   const activating = useGameDataStore((state) => state.isCatalogActivating)
   const protectCatalog = useGameDataStore((state) => state.protectCatalog)
   const open = requestedOpen && !activating
@@ -725,6 +728,18 @@ export function CharacterCreationWizard({
       <DialogContent
         aria-describedby={undefined}
         viewportPortalHostRef={setPortalHost}
+        onOpenAutoFocus={(event) => {
+          const title = dialogTitle.current
+          if (!title) return
+          event.preventDefault()
+          title.focus({ preventScroll: true })
+        }}
+        onCloseAutoFocus={(event) => {
+          const target = getReturnFocusTarget?.()
+          if (!target?.isConnected) return
+          event.preventDefault()
+          target.focus({ preventScroll: true })
+        }}
         onPointerDownOutside={(event) => event.preventDefault()}
         onEscapeKeyDown={(event) => {
           // The dialog sees Escape before an inline selector can cancel its edit.
@@ -736,7 +751,13 @@ export function CharacterCreationWizard({
         className="character-wizard-modal flex flex-col gap-0 overflow-hidden border-border bg-workspace-detail p-0 [&_[data-slot=dialog-close]]:right-3 [&_[data-slot=dialog-close]]:top-3 [&_[data-slot=dialog-close]]:z-20 [&_[data-slot=dialog-close]]:flex [&_[data-slot=dialog-close]]:size-8 [&_[data-slot=dialog-close]]:items-center [&_[data-slot=dialog-close]]:justify-center [&_[data-slot=dialog-close]]:border [&_[data-slot=dialog-close]]:border-border [&_[data-slot=dialog-close]]:bg-workspace-pane"
       >
         <header className="flex h-14 shrink-0 items-center border-b border-border bg-workspace-canvas px-4 pr-14 sm:px-6">
-          <DialogTitle className="text-sm font-semibold">Create new character</DialogTitle>
+          <DialogTitle
+            ref={dialogTitle}
+            tabIndex={-1}
+            className="text-sm font-semibold outline-none"
+          >
+            Create new character
+          </DialogTitle>
         </header>
         <div
           key={stepId}

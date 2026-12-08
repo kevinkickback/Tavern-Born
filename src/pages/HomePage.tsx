@@ -11,7 +11,16 @@ import {
   Users,
   WarningCircle,
 } from '@phosphor-icons/react'
-import { useCallback, useContext, useId, useLayoutEffect, useMemo, useState } from 'react'
+import {
+  type MouseEvent,
+  useCallback,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -302,6 +311,8 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const favoriteCharacterIds = useAppPreferencesStore((state) => state.favoriteCharacterIds)
   const favorites = useMemo(() => new Set(favoriteCharacterIds), [favoriteCharacterIds])
   const [showCreateWizard, setShowCreateWizard] = useState(false)
+  const createWizardTrigger = useRef<HTMLButtonElement>(null)
+  const characterSearch = useRef<HTMLInputElement>(null)
   const [pendingChange, setPendingChange] = useState<PendingCharacterChange | null>(null)
   const changeOpen = pendingChange !== null
   const isChangePending = isLibraryPending || isDiscardPending
@@ -414,7 +425,13 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
     [activeCharacterId, hasUnsavedChanges, rememberTrigger, requestOpen],
   )
 
-  const requestCreate = () => {
+  const getCreateWizardReturnFocus = () => {
+    const trigger = createWizardTrigger.current
+    return trigger?.isConnected && !trigger.disabled ? trigger : characterSearch.current
+  }
+
+  const requestCreate = (event: MouseEvent<HTMLButtonElement>) => {
+    createWizardTrigger.current = event.currentTarget
     const state = useCharacterStore.getState()
     if (state.hasUnsavedChanges()) {
       rememberTrigger()
@@ -766,6 +783,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
           <div className="relative min-w-44 flex-1">
             <MagnifyingGlass className="pointer-events-none absolute left-3 top-1/2 size-[18px] -translate-y-1/2 text-foreground/65" />
             <Input
+              ref={characterSearch}
               type="search"
               aria-label="Search characters"
               placeholder="Search characters"
@@ -945,7 +963,11 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
         )}
       </WorkspaceBody>
 
-      <CharacterCreationWizard open={showCreateWizard} onOpenChange={setShowCreateWizard} />
+      <CharacterCreationWizard
+        open={showCreateWizard}
+        onOpenChange={setShowCreateWizard}
+        getReturnFocusTarget={getCreateWizardReturnFocus}
+      />
       {showCompatibilityDialog && (
         <UnsupportedCharactersDialog
           count={unsupportedCharacters.length}

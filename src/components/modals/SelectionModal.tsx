@@ -542,6 +542,7 @@ function SelectionModalInner<T>({
         {filterSections.length > 0 && (
           <div
             className="flex-shrink-0 overflow-y-auto border-r border-border bg-workspace-pane transition-[width,opacity] duration-200 ease-out"
+            inert={!sidebarOpen}
             style={{
               width: sidebarOpen ? '15rem' : 0,
               opacity: sidebarOpen ? 1 : 0,
