@@ -73,7 +73,10 @@ describe('CharacterCard', () => {
     expect(onLoad).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('heading', { name: 'Accessible Hero' }))
-    expect(onLoad).toHaveBeenCalledWith('card-actions')
+    expect(onLoad).toHaveBeenCalledWith(
+      'card-actions',
+      screen.getByRole('button', { name: /^Accessible Hero$/ }),
+    )
   })
 
   test('selection mode replaces actions with a named checkbox and routes card clicks to selection', async () => {

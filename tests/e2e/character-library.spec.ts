@@ -340,6 +340,13 @@ test('Grid cards receive focus before Favorite and activate the character with E
   await page.keyboard.press('Escape')
   await expect(open).toBeFocused()
 
+  // Assistive technology can invoke the card while DOM focus is still on another control.
+  await page.getByRole('searchbox', { name: 'Search characters' }).focus()
+  await open.dispatchEvent('click')
+  await expect(warning).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(open).toBeFocused()
+
   await page.keyboard.press('Enter')
   await warning.getByRole('button', { name: 'Open with limited access' }).press('Enter')
   await expect(page.locator('header').getByText('Alpha Hero', { exact: true })).toBeVisible()

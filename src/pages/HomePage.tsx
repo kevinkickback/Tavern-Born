@@ -144,7 +144,7 @@ interface CharacterListRowProps {
   isActive: boolean
   selectionMode: boolean
   isSelected: boolean
-  onLoad: (id: string) => void
+  onLoad: (id: string, opener: HTMLButtonElement | null) => void
   onToggleSelect: (id: string) => void
   onExport: (character: Character) => void
   onDuplicate: (character: Character) => void
@@ -205,7 +205,9 @@ function CharacterListRow({
       <button
         type="button"
         disabled={selectionMode && isLibraryPending}
-        onClick={() => (selectionMode ? onToggleSelect(character.id) : onLoad(character.id))}
+        onClick={(event) =>
+          selectionMode ? onToggleSelect(character.id) : onLoad(character.id, event.currentTarget)
+        }
         className="grid min-w-0 flex-1 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-2 py-2 text-left sm:flex sm:gap-3"
       >
         <div className="row-span-2 flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
@@ -417,9 +419,9 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
     sortedCharacters.filter((character) => selectedCharacterIds.includes(character.id)).length
 
   const handleLoadCharacter = useCallback(
-    (id: string) => {
+    (id: string, opener: HTMLButtonElement | null) => {
       if (id === activeCharacterId) return
-      rememberTrigger()
+      rememberTrigger(opener)
       if (hasUnsavedChanges) {
         setPendingChange({ id, editSession: useCharacterStore.getState().editSession })
         return

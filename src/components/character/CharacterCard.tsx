@@ -1,4 +1,4 @@
-import { type MouseEvent, memo } from 'react'
+import { type MouseEvent, memo, useRef } from 'react'
 import { AdditionalContentBadge } from '@/components/character/AdditionalContentBadge'
 import { CharacterCardActions } from '@/components/character/CharacterCardActions'
 import { CharacterCardFrame } from '@/components/character/CharacterCardFrame'
@@ -13,7 +13,7 @@ import type { Character } from '@/types/character'
 
 interface CharacterCardProps {
   character: Character
-  onLoad: (id: string) => void
+  onLoad: (id: string, opener: HTMLButtonElement | null) => void
   onDelete: (id: string) => void
   onExport: (character: Character) => void
   onDuplicate: (character: Character) => void
@@ -43,6 +43,7 @@ export const CharacterCard = memo(function CharacterCard({
   const name = character.name || 'Unnamed Character'
   const { ref: routeFocusRef, highlighted: routeFocusHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(highlighted)
+  const openButton = useRef<HTMLButtonElement>(null)
   const favorite = useAppPreferencesStore((state) =>
     state.favoriteCharacterIds.includes(character.id),
   )
@@ -58,7 +59,7 @@ export const CharacterCard = memo(function CharacterCard({
       if (isLibraryPending) return
       onToggleSelect?.(character.id)
     } else {
-      onLoad(character.id)
+      onLoad(character.id, openButton.current)
     }
   }
 
@@ -96,6 +97,7 @@ export const CharacterCard = memo(function CharacterCard({
               : (label) => (
                   <button
                     type="button"
+                    ref={openButton}
                     data-slot="character-card-open"
                     data-card-pointer-refocus=""
                     aria-current={isActive || undefined}

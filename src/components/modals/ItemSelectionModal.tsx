@@ -262,7 +262,12 @@ export const ItemCard = memo(function ItemCard({
             </Badge>
           )}
           {isSelected && (
-            <Badge className="text-xs px-1.5 py-0 h-5 bg-accent text-accent-foreground">✓</Badge>
+            <Badge
+              aria-hidden="true"
+              className="text-xs px-1.5 py-0 h-5 bg-accent text-accent-foreground"
+            >
+              ✓
+            </Badge>
           )}
         </div>
       </div>

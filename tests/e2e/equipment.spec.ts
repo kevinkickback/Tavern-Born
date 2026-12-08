@@ -289,7 +289,10 @@ test('adding the first inventory item returns focus to the remaining Add item bu
   await expect(emptyInventoryAdd).toBeFocused()
 
   await emptyInventoryAdd.click()
-  await picker.getByRole('button', { name: /^Potion of Healing/ }).click()
+  const potion = picker.getByRole('button', { name: /^Potion of Healing/ })
+  await potion.press('Enter')
+  await expect(potion).toHaveAttribute('aria-pressed', 'true')
+  await expect(potion).not.toHaveAccessibleName(/✓/)
   await picker.getByRole('button', { name: 'Confirm' }).click()
 
   await expect(emptyInventory).toHaveCount(0)
