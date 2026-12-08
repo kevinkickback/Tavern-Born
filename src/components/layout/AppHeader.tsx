@@ -199,7 +199,7 @@ export function AppHeader() {
                 onClick={handleSave}
               >
                 <FloppyDisk />
-                <span className="hidden xl:inline">Save changes</span>
+                <span className="hidden xl:inline">Save character</span>
               </Button>
             </TooltipTrigger>
             <TooltipContent>

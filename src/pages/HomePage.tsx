@@ -148,7 +148,7 @@ interface CharacterListRowProps {
   onToggleSelect: (id: string) => void
   onExport: (character: Character) => void
   onDuplicate: (character: Character) => void
-  onDelete: (id: string) => void
+  onDelete: (id: string, opener?: HTMLElement | null) => void
   highlighted?: boolean
   usesAdditionalContent?: boolean
   isLibraryPending?: boolean
@@ -171,6 +171,7 @@ function CharacterListRow({
   const { ref: routeFocusRef, highlighted: routeFocusHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(highlighted)
   const name = character.name || 'Unnamed Character'
+  const actionsTrigger = useRef<HTMLButtonElement>(null)
   const actions = {
     duplicate: () => onDuplicate(character),
     export: () => onExport(character),
@@ -252,6 +253,7 @@ function CharacterListRow({
                 variant="ghost"
                 size="icon"
                 className="size-8 @min-[28rem]:hidden"
+                ref={actionsTrigger}
                 aria-label={`Actions for ${name}`}
               >
                 <DotsThreeVertical />
@@ -267,7 +269,7 @@ function CharacterListRow({
               <DropdownMenuItem
                 disabled={isLibraryPending}
                 variant="destructive"
-                onSelect={actions.delete}
+                onSelect={() => onDelete(character.id, actionsTrigger.current)}
               >
                 <Trash /> Delete
               </DropdownMenuItem>
@@ -294,8 +296,9 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const characters = useCharacterStore((state) => state.characters)
   const activeCharacterId = useCharacterStore((state) => state.activeCharacterId)
   const hasUnsavedChanges = useCharacterStore((state) => state.hasUnsavedChanges())
-  const opening = useCharacterContentOpening()
-  const { requestOpen, rememberTrigger } = opening
+  const characterSearch = useRef<HTMLInputElement>(null)
+  const opening = useCharacterContentOpening({ fallbackFocusRef: characterSearch })
+  const { requestOpen, rememberTrigger, restoreFocus } = opening
   const deleteCharacters = useCharacterStore((state) => state.deleteCharacters)
   const duplicateCharacter = useCharacterStore((state) => state.duplicateCharacter)
   const { isPending: isLibraryPending, run: runLibraryAction } = useAsyncAction()
@@ -312,7 +315,6 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const favorites = useMemo(() => new Set(favoriteCharacterIds), [favoriteCharacterIds])
   const [showCreateWizard, setShowCreateWizard] = useState(false)
   const createWizardTrigger = useRef<HTMLButtonElement>(null)
-  const characterSearch = useRef<HTMLInputElement>(null)
   const [pendingChange, setPendingChange] = useState<PendingCharacterChange | null>(null)
   const changeOpen = pendingChange !== null
   const isChangePending = isLibraryPending || isDiscardPending
@@ -434,9 +436,14 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
     createWizardTrigger.current = event.currentTarget
     const state = useCharacterStore.getState()
     if (state.hasUnsavedChanges()) {
-      rememberTrigger()
+      rememberTrigger(event.currentTarget)
       setPendingChange({ editSession: state.editSession })
     } else setShowCreateWizard(true)
+  }
+
+  const restoreLibraryDialogFocus = (event: Event) => {
+    event.preventDefault()
+    restoreFocus()
   }
 
   const finishCharacterChange = ({ id, editSession }: PendingCharacterChange) => {
@@ -498,17 +505,18 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   )
 
   const handleDeleteCharacter = useCallback(
-    (id: string) => {
+    (id: string, opener?: HTMLElement | null) => {
       if (isLibraryPending) return
       if (isConfirmationDismissed(DELETE_CHARACTER_CONFIRMATION)) {
         void removeCharacter(id)
         return
       }
+      rememberTrigger(opener ?? undefined)
       setSkipDeleteConfirmation(false)
       setPendingDeleteCharacterId(id)
       setConfirmDeleteOpen(true)
     },
-    [isLibraryPending, removeCharacter],
+    [isLibraryPending, rememberTrigger, removeCharacter],
   )
 
   const handleToggleCharacterSelection = (id: string) => {
@@ -853,7 +861,10 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
             size="sm"
             className="h-7 gap-1.5"
             disabled={isLibraryPending || selectedCharacterIds.length === 0}
-            onClick={() => setConfirmBulkDeleteOpen(true)}
+            onClick={(event) => {
+              rememberTrigger(event.currentTarget)
+              setConfirmBulkDeleteOpen(true)
+            }}
           >
             <Trash /> Delete
           </Button>
@@ -1048,7 +1059,12 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
           if (!open && !isChangePending) setPendingChange(null)
         }}
       >
-        <AlertDialogContent aria-busy={isChangePending}>
+        <AlertDialogContent
+          aria-busy={isChangePending}
+          onCloseAutoFocus={
+            showCreateWizard || opening.pending ? undefined : restoreLibraryDialogFocus
+          }
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>
               {switching
@@ -1091,7 +1107,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
           if (!open) setPendingDeleteCharacterId(null)
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent onCloseAutoFocus={restoreLibraryDialogFocus}>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete character?</AlertDialogTitle>
             <AlertDialogDescription>This action cannot be undone.</AlertDialogDescription>
@@ -1128,7 +1144,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
           if (!isLibraryPending) setConfirmBulkDeleteOpen(open)
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent onCloseAutoFocus={restoreLibraryDialogFocus}>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete selected characters?</AlertDialogTitle>
             <AlertDialogDescription>

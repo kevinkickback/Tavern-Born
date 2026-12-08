@@ -1,5 +1,5 @@
 import { WarningCircle } from '@phosphor-icons/react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { isSettingsPath } from '@/lib/navigation/settingsNavigation'
 import { cn } from '@/lib/utils'
@@ -12,6 +12,7 @@ import { AppTitleBar } from './AppTitleBar'
 import { CharacterLibrarySidebarContext } from './characterLibrarySidebar'
 
 export const APP_INTERACTIVE_CONTENT_ID = 'app-interactive-content'
+const WORKSPACE_MAIN_ID = 'workspace-main'
 
 interface AppLayoutProps {
   children: ReactNode
@@ -23,6 +24,7 @@ export function AppLayout({ children, onOpenAppUpdate }: AppLayoutProps) {
   const secondarySidebarOpen = useAppPreferencesStore((state) => state.secondarySidebarOpen)
   const usingBuiltInRules = useGameDataStore((state) => state.sessionBundledSource !== null)
   const { pathname } = useLocation()
+  const workspaceMain = useRef<HTMLElement>(null)
 
   return (
     <div
@@ -34,6 +36,16 @@ export function AppLayout({ children, onOpenAppUpdate }: AppLayoutProps) {
           : 'grid-cols-[4rem_0.75rem_minmax(0,1fr)]',
       )}
     >
+      <a
+        href={`#${WORKSPACE_MAIN_ID}`}
+        className="app-no-drag fixed top-[calc(var(--workspace-titlebar-height)+0.75rem)] left-0 z-40 -translate-x-full rounded-md border border-border-strong bg-workspace-canvas px-3 py-2 text-sm font-semibold text-foreground focus:translate-x-3 focus:shadow-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        onClick={(event) => {
+          event.preventDefault()
+          workspaceMain.current?.focus({ preventScroll: true })
+        }}
+      >
+        Skip to main content
+      </a>
       <AppTitleBar />
       <AppSidebar libraryControlsRef={setLibrarySidebar} />
       <div className="col-start-3 row-start-2 mt-3 mr-3 flex min-w-0 flex-col overflow-hidden rounded-lg border border-border-strong bg-workspace-canvas">
@@ -54,7 +66,12 @@ export function AppLayout({ children, onOpenAppUpdate }: AppLayoutProps) {
             </Link>
           </div>
         )}
-        <main className="min-h-0 flex-1 overflow-auto bg-workspace-canvas">
+        <main
+          id={WORKSPACE_MAIN_ID}
+          ref={workspaceMain}
+          tabIndex={-1}
+          className="min-h-0 flex-1 overflow-auto bg-workspace-canvas focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        >
           <CharacterLibrarySidebarContext.Provider value={librarySidebar}>
             {children}
           </CharacterLibrarySidebarContext.Provider>

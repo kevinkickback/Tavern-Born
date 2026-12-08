@@ -112,7 +112,12 @@ export function KeyboardShortcutsPanel() {
       </section>
 
       <section className="space-y-4 border-t border-border-subtle pt-5">
-        <h2 className="text-xl font-semibold tracking-tight">Keyboard Navigation</h2>
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight">Keyboard Navigation</h2>
+          <p className="mt-1 text-muted-foreground">
+            On the first Tab, choose <strong>Skip to main content</strong> to bypass the navigation.
+          </p>
+        </div>
         <div className="grid gap-x-7 gap-y-5 @min-[42rem]:grid-cols-2">
           <div>
             <h3 className="mb-1 border-b border-border-strong pb-2 font-semibold">
