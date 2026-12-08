@@ -1,5 +1,5 @@
 import { Plus, Shield, Trash } from '@phosphor-icons/react'
-import { type ReactElement, useEffect, useId, useState } from 'react'
+import { type ReactElement, useEffect, useId, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { NumericEffectBreakdown } from '@/components/effects/NumericEffectBreakdown'
 import { Button } from '@/components/ui/button'
@@ -41,6 +41,7 @@ function formatSigned(value: number): string {
 }
 
 export function ArmorClassModal({ open, onOpenChange, trigger }: ArmorClassModalProps) {
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const character = useCharacterStore((state) => state.activeCharacter)
   const {
     baseBreakdown,
@@ -185,9 +186,16 @@ export function ArmorClassModal({ open, onOpenChange, trigger }: ArmorClassModal
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent className="flex h-[42rem] max-h-full flex-col gap-3 overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-xl sm:px-6">
+      <DialogContent
+        initialFocusRef={titleRef}
+        className="flex h-[42rem] max-h-full flex-col gap-3 overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-xl sm:px-6"
+      >
         <DialogHeader className="shrink-0 pr-6">
-          <DialogTitle className="flex items-center gap-2">
+          <DialogTitle
+            ref={titleRef}
+            tabIndex={-1}
+            className="flex items-center gap-2 outline-none"
+          >
             <Shield className="size-5 text-primary" weight="fill" />
             Manage armor class
           </DialogTitle>

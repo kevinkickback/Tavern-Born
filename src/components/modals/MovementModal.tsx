@@ -1,5 +1,5 @@
 import { Lightning, Plus, Trash } from '@phosphor-icons/react'
-import { type ReactNode, useEffect, useId, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -42,6 +42,7 @@ function parseInteger(value: string): number | undefined {
 }
 
 export function MovementModal({ open, onOpenChange, trigger }: MovementModalProps) {
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const {
     adjustments: persistedAdjustments,
     baseMovement,
@@ -154,9 +155,16 @@ export function MovementModal({ open, onOpenChange, trigger }: MovementModalProp
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent className="flex h-[42rem] max-h-full flex-col gap-3 overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-2xl sm:px-6">
+      <DialogContent
+        initialFocusRef={titleRef}
+        className="flex h-[42rem] max-h-full flex-col gap-3 overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-2xl sm:px-6"
+      >
         <DialogHeader className="shrink-0 pr-6">
-          <DialogTitle className="flex items-center gap-2">
+          <DialogTitle
+            ref={titleRef}
+            tabIndex={-1}
+            className="flex items-center gap-2 outline-none"
+          >
             <Lightning className="size-5 text-primary" weight="fill" />
             Manage movement
           </DialogTitle>

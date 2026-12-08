@@ -21,6 +21,7 @@ export function OverviewAttention({ readiness }: { readiness: CharacterReadiness
   const [previewCount, setPreviewCount] = useState(MIN_PREVIEW_ROWS)
   const headingId = useId()
   const heading = useRef<HTMLHeadingElement>(null)
+  const dialogTitle = useRef<HTMLHeadingElement>(null)
   const previewArea = useRef<HTMLDivElement>(null)
   const viewAll = useRef<HTMLButtonElement>(null)
   const backgroundEquipment = readiness.blockingIssues.find(
@@ -207,6 +208,7 @@ export function OverviewAttention({ readiness }: { readiness: CharacterReadiness
         )}
         <DialogContent
           className="overview-list-dialog min-h-0"
+          initialFocusRef={dialogTitle}
           onCloseAutoFocus={(event) => {
             if (issues.length <= MIN_PREVIEW_ROWS) {
               event.preventDefault()
@@ -215,7 +217,9 @@ export function OverviewAttention({ readiness }: { readiness: CharacterReadiness
           }}
         >
           <DialogHeader>
-            <DialogTitle>Character setup</DialogTitle>
+            <DialogTitle ref={dialogTitle} tabIndex={-1} className="outline-none">
+              Character setup
+            </DialogTitle>
             <DialogDescription>Review all outstanding choices and suggestions.</DialogDescription>
           </DialogHeader>
           <div className="min-h-0 overflow-y-auto overscroll-contain">{renderIssues(issues)}</div>
