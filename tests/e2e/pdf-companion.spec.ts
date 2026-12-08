@@ -157,39 +157,17 @@ test('saves Beast Master companion edits and prints them in both companion forms
   await expect(companionPicker).toBeFocused()
   await page.getByRole('button', { name: 'Expand details panel' }).click()
   await addCompanion.click()
-  const setup = page.getByRole('region', { name: 'Add companion' })
+  const setup = page.getByRole('dialog', { name: 'Add companion' })
   await expect(setup.getByRole('heading', { name: 'Add companion' })).toBeFocused()
-  await expect(page.getByRole('article', { name: 'Companion sheet' })).toBeVisible()
-  const setupSource = setup.getByRole('combobox', { name: 'Companion source' })
-  const chooseSetupSource = async (name: string) => {
-    await setupSource.click()
-    await page.getByRole('option', { name, exact: true }).click()
-  }
-  await chooseSetupSource('Spell companion')
-  await expect(setup.getByRole('combobox', { name: 'Familiar form' })).toBeVisible()
-  await expect(setup.getByRole('button', { name: 'Add to companions' })).toBeDisabled()
+  await expect(setup.getByRole('combobox', { name: 'Size' })).toBeVisible()
+  await expect(setup.getByRole('combobox', { name: 'Class feature' })).toHaveCount(0)
+  await expect(setup.getByRole('link', { name: 'Open Class setup' })).toHaveCount(0)
   await page.screenshot({
     path: testInfo.outputPath('companion-setup.png'),
     animations: 'disabled',
   })
-  await chooseSetupSource('Compendium creature')
-  await expect(setup.getByRole('combobox', { name: 'Creature', exact: true })).toBeVisible()
-  await chooseSetupSource('Custom companion')
-  await expect(setup.getByRole('combobox', { name: 'Size' })).toBeVisible()
-  await chooseSetupSource('Class feature')
-  const classFeature = setup.getByRole('combobox', { name: 'Class feature' })
-  await classFeature.click()
-  await page.getByRole('option', { name: 'Steel Defender', exact: true }).click()
-  await expect(setup).toContainText('appears when the character gains')
-  await expect(setup.getByRole('button', { name: 'Add to companions' })).toHaveCount(0)
-  await classFeature.click()
-  await page.getByRole('option', { name: 'Beast Master', exact: true }).click()
-  await setup.getByRole('link', { name: 'Open Class setup' }).click()
-  await expect(page).toHaveURL(/\/build\/class\?class=Ranger%7CPHB&level=3/)
-  const levelThreeSetup = page.getByRole('region', { name: 'Level 3 options' })
-  await expect(levelThreeSetup).toContainText('Primal Companion')
-  await expect(levelThreeSetup).toContainText('Beast of the Land')
-  await editorNav.getByRole('link', { name: 'Companions', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await expect(addCompanion).toBeFocused()
 
   const profile = page.getByRole('form', { name: 'Companion profile' })
   const sheet = page.getByRole('article', { name: 'Companion sheet' })
@@ -294,6 +272,67 @@ test('saves Beast Master companion edits and prints them in both companion forms
   await expect(equipment.getByLabel('Item name')).toBeVisible()
   await selectSection('Profile')
 
+  await addCompanion.click()
+  // Match the earned companion’s nickname to exercise independent selection and editing.
+  await setup.getByLabel('Name', { exact: true }).fill('Sable')
+  await setup.getByLabel('Creature type').fill('Construct')
+  await setup.getByRole('combobox', { name: 'Size' }).click()
+  await page.getByRole('option', { name: 'Small', exact: true }).click()
+  await setup.getByLabel('Notes').fill('Made from river stones.')
+  await setup.getByLabel('Armor Class', { exact: true }).fill('12')
+  await setup.getByLabel('Max HP', { exact: true }).fill('9')
+  await setup.getByLabel('Walk (ft.)', { exact: true }).fill('0')
+  await setup.getByRole('button', { name: 'Add custom companion' }).click()
+  await expect(setup).toBeHidden()
+  await expect(sheet.getByText('Small construct')).toBeVisible()
+  await expect(sheet.getByText('0 ft.', { exact: true })).toBeVisible()
+
+  const customProfile = page.getByRole('form', { name: 'Custom companion profile' })
+  await customProfile.getByLabel('Name', { exact: true }).fill('Pebble')
+  await customProfile.getByRole('button', { name: 'Apply changes' }).click()
+  await expect(sheet.getByRole('heading', { name: 'Pebble' })).toBeVisible()
+  await selectSection('Stats')
+  const customStats = page.getByRole('form', { name: 'Custom companion stats' })
+  const customHp = customStats.getByLabel('Max HP', { exact: true })
+  const applyCustomStats = customStats.getByRole('button', { name: 'Apply changes' })
+  await customHp.fill('11')
+  await applyCustomStats.click()
+  await expect(sheet.getByText('11', { exact: true })).toBeVisible()
+  await expect(applyCustomStats).toBeFocused()
+  await customHp.fill('19')
+  const discardCustomStats = customStats.getByRole('button', { name: 'Discard edits' })
+  await discardCustomStats.click()
+  await expect(customHp).toHaveValue('11')
+  await expect(discardCustomStats).toBeFocused()
+  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+  const savedCharacter = async () =>
+    ((await readPersistedCharacters(page)) as (typeof character)[]).find(
+      (item) => item.id === character.id,
+    )
+  await expect
+    .poll(async () => (await savedCharacter())?.customCompanions?.[0])
+    .toMatchObject({
+      name: 'Pebble',
+      notes: 'Made from river stones.',
+      size: 'S',
+      creatureType: 'Construct',
+      armorClass: 12,
+      maxHp: 11,
+      walkingSpeed: 0,
+    })
+  expect((await savedCharacter())?.classChoiceSelections).toEqual(character.classChoiceSelections)
+  await page.goto('/')
+  await page.reload()
+  await ensureStartupPromptResolved(page, 'e2e-pdf-companion')
+  await openCharacterFromHome(page, character.name)
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
+  await page
+    .getByRole('region', { name: 'Companions' })
+    .getByRole('link', { name: 'Pebble' })
+    .click()
+  await expect(sheet.getByRole('heading', { name: 'Pebble' })).toBeVisible()
+  await expect(sheet.getByText('Made from river stones.')).toBeVisible()
+
   await page.getByRole('button', { name: 'Character Sheet' }).click()
   await page.getByRole('link', { name: 'MorePurpleMoreBetter' }).click()
   await expect(page.getByText('MorePurpleMoreBetter (2014)', { exact: true })).toBeVisible()
@@ -316,6 +355,12 @@ test('saves Beast Master companion edits and prints them in both companion forms
   expect(form.getDropdown('P4.AScomp.Comp.Use.Attack.1.Weapon Selection').getSelected()).toEqual([
     'Maul',
   ])
+  expect(form.getTextField('Companion2__P4.AScomp.Comp.Desc.Name').getText()).toBe('Pebble')
+  expect(form.getTextField('Companion2__P4.AScomp.Comp.Use.AC').getText()).toBe('12')
+  expect(form.getTextField('Companion2__P4.AScomp.Comp.Use.HP.Max').getText()).toBe('11')
+  expect(form.getTextField('Companion2__P4.AScomp.Cnote.Left').getText()).toContain(
+    'Made from river stones.',
+  )
 
   await page.getByRole('link', { name: 'Official 2014' }).click()
   await expect(page.getByTitle('Official 2014', { exact: true })).toBeVisible()
@@ -334,8 +379,8 @@ test('saves Beast Master companion edits and prints them in both companion forms
   const officialPath = testInfo.outputPath('2014-official-companion-notes.pdf')
   await officialDownload.saveAs(officialPath)
   const officialDoc = await PDFDocument.load(fs.readFileSync(officialPath))
-  // Core (2), companion, independent Ranger and High Elf spell pages, and notes.
-  expect(officialDoc.getPageCount()).toBe(6)
+  // Core (2), class and custom companions, Ranger and High Elf spell pages, and notes.
+  expect(officialDoc.getPageCount()).toBe(7)
   const officialForm = officialDoc.getForm()
   expect(officialForm.getTextField('Spellcasting Class 2').getText()).toBe('Ranger')
   expect(officialForm.getTextField('SpellcastingAbility 2').getText()).toBe('Wisdom')
@@ -358,6 +403,12 @@ test('saves Beast Master companion edits and prints them in both companion forms
   expect(officialForm.getTextField('Companion1__AC').getText()).toBe('15')
   expect(officialForm.getTextField('Companion1__MAX HP').getText()).toBe('20')
   expect(officialForm.getTextField('Companion1__Attacks.3').getText()).toContain('Maul')
+  expect(officialForm.getTextField('Companion2__companion name').getText()).toBe('Pebble')
+  expect(officialForm.getTextField('Companion2__AC').getText()).toBe('12')
+  expect(officialForm.getTextField('Companion2__MAX HP').getText()).toBe('11')
+  expect(officialForm.getTextField('Companion2__personality').getText()).toBe(
+    'Made from river stones.',
+  )
   expect(officialForm.getTextField('P5.ASnotes.Notes.Left')).toBeDefined()
 
   await page.getByRole('button', { name: 'Editor', exact: true }).click()
@@ -374,6 +425,14 @@ test('saves Beast Master companion edits and prints them in both companion forms
   await page.getByRole('tab', { name: 'Editor', exact: true }).click()
   await expect(companionPicker).toBeVisible()
   await expect(addCompanion).toBeVisible()
+  await companionPicker.click()
+  await page.getByRole('option', { name: /Pebble.*Custom companion/ }).click()
+  await customProfile.getByRole('button', { name: 'Remove companion' }).click()
+  await page
+    .getByRole('alertdialog', { name: 'Remove Pebble?' })
+    .getByRole('button', { name: 'Remove companion' })
+    .click()
+  await expect(companionPicker).toContainText('Sable')
   await selectSection('Stats')
   await expect(armorOverride).toBeVisible()
   const narrowOverride = await armorOverride.boundingBox()
@@ -387,4 +446,5 @@ test('saves Beast Master companion edits and prints them in both companion forms
   await expect(sheet.getByText('Waits by the old oak.', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect.poll(persistedDetails).toEqual([])
+  await expect.poll(async () => (await savedCharacter())?.customCompanions).toBeUndefined()
 })

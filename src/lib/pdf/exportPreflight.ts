@@ -128,12 +128,6 @@ function getCapacityIssues(
         getAmmunitionRows(viewModel).length,
         capacity.ammunitionDisplays,
       ),
-      capacityIssue(
-        'companions',
-        'Active companions',
-        omitted.has('companion') ? 0 : viewModel.companions.length,
-        capacity.companionPages,
-      ),
       capacityIssue('hit-dice', 'Hit-die rows', viewModel.hitDiceRows.length, capacity.hitDice),
       capacityIssue(
         'class-resources',
@@ -366,7 +360,6 @@ export function getPdfExportPreflight(
     ...getCapacityIssues(templateId, plannedSpellContent, pageChoices, spellSheetStyle).filter(
       (issue) => {
         if (!report) return true
-        if (issue.id === 'capacity:companions') return false
         if (issue.id.startsWith('text-limit:') || issue.id.startsWith('capacity:spells-level-'))
           return false
         if (

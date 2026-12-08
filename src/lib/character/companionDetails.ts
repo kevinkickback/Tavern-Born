@@ -1,5 +1,5 @@
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
-import type { Class5e } from '@/types/5etools'
+import type { Class5e, Creature5e } from '@/types/5etools'
 import type { Character, CharacterCompanionDetails } from '@/types/character'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { getClassChoiceOptionKey } from './classChoiceIdentity'
@@ -41,6 +41,30 @@ export function getCompanionRows(
       classSource: selection.classSource,
       creature,
       classicRangerLevel,
+    }
+  })
+}
+
+/** A manual entry is an independent creature with only the statistics entered by the player. */
+export function getCustomCompanionRows(character: Pick<Character, 'customCompanions'>) {
+  return (character.customCompanions ?? []).map((custom) => {
+    const creature: Creature5e = {
+      name: custom.name,
+      source: 'Custom companion',
+      size: [custom.size],
+      type: custom.creatureType,
+      ...(custom.armorClass != null && { ac: [custom.armorClass] }),
+      ...(custom.maxHp != null && { hp: { average: custom.maxHp } }),
+      ...(custom.walkingSpeed != null && { speed: { walk: custom.walkingSpeed } }),
+    }
+    return {
+      id: `custom:${custom.id}`,
+      name: custom.name,
+      notes: custom.notes,
+      baseName: custom.name,
+      source: creature.source,
+      creature,
+      custom,
     }
   })
 }

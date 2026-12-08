@@ -10,7 +10,7 @@ import {
   characterUsesContentOutsideCatalog,
   getCachedGameDataAvailabilityIndex,
 } from '@/lib/character/additionalContentAvailability'
-import { getCompanionRows } from '@/lib/character/companionDetails'
+import { getCompanionRows, getCustomCompanionRows } from '@/lib/character/companionDetails'
 import { companionDetailsPath } from '@/lib/navigation/companionNavigation'
 import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import { getImplicitSource } from '@/lib/sourcePresets'
@@ -33,12 +33,15 @@ export function OverviewSections({
   const readiness = useCharacterReadiness(character, true)
   const companions = useMemo(() => {
     const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
-    return getCompanionRows(
-      character,
-      catalogs?.classes ?? calculation.classChoices.classes,
-      catalogs,
-      { includeUnavailableAdoptions: true },
-    ).filter((row) => row.beastMaster)
+    return [
+      ...getCompanionRows(
+        character,
+        catalogs?.classes ?? calculation.classChoices.classes,
+        catalogs,
+        { includeUnavailableAdoptions: true },
+      ).filter((row) => row.beastMaster),
+      ...getCustomCompanionRows(character),
+    ]
   }, [character, calculation])
   const gameData = useGameDataStore((state) => state.gameData)
   const usingIncludedSrd = useGameDataStore(

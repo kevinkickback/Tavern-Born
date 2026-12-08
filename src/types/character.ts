@@ -152,6 +152,18 @@ export interface CharacterCompanionDetails {
   notes?: string
 }
 
+/** Manually authored creature. Its statistics and identity are independent of PC rules. */
+export interface CharacterCustomCompanion {
+  id: string
+  name: string
+  notes?: string
+  size: RaceSize
+  creatureType: string
+  armorClass?: number
+  maxHp?: number
+  walkingSpeed?: number
+}
+
 export interface MysticDisciplineReplacement {
   classLevel: number
   choiceId: string
@@ -282,6 +294,7 @@ export interface Character {
   classChoiceSelections?: CharacterClassChoiceSelection[]
   /** Personalization keyed by the exact earned choice, owner and creature or form. */
   companionDetails?: Record<string, CharacterCompanionDetails>
+  customCompanions?: CharacterCustomCompanion[]
 
   /** One optional known-discipline replacement per recorded Mystic level gain. */
   mysticDisciplineReplacements?: MysticDisciplineReplacement[]

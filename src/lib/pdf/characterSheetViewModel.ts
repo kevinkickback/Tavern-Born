@@ -85,7 +85,7 @@ import {
   isSameFeatOptionSource,
   isSameGrantSource,
 } from '@/lib/character/commands/featCommandIdentity'
-import { getCompanionRows } from '@/lib/character/companionDetails'
+import { getCompanionRows, getCustomCompanionRows } from '@/lib/character/companionDetails'
 import { isDeclaredRevisedInvocationOption } from '@/lib/character/declaredInvocationPrerequisites'
 import { getEffectiveClassChoiceFeatureRoutes } from '@/lib/character/effectiveClassChoiceFeatures'
 import { getCurrentEldritchAdepts } from '@/lib/character/eldritchAdept'
@@ -1515,6 +1515,15 @@ export function projectCharacterSheetViewModel(
   for (const companion of getTceCompanions(character, companionCatalogs)) {
     companions.push({ ...companion, classicRangerLevel: undefined })
   }
+  companions.push(
+    ...getCustomCompanionRows(character).map(({ name, baseName, notes, source, creature }) => ({
+      name,
+      baseName,
+      notes,
+      source,
+      creature,
+    })),
+  )
   const effectiveAbilityScores = calculationContext.abilityScores.total
   const level = getTotalCharacterLevel(character) || 1
   const proficiencyBonus = getProficiencyBonus(level)

@@ -84,6 +84,7 @@ export interface CreatureChoiceSummary {
   subtitle: string
   sizes: string[]
   creatureType: string
+  alignment: string
   challenge: string
   challengeValue: number | null
   armorClass: string
@@ -446,6 +447,7 @@ export function buildCreatureChoiceSummary(creature: Creature5e): CreatureChoice
     subtitle: typeLine + (alignment ? `, ${alignment}` : ''),
     sizes,
     creatureType,
+    alignment,
     challenge: formatChallengeRating(creature.cr),
     challengeValue: challengeRatingValue(creature.cr),
     armorClass: formatArmorClass(creature.ac),

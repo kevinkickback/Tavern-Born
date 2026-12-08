@@ -17,6 +17,41 @@ const blank = () =>
   createCurrentCharacterSheetViewModel(createEmptyCharacter({ name: 'Supplement test' }), {})
 
 describe('Tavern Born PDF supplements', () => {
+  test('automatically prints a custom-only roster with no owner-derived or invented values', async () => {
+    const character = createEmptyCharacter({ name: 'Manual companions' })
+    const companion = {
+      id: 'd2324256-3fac-4a65-a471-264906049fb5',
+      name: 'Stillwater',
+      size: 'T' as const,
+      creatureType: 'Construct, spirit-touched',
+      walkingSpeed: 0,
+    }
+    character.customCompanions = [
+      companion,
+      { ...companion, id: '848ed24f-d4c9-4c52-bfb7-b6218868f79d', name: 'Cinder' },
+    ]
+    const vm = createCurrentCharacterSheetViewModel(character, {})
+    const official = await PDFDocument.load(await generateTestCharacterSheet(vm, '2014-official'))
+    const officialForm = official.getForm()
+    expect(officialForm.getTextField('Companion1__companion name').getText()).toBe('Stillwater')
+    expect(officialForm.getTextField('Companion2__companion name').getText()).toBe('Cinder')
+    expect(officialForm.getTextField('Companion1__Speed').getText()).toBe('0')
+    expect(officialForm.getTextField('Companion1__MAX HP').getText() ?? '').toBe('')
+    expect(officialForm.getTextField('Companion1__Proficiency Bonus').getText() ?? '').toBe('')
+    expect(officialForm.getTextField('Companion1__companion.1.0').getText() ?? '').toBe('')
+    expect(officialForm.getTextField('Companion1__companion.1.2').getText()).toContain(
+      'spirit-touched',
+    )
+
+    const mpmb = await PDFDocument.load(await generateTestCharacterSheet(vm, '2014-custom'))
+    const mpmbForm = mpmb.getForm()
+    expect(mpmbForm.getTextField('P4.AScomp.Comp.Desc.Name').getText()).toBe('Stillwater')
+    expect(mpmbForm.getTextField('Companion2__P4.AScomp.Comp.Desc.Name').getText()).toBe('Cinder')
+    expect(mpmbForm.getTextField('P4.AScomp.Comp.Use.Speed').getText()).toBe('0 ft.')
+    expect(mpmbForm.getTextField('P4.AScomp.Comp.Use.HP.Max').getText() ?? '').toBe('')
+    expect(mpmbForm.getTextField('P4.AScomp.Comp.Use.Proficiency Bonus').getText() ?? '').toBe('')
+  })
+
   test('does not append unused pages, and allows editable blank companion and notes pages', async () => {
     expect(
       (

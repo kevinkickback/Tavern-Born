@@ -84,6 +84,7 @@ import {
   COMPANION_NAME_MAX_LENGTH,
   COMPANION_NOTES_MAX_LENGTH,
 } from '@/lib/schema/companionTextLimits'
+import { customCompanionSchema, MAX_CUSTOM_COMPANIONS } from '@/lib/schema/customCompanionSchema'
 import { getInvalidFeatureOptionSelectionPaths } from '@/lib/schema/featureOptionValidation'
 import { getInvalidFixedProficiencyPaths } from '@/lib/schema/fixedProficiencyValidation'
 import {
@@ -2335,6 +2336,13 @@ export const characterSchema = z
           })
           .refine((entry) => entry.name !== undefined || entry.notes !== undefined),
       )
+      .optional(),
+    customCompanions: z
+      .array(customCompanionSchema)
+      .max(MAX_CUSTOM_COMPANIONS)
+      .refine((rows) => new Set(rows.map(({ id }) => id)).size === rows.length, {
+        message: 'Custom companion IDs must be unique within their character.',
+      })
       .optional(),
     mysticDisciplineReplacements: z
       .array(

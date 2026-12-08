@@ -2,7 +2,6 @@ import {
   Backpack,
   IdentificationCard,
   PawPrint,
-  Plus,
   SlidersHorizontal,
   Sparkle,
   Sword,
@@ -33,14 +32,17 @@ import {
 } from '@/components/workspace'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
-import { findClassReference } from '@/lib/5etools/classReference'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getProficiencyBonus } from '@/lib/calculations/gameRules'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
-import { getCompanionRows, updateCompanionDetails } from '@/lib/character/companionDetails'
+import {
+  getCompanionRows,
+  getCustomCompanionRows,
+  updateCompanionDetails,
+} from '@/lib/character/companionDetails'
 import { getCompanionStats } from '@/lib/character/companionStats'
 import { getTotalCharacterLevel } from '@/lib/characterUtils'
-import { companionDetailsPath } from '@/lib/navigation/companionNavigation'
+import { COMPANIONS_PATH, companionDetailsPath } from '@/lib/navigation/companionNavigation'
 import { withStableContentKeys } from '@/lib/renderer/stableContentKeys'
 import {
   COMPANION_NAME_MAX_LENGTH,
@@ -54,12 +56,13 @@ import type { Character } from '@/types/character'
 import {
   CompanionActionFields,
   CompanionEquipmentFields,
-  CompanionSetupPreview,
   CompanionStatsFields,
   CompanionTraitFields,
 } from './CompanionFormPreviews'
+import { AddCompanionModal, CustomCompanionEditorForm } from './CustomCompanionForms'
 
-type CompanionRow = ReturnType<typeof getCompanionRows>[number]
+type EarnedCompanionRow = ReturnType<typeof getCompanionRows>[number]
+type CompanionRow = EarnedCompanionRow | ReturnType<typeof getCustomCompanionRows>[number]
 type CompanionStats = ReturnType<typeof getCompanionStats>
 type CompanionDraft = {
   session: symbol
@@ -104,7 +107,7 @@ function CompanionProfile({
   calculation,
 }: {
   character: Character
-  companion: CompanionRow
+  companion: EarnedCompanionRow
   calculation: CharacterCalculationContext
 }) {
   const sourceData = useGameDataStore((state) => state.gameData)
@@ -244,11 +247,13 @@ function CompanionEditor({
   companion,
   calculation,
   stats,
+  onRemoved,
 }: {
   character: Character
   companion: CompanionRow
   calculation: CharacterCalculationContext
   stats: CompanionStats
+  onRemoved: () => void
 }) {
   return (
     <Tabs defaultValue="profile" className="@container min-h-0 flex-1 gap-0">
@@ -271,7 +276,17 @@ function CompanionEditor({
         forceMount
         className="min-h-0 overflow-y-auto data-[state=inactive]:hidden"
       >
-        <CompanionProfile character={character} companion={companion} calculation={calculation} />
+        {'custom' in companion ? (
+          <CustomCompanionEditorForm
+            key={companion.id}
+            characterId={character.id}
+            companion={companion.custom}
+            section="profile"
+            onRemoved={onRemoved}
+          />
+        ) : (
+          <CompanionProfile character={character} companion={companion} calculation={calculation} />
+        )}
       </TabsContent>
       <div key={companion.id} className="contents">
         {previewTabs.map(([value, label, , Fields]) => (
@@ -279,11 +294,21 @@ function CompanionEditor({
             key={value}
             value={value}
             forceMount
-            className="min-h-0 space-y-5 overflow-y-auto p-5 data-[state=inactive]:hidden"
+            className="min-h-0 overflow-y-auto data-[state=inactive]:hidden"
           >
-            <h3 className="font-display text-xl font-semibold">{label}</h3>
-            <p className="text-sm text-muted-foreground">Preview fields aren’t saved.</p>
-            <Fields stats={stats} />
+            {value === 'stats' && 'custom' in companion ? (
+              <CustomCompanionEditorForm
+                characterId={character.id}
+                companion={companion.custom}
+                section="stats"
+              />
+            ) : (
+              <div className="space-y-5 p-5">
+                <h3 className="font-display text-xl font-semibold">{label}</h3>
+                <p className="text-sm text-muted-foreground">Preview fields aren’t saved.</p>
+                <Fields stats={stats} />
+              </div>
+            )}
           </TabsContent>
         ))}
       </div>
@@ -320,18 +345,20 @@ function CompanionDetail({
           >
             {companion.name}
           </h3>
-          <Badge variant="outline">Beast Master</Badge>
+          <Badge variant="outline">{'custom' in companion ? 'Custom' : 'Beast Master'}</Badge>
         </div>
         {stat?.subtitle && <p>{stat.subtitle}</p>}
-        <p className="wrap-anywhere text-muted-foreground">
-          {[
-            companion.baseName,
-            formName === companion.baseName ? undefined : formName,
-            companion.source,
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </p>
+        {'custom' in companion ? null : (
+          <p className="wrap-anywhere text-muted-foreground">
+            {[
+              companion.baseName,
+              formName === companion.baseName ? undefined : formName,
+              companion.source,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        )}
       </header>
       {stat ? (
         <>
@@ -353,18 +380,20 @@ function CompanionDetail({
               </div>
             ))}
           </dl>
-          <dl
-            aria-label="Ability scores"
-            className="grid grid-cols-3 gap-px overflow-hidden rounded-md border border-border bg-border @min-[300px]:grid-cols-6"
-          >
-            {stat.abilities.map((ability) => (
-              <div key={ability.key} className="bg-surface-raised px-2 py-1.5 text-center">
-                <dt className="text-xs font-semibold text-muted-foreground">{ability.label}</dt>
-                <dd className="font-medium tabular-nums">{ability.score ?? '—'}</dd>
-                <dd className="text-xs tabular-nums text-muted-foreground">{ability.modifier}</dd>
-              </div>
-            ))}
-          </dl>
+          {stat.abilities.some((ability) => ability.score != null) && (
+            <dl
+              aria-label="Ability scores"
+              className="grid grid-cols-3 gap-px overflow-hidden rounded-md border border-border bg-border @min-[300px]:grid-cols-6"
+            >
+              {stat.abilities.map((ability) => (
+                <div key={ability.key} className="bg-surface-raised px-2 py-1.5 text-center">
+                  <dt className="text-xs font-semibold text-muted-foreground">{ability.label}</dt>
+                  <dd className="font-medium tabular-nums">{ability.score ?? '—'}</dd>
+                  <dd className="text-xs tabular-nums text-muted-foreground">{ability.modifier}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
           {stat.sections.map((section) => (
             <section key={section.id} className="space-y-1.5 border-t border-border pt-3">
               <h3 className="font-display text-lg font-semibold">{section.title}</h3>
@@ -403,19 +432,20 @@ export function CompanionsPage() {
   const [search] = useSearchParams()
   const [compactPane, setCompactPane] = useState<CompactPane>('left')
   const [collapsedPane, setCollapsedPane] = useState<CompactPane>()
-  const [setupCharacter, setSetupCharacter] = useState<string>()
-  const setupId = useId()
   const addButton = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const rows = useMemo(() => {
     if (!character || !calculation) return []
     const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
-    return getCompanionRows(
-      character,
-      catalogs?.classes ?? calculation.classChoices.classes,
-      catalogs,
-      { includeUnavailableAdoptions: true },
-    ).filter((row) => row.beastMaster)
+    return [
+      ...getCompanionRows(
+        character,
+        catalogs?.classes ?? calculation.classChoices.classes,
+        catalogs,
+        { includeUnavailableAdoptions: true },
+      ).filter((row) => row.beastMaster),
+      ...getCustomCompanionRows(character),
+    ]
   }, [character, calculation])
   const requested =
     search.get('character') === character?.id
@@ -433,7 +463,6 @@ export function CompanionsPage() {
   if (!character || !calculation) return null
 
   const companion = requested ?? rows[0]
-  const showSetup = setupCharacter === character.id
   const stats =
     companion &&
     getCompanionStats(companion, {
@@ -442,45 +471,25 @@ export function CompanionsPage() {
       abilityModifiers: calculation.abilityScores.modifiers,
       spellcastingDetails: calculation.classCasting.details,
     })
-  const companionClass =
-    findClassReference(
-      { name: companion?.className, source: companion?.classSource },
-      character.classProgression,
-    ) ??
-    character.classProgression.find(
-      (entry) => entry.subclass?.trim().toLowerCase() === 'beast master',
-    ) ??
-    character.classProgression.find((entry) => entry.name.trim().toLowerCase() === 'ranger')
-  const addPath = companionClass
-    ? `/build/class?${new URLSearchParams({
-        class: `${companionClass.name}|${companionClass.source}`,
-        level: '3',
-      })}`
-    : '/build/class'
+  function selectCompanion(characterId: string, id: string) {
+    navigate(companionDetailsPath(characterId, id), {
+      replace: true,
+      state: { companionPicker: true },
+    })
+  }
 
   const companionControls = (
     <div className="ml-auto flex min-w-0 flex-1 basis-56 items-center justify-end gap-2">
-      <Button
-        ref={addButton}
-        size="sm"
-        className="shrink-0"
-        aria-expanded={showSetup}
-        aria-controls={showSetup ? setupId : undefined}
-        onClick={() => setSetupCharacter(showSetup ? undefined : character.id)}
-      >
-        <Plus aria-hidden />
-        Add companion
-      </Button>
+      <AddCompanionModal
+        key={character.id}
+        characterId={character.id}
+        triggerRef={addButton}
+        onCreated={(id) => selectCompanion(character.id, id)}
+      />
       <Select
         value={companion?.id ?? ''}
         disabled={!companion}
-        onValueChange={(id) => {
-          setSetupCharacter(undefined)
-          navigate(companionDetailsPath(character.id, id), {
-            replace: true,
-            state: { companionPicker: true },
-          })
-        }}
+        onValueChange={(id) => selectCompanion(character.id, id)}
       >
         <SelectTrigger aria-label="Select companion" size="sm" className="w-44 min-w-0">
           <SelectValue placeholder="No companions">
@@ -493,13 +502,15 @@ export function CompanionsPage() {
               <span className="block min-w-0 whitespace-normal wrap-anywhere">
                 <span className="block">{row.name}</span>
                 <span className="block text-xs text-muted-foreground">
-                  {[
-                    row.creature?.name ?? row.baseName,
-                    row.source,
-                    !row.creature && 'Source unavailable',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
+                  {'custom' in row
+                    ? 'Custom companion'
+                    : [
+                        row.creature?.name ?? row.baseName,
+                        row.source,
+                        !row.creature && 'Source unavailable',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
                 </span>
               </span>
             </SelectItem>
@@ -534,12 +545,7 @@ export function CompanionsPage() {
               >
                 {companionControls}
               </WorkspacePaneHeader>
-              <div
-                className={cn(
-                  'flex min-h-0 flex-1 flex-col overflow-hidden',
-                  showSetup && 'hidden',
-                )}
-              >
+              <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 {companion && stats ? (
                   <CompanionEditor
                     key={character.id}
@@ -547,27 +553,22 @@ export function CompanionsPage() {
                     companion={companion}
                     calculation={calculation}
                     stats={stats}
+                    onRemoved={() => {
+                      navigate(COMPANIONS_PATH, { replace: true })
+                      requestAnimationFrame(() => addButton.current?.focus())
+                    }}
                   />
                 ) : (
                   <div className="space-y-2 p-5">
                     <PawPrint className="size-6 text-muted-foreground" aria-hidden />
                     <h3 className="font-display text-xl font-semibold">No companions yet</h3>
                     <p className="text-muted-foreground">
-                      Choose a Beast Master companion in Class setup.
+                      Add a custom companion here. Class companions appear as part of the
+                      character’s build.
                     </p>
                   </div>
                 )}
               </div>
-              {showSetup && (
-                <CompanionSetupPreview
-                  id={setupId}
-                  classSetupPath={addPath}
-                  onCancel={() => {
-                    setSetupCharacter(undefined)
-                    addButton.current?.focus()
-                  }}
-                />
-              )}
             </>
           }
           right={

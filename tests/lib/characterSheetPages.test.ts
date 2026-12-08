@@ -474,7 +474,7 @@ describe('optional PDF pages', () => {
     ).toBe(4)
   }, 90_000)
 
-  test('omitted spell and companion pages do not cause export warnings', () => {
+  test('omitted spell pages do not cause export warnings', () => {
     const vm = blank()
     vm.spellRows = Array.from({ length: 20 }, (_, index) => ({
       name: `Spell ${index}`,
@@ -490,7 +490,6 @@ describe('optional PDF pages', () => {
       ritual: false,
       material: false,
     }))
-    vm.companions = [{ name: 'Wolf' }, { name: 'Bear' }]
     const readiness = {
       status: 'incomplete' as const,
       blockingIssues: [],
@@ -516,10 +515,5 @@ describe('optional PDF pages', () => {
         spells: false,
       }).issues,
     ).toEqual([])
-    expect(
-      getPdfExportPreflight('2014-custom', vm, null, [], {}, [], { companion: false }).issues.some(
-        (issue) => issue.id === 'capacity:companions',
-      ),
-    ).toBe(false)
   })
 })

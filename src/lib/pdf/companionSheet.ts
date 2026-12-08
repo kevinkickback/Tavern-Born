@@ -144,7 +144,7 @@ export function buildCompanionSheetData(
     boundTo: companion.name ? vm.character.name : '',
     size: summary?.sizes.join('/') ?? '',
     type: summary?.creatureType ?? '',
-    alignment: summary?.subtitle.split(', ').slice(1).join(', ') ?? '',
+    alignment: summary?.alignment ?? '',
     armorClass: armorClass || summary?.armorClass || '',
     maxHp: maxHp || summary?.hitPoints || '',
     hitDice,

@@ -14,6 +14,36 @@ import {
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 describe('characterPersistenceSchema', () => {
+  test('admits independent manual companions and rejects class claims or duplicate IDs', () => {
+    const character = makeCharacterFixture()
+    const companion = {
+      id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+      name: ' Pebble ',
+      size: 'S',
+      creatureType: ' Construct ',
+      armorClass: 12,
+      walkingSpeed: 0,
+    }
+    const reopened = characterPersistenceSchema.parse({
+      ...character,
+      customCompanions: [companion],
+    })
+    expect(reopened.customCompanions).toEqual([
+      { ...companion, name: 'Pebble', creatureType: 'Construct' },
+    ])
+    expect(reopened.classChoiceSelections).toEqual(character.classChoiceSelections)
+    expect(characterPersistenceSchema.parse(character).customCompanions).toBeUndefined()
+    for (const customCompanions of [
+      [companion, { ...companion, id: companion.id.toUpperCase() }],
+      [{ ...companion, className: 'Ranger' }],
+      [{ ...companion, walkingSpeed: Number.MAX_SAFE_INTEGER + 1 }],
+    ]) {
+      expect(characterPersistenceSchema.safeParse({ ...character, customCompanions }).success).toBe(
+        false,
+      )
+    }
+  })
+
   test('keeps normalized persistence output compatible with the runtime Character type', () => {
     expectTypeOf<CharacterSchemaOutputContract>().toEqualTypeOf<true>()
   })

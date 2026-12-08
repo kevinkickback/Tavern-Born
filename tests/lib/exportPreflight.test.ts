@@ -242,7 +242,7 @@ describe('getPdfExportPreflight', () => {
     ).toBe(false)
   })
 
-  test('2014 custom warns when ammunition, companions, or description cards overflow', () => {
+  test('2014 custom warns about fixed fields and supports multiple companion pages', () => {
     const viewModel = createCurrentCharacterSheetViewModel(
       makeCharacterFixture({
         equipment: [
@@ -271,14 +271,15 @@ describe('getPdfExportPreflight', () => {
       },
     ]
     const result = getPdfExportPreflight('2014-custom', viewModel, READY, [])
-    expect(result.issues.map((issue) => issue.id)).toEqual(
+    const ids = result.issues.map((issue) => issue.id)
+    expect(ids).toEqual(
       expect.arrayContaining([
         'capacity:ammunition',
-        'capacity:companions',
         'text-limit:mpmb-feat-0',
         'text-limit:mpmb-magic-item-0',
       ]),
     )
+    expect(ids).not.toContain('capacity:companions')
   })
 
   test('2024 official warns when fixed prose boxes may abbreviate content', () => {
