@@ -2,7 +2,13 @@ import { expect, type Locator, type Page, test } from '@playwright/test'
 import { getReleaseHistory } from '@/lib/changelog'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeSpellFixture } from '../fixtures/gameDataFixtures'
-import { MINIMAL_GAME_DATA, seedAppState, selectCharacterFromHome } from './helpers/startup'
+import {
+  MINIMAL_GAME_DATA,
+  openCharacterFromHome,
+  readPersistedCharacters,
+  seedAppState,
+  selectCharacterFromHome,
+} from './helpers/startup'
 
 function seedBundledCache(page: Page) {
   return seedAppState(page, {
@@ -636,6 +642,9 @@ test('New Character opens over Settings and returns to the same focused control'
   await expect(guide.getByText('From any page in the desktop app')).toBeVisible()
   await guide.focus()
   const settingsUrl = page.url()
+  await page.keyboard.press('Control+p')
+  await expect(page).toHaveURL(settingsUrl)
+  await expect(guide).toBeFocused()
   const loading = page.getByRole('dialog', { name: 'Opening Character Creator…' })
   try {
     await page.keyboard.press('Control+n')
@@ -659,6 +668,67 @@ test('New Character opens over Settings and returns to the same focused control'
   await expect(creator).toBeHidden()
   await expect(guide).toBeFocused()
   await expect(page).toHaveURL(settingsUrl)
+})
+
+test('Ctrl+P opens the editor draft preview before it can save a PDF', async ({ page }) => {
+  const character = makeCharacterFixture({ name: 'Saved character', originSystem: '2014' })
+  const draft = 'Character with an unsaved edit'
+  const saves: string[] = []
+  await page.goto('/')
+  await seedAppState(page, { sourcePath: 'e2e-pdf-shortcut', characters: [character] })
+  await page.evaluate(() => localStorage.setItem('tb:bundled-srd-intro:v1', '1'))
+  await page.exposeFunction('recordPdfSave', (filename: string) => {
+    saves.push(filename)
+  })
+  await page.addInitScript(() => {
+    const { recordPdfSave } = window as typeof window & {
+      recordPdfSave: (filename: string) => Promise<void>
+    }
+    Object.defineProperty(window, 'electronAPI', {
+      value: {
+        platform: 'win32',
+        getAppVersion: () => Promise.resolve('1.0.0'),
+        onConfirmClose: () => () => {},
+        savePdfFile: async (filename: string) => {
+          await recordPdfSave(filename)
+          return true
+        },
+      },
+    })
+  })
+  await page.reload()
+  await openCharacterFromHome(page, character.name)
+  await page.evaluate(() => {
+    location.hash = '/details/characteristics'
+  })
+  const name = page.getByPlaceholder('Character name', { exact: true })
+  await name.fill(draft)
+  const editorUrl = page.url()
+  await page.keyboard.press('Control+p')
+
+  await expect(page).toHaveURL(/\/character-sheet\/2014\/official$/)
+  const generate = page.getByRole('button', { name: 'Generate preview', exact: true })
+  const save = page.getByRole('button', { name: 'Save PDF', exact: true })
+  await expect(generate).toBeFocused()
+  await expect(generate).toHaveAccessibleDescription('Includes unsaved edits')
+  await expect(save).toBeDisabled()
+  expect(saves).toEqual([])
+
+  await page.keyboard.press('Enter')
+  await expect(save).toBeEnabled()
+  await page.keyboard.press('Control+p')
+  await expect.poll(() => saves).toEqual([`${draft}.pdf`])
+  expect(await readPersistedCharacters(page)).toEqual(
+    expect.arrayContaining([expect.objectContaining({ id: character.id, name: character.name })]),
+  )
+
+  await page.goBack()
+  await expect(page).toHaveURL(editorUrl)
+  await expect(name).toHaveValue(draft)
+  await page.goForward()
+  await expect(generate).toBeVisible()
+  await expect(generate).not.toBeFocused()
+  expect(saves).toHaveLength(1)
 })
 
 test('opens and reads the Keyboard Shortcuts reference using the keyboard', async ({ page }) => {

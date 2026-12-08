@@ -8,7 +8,17 @@ import {
   Plus,
   Warning,
 } from '@phosphor-icons/react'
-import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { useLocation, useNavigationType } from 'react-router-dom'
 import { toast } from 'sonner'
 import { PdfCanvasPreview } from '@/components/PdfCanvasPreview'
 import { CharacterSheetAttribution } from '@/components/pdf/CharacterSheetAttribution'
@@ -112,6 +122,12 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
   }, [])
   useEffect(() => subscribeToHintReset(() => setShowPagesHint(true)), [])
   const character = useCharacterStore((state) => state.activeCharacter)
+  const hasUnsavedChanges = useCharacterStore((state) => state.hasUnsavedChanges())
+  const unsavedNoticeId = useId()
+  const unsavedDescription = hasUnsavedChanges ? unsavedNoticeId : undefined
+  const { state } = useLocation()
+  const navigationType = useNavigationType()
+  const focusPreviewOnArrival = navigationType !== 'POP' && state?.focusPdfPreview === true
   const classesByKey = useClassLookup()
   const classFeaturesByKey = useClassFeatureLookup()
   const optionalFeaturesByKey = useOptionalFeatureLookup()
@@ -128,6 +144,10 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
   const customizeButton = useRef<HTMLButtonElement>(null)
   const previewViewport = useRef<HTMLDivElement>(null)
   const previewAction = useRef<HTMLButtonElement>(null)
+
+  useLayoutEffect(() => {
+    if (focusPreviewOnArrival) previewAction.current?.focus()
+  }, [focusPreviewOnArrival])
   const [generated, setGenerated] = useState<{
     bytes: Uint8Array
     truncatedFields: string[]
@@ -490,6 +510,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
             size="sm"
             onClick={handleDownload}
             aria-keyshortcuts={pdfBytes ? exportShortcut : undefined}
+            aria-describedby={unsavedDescription}
             disabled={isGenerating || !pdfBytes}
             aria-disabled={isSaving || undefined}
             aria-busy={isSaving || undefined}
@@ -509,6 +530,15 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
         Use Customize PDF to choose entries and description settings. Optional pages adds or removes
         companion, spell, and notes pages where available.
       </AnchoredHint>
+
+      {hasUnsavedChanges && (
+        <p
+          id={unsavedNoticeId}
+          className="shrink-0 border-b border-border-subtle bg-surface-raised px-4 py-2 text-sm text-muted-foreground"
+        >
+          Includes unsaved edits
+        </p>
+      )}
 
       <WorkspaceBody
         ref={previewViewport}
@@ -572,6 +602,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
                   size="sm"
                   onClick={handleGenerate}
                   aria-keyshortcuts={exportShortcut}
+                  aria-describedby={unsavedDescription}
                 >
                   Try again
                 </Button>
@@ -594,6 +625,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
                   size="sm"
                   onClick={handleGenerate}
                   aria-keyshortcuts={exportShortcut}
+                  aria-describedby={unsavedDescription}
                   className="mt-4 gap-1.5"
                 >
                   <ArrowsClockwise className="size-4" />

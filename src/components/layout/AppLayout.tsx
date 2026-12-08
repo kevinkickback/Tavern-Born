@@ -1,10 +1,12 @@
 import { WarningCircle } from '@phosphor-icons/react'
 import { type ReactNode, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom'
 import { CharacterCreatorProvider } from '@/components/character/CharacterCreatorProvider'
+import { useDesktopShortcut } from '@/hooks/ui/useDesktopShortcut'
 import { isSettingsPath } from '@/lib/navigation/settingsNavigation'
 import { cn } from '@/lib/utils'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
+import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { AppHeader } from './AppHeader'
 import { AppSidebar } from './AppSidebar'
@@ -25,7 +27,13 @@ export function AppLayout({ children, onOpenAppUpdate }: AppLayoutProps) {
   const secondarySidebarOpen = useAppPreferencesStore((state) => state.secondarySidebarOpen)
   const usingBuiltInRules = useGameDataStore((state) => state.sessionBundledSource !== null)
   const { pathname } = useLocation()
+  const navigate = useNavigate()
   const workspaceMain = useRef<HTMLElement>(null)
+  const hasCharacter = useCharacterStore((state) => state.activeCharacter !== null)
+
+  useDesktopShortcut('p', hasCharacter && !matchPath('/character-sheet/*', pathname), () => {
+    navigate('/character-sheet', { state: { focusPdfPreview: true } })
+  })
 
   return (
     <div

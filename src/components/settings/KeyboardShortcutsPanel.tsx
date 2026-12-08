@@ -20,7 +20,13 @@ const desktopShortcuts = [
     key: 'N',
     icon: UserPlus,
   },
-  { action: 'Export character sheet PDF', scope: 'On Character Sheet', key: 'P', icon: FilePdf },
+  {
+    action: 'Export character sheet PDF',
+    scope:
+      'With an active character, opens Character Sheet and focuses Generate preview. On a ready preview, opens Save PDF.',
+    key: 'P',
+    icon: FilePdf,
+  },
 ]
 
 const focusAndActivation: Shortcut[] = [
