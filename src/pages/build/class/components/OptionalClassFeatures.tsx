@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { toast } from 'sonner'
 import { CreatorChoicePill, RaceChoiceRow } from '@/components/character/RaceChoiceRow'
 import { WorkbenchChoiceSelect } from '@/components/character/WorkbenchChoiceSelect'
 import { Button } from '@/components/ui/button'
@@ -28,6 +27,7 @@ import {
 } from '@/lib/character/optionalClassFeatureIdentity'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 import type {
   Character,
   OptionalClassFeatureAdoption,
@@ -195,6 +195,7 @@ export function OptionalClassFeatures(props: OptionalClassFeaturesProps) {
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'The optional feature could not be changed.',
+        { history: { title: 'The optional feature could not be changed.' } },
       )
     }
   }

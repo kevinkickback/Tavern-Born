@@ -13,6 +13,7 @@ interface CharacterCardFrameProps {
   image?: string | null
   imageAlt: string
   name?: string
+  renderNameControl?: (label: ReactNode) => ReactNode
   level?: number
   race?: string
   classes?: readonly CharacterClassEntry[]
@@ -30,6 +31,7 @@ export function CharacterCardFrame({
   image,
   imageAlt,
   name,
+  renderNameControl,
   level,
   race,
   classes = [],
@@ -43,6 +45,9 @@ export function CharacterCardFrame({
   statusBadge,
 }: CharacterCardFrameProps) {
   const displayName = name || 'Unnamed Character'
+  const nameLabel = (
+    <span className="line-clamp-1 wrap-anywhere @[250px]:line-clamp-2">{displayName}</span>
+  )
   const detailIconClass = 'size-3.5 shrink-0 text-primary @[300px]:size-4'
   const showClassLevels = classes.length > 1
   const revealClass = !preview && CHARACTER_CARD_REVEAL_CLASS
@@ -92,11 +97,11 @@ export function CharacterCardFrame({
         <h3
           title={displayName}
           className={cn(
-            'line-clamp-1 w-full shrink-0 wrap-anywhere font-display text-[clamp(1.0625rem,7.2cqw,1.8rem)] leading-[1.1] font-bold text-foreground @[250px]:line-clamp-2',
+            'w-full shrink-0 font-display text-[clamp(1.0625rem,7.2cqw,1.8rem)] leading-[1.1] font-bold text-foreground',
             statusBadge && 'max-w-[calc(100cqw-8.75rem)]',
           )}
         >
-          {displayName}
+          {renderNameControl ? renderNameControl(nameLabel) : nameLabel}
         </h3>
 
         {typeof level === 'number' ? (

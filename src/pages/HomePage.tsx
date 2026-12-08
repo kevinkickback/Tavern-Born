@@ -1,5 +1,4 @@
 import {
-  CheckCircle,
   CopySimple,
   DotsThreeVertical,
   DownloadSimple,
@@ -7,28 +6,35 @@ import {
   Plus,
   Trash,
   Upload,
-  UserCircle,
   Users,
-  WarningCircle,
 } from '@phosphor-icons/react'
-import { useCallback, useContext, useId, useLayoutEffect, useMemo, useState } from 'react'
+import {
+  type MouseEvent,
+  useCallback,
+  useContext,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
-import { toast } from 'sonner'
 import { AdditionalContentBadge } from '@/components/character/AdditionalContentBadge'
 import { CharacterCard } from '@/components/character/CharacterCard'
 import { CharacterActionButtons } from '@/components/character/CharacterCardActions'
 import { CharacterContentOpeningDialog } from '@/components/character/CharacterContentOpeningDialog'
+import { useCharacterCreator } from '@/components/character/CharacterCreatorProvider'
+import { CharacterDraftPrompt } from '@/components/character/CharacterDraftPrompt'
 import { CharacterFavoriteButton } from '@/components/character/CharacterFavoriteButton'
+import { CharacterImportReportDetails } from '@/components/character/CharacterImportReportDetails'
 import {
   CharacterLibraryControls,
   type LibraryFilter,
   type LibraryGroup,
   type LibrarySort,
 } from '@/components/character/CharacterLibraryControls'
-import { reportCharacterSaveError } from '@/components/character/characterSaveFeedback'
 import { UnsupportedCharactersDialog } from '@/components/character/UnsupportedCharactersDialog'
-import { CharacterCreationWizard } from '@/components/character/wizard/CharacterCreationWizard'
 import { CharacterLibrarySidebarContext } from '@/components/layout/characterLibrarySidebar'
 import {
   AlertDialog,
@@ -58,7 +64,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { WorkspaceBody, WorkspacePage, WorkspaceToolbar } from '@/components/workspace'
 import { useCharacterContentOpening } from '@/hooks/character/useCharacterContentOpening'
 import { useLibraryAttention } from '@/hooks/character/useLibraryAttention'
@@ -71,6 +76,7 @@ import {
   characterUsesContentOutsideCatalog,
   createGameDataAvailabilityIndex,
 } from '@/lib/character/additionalContentAvailability'
+import type { CharacterImportReport } from '@/lib/character/characterImportReport'
 import {
   decodeCharacterImport,
   LIBRARY_BACKUP_EXTENSION,
@@ -90,6 +96,8 @@ import { cn } from '@/lib/utils'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { useNotificationStore } from '@/store/notificationStore'
+import { toast } from '@/store/notificationToast'
 import type { Character } from '@/types/character'
 
 const DELETE_CHARACTER_CONFIRMATION = 'delete-character'
@@ -116,30 +124,16 @@ function savePreparedCharacterFile(file: PreparedCharacterDownload): Promise<boo
   return Promise.resolve(false)
 }
 
-interface CharacterImportReport {
-  imported: Array<{
-    label: string
-    name: string
-    originalName: string
-    idChanged: boolean
-  }>
-  failures: Array<{
-    label: string
-    reason: string
-    kind: 'parse' | 'validation' | 'format' | 'size' | 'storage'
-  }>
-}
-
 interface CharacterListRowProps {
   character: Character
   isActive: boolean
   selectionMode: boolean
   isSelected: boolean
-  onLoad: (id: string) => void
+  onLoad: (id: string, opener: HTMLButtonElement | null) => void
   onToggleSelect: (id: string) => void
   onExport: (character: Character) => void
   onDuplicate: (character: Character) => void
-  onDelete: (id: string) => void
+  onDelete: (id: string, opener?: HTMLElement | null) => void
   highlighted?: boolean
   usesAdditionalContent?: boolean
   isLibraryPending?: boolean
@@ -162,6 +156,7 @@ function CharacterListRow({
   const { ref: routeFocusRef, highlighted: routeFocusHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(highlighted)
   const name = character.name || 'Unnamed Character'
+  const actionsTrigger = useRef<HTMLButtonElement>(null)
   const actions = {
     duplicate: () => onDuplicate(character),
     export: () => onExport(character),
@@ -195,7 +190,9 @@ function CharacterListRow({
       <button
         type="button"
         disabled={selectionMode && isLibraryPending}
-        onClick={() => (selectionMode ? onToggleSelect(character.id) : onLoad(character.id))}
+        onClick={(event) =>
+          selectionMode ? onToggleSelect(character.id) : onLoad(character.id, event.currentTarget)
+        }
         className="grid min-w-0 flex-1 grid-cols-[auto_auto_minmax(0,1fr)] items-center gap-x-2 py-2 text-left sm:flex sm:gap-3"
       >
         <div className="row-span-2 flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted">
@@ -243,6 +240,7 @@ function CharacterListRow({
                 variant="ghost"
                 size="icon"
                 className="size-8 @min-[28rem]:hidden"
+                ref={actionsTrigger}
                 aria-label={`Actions for ${name}`}
               >
                 <DotsThreeVertical />
@@ -258,7 +256,7 @@ function CharacterListRow({
               <DropdownMenuItem
                 disabled={isLibraryPending}
                 variant="destructive"
-                onSelect={actions.delete}
+                onSelect={() => onDelete(character.id, actionsTrigger.current)}
               >
                 <Trash /> Delete
               </DropdownMenuItem>
@@ -276,21 +274,33 @@ interface HomePageProps {
 }
 
 interface PendingCharacterChange {
-  id?: string
+  id: string
   editSession: symbol
 }
 
 export function HomePage({ readinessFocus, showCompatibilityDialog = true }: HomePageProps = {}) {
   const librarySidebar = useContext(CharacterLibrarySidebarContext)
+  const {
+    requestCreate,
+    shortcut: createShortcut,
+    available: creatorAvailable,
+    setLibraryState,
+  } = useCharacterCreator()
   const characters = useCharacterStore((state) => state.characters)
   const activeCharacterId = useCharacterStore((state) => state.activeCharacterId)
   const hasUnsavedChanges = useCharacterStore((state) => state.hasUnsavedChanges())
-  const opening = useCharacterContentOpening()
-  const { requestOpen, rememberTrigger } = opening
+  const characterSearch = useRef<HTMLInputElement>(null)
+  const importButton = useRef<HTMLButtonElement>(null)
+  const importReportTitle = useRef<HTMLHeadingElement>(null)
+  const opening = useCharacterContentOpening({ fallbackFocusRef: characterSearch })
+  const { requestOpen, rememberTrigger, restoreFocus } = opening
   const deleteCharacters = useCharacterStore((state) => state.deleteCharacters)
   const duplicateCharacter = useCharacterStore((state) => state.duplicateCharacter)
   const { isPending: isLibraryPending, run: runLibraryAction } = useAsyncAction()
-  const { isPending: isDiscardPending, run: runDiscardAction } = useAsyncAction()
+  useLayoutEffect(() => {
+    setLibraryState({ busy: isLibraryPending, search: characterSearch })
+    return () => setLibraryState(null)
+  }, [isLibraryPending, setLibraryState])
   const { run: runCharacterExport } = useAsyncAction()
   const unsupportedCharacters = useCharacterStore((state) => state.unsupportedCharacters)
   const dismissUnsupportedCharacters = useCharacterStore(
@@ -301,11 +311,8 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const viewMode = useAppPreferencesStore((state) => state.characterViewMode)
   const favoriteCharacterIds = useAppPreferencesStore((state) => state.favoriteCharacterIds)
   const favorites = useMemo(() => new Set(favoriteCharacterIds), [favoriteCharacterIds])
-  const [showCreateWizard, setShowCreateWizard] = useState(false)
   const [pendingChange, setPendingChange] = useState<PendingCharacterChange | null>(null)
   const changeOpen = pendingChange !== null
-  const isChangePending = isLibraryPending || isDiscardPending
-  const switching = !!pendingChange?.id
   useLayoutEffect(() => {
     if (changeOpen) return protectCatalog()
   }, [changeOpen, protectCatalog])
@@ -402,9 +409,9 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
     sortedCharacters.filter((character) => selectedCharacterIds.includes(character.id)).length
 
   const handleLoadCharacter = useCallback(
-    (id: string) => {
+    (id: string, opener: HTMLButtonElement | null) => {
       if (id === activeCharacterId) return
-      rememberTrigger()
+      rememberTrigger(opener)
       if (hasUnsavedChanges) {
         setPendingChange({ id, editSession: useCharacterStore.getState().editSession })
         return
@@ -414,57 +421,21 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
     [activeCharacterId, hasUnsavedChanges, rememberTrigger, requestOpen],
   )
 
-  const requestCreate = () => {
-    const state = useCharacterStore.getState()
-    if (state.hasUnsavedChanges()) {
-      rememberTrigger()
-      setPendingChange({ editSession: state.editSession })
-    } else setShowCreateWizard(true)
+  const handleCreateClick = (event: MouseEvent<HTMLButtonElement>) => {
+    requestCreate(event.currentTarget)
   }
 
-  const finishCharacterChange = ({ id, editSession }: PendingCharacterChange) => {
-    setPendingChange(null)
-    if (useCharacterStore.getState().editSession !== editSession) return
-    if (id) requestOpen(id)
-    else setShowCreateWizard(true)
-  }
-
-  const saveAndContinue = (request: PendingCharacterChange) => {
-    void runLibraryAction(async () => {
-      const state = useCharacterStore.getState()
-      if (state.editSession !== request.editSession) {
-        setPendingChange(null)
-        return
-      }
-      await state.saveActiveCharacter()
-      const current = useCharacterStore.getState()
-      if (current.editSession === request.editSession && current.hasUnsavedChanges()) {
-        toast.error('The character has newer unsaved changes. Save again to continue.')
-        return
-      }
-      finishCharacterChange(request)
-    }, reportCharacterSaveError)
+  const restoreLibraryDialogFocus = (event: Event) => {
+    event.preventDefault()
+    restoreFocus()
   }
 
   const reportLibraryError = useCallback((error: unknown) => {
     toast.error(
       error instanceof Error ? error.message : 'Could not save library changes. Please try again.',
+      { history: { title: 'Could not save library changes. Please try again.' } },
     )
   }, [])
-
-  const discardAndContinue = (request: PendingCharacterChange) => {
-    if (request.id) {
-      finishCharacterChange(request)
-      return
-    }
-    void runDiscardAction(async () => {
-      const discarded = await useCharacterStore
-        .getState()
-        .discardActiveCharacterDraft(request.editSession)
-      setPendingChange(null)
-      if (discarded) setShowCreateWizard(true)
-    }, reportLibraryError)
-  }
 
   const removeCharacter = useCallback(
     (id: string, skipWarning = false) =>
@@ -481,17 +452,18 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   )
 
   const handleDeleteCharacter = useCallback(
-    (id: string) => {
+    (id: string, opener?: HTMLElement | null) => {
       if (isLibraryPending) return
       if (isConfirmationDismissed(DELETE_CHARACTER_CONFIRMATION)) {
         void removeCharacter(id)
         return
       }
+      rememberTrigger(opener ?? undefined)
       setSkipDeleteConfirmation(false)
       setPendingDeleteCharacterId(id)
       setConfirmDeleteOpen(true)
     },
-    [isLibraryPending, removeCharacter],
+    [isLibraryPending, rememberTrigger, removeCharacter],
   )
 
   const handleToggleCharacterSelection = (id: string) => {
@@ -555,6 +527,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
       downloadPreparedFile(backup)
       if ('blob' in backup && backup.blob.size > MAX_LIBRARY_BACKUP_SIZE) {
         toast.warning('Character backup exported', {
+          history: { includeDescription: true },
           description:
             'This backup exceeds the 250 MB import limit. For individual recovery, save each record in the characters array as its own .tbc file.',
           duration: 10000,
@@ -578,7 +551,10 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
         }
       },
       (error) => {
-        toast.error(error instanceof Error ? error.message : 'Could not export the library backup.')
+        toast.error(
+          error instanceof Error ? error.message : 'Could not export the library backup.',
+          { history: { title: 'Could not export the library backup.' } },
+        )
       },
     )
 
@@ -660,9 +636,8 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
             const entry = accepted[index]
             if (!entry) return
             report.imported.push({
-              label: entry.label,
               name: character.name,
-              originalName: entry.originalName,
+              renamed: character.name !== entry.originalName,
               idChanged: character.id !== entry.originalId,
             })
           })
@@ -678,26 +653,25 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
             if (!rejected.has(index)) report.failures.push({ label, reason, kind: 'storage' })
           }
         }
+        useNotificationStore.getState().recordImport(report)
         if (isBulkImport) {
           setImportReport(report)
           return
         }
         if (report.imported.length === 1 && report.failures.length === 0) {
-          if (
-            report.imported[0]?.name !== report.imported[0]?.originalName ||
-            report.imported[0]?.idChanged
-          ) {
+          if (report.imported[0]?.renamed || report.imported[0]?.idChanged) {
             setImportReport(report)
           } else {
-            toast.success('Character imported successfully')
+            toast.success('Character imported successfully', { history: false })
           }
           return
         }
         const failure = report.failures[0]
         if (!failure) return
-        if (failure.kind === 'size') toast.error(failure.reason)
-        else if (failure.kind === 'validation') toast.error(`Invalid character: ${failure.reason}`)
-        else toast.error(`Failed to import character: ${failure.reason}`)
+        if (failure.kind === 'size') toast.error(failure.reason, { history: false })
+        else if (failure.kind === 'validation') {
+          toast.error(`Invalid character: ${failure.reason}`, { history: false })
+        } else toast.error(`Failed to import character: ${failure.reason}`, { history: false })
       }, reportLibraryError)
     }
     input.click()
@@ -766,6 +740,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
           <div className="relative min-w-44 flex-1">
             <MagnifyingGlass className="pointer-events-none absolute left-3 top-1/2 size-[18px] -translate-y-1/2 text-foreground/65" />
             <Input
+              ref={characterSearch}
               type="search"
               aria-label="Search characters"
               placeholder="Search characters"
@@ -779,10 +754,13 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
           </div>
           <div className="flex max-w-full flex-wrap items-center gap-1">
             <Button
+              ref={importButton}
               variant="ghost"
               size="sm"
-              className="h-9 gap-1.5 px-2"
-              disabled={isLibraryPending}
+              className="h-9 gap-1.5 px-2 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              aria-disabled={isLibraryPending || undefined}
+              aria-busy={isLibraryPending || undefined}
+              tabIndex={isLibraryPending ? -1 : undefined}
               onClick={handleImportCharacter}
             >
               <Upload /> Import
@@ -835,7 +813,10 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
             size="sm"
             className="h-7 gap-1.5"
             disabled={isLibraryPending || selectedCharacterIds.length === 0}
-            onClick={() => setConfirmBulkDeleteOpen(true)}
+            onClick={(event) => {
+              rememberTrigger(event.currentTarget)
+              setConfirmBulkDeleteOpen(true)
+            }}
           >
             <Trash /> Delete
           </Button>
@@ -864,8 +845,9 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
               <Button
                 size="sm"
                 className="gap-1.5"
-                disabled={isLibraryPending}
-                onClick={requestCreate}
+                disabled={isLibraryPending || !creatorAvailable}
+                aria-keyshortcuts={createShortcut}
+                onClick={handleCreateClick}
               >
                 <Plus /> Create character
               </Button>
@@ -880,8 +862,9 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                   <button
                     type="button"
                     className="cursor-pointer font-medium hover:text-primary"
-                    disabled={isLibraryPending}
-                    onClick={requestCreate}
+                    disabled={isLibraryPending || !creatorAvailable}
+                    aria-keyshortcuts={createShortcut}
+                    onClick={handleCreateClick}
                   >
                     Create character
                   </button>
@@ -914,15 +897,14 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                   <div className="grid aspect-[3/2] min-h-44 overflow-hidden rounded-xl border border-dashed border-border bg-muted/10 text-center">
                     <button
                       type="button"
-                      aria-label="Create character"
                       data-character-action="new"
                       className="group relative flex min-h-0 cursor-pointer flex-col items-center justify-center gap-1.5 px-4 transition-colors hover:bg-primary/10 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
-                      disabled={isLibraryPending}
-                      onClick={requestCreate}
+                      disabled={isLibraryPending || !creatorAvailable}
+                      aria-keyshortcuts={createShortcut}
+                      onClick={handleCreateClick}
                     >
                       <Plus className="size-5 text-muted-foreground transition-colors group-hover:text-primary" />
                       <span className="text-sm font-semibold">Create character</span>
-                      <span className="text-[11px] text-muted-foreground">Start from scratch</span>
                     </button>
                   </div>
                 ) : (
@@ -931,8 +913,9 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                     <button
                       type="button"
                       className="cursor-pointer font-medium hover:text-primary"
-                      disabled={isLibraryPending}
-                      onClick={requestCreate}
+                      disabled={isLibraryPending || !creatorAvailable}
+                      aria-keyshortcuts={createShortcut}
+                      onClick={handleCreateClick}
                     >
                       Create character
                     </button>
@@ -945,7 +928,6 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
         )}
       </WorkspaceBody>
 
-      <CharacterCreationWizard open={showCreateWizard} onOpenChange={setShowCreateWizard} />
       {showCompatibilityDialog && (
         <UnsupportedCharactersDialog
           count={unsupportedCharacters.length}
@@ -956,111 +938,59 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
         />
       )}
       <Dialog open={importReport !== null} onOpenChange={(open) => !open && setImportReport(null)}>
-        <DialogContent className="sm:max-w-xl">
+        <DialogContent
+          className="sm:max-w-xl"
+          initialFocusRef={importReportTitle}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            if (importButton.current?.isConnected) importButton.current.focus()
+            else characterSearch.current?.focus()
+          }}
+        >
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
+            <DialogTitle
+              ref={importReportTitle}
+              tabIndex={-1}
+              className="flex items-center gap-2 outline-none"
+            >
               <Users className="size-5 text-primary" weight="duotone" aria-hidden="true" />
-              Character import results
+              Character import
             </DialogTitle>
             <DialogDescription>
               {importReport?.imported.length ?? 0} imported · {importReport?.failures.length ?? 0}{' '}
               failed.
             </DialogDescription>
           </DialogHeader>
-          <ScrollArea className="max-h-80">
-            <div className="space-y-4 pr-4 text-sm">
-              {(importReport?.imported.length ?? 0) > 0 && (
-                <section>
-                  <h3 className="mb-1 flex items-center gap-1.5 font-semibold">
-                    <CheckCircle className="size-4 text-success" weight="fill" aria-hidden="true" />
-                    Imported
-                  </h3>
-                  <ul className="space-y-1">
-                    {importReport?.imported.map((entry) => (
-                      <li key={`${entry.label}:${entry.name}`} className="flex items-start gap-2">
-                        <UserCircle
-                          className="mt-0.5 size-4 shrink-0 text-primary"
-                          aria-hidden="true"
-                        />
-                        <span>
-                          {entry.name}
-                          {entry.name !== entry.originalName &&
-                            ' (renamed to avoid a name collision)'}
-                          {entry.idChanged && ' · assigned a new ID'}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-              {(importReport?.failures.length ?? 0) > 0 && (
-                <section>
-                  <h3 className="mb-1 flex items-center gap-1.5 font-semibold">
-                    <WarningCircle
-                      className="size-4 text-warning"
-                      weight="fill"
-                      aria-hidden="true"
-                    />
-                    Could not import
-                  </h3>
-                  <ul className="space-y-1">
-                    {importReport?.failures.map((entry) => (
-                      <li key={`${entry.label}:${entry.reason}`}>
-                        {entry.label}: {entry.reason}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-            </div>
-          </ScrollArea>
+          {importReport && (
+            <section
+              aria-label="Import details"
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: Long import reports need keyboard scrolling.
+              tabIndex={0}
+              className="max-h-80 overflow-y-auto pr-4"
+            >
+              <CharacterImportReportDetails report={importReport} />
+            </section>
+          )}
           <DialogFooter>
             <Button onClick={() => setImportReport(null)}>Done</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
       <CharacterContentOpeningDialog opening={opening} />
-      <AlertDialog
-        open={changeOpen}
-        onOpenChange={(open) => {
-          if (!open && !isChangePending) setPendingChange(null)
+      <CharacterDraftPrompt
+        editSession={pendingChange?.editSession ?? null}
+        intent="switch"
+        busy={isLibraryPending}
+        onCancel={() => setPendingChange(null)}
+        onContinue={() => {
+          if (!pendingChange) return
+          setPendingChange(null)
+          requestOpen(pendingChange.id)
         }}
-      >
-        <AlertDialogContent aria-busy={isChangePending}>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {switching
-                ? 'Save changes before switching?'
-                : 'Save changes before creating a character?'}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {switching
-                ? 'Save your changes to the current character, or discard them and switch.'
-                : 'Save or discard your changes to the current character to continue to the creator.'}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={isChangePending}>Cancel</AlertDialogCancel>
-            <Button
-              variant="outline"
-              disabled={isChangePending}
-              onClick={() => pendingChange && discardAndContinue(pendingChange)}
-            >
-              {isDiscardPending
-                ? 'Discarding…'
-                : switching
-                  ? 'Discard & switch'
-                  : 'Discard & continue'}
-            </Button>
-            <Button
-              disabled={isChangePending}
-              onClick={() => pendingChange && saveAndContinue(pendingChange)}
-            >
-              {isLibraryPending ? 'Saving…' : switching ? 'Save & switch' : 'Save & continue'}
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        onCloseAutoFocus={(event) => {
+          if (!opening.pending) restoreLibraryDialogFocus(event)
+        }}
+      />
       <AlertDialog
         open={confirmDeleteOpen}
         onOpenChange={(open) => {
@@ -1069,7 +999,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
           if (!open) setPendingDeleteCharacterId(null)
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent onCloseAutoFocus={restoreLibraryDialogFocus}>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete character?</AlertDialogTitle>
             <AlertDialogDescription>This action cannot be undone.</AlertDialogDescription>
@@ -1106,7 +1036,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
           if (!isLibraryPending) setConfirmBulkDeleteOpen(open)
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent onCloseAutoFocus={restoreLibraryDialogFocus}>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete selected characters?</AlertDialogTitle>
             <AlertDialogDescription>

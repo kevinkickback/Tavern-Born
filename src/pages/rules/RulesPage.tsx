@@ -1,7 +1,6 @@
 import { DiceFive, SlidersHorizontal, Sparkle, Sword, Warning } from '@phosphor-icons/react'
 import { type ReactNode, useId } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { toast } from 'sonner'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -20,6 +19,7 @@ import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 import type { VariantRules } from '@/types/character'
 
 type BooleanRuleKey = Exclude<keyof VariantRules, 'abilityScoreMethod'>
@@ -152,6 +152,7 @@ export function RulesPage() {
     const selectedSubclass = character.classProgression.find((entry) => entry.subclass)?.subclass
     if (!checked && key === 'optionalClassFeatures' && hasOptionalFeatureSelections) {
       toast.warning('Existing optional class feature selections are saved.', {
+        history: { includeDescription: true },
         description:
           'Replacement choices become dormant while this rule is off and are restored when it is enabled again.',
       })
@@ -162,6 +163,7 @@ export function RulesPage() {
       ['bladesinger', 'battlerager'].includes(selectedSubclass?.toLowerCase() ?? '')
     ) {
       toast.warning(`Your existing ${selectedSubclass} subclass will be kept.`, {
+        history: { includeDescription: true },
         description: 'This rule will apply the next time you choose a subclass.',
       })
     }

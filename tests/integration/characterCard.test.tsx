@@ -73,7 +73,10 @@ describe('CharacterCard', () => {
     expect(onLoad).not.toHaveBeenCalled()
 
     await user.click(screen.getByRole('heading', { name: 'Accessible Hero' }))
-    expect(onLoad).toHaveBeenCalledWith('card-actions')
+    expect(onLoad).toHaveBeenCalledWith(
+      'card-actions',
+      screen.getByRole('button', { name: /^Accessible Hero$/ }),
+    )
   })
 
   test('selection mode replaces actions with a named checkbox and routes card clicks to selection', async () => {
@@ -122,13 +125,16 @@ describe('CharacterCard', () => {
       />,
     )
 
-    const indicator = screen.getByLabelText(/Additional content/)
+    const accessibleText = screen.getByText(
+      /^Additional content\. This character has saved choices/,
+    )
+    const indicator = accessibleText.closest('[data-slot="tooltip-trigger"]') as HTMLElement
     const edition = screen.getByTitle('5.5e Revised (2024)')
     expect(edition.textContent).toBe('5.5e (2024)')
     expect(indicator.nextElementSibling).toBe(edition)
     expect(indicator.className).toContain('rounded-md')
     expect(indicator.className).toContain('bg-primary/85')
-    expect(indicator.textContent).toBe('Additional content')
+    expect(accessibleText.className).toContain('sr-only')
 
     await user.hover(indicator)
     expect((await screen.findByRole('tooltip')).textContent).toContain(

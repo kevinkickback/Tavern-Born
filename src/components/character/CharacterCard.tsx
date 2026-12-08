@@ -1,4 +1,4 @@
-import { type MouseEvent, memo } from 'react'
+import { type MouseEvent, memo, useRef } from 'react'
 import { AdditionalContentBadge } from '@/components/character/AdditionalContentBadge'
 import { CharacterCardActions } from '@/components/character/CharacterCardActions'
 import { CharacterCardFrame } from '@/components/character/CharacterCardFrame'
@@ -13,7 +13,7 @@ import type { Character } from '@/types/character'
 
 interface CharacterCardProps {
   character: Character
-  onLoad: (id: string) => void
+  onLoad: (id: string, opener: HTMLButtonElement | null) => void
   onDelete: (id: string) => void
   onExport: (character: Character) => void
   onDuplicate: (character: Character) => void
@@ -40,8 +40,10 @@ export const CharacterCard = memo(function CharacterCard({
   usesAdditionalContent = false,
   isLibraryPending = false,
 }: CharacterCardProps) {
+  const name = character.name || 'Unnamed Character'
   const { ref: routeFocusRef, highlighted: routeFocusHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(highlighted)
+  const openButton = useRef<HTMLButtonElement>(null)
   const favorite = useAppPreferencesStore((state) =>
     state.favoriteCharacterIds.includes(character.id),
   )
@@ -57,15 +59,23 @@ export const CharacterCard = memo(function CharacterCard({
       if (isLibraryPending) return
       onToggleSelect?.(character.id)
     } else {
-      onLoad(character.id)
+      onLoad(character.id, openButton.current)
     }
   }
 
   return (
     <Card
       data-slot="character-card-hit-area"
-      className="group/card block cursor-pointer rounded-none border-0 bg-transparent p-0 shadow-none"
+      className="group/card block cursor-pointer rounded-none border-0 bg-transparent p-0 shadow-none has-[[data-slot=character-card-open]:focus-visible]:outline-2 has-[[data-slot=character-card-open]:focus-visible]:outline-offset-2 has-[[data-slot=character-card-open]:focus-visible]:outline-ring"
       onClick={handleCardClick}
+      onPointerDownCapture={(event) => {
+        if (event.button !== 0 || event.pointerType === 'touch') return
+        const button =
+          event.target instanceof Element &&
+          event.target.closest('button[data-card-pointer-refocus]:focus-visible')
+        // Let the browser refocus an already keyboard-focused button in pointer mode.
+        if (button instanceof HTMLButtonElement) button.blur()
+      }}
     >
       <Card
         ref={routeFocusRef}
@@ -81,6 +91,22 @@ export const CharacterCard = memo(function CharacterCard({
           image={character.portrait}
           imageAlt={`${character.name || 'Character'} portrait`}
           name={character.name}
+          renderNameControl={
+            selectionMode
+              ? undefined
+              : (label) => (
+                  <button
+                    type="button"
+                    ref={openButton}
+                    data-slot="character-card-open"
+                    data-card-pointer-refocus=""
+                    aria-current={isActive || undefined}
+                    className="block w-full cursor-pointer text-right focus-visible:outline-none"
+                  >
+                    {label}
+                  </button>
+                )
+          }
           level={getTotalCharacterLevel(character)}
           race={character.race}
           classes={getCharacterClassEntries(character)}
@@ -106,13 +132,7 @@ export const CharacterCard = memo(function CharacterCard({
           <CharacterCardActions
             name={character.name}
             pending={isLibraryPending}
-            favorite={
-              <CharacterFavoriteButton
-                id={character.id}
-                name={character.name || 'Unnamed Character'}
-                onPortrait
-              />
-            }
+            favorite={<CharacterFavoriteButton id={character.id} name={name} onPortrait />}
             actions={{
               duplicate: () => onDuplicate(character),
               export: () => onExport(character),

@@ -8,7 +8,7 @@ import {
   XPHB_LEGACY_SUBCLASS_KEYS,
 } from '@/lib/5etools/rulesetMetadata'
 import { getRaceDisplayName } from '@/lib/calculations/raceDisplay'
-import { getSpellNameKey, parseSpellReference } from '@/lib/calculations/spellIdentity'
+import { getSpellReferenceKey, parseSpellReference } from '@/lib/calculations/spellIdentity'
 import { pruneNonracialSpellSelections } from '@/lib/character/commands/sourceSpellPruningCommand'
 import { setRacialSpellChoice } from '@/lib/character/commands/spellCommands'
 import { replayMysticDisciplines } from '@/lib/character/mysticDisciplineHistory'
@@ -114,25 +114,26 @@ export function detectSourceConflicts(
   return Array.from(bySource.entries()).map(([source, items]) => ({ source, items }))
 }
 
-/** Count player-selected spells that were removed (excludes fixedSpells). */
-export function countRemovedSpells(character: Character, newProfiles: SpellProfile[]): number {
-  const selectedSpellKeys = (profile: SpellProfile): Set<string> =>
-    new Set(
-      [
-        ...profile.cantrips,
-        ...profile.spellsKnown,
-        ...profile.preparedSpells,
-        ...(profile.choices?.flatMap((choice) => choice.selected) ?? []),
-      ].map(getSpellNameKey),
-    )
+/** List removed player selections once per printing and profile. */
+export function getRemovedSpellSelections(character: Character, newProfiles: SpellProfile[]) {
+  const selectedSpells = (profile: SpellProfile) => [
+    ...profile.cantrips,
+    ...profile.spellsKnown,
+    ...profile.preparedSpells,
+    ...(profile.choices?.flatMap((choice) => choice.selected) ?? []),
+  ]
   const nextById = new Map(newProfiles.map((profile) => [profile.id, profile]))
-  let removed = 0
+  const removed: Array<{ name: string; source?: string; profile: string }> = []
   for (const previous of character.spells.spellProfiles) {
-    const before = selectedSpellKeys(previous)
     const after = nextById.get(previous.id)
-    const afterKeys = after ? selectedSpellKeys(after) : new Set<string>()
-    for (const key of before) {
-      if (!afterKeys.has(key)) removed += 1
+    const represented = new Set(
+      after && selectedSpells(after).map((spell) => getSpellReferenceKey(spell)),
+    )
+    for (const spell of selectedSpells(previous)) {
+      const key = getSpellReferenceKey(spell)
+      if (represented.has(key)) continue
+      represented.add(key)
+      removed.push({ ...parseSpellReference(spell), profile: previous.label })
     }
   }
   return removed

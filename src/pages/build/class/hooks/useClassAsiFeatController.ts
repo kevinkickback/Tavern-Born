@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useFeatProvenanceMutations } from '@/hooks/character/useFeatProvenanceMutations'
@@ -47,6 +46,7 @@ import {
 import { countTotalAsiAcrossClasses } from '@/pages/build/class/model/pageUtils'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 import type { Class5e, Feat5e, GameData, Spell5e } from '@/types/5etools'
 import type { AbilityName, Character, FeatOptionSelections } from '@/types/character'
 

@@ -1115,7 +1115,7 @@ describe('Class spell Finish and current-state adapter', () => {
     })
     const newer = JSON.stringify(useCharacterStore.getState().activeCharacter)
     fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
-    expect(errors).toHaveBeenLastCalledWith(expect.stringContaining('changed'))
+    expect(errors).toHaveBeenLastCalledWith(expect.stringContaining('changed'), expect.any(Object))
     expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(newer)
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reopen spell choices' }))
@@ -1153,7 +1153,10 @@ describe('Class spell Finish and current-state adapter', () => {
       useCharacterStore.getState().setActiveCharacter(saved.id)
     })
     fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
-    expect(errors).toHaveBeenCalledWith(expect.stringContaining('character changed'))
+    expect(errors).toHaveBeenCalledWith(
+      expect.stringContaining('character changed'),
+      expect.any(Object),
+    )
     expect(useCharacterStore.getState().activeCharacter).toBe(saved)
     expect(useCharacterStore.getState().hasUnsavedChanges()).toBe(false)
   })
@@ -1173,7 +1176,10 @@ describe('Class spell Finish and current-state adapter', () => {
     await choose(1, 'Light')
     rerender(flow(replacementDraft))
     fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
-    expect(errors).toHaveBeenCalledWith(expect.stringContaining('character changed'))
+    expect(errors).toHaveBeenCalledWith(
+      expect.stringContaining('character changed'),
+      expect.any(Object),
+    )
     expect(openingDraft.getState().activeCharacter).toBe(saved)
     expect(replacementDraft.getState().activeCharacter).toBe(saved)
   })
@@ -1317,7 +1323,7 @@ describe('Class spell Finish and current-state adapter', () => {
     })
     const restored = JSON.stringify(useCharacterStore.getState().activeCharacter)
     fireEvent.click(screen.getByRole('button', { name: 'Apply spell choices' }))
-    expect(errors).toHaveBeenLastCalledWith(expect.stringContaining('changed'))
+    expect(errors).toHaveBeenLastCalledWith(expect.stringContaining('changed'), expect.any(Object))
     expect(JSON.stringify(useCharacterStore.getState().activeCharacter)).toBe(restored)
     expect(screen.getByText('Light (PHB)')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))

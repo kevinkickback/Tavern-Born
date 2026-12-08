@@ -21,6 +21,7 @@ import {
   IdentificationCard,
   Image,
   Info,
+  Keyboard,
   MagicWand,
   Medal,
   Palette,
@@ -84,7 +85,13 @@ interface Workspace {
   requiresCharacter?: boolean
 }
 
-const settingsIcons = { general: Gear, appearance: Palette, data: Database, about: Info }
+const settingsIcons = {
+  general: Gear,
+  appearance: Palette,
+  data: Database,
+  shortcuts: Keyboard,
+  about: Info,
+}
 
 const workspaces: Workspace[] = [
   {

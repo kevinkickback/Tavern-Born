@@ -233,6 +233,7 @@ test('public settings and compendium routes remain available without a character
       'General',
       'Appearance',
       'Game Data',
+      'Keyboard Shortcuts',
       'About',
     ])
     await expect(sidebar.getByRole('link', { name: 'General' })).toHaveAttribute(

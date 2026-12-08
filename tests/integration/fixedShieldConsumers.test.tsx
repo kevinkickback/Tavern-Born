@@ -89,10 +89,10 @@ test('actual source-filtered selection/add/equip, details and PDF share concrete
     source: 'XDMG',
     ac: 2,
   })
-  const inventoryRow = screen.getByLabelText('Inspect +2 Shield').parentElement!
+  const inventoryRow = screen.getByRole('button', { name: /^\+2 Shield\b/ }).parentElement!
   fireEvent.click(within(inventoryRow).getByRole('switch', { name: 'Equip +2 Shield' }))
   fireEvent.click(within(inventoryRow).getByRole('button', { name: 'Increase +2 Shield quantity' }))
-  fireEvent.click(within(inventoryRow).getByRole('button', { name: 'Inspect +2 Shield' }))
+  fireEvent.click(within(inventoryRow).getByRole('button', { name: /^\+2 Shield\b/ }))
   expect(screen.getByText('While holding this shield, gain +2 AC.')).toBeTruthy()
   const current = useCharacterStore.getState().activeCharacter!
   expect(current.equipment[0].quantity).toBe(2)

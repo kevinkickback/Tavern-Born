@@ -523,7 +523,7 @@ test('keeps wizard input and permits retry after a delayed creation failure', as
   await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   expect(screen.queryByRole('alertdialog')).toBeNull()
   expect(creation).toHaveBeenCalledTimes(2)
-  expect(toast.success).toHaveBeenCalledWith('Character created')
+  expect(toast.success).toHaveBeenCalledWith('Character created', expect.any(Object))
   expect(useCharacterStore.getState().characters).toHaveLength(1)
   expect(useCharacterStore.getState().activeCharacter?.name).toBe('Recoverable Hero')
   expect(useCharacterStore.getState().activeCharacter).toMatchObject({

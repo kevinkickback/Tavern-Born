@@ -1,7 +1,6 @@
 import { Funnel, MagnifyingGlass, X } from '@phosphor-icons/react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import {
   Accordion,
   AccordionContent,
@@ -23,6 +22,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { savedSelectionsFirst } from '@/lib/selectionOrder'
 import { cn } from '@/lib/utils'
+import { toast } from '@/store/notificationToast'
 
 export type ActiveFilters = Record<string, Set<string>>
 
@@ -56,6 +56,7 @@ export interface SelectionModalProps<T> {
   open: boolean
   onOpenChange: (open: boolean) => void
   returnFocusRef?: RefObject<HTMLElement | null>
+  fallbackFocusRef?: RefObject<HTMLElement | null>
   title: string
   items: T[]
   getItemId: (item: T) => string
@@ -118,6 +119,7 @@ function defaultCanSelect<T>(
 }
 
 function SelectionModalInner<T>({
+  titleRef,
   title,
   items,
   getItemId,
@@ -142,7 +144,8 @@ function SelectionModalInner<T>({
   closeOnConfirm = true,
   quantitySelection,
   onClose,
-}: Omit<SelectionModalProps<T>, 'open' | 'onOpenChange' | 'returnFocusRef'> & {
+}: Omit<SelectionModalProps<T>, 'open' | 'onOpenChange' | 'returnFocusRef' | 'fallbackFocusRef'> & {
+  titleRef: RefObject<HTMLHeadingElement | null>
   onClose: () => void
 }) {
   const [search, setSearch] = useState('')
@@ -387,7 +390,9 @@ function SelectionModalInner<T>({
       )
       if (closeOnConfirm) onClose()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'The selection could not be applied.')
+      toast.error(error instanceof Error ? error.message : 'The selection could not be applied.', {
+        history: { title: 'The selection could not be applied.' },
+      })
     }
   }
 
@@ -490,7 +495,13 @@ function SelectionModalInner<T>({
     <>
       <DialogHeader className="flex-shrink-0 gap-3 border-b border-border bg-surface-raised px-5 py-4 pr-12">
         <div className="flex min-w-0 items-center justify-between gap-4">
-          <DialogTitle className="truncate text-lg leading-tight">{title}</DialogTitle>
+          <DialogTitle
+            ref={titleRef}
+            tabIndex={-1}
+            className="truncate text-lg leading-tight outline-none"
+          >
+            {title}
+          </DialogTitle>
           <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
             {filteredItems.length.toLocaleString()} results
           </span>
@@ -523,7 +534,6 @@ function SelectionModalInner<T>({
                 resetScroll()
               }}
               className="h-9 bg-workspace-pane pl-9 pr-16 text-sm shadow-none"
-              autoFocus
             />
             {search && (
               <button
@@ -542,6 +552,7 @@ function SelectionModalInner<T>({
         {filterSections.length > 0 && (
           <div
             className="flex-shrink-0 overflow-y-auto border-r border-border bg-workspace-pane transition-[width,opacity] duration-200 ease-out"
+            inert={!sidebarOpen}
             style={{
               width: sidebarOpen ? '15rem' : 0,
               opacity: sidebarOpen ? 1 : 0,
@@ -727,20 +738,41 @@ function SelectionModalInner<T>({
 }
 
 export function SelectionModal<T>(props: SelectionModalProps<T>) {
-  const { open, onOpenChange, returnFocusRef, ...rest } = props
+  const { open, onOpenChange, returnFocusRef, fallbackFocusRef, ...rest } = props
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const previousFocus = useRef<HTMLElement | null>(null)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="flex h-[min(90vh,56rem)] w-full flex-col gap-0 overflow-hidden border-border bg-workspace-detail p-0 sm:max-w-5xl"
+        initialFocusRef={titleRef}
+        onOpenAutoFocus={() => {
+          const active = document.activeElement
+          previousFocus.current = active instanceof HTMLElement ? active : null
+        }}
         onCloseAutoFocus={(event) => {
-          const trigger = returnFocusRef?.current
-          if (!trigger?.isConnected) return
+          const target = [
+            returnFocusRef?.current,
+            previousFocus.current,
+            fallbackFocusRef?.current,
+          ].find(
+            (element) =>
+              element?.isConnected &&
+              !element.matches('body, :disabled') &&
+              !element.closest('[data-state="closed"]:is([role="dialog"], [role="alertdialog"])'),
+          )
+          if (!target) return
           event.preventDefault()
-          trigger.focus({ preventScroll: true })
+          target.focus({ preventScroll: true })
         }}
       >
-        <SelectionModalInner key={String(open)} {...rest} onClose={() => onOpenChange(false)} />
+        <SelectionModalInner
+          key={String(open)}
+          {...rest}
+          titleRef={titleRef}
+          onClose={() => onOpenChange(false)}
+        />
       </DialogContent>
     </Dialog>
   )

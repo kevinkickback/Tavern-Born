@@ -2,7 +2,13 @@ import { expect, type Locator, type Page, test } from '@playwright/test'
 import { getReleaseHistory } from '@/lib/changelog'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeSpellFixture } from '../fixtures/gameDataFixtures'
-import { MINIMAL_GAME_DATA, seedAppState, selectCharacterFromHome } from './helpers/startup'
+import {
+  MINIMAL_GAME_DATA,
+  openCharacterFromHome,
+  readPersistedCharacters,
+  seedAppState,
+  selectCharacterFromHome,
+} from './helpers/startup'
 
 function seedBundledCache(page: Page) {
   return seedAppState(page, {
@@ -500,6 +506,7 @@ test('recovers a failed deferred update from App Updates after startup', async (
     const offer = { version, changelog: null, useReleaseDownloadPage: false }
     const unsubscribe = () => {}
     const availabilityListeners = new Set<(data: typeof offer) => void>()
+    const checkingListeners = new Set<() => void>()
     let notifyDownloaded: (data: { version: string }) => void
     Object.defineProperty(window, 'electronAPI', {
       value: {
@@ -509,6 +516,12 @@ test('recovers a failed deferred update from App Updates after startup', async (
           deferredInstallFailure: { version, reason: 'package' },
         }),
         onConfirmClose: () => unsubscribe,
+        onUpdateChecking: (callback: () => void) => {
+          checkingListeners.add(callback)
+          return () => {
+            checkingListeners.delete(callback)
+          }
+        },
         onUpdateAvailable: (callback: (data: typeof offer) => void) => {
           availabilityListeners.add(callback)
           return () => {
@@ -524,7 +537,11 @@ test('recovers a failed deferred update from App Updates after startup', async (
         onDownloadProgress: () => unsubscribe,
         onUpdateCancelled: () => unsubscribe,
         checkForUpdate: () => {
-          for (const listener of availabilityListeners) listener(offer)
+          for (const listener of checkingListeners) listener()
+          for (const listener of availabilityListeners) {
+            listener(offer)
+            listener(offer)
+          }
           return Promise.resolve({ success: true, data: { status: 'available', version } })
         },
         downloadUpdate: () => {
@@ -536,7 +553,7 @@ test('recovers a failed deferred update from App Updates after startup', async (
     })
   })
   const home = await holdCharacterLibrary(page)
-  const notice = page.getByText('Scheduled update could not be installed', { exact: true })
+  const notice = page.getByText('Scheduled update failed', { exact: true })
   try {
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect.poll(home.requested).toBe(true)
@@ -547,8 +564,19 @@ test('recovers a failed deferred update from App Updates after startup', async (
   }
 
   await expect(notice).toBeVisible()
-  await page.getByRole('link', { name: 'App Updates', exact: true }).click()
+  await page.getByRole('button', { name: 'Close toast' }).click()
   await expect(notice).toBeHidden()
+  await page.getByRole('button', { name: 'Notifications, new activity', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Notifications', exact: true })
+    .getByRole('button', { name: 'Details: Scheduled update failed', exact: true })
+    .click()
+  const failureDetails = page.getByRole('dialog', {
+    name: 'Scheduled update failed',
+  })
+  await expect(failureDetails).toContainText('installer for v1.2.3 is missing')
+  await failureDetails.getByRole('link', { name: 'App Updates', exact: true }).click()
+  await expect(failureDetails).toBeHidden()
   await expect(page.getByRole('heading', { name: 'App Updates' })).toBeVisible()
   const failedPackage = page.getByText(
     'The downloaded installer for v1.2.3 is missing or could not be used. Check for updates to download it again.',
@@ -556,6 +584,38 @@ test('recovers a failed deferred update from App Updates after startup', async (
   await expect(failedPackage).toBeVisible()
 
   await page.getByRole('button', { name: 'Check Now' }).click()
+  const availableToast = page
+    .locator('[data-sonner-toast]')
+    .filter({ hasText: 'Update v1.2.3 available' })
+  await expect(availableToast).toHaveCount(1)
+  await expect(availableToast.locator('[data-app-toast-countdown]')).toHaveCSS(
+    'animation-duration',
+    '8s',
+  )
+  await page.getByRole('button', { name: 'Notifications, new activity', exact: true }).click()
+  const history = page.getByRole('dialog', { name: 'Notifications', exact: true })
+  const availableHistory = history
+    .getByRole('listitem')
+    .filter({ hasText: 'Update v1.2.3 available' })
+  await expect(availableHistory).toHaveCount(1)
+  await expect(
+    history.getByRole('button', {
+      name: 'Details: Scheduled update failed',
+      exact: true,
+    }),
+  ).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await availableToast.getByRole('button', { name: 'View', exact: true }).click()
+  await expect(
+    page.getByRole('dialog').getByRole('button', { name: 'Download', exact: true }),
+  ).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(availableToast).toBeHidden()
+  await page.getByRole('button', { name: 'Check Now' }).click()
+  await expect(availableToast).toHaveCount(1)
+  await page.getByRole('button', { name: 'Notifications', exact: true }).click()
+  await expect(availableHistory).toHaveCount(1)
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'App update available' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Download', exact: true }).click()
   const ready = page.getByRole('dialog', { name: 'Update Ready' })
@@ -563,6 +623,222 @@ test('recovers a failed deferred update from App Updates after startup', async (
   await expect(ready).toBeHidden()
   await expect(page.getByRole('button', { name: 'Install update', exact: true })).toBeVisible()
   await expect(failedPackage).toHaveCount(0)
+})
+
+test('first Tab can bypass the shell and reach the current workspace', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/')
+  await seedBundledCache(page)
+  await page.evaluate(() => localStorage.setItem('tb:bundled-srd-intro:v1', '1'))
+  await page.reload()
+  const startup = page.getByTestId('app-loading-overlay')
+  await expect(startup).toBeHidden()
+  const main = page.getByRole('main')
+  const search = main.getByRole('searchbox', { name: 'Search characters' })
+  await expect(search).toBeVisible()
+
+  const skip = page.getByRole('link', { name: 'Skip to main content' })
+  await expect(skip).not.toBeInViewport()
+  await page.keyboard.press('Tab')
+  await expect(skip).toBeFocused()
+  await expect(skip).toBeInViewport()
+  const libraryUrl = page.url()
+  await page.keyboard.press('Enter')
+  await expect(main).toBeFocused()
+  await expect(page).toHaveURL(libraryUrl)
+  await expect(skip).not.toBeInViewport()
+  await page.keyboard.press('Tab')
+  await expect(search).toBeFocused()
+
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await expect(save.getByText('Save character', { exact: true })).toBeVisible()
+  await page.goto('/#/settings?section=shortcuts')
+  await page.setViewportSize({ width: 500, height: 420 })
+  await page.reload()
+  await expect(startup).toBeHidden()
+  const guide = main.getByRole('region', { name: 'Keyboard Shortcuts' })
+  await expect(guide).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(skip).toBeFocused()
+  await expect(skip).toBeInViewport()
+  await page.keyboard.press('Enter')
+  await expect(main).toBeFocused()
+  await expect(page).toHaveURL(/\/settings\?section=shortcuts$/)
+  await page.keyboard.press('Tab')
+  await expect(guide).toBeFocused()
+  await expect(save).toBeVisible()
+})
+
+test('New Character opens over Settings and returns to the same focused control', async ({
+  page,
+}) => {
+  await page.goto('/')
+  await seedBundledCache(page)
+  await page.evaluate(() => localStorage.setItem('tb:bundled-srd-intro:v1', '1'))
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'electronAPI', {
+      value: {
+        platform: 'win32',
+        getAppVersion: () => Promise.resolve('1.0.0'),
+        onConfirmClose: () => () => {},
+      },
+    })
+  })
+  await page.goto('/#/settings?section=shortcuts')
+  await page.reload()
+
+  const wizardModule = await holdWorkspaceModule(
+    page,
+    /\/src\/components\/character\/wizard\/CharacterCreationWizard\.tsx(?:\?|$)/,
+  )
+  const guide = page.getByRole('region', { name: 'Keyboard Shortcuts', exact: true })
+  await expect(page.getByTestId('app-loading-overlay')).toBeHidden()
+  await expect(guide.getByText('From any page in the desktop app')).toBeVisible()
+  await guide.focus()
+  const settingsUrl = page.url()
+  await page.keyboard.press('Control+p')
+  await expect(page).toHaveURL(settingsUrl)
+  await expect(guide).toBeFocused()
+  const loading = page.getByRole('dialog', { name: 'Opening Character Creator…' })
+  try {
+    await page.keyboard.press('Control+n')
+    await expect.poll(wizardModule.requested).toBe(true)
+    await expect(loading.getByRole('heading')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(loading).toBeHidden()
+    await expect(guide).toBeFocused()
+    await page.keyboard.press('Control+n')
+    await expect(loading).toBeVisible()
+  } finally {
+    wizardModule.release()
+  }
+
+  const creator = page.getByRole('dialog', { name: 'Create new character' })
+  await expect(creator.getByRole('heading', { name: 'Create new character' })).toBeFocused()
+  await expect(page).toHaveURL(settingsUrl)
+  await page.keyboard.press('Control+n')
+  await expect(creator).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(creator).toBeHidden()
+  await expect(guide).toBeFocused()
+  await expect(page).toHaveURL(settingsUrl)
+})
+
+test('Ctrl+P opens the editor draft preview before it can save a PDF', async ({ page }) => {
+  const character = makeCharacterFixture({ name: 'Saved character', originSystem: '2014' })
+  const draft = 'Character with an unsaved edit'
+  const saves: string[] = []
+  await page.goto('/')
+  await seedAppState(page, { sourcePath: 'e2e-pdf-shortcut', characters: [character] })
+  await page.evaluate(() => localStorage.setItem('tb:bundled-srd-intro:v1', '1'))
+  await page.exposeFunction('recordPdfSave', (filename: string) => {
+    saves.push(filename)
+  })
+  await page.addInitScript(() => {
+    const { recordPdfSave } = window as typeof window & {
+      recordPdfSave: (filename: string) => Promise<void>
+    }
+    Object.defineProperty(window, 'electronAPI', {
+      value: {
+        platform: 'win32',
+        getAppVersion: () => Promise.resolve('1.0.0'),
+        onConfirmClose: () => () => {},
+        savePdfFile: async (filename: string) => {
+          await recordPdfSave(filename)
+          return true
+        },
+      },
+    })
+  })
+  await page.reload()
+  await openCharacterFromHome(page, character.name)
+  await page.evaluate(() => {
+    location.hash = '/details/characteristics'
+  })
+  const name = page.getByPlaceholder('Character name', { exact: true })
+  await name.fill(draft)
+  const editorUrl = page.url()
+  await page.keyboard.press('Control+p')
+
+  await expect(page).toHaveURL(/\/character-sheet\/2014\/official$/)
+  const generate = page.getByRole('button', { name: 'Generate preview', exact: true })
+  const save = page.getByRole('button', { name: 'Save PDF', exact: true })
+  await expect(generate).toBeFocused()
+  await expect(generate).toHaveAccessibleDescription('Includes unsaved edits')
+  await expect(save).toBeDisabled()
+  expect(saves).toEqual([])
+
+  await page.keyboard.press('Enter')
+  await expect(save).toBeEnabled()
+  await page.keyboard.press('Control+p')
+  await expect.poll(() => saves).toEqual([`${draft}.pdf`])
+  expect(await readPersistedCharacters(page)).toEqual(
+    expect.arrayContaining([expect.objectContaining({ id: character.id, name: character.name })]),
+  )
+
+  await page.goBack()
+  await expect(page).toHaveURL(editorUrl)
+  await expect(name).toHaveValue(draft)
+  await page.goForward()
+  await expect(generate).toBeVisible()
+  await expect(generate).not.toBeFocused()
+  expect(saves).toHaveLength(1)
+})
+
+test('opens and reads the Keyboard Shortcuts reference using the keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 500, height: 420 })
+  await page.goto('/')
+  await seedBundledCache(page)
+  await page.evaluate(() => localStorage.setItem('tb:bundled-srd-intro:v1', '1'))
+  await page.reload()
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).press('Enter')
+  const navigation = page.getByRole('complementary', { name: 'Settings navigation' })
+  await navigation.getByRole('link', { name: 'Game Data' }).focus()
+  const shortcuts = navigation.getByRole('link', { name: 'Keyboard Shortcuts' })
+  await page.keyboard.press('Tab')
+  await expect(shortcuts).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/settings\?section=shortcuts$/)
+  await expect(shortcuts).toHaveAttribute('aria-current', 'page')
+  await expect(shortcuts).toBeFocused()
+
+  const guide = page.getByRole('region', { name: 'Keyboard Shortcuts', exact: true })
+  await expect(
+    guide.getByRole('heading', { name: 'Keyboard Shortcuts', exact: true }),
+  ).toBeVisible()
+  for (const [command, letter] of [
+    ['Open Character Creator', 'N'],
+    ['Save current draft', 'S'],
+    ['Export character sheet PDF', 'P'],
+  ]) {
+    const row = guide.locator('dt').filter({ hasText: command }).locator('..')
+    await expect(row).toContainText(new RegExp(`Ctrl\\s*\\+\\s*${letter}`))
+  }
+  await expect(
+    guide.getByRole('heading', { name: 'Keyboard Navigation', exact: true }),
+  ).toBeAttached()
+  const macNote = guide.getByRole('heading', { name: 'macOS' })
+  await expect(guide.getByRole('heading', { name: 'Rules previews' })).toBeAttached()
+  await expect(guide.getByRole('heading', { name: 'Options pane' })).toBeAttached()
+  await expect(macNote).not.toBeInViewport()
+  for (
+    let step = 0;
+    step < 8 && !(await guide.evaluate((element) => element.matches(':focus')));
+    step++
+  ) {
+    await page.keyboard.press('Tab')
+  }
+  await expect(guide).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(macNote).toBeInViewport()
+  await expect
+    .poll(() => guide.evaluate((element) => element.scrollWidth - element.clientWidth))
+    .toBe(0)
+
+  await page.reload()
+  await expect(shortcuts).toHaveAttribute('aria-current', 'page')
+  await expect(guide).toBeVisible()
 })
 
 test('browses bundled changelog history offline in a compact viewport', async ({ page }) => {

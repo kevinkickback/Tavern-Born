@@ -2,7 +2,6 @@ import { ArrowSquareOut } from '@phosphor-icons/react'
 import { useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -20,6 +19,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import type { ChangelogEntry } from '@/lib/changelog'
+import { toast } from '@/store/notificationToast'
 
 interface ChangelogModalProps {
   open: boolean

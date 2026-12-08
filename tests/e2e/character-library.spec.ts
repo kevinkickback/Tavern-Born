@@ -156,7 +156,7 @@ test('secondary sidebar stays collapsed across workspaces and reloads', async ({
   const filter = sidebar.getByRole('button', { name: '5.5e (2024) 0' })
   await filter.click()
   const content = page.locator('main').locator('..')
-  const status = page.getByRole('status', { name: 'Application status' })
+  const status = page.getByTestId('app-status-bar')
   const sidebarWidth = (await sidebar.boundingBox())!.width
   const openContent = (await content.boundingBox())!
   const openStatus = (await status.boundingBox())!
@@ -290,6 +290,78 @@ test('character favorites stay with the same character in both views and across 
   await expect(alpha).toHaveAttribute('aria-pressed', 'false')
 })
 
+test('Grid cards receive focus before Favorite and activate the character with Enter', async ({
+  page,
+}) => {
+  await page.getByRole('searchbox', { name: 'Search characters' }).fill('Alpha Hero')
+  await page.mouse.move(0, 0)
+
+  const card = page.locator('[data-slot="character-card-hit-area"]').filter({
+    has: page.getByRole('heading', { name: 'Alpha Hero', exact: true }),
+  })
+  const open = card.getByRole('button', { name: 'Alpha Hero', exact: true })
+  const create = page.getByRole('button', { name: 'Create character', exact: true })
+  await create.focus()
+  await page.keyboard.press('Tab')
+  await expect(open).toBeFocused()
+  await expect
+    .poll(() =>
+      card.evaluate((element) => {
+        const style = getComputedStyle(element)
+        return style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0
+      }),
+    )
+    .toBe(true)
+
+  expect(
+    await card.evaluate((element) => {
+      const { left, top, right, bottom } = element.getBoundingClientRect()
+      const corners = [
+        [left + 1, top + 1],
+        [right - 1, top + 1],
+        [left + 1, bottom - 1],
+        [right - 1, bottom - 1],
+      ]
+      return corners.every(([x, y]) => element.contains(document.elementFromPoint(x, y)))
+    }),
+  ).toBe(true)
+
+  const favorite = card.getByRole('button', { name: 'Favorite Alpha Hero' })
+  await page.keyboard.press('Tab')
+  await expect(favorite).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+
+  const warning = page.getByRole('dialog', { name: 'Additional content unavailable' })
+  await page.keyboard.press('Enter')
+  await expect(warning).toContainText('Alpha Hero')
+  await expect(
+    warning.getByRole('heading', { name: 'Additional content unavailable' }),
+  ).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(open).toBeFocused()
+
+  // Assistive technology can invoke the card while DOM focus is still on another control.
+  await page.getByRole('searchbox', { name: 'Search characters' }).focus()
+  await open.dispatchEvent('click')
+  await expect(warning).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(open).toBeFocused()
+
+  await page.keyboard.press('Enter')
+  await warning.getByRole('button', { name: 'Open with limited access' }).press('Enter')
+  await expect(page.locator('header').getByText('Alpha Hero', { exact: true })).toBeVisible()
+  await expect(open).toHaveAttribute('aria-current', 'true')
+  await expect(open).toBeFocused()
+
+  await create.focus()
+  await page.keyboard.press('Tab')
+  await expect(open).toBeFocused()
+  await open.click()
+  await page.mouse.move(0, 0)
+  await expect(card.locator('[data-slot="character-card-actions"]')).toHaveCSS('opacity', '0')
+  await expect(card).toHaveCSS('outline-style', 'none')
+})
+
 test('card details hide after pointer actions and reveal for keyboard focus', async ({ page }) => {
   const favorite = page.getByRole('button', { name: 'Favorite Alpha Hero', exact: true })
   const card = page.locator('[data-slot="character-card-hit-area"]').filter({ has: favorite })
@@ -371,7 +443,22 @@ test('character deletion persists and its confirmation can be skipped and restor
     await expect(dialog.getByText('This action cannot be undone.')).toBeVisible()
     await skipWarning.check()
     await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await expect(main.getByRole('button', { name: 'Delete Bravo Mage' })).toBeFocused()
     await expect(main.getByText('Bravo Mage').first()).toBeVisible()
+  })
+
+  await test.step('return focus to the compact List actions menu trigger', async () => {
+    const viewport = page.viewportSize()!
+    await page.setViewportSize({ width: 620, height: viewport.height })
+    await page.getByRole('button', { name: 'List view' }).press('Enter')
+    const actions = main.getByRole('button', { name: 'Actions for Bravo Mage' })
+    await actions.press('Enter')
+    await page.getByRole('menuitem', { name: 'Delete', exact: true }).press('Enter')
+    await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(actions).toBeFocused()
+    await page.getByRole('button', { name: 'Grid view' }).press('Enter')
+    await page.setViewportSize(viewport)
   })
 
   await test.step('confirm with the opt-out and persist only the requested deletion', async () => {
@@ -379,7 +466,95 @@ test('character deletion persists and its confirmation can be skipped and restor
     await expect(skipWarning).not.toBeChecked()
     await skipWarning.check()
     await dialog.getByRole('button', { name: 'Delete character' }).click()
-    await expect(page.getByText('Character deleted')).toBeVisible()
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Character deleted' })
+    const bell = page.getByRole('button', { name: /^Notifications(?:, new activity)?$/ })
+    await expect(toast).toBeVisible()
+    await expect(search).toBeFocused()
+    const countdown = toast.locator('[data-app-toast-countdown]')
+    await expect(countdown).toHaveCSS('animation-duration', '4s')
+    await toast.hover()
+    await expect(countdown).toHaveCSS('animation-play-state', 'paused')
+    await bell.hover()
+    await expect(countdown).toHaveCSS('animation-play-state', 'running')
+    await page.keyboard.press('Alt+t')
+    await expect(page.locator('[data-sonner-toaster]')).toBeFocused()
+    await expect(countdown).toHaveCSS('animation-play-state', 'paused')
+    await page.keyboard.press('Escape')
+    await expect(countdown).toHaveCSS('animation-play-state', 'running')
+    await page.keyboard.press('Alt+t')
+    const closeToast = toast.getByRole('button', { name: 'Close toast' })
+    await closeToast.focus()
+    await expect(closeToast).toBeFocused()
+    await expect(countdown).toHaveCSS('animation-play-state', 'paused')
+    await page.keyboard.press('Escape')
+    await expect(countdown).toHaveCSS('animation-play-state', 'running')
+    await bell.focus()
+    await expect(bell).toHaveAccessibleName('Notifications, new activity')
+    const dot = bell.locator('[data-notification-dot]')
+    await expect(dot).toBeVisible()
+    await expect
+      .poll(async () => {
+        const [frameBox, bellBox] = await Promise.all([
+          main.locator('..').boundingBox(),
+          bell.boundingBox(),
+        ])
+        if (!frameBox || !bellBox) return Number.POSITIVE_INFINITY
+        return Math.abs(frameBox.x + frameBox.width - bellBox.x - bellBox.width)
+      })
+      .toBeLessThan(2)
+    const bellBox = await bell.boundingBox()
+    const gameDataBox = await page.getByTestId('game-data-status').boundingBox()
+    expect(gameDataBox?.x).toBeLessThan(bellBox?.x ?? 0)
+    await expect(page.getByRole('complementary', { name: 'Characters navigation' })).toBeVisible()
+    const sidebarBox = await page
+      .getByRole('complementary', { name: 'Characters navigation' })
+      .boundingBox()
+    const toastBox = await toast.boundingBox()
+    expect(toastBox?.x).toBeGreaterThan((sidebarBox?.x ?? 0) + (sidebarBox?.width ?? 0))
+    expect((toastBox?.x ?? 0) + (toastBox?.width ?? 0)).toBeGreaterThan(bellBox?.x ?? 0)
+    await bell.click()
+    await expect(bell).toHaveAccessibleName('Notifications')
+    await expect(dot).toHaveCount(0)
+    const history = page.getByRole('dialog', { name: 'Notifications', exact: true })
+    let edgeCheck: { right: number; bottom: number; onTop: boolean } | null = null
+    await expect
+      .poll(async () => {
+        edgeCheck =
+          (await history.evaluate((panel) => {
+            const toast = [...document.querySelectorAll('[data-sonner-toast]')].find((item) =>
+              item.textContent?.includes('Character deleted'),
+            )
+            if (!toast) return null
+            const panelRect = panel.getBoundingClientRect()
+            const toastRect = toast.getBoundingClientRect()
+            const left = Math.max(panelRect.left, toastRect.left)
+            const right = Math.min(panelRect.right, toastRect.right)
+            const top = Math.max(panelRect.top, toastRect.top)
+            const bottom = Math.min(panelRect.bottom, toastRect.bottom)
+            return {
+              right: Math.round(panelRect.right - toastRect.right),
+              bottom: Math.round(panelRect.bottom - toastRect.bottom),
+              onTop:
+                left < right &&
+                top < bottom &&
+                panel.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)),
+            }
+          })) ?? edgeCheck
+        return edgeCheck
+      })
+      .toEqual({ right: 0, bottom: 0, onTop: true })
+    const deletion = history.getByRole('listitem').filter({ hasText: 'Character deleted' })
+    await expect(deletion).toHaveCount(1)
+    await expect(deletion.getByRole('button')).toHaveCount(1)
+    await expect(
+      deletion.getByRole('button', {
+        name: 'Delete notification: Character deleted',
+        exact: true,
+      }),
+    ).toBeVisible()
+    await expect(toast).toBeHidden({ timeout: 7000 })
+    await expect(deletion).toBeVisible()
+    await page.keyboard.press('Escape')
     await expect(main.getByText('Bravo Mage')).toHaveCount(0)
     await expect(main.getByText('Alpha Hero').first()).toBeVisible()
 
@@ -406,6 +581,25 @@ test('character deletion persists and its confirmation can be skipped and restor
     await expect(dialog).toBeVisible()
     await expect(skipWarning).not.toBeChecked()
   })
+})
+
+test('bulk delete returns focus to Delete on cancel and Search after success', async ({ page }) => {
+  await page.getByRole('button', { name: 'Select multiple', exact: true }).press('Enter')
+  const checkbox = page.getByRole('checkbox', { name: 'Select Alpha Hero', exact: true })
+  await checkbox.press('Space')
+  const remove = page.getByRole('button', { name: 'Delete', exact: true })
+  const dialog = page.getByRole('alertdialog', { name: 'Delete selected characters?' })
+  await remove.press('Enter')
+  await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(remove).toBeFocused()
+  await expect(checkbox).toBeChecked()
+  await page.keyboard.press('Enter')
+  await dialog.getByRole('button', { name: 'Delete selected', exact: true }).press('Enter')
+  await expect(dialog).toBeHidden()
+  await expect(remove).toHaveCount(0)
+  await expect(page.getByRole('searchbox', { name: 'Search characters' })).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'Bravo Mage', exact: true })).toBeVisible()
 })
 
 test('gallery shows multiclass details and keeps card actions reachable', async ({ page }) => {
@@ -453,13 +647,18 @@ test('gallery shows multiclass details and keeps card actions reachable', async 
     await expect(card.getByRole('list', { name: 'Class levels' }).getByRole('listitem')).toHaveText(
       ['Fighter 3', 'Wizard 2', 'Rogue 1'],
     )
-    await expect(card.getByLabel(/^Additional content\./)).toBeVisible()
+    await expect(card.getByText(/^Additional content\./)).toBeVisible()
 
     await card.hover()
     await expectDetailsRevealed()
     await expect(duplicate).toBeInViewport()
     const [title, badge] = await Promise.all([heading.boundingBox(), edition.boundingBox()])
     expect(title && badge).toBeTruthy()
+    const titleLineHeight = await heading.evaluate((element) =>
+      Number.parseFloat(getComputedStyle(element).lineHeight),
+    )
+    expect(title!.height).toBeLessThanOrEqual(2 * titleLineHeight + 1)
+    await expect(card.getByText('Level 6')).toBeInViewport({ ratio: 1 })
     const overlapWidth =
       Math.min(title!.x + title!.width, badge!.x + badge!.width) - Math.max(title!.x, badge!.x)
     const overlapHeight =
@@ -541,6 +740,18 @@ test('malformed and schema-invalid imports show distinct errors without changing
 
   await expect(page.getByText('Alpha Hero').first()).toBeVisible()
   await expect(page.getByText('Bravo Mage').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Notifications, new activity', exact: true }).click()
+  const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
+  const failedImports = notifications.getByRole('button', {
+    name: 'Details: Character import',
+    exact: true,
+  })
+  await expect(failedImports).toHaveCount(2)
+  await expect(notifications).not.toContainText('0 imported · 1 failed')
+  await failedImports.last().click()
+  await expect(page.getByRole('region', { name: 'Notification details' })).toContainText(
+    'malformed.tbc',
+  )
   const persisted = (await readPersistedCharacters(page)) as Array<{ id?: string }>
   expect(persisted.map((character) => character.id).sort()).toEqual([
     'library-alpha',
@@ -567,18 +778,98 @@ test('exports and restores a complete library backup with collision-safe identit
     'Bravo Mage',
   ])
 
+  const importButton = page.getByRole('button', { name: 'Import', exact: true })
   const chooserEvent = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Import' }).first().click()
-  await (await chooserEvent).setFiles({
-    name: download.suggestedFilename(),
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(backup)),
-  })
-  const dialog = page.getByRole('dialog', { name: 'Character import results' })
-  await expect(dialog).toContainText('2 imported · 0 failed')
+  await importButton.press('Enter')
+  await (await chooserEvent).setFiles([
+    {
+      name: download.suggestedFilename(),
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(backup)),
+    },
+    {
+      name: 'invalid-characters.tbclib',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          ...backup,
+          characters: Array.from({ length: 30 }, (_, index) => ({ name: `Invalid ${index + 1}` })),
+        }),
+      ),
+    },
+  ])
+  const dialog = page.getByRole('dialog', { name: 'Character import' })
+  await expect(dialog).toContainText('2 imported · 30 failed')
   await expect(dialog).toContainText('renamed to avoid a name collision')
   await expect(dialog).toContainText('assigned a new ID')
-  await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(dialog.getByRole('heading', { name: 'Character import' })).toBeFocused()
+  await dialog.getByRole('button', { name: 'Done' }).press('Enter')
+  await expect(importButton).toBeFocused()
+
+  await page.setViewportSize({ width: 760, height: 540 })
+  for (let index = 0; index < 8; index++) {
+    const failedChooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Import', exact: true }).first().click()
+    await (await failedChooser).setFiles({
+      name: 'broken.tbc',
+      mimeType: 'application/json',
+      buffer: Buffer.from('{broken'),
+    })
+  }
+  await page.getByRole('button', { name: 'Collapse secondary sidebar', exact: true }).click()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'App Updates' })).toBeVisible()
+  const bell = page.getByRole('button', { name: /^Notifications(?:, new activity)?$/ })
+  await bell.press('Enter')
+  const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
+  await expect(notifications).toBeInViewport({ ratio: 1 })
+  await expect(notifications.getByRole('heading', { name: 'Notifications' })).toBeFocused()
+  const importRows = notifications.getByRole('listitem').filter({ hasText: 'Character import' })
+  await expect(importRows).toHaveCount(9)
+  await expect(notifications).not.toContainText('2 imported · 30 failed')
+  const panelHeight = (await notifications.boundingBox())!.height
+  const recent = notifications.getByRole('region', { name: 'Recent notifications' })
+  const importResult = importRows
+    .last()
+    .getByRole('button', { name: 'Details: Character import', exact: true })
+  await expect(importResult).toHaveText('')
+  await recent.press('End')
+  await expect.poll(() => recent.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+  await importResult.press('Enter')
+  const details = page.getByRole('dialog', { name: 'Character import' })
+  const report = details.getByRole('region', { name: 'Notification details' })
+  await expect(details.getByRole('heading', { name: 'Character import' })).toBeFocused()
+  await expect.poll(() => report.evaluate((element) => element.scrollTop)).toBe(0)
+  await expect(details).toContainText('Alpha Hero (Imported)')
+  await expect(details).toContainText('assigned a new ID')
+  await report.press('End')
+  await expect.poll(() => report.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+  await details.getByRole('button', { name: 'Back to notifications' }).press('Enter')
+  await expect(importResult).toBeFocused()
+  await importRows
+    .first()
+    .getByRole('button', { name: 'Details: Character import', exact: true })
+    .click()
+  await expect(details).toContainText('0 imported · 1 failed')
+  await expect.poll(async () => (await details.boundingBox())?.height).toBeCloseTo(panelHeight, 0)
+  await details.getByRole('button', { name: 'Back to notifications' }).press('Enter')
+  await importRows
+    .first()
+    .getByRole('button', { name: 'Delete notification: Character import' })
+    .click()
+  await expect(importRows).toHaveCount(8)
+  await expect(
+    importRows.first().getByRole('button', { name: 'Delete notification: Character import' }),
+  ).toBeFocused()
+  await notifications.getByRole('button', { name: 'Clear all' }).press('Space')
+  await expect(notifications.getByRole('status')).toHaveText('No notifications yet.')
+  await expect(notifications.getByRole('button', { name: 'Clear all' })).toBeDisabled()
+  await expect
+    .poll(async () => (await notifications.boundingBox())?.height)
+    .toBeCloseTo(panelHeight, 0)
+  await page.keyboard.press('Escape')
+  await expect(bell).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Expand secondary sidebar' })).toBeInViewport()
 
   await expect
     .poll(async () => {
@@ -591,6 +882,11 @@ test('exports and restores a complete library backup with collision-safe identit
       return characters.map((character) => character.name).sort()
     })
     .toEqual(['Alpha Hero', 'Alpha Hero (Imported)', 'Bravo Mage', 'Bravo Mage (Imported)'])
+
+  await page.reload()
+  await ensureStartupPromptResolved(page, 'e2e-library-seed')
+  await bell.click()
+  await expect(notifications).toContainText('No notifications yet.')
 })
 
 test('startup downloads all incompatible originals in one library backup', async ({ page }) => {

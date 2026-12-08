@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import { toast } from 'sonner'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useUnifiedClassSelection } from '@/hooks/character/useUnifiedClassSelection'
 import { getSelectedSubclassData } from '@/lib/5etools/classData'
@@ -9,6 +8,7 @@ import {
   type ClassDetailsSelection,
   createSubclassDetailsSelection,
 } from '@/pages/build/class/model/pageUtils'
+import { toast } from '@/store/notificationToast'
 import type { Class5e, Subclass5e } from '@/types/5etools'
 import type { Character, CharacterClassEntry } from '@/types/character'
 
@@ -81,7 +81,9 @@ export function useSubclassSelectionController({
     try {
       selectSubclass(subclass.name, subclass.source, classProgression, viewingEntry)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'The subclass could not be selected.')
+      toast.error(error instanceof Error ? error.message : 'The subclass could not be selected.', {
+        history: { title: 'The subclass could not be selected.' },
+      })
       return
     }
     onSelectionApplied(createSubclassDetailsSelection(viewingClassData, subclass))

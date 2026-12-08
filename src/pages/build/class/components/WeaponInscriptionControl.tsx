@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -14,6 +13,7 @@ import { setWeaponInscription } from '@/lib/character/commands/weaponInscription
 import { renderEntriesToText } from '@/lib/entryText'
 import { normalizeOwnerIdentity as norm } from '@/lib/provenance/normalization'
 import { useCharacterStore } from '@/store/characterStore'
+import { toast } from '@/store/notificationToast'
 import type { Character, CharacterClassEntry } from '@/types/character'
 
 type EditState = {
@@ -77,6 +77,7 @@ export function WeaponInscriptionControl({
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : 'The weapon inscription could not be saved.',
+        { history: { title: 'The weapon inscription could not be saved.' } },
       )
     }
   }

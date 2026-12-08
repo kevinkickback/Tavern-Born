@@ -23,6 +23,11 @@ afterEach(() => {
 describe('PdfCanvasPreview resource lifecycle', () => {
   test('renders replacement bytes after a preview error', async () => {
     const destroyFailed = vi.fn(async () => undefined)
+    let finishDrawing!: () => void
+    const drawing = new Promise<void>((resolve) => {
+      finishDrawing = resolve
+    })
+    const drawPage = vi.fn(() => ({ promise: drawing, cancel: vi.fn() }))
     pdfMocks.getDocument
       .mockReturnValueOnce({
         promise: Promise.reject(new Error('Could not read the PDF.')),
@@ -36,7 +41,7 @@ describe('PdfCanvasPreview resource lifecycle', () => {
               width: 900 * scale,
               height: 1200 * scale,
             }),
-            render: () => ({ promise: Promise.resolve(), cancel: vi.fn() }),
+            render: drawPage,
           })),
         }),
         destroy: vi.fn(async () => undefined),
@@ -46,10 +51,15 @@ describe('PdfCanvasPreview resource lifecycle', () => {
     )
 
     const view = render(<PdfCanvasPreview pdfBytes={new Uint8Array([1])} />)
-    expect(await screen.findByText('Could not read the PDF.')).toBeTruthy()
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not read the PDF.')
+    expect(screen.getByRole('status').textContent).toBe('')
 
     view.rerender(<PdfCanvasPreview pdfBytes={new Uint8Array([2])} />)
-    await waitFor(() => expect(view.container.querySelector('canvas')).toBeTruthy())
+    await waitFor(() => expect(drawPage).toHaveBeenCalledTimes(1))
+    expect(screen.getByRole('status').textContent).toBe('Rendering preview…')
+    await act(async () => finishDrawing())
+    expect(screen.getByRole('img', { name: 'PDF preview page 1 of 1' })).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe('PDF preview ready.')
     expect(screen.queryByText('Could not read the PDF.')).toBeNull()
     expect(pdfMocks.getDocument).toHaveBeenLastCalledWith({ data: new Uint8Array([2]) })
     expect(destroyFailed).toHaveBeenCalledTimes(1)

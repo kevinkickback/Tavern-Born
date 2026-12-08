@@ -47,6 +47,8 @@ export function PdfCanvasPreview({ pdfBytes, zoom = 100 }: PdfCanvasPreviewProps
           const outputScale = window.devicePixelRatio || 1
 
           const canvas = document.createElement('canvas')
+          canvas.setAttribute('role', 'img')
+          canvas.setAttribute('aria-label', `PDF preview page ${i} of ${pdf.numPages}`)
           canvas.width = Math.floor(viewport.width * outputScale)
           canvas.height = Math.floor(viewport.height * outputScale)
           canvas.style.width = `${viewport.width}px`
@@ -54,7 +56,7 @@ export function PdfCanvasPreview({ pdfBytes, zoom = 100 }: PdfCanvasPreviewProps
           canvas.className = 'mx-auto block max-w-none rounded-sm bg-white shadow-md'
 
           const ctx = canvas.getContext('2d')
-          if (!ctx) continue
+          if (!ctx) throw new Error('Could not draw the PDF preview.')
 
           renderTask = page.render({
             canvasContext: ctx,
@@ -68,10 +70,8 @@ export function PdfCanvasPreview({ pdfBytes, zoom = 100 }: PdfCanvasPreviewProps
           container.appendChild(canvas)
         }
       } catch (err) {
-        const isExpectedCancellation =
-          err instanceof Error && err.name === 'RenderingCancelledException'
-        if (!canceled && !isExpectedCancellation) {
-          setError(err instanceof Error ? err.message : 'Failed to render PDF.')
+        if (!canceled) {
+          setError(err instanceof Error && err.message ? err.message : 'Failed to render PDF.')
         }
       } finally {
         if (!canceled) setRendering(false)
@@ -89,6 +89,9 @@ export function PdfCanvasPreview({ pdfBytes, zoom = 100 }: PdfCanvasPreviewProps
 
   return (
     <div className="relative min-h-full p-4">
+      <p className="sr-only" role="status" aria-atomic="true">
+        {rendering ? 'Rendering preview…' : !error && 'PDF preview ready.'}
+      </p>
       {error && (
         <div className="flex min-h-full items-center justify-center px-6">
           <p className="text-sm text-destructive" role="alert">
@@ -97,9 +100,12 @@ export function PdfCanvasPreview({ pdfBytes, zoom = 100 }: PdfCanvasPreviewProps
         </div>
       )}
       {rendering && (
-        <div className="absolute inset-0 z-10 flex items-center justify-center bg-workspace-canvas/90">
+        <div
+          className="absolute inset-0 z-10 flex items-center justify-center bg-workspace-canvas/90"
+          aria-hidden
+        >
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Sparkle className="h-4 w-4 animate-pulse" weight="duotone" />
+            <Sparkle className="h-4 w-4 motion-safe:animate-pulse" weight="duotone" />
             Rendering preview…
           </div>
         </div>

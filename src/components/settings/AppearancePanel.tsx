@@ -10,15 +10,7 @@ import {
   type AppearanceTheme,
 } from '@/lib/themeManager'
 import { cn } from '@/lib/utils'
-import { UI_SCALE_OPTIONS, type UiScale, useAppPreferencesStore } from '@/store/appPreferencesStore'
-
-const SCALE_LABELS: Record<UiScale, string> = {
-  80: 'XS',
-  90: 'S',
-  100: 'M',
-  110: 'L',
-  120: 'XL',
-}
+import { UI_SCALE_OPTIONS, useAppPreferencesStore } from '@/store/appPreferencesStore'
 
 const ACCENT_LABELS: Record<AccentTheme, string> = {
   blue: 'Arcane',
@@ -37,7 +29,7 @@ export function AppearancePanel() {
   const uiScale = useAppPreferencesStore((state) => state.uiScale)
   const setUiScale = useAppPreferencesStore((state) => state.setUiScale)
 
-  const scaleIndex = UI_SCALE_OPTIONS.indexOf(uiScale as UiScale)
+  const scaleIndex = UI_SCALE_OPTIONS.indexOf(uiScale)
 
   function handleScaleChange(values: number[]) {
     const idx = Math.round(values[0])
@@ -59,7 +51,8 @@ export function AppearancePanel() {
             <RadioGroup
               value={themeAppearance}
               onValueChange={(v) => setThemeAppearance(v as AppearanceTheme)}
-              className="flex gap-2"
+              className="flex flex-wrap gap-2"
+              aria-label="Theme mode"
             >
               {APPEARANCE_THEMES.map((theme) => {
                 const isSelected = themeAppearance === theme
@@ -69,7 +62,7 @@ export function AppearancePanel() {
                     key={theme}
                     onClick={() => setThemeAppearance(theme)}
                     className={cn(
-                      'relative w-24 cursor-pointer overflow-hidden rounded-lg border transition-colors',
+                      'relative w-24 cursor-pointer overflow-hidden rounded-lg border transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring',
                       isSelected
                         ? 'border-accent shadow-md'
                         : 'border-border hover:border-muted-foreground/40',
@@ -137,6 +130,7 @@ export function AppearancePanel() {
               value={themeAccent}
               onValueChange={(v) => setThemeAccent(v as AccentTheme)}
               className="flex flex-wrap gap-2"
+              aria-label="Accent color"
             >
               {ACCENT_THEMES.map((accent) => {
                 const isSelected = themeAccent === accent
@@ -145,7 +139,7 @@ export function AppearancePanel() {
                     key={accent}
                     onClick={() => setThemeAccent(accent)}
                     className={cn(
-                      'relative w-24 cursor-pointer overflow-hidden rounded-lg border transition-colors',
+                      'relative w-24 cursor-pointer overflow-hidden rounded-lg border transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring',
                       isSelected
                         ? 'border-accent shadow-md'
                         : 'border-border hover:border-muted-foreground/40',
@@ -183,11 +177,11 @@ export function AppearancePanel() {
         <div className="space-y-4">
           <div className="flex items-center justify-between mb-1">
             <span className="text-sm text-muted-foreground">Size</span>
-            <span className="text-sm font-semibold tabular-nums">
-              {uiScale}% — {SCALE_LABELS[uiScale as UiScale]}
-            </span>
+            <span className="text-sm font-semibold tabular-nums">{uiScale}%</span>
           </div>
           <Slider
+            thumbLabel="Interface scale"
+            thumbValueText={`${uiScale}%`}
             min={0}
             max={UI_SCALE_OPTIONS.length - 1}
             step={1}
@@ -195,7 +189,7 @@ export function AppearancePanel() {
             onValueChange={handleScaleChange}
             className="max-w-sm"
           />
-          <div className="flex justify-between max-w-sm text-xs text-muted-foreground">
+          <div className="flex max-w-sm flex-wrap gap-x-2 justify-between text-xs text-muted-foreground">
             {UI_SCALE_OPTIONS.map((s) => (
               <span
                 key={s}

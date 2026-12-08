@@ -3,9 +3,11 @@ import CircleArrowUp from 'lucide-react/dist/esm/icons/circle-arrow-up'
 import CloudOff from 'lucide-react/dist/esm/icons/cloud-off'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { useCharacterStore } from '@/store/characterStore'
 import { type CacheStatus, useGameDataStore } from '@/store/gameDataStore'
+import { NotificationCenter } from './NotificationCenter'
 
 interface DataStatusPresentation {
   label: string
@@ -131,12 +133,13 @@ export function AppStatusBar({ onOpenAppUpdate }: { onOpenAppUpdate?: () => void
 
   return (
     <div
-      role="status"
-      aria-label="Application status"
+      data-testid="app-status-bar"
       className="app-no-drag col-start-3 row-start-3 flex min-w-0 items-center gap-3 bg-app-shell px-3 text-[length:var(--font-size-caption)] leading-[var(--line-height-caption)] text-muted-foreground"
     >
       {activeCharacter && (
         <span
+          role="status"
+          aria-label="Character save status"
           className={cn(
             'min-w-0 truncate',
             hasUnsavedChanges && 'font-medium text-warning-foreground',
@@ -146,10 +149,11 @@ export function AppStatusBar({ onOpenAppUpdate }: { onOpenAppUpdate?: () => void
           {hasUnsavedChanges ? 'Unsaved changes' : 'Character saved'}
         </span>
       )}
-
       <div className="ml-auto flex min-w-0 items-center gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <span
+            role="status"
+            aria-label="Game data status"
             className={cn('flex min-w-0 items-center gap-1.5', dataStatus.tone)}
             title={dataStatus.detail}
             data-testid="game-data-status"
@@ -208,6 +212,9 @@ export function AppStatusBar({ onOpenAppUpdate }: { onOpenAppUpdate?: () => void
             </div>
           </>
         )}
+        <TooltipProvider>
+          <NotificationCenter />
+        </TooltipProvider>
       </div>
     </div>
   )

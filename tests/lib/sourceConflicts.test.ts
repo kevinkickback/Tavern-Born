@@ -2,8 +2,8 @@ import { describe, expect, test } from 'vitest'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
 import { setRacialSpellChoice } from '@/lib/character/commands/spellCommands'
 import {
-  countRemovedSpells,
   detectSourceConflicts,
+  getRemovedSpellSelections,
   pruneSpellsForDisabledSources,
 } from '@/lib/sourceConflicts'
 import type { Race5e } from '@/types/5etools'
@@ -412,15 +412,13 @@ describe('pruneSpellsForDisabledSources', () => {
   })
 })
 
-// ── countRemovedSpells ───────────────────────────────────────────────────────
-
-describe('countRemovedSpells', () => {
-  test('returns 0 when nothing changed', () => {
+describe('getRemovedSpellSelections', () => {
+  test('returns no selections when nothing changed', () => {
     const char = makeCharacterFixture()
-    expect(countRemovedSpells(char, char.spells.spellProfiles)).toBe(0)
+    expect(getRemovedSpellSelections(char, char.spells.spellProfiles)).toEqual([])
   })
 
-  test('counts removed spells across cantrips, known, prepared, and choices', () => {
+  test('finds removals across cantrips, known, prepared, and choices without duplicate selections', () => {
     const char = makeCharacterFixture({
       spells: {
         ...makeCharacterFixture().spells,
@@ -447,6 +445,32 @@ describe('countRemovedSpells', () => {
       preparedSpells: [], // removed Frostbite
       choices: [{ id: 'c1', count: 1, isCantrip: false, selected: [] }], // removed Control Flames
     }))
-    expect(countRemovedSpells(char, newProfiles)).toBe(2)
+    expect(getRemovedSpellSelections(char, newProfiles)).toEqual([
+      { name: 'Frostbite', profile: 'Druid' },
+      { name: 'Silvery Barbs', profile: 'Druid' },
+    ])
+  })
+
+  test('identifies the exact removed printing even when another printing remains in the profile', () => {
+    const fixture = makeCharacterFixture()
+    const profile = {
+      id: 'special:unrestricted',
+      type: 'special' as const,
+      label: 'Bonus spells',
+      cantrips: ['Toll the Dead|XGE', 'Toll the Dead|XPHB'],
+      spellsKnown: [],
+      preparedSpells: ['{@spell Toll the Dead|xge}'],
+      fixedSpells: ['Fireball|PHB'],
+    }
+    const character = { ...fixture, spells: { ...fixture.spells, spellProfiles: [profile] } }
+    const kept = {
+      ...profile,
+      cantrips: ['Toll the Dead|XPHB'],
+      preparedSpells: [],
+      fixedSpells: [],
+    }
+    expect(getRemovedSpellSelections(character, [kept])).toEqual([
+      { name: 'Toll the Dead', source: 'XGE', profile: 'Bonus spells' },
+    ])
   })
 })

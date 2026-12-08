@@ -1,10 +1,17 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { toast } from 'sonner'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { AppHeader } from '@/components/layout/AppHeader'
 import { AppSidebar } from '@/components/layout/AppSidebar'
+import {
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { CharacterSaveConflictError, useCharacterStore } from '@/store/characterStore'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -29,6 +36,7 @@ describe('app header character summary', () => {
 
   afterEach(() => {
     cleanup()
+    vi.unstubAllGlobals()
     vi.restoreAllMocks()
   })
 
@@ -166,24 +174,57 @@ describe('app header character summary', () => {
     )
 
     expect(screen.queryByRole('button', { name: 'Level up character' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Save character' }).hasAttribute('disabled')).toBe(
-      true,
-    )
+    const save = screen.getByRole('button', { name: 'Save character' })
+    expect(save.getAttribute('aria-disabled')).toBe('true')
+    expect(save.tabIndex).toBe(-1)
     expect(screen.queryByRole('button', { name: 'Manage manual effects' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Manage manual actions' })).toBeNull()
   })
 
-  test('does not advertise an unimplemented save keyboard shortcut', async () => {
-    const user = userEvent.setup()
+  test('saves a Mac draft from the focused editor and leaves composition and repeat alone', async () => {
+    vi.stubGlobal('electronAPI', { platform: 'darwin' })
     useCharacterStore.setState({ isActiveCharacterDirty: true })
-    render(
+    const save = vi
+      .spyOn(useCharacterStore.getState(), 'saveActiveCharacter')
+      .mockResolvedValue(undefined)
+    const user = userEvent.setup()
+    const { rerender } = render(
       <MemoryRouter>
         <AppHeader />
+        <input aria-label="Draft name" />
       </MemoryRouter>,
     )
 
-    await user.hover(screen.getByRole('button', { name: 'Save character' }))
-    expect((await screen.findByRole('tooltip')).textContent).toBe('Save character')
+    const editor = screen.getByRole('textbox', { name: 'Draft name' })
+    await user.click(editor)
+    expect(
+      screen.getByRole('button', { name: 'Save character' }).getAttribute('aria-keyshortcuts'),
+    ).toBe('Meta+S')
+    await user.keyboard('{Control>}s{/Control}')
+    fireEvent.keyDown(editor, { key: 's', metaKey: true, isComposing: true })
+    fireEvent.keyDown(editor, { key: 's', metaKey: true, repeat: true })
+    expect(save).not.toHaveBeenCalled()
+
+    await user.keyboard('{Meta>}s{/Meta}')
+    expect(save).toHaveBeenCalledOnce()
+    expect(document.activeElement).toBe(editor)
+
+    rerender(
+      <MemoryRouter>
+        <AppHeader />
+        <input aria-label="Draft name" />
+        <AlertDialog open>
+          <AlertDialogContent>
+            <AlertDialogTitle>Confirm another action</AlertDialogTitle>
+            <AlertDialogDescription>Wait for the other action to finish.</AlertDialogDescription>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+          </AlertDialogContent>
+        </AlertDialog>
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('alertdialog')).toBeTruthy()
+    fireEvent.keyDown(document.body, { key: 's', metaKey: true })
+    expect(save).toHaveBeenCalledOnce()
   })
 
   test('shows level up in the build workspace', () => {

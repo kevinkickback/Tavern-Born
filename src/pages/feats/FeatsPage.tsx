@@ -1,5 +1,5 @@
 import { Plus, Star, WarningCircle } from '@phosphor-icons/react'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { FeatOptionsModal } from '@/components/modals/FeatOptionsModal'
 import { FeatSelectionModal } from '@/components/modals/FeatSelectionModal'
@@ -143,6 +143,7 @@ export function FeatsPage() {
   const [addChoice, setAddChoice] = useState<{ characterId: string; chooseSlot: boolean } | null>(
     null,
   )
+  const addFeatButton = useRef<HTMLButtonElement>(null)
   const [asiPicker, setAsiPicker] = useState<AsiFeatPickerTarget | null>(null)
   const [removal, setRemoval] = useState<{
     character: Character
@@ -267,6 +268,7 @@ export function FeatsPage() {
                 <Button
                   size="sm"
                   className={cn('h-8 shrink-0 text-xs', detailCollapsed && '@min-[840px]:mr-16')}
+                  ref={addFeatButton}
                   onClick={openAddFeat}
                 >
                   <Plus aria-hidden />
@@ -855,6 +857,7 @@ export function FeatsPage() {
       {asiPicker && (
         <AsiFeatPicker
           target={asiPicker}
+          fallbackFocusRef={addFeatButton}
           onClose={() => setAsiPicker(null)}
           onSave={() => setFeatView((view) => (view === 'bonus' ? 'character' : view))}
         />
@@ -911,6 +914,7 @@ export function FeatsPage() {
         open={bonusModalOpen}
         title={bonusFeatAction}
         onOpenChange={setBonusModalOpen}
+        fallbackFocusRef={addFeatButton}
         feats={bonusModalFeats}
         maxSelections={Number.POSITIVE_INFINITY}
         initialSelectedIds={bonusInitialSelectedIds}

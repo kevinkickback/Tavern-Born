@@ -11,7 +11,6 @@ import {
   XCircle,
 } from '@phosphor-icons/react'
 import { useEffect, useId, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import {
   AlertDialog,
@@ -40,6 +39,7 @@ import { cn } from '@/lib/utils'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
 import { INTERACTIVE_CATALOG_TIMEOUT_MS, useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 import { CatalogCharacterImpact } from './CatalogCharacterImpact'
 
 type ValidationStatus = 'idle' | 'validating' | 'valid' | 'invalid'
@@ -409,6 +409,7 @@ export function DataSourceConfigurator({
       setValidationStatus('idle')
       setValidationResult(null)
       toast.success('Additional content removed', {
+        history: { includeDescription: true },
         description: 'The included 2014 and 2024 SRD rules remain ready to use.',
       })
       onSourceLoaded?.()

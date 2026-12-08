@@ -255,20 +255,35 @@ test('MPMB preview and download honor the three image modes', async ({ page }, i
     ['Greyscale images', 'grayscale'],
     ['No images', 'none'],
   ] as const) {
-    await page.getByRole('button', { name: 'Customize PDF' }).click()
+    const customize = page.getByRole('button', { name: 'Customize PDF' })
+    await customize.press('Enter')
     const dialog = page.getByRole('dialog', { name: 'Customize PDF' })
     const images = dialog.getByRole('combobox', { name: 'Images' })
     if (filename === 'color') {
+      await expect(dialog.getByRole('heading', { name: 'Customize PDF' })).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(dialog.getByRole('combobox', { name: 'Rules descriptions' })).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(customize).toBeFocused()
+      await page.keyboard.press('Enter')
       await expect(images).toHaveText(label)
       await expect(images).toHaveAccessibleDescription('Portrait and organization emblem.')
     } else {
       await images.click()
       await page.getByRole('option', { name: label }).click()
     }
-    await dialog.getByRole('button', { name: 'Done' }).click()
-    await expect(page.getByRole('button', { name: 'Download PDF' })).toBeDisabled()
-    await page.getByRole('button', { name: 'Generate preview' }).click()
-    const detailsPage = page.locator('canvas').nth(3)
+    await dialog.getByRole('button', { name: 'Done' }).press('Enter')
+    await expect(customize).toBeFocused()
+    const downloadButton = page.getByRole('button', { name: 'Download PDF' })
+    await expect(downloadButton).toBeDisabled()
+    await page.getByRole('button', { name: 'Generate preview' }).press('Enter')
+    const preview = page.getByRole('region', { name: 'PDF preview', exact: true })
+    await expect(preview).toBeFocused()
+    await expect(preview.getByRole('status').filter({ hasText: 'PDF preview ready.' })).toHaveText(
+      'PDF preview ready.',
+      { timeout: 30_000 },
+    )
+    const detailsPage = preview.getByRole('img', { name: /^PDF preview page 4 of / })
     await expect(detailsPage).toBeAttached({ timeout: 30_000 })
     const pixels = await detailsPage.evaluate((node: HTMLCanvasElement, points) => {
       const painter = node.getContext('2d')!
@@ -285,8 +300,27 @@ test('MPMB preview and download honor the three image modes', async ({ page }, i
       } else expect(rgb).toEqual([255, 255, 255])
     }
 
+    await expect(preview).toBeFocused()
+    if (filename === 'color') {
+      await page.keyboard.press('PageDown')
+      await expect.poll(() => preview.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+      await page.keyboard.press('Home')
+    }
+    await page.keyboard.press('Shift+Tab')
+    await expect(downloadButton).toBeFocused()
+    if (filename === 'color') {
+      const zoomOut = page.getByRole('button', { name: 'Zoom out' })
+      await zoomOut.press('Enter')
+      await expect(zoomOut).toBeFocused()
+      await expect(zoomOut).toHaveAttribute('aria-disabled', 'true')
+      const zoom = page.getByRole('group', { name: 'PDF preview zoom' })
+      await expect(zoom.getByRole('status')).toHaveText('Zoom 75%')
+      await page.getByRole('button', { name: 'Zoom in' }).press('Enter')
+      await expect(zoom.getByRole('status')).toHaveText('Zoom 100%')
+    }
+
     const download = page.waitForEvent('download')
-    await page.getByRole('button', { name: 'Download PDF' }).click()
+    await downloadButton.press('Enter')
     const outputPath = info.outputPath(`mpmb-${filename}.pdf`)
     await (await download).saveAs(outputPath)
     const output = await PDFDocument.load(fs.readFileSync(outputPath))

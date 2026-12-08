@@ -1,5 +1,4 @@
 import { useCallback, useMemo } from 'react'
-import { toast } from 'sonner'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { getEffectiveCarryCapacity } from '@/lib/calculations/carryingCapacity'
 import { MAX_ATTUNEMENT_SLOTS } from '@/lib/calculations/gameRules'
@@ -18,6 +17,7 @@ import {
 import { setStartingCurrencyCommand } from '@/lib/character/startingEquipmentGrants'
 import { emptyProvenance, useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 import type { Item5e } from '@/types/5etools'
 import type { Character, Currency, Equipment } from '@/types/character'
 

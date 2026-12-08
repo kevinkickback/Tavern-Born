@@ -84,8 +84,14 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
   await expect(page.getByText('5.0 / 150 lb')).toBeVisible()
   await expect(page.getByText('0 / 3')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Add item' }).click()
+  const addItem = page.getByRole('button', { name: 'Add item' })
   const addItemDialog = page.getByRole('dialog', { name: 'Add item' })
+  await addItem.press('Enter')
+  await expect(addItemDialog.getByRole('heading', { name: 'Add item' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(addItemDialog).toBeHidden()
+  await expect(addItem).toBeFocused()
+  await addItem.click()
   await expect(addItemDialog.getByText('Potion of Healing')).toBeVisible()
   await expect(addItemDialog.getByText('Spell Scroll (1st Level)')).toBeVisible()
   await expect(addItemDialog.getByText('+1 Wand of the War Mage')).toBeVisible()
@@ -111,10 +117,11 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
   await leatherArmorOption.click()
   await addItemDialog.getByRole('button', { name: /^Shield\b/ }).click()
   await addItemDialog.getByRole('button', { name: 'Confirm' }).click()
+  await expect(addItem).toBeFocused()
 
-  await expect(page.getByRole('button', { name: 'Inspect Potion of Healing' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Potion of Healing\b/ })).toBeVisible()
   const inventoryRarityColors = await page
-    .getByRole('button', { name: 'Inspect Potion of Healing' })
+    .getByRole('button', { name: /^Potion of Healing\b/ })
     .getByText('Common', { exact: true })
     .evaluate((badge) => {
       const style = getComputedStyle(badge)
@@ -125,8 +132,8 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
       }
     })
   expect(inventoryRarityColors).toEqual(pickerRarityColors)
-  await expect(page.getByRole('button', { name: 'Inspect Leather Armor' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Inspect Shield' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Leather Armor\b/ })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Shield\b/ })).toBeVisible()
 
   const inventoryCategoryFilters = page.getByRole('group', { name: 'Inventory category filters' })
   const armorFilter = inventoryCategoryFilters.getByRole('button', { name: 'Armor' })
@@ -134,12 +141,10 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
   await armorFilter.click()
   await expect(armorFilter).toHaveAttribute('aria-pressed', 'true')
   await expect(
-    page.getByRole('button', { name: 'Inspect Leather Armor' }).getByText('Light Armor'),
+    page.getByRole('button', { name: /^Leather Armor\b/ }).getByText('Light Armor'),
   ).toBeVisible()
-  await expect(
-    page.getByRole('button', { name: 'Inspect Shield' }).getByText('Shields'),
-  ).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Inspect Potion of Healing' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Shield\b/ }).getByText('Shields')).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Potion of Healing\b/ })).toHaveCount(0)
   await inventoryCategoryFilters.getByRole('button', { name: 'All', exact: true }).click()
   await expect(armorFilter).toHaveAttribute('aria-pressed', 'false')
 
@@ -204,7 +209,7 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
 
   await categoryFilters.getByRole('button', { name: 'All', exact: true }).click()
   await expect(scrollsFilter).toHaveAttribute('aria-pressed', 'false')
-  await page.getByRole('button', { name: 'Inspect Ring of Testing' }).click()
+  await page.getByRole('button', { name: /^Ring of Testing\b/ }).click()
   await expect(paneSwitcher.getByRole('tab', { name: 'Item details' })).toHaveAttribute(
     'aria-selected',
     'true',
@@ -248,4 +253,47 @@ test('equipment page supports equip/attune/quantity and weight updates', async (
     before: 0,
     after: 7,
   })
+})
+
+test('adding the first inventory item returns focus to the remaining Add item button', async ({
+  page,
+}) => {
+  const fixture = fs.readFileSync(path.resolve('tests/fixtures/equipment-e2e.tbc'), 'utf-8')
+  const character = characterPersistenceSchema.parse(JSON.parse(fixture))
+
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-empty-inventory',
+    gameData: {
+      ...MINIMAL_GAME_DATA,
+      items: [{ name: 'Potion of Healing', source: 'DMG', type: 'P', rarity: 'common', srd: true }],
+    },
+    characters: [{ ...character, equipment: [] }],
+    activeCharacterId: character.id,
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, 'e2e-empty-inventory')
+  await selectCharacterFromHome(page, character.name)
+  await page.getByRole('link', { name: 'Equipment' }).click()
+
+  const addItemButtons = page.getByRole('button', { name: 'Add item', exact: true })
+  const emptyInventory = page.getByRole('heading', { name: 'No equipment yet' })
+  await expect(addItemButtons).toHaveCount(2)
+  const emptyInventoryAdd = emptyInventory.locator('..').getByRole('button', { name: 'Add item' })
+  const picker = page.getByRole('dialog', { name: 'Add item' })
+  await emptyInventoryAdd.click()
+  await page.keyboard.press('Escape')
+  await expect(picker).toBeHidden()
+  await expect(emptyInventoryAdd).toBeFocused()
+
+  await emptyInventoryAdd.click()
+  const potion = picker.getByRole('button', { name: /^Potion of Healing/ })
+  await potion.press('Enter')
+  await expect(potion).toHaveAttribute('aria-pressed', 'true')
+  await expect(potion).not.toHaveAccessibleName(/✓/)
+  await picker.getByRole('button', { name: 'Confirm' }).click()
+
+  await expect(emptyInventory).toHaveCount(0)
+  await expect(addItemButtons).toHaveCount(1)
+  await expect(addItemButtons).toBeFocused()
 })

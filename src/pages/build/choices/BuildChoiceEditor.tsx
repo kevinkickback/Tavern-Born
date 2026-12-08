@@ -1,5 +1,4 @@
 import { type ReactNode, useEffect, useMemo, useRef } from 'react'
-import { toast } from 'sonner'
 import {
   BackgroundAbilityBonusPanel,
   RacialAbilityBonusPanel,
@@ -31,6 +30,7 @@ import { getFeatSelectionKey } from '@/lib/provenance/featSelectionIdentity'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 import { ManagedClassSpellsDialog } from '../class/components/ManagedClassSpellsDialog'
 import {
   ChoiceDialog,

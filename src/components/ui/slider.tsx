@@ -12,8 +12,9 @@ function Slider({
   min = 0,
   max = 100,
   thumbLabel,
+  thumbValueText,
   ...props
-}: ComponentProps<typeof SliderPrimitive.Root> & { thumbLabel?: string }) {
+}: ComponentProps<typeof SliderPrimitive.Root> & { thumbLabel?: string; thumbValueText?: string }) {
   const _values = useMemo(
     () => (Array.isArray(value) ? value : Array.isArray(defaultValue) ? defaultValue : [min, max]),
     [value, defaultValue, min, max],
@@ -48,7 +49,8 @@ function Slider({
       {Array.from({ length: _values.length }, (_, index) => (
         <SliderPrimitive.Thumb
           data-slot="slider-thumb"
-          {...(_values.length === 1 && thumbLabel ? { 'aria-label': thumbLabel } : {})}
+          aria-label={_values.length === 1 ? thumbLabel : undefined}
+          aria-valuetext={_values.length === 1 ? thumbValueText : undefined}
           key={index}
           className="border-primary bg-background ring-ring/50 block size-4 shrink-0 rounded-full border shadow-sm transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50"
         />

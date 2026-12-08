@@ -1,4 +1,4 @@
-import { useId } from 'react'
+import { type RefObject, useId, useRef } from 'react'
 import {
   Accordion,
   AccordionContent,
@@ -78,6 +78,7 @@ function SheetOption<T extends string>({
 export function SheetContentDialog({
   open,
   onOpenChange,
+  returnFocusRef,
   groups,
   choices,
   onChange,
@@ -92,6 +93,7 @@ export function SheetContentDialog({
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  returnFocusRef: RefObject<HTMLButtonElement | null>
   groups: SheetContentGroup[]
   choices: SheetContentChoices
   onChange: (choices: SheetContentChoices) => void
@@ -104,6 +106,7 @@ export function SheetContentDialog({
   showSpellLayout: boolean
   spellcastingAbilities: readonly AbilityName[]
 }) {
+  const title = useRef<HTMLHeadingElement>(null)
   const overflow = text.overflow ?? DEFAULT_SHEET_PRESENTATION_OPTIONS.overflow
   const separateSpellPages = spellSheetStyle !== 'built-in'
   const ability = text.combinedSpellcastingAbility
@@ -111,6 +114,7 @@ export function SheetContentDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className="max-h-[85dvh] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-xl"
+        initialFocusRef={title}
         onOpenAutoFocus={(event) => {
           if (!focusGroup) return
           const target = document.getElementById(`sheet-content-${focusGroup}`)
@@ -120,9 +124,17 @@ export function SheetContentDialog({
             target.scrollIntoView({ block: 'nearest' })
           }
         }}
+        onCloseAutoFocus={(event) => {
+          const trigger = returnFocusRef.current
+          if (!trigger?.isConnected || trigger.disabled) return
+          event.preventDefault()
+          trigger.focus({ preventScroll: true })
+        }}
       >
         <DialogHeader>
-          <DialogTitle>Customize PDF</DialogTitle>
+          <DialogTitle ref={title} tabIndex={-1} className="outline-none">
+            Customize PDF
+          </DialogTitle>
           <DialogDescription>Choose sheet content and layout.</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 overflow-y-auto pr-2">

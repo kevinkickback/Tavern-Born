@@ -146,6 +146,13 @@ test('stat dialogs keep their frame and footer stable while long content scrolls
     const trigger = stats.getByRole('button', { name, exact: true })
     await trigger.click()
     const dialog = page.getByRole('dialog', { name, exact: true })
+    await expect(dialog.getByRole('heading', { name, exact: true })).toBeFocused()
+    await page.keyboard.press('Tab')
+    const firstControl = tabs.length
+      ? dialog.getByRole('tab', { name: 'Overview', exact: true })
+      : dialog.getByRole('textbox', { name: 'What caused it?' })
+    await expect(firstControl).toBeFocused()
+
     const footer = dialog.getByRole('button', { name: 'Cancel', exact: true })
     await expect(footer).toBeInViewport()
     await dialog.evaluate(async (element) => {
@@ -439,14 +446,75 @@ test('Overview loads live character details and saves level changes', async ({ p
   await page.keyboard.press('Escape')
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   const selectedClass = page.getByRole('region', { name: 'Selected class' })
+  const levelToasts = page
+    .locator('[data-sonner-toast]')
+    .filter({ hasText: /^Fighter is now level/ })
+  const firstGainTime = Date.now()
+  for (const [level, elapsed] of [
+    [4, 0],
+    [5, 3_000],
+    [6, 7_000],
+  ]) {
+    await page.clock.setFixedTime(new Date(firstGainTime + elapsed))
+    await selectedClass.getByRole('button', { name: 'Add a level to Fighter' }).click()
+    await expect(selectedClass.getByRole('status', { name: 'Class level' })).toHaveText(
+      `Level ${level}`,
+    )
+    await expect(levelToasts).toHaveText(`Fighter is now level ${level}.`)
+  }
+  await expect(levelToasts).toHaveCount(0, { timeout: 7_000 })
   await selectedClass.getByRole('button', { name: 'Add a level to Fighter' }).click()
-  await expect(selectedClass.getByRole('status', { name: 'Class level' })).toHaveText('Level 4')
+  await expect(levelToasts).toHaveText('Fighter is now level 7.')
+  const bell = page.getByRole('button', { name: /^Notifications(?:, new activity)?$/ })
+  await bell.press('Enter')
+  const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
+  const classGroup = notifications.getByRole('button', {
+    name: 'View grouped notifications: Class level gains',
+    exact: true,
+  })
+  await expect(classGroup).toHaveText('')
+  await expect(notifications).toContainText('4 notifications')
+  await expect(notifications.getByRole('heading', { name: 'Notifications' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(notifications.getByRole('button', { name: 'Clear all' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(notifications.getByRole('button', { name: 'Close notifications' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(notifications.getByRole('region', { name: 'Recent notifications' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(classGroup).toBeFocused()
+  await page.keyboard.press('Space')
+  const results = page.getByRole('dialog', { name: 'Class level gains', exact: true })
+  await expect(results.getByRole('heading', { name: 'Class level gains' })).toBeFocused()
+  const backToNotifications = results.getByRole('button', { name: 'Back to notifications' })
+  await page.keyboard.press('Tab')
+  await expect(backToNotifications).toBeFocused()
+  await expect(results.getByRole('listitem')).toHaveCount(4)
+  await results
+    .getByRole('button', { name: 'Delete notification: Fighter is now level 5.' })
+    .press('Enter')
+  await expect(results.getByRole('listitem')).toHaveCount(3)
+  await expect(
+    results.getByRole('button', { name: 'Delete notification: Fighter is now level 4.' }),
+  ).toBeFocused()
+  await backToNotifications.press('Enter')
+  await expect(classGroup).toBeFocused()
+  await notifications
+    .getByRole('button', { name: 'Delete group: Class level gains' })
+    .press('Enter')
+  await expect(notifications).toContainText('No notifications yet.')
+  await page.keyboard.press('Escape')
+  await expect(bell).toBeFocused()
   await page.getByRole('link', { name: /^Overview\b/ }).click()
   await expect(page.getByTestId('character-save-status')).toHaveText('Unsaved changes')
 
   const portrait = summary.getByRole('img', { name: `${actor.name} portrait`, exact: true })
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect(page.getByTestId('character-save-status')).toHaveText('Character saved')
+  await expect(
+    page.locator('[data-sonner-toast]').filter({ hasText: 'Character saved' }),
+  ).toHaveCount(0)
+  await expect(bell).toHaveAccessibleName('Notifications')
   await page.reload()
   await selectCharacterFromHome(page, actor.name)
   await expect(portrait).toHaveAttribute('src', /placeholder_char_card\.jpg$/)
@@ -662,6 +730,12 @@ test('Overview keeps setup choices and class actions reachable at different widt
   const actionTrigger = attention.getByRole('button', { name: 'View all 20 actions' })
   await actionTrigger.click()
   const allActions = page.getByRole('dialog', { name: 'Character setup' })
+  const setupTitle = allActions.getByRole('heading', { name: 'Character setup' })
+  await expect(setupTitle).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(allActions.getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(allActions.getByRole('link', { name: /^Finish Language 1\b/ })).toBeFocused()
   await expect(allActions.getByRole('listitem')).toHaveCount(20)
   await allActions.getByRole('link', { name: /^Finish Language 20/ }).focus()
   await expect(allActions.getByRole('link', { name: /^Finish Language 20/ })).toBeFocused()
@@ -705,8 +779,9 @@ test('Overview keeps setup choices and class actions reachable at different widt
     const button = stats.getByRole('button', { name })
     await expect(button).toBeVisible()
   }
-  await actionTrigger.click()
-  await allActions.getByRole('link', { name: /^Finish Language 20/ }).click()
+  await actionTrigger.press('Enter')
+  await expect(setupTitle).toBeFocused()
+  await allActions.getByRole('link', { name: /^Finish Language 20/ }).press('Enter')
   await expect(page).toHaveURL(/\/build\/background\?attention=.*test-language-19/)
 
   await save.click()

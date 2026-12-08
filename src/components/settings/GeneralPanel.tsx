@@ -5,7 +5,6 @@ import {
   Newspaper,
 } from '@phosphor-icons/react'
 import { useCallback, useEffect, useState } from 'react'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { ChangelogModal } from '@/components/updates/ChangelogModal'
@@ -14,6 +13,7 @@ import type { AppUpdateInstall } from '@/hooks/useInstallAppUpdate'
 import type { ChangelogEntry } from '@/lib/changelog'
 import { resetAllHints, restoreDismissedConfirmations } from '@/lib/storage/hints'
 import { useAppPreferencesHydrated, useAppPreferencesStore } from '@/store/appPreferencesStore'
+import { toast } from '@/store/notificationToast'
 
 interface UpdateCheckStatus {
   status: 'available' | 'downloaded' | 'not-available' | 'error'

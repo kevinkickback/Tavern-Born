@@ -1,5 +1,4 @@
 import type { ComponentProps } from 'react'
-import { toast } from 'sonner'
 import { GenericEquipmentSelect } from '@/components/character/GenericEquipmentSelect'
 import { RaceChoiceRow } from '@/components/character/RaceChoiceRow'
 import type { StartingEquipmentBlocks } from '@/components/character/StartingEquipmentBlocks'
@@ -17,6 +16,7 @@ import {
   type ResolvedEquipmentBlock,
 } from '@/lib/5etools/startingEquipment'
 import { startingItemKey } from '@/lib/5etools/startingEquipmentPolicy'
+import { toast } from '@/store/notificationToast'
 
 type EquipmentPicker = Pick<
   ComponentProps<typeof StartingEquipmentBlocks>,
@@ -81,6 +81,7 @@ export function WorkbenchEquipmentApplication({
             } catch (error) {
               toast.error(
                 error instanceof Error ? error.message : 'The package could not be applied.',
+                { history: { title: 'The package could not be applied.' } },
               )
             }
           }}

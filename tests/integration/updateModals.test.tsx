@@ -268,9 +268,10 @@ describe('update modals', () => {
 
     await user.click(screen.getByRole('button', { name: 'Open download page' }))
     await waitFor(() =>
-      expect(reportError).toHaveBeenCalledWith('Could not open the download page', {
-        description: 'Browser unavailable',
-      }),
+      expect(reportError).toHaveBeenCalledWith(
+        'Could not open the download page',
+        expect.objectContaining({ description: 'Browser unavailable' }),
+      ),
     )
     expect(onOpenChange).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Open download page' }))

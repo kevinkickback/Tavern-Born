@@ -1,6 +1,5 @@
 import { DiceFive, Heart, Plus, Trash } from '@phosphor-icons/react'
 import { type ReactElement, useEffect, useId, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { NumericEffectBreakdown } from '@/components/effects/NumericEffectBreakdown'
 import { Button } from '@/components/ui/button'
 import {
@@ -27,6 +26,7 @@ import {
 } from '@/lib/characterUtils'
 import { cn } from '@/lib/utils'
 import { useCharacterStore } from '@/store/characterStore'
+import { toast } from '@/store/notificationToast'
 import type { HitPointAdjustment, HitPointLevelOverride } from '@/types/character'
 
 interface HitPointsModalProps {
@@ -56,6 +56,7 @@ function formatSigned(value: number): string {
 }
 
 export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalProps) {
+  const titleRef = useRef<HTMLHeadingElement>(null)
   const character = useCharacterStore((state) => state.activeCharacter)
   const {
     hitPoints,
@@ -309,9 +310,16 @@ export function HitPointsModal({ open, onOpenChange, trigger }: HitPointsModalPr
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       {trigger && <DialogTrigger asChild>{trigger}</DialogTrigger>}
-      <DialogContent className="flex h-[42rem] max-h-full flex-col gap-3 overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-xl sm:px-6">
+      <DialogContent
+        initialFocusRef={titleRef}
+        className="flex h-[42rem] max-h-full flex-col gap-3 overflow-hidden border-border bg-workspace-detail p-4 sm:max-w-xl sm:px-6"
+      >
         <DialogHeader className="shrink-0 pr-6">
-          <DialogTitle className="flex items-center gap-2">
+          <DialogTitle
+            ref={titleRef}
+            tabIndex={-1}
+            className="flex items-center gap-2 outline-none"
+          >
             <Heart className="size-5 text-red-500" weight="fill" />
             Manage hit points
           </DialogTitle>

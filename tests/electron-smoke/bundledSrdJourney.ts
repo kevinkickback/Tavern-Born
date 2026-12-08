@@ -202,8 +202,9 @@ test('creates and reloads both rules generations using only the Included SRD', a
 
       await page.getByRole('button', { name: 'Settings', exact: true }).click()
       await page.getByRole('link', { name: 'Appearance' }).click()
-      await page.getByRole('slider').press('End')
-      await expect(page.getByText(/^120% — /)).toBeVisible()
+      const scale = page.getByRole('slider', { name: 'Interface scale' })
+      await scale.press('End')
+      await expect(scale).toHaveAttribute('aria-valuetext', '200%')
       await page.getByRole('button', { name: 'Characters', exact: true }).click()
       await page.getByRole('button', { name: 'Create character' }).first().click()
       const dialog = page.getByRole('dialog', { name: 'Create new character' })
@@ -219,10 +220,10 @@ test('creates and reloads both rules generations using only the Included SRD', a
 
       await page.getByRole('button', { name: 'Settings', exact: true }).click()
       await page.getByRole('link', { name: 'Appearance' }).click()
-      const scale = page.getByRole('slider')
-      await scale.press('ArrowLeft')
-      await scale.press('ArrowLeft')
-      await expect(page.getByText(/^100% — /)).toBeVisible()
+      await scale.press('Home')
+      await scale.press('ArrowRight')
+      await scale.press('ArrowRight')
+      await expect(scale).toHaveAttribute('aria-valuetext', '100%')
       await page.getByRole('button', { name: 'Characters', exact: true }).click()
     })
 

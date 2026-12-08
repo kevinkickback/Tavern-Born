@@ -184,12 +184,17 @@ describe('PortraitPicker transform controls', () => {
     const file = new File(['image'], 'portrait.png', { type: 'image/png' })
     decode.mockRejectedValueOnce(new Error('Invalid image'))
     fireEvent.change(input, { target: { files: [file] } })
-    await waitFor(() => expect(report).toHaveBeenCalledWith('Choose an image this app can open.'))
+    await waitFor(() =>
+      expect(report).toHaveBeenCalledWith('Choose an image this app can open.', expect.any(Object)),
+    )
 
     naturalWidth = 16_000_001
     fireEvent.change(input, { target: { files: [file] } })
     await waitFor(() =>
-      expect(report).toHaveBeenCalledWith('Choose an image no larger than 16 megapixels.'),
+      expect(report).toHaveBeenCalledWith(
+        'Choose an image no larger than 16 megapixels.',
+        expect.any(Object),
+      ),
     )
 
     decode.mockClear()
@@ -201,6 +206,7 @@ describe('PortraitPicker transform controls', () => {
     await waitFor(() =>
       expect(report).toHaveBeenCalledWith(
         'Choose a portrait that fits within 5 MiB after encoding.',
+        expect.any(Object),
       ),
     )
     expect(decode).not.toHaveBeenCalled()
@@ -220,7 +226,10 @@ describe('PortraitPicker transform controls', () => {
       target: { files: [new File([bytes], `test.${type}`, { type: `image/${type}` })] },
     })
     await waitFor(() =>
-      expect(report).toHaveBeenCalledWith('Choose an image no larger than 16 megapixels.'),
+      expect(report).toHaveBeenCalledWith(
+        'Choose an image no larger than 16 megapixels.',
+        expect.any(Object),
+      ),
     )
     expect(decode).not.toHaveBeenCalled()
   })
@@ -233,7 +242,9 @@ describe('PortraitPicker transform controls', () => {
     render(<PortraitPicker onPortraitChange={vi.fn()} onTransformChange={vi.fn()} />)
     fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [file] } })
 
-    await waitFor(() => expect(report).toHaveBeenCalledWith('The image file could not be read.'))
+    await waitFor(() =>
+      expect(report).toHaveBeenCalledWith('The image file could not be read.', expect.any(Object)),
+    )
     expect(decode).not.toHaveBeenCalled()
   })
 
