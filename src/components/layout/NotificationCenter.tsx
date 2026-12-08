@@ -29,6 +29,17 @@ const toastPresentation = {
   warning: { icon: WarningCircle, label: 'Warning' },
 }
 
+const gameDataFallbackCopy = {
+  'session-srd': {
+    title: 'Using built-in rules',
+    summary: 'Additional content is unavailable. Some character options may be missing.',
+  },
+  'remote-cache': {
+    title: 'Using saved game data',
+    summary: 'The game data check failed. Your last loaded catalog is still available.',
+  },
+}
+
 interface NotificationRow {
   id: number
   latest: NotificationEntry
@@ -51,15 +62,25 @@ function hasNotificationDetails({ entries, latest }: NotificationRow) {
 }
 
 function getNotificationTitle(entry: NotificationEntry, group = false) {
-  if (entry.kind === 'toast') return (group && entry.group?.title) || entry.title
-  return entry.kind === 'character-import'
-    ? 'Character import results'
-    : 'Scheduled update could not be installed'
+  switch (entry.kind) {
+    case 'toast':
+      return (group && entry.group?.title) || entry.title
+    case 'character-import':
+      return 'Character import results'
+    case 'scheduled-update-failure':
+      return 'Scheduled update could not be installed'
+    case 'game-data-fallback':
+      return gameDataFallbackCopy[entry.fallback].title
+    case 'spell-removal':
+      return entry.title
+  }
 }
 
 function getNotificationSummary(entry: NotificationEntry) {
   if (entry.kind === 'toast') return entry.description
   if (entry.kind === 'scheduled-update-failure') return entry.message
+  if (entry.kind === 'game-data-fallback') return gameDataFallbackCopy[entry.fallback].summary
+  if (entry.kind === 'spell-removal') return
   return `${entry.result.importedCount} imported · ${entry.result.failedCount} failed`
 }
 
@@ -90,7 +111,13 @@ function DeleteNotificationButton({
   )
 }
 
-function NotificationDetails({ entry }: { entry: NotificationEntry }) {
+function NotificationDetails({
+  entry,
+  onOpenGameData,
+}: {
+  entry: NotificationEntry
+  onOpenGameData?: () => void
+}) {
   const summary = getNotificationSummary(entry)
   return (
     <>
@@ -109,12 +136,57 @@ function NotificationDetails({ entry }: { entry: NotificationEntry }) {
           )}
         </>
       )}
-      {entry.kind === 'scheduled-update-failure' && (
+      {(entry.kind === 'scheduled-update-failure' || entry.kind === 'game-data-fallback') && (
         <Dialog.Close asChild>
           <Button variant="outline" size="sm" asChild>
-            <Link to="/settings">App Updates</Link>
+            {entry.kind === 'game-data-fallback' ? (
+              <Link
+                to="/settings?section=data#game-data-update"
+                onClick={(event) => {
+                  if (
+                    event.button === 0 &&
+                    !event.metaKey &&
+                    !event.ctrlKey &&
+                    !event.altKey &&
+                    !event.shiftKey
+                  ) {
+                    onOpenGameData?.()
+                  }
+                }}
+              >
+                Open Game Data
+              </Link>
+            ) : (
+              <Link to="/settings">App Updates</Link>
+            )}
           </Button>
         </Dialog.Close>
+      )}
+      {entry.kind === 'spell-removal' && (
+        <>
+          <ul aria-label="Removed spell selections" className="divide-y divide-border">
+            {entry.spells.map(({ id, name, source, profile }) => (
+              <li key={id} className="space-y-1 py-2 first:pt-0">
+                <p className="text-sm font-medium break-words">
+                  <bdi>{name}</bdi>
+                </p>
+                <p className="text-xs break-words text-muted-foreground">
+                  {source && (
+                    <>
+                      <bdi>{source}</bdi> ·{' '}
+                    </>
+                  )}
+                  <bdi>{profile}</bdi>
+                </p>
+              </li>
+            ))}
+          </ul>
+          {entry.spells.length < entry.count && (
+            <p className="text-xs text-muted-foreground">
+              Showing {entry.spells.length} of {entry.count} removed selections.
+            </p>
+          )}
+        </>
       )}
       {entry.kind === 'toast' && (
         <p className="text-xs text-muted-foreground">
@@ -140,6 +212,7 @@ export function NotificationCenter() {
   const panel = useRef<HTMLDivElement>(null)
   const nextFocus = useRef<string | null>(null)
   const lastFocused = useRef<HTMLElement | null>(null)
+  const openingGameData = useRef(false)
 
   useLayoutEffect(() => {
     const selectionRemoved = selection !== null && !selected
@@ -234,6 +307,11 @@ export function NotificationCenter() {
             event.preventDefault()
             title.current.focus()
           }}
+          onCloseAutoFocus={(event) => {
+            if (!openingGameData.current) return
+            openingGameData.current = false
+            event.preventDefault()
+          }}
         >
           <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-2">
             <Dialog.Title
@@ -310,7 +388,12 @@ export function NotificationCenter() {
                   ))}
                 </ul>
               ) : (
-                <NotificationDetails entry={selected.latest} />
+                <NotificationDetails
+                  entry={selected.latest}
+                  onOpenGameData={() => {
+                    openingGameData.current = true
+                  }}
+                />
               )}
             </section>
           ) : rows.length === 0 ? (

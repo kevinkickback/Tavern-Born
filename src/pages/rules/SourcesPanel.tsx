@@ -19,8 +19,8 @@ import {
   getEffectiveSources as resolveEffectiveSources,
 } from '@/lib/sourceCompatibility'
 import {
-  countRemovedSpells,
   detectSourceConflicts,
+  getRemovedSpellSelections,
   pruneSpellsForDisabledSources,
 } from '@/lib/sourceConflicts'
 import {
@@ -34,6 +34,7 @@ import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { useNotificationStore } from '@/store/notificationStore'
 import { toast } from '@/store/notificationToast'
 
 const HINT_ID = 'sources-implicit-rulebook'
@@ -152,20 +153,22 @@ export function SourcesPanel({ readinessFocus }: { readinessFocus?: string | nul
   const getEffectiveSourcesForCharacter = (nextAllowed: string[]): string[] =>
     resolveEffectiveSources(nextAllowed, character.originSystem, sources)
 
-  const applySpellPrune = (
-    updates: Partial<typeof character>,
-    nextAllowed: string[],
-  ): Partial<typeof character> => {
+  const applySourceSelection = (nextAllowed: string[]) => {
+    const previous = useCharacterStore.getState().activeCharacter
+    if (previous?.id !== character.id) return
     const prune = pruneSpellsForDisabledSources(
-      character,
+      previous,
       getEffectiveSourcesForCharacter(nextAllowed),
     )
-    if (!prune) return updates
-    const removed = countRemovedSpells(character, prune.spells.spellProfiles)
-    if (removed > 0) {
-      toast.warning(`${removed} spell${removed === 1 ? '' : 's'} removed (source disabled)`)
-    }
-    return { ...updates, ...prune }
+    patch({ allowedSources: nextAllowed, ...prune })
+    const accepted = useCharacterStore.getState().activeCharacter
+    if (!prune || accepted?.id !== previous.id || accepted === previous) return
+    const removed = getRemovedSpellSelections(previous, accepted.spells.spellProfiles)
+    if (!removed.length) return
+
+    const title = `${removed.length} spell${removed.length === 1 ? '' : 's'} removed (source disabled)`
+    useNotificationStore.getState().recordSpellRemoval(title, removed)
+    toast.warning(title, { history: false })
   }
 
   const toggleSource = (abbr: string) => {
@@ -177,8 +180,8 @@ export function SourcesPanel({ readinessFocus }: { readinessFocus?: string | nul
       character.originSystem,
       sources,
     )
-    const updates: Partial<typeof character> = { allowedSources: next }
-    patch(isRemoving ? applySpellPrune(updates, next) : updates)
+    if (isRemoving) applySourceSelection(next)
+    else patch({ allowedSources: next })
   }
 
   const applyPreset = (preset: SourcePreset) => {
@@ -187,11 +190,11 @@ export function SourcesPanel({ readinessFocus }: { readinessFocus?: string | nul
       character.originSystem,
       sources,
     )
-    patch(applySpellPrune({ allowedSources: next }, next))
+    applySourceSelection(next)
   }
 
   const clearSources = () => {
-    patch(applySpellPrune({ allowedSources: [] }, []))
+    applySourceSelection([])
   }
 
   const setPreferNewerPrintings = (checked: boolean) => {

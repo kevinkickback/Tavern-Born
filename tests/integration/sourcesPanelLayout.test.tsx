@@ -1,10 +1,13 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import { NotificationCenter } from '@/components/layout/NotificationCenter'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import { SourcesPage } from '@/pages/rules/SourcesPage'
 import { SourcesPanel } from '@/pages/rules/SourcesPanel'
 import { useCharacterStore } from '@/store/characterStore'
+import { useNotificationStore } from '@/store/notificationStore'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeNonracialSourceCharacter } from '../fixtures/nonracialSourceCharacter'
@@ -103,6 +106,7 @@ describe('Rules Additional Content panel layout', () => {
 
   afterEach(() => {
     cleanup()
+    useNotificationStore.getState().clear()
     vi.clearAllMocks()
   })
 
@@ -160,7 +164,14 @@ describe('Rules Additional Content panel layout', () => {
       activeCharacter: character,
       isActiveCharacterDirty: false,
     })
-    render(<SourcesPanel />)
+    render(
+      <TooltipProvider>
+        <MemoryRouter>
+          <SourcesPanel />
+          <NotificationCenter />
+        </MemoryRouter>
+      </TooltipProvider>,
+    )
     const user = userEvent.setup()
     await user.click(
       screen.getByRole('button', {
@@ -179,6 +190,16 @@ describe('Rules Additional Content panel layout', () => {
     ])
     expect(characterPersistenceSchema.safeParse(saved).success).toBe(true)
     expect(useCharacterStore.getState().isActiveCharacterDirty).toBe(true)
+
+    await user.click(screen.getByRole('button', { name: 'Notifications, new activity' }))
+    await user.click(
+      screen.getByRole('button', { name: 'Details: 1 spell removed (source disabled)' }),
+    )
+    const removed = within(screen.getByRole('list', { name: 'Removed spell selections' }))
+    expect(removed.getAllByRole('listitem')).toHaveLength(1)
+    expect(removed.getByRole('listitem').textContent).toContain('Toll the Dead')
+    expect(removed.getByRole('listitem').textContent).toContain('XGE')
+    expect(removed.queryByText('XPHB')).toBeNull()
   })
 
   test('a preset retaining XGE keeps its racial choice and independent printing intact', async () => {
@@ -195,6 +216,7 @@ describe('Rules Additional Content panel layout', () => {
     expect(saved.allowedSources).toContain('XGE')
     expect(saved.spells).toEqual(character.spells)
     expect(saved.provenance).toEqual(character.provenance)
+    expect(useNotificationStore.getState().entries).toEqual([])
   })
 
   test.each([

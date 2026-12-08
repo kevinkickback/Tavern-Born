@@ -361,6 +361,24 @@ test('imports verified working content and keeps it when a strict refresh fails'
     await expect(page.getByText(/Broken Order \(TEST\) needs the spell Absent Spell/)).toBeVisible()
     expect(await catalogStamp(page)).toEqual(accepted)
     await expect(page.getByRole('button', { name: 'Import working content' })).toHaveCount(0)
+
+    const bell = page.getByRole('button', { name: /^Notifications(?:, new activity)?$/ })
+    await bell.press('Enter')
+    const history = page.getByRole('dialog', { name: 'Notifications', exact: true })
+    await history.getByRole('button', { name: 'Details: Using saved game data' }).press('Enter')
+    const details = page.getByRole('dialog', { name: 'Using saved game data', exact: true })
+    await expect(details).toContainText('Your last loaded catalog is still available.')
+    await details.getByRole('link', { name: 'Open Game Data' }).press('Enter')
+    await expect(page).toHaveURL(/#\/settings\?section=data#game-data-update$/)
+    await expect(details).toBeHidden()
+    await expect(page.getByRole('region', { name: 'Game Data', exact: true })).toBeFocused()
+    await page.getByRole('button', { name: 'Check for updates' }).click()
+    await expect(page.getByText('Source check failed', { exact: true })).toBeVisible()
+    await expect(bell).toHaveAccessibleName('Notifications')
+    await bell.press('Enter')
+    await expect(
+      history.getByRole('button', { name: 'Details: Using saved game data' }),
+    ).toHaveCount(1)
   } finally {
     await app.close()
   }

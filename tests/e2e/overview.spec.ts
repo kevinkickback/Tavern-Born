@@ -504,6 +504,10 @@ test('Overview loads live character details and saves level changes', async ({ p
   const portrait = summary.getByRole('img', { name: `${actor.name} portrait`, exact: true })
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect(page.getByTestId('character-save-status')).toHaveText('Character saved')
+  await expect(
+    page.locator('[data-sonner-toast]').filter({ hasText: 'Character saved' }),
+  ).toHaveCount(0)
+  await expect(bell).toHaveAccessibleName('Notifications')
   await page.reload()
   await selectCharacterFromHome(page, actor.name)
   await expect(portrait).toHaveAttribute('src', /placeholder_char_card\.jpg$/)

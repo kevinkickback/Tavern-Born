@@ -204,6 +204,11 @@ function App() {
   const themeAppearance = useAppPreferencesStore((s) => s.themeAppearance)
   const uiScale = useAppPreferencesStore((s) => s.uiScale)
   const choosingRecoverySource = useGameDataStore((s) => s.remoteStartup === 'setup')
+  const gameDataFallback = useGameDataStore(({ cacheStatus }) =>
+    cacheStatus === 'session-srd' || cacheStatus === 'remote-cache' ? cacheStatus : null,
+  )
+  const isStartupRecovering = useGameDataStore((s) => s.isStartupRecovering)
+  const reportedGameDataFallback = useRef<typeof gameDataFallback>(null)
 
   const [updateData, setUpdateData] = useState<{
     version: string
@@ -232,6 +237,17 @@ function App() {
   )
   const canOpenStartupDialogs = initialRouteReady && startupComplete
   const finishStartup = useCallback(() => setStartupComplete(true), [])
+
+  useEffect(() => {
+    if (
+      !canOpenStartupDialogs ||
+      isStartupRecovering ||
+      gameDataFallback === reportedGameDataFallback.current
+    )
+      return
+    reportedGameDataFallback.current = gameDataFallback
+    if (gameDataFallback) useNotificationStore.getState().recordGameDataFallback(gameDataFallback)
+  }, [canOpenStartupDialogs, gameDataFallback, isStartupRecovering])
 
   useEffect(() => {
     if (startupComplete) return

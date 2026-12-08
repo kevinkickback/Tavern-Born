@@ -3,6 +3,7 @@ import type { CharacterImportReport } from '@/lib/character/characterImportRepor
 
 const MAX_NOTIFICATIONS = 30
 const MAX_IMPORT_ROWS_PER_OUTCOME = 40
+const MAX_REMOVED_SPELL_ROWS = 200
 const MAX_DETAIL_LENGTH = 300
 
 export type ToastSeverity = 'error' | 'info' | 'success' | 'warning'
@@ -16,6 +17,14 @@ interface ToastOutcome {
   group?: ToastGroup
 }
 
+type GameDataFallback = 'session-srd' | 'remote-cache'
+
+interface RemovedSpell {
+  name: string
+  source?: string
+  profile: string
+}
+
 interface RetainedImportReport {
   report: CharacterImportReport
   importedCount: number
@@ -23,9 +32,19 @@ interface RetainedImportReport {
   shortened: boolean
 }
 
-export type NotificationEntry = { id: number; createdAt: number } & (
+type StructuredNotification =
   | { kind: 'character-import'; result: RetainedImportReport }
   | { kind: 'scheduled-update-failure'; failureKey: string; message: string }
+  | { kind: 'game-data-fallback'; fallback: GameDataFallback }
+  | {
+      kind: 'spell-removal'
+      title: string
+      spells: Array<RemovedSpell & { id: number }>
+      count: number
+    }
+
+export type NotificationEntry = { id: number; createdAt: number } & (
+  | StructuredNotification
   | ({ kind: 'toast'; groupId: number } & ToastOutcome)
 )
 
@@ -36,6 +55,8 @@ interface NotificationState {
   markSeen: () => void
   recordImport: (report: CharacterImportReport) => void
   recordScheduledUpdateFailure: (failureKey: string, message: string) => void
+  recordGameDataFallback: (fallback: GameDataFallback) => void
+  recordSpellRemoval: (title: string, spells: RemovedSpell[]) => void
   recordToast: (outcome: ToastOutcome) => void
   remove: (ids: readonly number[]) => void
   clear: () => void
@@ -90,6 +111,14 @@ function prependEntry(entries: NotificationEntry[], entry: NotificationEntry) {
   return [entry, ...entries.slice(0, MAX_NOTIFICATIONS - 1)]
 }
 
+function prependStructured(entries: NotificationEntry[], entry: StructuredNotification) {
+  return {
+    activeGroupId: null,
+    hasNewActivity: true,
+    entries: prependEntry(entries, { id: nextId++, createdAt: Date.now(), ...entry }),
+  }
+}
+
 export const useNotificationStore = create<NotificationState>()((set) => ({
   entries: [],
   activeGroupId: null,
@@ -97,16 +126,7 @@ export const useNotificationStore = create<NotificationState>()((set) => ({
   markSeen: () => set({ hasNewActivity: false }),
   recordImport: (report) => {
     const result = retainImportReport(report)
-    set(({ entries }) => ({
-      activeGroupId: null,
-      hasNewActivity: true,
-      entries: prependEntry(entries, {
-        id: nextId++,
-        createdAt: Date.now(),
-        kind: 'character-import',
-        result,
-      }),
-    }))
+    set(({ entries }) => prependStructured(entries, { kind: 'character-import', result }))
   },
   recordScheduledUpdateFailure: (failureKey, message) => {
     set((state) => {
@@ -118,18 +138,32 @@ export const useNotificationStore = create<NotificationState>()((set) => ({
         return state
       }
 
-      return {
-        activeGroupId: null,
-        hasNewActivity: true,
-        entries: prependEntry(state.entries, {
-          id: nextId++,
-          createdAt: Date.now(),
-          kind: 'scheduled-update-failure',
-          failureKey,
-          message,
-        }),
-      }
+      return prependStructured(state.entries, {
+        kind: 'scheduled-update-failure',
+        failureKey,
+        message,
+      })
     })
+  },
+  recordGameDataFallback: (fallback) =>
+    set(({ entries }) => prependStructured(entries, { kind: 'game-data-fallback', fallback })),
+  recordSpellRemoval: (title, spells) => {
+    const retained = spells
+      .slice(0, MAX_REMOVED_SPELL_ROWS)
+      .map(({ name, source, profile }, id) => ({
+        id,
+        name: boundedText(name),
+        source: source && boundedText(source),
+        profile: boundedText(profile),
+      }))
+    set(({ entries }) =>
+      prependStructured(entries, {
+        kind: 'spell-removal',
+        title,
+        spells: retained,
+        count: spells.length,
+      }),
+    )
   },
   recordToast: ({ key, severity, title, description, group }) => {
     const safeTitle = boundedText(title)

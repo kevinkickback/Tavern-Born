@@ -111,7 +111,6 @@ export function AppHeader() {
 
     try {
       await saveActiveCharacter()
-      toast.success('Character saved')
     } catch (error) {
       reportCharacterSaveError(error)
     }

@@ -5,6 +5,8 @@ import { type PropsWithChildren, StrictMode } from 'react'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import App from '@/App'
 import { useCharacterStore } from '@/store/characterStore'
+import { useGameDataStore } from '@/store/gameDataStore'
+import { useNotificationStore } from '@/store/notificationStore'
 import '../../electron/preload'
 
 const bridge = vi.hoisted(() => ({
@@ -101,8 +103,34 @@ describe('close-confirmation preload and application lifecycle', () => {
 
   afterEach(() => {
     cleanup()
+    useGameDataStore.setState({ cacheStatus: 'unknown', isStartupRecovering: false, error: null })
+    useNotificationStore.getState().clear()
     ipcRenderer.removeAllListeners()
     vi.unstubAllGlobals()
+  })
+
+  test('records one built-in game data fallback after startup recovery settles', async () => {
+    useGameDataStore.setState({ cacheStatus: 'session-srd', isStartupRecovering: true })
+    render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    )
+    await screen.findByText('Home page')
+    const entries = () => useNotificationStore.getState().entries
+    expect(entries()).toEqual([])
+
+    await act(() => useGameDataStore.setState({ isStartupRecovering: false }))
+    expect(entries()).toMatchObject([{ kind: 'game-data-fallback', fallback: 'session-srd' }])
+    await act(() => useGameDataStore.setState({ error: 'A later check failed' }))
+    expect(entries()).toHaveLength(1)
+
+    await act(() => useGameDataStore.setState({ cacheStatus: 'fetched' }))
+    await act(() => useGameDataStore.setState({ cacheStatus: 'session-srd' }))
+    expect(entries()).toMatchObject([
+      { kind: 'game-data-fallback', fallback: 'session-srd' },
+      { kind: 'game-data-fallback', fallback: 'session-srd' },
+    ])
   })
 
   test('update subscriptions forward only the payload and clean up individually', () => {
