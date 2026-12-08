@@ -8,7 +8,7 @@ import {
   Plus,
   Warning,
 } from '@phosphor-icons/react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { PdfCanvasPreview } from '@/components/PdfCanvasPreview'
 import { CharacterSheetAttribution } from '@/components/pdf/CharacterSheetAttribution'
@@ -124,6 +124,8 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
   const [preferences, setPreferences] = useState(readSheetExportPreferences)
   useEffect(() => writeSheetExportPreferences(preferences), [preferences])
   const [contentOpen, setContentOpen] = useState(false)
+  const customizeButton = useRef<HTMLButtonElement>(null)
+  const previewViewport = useRef<HTMLDivElement>(null)
   const [generated, setGenerated] = useState<{
     bytes: Uint8Array
     truncatedFields: string[]
@@ -279,78 +281,84 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
   )
   const [firstExportNote, ...otherExportNotes] = exportNotes
 
-  const handleGenerate = useCallback(async () => {
-    if (!character || !viewModel) return
+  const handleGenerate = useCallback(
+    async (event: MouseEvent<HTMLButtonElement>) => {
+      if (!character || !viewModel) return
+      if (document.activeElement === event.currentTarget) {
+        previewViewport.current?.focus({ preventScroll: true })
+      }
 
-    if (cancelRef.current) cancelRef.current.canceled = true
-    const handle = { canceled: false }
-    cancelRef.current = handle
+      if (cancelRef.current) cancelRef.current.canceled = true
+      const handle = { canceled: false }
+      cancelRef.current = handle
 
-    try {
-      setIsGenerating(true)
-      setErrorMessage(null)
+      try {
+        setIsGenerating(true)
+        setErrorMessage(null)
 
-      const plan = getCharacterSheetAssetPlan(viewModel, templateId, pageChoices, spellSheetStyle)
-      const loaded = await Promise.all(
-        plan.map(async (part) => ({ id: part.id, bytes: await loadPdfAsset(part.path) })),
-      )
-      const templateBytes = loaded[0].bytes
-      const supplements: CharacterSheetSupplementBytes = Object.fromEntries(
-        loaded.slice(1).map((part) => [part.id, part.bytes]),
-      )
-      const shortened: string[] = []
-      let report: SheetExportReport | undefined
-      const filledBytes = await generateFilledCharacterSheetPdf(
-        viewModel,
-        templateBytes,
-        templateId,
-        {
-          onTextTruncated: (fieldName) => shortened.push(fieldName),
-          pages: pageChoices,
-          supplements,
-          content: contentChoices,
-          text: textOptions,
-          loadNotes: () => loadPdfAsset(PDF_PAGE_ASSETS.notes),
-          onReport: (result) => {
-            report = result
-          },
-        },
-      )
-
-      if (!handle.canceled) {
-        setGenerated({
-          bytes: filledBytes,
-          truncatedFields: shortened,
+        const plan = getCharacterSheetAssetPlan(viewModel, templateId, pageChoices, spellSheetStyle)
+        const loaded = await Promise.all(
+          plan.map(async (part) => ({ id: part.id, bytes: await loadPdfAsset(part.path) })),
+        )
+        const templateBytes = loaded[0].bytes
+        const supplements: CharacterSheetSupplementBytes = Object.fromEntries(
+          loaded.slice(1).map((part) => [part.id, part.bytes]),
+        )
+        const shortened: string[] = []
+        let report: SheetExportReport | undefined
+        const filledBytes = await generateFilledCharacterSheetPdf(
           viewModel,
+          templateBytes,
           templateId,
-          pageKey,
-          report,
-        })
+          {
+            onTextTruncated: (fieldName) => shortened.push(fieldName),
+            pages: pageChoices,
+            supplements,
+            content: contentChoices,
+            text: textOptions,
+            loadNotes: () => loadPdfAsset(PDF_PAGE_ASSETS.notes),
+            onReport: (result) => {
+              report = result
+            },
+          },
+        )
+
+        if (!handle.canceled) {
+          setGenerated({
+            bytes: filledBytes,
+            truncatedFields: shortened,
+            viewModel,
+            templateId,
+            pageKey,
+            report,
+          })
+        }
+      } catch (error) {
+        console.error('[PDF] generation failed', { error, characterId: character.id })
+        const message =
+          error instanceof Error ? error.message : 'Failed to generate character sheet PDF.'
+        if (!handle.canceled) {
+          setErrorMessage(message)
+          setGenerated(null)
+        }
+      } finally {
+        if (!handle.canceled) setIsGenerating(false)
       }
-    } catch (error) {
-      console.error('[PDF] generation failed', { error, characterId: character.id })
-      const message =
-        error instanceof Error ? error.message : 'Failed to generate character sheet PDF.'
-      if (!handle.canceled) {
-        setErrorMessage(message)
-        setGenerated(null)
-      }
-    } finally {
-      if (!handle.canceled) setIsGenerating(false)
-    }
-  }, [
-    character,
-    templateId,
-    viewModel,
-    pageChoices,
-    pageKey,
-    contentChoices,
-    textOptions,
-    spellSheetStyle,
-  ])
+    },
+    [
+      character,
+      templateId,
+      viewModel,
+      pageChoices,
+      pageKey,
+      contentChoices,
+      textOptions,
+      spellSheetStyle,
+    ],
+  )
 
   const handleDownload = () => {
-    if (!pdfBytes || isGenerating) return
+    if (!pdfBytes || isGenerating || isSaving) return
     if (window.electronAPI?.savePdfFile) {
       void runPdfSave(
         async () => {
@@ -400,6 +408,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
             variant="outline"
             size="sm"
             className="h-8"
+            ref={customizeButton}
             disabled={isGenerating}
             onClick={() => {
               dismissPagesHint()
@@ -462,7 +471,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
             className="h-8 gap-1.5"
           >
             <ArrowsClockwise
-              className={`size-4 ${isGenerating ? 'animate-spin' : ''}`}
+              className={`size-4 ${isGenerating ? 'motion-safe:animate-spin' : ''}`}
               weight="bold"
             />
             Regenerate
@@ -471,8 +480,10 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
             type="button"
             size="sm"
             onClick={handleDownload}
-            disabled={isSaving || isGenerating || !pdfBytes}
-            className="h-8 gap-1.5"
+            disabled={isGenerating || !pdfBytes}
+            aria-disabled={isSaving || undefined}
+            aria-busy={isSaving || undefined}
+            className="h-8 gap-1.5 aria-disabled:cursor-wait aria-disabled:opacity-50"
           >
             <DownloadSimple className="size-4" weight="bold" />
             {isSaving ? 'Saving PDF…' : pdfExportLabel}
@@ -489,7 +500,16 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
         companion, spell, and notes pages where available.
       </AnchoredHint>
 
-      <WorkspaceBody>
+      <WorkspaceBody
+        ref={previewViewport}
+        role="region"
+        aria-label="PDF preview"
+        tabIndex={pdfBytes && !isGenerating ? 0 : -1}
+        className="focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      >
+        <p className="sr-only" role="status" aria-atomic="true">
+          {isGenerating && 'Generating PDF preview…'}
+        </p>
         {!isGenerating && firstExportNote && (
           <details className="mx-4 mt-3 rounded-md border border-border px-3 py-2 text-sm">
             <summary className="cursor-pointer font-medium text-warning-foreground">
@@ -516,8 +536,8 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
         <div className="mx-auto flex min-h-full w-full max-w-[var(--workspace-collection-max-width)] flex-col">
           {isGenerating && (
             <div className="flex flex-1 items-center justify-center p-8">
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <ArrowsClockwise className="size-4 animate-spin" weight="bold" />
+              <div className="flex items-center gap-2 text-sm text-muted-foreground" aria-hidden>
+                <ArrowsClockwise className="size-4 motion-safe:animate-spin" weight="bold" />
                 Generating PDF preview…
               </div>
             </div>
@@ -526,9 +546,15 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
           {!isGenerating && errorMessage && (
             <div className="flex flex-1 items-center justify-center p-8">
               <div className="max-w-md space-y-3 text-center">
-                <Warning className="mx-auto size-8 text-destructive" weight="duotone" />
-                <p className="text-sm font-semibold">Preview could not be generated</p>
-                <p className="text-sm text-muted-foreground">{errorMessage}</p>
+                <div role="alert" className="space-y-3">
+                  <Warning
+                    className="mx-auto size-8 text-destructive"
+                    weight="duotone"
+                    aria-hidden
+                  />
+                  <p className="text-sm font-semibold">Preview could not be generated</p>
+                  <p className="text-sm text-muted-foreground">{errorMessage}</p>
+                </div>
                 <Button type="button" variant="outline" size="sm" onClick={handleGenerate}>
                   Try again
                 </Button>
@@ -562,6 +588,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
       <SheetContentDialog
         open={contentOpen}
         onOpenChange={setContentOpen}
+        returnFocusRef={customizeButton}
         groups={contentPlan?.groups ?? []}
         choices={contentChoices}
         text={textOptions}
@@ -591,27 +618,35 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
         }}
       />
       <CharacterSheetAttribution template={selectedTemplate}>
-        <div className="mr-1 flex h-8 items-center rounded-md border border-border bg-background">
+        <fieldset className="mr-1 flex h-8 items-center rounded-md border border-border bg-background">
+          <legend className="sr-only">PDF preview zoom</legend>
           <button
             type="button"
             aria-label="Zoom out"
-            disabled={zoom <= 75}
+            aria-disabled={zoom <= 75 || undefined}
             onClick={() => setZoom((current) => Math.max(75, current - 25))}
-            className="flex size-8 cursor-pointer items-center justify-center rounded-l-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex size-8 cursor-pointer items-center justify-center rounded-l-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
           >
             <Minus className="size-3.5" />
           </button>
-          <span className="w-11 text-center text-xs font-medium tabular-nums">{zoom}%</span>
+          <span
+            role="status"
+            aria-atomic="true"
+            className="w-11 text-center text-xs font-medium tabular-nums"
+          >
+            <span className="sr-only">Zoom </span>
+            {zoom}%
+          </span>
           <button
             type="button"
             aria-label="Zoom in"
-            disabled={zoom >= 200}
+            aria-disabled={zoom >= 200 || undefined}
             onClick={() => setZoom((current) => Math.min(200, current + 25))}
-            className="flex size-8 cursor-pointer items-center justify-center rounded-r-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+            className="flex size-8 cursor-pointer items-center justify-center rounded-r-md text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
           >
             <Plus className="size-3.5" />
           </button>
-        </div>
+        </fieldset>
       </CharacterSheetAttribution>
     </WorkspacePage>
   )

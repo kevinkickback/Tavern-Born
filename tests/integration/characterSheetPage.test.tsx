@@ -645,9 +645,15 @@ describe('CharacterSheetPage', () => {
     expect(exportedSavedActions(id)).toEqual(actions)
   })
 
-  test('shows source and template notes beside a draft preview and saves on the first click', async () => {
+  test('shows source and template notes beside a draft preview and keeps focus during Save', async () => {
     const user = userEvent.setup()
-    const savePdfFile = vi.fn().mockResolvedValue(true)
+    let finishSave!: (saved: boolean) => void
+    const savePdfFile = vi.fn(
+      () =>
+        new Promise<boolean>((resolve) => {
+          finishSave = resolve
+        }),
+    )
     vi.stubGlobal('electronAPI', { savePdfFile })
     useCharacterStore.setState({
       activeCharacter: makeCharacterFixture({ name: '', details: { faction: 'The Harpers' } }),
@@ -667,12 +673,20 @@ describe('CharacterSheetPage', () => {
     expect(screen.getByText(/A faction name alone/)).toBeTruthy()
     expect(screen.queryByText('Name the character')).toBeNull()
     expect(screen.queryByText(/^\d+ to review$/)).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Save PDF' }))
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save PDF' })
+    await user.click(save)
     expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(save.getAttribute('aria-disabled')).toBe('true')
+    expect(save.disabled).toBe(false)
+    expect(document.activeElement).toBe(save)
+    await user.keyboard('{Enter}')
     expect(savePdfFile).toHaveBeenCalledExactlyOnceWith(
       'Unnamed Character.pdf',
       new Uint8Array([1, 2, 3]),
     )
+    await act(async () => finishSave(true))
+    expect(save.getAttribute('aria-disabled')).toBeNull()
+    expect(document.activeElement).toBe(save)
 
     await user.click(screen.getByRole('button', { name: 'Customize PDF' }))
     screen.getByRole('combobox', { name: 'Images' }).focus()
@@ -819,18 +833,33 @@ describe('CharacterSheetPage', () => {
     const user = userEvent.setup()
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      vi.mocked(generateFilledCharacterSheetPdf).mockRejectedValueOnce(
-        new Error('Template unavailable'),
-      )
+      let finishGeneration!: (bytes: Uint8Array) => void
+      vi.mocked(generateFilledCharacterSheetPdf)
+        .mockRejectedValueOnce(new Error('Template unavailable'))
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishGeneration = resolve
+            }),
+        )
       renderPage()
+      const preview = screen.getByRole('region', { name: /^PDF preview$/ })
       await user.click(screen.getByRole('button', { name: 'Generate preview' }))
-      await screen.findByText('Template unavailable')
+      const error = await within(preview).findByRole('alert')
+      expect(error.textContent).toContain('Template unavailable')
+      expect(document.activeElement).toBe(preview)
       expect(screen.queryByText('PDF preview')).toBeNull()
       expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Download PDF' }).disabled).toBe(
         true,
       )
       await user.click(screen.getByRole('button', { name: 'Try again' }))
+      expect(within(preview).getByRole('status').textContent).toBe('Generating PDF preview…')
+      expect(document.activeElement).toBe(preview)
+      await waitFor(() => expect(finishGeneration).toBeTypeOf('function'))
+      await act(async () => finishGeneration(new Uint8Array([1, 2, 3])))
       await screen.findByText('PDF preview')
+      expect(within(preview).getByRole('status').textContent).toBe('')
+      expect(document.activeElement).toBe(preview)
       expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Download PDF' }).disabled).toBe(
         false,
       )
