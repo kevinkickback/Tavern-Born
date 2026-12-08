@@ -1,7 +1,6 @@
 import {
   ArrowLeft,
   Bell,
-  CaretRight,
   CheckCircle,
   Info,
   Trash,
@@ -45,6 +44,10 @@ function getNotificationRows(entries: NotificationEntry[]) {
     else rows.set(id, { id, latest: entry, entries: [entry] })
   }
   return [...rows.values()]
+}
+
+function hasNotificationDetails({ entries, latest }: NotificationRow) {
+  return entries.length > 1 || latest.kind !== 'toast'
 }
 
 function getNotificationTitle(entry: NotificationEntry, group = false) {
@@ -132,10 +135,19 @@ export function NotificationCenter() {
   const title = useRef<HTMLHeadingElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const nextFocus = useRef<string | null>(null)
+  const lastFocused = useRef<HTMLElement | null>(null)
 
   useLayoutEffect(() => {
     const selectionRemoved = selection !== null && !selected
-    const request = nextFocus.current ?? (selectionRemoved ? 'title' : null)
+    const focused = lastFocused.current
+    const ownerDocument = panel.current?.ownerDocument
+    const focusRemoved =
+      focused?.isConnected === false && ownerDocument?.activeElement === ownerDocument?.body
+    const remainingAction = focusRemoved
+      ? focused.dataset.notificationFocus?.replace(/^details-/, 'row-delete-')
+      : undefined
+    const request =
+      nextFocus.current ?? (selectionRemoved || focusRemoved ? (remainingAction ?? 'title') : null)
     if (selectionRemoved) setSelection(null)
     if (!request) return
 
@@ -160,8 +172,8 @@ export function NotificationCenter() {
     remove([row.entries[index].id])
   }
 
-  const backToList = (id: number) => {
-    nextFocus.current = `details-${id}`
+  const backToList = (row: NotificationRow) => {
+    nextFocus.current = `${hasNotificationDetails(row) ? 'details' : 'row-delete'}-${row.id}`
     setSelection(null)
   }
 
@@ -173,6 +185,7 @@ export function NotificationCenter() {
       onOpenChange={(open) => {
         if (open) return
         nextFocus.current = null
+        lastFocused.current = null
         setSelection(null)
       }}
     >
@@ -199,6 +212,9 @@ export function NotificationCenter() {
           aria-describedby={undefined}
           data-notification-center=""
           className="fixed right-[var(--app-toast-right)] bottom-[var(--app-toast-bottom)] z-40 flex h-[min(28rem,calc(100dvh_-_var(--app-toast-bottom)_-_0.75rem))] w-96 max-w-[calc(100vw_-_var(--app-toast-right)_-_0.75rem)] flex-col overflow-hidden rounded-lg border border-border-strong bg-popover text-popover-foreground shadow-lg"
+          onFocusCapture={(event) => {
+            if (event.target instanceof HTMLElement) lastFocused.current = event.target
+          }}
           onOpenAutoFocus={(event) => {
             if (!title.current) return
             event.preventDefault()
@@ -206,17 +222,6 @@ export function NotificationCenter() {
           }}
         >
           <div className="flex shrink-0 items-center gap-1 border-b border-border px-3 py-2">
-            {selected && (
-              <Button
-                variant="ghost"
-                size="icon"
-                className="size-8"
-                aria-label="Back to notifications"
-                onClick={() => backToList(selected.id)}
-              >
-                <ArrowLeft aria-hidden="true" />
-              </Button>
-            )}
             <Dialog.Title
               ref={title}
               tabIndex={-1}
@@ -228,6 +233,17 @@ export function NotificationCenter() {
                 'Notifications'
               )}
             </Dialog.Title>
+            {selected && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="order-first size-8"
+                aria-label="Back to notifications"
+                onClick={() => backToList(selected)}
+              >
+                <ArrowLeft aria-hidden="true" />
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -259,7 +275,7 @@ export function NotificationCenter() {
               aria-label="Notification details"
               // biome-ignore lint/a11y/noNoninteractiveTabindex: Long notification details need keyboard scrolling.
               tabIndex={0}
-              className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
+              className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             >
               {selectedGroup ? (
                 <ul className="divide-y divide-border">
@@ -291,7 +307,9 @@ export function NotificationCenter() {
             <section
               key="list"
               aria-label="Recent notifications"
-              className="min-h-0 flex-1 overflow-y-auto p-2"
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: Long notification history needs keyboard scrolling.
+              tabIndex={0}
+              className="min-h-0 flex-1 overflow-y-auto p-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
             >
               <ul className="divide-y divide-border">
                 {rows.map((row, index) => {
@@ -323,19 +341,22 @@ export function NotificationCenter() {
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-0.5">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className="gap-1 px-2"
-                          aria-label={`Details: ${label}`}
-                          data-notification-focus={`details-${row.id}`}
-                          onClick={() => {
-                            nextFocus.current = 'title'
-                            setSelection({ id: row.id, grouped })
-                          }}
-                        >
-                          Details <CaretRight aria-hidden="true" />
-                        </Button>
+                        {hasNotificationDetails(row) && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="size-8 text-muted-foreground hover:text-foreground"
+                            title={grouped ? 'View grouped notifications' : 'View details'}
+                            aria-label={`${grouped ? 'View grouped notifications' : 'Details'}: ${label}`}
+                            data-notification-focus={`details-${row.id}`}
+                            onClick={() => {
+                              nextFocus.current = 'title'
+                              setSelection({ id: row.id, grouped })
+                            }}
+                          >
+                            <Info aria-hidden="true" />
+                          </Button>
+                        )}
                         <DeleteNotificationButton
                           label={
                             grouped ? `Delete group: ${label}` : `Delete notification: ${label}`

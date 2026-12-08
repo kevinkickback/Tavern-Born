@@ -431,15 +431,17 @@ test('character deletion persists and its confirmation can be skipped and restor
         return edgeCheck
       })
       .toEqual({ right: 0, bottom: 0, onTop: true })
-    const deletion = history.getByRole('button', {
-      name: 'Details: Character deleted',
-      exact: true,
-    })
+    const deletion = history.getByRole('listitem').filter({ hasText: 'Character deleted' })
     await expect(deletion).toHaveCount(1)
-    await deletion.click()
-    await expect(page.getByRole('dialog', { name: 'Character deleted' })).toBeVisible()
+    await expect(deletion.getByRole('button')).toHaveCount(1)
+    await expect(
+      deletion.getByRole('button', {
+        name: 'Delete notification: Character deleted',
+        exact: true,
+      }),
+    ).toBeVisible()
     await expect(toast).toBeHidden({ timeout: 7000 })
-    await expect(page.getByRole('dialog', { name: 'Character deleted' })).toBeVisible()
+    await expect(deletion).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(main.getByText('Bravo Mage')).toHaveCount(0)
     await expect(main.getByText('Alpha Hero').first()).toBeVisible()
@@ -693,7 +695,8 @@ test('exports and restores a complete library backup with collision-safe identit
     .getByRole('listitem')
     .filter({ hasText: '2 imported · 30 failed' })
     .getByRole('button', { name: 'Details: Character import results', exact: true })
-  await importResult.scrollIntoViewIfNeeded()
+  await expect(importResult).toHaveText('')
+  await recent.press('End')
   await expect.poll(() => recent.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
   await importResult.press('Enter')
   const details = page.getByRole('dialog', { name: 'Character import results' })
@@ -723,8 +726,8 @@ test('exports and restores a complete library backup with collision-safe identit
       .first()
       .getByRole('button', { name: 'Delete notification: Character import results' }),
   ).toBeFocused()
-  await notifications.getByRole('button', { name: 'Clear all' }).click()
-  await expect(notifications).toContainText('No notifications yet.')
+  await notifications.getByRole('button', { name: 'Clear all' }).press('Space')
+  await expect(notifications.getByRole('status')).toHaveText('No notifications yet.')
   await expect(notifications.getByRole('button', { name: 'Clear all' })).toBeDisabled()
   await expect
     .poll(async () => (await notifications.boundingBox())?.height)

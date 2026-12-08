@@ -48,7 +48,9 @@ describe('application status bar', () => {
     render(<AppStatusBar />)
 
     await user.click(screen.getByRole('button', { name: 'Notifications' }))
-    await user.click(screen.getByRole('button', { name: 'Details: Class level gains' }))
+    await user.click(
+      screen.getByRole('button', { name: 'View grouped notifications: Class level gains' }),
+    )
     await user.click(
       screen.getByRole('button', { name: 'Delete notification: Fighter is now level 3.' }),
     )
@@ -61,8 +63,56 @@ describe('application status bar', () => {
     expect(document.activeElement).toBe(close)
 
     await act(() => recordToast({ severity: 'info', title: 'Game data updated' }))
-    expect(screen.getByRole('button', { name: 'Details: Game data updated' })).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: 'Delete notification: Game data updated' }),
+    ).toBeTruthy()
     expect(document.activeElement).toBe(close)
+  })
+
+  test('returns focus to the remaining notice when a group no longer needs an info button', async () => {
+    const user = userEvent.setup()
+    const { recordToast } = useNotificationStore.getState()
+    const group = { key: 'class-level-up:hero', title: 'Class level gains' }
+    recordToast({ severity: 'success', title: 'Fighter is now level 2.', group })
+    recordToast({ severity: 'success', title: 'Fighter is now level 3.', group })
+    render(<AppStatusBar />)
+
+    await user.click(screen.getByRole('button', { name: 'Notifications' }))
+    await user.click(
+      screen.getByRole('button', { name: 'View grouped notifications: Class level gains' }),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Delete notification: Fighter is now level 3.' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Back to notifications' }))
+
+    expect(
+      screen.queryByRole('button', { name: /^View grouped notifications|^Details/ }),
+    ).toBeNull()
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Delete notification: Fighter is now level 2.' }),
+    )
+  })
+
+  test('keeps focus in the center when incoming notices evict a focused action', async () => {
+    const user = userEvent.setup()
+    const { recordToast } = useNotificationStore.getState()
+    const group = { key: 'class-level-up:hero', title: 'Class level gains' }
+    recordToast({ severity: 'success', title: 'Fighter is now level 2.', group })
+    recordToast({ severity: 'success', title: 'Fighter is now level 3.', group })
+    for (let index = 1; index <= 28; index++) {
+      recordToast({ severity: 'info', title: `Catalog notice ${index}` })
+    }
+    render(<AppStatusBar />)
+
+    await user.click(screen.getByRole('button', { name: 'Notifications' }))
+    screen.getByRole('button', { name: 'View grouped notifications: Class level gains' }).focus()
+    await act(() => recordToast({ severity: 'info', title: 'Game data updated' }))
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Delete notification: Fighter is now level 3.' }),
+    )
+    await act(() => recordToast({ severity: 'info', title: 'Update available' }))
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Notifications' }))
   })
 
   test.each(['local', 'remote'] as const)('labels %s content in the same status slot', (type) => {
