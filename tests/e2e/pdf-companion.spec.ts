@@ -7,6 +7,7 @@ import {
   getSubclassFeatureIdentity,
 } from '@/lib/5etools/classFeatureIdentity'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { decodeCharacterImport, prepareCharacterDownload } from '@/lib/character/characterTransfer'
 import {
   buildClassChoiceFeatureCatalogs,
   scopeClassChoiceFeatureCatalogs,
@@ -35,6 +36,11 @@ import {
   readPersistedCharacters,
   seedAppState,
 } from './helpers/startup'
+
+const tinyCover = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lXcAAAAASUVORK5CYII=',
+  'base64',
+)
 
 test('keeps companion rosters character-specific and prints saved edits in both forms', async ({
   page,
@@ -237,6 +243,23 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(setup.getByRole('spinbutton')).toHaveCount(0)
   await expect(setup.getByRole('combobox', { name: 'Class feature' })).toHaveCount(0)
   await expect(setup.getByRole('link', { name: 'Open Class setup' })).toHaveCount(0)
+  const preset = setup.getByRole('combobox', { name: 'Preset' })
+  const presetStats = setup.getByRole('region', { name: 'Preset statistics' })
+  await setup.getByRole('combobox', { name: 'Companion type' }).click()
+  await page.getByRole('option', { name: 'Mount', exact: true }).click()
+  await preset.click()
+  await expect(page.getByRole('option')).toHaveText([
+    'No preset',
+    'Riding Horse',
+    'Pony',
+    'Mule',
+    'Warhorse',
+  ])
+  await page.getByRole('option', { name: 'Riding Horse', exact: true }).click()
+  await expect(setup.getByLabel('Name', { exact: true })).toHaveValue('Riding Horse')
+  await expect(setup.getByRole('combobox', { name: 'Size' })).toHaveText('Large')
+  await expect(presetStats.getByText('Armor Class').locator('..').locator('dd')).toHaveText('10')
+  await expect(presetStats).toContainText('60 ft.')
   await page.screenshot({
     path: testInfo.outputPath('companion-setup.png'),
     animations: 'disabled',
@@ -358,9 +381,27 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     animations: 'disabled',
   })
   await page.getByRole('option', { name: 'Familiar', exact: true }).click()
+  await preset.click()
+  await expect(page.getByRole('option', { name: 'Riding Horse', exact: true })).toHaveCount(0)
+  await page.getByRole('option', { name: 'Owl', exact: true }).click()
+  await expect(setup.getByLabel('Name', { exact: true })).toHaveValue('Sable')
+  await expect(presetStats).toContainText('Flyby')
   await setup.getByRole('combobox', { name: 'Size' }).click()
   await page.getByRole('option', { name: 'Small', exact: true }).click()
   await setup.getByLabel('Notes').fill('Made from river stones.')
+  const coverInput = setup.locator('input[type="file"]')
+  await coverInput.setInputFiles({
+    name: 'invalid.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+  })
+  await expect(setup.getByRole('alert')).toHaveText('Choose a PNG or JPEG cover image.')
+  await coverInput.setInputFiles({
+    name: 'companion.png',
+    mimeType: 'image/png',
+    buffer: tinyCover,
+  })
+  await expect(setup.getByText('Uploaded image', { exact: true })).toBeVisible()
   await setup.getByRole('button', { name: 'Add companion', exact: true }).click()
   await expect(setup).toBeHidden()
   await expect(addCompanion).toBeFocused()
@@ -375,7 +416,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(sheet.getByText('Familiar', { exact: true })).toBeVisible()
   await expect(
     sheet.getByText('Armor class', { exact: true }).locator('..').locator('dd'),
-  ).toHaveText('—')
+  ).toHaveText('11')
 
   const overviewLink = editorNav.getByRole('link', { name: /^Overview\b/ })
   const companionOverviewTab = page
@@ -391,6 +432,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await overviewCompanions.getByRole('button', { name: /Sable.*Manual.*Familiar/ }).hover()
   const sablePreview = page.getByRole('dialog', { name: 'Sable preview', exact: true })
   await expect(sablePreview).toContainText('Made from river stones.')
+  await expect(sablePreview).toContainText('Flyby')
   await expect(page).toHaveURL(/\/build\/overview$/)
   await page.screenshot({
     path: testInfo.outputPath('companion-overview-preview.png'),
@@ -414,7 +456,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     await coverPicker.getByRole('button', { name: label, exact: true }).click()
     await expect(changeCover).toBeFocused()
   }
-  await chooseCover('Horse')
+  await expect(page.getByText('Uploaded image', { exact: true })).toBeVisible()
+  const presetTraits = await selectSection('Traits')
+  await expect(presetTraits.getByText('Flyby', { exact: true })).toBeVisible()
   await selectSection('Stats')
   const customStats = page.getByRole('region', { name: 'Custom companion stats' })
   const customHp = customStats.getByLabel('Max HP', { exact: true })
@@ -422,7 +466,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await customStats.getByLabel('Walk (ft.)', { exact: true }).fill('0')
   await customHp.fill('11')
   await expect(sheet.getByText('11', { exact: true })).toBeVisible()
-  await expect(sheet.getByText('0 ft.', { exact: true })).toBeVisible()
+  await expect(
+    sheet.getByText('Movement', { exact: true }).locator('..').locator('dd'),
+  ).toContainText('fly 60 ft.')
   await expect(customStats.getByRole('button', { name: 'Apply changes' })).toHaveCount(0)
   await customHp.fill('-1')
   await expect(customHp).toHaveAttribute('aria-invalid', 'true')
@@ -435,7 +481,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(sheet.getByText('11', { exact: true })).toBeVisible()
   await customHp.press('Backspace')
   await expect(sheet.getByText('Max HP', { exact: true }).locator('..').locator('dd')).toHaveText(
-    '—',
+    '1',
   )
   await customHp.fill('11')
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
@@ -450,13 +496,20 @@ test('keeps companion rosters character-specific and prints saved edits in both 
       notes: 'Made from river stones.',
       size: 'S',
       companionType: 'pet',
+      preset: '2014:owl',
       armorClass: 12,
       maxHp: 11,
       walkingSpeed: 0,
     })
   expect((await savedCharacter())?.classChoiceSelections).toEqual(character.classChoiceSelections)
   const manualId = (await savedCharacter())?.customCompanions?.[0]?.id
-  expect((await savedCharacter())?.companionCovers).toEqual({ [`custom:${manualId}`]: 'horse' })
+  const savedCover = (await savedCharacter())?.companionCovers?.[`custom:${manualId}`]
+  expect(savedCover).toMatch(/^data:image\/jpeg;base64,/)
+  const downloadFile = prepareCharacterDownload((await savedCharacter())!)
+  const decoded = decodeCharacterImport(downloadFile.text, downloadFile.filename)
+  const imported = characterPersistenceSchema.parse(decoded.characters[0]?.character)
+  expect(imported.customCompanions?.[0]?.preset).toBe('2014:owl')
+  expect(imported.companionCovers?.[`custom:${manualId}`]).toBe(savedCover)
   await page.goto('/')
   await page.reload()
   await ensureStartupPromptResolved(page, 'e2e-pdf-companion')
@@ -471,7 +524,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   ).toHaveCount(0)
   await expect(page.getByRole('combobox', { name: 'Sort companions' })).toHaveCount(0)
   const pebbleCard = roster.getByRole('button', { name: /Pebble.*Pet.*Manual/ })
-  await expect(pebbleCard.locator('img')).toHaveAttribute('src', /\/horse\.webp$/)
+  await expect(pebbleCard.locator('img')).toHaveAttribute('src', savedCover!)
   await pebbleCard.click()
   await expect(sheet.getByRole('heading', { name: 'Pebble' })).toBeVisible()
   await expect(sheet.getByText('Made from river stones.')).toBeVisible()
@@ -505,6 +558,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const printedManualNotes = form.getTextField('Companion2__P4.AScomp.Cnote.Left').getText()
   expect(printedManualNotes).toContain('Companion type: Pet')
   expect(printedManualNotes).toContain('Made from river stones.')
+  expect(form.getTextField('Companion2__P4.AScomp.Comp.Use.Traits').getText()).toContain('Flyby')
 
   await page.getByRole('link', { name: 'Official 2014' }).click()
   await expect(page.getByTitle('Official 2014', { exact: true })).toBeVisible()
@@ -548,6 +602,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   expect(officialForm.getTextField('Companion1__MAX HP').getText()).toBe('20')
   expect(officialForm.getTextField('Companion1__Attacks.3').getText()).toContain('Maul')
   expect(officialForm.getTextField('Companion2__companion name').getText()).toBe('Pebble')
+  expect(officialForm.getTextField('Companion2__companion.0.0').getText()).toBe('Owl')
+  expect(officialForm.getTextField('Companion2__Attacks.3').getText()).toContain('Talons')
+  expect(officialForm.getTextField('Companion2__Attacks.0.0.2').getText()).toBe('1 slashing')
   expect(officialForm.getTextField('Companion2__AC').getText()).toBe('12')
   expect(officialForm.getTextField('Companion2__MAX HP').getText()).toBe('11')
   expect(officialForm.getTextField('Companion2__personality').getText()).toBe(
@@ -708,6 +765,38 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     animations: 'disabled',
   })
   await coverPicker.getByRole('button', { name: 'Automatic', exact: true }).click()
+  await selectSection('Roster')
+  await expect(drakeCard.locator('img')).toHaveAttribute('src', /\/drake\.webp$/)
+  await selectSection('Profile')
+  await changeCover.click()
+  const releaseDecode = await page.evaluateHandle(() => {
+    const original = HTMLImageElement.prototype.decode
+    let resume: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      resume = resolve
+    })
+    let pending: Promise<void> | undefined
+    HTMLImageElement.prototype.decode = function () {
+      if (!this.src.startsWith('data:image/png;base64,')) return original.call(this)
+      pending = gate.then(() => original.call(this))
+      return pending
+    }
+    return async () => {
+      HTMLImageElement.prototype.decode = original
+      resume()
+      await pending
+    }
+  })
+  await coverPicker.getByRole('button', { name: 'Upload image', exact: true }).focus()
+  await coverPicker.locator('input[type="file"]').setInputFiles({
+    name: 'cancelled.png',
+    mimeType: 'image/png',
+    buffer: tinyCover,
+  })
+  await expect(coverPicker.getByRole('button', { name: 'Uploading…' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await releaseDecode.evaluate((release) => release())
+  await expect(coverPicker).toBeHidden()
   await selectSection('Roster')
   await expect(drakeCard.locator('img')).toHaveAttribute('src', /\/drake\.webp$/)
   await familiarCard.click()

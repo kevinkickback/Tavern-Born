@@ -157,9 +157,56 @@
     @apply max-h-[85dvh] overflow-y-auto sm:max-w-lg;
   }
 
+  .companion-add-dialog {
+    width: min(calc(100% - 2rem), 54rem);
+    max-width: 54rem;
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+  }
+
+  .companion-add-layout {
+    @apply grid min-w-0 gap-5;
+    grid-template-columns: minmax(0, 1fr);
+
+    > section {
+      @apply min-w-0;
+    }
+  }
+
+  @media (min-width: 760px) {
+    .companion-add-layout {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+
+      > section {
+        @apply border-s border-border ps-5;
+      }
+    }
+  }
+
+  .companion-preset-stats {
+    @apply grid grid-cols-3 gap-2 text-xs;
+
+    dt {
+      @apply text-muted-foreground;
+    }
+
+    dd {
+      @apply wrap-anywhere text-sm font-semibold;
+    }
+  }
+
   .companion-cover-options {
     @apply grid gap-2;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.25rem), 1fr));
+  }
+
+  .companion-add-layout .companion-cover-options {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 5rem), 1fr));
+  }
+
+  .companion-cover-upload {
+    @apply min-w-0 gap-1.5 p-2 text-center font-medium focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-wait;
+    min-height: 5rem;
   }
 
   .companion-cover-option {

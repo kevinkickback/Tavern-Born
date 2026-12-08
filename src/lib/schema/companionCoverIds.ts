@@ -13,6 +13,37 @@ export const COMPANION_COVER_IDS = [
 ] as const
 
 export type CompanionCoverId = (typeof COMPANION_COVER_IDS)[number]
+export const COMPANION_COVER_IMAGE_PREFIX = 'data:image/jpeg;base64,'
+export const MAX_COMPANION_COVER_EDGE = 512
+const MAX_COMPANION_COVER_LENGTH = 200 * 1024
+export type CompanionCoverImage = `${typeof COMPANION_COVER_IMAGE_PREFIX}${string}`
+export type CompanionCover = CompanionCoverId | CompanionCoverImage
+
+export function isCompanionCoverImage(value: unknown): value is CompanionCoverImage {
+  if (
+    typeof value !== 'string' ||
+    value.length > MAX_COMPANION_COVER_LENGTH ||
+    !value.startsWith(COMPANION_COVER_IMAGE_PREFIX)
+  ) {
+    return false
+  }
+  const payload = value.slice(COMPANION_COVER_IMAGE_PREFIX.length)
+  if (
+    !payload.startsWith('/9j/') ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(payload)
+  ) {
+    return false
+  }
+  const tail = atob(payload.slice(-8))
+  if (!tail.endsWith('\xff\xd9')) return false
+  const header = Uint8Array.from(atob(payload.slice(0, 4096)), (byte) => byte.charCodeAt(0))
+  const dimensions = readJpegDimensions(header, { requireScan: true })
+  return (
+    dimensions !== undefined &&
+    dimensions.width <= MAX_COMPANION_COVER_EDGE &&
+    dimensions.height <= MAX_COMPANION_COVER_EDGE
+  )
+}
 
 /** Recognize the saved roster tuples without relying on the companion's current eligibility. */
 export function isEarnedCompanionCoverKey(value: string): boolean {
@@ -42,3 +73,5 @@ export function isEarnedCompanionCoverKey(value: string): boolean {
 function isNonemptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0
 }
+
+import { readJpegDimensions } from '@/lib/jpegDimensions'

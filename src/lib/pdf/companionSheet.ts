@@ -1,7 +1,7 @@
 import { ABILITY_FULL_TO_ABBREV } from '@/lib/calculations/abilityNames'
 import type { AbilityName } from '@/lib/calculations/abilityScores'
 import { ALL_SKILLS, getSkillAbility } from '@/lib/calculations/skills'
-import { getCompanionStats } from '@/lib/character/companionStats'
+import { formatCompanionRuleEntry, getCompanionStats } from '@/lib/character/companionStats'
 import { renderEntriesToText } from '@/lib/entryText'
 import type { CharacterSheetViewModel } from './characterSheetViewModel'
 
@@ -18,8 +18,7 @@ export function getCompanionSheetValues(
 }
 
 export function renderCompanionEntries(entries: readonly unknown[] | undefined): string {
-  return renderEntriesToText(entries)
-    .replace(/\{@hitYourSpellAttack\}/gu, 'your spell attack modifier')
+  return renderEntriesToText(entries?.map((entry) => formatCompanionRuleEntry(entry, undefined)))
     .replace(/\bmw\b(?=\s+(?:\(|[+-]?\d|your|to hit))/gu, 'Melee Weapon Attack:')
     .replace(/\brw\b(?=\s+(?:\(|[+-]?\d|your|to hit))/gu, 'Ranged Weapon Attack:')
     .replace(/\bm\b(?=\s+(?:[+-]?\d|Bonus equals|your spell attack))/gu, 'Melee Attack Roll:')
@@ -95,7 +94,8 @@ export function buildCompanionSheetData(
   const actions = (creature?.action ?? []).map((action) => {
     const raw = JSON.stringify(action.entries ?? [])
     const hit = /\{@hit ([+-]?\d+)\}( plus PB)?/u.exec(raw)
-    const fixed = companion.classicRangerLevel ? /\{@h\}\s*(\d+) ([a-z]+) damage/iu.exec(raw) : null
+    const flatHit = /\{@h\}\s*(\d+) ([a-z]+) damage/iu.exec(raw)
+    const fixed = companion.classicRangerLevel ? flatHit : null
     // A separate save effect belongs in the full description, outside the fixed hit.
     const rolled = fixed
       ? /^\s+plus\s+(?:\d+\s+\()?\{@damage [^}]+\}\)?(?: [a-z]+ damage)?/iu.exec(
@@ -123,7 +123,7 @@ export function buildCompanionSheetData(
         ? `${fixed[1]} ${fixed[2].slice(0, 4)} + ${damage[1].replace(/\s+/gu, '')} ${damage[4]?.slice(0, 4) ?? ''}`.trimEnd()
         : fixed
           ? `${fixed[1]} ${fixed[2]}`
-          : damageParts.filter(Boolean).join(' ')
+          : damageParts.filter(Boolean).join(' ') || (flatHit ? `${flatHit[1]} ${flatHit[2]}` : '')
     return {
       name: action.name ?? '',
       bonus: hit

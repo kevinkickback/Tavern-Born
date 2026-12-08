@@ -142,12 +142,14 @@ export function getCompanionStatFacts(stats: ReturnType<typeof getCompanionStats
 }
 
 const attackLabels: Record<string, string> = {
+  'mw,rw': 'Melee or Ranged Weapon Attack',
   mw: 'Melee Weapon Attack',
   rw: 'Ranged Weapon Attack',
   ms: 'Melee Spell Attack',
   rs: 'Ranged Spell Attack',
   m: 'Melee Attack Roll',
   r: 'Ranged Attack Roll',
+  'm,r': 'Melee or Ranged Attack Roll',
 }
 
 export function formatCompanionRuleEntry(
@@ -161,7 +163,7 @@ export function formatCompanionRuleEntry(
         : `${spellAttackBonus >= 0 ? '+' : ''}${spellAttackBonus}`
     return entry
       .replace(
-        /\{@(?:atk|atkr) (mw|rw|ms|rs|m|r)\}/gu,
+        /\{@(?:atk|atkr) (mw,rw|m,r|mw|rw|ms|rs|m|r)\}/gu,
         (_, mode: string) => `{@atk ${attackLabels[mode]}:}`,
       )
       .replace(/\{@hitYourSpellAttack(?: [^}]+)?\}/gu, spellAttack)

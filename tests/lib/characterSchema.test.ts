@@ -4,6 +4,7 @@ import { describe, expect, expectTypeOf, test } from 'vitest'
 import { getEffectiveCharacterMovement } from '@/lib/calculations/movement'
 import { resolveProficiencyChoiceCommand } from '@/lib/character/commands/featCommands'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
+import { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
 import { applyRaceGrants } from '@/lib/provenance'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
 import type { Race5e } from '@/types/5etools'
@@ -105,6 +106,46 @@ describe('characterPersistenceSchema', () => {
 
     expect(fixture.schemaVersion).toBe(CURRENT_CHARACTER_SCHEMA_VERSION)
     expect(result.success ? [] : result.error.issues).toEqual([])
+  })
+
+  test('keeps edition-qualified starting stats for manual companions without a bestiary', () => {
+    const character = makeCharacterFixture()
+    const horses = [
+      { id: '5b831c9a-5f31-4d27-8f6f-81803afe4760', preset: '2014:riding-horse' },
+      { id: 'bc8223e2-b7b3-4ebf-b72a-8fe1a80e5d43', preset: '2024:riding-horse' },
+    ].map((preset) => ({ ...preset, name: 'Scout', size: 'L', companionType: 'mount' }))
+    const saved = characterPersistenceSchema.parse({ ...character, customCompanions: horses })
+    const roster = getCharacterCompanionRoster(saved, [], undefined)
+    expect(
+      roster.managed.map(({ id, baseName, creature }) => [id, baseName, creature?.ac]),
+    ).toEqual([
+      [`custom:${horses[0].id}`, 'Riding Horse', [10]],
+      [`custom:${horses[1].id}`, 'Riding Horse', [11]],
+    ])
+    expect(
+      characterPersistenceSchema.safeParse({
+        ...character,
+        customCompanions: [{ ...horses[0], preset: '2014:unknown' }],
+      }).error?.issues[0]?.path,
+    ).toEqual(['customCompanions', 0, 'preset'])
+  })
+
+  test('rejects oversized or incomplete embedded JPEGs when importing a companion cover', () => {
+    const character = makeCharacterFixture()
+    const id = '5b831c9a-5f31-4d27-8f6f-81803afe4760'
+    const key = `custom:${id}`
+    for (const hex of [
+      'ffd8ffc00011080001040003011100021100031100ffda000c03010002000300003f0000ffd9',
+      'ffd8ffc00011080001000103011100021100031100ffd9',
+    ]) {
+      const encoded = Buffer.from(hex, 'hex').toString('base64')
+      const parsed = characterPersistenceSchema.safeParse({
+        ...character,
+        customCompanions: [{ id, name: 'Pebble', size: 'S', companionType: 'pet' }],
+        companionCovers: { [key]: `data:image/jpeg;base64,${encoded}` },
+      })
+      expect(parsed.error?.issues[0]?.path).toEqual(['companionCovers', key])
+    }
   })
 
   test('preserves sparse current-format records and existing spell-slot normalization', () => {

@@ -170,6 +170,7 @@ function CompanionEditor({
   calculation: CharacterCalculationContext
   stats: CompanionStats
 }) {
+  const manualPreset = companion.kind === 'manual' && companion.custom.preset
   return (
     <>
       <TabsContent
@@ -219,6 +220,13 @@ function CompanionEditor({
                   companion={companion.custom}
                   section="stats"
                 />
+              ) : manualPreset && value !== 'stats' ? (
+                <CompanionPresetPanel
+                  value={value}
+                  label={label}
+                  source={companion.source}
+                  stats={stats}
+                />
               ) : (
                 <div className="space-y-5 p-5">
                   <h3 className="text-xl font-semibold">{label}</h3>
@@ -232,6 +240,78 @@ function CompanionEditor({
       )}
     </>
   )
+}
+
+function CompanionPresetPanel({
+  value,
+  label,
+  source,
+  stats,
+}: {
+  value: 'actions' | 'traits' | 'equipment'
+  label: string
+  source: string
+  stats: CompanionStats
+}) {
+  const lookup = useRecursiveLookup()
+  const sections =
+    stats.stat?.sections.filter(({ id }) =>
+      value === 'traits' ? id === 'traits' : id !== 'traits',
+    ) ?? []
+  const rawGear = stats.creature?.gear
+  const gear = (Array.isArray(rawGear) ? rawGear : [rawGear]).filter(
+    (entry): entry is string => typeof entry === 'string',
+  )
+  return (
+    <div className="space-y-4 p-5">
+      <p className="text-sm text-muted-foreground">
+        {stats.creature?.name} · {source}
+      </p>
+      {value === 'equipment' ? (
+        <section className="space-y-2">
+          <h3 className="text-lg font-semibold">{label}</h3>
+          {gear.length > 0 ? (
+            <GameContent
+              entry={{ type: 'list', items: gear.map((uid) => `{@item ${uid}}`) }}
+              recursiveLookup={lookup}
+            />
+          ) : (
+            <p className="text-sm text-muted-foreground">The preset has no listed equipment.</p>
+          )}
+        </section>
+      ) : sections.length ? (
+        <CompanionRuleSections sections={sections} spellAttackBonus={stats.spellAttackBonus} />
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          The preset has no listed {label.toLowerCase()}.
+        </p>
+      )}
+    </div>
+  )
+}
+
+function CompanionRuleSections({
+  sections,
+  spellAttackBonus,
+}: {
+  sections: NonNullable<CompanionStats['stat']>['sections']
+  spellAttackBonus: CompanionStats['spellAttackBonus']
+}) {
+  const recursiveLookup = useRecursiveLookup()
+  return sections.map((section) => (
+    <section key={section.id} className="space-y-1.5 border-t border-border pt-3">
+      <h3 className="text-lg font-semibold">{section.title}</h3>
+      {withStableContentKeys([...section.intro, ...section.entries], section.id).map(
+        ({ entry, key }) => (
+          <GameContent
+            key={key}
+            entry={formatCompanionRuleEntry(entry, spellAttackBonus)}
+            recursiveLookup={recursiveLookup}
+          />
+        ),
+      )}
+    </section>
+  ))
 }
 
 function CompanionDetail({
@@ -263,7 +343,7 @@ function CompanionDetail({
           </Badge>
         </div>
         {stat?.subtitle && <p>{stat.subtitle}</p>}
-        {'custom' in companion ? null : (
+        {(companion.kind !== 'manual' || companion.custom.preset) && (
           <p className="wrap-anywhere text-muted-foreground">
             {[
               companion.baseName,
@@ -321,20 +401,7 @@ function CompanionDetail({
               ))}
             </dl>
           )}
-          {stat.sections.map((section) => (
-            <section key={section.id} className="space-y-1.5 border-t border-border pt-3">
-              <h3 className="text-lg font-semibold">{section.title}</h3>
-              {withStableContentKeys([...section.intro, ...section.entries], section.id).map(
-                ({ entry, key }) => (
-                  <GameContent
-                    key={key}
-                    entry={formatCompanionRuleEntry(entry, spellAttackBonus)}
-                    recursiveLookup={recursiveLookup}
-                  />
-                ),
-              )}
-            </section>
-          ))}
+          <CompanionRuleSections sections={stat.sections} spellAttackBonus={spellAttackBonus} />
         </>
       ) : (
         <p className="text-muted-foreground">

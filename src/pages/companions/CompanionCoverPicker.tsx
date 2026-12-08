@@ -1,5 +1,5 @@
 import { Images } from '@phosphor-icons/react'
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -10,15 +10,23 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import { ImageChoiceTile, ImageUploadTile } from '@/components/ui/ImagePickerTiles'
 import { updateCompanionCover } from '@/lib/character/companionDetails'
-import { COMPANION_COVER_IDS, type CompanionCoverId } from '@/lib/schema/companionCoverIds'
-import { useCharacterStore } from '@/store/characterStore'
+import { readCompanionCover } from '@/lib/characterImageUpload'
+import {
+  COMPANION_COVER_IDS,
+  type CompanionCover,
+  type CompanionCoverId,
+} from '@/lib/schema/companionCoverIds'
+import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
 import type { Character } from '@/types/character'
 import {
   COMPANION_COVER_LABELS,
+  getCompanionCoverLabel,
   getCompanionCoverUrl,
   getDefaultCompanionCover,
   type RosterCompanion,
+  showAutomaticCoverOnError,
 } from './companionCovers'
 
 export function CompanionCoverPicker({
@@ -34,19 +42,25 @@ export function CompanionCoverPicker({
   const automatic = getDefaultCompanionCover(companion)
   const current = selected ?? automatic
 
-  function changeCover(cover?: CompanionCoverId) {
+  function changeCover(cover?: CompanionCover) {
+    if (!openedSession.current) return
     const state = useCharacterStore.getState()
     if (state.editSession !== openedSession.current || state.activeCharacter !== character) {
       toast.error('The character changed. Reopen the cover picker to try again.')
     } else if (cover !== selected) {
-      state.updateCharacter(character.id, {
-        companionCovers: updateCompanionCover(character.companionCovers, companion.id, cover),
-      })
+      const companionCovers = updateCompanionCover(character.companionCovers, companion.id, cover)
+      const error = validateCharacterData({ ...character, companionCovers })
+      if (error) {
+        toast.error(error)
+        return
+      }
+      state.updateCharacter(character.id, { companionCovers })
       if (useCharacterStore.getState().activeCharacter === character) {
         toast.error('The companion cover couldn’t be changed.')
         return
       }
     }
+    openedSession.current = null
     setOpen(false)
   }
 
@@ -57,15 +71,16 @@ export function CompanionCoverPicker({
         <img
           src={getCompanionCoverUrl(current)}
           alt=""
+          onError={(event) => showAutomaticCoverOnError(event.currentTarget, automatic)}
           className="size-12 rounded-md object-cover"
         />
         <span className="text-sm text-muted-foreground">
-          {selected ? COMPANION_COVER_LABELS[current] : 'Automatic'}
+          {selected ? getCompanionCoverLabel(current) : 'Automatic'}
         </span>
         <Dialog
           open={open}
           onOpenChange={(next) => {
-            if (next) openedSession.current = useCharacterStore.getState().editSession
+            openedSession.current = next ? useCharacterStore.getState().editSession : null
             setOpen(next)
           }}
         >
@@ -81,27 +96,103 @@ export function CompanionCoverPicker({
                 Pick a cover for {companion.name} or use its automatic image.
               </DialogDescription>
             </DialogHeader>
-            <div className="companion-cover-options">
-              <CoverOption
-                cover={automatic}
-                label="Automatic"
-                active={!selected}
-                onClick={() => changeCover()}
+            {open && (
+              <CompanionCoverOptions
+                automatic={automatic}
+                selected={selected}
+                onChange={changeCover}
               />
-              {COMPANION_COVER_IDS.map((cover) => (
-                <CoverOption
-                  key={cover}
-                  cover={cover}
-                  label={COMPANION_COVER_LABELS[cover]}
-                  active={selected === cover}
-                  onClick={() => changeCover(cover)}
-                />
-              ))}
-            </div>
+            )}
           </DialogContent>
         </Dialog>
       </div>
     </section>
+  )
+}
+
+export function CompanionCoverOptions({
+  automatic,
+  selected,
+  onChange,
+  onBusyChange,
+}: {
+  automatic: CompanionCoverId
+  selected?: CompanionCover
+  onChange: (cover?: CompanionCover) => void
+  onBusyChange?: (busy: boolean) => void
+}) {
+  const request = useRef(0)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  useLayoutEffect(
+    () => () => {
+      request.current += 1
+    },
+    [],
+  )
+
+  function setUploading(next: boolean) {
+    setBusy(next)
+    onBusyChange?.(next)
+  }
+
+  function choose(cover?: CompanionCover) {
+    request.current += 1
+    setUploading(false)
+    setError('')
+    onChange(cover)
+  }
+
+  async function upload(file: File) {
+    const version = ++request.current
+    setUploading(true)
+    setError('')
+    try {
+      const cover = await readCompanionCover(file)
+      if (request.current === version) onChange(cover)
+    } catch (error) {
+      if (request.current === version) {
+        setError(error instanceof Error ? error.message : 'The cover could not be uploaded.')
+      }
+    } finally {
+      if (request.current === version) setUploading(false)
+    }
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="companion-cover-options">
+        <ImageUploadTile
+          accept="image/png,image/jpeg"
+          inputLabel="Upload cover image"
+          label={busy ? 'Uploading…' : 'Upload image'}
+          className="companion-cover-upload"
+          busy={busy}
+          onFile={upload}
+        />
+        <CoverOption
+          cover={automatic}
+          label="Automatic"
+          active={!selected}
+          onClick={() => choose()}
+        />
+        {COMPANION_COVER_IDS.map((cover) => (
+          <CoverOption
+            key={cover}
+            cover={cover}
+            label={COMPANION_COVER_LABELS[cover]}
+            active={selected === cover}
+            onClick={() => choose(cover)}
+          />
+        ))}
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+    </div>
   )
 }
 
@@ -117,14 +208,14 @@ function CoverOption({
   onClick: () => void
 }) {
   return (
-    <button
-      type="button"
+    <ImageChoiceTile
+      src={getCompanionCoverUrl(cover)}
+      imageLoading="lazy"
       aria-pressed={active}
       className="companion-cover-option"
       onClick={onClick}
     >
-      <img src={getCompanionCoverUrl(cover)} alt="" loading="lazy" />
       <span>{label}</span>
-    </button>
+    </ImageChoiceTile>
   )
 }

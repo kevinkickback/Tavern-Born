@@ -1,7 +1,8 @@
-import { Crop, Image, Images, Trash, Upload, X } from '@phosphor-icons/react'
+import { Crop, Image, Images, Trash, X } from '@phosphor-icons/react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { PortraitCardPreview } from '@/components/character/PortraitCardPreview'
 import { Button } from '@/components/ui/button'
+import { ImageChoiceTile, ImageUploadTile } from '@/components/ui/ImagePickerTiles'
 import { SplitPane } from '@/components/ui/SplitPane'
 import { Slider } from '@/components/ui/slider'
 import { WorkspacePaneHeader } from '@/components/workspace'
@@ -74,7 +75,6 @@ export function PortraitPicker({
   onPdfTransformChange,
   identity,
 }: PortraitPickerProps) {
-  const fileInputRef = useRef<HTMLInputElement>(null)
   const selectionVersionRef = useRef(0)
   const mountedRef = useRef(false)
   const [previewCollapsed, setPreviewCollapsed] = useState(false)
@@ -134,10 +134,7 @@ export function PortraitPicker({
     resetPdfTransform()
   }
 
-  const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.currentTarget.files?.[0]
-    if (!file) return
-    e.currentTarget.value = ''
+  const handleUpload = (file: File) => {
     const selectionVersion = ++selectionVersionRef.current
     void readCharacterImage(file, 'portrait')
       .then(async (image) => {
@@ -168,9 +165,6 @@ export function PortraitPicker({
     selectionVersionRef.current += 1
     onPortraitChange(null)
     resetImageTransforms()
-    if (fileInputRef.current) {
-      fileInputRef.current.value = ''
-    }
   }
 
   const handlePlaceholder = (src: string) => {
@@ -403,20 +397,20 @@ export function PortraitPicker({
               : 'grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3',
           )}
         >
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
+          <ImageUploadTile
+            accept="image/*"
+            label="Upload"
+            onFile={handleUpload}
             disabled={libraryLoading}
-            className="relative flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border text-muted-foreground transition-colors hover:border-accent/60 hover:bg-surface-hover hover:text-primary"
-          >
-            <Upload className="h-5 w-5" />
-            <span className="text-xs leading-tight">Upload</span>
-          </button>
+            className="aspect-square"
+          />
 
           {savedPortraits.map((saved, index) => (
             <div key={saved.id} className="relative aspect-square">
-              <button
-                type="button"
+              <ImageChoiceTile
+                src={saved.src}
+                imageAlt={`Uploaded portrait ${index + 1}`}
+                imageClassName="size-full object-cover"
                 onClick={() => handlePlaceholder(saved.src)}
                 aria-label={`Choose uploaded portrait ${index + 1}`}
                 aria-pressed={portrait === saved.src}
@@ -426,13 +420,7 @@ export function PortraitPicker({
                     ? 'border-accent bg-surface-selected ring-1 ring-accent/50'
                     : 'border-border hover:border-accent/50 hover:bg-surface-hover',
                 )}
-              >
-                <img
-                  src={saved.src}
-                  alt={`Uploaded portrait ${index + 1}`}
-                  className="size-full object-cover"
-                />
-              </button>
+              />
               <button
                 type="button"
                 onClick={() => handleDeleteSaved(saved.id)}
@@ -446,9 +434,11 @@ export function PortraitPicker({
           ))}
 
           {PLACEHOLDER_PORTRAITS.map((src, i) => (
-            <button
+            <ImageChoiceTile
               key={src}
-              type="button"
+              src={src}
+              imageAlt={`Placeholder ${i + 1}`}
+              imageClassName="w-full h-full object-cover"
               onClick={() => handlePlaceholder(src)}
               aria-pressed={Boolean(portrait && resolvePortraitSrc(portrait) === src)}
               className={cn(
@@ -457,9 +447,7 @@ export function PortraitPicker({
                   ? 'border-accent bg-surface-selected ring-1 ring-accent/50'
                   : 'border-border hover:border-accent/50 hover:bg-surface-hover',
               )}
-            >
-              <img src={src} alt={`Placeholder ${i + 1}`} className="w-full h-full object-cover" />
-            </button>
+            />
           ))}
         </div>
 
@@ -496,14 +484,6 @@ export function PortraitPicker({
           right={library}
         />
       )}
-
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        onChange={handleUpload}
-        className="hidden"
-      />
     </>
   )
 }

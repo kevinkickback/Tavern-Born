@@ -80,7 +80,12 @@ import {
   getInvalidClassProficiencyPaths,
   getInvalidClassProficiencySelectionIds,
 } from '@/lib/schema/classProficiencyValidation'
-import { COMPANION_COVER_IDS, isEarnedCompanionCoverKey } from '@/lib/schema/companionCoverIds'
+import {
+  COMPANION_COVER_IDS,
+  type CompanionCoverImage,
+  isCompanionCoverImage,
+  isEarnedCompanionCoverKey,
+} from '@/lib/schema/companionCoverIds'
 import {
   COMPANION_NAME_MAX_LENGTH,
   COMPANION_NOTES_MAX_LENGTH,
@@ -2351,7 +2356,10 @@ export const characterSchema = z
           z.templateLiteral(['custom:', z.uuid()]),
           z.string().refine(isEarnedCompanionCoverKey),
         ]),
-        z.enum(COMPANION_COVER_IDS),
+        z.union([
+          z.enum(COMPANION_COVER_IDS),
+          z.custom<CompanionCoverImage>(isCompanionCoverImage),
+        ]),
       )
       .optional(),
     mysticDisciplineReplacements: z

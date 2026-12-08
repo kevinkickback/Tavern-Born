@@ -1,10 +1,11 @@
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
-import type { CompanionCoverId } from '@/lib/schema/companionCoverIds'
+import type { CompanionCover } from '@/lib/schema/companionCoverIds'
 import { MANUAL_COMPANION_TYPES } from '@/lib/schema/customCompanionSchema'
 import type { Class5e, Creature5e } from '@/types/5etools'
 import type { Character, CharacterCompanionDetails } from '@/types/character'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { getClassChoiceOptionKey, getFeatureOwnerKey } from './classChoiceIdentity'
+import { getCompanionPreset } from './companionPresets'
 import { getCompanionSelectionStates, isRegisteredCompanionSelection } from './companionSelections'
 import { getRangerCompanion } from './rangerCompanion'
 import { getTceCompanions } from './tceCompanions'
@@ -51,25 +52,28 @@ export function getCompanionRows(
   })
 }
 
-/** A manual entry is an independent creature with only the statistics entered by the player. */
+/** A manual entry is independent of player-character class rules. */
 function getCustomCompanionRows(character: Pick<Character, 'customCompanions'>) {
   return (character.customCompanions ?? []).map((custom) => {
+    const preset = custom.preset ? getCompanionPreset(custom.preset) : undefined
+    const base = preset?.creature
     const creature: Creature5e = {
-      name: custom.name,
-      source: 'Custom companion',
+      ...base,
+      name: base?.name ?? custom.name,
+      source: base?.source ?? 'Custom companion',
       size: [custom.size],
-      type: custom.creatureType,
+      type: custom.creatureType ?? base?.type,
       ...(custom.armorClass != null && { ac: [custom.armorClass] }),
-      ...(custom.maxHp != null && { hp: { average: custom.maxHp } }),
-      ...(custom.walkingSpeed != null && { speed: { walk: custom.walkingSpeed } }),
+      ...(custom.maxHp != null && { hp: { ...base?.hp, average: custom.maxHp } }),
+      ...(custom.walkingSpeed != null && { speed: { ...base?.speed, walk: custom.walkingSpeed } }),
     }
     return {
       kind: 'manual' as const,
       id: `custom:${custom.id}`,
       name: custom.name,
       notes: custom.notes,
-      baseName: custom.name,
-      source: creature.source,
+      baseName: creature.name,
+      source: preset?.sourceLabel ?? creature.source,
       creature,
       custom,
       manualCompanionType: MANUAL_COMPANION_TYPES[custom.companionType ?? 'custom'],
@@ -125,7 +129,7 @@ export function updateCompanionDetails(
 export function updateCompanionCover(
   current: Character['companionCovers'],
   id: string,
-  cover?: CompanionCoverId,
+  cover?: CompanionCover,
 ): Character['companionCovers'] {
   if (current?.[id] === cover) return current
 

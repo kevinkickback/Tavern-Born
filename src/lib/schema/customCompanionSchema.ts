@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { type CompanionPresetId, isCompanionPresetId } from './companionPresetIds'
 import { COMPANION_NAME_MAX_LENGTH, COMPANION_NOTES_MAX_LENGTH } from './companionTextLimits'
 
 export const CUSTOM_COMPANION_SIZES = {
@@ -30,6 +31,9 @@ export const customCompanionSchema = z
     notes: z.string().trim().min(1).max(COMPANION_NOTES_MAX_LENGTH).optional(),
     size: z.enum(['T', 'S', 'M', 'L', 'H', 'G']),
     companionType: z.enum(Object.keys(MANUAL_COMPANION_TYPES) as ManualCompanionType[]).optional(),
+    preset: z
+      .custom<CompanionPresetId>(isCompanionPresetId, 'Unknown companion preset.')
+      .optional(),
     creatureType: z.string().trim().min(1).max(60).optional(),
     armorClass: z.number().int().nonnegative().optional(),
     maxHp: z.number().int().nonnegative().optional(),

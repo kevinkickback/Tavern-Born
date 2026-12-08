@@ -3,7 +3,11 @@ import type { Ref } from 'react'
 import type { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
 import type { Character } from '@/types/character'
 import { AddCompanionModal, RemoveCompanionCardButton } from './CustomCompanionForms'
-import { getCompanionCoverUrl, getDefaultCompanionCover } from './companionCovers'
+import {
+  getCompanionCoverUrl,
+  getDefaultCompanionCover,
+  showAutomaticCoverOnError,
+} from './companionCovers'
 
 type Companion = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
 
@@ -36,6 +40,7 @@ export function CompanionRoster({
         <li className="companion-roster-item">
           <AddCompanionModal
             characterId={character.id}
+            originSystem={character.originSystem}
             triggerRef={addButton}
             onCreated={onCreated}
           />
@@ -47,8 +52,8 @@ export function CompanionRoster({
           ]
             .filter(Boolean)
             .join(' · ')
-          const cover =
-            character.companionCovers?.[companion.id] ?? getDefaultCompanionCover(companion)
+          const automatic = getDefaultCompanionCover(companion)
+          const cover = character.companionCovers?.[companion.id] ?? automatic
           return (
             <li key={companion.id} className="companion-roster-item">
               <button
@@ -61,6 +66,7 @@ export function CompanionRoster({
                   className="companion-roster-cover"
                   src={getCompanionCoverUrl(cover)}
                   alt=""
+                  onError={(event) => showAutomaticCoverOnError(event.currentTarget, automatic)}
                   loading="lazy"
                 />
                 <span className="companion-roster-card-text">

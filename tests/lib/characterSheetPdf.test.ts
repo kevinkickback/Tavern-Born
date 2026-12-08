@@ -25,6 +25,7 @@ import {
 } from '@/lib/character/commands/featCommands'
 import { setOptionalClassAdoptionCommand } from '@/lib/character/commands/optionalClassFeatureCommands'
 import { getCompanionRows, updateCompanionDetails } from '@/lib/character/companionDetails'
+import { getCompanionPreset } from '@/lib/character/companionPresets'
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { OFFICIAL_2014_SPELL_FIELDS_BY_LEVEL } from '@/lib/pdf/characterSheetMapping2014Official'
@@ -33,7 +34,7 @@ import {
   buildCharacterSheetFieldMap as mapCharacterSheetViewModel,
 } from '@/lib/pdf/characterSheetPdf'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
-import { buildCompanionSheetData } from '@/lib/pdf/companionSheet'
+import { buildCompanionSheetData, renderCompanionEntries } from '@/lib/pdf/companionSheet'
 import { getPdfExportPreflight, getPdfPreviewNotes } from '@/lib/pdf/exportPreflight'
 import { OFFICIAL_2014_SECTION_LIMITS } from '@/lib/pdf/official2014Text'
 import { getOfficial2024FontBounds } from '@/lib/pdf/official2024Text'
@@ -98,6 +99,15 @@ function buildCharacterSheetFieldMap(
 }
 
 describe('characterSheetPdf', () => {
+  test('prints combined spear attack labels from both editions of the Guard preset', () => {
+    expect(
+      renderCompanionEntries(getCompanionPreset('2014:guard').creature.action?.[0]?.entries),
+    ).toContain('Melee or Ranged Weapon Attack:')
+    expect(
+      renderCompanionEntries(getCompanionPreset('2024:guard').creature.action?.[0]?.entries),
+    ).toContain('Melee or Ranged Attack Roll:')
+  })
+
   test.each([
     '2024-official',
     '2024-custom',
