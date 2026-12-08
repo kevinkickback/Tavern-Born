@@ -2,7 +2,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { useNotificationStore } from '@/store/notificationStore'
 
 beforeEach(() => {
-  useNotificationStore.setState({ entries: [] })
+  useNotificationStore.getState().clear()
 })
 
 test('retains exact totals and bounded display text without raw import diagnostics', () => {
@@ -59,7 +59,7 @@ test('keeps separate imports but consolidates the same update failure in a bound
   expect(imports[imports.length - 1]).toBe('Hero 4')
 })
 
-test('groups a rapid level burst without merging later results or other characters', () => {
+test('groups consecutive level gains across elapsed time and keeps every result', () => {
   let now = 10_000
   const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
   try {
@@ -67,24 +67,13 @@ test('groups a rapid level burst without merging later results or other characte
     const levels = { key: 'class-level-up:hero', title: 'Class level gains' }
     for (let level = 1; level <= 20; level++) {
       state().recordToast({ title: `Fighter level ${level}`, severity: 'success', group: levels })
-      now += 100
+      now += 300
     }
     const burst = state().entries.filter((entry) => entry.kind === 'toast')
     expect(new Set(burst.map(({ groupId }) => groupId)).size).toBe(1)
     expect(burst.map(({ title }) => title)).toEqual(
       Array.from({ length: 20 }, (_, index) => `Fighter level ${20 - index}`),
     )
-
-    state().recordToast({
-      title: 'Another fighter leveled up',
-      severity: 'success',
-      group: { ...levels, key: 'class-level-up:other' },
-    })
-    now += 1
-    state().recordToast({ title: 'Added Wizard', severity: 'success', group: levels })
-    const [later, other] = state().entries
-    expect(later).toMatchObject({ kind: 'toast', groupId: later.id })
-    expect(other).toMatchObject({ kind: 'toast', groupId: other.id })
 
     state().remove([burst[0].id])
     expect(state().entries.some(({ id }) => id === burst[0].id)).toBe(false)
@@ -97,5 +86,24 @@ test('groups a rapid level burst without merging later results or other characte
     expect(state().entries).toEqual([])
   } finally {
     clock.mockRestore()
+  }
+})
+
+test('an intervening notification closes the group even if the notice is subsequently deleted', () => {
+  const state = useNotificationStore.getState
+  const group = { key: 'class-level-up:hero', title: 'Class level gains' }
+  state().recordToast({ title: 'Fighter level 2', severity: 'success', group })
+  state().recordImport({ imported: [], failures: [] })
+  state().remove([state().entries[0].id])
+  state().recordToast({ title: 'Fighter level 3', severity: 'success', group })
+  state().recordToast({
+    title: 'Another Fighter level 2',
+    severity: 'success',
+    group: { ...group, key: 'class-level-up:other' },
+  })
+  state().recordToast({ title: 'Fighter level 4', severity: 'success', group })
+
+  for (const entry of state().entries) {
+    expect(entry).toMatchObject({ kind: 'toast', groupId: entry.id })
   }
 })

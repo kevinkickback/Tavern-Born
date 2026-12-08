@@ -4,7 +4,6 @@ import type { CharacterImportReport } from '@/lib/character/characterImportRepor
 const MAX_NOTIFICATIONS = 30
 const MAX_IMPORT_ROWS_PER_OUTCOME = 40
 const MAX_DETAIL_LENGTH = 300
-const TOAST_GROUP_WINDOW_MS = 2_000
 
 export type ToastSeverity = 'error' | 'info' | 'success' | 'warning'
 export type ToastGroup = { key: string; title: string }
@@ -27,11 +26,12 @@ interface RetainedImportReport {
 export type NotificationEntry = { id: number; createdAt: number } & (
   | { kind: 'character-import'; result: RetainedImportReport }
   | { kind: 'scheduled-update-failure'; failureKey: string; message: string }
-  | ({ kind: 'toast'; groupId: number; groupStartedAt: number } & ToastOutcome)
+  | ({ kind: 'toast'; groupId: number } & ToastOutcome)
 )
 
 interface NotificationState {
   entries: NotificationEntry[]
+  activeGroupId: number | null
   recordImport: (report: CharacterImportReport) => void
   recordScheduledUpdateFailure: (failureKey: string, message: string) => void
   recordToast: (outcome: ToastOutcome) => void
@@ -90,9 +90,11 @@ function prependEntry(entries: NotificationEntry[], entry: NotificationEntry) {
 
 export const useNotificationStore = create<NotificationState>()((set) => ({
   entries: [],
+  activeGroupId: null,
   recordImport: (report) => {
     const result = retainImportReport(report)
     set(({ entries }) => ({
+      activeGroupId: null,
       entries: prependEntry(entries, {
         id: nextId++,
         createdAt: Date.now(),
@@ -112,6 +114,7 @@ export const useNotificationStore = create<NotificationState>()((set) => ({
       }
 
       return {
+        activeGroupId: null,
         entries: prependEntry(state.entries, {
           id: nextId++,
           createdAt: Date.now(),
@@ -140,35 +143,29 @@ export const useNotificationStore = create<NotificationState>()((set) => ({
       }
 
       const id = previous?.id ?? nextId++
-      const createdAt = Date.now()
-      const recentMatch =
-        key === undefined
-          ? state.entries.find(
-              (entry) =>
-                entry.kind === 'toast' &&
-                entry.key === undefined &&
-                entry.severity === severity &&
-                createdAt >= entry.groupStartedAt &&
-                createdAt - entry.groupStartedAt <= TOAST_GROUP_WINDOW_MS &&
-                (group
-                  ? entry.group?.key === group.key
-                  : !entry.group && entry.title === safeTitle),
-            )
-          : undefined
-      const groupMatch = recentMatch?.kind === 'toast' ? recentMatch : undefined
+      // Deleting an intervening notice must not reopen an earlier group.
+      const latest = state.entries[0]
+      const continuesGroup =
+        group &&
+        latest?.kind === 'toast' &&
+        latest.groupId === state.activeGroupId &&
+        latest.group?.key === group.key &&
+        latest.severity === severity
+      const activeGroupId =
+        group && key === undefined ? (continuesGroup ? latest.groupId : id) : null
       const entry: NotificationEntry = {
         id,
-        createdAt,
+        createdAt: Date.now(),
         kind: 'toast',
         key,
         severity,
         title: safeTitle,
         description: safeDescription,
         group: group && { key: group.key, title: boundedText(group.title) },
-        groupId: groupMatch?.groupId ?? id,
-        groupStartedAt: groupMatch?.groupStartedAt ?? createdAt,
+        groupId: activeGroupId ?? id,
       }
       return {
+        activeGroupId,
         entries: prependEntry(
           previous ? state.entries.filter(({ id }) => id !== previous.id) : state.entries,
           entry,
@@ -178,5 +175,5 @@ export const useNotificationStore = create<NotificationState>()((set) => ({
   },
   remove: (ids) =>
     set(({ entries }) => ({ entries: entries.filter(({ id }) => !ids.includes(id)) })),
-  clear: () => set({ entries: [] }),
+  clear: () => set({ entries: [], activeGroupId: null }),
 }))

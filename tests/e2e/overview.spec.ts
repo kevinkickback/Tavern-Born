@@ -439,13 +439,25 @@ test('Overview loads live character details and saves level changes', async ({ p
   await page.keyboard.press('Escape')
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   const selectedClass = page.getByRole('region', { name: 'Selected class' })
-  await page.clock.setFixedTime(new Date())
-  for (const level of [4, 5, 6]) {
+  const levelToasts = page
+    .locator('[data-sonner-toast]')
+    .filter({ hasText: /^Fighter is now level/ })
+  const firstGainTime = Date.now()
+  for (const [level, elapsed] of [
+    [4, 0],
+    [5, 3_000],
+    [6, 7_000],
+  ]) {
+    await page.clock.setFixedTime(new Date(firstGainTime + elapsed))
     await selectedClass.getByRole('button', { name: 'Add a level to Fighter' }).click()
     await expect(selectedClass.getByRole('status', { name: 'Class level' })).toHaveText(
       `Level ${level}`,
     )
+    await expect(levelToasts).toHaveText(`Fighter is now level ${level}.`)
   }
+  await expect(levelToasts).toHaveCount(0, { timeout: 7_000 })
+  await selectedClass.getByRole('button', { name: 'Add a level to Fighter' }).click()
+  await expect(levelToasts).toHaveText('Fighter is now level 7.')
   const bell = page.getByRole('button', { name: 'Notifications', exact: true })
   await bell.click()
   const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
@@ -454,14 +466,14 @@ test('Overview loads live character details and saves level changes', async ({ p
     exact: true,
   })
   await expect(classGroup).toHaveCount(1)
-  await expect(notifications).toContainText('3 notifications')
+  await expect(notifications).toContainText('4 notifications')
   await classGroup.click()
   const results = page.getByRole('dialog', { name: 'Class level gains', exact: true })
-  await expect(results.getByRole('listitem')).toHaveCount(3)
+  await expect(results.getByRole('listitem')).toHaveCount(4)
   await results
     .getByRole('button', { name: 'Delete notification: Fighter is now level 5.' })
     .click()
-  await expect(results.getByRole('listitem')).toHaveCount(2)
+  await expect(results.getByRole('listitem')).toHaveCount(3)
   await expect(
     results.getByRole('button', { name: 'Delete notification: Fighter is now level 4.' }),
   ).toBeFocused()
