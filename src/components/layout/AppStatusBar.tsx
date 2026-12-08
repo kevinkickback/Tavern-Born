@@ -132,7 +132,10 @@ export function AppStatusBar({ onOpenAppUpdate }: { onOpenAppUpdate?: () => void
   const separator = <span className="h-3 w-px shrink-0 bg-border" aria-hidden="true" />
 
   return (
-    <div className="app-no-drag col-start-3 row-start-3 flex min-w-0 items-center gap-3 bg-app-shell px-3 text-[length:var(--font-size-caption)] leading-[var(--line-height-caption)] text-muted-foreground">
+    <div
+      data-testid="app-status-bar"
+      className="app-no-drag col-start-3 row-start-3 flex min-w-0 items-center gap-3 bg-app-shell px-3 text-[length:var(--font-size-caption)] leading-[var(--line-height-caption)] text-muted-foreground"
+    >
       {activeCharacter && (
         <span
           role="status"

@@ -156,7 +156,7 @@ test('secondary sidebar stays collapsed across workspaces and reloads', async ({
   const filter = sidebar.getByRole('button', { name: '5.5e (2024) 0' })
   await filter.click()
   const content = page.locator('main').locator('..')
-  const status = page.getByRole('status', { name: 'Application status' })
+  const status = page.getByTestId('app-status-bar')
   const sidebarWidth = (await sidebar.boundingBox())!.width
   const openContent = (await content.boundingBox())!
   const openStatus = (await status.boundingBox())!
