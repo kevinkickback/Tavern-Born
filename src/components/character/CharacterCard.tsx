@@ -40,6 +40,7 @@ export const CharacterCard = memo(function CharacterCard({
   usesAdditionalContent = false,
   isLibraryPending = false,
 }: CharacterCardProps) {
+  const name = character.name || 'Unnamed Character'
   const { ref: routeFocusRef, highlighted: routeFocusHighlighted } =
     useRouteFocusTarget<HTMLDivElement>(highlighted)
   const favorite = useAppPreferencesStore((state) =>
@@ -64,8 +65,16 @@ export const CharacterCard = memo(function CharacterCard({
   return (
     <Card
       data-slot="character-card-hit-area"
-      className="group/card block cursor-pointer rounded-none border-0 bg-transparent p-0 shadow-none"
+      className="group/card block cursor-pointer rounded-none border-0 bg-transparent p-0 shadow-none has-[[data-slot=character-card-open]:focus-visible]:outline-2 has-[[data-slot=character-card-open]:focus-visible]:outline-offset-2 has-[[data-slot=character-card-open]:focus-visible]:outline-ring"
       onClick={handleCardClick}
+      onPointerDownCapture={(event) => {
+        if (event.button !== 0 || event.pointerType === 'touch') return
+        const button =
+          event.target instanceof Element &&
+          event.target.closest('button[data-card-pointer-refocus]:focus-visible')
+        // Let the browser refocus an already keyboard-focused button in pointer mode.
+        if (button instanceof HTMLButtonElement) button.blur()
+      }}
     >
       <Card
         ref={routeFocusRef}
@@ -81,6 +90,21 @@ export const CharacterCard = memo(function CharacterCard({
           image={character.portrait}
           imageAlt={`${character.name || 'Character'} portrait`}
           name={character.name}
+          renderNameControl={
+            selectionMode
+              ? undefined
+              : (label) => (
+                  <button
+                    type="button"
+                    data-slot="character-card-open"
+                    data-card-pointer-refocus=""
+                    aria-current={isActive || undefined}
+                    className="block w-full cursor-pointer text-right focus-visible:outline-none"
+                  >
+                    {label}
+                  </button>
+                )
+          }
           level={getTotalCharacterLevel(character)}
           race={character.race}
           classes={getCharacterClassEntries(character)}
@@ -106,13 +130,7 @@ export const CharacterCard = memo(function CharacterCard({
           <CharacterCardActions
             name={character.name}
             pending={isLibraryPending}
-            favorite={
-              <CharacterFavoriteButton
-                id={character.id}
-                name={character.name || 'Unnamed Character'}
-                onPortrait
-              />
-            }
+            favorite={<CharacterFavoriteButton id={character.id} name={name} onPortrait />}
             actions={{
               duplicate: () => onDuplicate(character),
               export: () => onExport(character),

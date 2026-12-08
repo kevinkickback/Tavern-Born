@@ -290,6 +290,67 @@ test('character favorites stay with the same character in both views and across 
   await expect(alpha).toHaveAttribute('aria-pressed', 'false')
 })
 
+test('Grid cards receive focus before Favorite and activate the character with Enter', async ({
+  page,
+}) => {
+  await page.getByRole('searchbox', { name: 'Search characters' }).fill('Alpha Hero')
+  await page.mouse.move(0, 0)
+
+  const card = page.locator('[data-slot="character-card-hit-area"]').filter({
+    has: page.getByRole('heading', { name: 'Alpha Hero', exact: true }),
+  })
+  const open = card.getByRole('button', { name: 'Alpha Hero', exact: true })
+  const create = page.getByRole('button', { name: 'Create character', exact: true })
+  await create.focus()
+  await page.keyboard.press('Tab')
+  await expect(open).toBeFocused()
+  await expect
+    .poll(() =>
+      card.evaluate((element) => {
+        const style = getComputedStyle(element)
+        return style.outlineStyle !== 'none' && Number.parseFloat(style.outlineWidth) > 0
+      }),
+    )
+    .toBe(true)
+
+  expect(
+    await card.evaluate((element) => {
+      const { left, top, right, bottom } = element.getBoundingClientRect()
+      const corners = [
+        [left + 1, top + 1],
+        [right - 1, top + 1],
+        [left + 1, bottom - 1],
+        [right - 1, bottom - 1],
+      ]
+      return corners.every(([x, y]) => element.contains(document.elementFromPoint(x, y)))
+    }),
+  ).toBe(true)
+
+  const favorite = card.getByRole('button', { name: 'Favorite Alpha Hero' })
+  await page.keyboard.press('Tab')
+  await expect(favorite).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+
+  const warning = page.getByRole('dialog', { name: 'Additional content unavailable' })
+  await page.keyboard.press('Enter')
+  await expect(warning).toContainText('Alpha Hero')
+  await page.keyboard.press('Escape')
+  await expect(open).toBeFocused()
+
+  await page.keyboard.press('Enter')
+  await warning.getByRole('button', { name: 'Open with limited access' }).press('Enter')
+  await expect(page.locator('header').getByText('Alpha Hero', { exact: true })).toBeVisible()
+  await expect(open).toHaveAttribute('aria-current', 'true')
+
+  await create.focus()
+  await page.keyboard.press('Tab')
+  await expect(open).toBeFocused()
+  await open.click()
+  await page.mouse.move(0, 0)
+  await expect(card.locator('[data-slot="character-card-actions"]')).toHaveCSS('opacity', '0')
+  await expect(card).toHaveCSS('outline-style', 'none')
+})
+
 test('card details hide after pointer actions and reveal for keyboard focus', async ({ page }) => {
   const favorite = page.getByRole('button', { name: 'Favorite Alpha Hero', exact: true })
   const card = page.locator('[data-slot="character-card-hit-area"]').filter({ has: favorite })
@@ -460,6 +521,11 @@ test('gallery shows multiclass details and keeps card actions reachable', async 
     await expect(duplicate).toBeInViewport()
     const [title, badge] = await Promise.all([heading.boundingBox(), edition.boundingBox()])
     expect(title && badge).toBeTruthy()
+    const titleLineHeight = await heading.evaluate((element) =>
+      Number.parseFloat(getComputedStyle(element).lineHeight),
+    )
+    expect(title!.height).toBeLessThanOrEqual(2 * titleLineHeight + 1)
+    await expect(card.getByText('Level 6')).toBeInViewport({ ratio: 1 })
     const overlapWidth =
       Math.min(title!.x + title!.width, badge!.x + badge!.width) - Math.max(title!.x, badge!.x)
     const overlapHeight =
