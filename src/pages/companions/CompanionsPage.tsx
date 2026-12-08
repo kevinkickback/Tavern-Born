@@ -1,43 +1,56 @@
-import { ArrowLeft, PawPrint } from '@phosphor-icons/react'
+import { PawPrint, Plus } from '@phosphor-icons/react'
 import { type FormEvent, type Ref, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { GameContent } from '@/components/editor/GameContent'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { type CompactPane, SplitPane } from '@/components/ui/SplitPane'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { WorkspaceBody, WorkspacePage } from '@/components/workspace'
+import {
+  WorkspaceBody,
+  WorkspaceDetailContent,
+  WorkspacePage,
+  WorkspacePaneHeader,
+  WorkspaceToolbar,
+} from '@/components/workspace'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { findClassReference } from '@/lib/5etools/classReference'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getProficiencyBonus } from '@/lib/calculations/gameRules'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
 import { getCompanionRows, updateCompanionDetails } from '@/lib/character/companionDetails'
 import { getCompanionStats } from '@/lib/character/companionStats'
 import { getTotalCharacterLevel } from '@/lib/characterUtils'
-import { COMPANIONS_PATH, companionDetailsPath } from '@/lib/navigation/companionNavigation'
+import { companionDetailsPath } from '@/lib/navigation/companionNavigation'
 import { withStableContentKeys } from '@/lib/renderer/stableContentKeys'
 import {
   COMPANION_NAME_MAX_LENGTH,
   COMPANION_NOTES_MAX_LENGTH,
 } from '@/lib/schema/companionTextLimits'
-import { cn } from '@/lib/utils'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { GameData } from '@/types/5etools'
 import type { Character } from '@/types/character'
 
 type CompanionRow = ReturnType<typeof getCompanionRows>[number]
+type CompanionDraft = {
+  session: symbol
+  sourceData: GameData | null
+  character: Character
+  name: string
+  notes: string
+}
 
 const attackLabels: Record<string, string> = {
   mw: 'Melee Weapon Attack',
@@ -68,7 +81,7 @@ function companionRuleEntry(entry: unknown, spellAttackBonus: number | null | un
   )
 }
 
-function EditCompanion({
+function CompanionEditor({
   character,
   companion,
   calculation,
@@ -79,19 +92,37 @@ function EditCompanion({
 }) {
   const sourceData = useGameDataStore((state) => state.gameData)
   const editSession = useCharacterStore((state) => state.editSession)
-  const title = useRef<HTMLHeadingElement>(null)
+  const nameInput = useRef<HTMLInputElement>(null)
   const id = useId()
-  const [draft, setDraft] = useState<{
-    session: symbol
-    sourceData: GameData | null
-    character: Character
-    name: string
-    notes: string
-  }>()
+  const [drafts, setDrafts] = useState<Record<string, CompanionDraft>>({})
+  const stored = drafts[companion.id]
+  const draft = stored?.session === editSession ? stored : undefined
+  const name = draft?.name ?? companion.details?.name ?? ''
+  const notes = draft?.notes ?? companion.notes ?? ''
+  const hasChanges = name !== (companion.details?.name ?? '') || notes !== (companion.notes ?? '')
+
+  function edit(field: 'name' | 'notes', value: string) {
+    setDrafts((current) => ({
+      ...current,
+      [companion.id]: {
+        ...(draft ?? { session: editSession, sourceData, character, name, notes }),
+        [field]: value,
+      },
+    }))
+  }
+
+  function clearDraft() {
+    setDrafts((current) => {
+      const next = { ...current }
+      delete next[companion.id]
+      return next
+    })
+    nameInput.current?.focus({ preventScroll: true })
+  }
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!draft) return
+    if (!draft || !hasChanges) return
     const state = useCharacterStore.getState()
     const current = state.activeCharacter
     const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
@@ -114,8 +145,8 @@ function EditCompanion({
         catalogs,
       ).some((row) => row.id === companion.id && row.beastMaster && row.creature)
     ) {
-      toast.error('The companion changed. Open Edit again to use the current choice.')
-      setDraft(undefined)
+      toast.error('The companion changed. Review its current details before editing again.')
+      clearDraft()
       return
     }
 
@@ -128,76 +159,47 @@ function EditCompanion({
         }),
       })
     }
-    setDraft(undefined)
+    clearDraft()
+  }
+
+  if (!companion.creature) {
+    return <p className="p-5 text-muted-foreground">Restore the companion’s source to edit it.</p>
   }
 
   return (
-    <Dialog
-      open={!!draft}
-      onOpenChange={(open) =>
-        setDraft(
-          open
-            ? {
-                session: editSession,
-                sourceData,
-                character,
-                name: companion.details?.name ?? '',
-                notes: companion.notes ?? '',
-              }
-            : undefined,
-        )
-      }
-    >
-      <DialogTrigger asChild>
-        <Button variant="outline">Edit</Button>
-      </DialogTrigger>
-      {draft && (
-        <DialogContent
-          onOpenAutoFocus={(event) => {
-            event.preventDefault()
-            title.current?.focus()
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle ref={title} tabIndex={-1}>
-              Edit companion
-            </DialogTitle>
-            <DialogDescription>
-              Leave the name blank to use {companion.baseName}. Apply your edits, then save the
-              character.
-            </DialogDescription>
-          </DialogHeader>
-          <form className="space-y-4" onSubmit={apply}>
-            <div className="space-y-2">
-              <Label htmlFor={`${id}-name`}>Name</Label>
-              <Input
-                id={`${id}-name`}
-                maxLength={COMPANION_NAME_MAX_LENGTH}
-                placeholder={companion.baseName}
-                value={draft.name}
-                onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={`${id}-notes`}>Notes</Label>
-              <Textarea
-                id={`${id}-notes`}
-                className="min-h-28 resize-y"
-                maxLength={COMPANION_NOTES_MAX_LENGTH}
-                value={draft.notes}
-                onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
-              />
-            </div>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setDraft(undefined)}>
-                Cancel
-              </Button>
-              <Button type="submit">Apply changes</Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      )}
-    </Dialog>
+    <form aria-label="Companion profile" className="space-y-5 p-5" onSubmit={apply}>
+      <h3 className="font-display text-xl font-semibold">Profile</h3>
+      <div className="space-y-2">
+        <Label htmlFor={`${id}-name`}>Name</Label>
+        <Input
+          ref={nameInput}
+          id={`${id}-name`}
+          maxLength={COMPANION_NAME_MAX_LENGTH}
+          placeholder={companion.baseName}
+          value={name}
+          onChange={(event) => edit('name', event.target.value)}
+        />
+      </div>
+      <div className="space-y-2">
+        <Label htmlFor={`${id}-notes`}>Notes</Label>
+        <Textarea
+          id={`${id}-notes`}
+          className="min-h-28 resize-y"
+          maxLength={COMPANION_NOTES_MAX_LENGTH}
+          value={notes}
+          onChange={(event) => edit('notes', event.target.value)}
+        />
+      </div>
+      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+        <Button type="submit" disabled={!hasChanges}>
+          Apply changes
+        </Button>
+        <Button type="button" variant="ghost" disabled={!hasChanges} onClick={clearDraft}>
+          Discard edits
+        </Button>
+      </div>
+      <p className="text-sm text-muted-foreground">Apply your edits, then save the character.</p>
+    </form>
   )
 }
 
@@ -230,38 +232,50 @@ function CompanionDetail({
   ]
   const formName = companion.creature?.name
   return (
-    <article className="min-w-0 space-y-5 rounded-xl border border-border bg-workspace-detail p-4 sm:p-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1">
-          <h2
+    <article aria-label="Companion sheet" className="@container min-w-0 space-y-5">
+      <header className="space-y-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h3
             ref={headingRef}
             tabIndex={-1}
-            className="wrap-anywhere font-display text-2xl font-semibold"
+            className="min-w-0 wrap-anywhere font-display text-2xl font-semibold"
           >
             {companion.name}
-          </h2>
-          <p className="wrap-anywhere text-muted-foreground">
-            {[
-              companion.baseName,
-              formName === companion.baseName ? undefined : formName,
-              'Beast Master',
-              companion.source,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
+          </h3>
+          <Badge variant="outline">Beast Master</Badge>
         </div>
-        {companion.creature && (
-          <EditCompanion character={character} companion={companion} calculation={calculation} />
-        )}
+        {stat?.subtitle && <p>{stat.subtitle}</p>}
+        <p className="wrap-anywhere text-muted-foreground">
+          {[
+            companion.baseName,
+            formName === companion.baseName ? undefined : formName,
+            companion.source,
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
       </header>
       {stat ? (
         <>
-          <dl className="grid grid-cols-2 gap-4 border-y border-border py-3 @2xl:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border @min-[420px]:grid-cols-4">
             {facts.map(([label, value]) => (
-              <div key={label} className="space-y-1">
-                <dt className="text-xs text-muted-foreground">{label}</dt>
-                <dd className="wrap-anywhere font-medium">{value || '—'}</dd>
+              <div key={label} className="space-y-1 bg-surface-raised px-3 py-2">
+                <dt className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  {label}
+                </dt>
+                <dd className="wrap-anywhere font-medium tabular-nums">{value || '—'}</dd>
+              </div>
+            ))}
+          </dl>
+          <dl
+            aria-label="Ability scores"
+            className="grid grid-cols-3 gap-px overflow-hidden rounded-md border border-border bg-border @min-[300px]:grid-cols-6"
+          >
+            {stat.abilities.map((ability) => (
+              <div key={ability.key} className="bg-surface-raised px-2 py-1.5 text-center">
+                <dt className="text-xs font-semibold text-muted-foreground">{ability.label}</dt>
+                <dd className="font-medium tabular-nums">{ability.score ?? '—'}</dd>
+                <dd className="text-xs tabular-nums text-muted-foreground">{ability.modifier}</dd>
               </div>
             ))}
           </dl>
@@ -282,8 +296,7 @@ function CompanionDetail({
         </>
       ) : (
         <p className="text-muted-foreground">
-          The exact companion rules are unavailable. Restore their source to view stats or edit this
-          companion.
+          The exact companion rules are unavailable. Restore their source to view stats.
         </p>
       )}
       {companion.notes && (
@@ -299,10 +312,12 @@ function CompanionDetail({
 export function CompanionsPage() {
   const character = useCharacterStore((state) => state.activeCharacter)
   const calculation = useCharacterCalculationContext(character)
+  const navigate = useNavigate()
+  const location = useLocation()
   const [search] = useSearchParams()
+  const [compactPane, setCompactPane] = useState<CompactPane>('left')
+  const [collapsedPane, setCollapsedPane] = useState<CompactPane>()
   const heading = useRef<HTMLHeadingElement>(null)
-  const roster = useRef<HTMLElement>(null)
-  const previousRequest = useRef<string | undefined>(undefined)
   const rows = useMemo(() => {
     if (!character || !calculation) return []
     const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
@@ -318,86 +333,133 @@ export function CompanionsPage() {
       ? rows.find((row) => row.id === search.get('companion'))
       : undefined
   const requestId = requested?.id
+  const fromPicker = location.state?.companionPicker === true
   useLayoutEffect(() => {
-    const previous = previousRequest.current
-    previousRequest.current = requestId
-    if (requestId) {
-      heading.current?.focus()
-    } else if (previous) {
-      const links = [...(roster.current?.querySelectorAll('a') ?? [])]
-      const returnTo = links.find((link) => link.dataset.companion === previous) ?? links[0]
-      returnTo?.focus()
-    }
-  }, [requestId])
+    if (!requestId || fromPicker) return
+    setCompactPane('right')
+    setCollapsedPane((pane) => (pane === 'right' ? undefined : pane))
+    const frame = requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }))
+    return () => cancelAnimationFrame(frame)
+  }, [requestId, fromPicker])
   if (!character || !calculation) return null
 
   const companion = requested ?? rows[0]
+  const companionClass =
+    findClassReference(
+      { name: companion?.className, source: companion?.classSource },
+      character.classProgression,
+    ) ??
+    character.classProgression.find(
+      (entry) => entry.subclass?.trim().toLowerCase() === 'beast master',
+    ) ??
+    character.classProgression.find((entry) => entry.name.trim().toLowerCase() === 'ranger')
+  const addPath = companionClass
+    ? `/build/class?${new URLSearchParams({
+        class: `${companionClass.name}|${companionClass.source}`,
+        level: '3',
+      })}`
+    : '/build/class'
+
   return (
-    <WorkspacePage>
-      <WorkspaceBody className="bg-workspace-pane p-4">
-        <div className="@container mx-auto w-full max-w-7xl">
-          <h1 className="mb-4 font-display text-2xl font-semibold">Companions</h1>
-          {companion ? (
-            <div className="grid gap-4 @xl:grid-cols-[minmax(10rem,13rem)_minmax(0,1fr)]">
-              <nav
-                ref={roster}
-                aria-label="Companion roster"
-                className={cn(requested && 'hidden @xl:block')}
-              >
-                <ul className="space-y-2">
-                  {rows.map((row) => (
-                    <li key={row.id}>
-                      <Link
-                        to={companionDetailsPath(character.id, row.id)}
-                        data-companion={row.id}
-                        aria-current={row.id === companion.id ? 'true' : undefined}
-                        className={cn(
-                          'block space-y-1 rounded-lg border p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                          row.id === companion.id
-                            ? 'border-primary/40 bg-primary/10'
-                            : 'border-border bg-workspace-detail hover:bg-muted',
-                        )}
-                      >
-                        <span className="block wrap-anywhere font-medium">{row.name}</span>
-                        <span className="block wrap-anywhere text-xs text-muted-foreground">
-                          {row.creature
-                            ? [...new Set([row.baseName, row.creature.name])].join(' · ')
-                            : 'Source unavailable'}
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </nav>
-              <div className={cn('min-w-0', !requested && 'hidden @xl:block')}>
-                <Button asChild variant="ghost" className="mb-3 @xl:hidden">
-                  <Link to={COMPANIONS_PATH}>
-                    <ArrowLeft aria-hidden />
-                    Back to companions
-                  </Link>
-                </Button>
-                <CompanionDetail
-                  key={JSON.stringify([character.id, companion.id])}
-                  character={character}
-                  companion={companion}
-                  calculation={calculation}
-                  headingRef={heading}
-                />
+    <WorkspacePage className="p-3">
+      <h1 className="sr-only">Companions</h1>
+      <WorkspaceToolbar className="mb-3 justify-end rounded-lg border">
+        <Button asChild size="sm" className="shrink-0">
+          <Link to={addPath}>
+            <Plus aria-hidden />
+            Add companion
+          </Link>
+        </Button>
+        <Select
+          value={companion?.id ?? ''}
+          disabled={!companion}
+          onValueChange={(id) =>
+            navigate(companionDetailsPath(character.id, id), {
+              replace: true,
+              state: { companionPicker: true },
+            })
+          }
+        >
+          <SelectTrigger aria-label="Select companion" size="sm" className="min-w-0 w-56">
+            <SelectValue placeholder="No companions">
+              {companion && <span className="min-w-0 truncate">{companion.name}</span>}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent align="end" className="max-w-[min(24rem,calc(100vw-2rem))]">
+            {rows.map((row) => (
+              <SelectItem key={row.id} value={row.id}>
+                <span className="block min-w-0 whitespace-normal wrap-anywhere">
+                  <span className="block">{row.name}</span>
+                  <span className="block text-xs text-muted-foreground">
+                    {[
+                      row.creature?.name ?? row.baseName,
+                      row.source,
+                      !row.creature && 'Source unavailable',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </span>
+                </span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </WorkspaceToolbar>
+      <WorkspaceBody className="flex overflow-hidden">
+        <SplitPane
+          leftCollapsed={collapsedPane === 'left'}
+          rightCollapsed={collapsedPane === 'right'}
+          onLeftCollapsedChange={(collapsed) => setCollapsedPane(collapsed ? 'left' : undefined)}
+          onRightCollapsedChange={(collapsed) => setCollapsedPane(collapsed ? 'right' : undefined)}
+          compactPane={compactPane}
+          onCompactPaneChange={setCompactPane}
+          compactLeftLabel="Editor"
+          compactRightLabel="Details"
+          leftCollapseLabel="editor"
+          left={
+            <>
+              <WorkspacePaneHeader title="Companion editor" />
+              <div className="min-h-0 flex-1 overflow-auto">
+                {companion ? (
+                  <CompanionEditor
+                    key={character.id}
+                    character={character}
+                    companion={companion}
+                    calculation={calculation}
+                  />
+                ) : (
+                  <div className="space-y-2 p-5">
+                    <PawPrint className="size-6 text-muted-foreground" aria-hidden />
+                    <h3 className="font-display text-xl font-semibold">No companions yet</h3>
+                    <p className="text-muted-foreground">
+                      Choose a Beast Master companion in Class setup.
+                    </p>
+                  </div>
+                )}
               </div>
-            </div>
-          ) : (
-            <div className="space-y-3 border-t border-border py-5">
-              <PawPrint className="size-6 text-muted-foreground" aria-hidden />
-              <h2 className="font-display text-xl font-semibold">No companions yet</h2>
-              <p className="text-muted-foreground">
-                Your Beast Master companion appears here after you choose it in your class setup.
-              </p>
-              <Button asChild variant="outline">
-                <Link to="/build/class">Open class setup</Link>
-              </Button>
-            </div>
-          )}
-        </div>
+            </>
+          }
+          right={
+            <>
+              <WorkspacePaneHeader title="Companion details" />
+              <div className="min-h-0 flex-1 overflow-auto">
+                <WorkspaceDetailContent>
+                  {companion ? (
+                    <CompanionDetail
+                      key={companion.id}
+                      character={character}
+                      companion={companion}
+                      calculation={calculation}
+                      headingRef={heading}
+                    />
+                  ) : (
+                    <p className="text-muted-foreground">No companion selected.</p>
+                  )}
+                </WorkspaceDetailContent>
+              </div>
+            </>
+          }
+        />
       </WorkspaceBody>
     </WorkspacePage>
   )
