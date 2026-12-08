@@ -114,12 +114,14 @@ test('import -> edit portrait -> save -> reload persists character changes', asy
   await page.reload()
   await ensureStartupPromptResolved(page, 'e2e-lifecycle-seed')
 
+  const importButton = page.getByRole('button', { name: 'Import', exact: true })
   const fileChooserPromise = page.waitForEvent('filechooser')
-  await page.getByRole('button', { name: 'Import' }).click()
+  await importButton.press('Enter')
   const fileChooser = await fileChooserPromise
   await fileChooser.setFiles(fixturePath)
 
   await expect(page.getByText('Character imported successfully', { exact: true })).toBeVisible()
+  await expect(importButton).toBeFocused()
   await expect(page.getByRole('dialog', { name: 'Character import' })).toHaveCount(0)
   const missingRules = page.getByRole('dialog', {
     name: 'Additional content unavailable',
@@ -152,9 +154,15 @@ test('import -> edit portrait -> save -> reload persists character changes', asy
     .first()
   await placeholderButton.click()
 
-  const saveButton = page.getByRole('button', { name: 'Save' })
+  const saveButton = page.getByRole('button', { name: 'Save character', exact: true })
   await expect(saveButton).toBeEnabled()
-  await saveButton.click()
+  await saveButton.press('Enter')
+  await expect(saveButton).toBeDisabled()
+  await expect(saveButton).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(page.getByRole('button', { name: 'Level up character' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(saveButton).not.toBeFocused()
 
   // Ensure persisted storage has the updated portrait before a full reload.
   await page.waitForFunction(

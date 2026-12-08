@@ -558,7 +558,7 @@ export function BuildClassPage() {
   }
 
   return (
-    <WorkspacePage className="p-3">
+    <WorkspacePage className="min-h-[30rem] p-3">
       <WorkspaceBody className="flex overflow-hidden">
         <SplitPane
           className="h-full overflow-visible"

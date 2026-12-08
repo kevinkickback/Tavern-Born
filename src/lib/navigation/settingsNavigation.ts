@@ -4,6 +4,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'general', label: 'General', search: '' },
   { id: 'appearance', label: 'Appearance', search: '?section=appearance' },
   { id: 'data', label: 'Game Data', search: '?section=data' },
+  { id: 'shortcuts', label: 'Keyboard Shortcuts', search: '?section=shortcuts' },
   { id: 'about', label: 'About', search: '?section=about' },
 ] as const
 

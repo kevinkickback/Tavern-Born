@@ -20,8 +20,13 @@ export function WizardFooter({
   const totalSteps = WIZARD_STEPS.length
   return (
     <footer className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-t border-border bg-workspace-canvas px-4 py-2.5 sm:px-6 xl:grid-cols-[auto_minmax(0,1fr)_auto]">
-      <p className="col-start-1 row-start-2 text-xs text-muted-foreground xl:row-start-1">
+      <p
+        role="status"
+        aria-atomic="true"
+        className="col-start-1 row-start-2 text-xs text-muted-foreground xl:row-start-1"
+      >
         Step {currentStep} of {totalSteps}
+        <span className="sr-only">. {WIZARD_STEPS[currentStep - 1]?.title}</span>
       </p>
       <div className="col-span-2 row-start-1 min-w-0 xl:col-span-1 xl:col-start-2">
         <WizardNavigation

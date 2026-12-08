@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { type RefObject, useCallback, useRef, useState } from 'react'
 import {
   getCachedGameDataAvailabilityIndex,
   getUnavailableCharacterContent,
@@ -36,12 +36,18 @@ function inspectCharacter(id: string) {
   }
 }
 
-export function useCharacterContentOpening(onOpened?: () => void) {
+export function useCharacterContentOpening({
+  onOpened,
+  fallbackFocusRef,
+}: {
+  onOpened?: () => void
+  fallbackFocusRef?: RefObject<HTMLElement | null>
+} = {}) {
   const [pending, setPending] = useState<PendingOpen | null>(null)
   const trigger = useRef<HTMLElement | null>(null)
 
-  const rememberTrigger = useCallback(() => {
-    trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  const rememberTrigger = useCallback((target = document.activeElement) => {
+    trigger.current = target instanceof HTMLElement ? target : null
   }, [])
 
   const cancel = useCallback(() => setPending(null), [])
@@ -76,7 +82,12 @@ export function useCharacterContentOpening(onOpened?: () => void) {
     pending,
     rememberTrigger,
     restoreFocus: () => {
-      if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true })
+      const origin = trigger.current
+      if (origin?.isConnected && !origin.matches('body, :disabled')) {
+        origin.focus({ preventScroll: true })
+        if (document.activeElement === origin) return
+      }
+      fallbackFocusRef?.current?.focus({ preventScroll: true })
     },
     requestOpen,
     cancel,

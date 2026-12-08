@@ -869,7 +869,7 @@ export function SpellsPage() {
     .map(({ offer }) => offer)
 
   return (
-    <WorkspacePage className="p-3">
+    <WorkspacePage className="min-h-[30rem] p-3">
       <AnchoredHint
         position={prepareHint.position}
         width={SPELLS_HINT_WIDTH}

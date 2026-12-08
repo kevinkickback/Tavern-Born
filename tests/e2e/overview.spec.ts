@@ -146,6 +146,13 @@ test('stat dialogs keep their frame and footer stable while long content scrolls
     const trigger = stats.getByRole('button', { name, exact: true })
     await trigger.click()
     const dialog = page.getByRole('dialog', { name, exact: true })
+    await expect(dialog.getByRole('heading', { name, exact: true })).toBeFocused()
+    await page.keyboard.press('Tab')
+    const firstControl = tabs.length
+      ? dialog.getByRole('tab', { name: 'Overview', exact: true })
+      : dialog.getByRole('textbox', { name: 'What caused it?' })
+    await expect(firstControl).toBeFocused()
+
     const footer = dialog.getByRole('button', { name: 'Cancel', exact: true })
     await expect(footer).toBeInViewport()
     await dialog.evaluate(async (element) => {
@@ -723,6 +730,12 @@ test('Overview keeps setup choices and class actions reachable at different widt
   const actionTrigger = attention.getByRole('button', { name: 'View all 20 actions' })
   await actionTrigger.click()
   const allActions = page.getByRole('dialog', { name: 'Character setup' })
+  const setupTitle = allActions.getByRole('heading', { name: 'Character setup' })
+  await expect(setupTitle).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(allActions.getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(allActions.getByRole('link', { name: /^Finish Language 1\b/ })).toBeFocused()
   await expect(allActions.getByRole('listitem')).toHaveCount(20)
   await allActions.getByRole('link', { name: /^Finish Language 20/ }).focus()
   await expect(allActions.getByRole('link', { name: /^Finish Language 20/ })).toBeFocused()
@@ -766,8 +779,9 @@ test('Overview keeps setup choices and class actions reachable at different widt
     const button = stats.getByRole('button', { name })
     await expect(button).toBeVisible()
   }
-  await actionTrigger.click()
-  await allActions.getByRole('link', { name: /^Finish Language 20/ }).click()
+  await actionTrigger.press('Enter')
+  await expect(setupTitle).toBeFocused()
+  await allActions.getByRole('link', { name: /^Finish Language 20/ }).press('Enter')
   await expect(page).toHaveURL(/\/build\/background\?attention=.*test-language-19/)
 
   await save.click()

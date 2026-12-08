@@ -25,32 +25,28 @@ export function CharacterContentOpeningDialog({
     if (open) return protectCatalog()
   }, [open, protectCatalog])
   const title = useRef<HTMLHeadingElement>(null)
-  const dismissed = useRef(false)
+  const goingToSettings = useRef(false)
   if (!pending) return null
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) {
-          dismissed.current = true
-          cancel()
-        }
+        if (!open) cancel()
       }}
     >
       <DialogContent
-        onOpenAutoFocus={(event) => {
-          dismissed.current = false
-          event.preventDefault()
-          title.current?.focus()
+        initialFocusRef={title}
+        onOpenAutoFocus={() => {
+          goingToSettings.current = false
         }}
         onCloseAutoFocus={(event) => {
-          if (!dismissed.current) return
+          if (goingToSettings.current) return
           event.preventDefault()
           restoreFocus()
         }}
       >
         <DialogHeader>
-          <DialogTitle ref={title} tabIndex={-1}>
+          <DialogTitle ref={title} tabIndex={-1} className="outline-none">
             Additional content unavailable
           </DialogTitle>
           <DialogDescription>
@@ -78,7 +74,10 @@ export function CharacterContentOpeningDialog({
                   ? '/settings?section=data#game-data-update'
                   : '/settings?section=data'
               }
-              onClick={cancel}
+              onClick={() => {
+                goingToSettings.current = true
+                cancel()
+              }}
             >
               Game Data settings
             </Link>

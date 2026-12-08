@@ -64,7 +64,7 @@ export function BasicsStep({
             )}
           />
           {nameError && (
-            <p id={`${characterNameId}-error`} className="text-xs text-destructive">
+            <p id={`${characterNameId}-error`} role="alert" className="text-xs text-destructive">
               {nameError}
             </p>
           )}
