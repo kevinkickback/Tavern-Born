@@ -565,6 +565,48 @@ test('recovers a failed deferred update from App Updates after startup', async (
   await expect(failedPackage).toHaveCount(0)
 })
 
+test('opens and reads the Keyboard Shortcuts reference using the keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 500, height: 420 })
+  await page.goto('/')
+  await seedBundledCache(page)
+  await page.evaluate(() => localStorage.setItem('tb:bundled-srd-intro:v1', '1'))
+  await page.reload()
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).press('Enter')
+  const navigation = page.getByRole('complementary', { name: 'Settings navigation' })
+  await navigation.getByRole('link', { name: 'Game Data' }).focus()
+  const shortcuts = navigation.getByRole('link', { name: 'Keyboard Shortcuts' })
+  await page.keyboard.press('Tab')
+  await expect(shortcuts).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/settings\?section=shortcuts$/)
+  await expect(shortcuts).toHaveAttribute('aria-current', 'page')
+  await expect(shortcuts).toBeFocused()
+
+  const guide = page.getByRole('region', { name: 'Keyboard Shortcuts', exact: true })
+  const macNote = guide.getByRole('heading', { name: 'macOS' })
+  await expect(guide.getByRole('heading', { name: 'Rules previews' })).toBeAttached()
+  await expect(guide.getByRole('heading', { name: 'Options pane' })).toBeAttached()
+  await expect(macNote).not.toBeInViewport()
+  for (
+    let step = 0;
+    step < 8 && !(await guide.evaluate((element) => element.matches(':focus')));
+    step++
+  ) {
+    await page.keyboard.press('Tab')
+  }
+  await expect(guide).toBeFocused()
+  await page.keyboard.press('End')
+  await expect(macNote).toBeInViewport()
+  await expect
+    .poll(() => guide.evaluate((element) => element.scrollWidth - element.clientWidth))
+    .toBe(0)
+
+  await page.reload()
+  await expect(shortcuts).toHaveAttribute('aria-current', 'page')
+  await expect(guide).toBeVisible()
+})
+
 test('browses bundled changelog history offline in a compact viewport', async ({ page }) => {
   await page.goto('/')
   await seedBundledCache(page)
