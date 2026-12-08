@@ -29,6 +29,7 @@ import { CompendiumRoute, preloadCompendium } from '@/pages/compendium/Compendiu
 import { applyUiScale, useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { useNotificationStore } from '@/store/notificationStore'
 
 const TOAST_VIEWPORT_OFFSET = { bottom: '3rem' }
 
@@ -323,11 +324,14 @@ function App() {
         if (!subscribed) return
         const failure = status.deferredInstallFailure
         if (failure) {
-          setDeferredUpdateNotice(
+          const message =
             failure.reason === 'package'
               ? `The downloaded installer for v${failure.version} is missing or could not be used.`
-              : `Tavern Born could not finish the scheduled update to v${failure.version}.`,
-          )
+              : `Tavern Born could not finish the scheduled update to v${failure.version}.`
+          setDeferredUpdateNotice(message)
+          useNotificationStore
+            .getState()
+            .recordScheduledUpdateFailure(`${failure.version}:${failure.reason}`, message)
         }
         if (status.status !== 'downloaded' || !status.version) return
         if (status.error) {

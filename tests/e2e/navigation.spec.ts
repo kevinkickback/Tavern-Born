@@ -547,8 +547,19 @@ test('recovers a failed deferred update from App Updates after startup', async (
   }
 
   await expect(notice).toBeVisible()
-  await page.getByRole('link', { name: 'App Updates', exact: true }).click()
+  await page.getByRole('button', { name: 'Close toast' }).click()
   await expect(notice).toBeHidden()
+  await page.getByRole('button', { name: 'Notifications', exact: true }).click()
+  await page
+    .getByRole('dialog', { name: 'Notifications', exact: true })
+    .getByRole('button', { name: /Scheduled update could not be installed/ })
+    .click()
+  const failureDetails = page.getByRole('dialog', {
+    name: 'Scheduled update could not be installed',
+  })
+  await expect(failureDetails).toContainText('installer for v1.2.3 is missing')
+  await failureDetails.getByRole('link', { name: 'App Updates', exact: true }).click()
+  await expect(failureDetails).toBeHidden()
   await expect(page.getByRole('heading', { name: 'App Updates' })).toBeVisible()
   const failedPackage = page.getByText(
     'The downloaded installer for v1.2.3 is missing or could not be used. Check for updates to download it again.',

@@ -541,6 +541,14 @@ test('malformed and schema-invalid imports show distinct errors without changing
 
   await expect(page.getByText('Alpha Hero').first()).toBeVisible()
   await expect(page.getByText('Bravo Mage').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Notifications', exact: true }).click()
+  const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
+  const failedImports = notifications.getByRole('button', { name: /0 imported · 1 failed/ })
+  await expect(failedImports).toHaveCount(2)
+  await failedImports.last().click()
+  await expect(page.getByRole('region', { name: 'Notification details' })).toContainText(
+    'malformed.tbc',
+  )
   const persisted = (await readPersistedCharacters(page)) as Array<{ id?: string }>
   expect(persisted.map((character) => character.id).sort()).toEqual([
     'library-alpha',
@@ -569,16 +577,70 @@ test('exports and restores a complete library backup with collision-safe identit
 
   const chooserEvent = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Import' }).first().click()
-  await (await chooserEvent).setFiles({
-    name: download.suggestedFilename(),
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(backup)),
-  })
+  await (await chooserEvent).setFiles([
+    {
+      name: download.suggestedFilename(),
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(backup)),
+    },
+    {
+      name: 'invalid-characters.tbclib',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          ...backup,
+          characters: Array.from({ length: 30 }, (_, index) => ({ name: `Invalid ${index + 1}` })),
+        }),
+      ),
+    },
+  ])
   const dialog = page.getByRole('dialog', { name: 'Character import results' })
-  await expect(dialog).toContainText('2 imported · 0 failed')
+  await expect(dialog).toContainText('2 imported · 30 failed')
   await expect(dialog).toContainText('renamed to avoid a name collision')
   await expect(dialog).toContainText('assigned a new ID')
   await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByRole('button', { name: 'Import', exact: true }).first()).toBeFocused()
+
+  await page.setViewportSize({ width: 760, height: 540 })
+  for (let index = 0; index < 8; index++) {
+    const failedChooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Import', exact: true }).first().click()
+    await (await failedChooser).setFiles({
+      name: 'broken.tbc',
+      mimeType: 'application/json',
+      buffer: Buffer.from('{broken'),
+    })
+  }
+  await page.getByRole('button', { name: 'Collapse secondary sidebar', exact: true }).click()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'App Updates' })).toBeVisible()
+  const bell = page.getByRole('button', { name: 'Notifications', exact: true })
+  await bell.press('Enter')
+  const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
+  await expect(notifications).toBeInViewport({ ratio: 1 })
+  await expect(notifications.getByRole('heading', { name: 'Notifications' })).toBeFocused()
+  await expect(notifications.getByRole('button', { name: /0 imported · 1 failed/ })).toHaveCount(8)
+  const recent = notifications.getByRole('region', { name: 'Recent notifications' })
+  const importResult = notifications.getByRole('button', { name: /2 imported · 30 failed/ })
+  await importResult.scrollIntoViewIfNeeded()
+  await expect.poll(() => recent.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+  await importResult.press('Enter')
+  const details = page.getByRole('dialog', { name: 'Character import results' })
+  const report = details.getByRole('region', { name: 'Notification details' })
+  await expect(details.getByRole('heading', { name: 'Character import results' })).toBeFocused()
+  await expect.poll(() => report.evaluate((element) => element.scrollTop)).toBe(0)
+  await expect(details).toContainText('Alpha Hero (Imported)')
+  await expect(details).toContainText('assigned a new ID')
+  await report.press('End')
+  await expect.poll(() => report.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+  await details.getByRole('button', { name: 'Back to notifications' }).press('Enter')
+  await expect(importResult).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(bell).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Expand secondary sidebar' })).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(bell).toBeFocused()
 
   await expect
     .poll(async () => {
@@ -591,6 +653,11 @@ test('exports and restores a complete library backup with collision-safe identit
       return characters.map((character) => character.name).sort()
     })
     .toEqual(['Alpha Hero', 'Alpha Hero (Imported)', 'Bravo Mage', 'Bravo Mage (Imported)'])
+
+  await page.reload()
+  await ensureStartupPromptResolved(page, 'e2e-library-seed')
+  await bell.click()
+  await expect(notifications).toContainText('No notifications yet.')
 })
 
 test('startup downloads all incompatible originals in one library backup', async ({ page }) => {

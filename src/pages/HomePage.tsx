@@ -1,5 +1,4 @@
 import {
-  CheckCircle,
   CopySimple,
   DotsThreeVertical,
   DownloadSimple,
@@ -7,11 +6,9 @@ import {
   Plus,
   Trash,
   Upload,
-  UserCircle,
   Users,
-  WarningCircle,
 } from '@phosphor-icons/react'
-import { useCallback, useContext, useId, useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -20,6 +17,7 @@ import { CharacterCard } from '@/components/character/CharacterCard'
 import { CharacterActionButtons } from '@/components/character/CharacterCardActions'
 import { CharacterContentOpeningDialog } from '@/components/character/CharacterContentOpeningDialog'
 import { CharacterFavoriteButton } from '@/components/character/CharacterFavoriteButton'
+import { CharacterImportReportDetails } from '@/components/character/CharacterImportReportDetails'
 import {
   CharacterLibraryControls,
   type LibraryFilter,
@@ -58,7 +56,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { WorkspaceBody, WorkspacePage, WorkspaceToolbar } from '@/components/workspace'
 import { useCharacterContentOpening } from '@/hooks/character/useCharacterContentOpening'
 import { useLibraryAttention } from '@/hooks/character/useLibraryAttention'
@@ -71,6 +68,7 @@ import {
   characterUsesContentOutsideCatalog,
   createGameDataAvailabilityIndex,
 } from '@/lib/character/additionalContentAvailability'
+import type { CharacterImportReport } from '@/lib/character/characterImportReport'
 import {
   decodeCharacterImport,
   LIBRARY_BACKUP_EXTENSION,
@@ -90,6 +88,7 @@ import { cn } from '@/lib/utils'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { useNotificationStore } from '@/store/notificationStore'
 import type { Character } from '@/types/character'
 
 const DELETE_CHARACTER_CONFIRMATION = 'delete-character'
@@ -114,20 +113,6 @@ function savePreparedCharacterFile(file: PreparedCharacterDownload): Promise<boo
   }
   downloadPreparedFile(file)
   return Promise.resolve(false)
-}
-
-interface CharacterImportReport {
-  imported: Array<{
-    label: string
-    name: string
-    originalName: string
-    idChanged: boolean
-  }>
-  failures: Array<{
-    label: string
-    reason: string
-    kind: 'parse' | 'validation' | 'format' | 'size' | 'storage'
-  }>
 }
 
 interface CharacterListRowProps {
@@ -315,6 +300,8 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const skipDeleteConfirmationId = useId()
   const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState(false)
   const [importReport, setImportReport] = useState<CharacterImportReport | null>(null)
+  const importButton = useRef<HTMLButtonElement>(null)
+  const importReportTitle = useRef<HTMLHeadingElement>(null)
   const [searchQuery, setSearchQuery] = useState('')
   const [libraryFilter, setLibraryFilter] = useState<LibraryFilter>('all')
   const [sortBy, setSortBy] = useState<LibrarySort>('recent')
@@ -660,9 +647,8 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
             const entry = accepted[index]
             if (!entry) return
             report.imported.push({
-              label: entry.label,
               name: character.name,
-              originalName: entry.originalName,
+              renamed: character.name !== entry.originalName,
               idChanged: character.id !== entry.originalId,
             })
           })
@@ -678,15 +664,13 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
             if (!rejected.has(index)) report.failures.push({ label, reason, kind: 'storage' })
           }
         }
+        useNotificationStore.getState().recordImport(report)
         if (isBulkImport) {
           setImportReport(report)
           return
         }
         if (report.imported.length === 1 && report.failures.length === 0) {
-          if (
-            report.imported[0]?.name !== report.imported[0]?.originalName ||
-            report.imported[0]?.idChanged
-          ) {
+          if (report.imported[0]?.renamed || report.imported[0]?.idChanged) {
             setImportReport(report)
           } else {
             toast.success('Character imported successfully')
@@ -782,6 +766,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
               variant="ghost"
               size="sm"
               className="h-9 gap-1.5 px-2"
+              ref={importButton}
               disabled={isLibraryPending}
               onClick={handleImportCharacter}
             >
@@ -956,9 +941,25 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
         />
       )}
       <Dialog open={importReport !== null} onOpenChange={(open) => !open && setImportReport(null)}>
-        <DialogContent className="sm:max-w-xl">
+        <DialogContent
+          className="sm:max-w-xl"
+          onOpenAutoFocus={(event) => {
+            if (!importReportTitle.current) return
+            event.preventDefault()
+            importReportTitle.current.focus()
+          }}
+          onCloseAutoFocus={(event) => {
+            if (!importButton.current || importButton.current.disabled) return
+            event.preventDefault()
+            importButton.current.focus()
+          }}
+        >
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
+            <DialogTitle
+              ref={importReportTitle}
+              tabIndex={-1}
+              className="flex items-center gap-2 outline-none"
+            >
               <Users className="size-5 text-primary" weight="duotone" aria-hidden="true" />
               Character import results
             </DialogTitle>
@@ -967,53 +968,16 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
               failed.
             </DialogDescription>
           </DialogHeader>
-          <ScrollArea className="max-h-80">
-            <div className="space-y-4 pr-4 text-sm">
-              {(importReport?.imported.length ?? 0) > 0 && (
-                <section>
-                  <h3 className="mb-1 flex items-center gap-1.5 font-semibold">
-                    <CheckCircle className="size-4 text-success" weight="fill" aria-hidden="true" />
-                    Imported
-                  </h3>
-                  <ul className="space-y-1">
-                    {importReport?.imported.map((entry) => (
-                      <li key={`${entry.label}:${entry.name}`} className="flex items-start gap-2">
-                        <UserCircle
-                          className="mt-0.5 size-4 shrink-0 text-primary"
-                          aria-hidden="true"
-                        />
-                        <span>
-                          {entry.name}
-                          {entry.name !== entry.originalName &&
-                            ' (renamed to avoid a name collision)'}
-                          {entry.idChanged && ' · assigned a new ID'}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-              {(importReport?.failures.length ?? 0) > 0 && (
-                <section>
-                  <h3 className="mb-1 flex items-center gap-1.5 font-semibold">
-                    <WarningCircle
-                      className="size-4 text-warning"
-                      weight="fill"
-                      aria-hidden="true"
-                    />
-                    Could not import
-                  </h3>
-                  <ul className="space-y-1">
-                    {importReport?.failures.map((entry) => (
-                      <li key={`${entry.label}:${entry.reason}`}>
-                        {entry.label}: {entry.reason}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-            </div>
-          </ScrollArea>
+          {importReport && (
+            <section
+              aria-label="Import details"
+              // biome-ignore lint/a11y/noNoninteractiveTabindex: Long import reports need keyboard scrolling.
+              tabIndex={0}
+              className="max-h-80 overflow-y-auto pr-4"
+            >
+              <CharacterImportReportDetails report={importReport} />
+            </section>
+          )}
           <DialogFooter>
             <Button onClick={() => setImportReport(null)}>Done</Button>
           </DialogFooter>
