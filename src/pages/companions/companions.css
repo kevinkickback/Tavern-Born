@@ -94,18 +94,6 @@
     &[aria-pressed="true"] {
       @apply border-accent ring-1 ring-accent/50;
     }
-
-    &::after {
-      @apply pointer-events-none absolute inset-0;
-      content: "";
-      background: linear-gradient(
-        to right,
-        var(--card) 41%,
-        color-mix(in oklab, var(--card) 88%, transparent) 65%,
-        color-mix(in oklab, var(--card) 27%, transparent) 81%,
-        transparent 97%
-      );
-    }
   }
 
   .companion-roster-add-card {
@@ -123,7 +111,9 @@
 
   .companion-roster-cover {
     @apply pointer-events-none absolute inset-y-0 right-0 h-full select-none overflow-hidden;
-    aspect-ratio: 1;
+    /* Cover the full card while keeping the same image framing across card sizes. */
+    aspect-ratio: 25 / 16;
+    mask-image: linear-gradient(to right, #0006 0% 24%, #0009 52%, #000d 76%, #000);
 
     > img {
       @apply size-full object-cover;
@@ -138,6 +128,9 @@
   .companion-roster-card-text {
     @apply relative z-10 flex min-w-0 flex-col gap-1 px-2.5 py-3;
     width: 72%;
+    paint-order: stroke fill;
+    -webkit-text-stroke: 2px var(--card);
+    text-shadow: 0 1px 3px var(--card);
   }
 
   .companion-roster-card-name {
@@ -241,6 +234,11 @@
     .companion-add-preview {
       @apply border-s border-t-0;
     }
+  }
+
+  .companion-preset-panel {
+    @apply space-y-2 overflow-y-auto rounded-md border border-border bg-surface-raised p-3;
+    block-size: 7rem;
   }
 
   .companion-preset-stats {

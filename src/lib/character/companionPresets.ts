@@ -1,4 +1,3 @@
-import type { CompanionCoverId } from '@/lib/schema/companionCoverIds'
 import {
   COMPANION_PRESET_KINDS,
   type CompanionPresetId,
@@ -27,23 +26,7 @@ const options: Readonly<Record<ManualCompanionType, readonly CompanionPresetKind
   custom: COMPANION_PRESET_KINDS,
 }
 
-const presetCovers: Readonly<Partial<Record<CompanionPresetKind, CompanionCoverId>>> = {
-  'riding-horse': 'horse',
-  pony: 'horse',
-  mule: 'horse',
-  warhorse: 'horse',
-  owl: 'familiar',
-  cat: 'cat',
-  raven: 'raven',
-  mastiff: 'dog',
-  wolf: 'land',
-  commoner: 'human',
-  guard: 'guard',
-  scout: 'human',
-}
-
 export function getCompanionPreset(id: CompanionPresetId) {
-  const kind = id.slice(5) as CompanionPresetKind
   const creature = creatures[id]
   const size = creature.size?.includes('M') ? 'M' : creature.size?.[0]
 
@@ -55,7 +38,6 @@ export function getCompanionPreset(id: CompanionPresetId) {
         ? (size as CharacterCustomCompanion['size'])
         : ('M' as const),
     sourceLabel: id.startsWith('2014:') ? 'SRD 5.1' : 'SRD 5.2.1',
-    cover: presetCovers[kind] ?? 'trail',
   }
 }
 

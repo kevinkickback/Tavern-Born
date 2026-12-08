@@ -1,13 +1,11 @@
 import { getBundledFileUrl } from '@/lib/assetUrls'
 import type { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
-import { getCompanionPreset } from '@/lib/character/companionPresets'
 import {
   COMPANION_COVER_IMAGE_PREFIX,
   type CompanionCover,
   type CompanionCoverAssignment,
   type CompanionCoverId,
 } from '@/lib/schema/companionCoverIds'
-import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import type { ManualCompanionType } from '@/lib/schema/customCompanionSchema'
 import type { PortraitTransform } from '@/types/character'
 
@@ -66,10 +64,7 @@ const primalCovers = new Map<string, CompanionCoverId>([
 
 export function getDefaultCompanionCover(companion: RosterCompanion): CompanionCoverId {
   if (companion.kind === 'manual') {
-    return getManualCompanionCover(
-      companion.custom.companionType ?? 'custom',
-      companion.custom.preset,
-    )
+    return getManualCompanionCover(companion.custom.companionType ?? 'custom')
   }
 
   const { baseName, source } = companion
@@ -98,8 +93,8 @@ export function getDefaultCompanionCover(companion: RosterCompanion): CompanionC
   return 'trail'
 }
 
-export function getManualCompanionCover(type: ManualCompanionType, preset?: CompanionPresetId) {
-  return preset ? getCompanionPreset(preset).cover : manualCovers[type]
+export function getManualCompanionCover(type: ManualCompanionType) {
+  return manualCovers[type]
 }
 
 export function getCompanionCoverUrl(cover: CompanionCover) {

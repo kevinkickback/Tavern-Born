@@ -268,35 +268,25 @@ function NewCustomCompanionForm({
   }))
   const [type, setType] = useState<ManualCompanionType>('custom')
   const [presetId, setPresetId] = useState<CompanionPresetId>()
-  const [customName, setCustomName] = useState<string>()
+  const [name, setName] = useState('')
   const [cover, setCover] = useState<CompanionCover>()
   const [transform, setTransform] = useState(DEFAULT_COMPANION_COVER_TRANSFORM)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
   const presets = getCompanionPresetOptions(originSystem, type)
   const preset = presets.find(({ id }) => id === presetId)
-  const name = customName ?? preset?.creature.name ?? ''
-  const automaticCover = getManualCompanionCover(type, preset?.id)
+  const automaticCover = getManualCompanionCover(type)
   const summary = preset && buildCreatureChoiceSummary(preset.creature)
 
   function selectType(value: ManualCompanionType) {
     const nextPreset = getCompanionPresetOptions(originSystem, value).find(
       ({ id }) => id === presetId,
     )
-    if (!cover && getManualCompanionCover(value, nextPreset?.id) !== automaticCover) {
+    if (!cover && getManualCompanionCover(value) !== automaticCover) {
       setTransform(DEFAULT_COMPANION_COVER_TRANSFORM)
     }
     setType(value)
     setPresetId(nextPreset?.id)
-  }
-
-  function selectPreset(value: string) {
-    const nextPreset = presets.find(({ id }) => id === value)?.id
-    if (!cover && getManualCompanionCover(type, nextPreset) !== automaticCover) {
-      setTransform(DEFAULT_COMPANION_COVER_TRANSFORM)
-    }
-    setPresetId(nextPreset)
-    if (!customName?.trim()) setCustomName(undefined)
   }
 
   function selectCover(next?: CompanionCover) {
@@ -347,11 +337,24 @@ function NewCustomCompanionForm({
     <form className="min-w-0" onSubmit={submit}>
       <div className="companion-add-layout">
         <div className="companion-add-main">
+          <div className="space-y-2">
+            <Label htmlFor={`${id}-name`}>Name</Label>
+            <Input
+              id={`${id}-name`}
+              required
+              maxLength={COMPANION_NAME_MAX_LENGTH}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </div>
           <div className="companion-add-selects">
             <CompanionTypeField id={`${id}-type`} value={type} onChange={selectType} />
             <div className="min-w-0 space-y-2">
               <Label htmlFor={`${id}-preset`}>Preset</Label>
-              <Select value={preset?.id ?? 'none'} onValueChange={selectPreset}>
+              <Select
+                value={preset?.id ?? 'none'}
+                onValueChange={(value) => setPresetId(presets.find(({ id }) => id === value)?.id)}
+              >
                 <SelectTrigger id={`${id}-preset`} className="w-full">
                   <SelectValue />
                 </SelectTrigger>
@@ -366,58 +369,43 @@ function NewCustomCompanionForm({
               </Select>
             </div>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-name`}>Name</Label>
-            <Input
-              id={`${id}-name`}
-              required
-              maxLength={COMPANION_NAME_MAX_LENGTH}
-              value={name}
-              onChange={(event) => setCustomName(event.target.value)}
-            />
-          </div>
-          {preset && summary && (
-            <section
-              aria-label="Preset statistics"
-              className="space-y-2 rounded-md border border-border bg-surface-raised p-3"
-            >
-              <p className="text-sm font-medium">
-                {preset.creature.name} · {preset.sourceLabel}
+          <section aria-label="Preset statistics" className="companion-preset-panel">
+            <dl className="companion-preset-stats">
+              <div>
+                <dt>Armor Class</dt>
+                <dd>{summary?.armorClass ?? '—'}</dd>
+              </div>
+              <div>
+                <dt>Max HP</dt>
+                <dd>{summary?.hitPoints ?? '—'}</dd>
+              </div>
+              <div>
+                <dt>Movement</dt>
+                <dd>{summary?.speed ?? '—'}</dd>
+              </div>
+            </dl>
+            {!preset && (
+              <p className="text-xs text-muted-foreground">Choose a preset to preview its stats.</p>
+            )}
+            {preset?.creature.trait?.length ? (
+              <p className="text-xs text-muted-foreground">
+                Traits ·{' '}
+                {preset.creature.trait
+                  .map(({ name }) => name)
+                  .filter(Boolean)
+                  .join(', ')}
               </p>
-              <dl className="companion-preset-stats">
-                <div>
-                  <dt>Armor Class</dt>
-                  <dd>{summary.armorClass}</dd>
-                </div>
-                <div>
-                  <dt>Max HP</dt>
-                  <dd>{summary.hitPoints}</dd>
-                </div>
-                <div>
-                  <dt>Movement</dt>
-                  <dd>{summary.speed}</dd>
-                </div>
-              </dl>
-              {preset.creature.trait?.length ? (
-                <p className="text-xs text-muted-foreground">
-                  Traits ·{' '}
-                  {preset.creature.trait
-                    .map(({ name }) => name)
-                    .filter(Boolean)
-                    .join(', ')}
-                </p>
-              ) : null}
-              {preset.creature.action?.length ? (
-                <p className="text-xs text-muted-foreground">
-                  Actions ·{' '}
-                  {preset.creature.action
-                    .map(({ name }) => name)
-                    .filter(Boolean)
-                    .join(', ')}
-                </p>
-              ) : null}
-            </section>
-          )}
+            ) : null}
+            {preset?.creature.action?.length ? (
+              <p className="text-xs text-muted-foreground">
+                Actions ·{' '}
+                {preset.creature.action
+                  .map(({ name }) => name)
+                  .filter(Boolean)
+                  .join(', ')}
+              </p>
+            ) : null}
+          </section>
           <section aria-label="Cover library" className="companion-add-library">
             <WorkspacePaneHeader title="Cover library" className="companion-add-pane-heading" />
             <CompanionCoverOptions
