@@ -584,6 +584,21 @@ test('opens and reads the Keyboard Shortcuts reference using the keyboard', asyn
   await expect(shortcuts).toBeFocused()
 
   const guide = page.getByRole('region', { name: 'Keyboard Shortcuts', exact: true })
+  await expect(
+    guide.getByRole('heading', { name: 'Keyboard Shortcuts', exact: true }),
+  ).toBeVisible()
+  await expect(guide.getByText('Planned', { exact: true })).toBeVisible()
+  for (const [command, letter] of [
+    ['Open Character Creator', 'N'],
+    ['Save current draft', 'S'],
+    ['Export PDF', 'P'],
+  ]) {
+    const row = guide.locator('dt').filter({ hasText: command }).locator('..')
+    await expect(row).toContainText(new RegExp(`Ctrl\\s*\\+\\s*${letter}`))
+  }
+  await expect(
+    guide.getByRole('heading', { name: 'Keyboard Navigation', exact: true }),
+  ).toBeAttached()
   const macNote = guide.getByRole('heading', { name: 'macOS' })
   await expect(guide.getByRole('heading', { name: 'Rules previews' })).toBeAttached()
   await expect(guide.getByRole('heading', { name: 'Options pane' })).toBeAttached()

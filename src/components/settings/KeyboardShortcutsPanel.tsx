@@ -1,22 +1,32 @@
+import { FilePdf, FloppyDisk, UserPlus } from '@phosphor-icons/react'
 import { Fragment } from 'react'
-import { Section } from '@/components/workspace'
+import { cn } from '@/lib/utils'
 
 interface Shortcut {
   action: string
   keys: string[]
 }
 
-const navigation: Shortcut[] = [
+const plannedShortcuts = [
+  { action: 'Open Character Creator', key: 'N', icon: UserPlus },
+  { action: 'Save current draft', key: 'S', icon: FloppyDisk },
+  { action: 'Export PDF', key: 'P', icon: FilePdf },
+]
+
+const focusAndActivation: Shortcut[] = [
   { action: 'Move to the next control', keys: ['Tab'] },
   { action: 'Move to the previous control', keys: ['Shift + Tab'] },
   { action: 'Open a focused link', keys: ['Enter'] },
   { action: 'Activate a focused action such as Save or Cancel', keys: ['Enter', 'Space'] },
+  { action: 'Dismiss an open menu or dismissible dialog', keys: ['Escape'] },
+]
+
+const tabsAndMenus: Shortcut[] = [
   { action: 'Move between horizontal tabs', keys: ['Left Arrow', 'Right Arrow'] },
   { action: 'Jump to the first tab', keys: ['Home'] },
   { action: 'Jump to the last tab', keys: ['End'] },
   { action: 'Move through menu items or suggestions', keys: ['Up Arrow', 'Down Arrow'] },
   { action: 'Choose the highlighted item', keys: ['Enter'] },
-  { action: 'Dismiss an open menu or dismissible dialog', keys: ['Escape'] },
 ]
 
 const rulePreviews: Shortcut[] = [
@@ -34,22 +44,33 @@ const optionsPane: Shortcut[] = [
   { action: 'Restore automatic sizing', keys: ['Enter'] },
 ]
 
+function Keycap({ children, className }: { children: string; className?: string }) {
+  return (
+    <kbd
+      className={cn(
+        'inline-flex min-h-6 items-center justify-center rounded-md border border-border-subtle border-b-2 bg-surface-raised px-1.5 font-mono text-xs leading-none whitespace-nowrap',
+        className,
+      )}
+    >
+      {children}
+    </kbd>
+  )
+}
+
 function ShortcutList({ shortcuts }: { shortcuts: Shortcut[] }) {
   return (
     <dl className="divide-y divide-border-subtle">
       {shortcuts.map(({ action, keys }) => (
         <div
           key={action}
-          className="grid gap-x-4 gap-y-1 py-2 @min-[28rem]:grid-cols-[minmax(0,1fr)_auto]"
+          className="grid items-baseline gap-x-3 gap-y-1.5 py-2.5 @min-[26rem]:grid-cols-[minmax(0,1fr)_auto]"
         >
           <dt>{action}</dt>
-          <dd className="flex flex-wrap items-center gap-1.5">
+          <dd className="flex flex-wrap items-center gap-1 @min-[26rem]:justify-end">
             {keys.map((key, index) => (
               <Fragment key={key}>
                 {index > 0 && <span className="text-xs text-muted-foreground">or</span>}
-                <kbd className="rounded border border-border-subtle bg-surface-raised px-1.5 whitespace-nowrap">
-                  {key}
-                </kbd>
+                <Keycap>{key}</Keycap>
               </Fragment>
             ))}
           </dd>
@@ -61,34 +82,77 @@ function ShortcutList({ shortcuts }: { shortcuts: Shortcut[] }) {
 
 export function KeyboardShortcutsPanel() {
   return (
-    <Section title="Keyboard Shortcuts" className="@container pt-0">
-      <div className="space-y-5">
-        <div>
-          <h3 className="mb-1 font-semibold">Navigation</h3>
-          <ShortcutList shortcuts={navigation} />
+    <div className="@container space-y-8">
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          <h2 className="text-xl font-semibold tracking-tight">Keyboard Shortcuts</h2>
+          <span className="rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+            Planned
+          </span>
         </div>
-        <div>
-          <h3 className="mb-1 font-semibold">Rules previews</h3>
-          <ShortcutList shortcuts={rulePreviews} />
+        <dl className="grid divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle border-l-2 border-l-primary bg-surface-raised @min-[37rem]:grid-cols-3 @min-[37rem]:divide-x @min-[37rem]:divide-y-0">
+          {plannedShortcuts.map(({ action, key, icon: Icon }) => (
+            <div key={action} className="flex min-w-0 flex-col gap-3 px-3 py-3.5 @min-[37rem]:p-5">
+              <dt className="flex items-center gap-2 font-medium">
+                <Icon aria-hidden className="size-4 shrink-0 text-primary" />
+                <span>{action}</span>
+              </dt>
+              <dd className="flex flex-wrap items-center gap-2">
+                <Keycap className="min-h-9 min-w-12 border-border-strong bg-background px-2.5 font-semibold">
+                  Ctrl
+                </Keycap>
+                <span className="text-muted-foreground">+</span>
+                <Keycap className="min-h-9 min-w-9 border-primary/30 bg-primary/10 text-sm font-semibold text-primary">
+                  {key}
+                </Keycap>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section className="space-y-4 border-t border-border-subtle pt-5">
+        <h2 className="text-xl font-semibold tracking-tight">Keyboard Navigation</h2>
+        <div className="grid gap-x-7 gap-y-5 @min-[42rem]:grid-cols-2">
+          <div>
+            <h3 className="mb-1 border-b border-border-strong pb-2 font-semibold">
+              Focus and activation
+            </h3>
+            <ShortcutList shortcuts={focusAndActivation} />
+          </div>
+          <div>
+            <h3 className="mb-1 border-b border-border-strong pb-2 font-semibold">
+              Tabs and menus
+            </h3>
+            <ShortcutList shortcuts={tabsAndMenus} />
+          </div>
+          <div>
+            <h3 className="mb-1 border-b border-border-strong pb-2 font-semibold">
+              Rules previews
+            </h3>
+            <ShortcutList shortcuts={rulePreviews} />
+          </div>
+          <div>
+            <h3 className="mb-1 border-b border-border-strong pb-2 font-semibold">Options pane</h3>
+            <p className="pt-1 pb-1 text-muted-foreground">
+              With the pane’s Resize control focused.
+            </p>
+            <ShortcutList shortcuts={optionsPane} />
+          </div>
         </div>
-        <div>
-          <h3 className="mb-1 font-semibold">Options pane</h3>
-          <p className="text-muted-foreground">With the pane’s Resize control focused.</p>
-          <ShortcutList shortcuts={optionsPane} />
-        </div>
-        <div>
-          <h3 className="mb-1 font-semibold">macOS</h3>
+        <div className="space-y-2 border-t border-border-subtle pt-4">
+          <h3 className="font-semibold">macOS</h3>
           <p>
             <kbd>Enter</kbd> may be labeled <kbd>Return</kbd>. On compact Apple keyboards, use{' '}
             <kbd>Fn + Left Arrow</kbd> for <kbd>Home</kbd> and <kbd>Fn + Right Arrow</kbd> for{' '}
             <kbd>End</kbd>.
           </p>
-          <p className="mt-2">
+          <p>
             If <kbd>Tab</kbd> skips controls, check <strong>Keyboard navigation</strong> under{' '}
             <strong>System Settings</strong> → <strong>Keyboard</strong>.
           </p>
         </div>
-      </div>
-    </Section>
+      </section>
+    </div>
   )
 }
