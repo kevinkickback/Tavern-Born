@@ -263,8 +263,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(setup.getByLabel('Name', { exact: true })).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(setup.getByRole('combobox', { name: 'Companion type' })).toBeFocused()
-  await expect(setup.getByRole('combobox', { name: 'Size' })).toHaveText('Medium')
-  await expect(setup.getByLabel('Notes')).toBeVisible()
+  await expect(setup.getByRole('heading', { name: 'Type', exact: true })).toBeVisible()
+  await expect(setup.getByRole('combobox', { name: 'Size' })).toHaveCount(0)
+  await expect(setup.getByRole('textbox', { name: 'Notes' })).toHaveCount(0)
   await expect(setup.getByRole('spinbutton')).toHaveCount(0)
   await expect(setup.getByRole('combobox', { name: 'Class feature' })).toHaveCount(0)
   await expect(setup.getByRole('link', { name: 'Open Class setup' })).toHaveCount(0)
@@ -299,7 +300,6 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const addName = setup.getByLabel('Name', { exact: true })
   await expect(addName).toHaveValue('')
   await addName.fill('Cinder')
-  await expect(setup.getByRole('combobox', { name: 'Size' })).toHaveText('Large')
   await expect(presetStats.getByText('Armor Class').locator('..').locator('dd')).toHaveText('10')
   await expect(presetStats).toContainText('60 ft.')
   await expect(presetStats).not.toContainText(/Riding Horse|SRD/)
@@ -315,6 +315,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     ['Armored guard', 'guard'],
   ]) {
     const art = coverLibrary.getByRole('button', { name, exact: true }).locator('img')
+    await art.scrollIntoViewIfNeeded()
     await expect(art).toHaveAttribute('src', new RegExp(`/${cover}\\.webp$`))
     await expect
       .poll(() => art.evaluate((node) => (node as HTMLImageElement).naturalWidth))
@@ -324,6 +325,14 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   expect(
     (await coverLibrary.getByRole('button', { name: 'Horse', exact: true }).boundingBox())?.width,
   ).toBeGreaterThanOrEqual(100)
+  const libraryScroll = await coverLibrary.locator('.companion-cover-options').evaluate((grid) => ({
+    available: grid.clientHeight,
+    content: grid.scrollHeight,
+    tileHeight: grid.firstElementChild?.getBoundingClientRect().height ?? 0,
+  }))
+  expect(libraryScroll.available).toBeGreaterThanOrEqual(libraryScroll.tileHeight * 2)
+  expect(libraryScroll.available).toBeLessThan(libraryScroll.tileHeight * 2.5)
+  expect(libraryScroll.content).toBeGreaterThan(libraryScroll.available)
   await expect(coverPreview).toHaveAttribute('src', /\/horse\.webp$/)
   await expect(previewFade).toHaveCSS('transform', 'matrix(-1, 0, 0, 1, 0, 0)')
   expect(
@@ -347,6 +356,8 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   })
   await zoom.press('ArrowRight')
   await nextStep('Stat overrides', setup)
+  await expect(setup.getByRole('combobox', { name: 'Size' })).toHaveText('Large')
+  await expect(setup.getByRole('textbox', { name: 'Notes' })).toBeVisible()
   const creationAc = setup.getByRole('spinbutton', { name: 'Armor Class' })
   await expect(creationAc).toHaveAttribute('placeholder', '10')
   await creationAc.fill('13')
@@ -390,7 +401,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   ])
   expect(profileSize[0]).toBeGreaterThan(1100)
   await expect(coverPicker.getByRole('region', { name: 'Cover library' })).toBeVisible()
-  await expect(coverPicker.getByRole('button', { name: 'Next', exact: true })).toHaveCount(0)
+  await expect(editNotes).toHaveCount(0)
   await editName.fill('Temporary name')
   await coverPicker.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(editCard('Beast of the Land')).toBeFocused()
@@ -398,6 +409,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await editCard('Beast of the Land').press('Enter')
   await expect(editName).toHaveValue('')
   await editName.fill('Sable')
+  await nextStep('Notes')
   await editNotes.fill('Waits by the old oak.')
   await finishEdit('Sable')
   await expect(sheet.getByRole('heading', { name: 'Sable', exact: true })).toBeVisible()
@@ -529,11 +541,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     })
     .getByRole('button', { name: 'Edit Sable', exact: true })
   await editManualSable.press('Enter')
-  const customSize = coverPicker.getByRole('combobox', { name: 'Size' })
-  await expect(customSize).toHaveText('Tiny')
-  await customSize.click()
-  await page.getByRole('option', { name: 'Small', exact: true }).click()
-  await editNotes.fill('Made from river stones.')
+  await expect(coverPicker.getByRole('heading', { name: 'Type', exact: true })).toBeVisible()
   await editName.fill('Pebble')
   await editRole('Pet')
   const editPreset = coverPicker.getByRole('combobox', { name: 'Preset' })
@@ -555,6 +563,11 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     .getByRole('img', { name: 'Selected companion cover' })
     .evaluate((node) => node.style.transform)
   await nextStep('Stat overrides')
+  const customSize = coverPicker.getByRole('combobox', { name: 'Size' })
+  await expect(customSize).toHaveText('Tiny')
+  await customSize.click()
+  await page.getByRole('option', { name: 'Small', exact: true }).click()
+  await editNotes.fill('Made from river stones.')
   expect(await coverPicker.evaluate((dialog) => [dialog.clientWidth, dialog.clientHeight])).toEqual(
     profileSize,
   )
@@ -756,8 +769,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(roster.getByRole('button', { name: /^Sable.*Beast Master/ })).toBeVisible()
   await expect(addCompanion).toBeFocused()
   await editCard('Sable').press('Enter')
-  await expect(editNotes).toHaveValue('Waits by the old oak.')
   await editName.clear()
+  await nextStep('Notes')
+  await expect(editNotes).toHaveValue('Waits by the old oak.')
   await editNotes.clear()
   await finishEdit('Beast of the Land')
   await page.getByRole('tab', { name: 'Details', exact: true }).click()
@@ -899,13 +913,13 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(sheet.getByRole('heading', { name: 'Equipment' })).toBeVisible()
   await expect(sheet).toContainText(/chain shirt/i)
   await editCard('Ash').press('Enter')
-  await editNotes.fill('Travels quietly.')
   await expect(coverPicker.getByRole('combobox', { name: 'Companion type' })).toHaveText(
     'Select a type',
   )
   await editRole('NPC Companion')
   await coverPicker.getByRole('button', { name: 'Traveler', exact: true }).click()
   await nextStep('Stat overrides')
+  await editNotes.fill('Travels quietly.')
   await nextStep('Actions & Traits')
   await finishEdit('Ash')
   await expect(sheet.getByText('Travels quietly.')).toBeVisible()

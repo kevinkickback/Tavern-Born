@@ -70,8 +70,9 @@ type EditSnapshot = {
   sourceData: ReturnType<typeof useGameDataStore.getState>['gameData']
 }
 
-const profileStep = { id: 'profile', label: 'Profile & Cover' }
+const typeStep = { id: 'type', label: 'Type' }
 const statsStep = { id: 'stats', label: 'Stats' }
+const notesStep = { id: 'notes', label: 'Notes' }
 const rulesStep = { id: 'rules', label: 'Actions & Traits' }
 
 type RuleDraft = CompanionRuleEntry & { key: string }
@@ -354,8 +355,13 @@ function CompanionSetupForm({
   const { cover, transform, setTransform, selectCover, uploading, setUploading } =
     useCompanionCoverDraft(initialCover)
   const automatic = companion && getDefaultCompanionCover(companion)
-  const steps = supportsManual ? [profileStep, statsStep, rulesStep] : [profileStep]
+  const steps = supportsManual
+    ? [typeStep, statsStep, rulesStep]
+    : earnedProfile
+      ? [typeStep, notesStep]
+      : [typeStep]
   const active = steps[step - 1].id
+  const editingStatsOrNotes = active === 'stats' || active === 'notes'
   const selectableType = getSelectableManualCompanionType(type)
   const presets = getCompanionPresetOptions(character.originSystem, selectableType)
   const selectedPreset = presetId ? getCompanionPreset(presetId) : undefined
@@ -404,11 +410,11 @@ function CompanionSetupForm({
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (uploading) return
-    if (active === 'profile' && supportsManual && !name.trim()) {
+    if (active === 'type' && supportsManual && !name.trim()) {
       setError('Enter a name for your companion.')
       return
     }
-    if (active === 'profile' && creating && !type) {
+    if (active === 'type' && creating && !type) {
       setError('Select a companion type.')
       return
     }
@@ -518,17 +524,17 @@ function CompanionSetupForm({
     <form className="companion-edit-form" onSubmit={submit}>
       <div ref={body} className="companion-edit-body">
         <fieldset
-          hidden={active !== 'profile'}
-          disabled={active !== 'profile'}
+          hidden={active !== 'type'}
+          disabled={active !== 'type'}
           className="companion-add-layout companion-edit-profile"
         >
           <div className="companion-add-main">
             <h3
-              data-active-step-heading={active === 'profile' || undefined}
+              data-active-step-heading={active === 'type' || undefined}
               tabIndex={-1}
               className="text-xl font-semibold outline-none"
             >
-              Profile
+              Type
             </h3>
             {(supportsManual || earnedProfile) && (
               <div className="space-y-4">
@@ -544,13 +550,8 @@ function CompanionSetupForm({
                   />
                 </div>
                 {supportsManual && (
-                  <div className="companion-add-selects">
-                    <CompanionTypeField id={`${id}-type`} value={type} onChange={selectType} />
-                    <CompanionSizeField id={`${id}-size`} value={currentSize} onChange={setSize} />
-                  </div>
-                )}
-                {supportsManual && (
                   <>
+                    <CompanionTypeField id={`${id}-type`} value={type} onChange={selectType} />
                     <div className="space-y-2">
                       <Label htmlFor={`${id}-preset`}>Preset</Label>
                       <Select
@@ -580,16 +581,6 @@ function CompanionSetupForm({
                     <PresetStatistics creature={selectedPreset?.creature} />
                   </>
                 )}
-                <div className="space-y-2">
-                  <Label htmlFor={`${id}-notes`}>Notes</Label>
-                  <Textarea
-                    id={`${id}-notes`}
-                    className="companion-profile-notes"
-                    maxLength={COMPANION_NOTES_MAX_LENGTH}
-                    value={notes}
-                    onChange={(event) => setNotes(event.target.value)}
-                  />
-                </div>
               </div>
             )}
             <section aria-label="Cover library" className="companion-add-library">
@@ -621,39 +612,54 @@ function CompanionSetupForm({
             onTransformChange={setTransform}
           />
         </fieldset>
-        {supportsManual && (
+        {(supportsManual || earnedProfile) && (
           <fieldset
-            hidden={active !== 'stats'}
-            disabled={active !== 'stats'}
+            hidden={!editingStatsOrNotes}
+            disabled={!editingStatsOrNotes}
             className="companion-edit-fields"
           >
             <h3
-              data-active-step-heading={active === 'stats' || undefined}
+              data-active-step-heading={editingStatsOrNotes || undefined}
               tabIndex={-1}
               className="text-xl font-semibold outline-none"
             >
-              Stat overrides
+              {supportsManual ? 'Stat overrides' : 'Notes'}
             </h3>
-            {baseline && (
-              <p className="text-sm text-muted-foreground">
-                Empty fields use the preset’s statistics.
-              </p>
-            )}
-            <div className="companion-manual-stats grid grid-cols-1 gap-3">
-              {statFields.map(([key, label, placeholder]) => (
-                <div key={key} className="space-y-2">
-                  <Label htmlFor={`${id}-${key}`}>{label}</Label>
-                  <Input
-                    id={`${id}-${key}`}
-                    name={key}
-                    type="number"
-                    min={0}
-                    max={Number.MAX_SAFE_INTEGER}
-                    defaultValue={manual?.[key]?.toString()}
-                    placeholder={placeholder?.toString()}
-                  />
+            {supportsManual && (
+              <>
+                <CompanionSizeField id={`${id}-size`} value={currentSize} onChange={setSize} />
+                {baseline && (
+                  <p className="text-sm text-muted-foreground">
+                    Empty fields use the preset’s statistics.
+                  </p>
+                )}
+                <div className="companion-manual-stats grid grid-cols-1 gap-3">
+                  {statFields.map(([key, label, placeholder]) => (
+                    <div key={key} className="space-y-2">
+                      <Label htmlFor={`${id}-${key}`}>{label}</Label>
+                      <Input
+                        id={`${id}-${key}`}
+                        name={key}
+                        type="number"
+                        min={0}
+                        max={Number.MAX_SAFE_INTEGER}
+                        defaultValue={manual?.[key]?.toString()}
+                        placeholder={placeholder?.toString()}
+                      />
+                    </div>
+                  ))}
                 </div>
-              ))}
+              </>
+            )}
+            <div className="space-y-2">
+              <Label htmlFor={`${id}-notes`}>Notes</Label>
+              <Textarea
+                id={`${id}-notes`}
+                className="companion-profile-notes"
+                maxLength={COMPANION_NOTES_MAX_LENGTH}
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+              />
             </div>
           </fieldset>
         )}
