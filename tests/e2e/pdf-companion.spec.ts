@@ -278,6 +278,15 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const coverPreview = setup.getByRole('img', { name: 'Selected companion cover' })
   const previewFade = setup.locator('[data-slot="card-artwork-fade"]')
   const zoom = setup.getByRole('slider', { name: 'Zoom' })
+  const horseThumbnail = coverLibrary.getByRole('button', { name: 'Horse', exact: true })
+  await expect(horseThumbnail).toHaveAttribute('aria-pressed', 'true')
+  await expect(coverPreview).toHaveAttribute('src', /\/horse\.webp$/)
+  await expect(setup.getByRole('button', { name: /Remove cover|Use default cover/ })).toHaveCount(0)
+  const typeBounds = await setup.getByRole('combobox', { name: 'Companion type' }).boundingBox()
+  const presetBounds = await preset.boundingBox()
+  if (!typeBounds || !presetBounds) throw new Error('Expected type and preset controls')
+  expect(Math.abs(typeBounds.y - presetBounds.y)).toBeLessThan(2)
+  expect(presetBounds.x).toBeGreaterThan(typeBounds.x)
   await expect(statsPlaceholder).toBeVisible()
   await expect(presetStats.locator('dd')).toHaveText(['—', '—', '—'])
   await page.screenshot({
@@ -303,11 +312,16 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(presetStats.getByText('Armor Class').locator('..').locator('dd')).toHaveText('10')
   await expect(presetStats).toContainText('60 ft.')
   await expect(presetStats).not.toContainText(/Riding Horse|SRD/)
+  await presetStats.getByRole('button', { name: 'Hooves', exact: true }).hover()
+  const hoovesPreview = page.getByRole('dialog', { name: 'Hooves preview', exact: true })
+  await expect(hoovesPreview).toContainText('2d4 + 3')
+  await expect(hoovesPreview).not.toContainText('{@damage')
+  await addName.hover()
+  await expect(hoovesPreview).toBeHidden()
   await expect(statsPlaceholder).toBeHidden()
   expect(await setup.boundingBox()).toEqual(initialSetupBounds)
   expect(await presetStats.boundingBox()).toEqual(initialStatsBounds)
-  await expect(coverPreview).toHaveCount(0)
-  await expect(setup.getByRole('button', { name: 'Reset view' })).toBeDisabled()
+  await expect(coverPreview).toHaveAttribute('src', /\/horse\.webp$/)
   await expect(coverLibrary.getByRole('button', { name: 'Automatic' })).toHaveCount(0)
   for (const [name, cover] of [
     ['Cat', 'cat'],
@@ -321,18 +335,36 @@ test('keeps companion rosters character-specific and prints saved edits in both 
       .poll(() => art.evaluate((node) => (node as HTMLImageElement).naturalWidth))
       .toBeGreaterThan(0)
   }
-  await coverLibrary.getByRole('button', { name: 'Horse', exact: true }).click()
-  expect(
-    (await coverLibrary.getByRole('button', { name: 'Horse', exact: true }).boundingBox())?.width,
-  ).toBeGreaterThanOrEqual(100)
-  const libraryScroll = await coverLibrary.locator('.companion-cover-options').evaluate((grid) => ({
-    available: grid.clientHeight,
-    content: grid.scrollHeight,
-    tileHeight: grid.firstElementChild?.getBoundingClientRect().height ?? 0,
-  }))
-  expect(libraryScroll.available).toBeGreaterThanOrEqual(libraryScroll.tileHeight * 2)
-  expect(libraryScroll.available).toBeLessThan(libraryScroll.tileHeight * 2.5)
-  expect(libraryScroll.content).toBeGreaterThan(libraryScroll.available)
+  await horseThumbnail.scrollIntoViewIfNeeded()
+  expect((await horseThumbnail.boundingBox())?.width).toBeGreaterThanOrEqual(100)
+  const gallery = coverLibrary.locator('.companion-cover-options')
+  const measureGallery = () =>
+    gallery.evaluate((grid) => {
+      const tiles = [...grid.children].map((tile) => tile.getBoundingClientRect())
+      const first = tiles[0]
+      const nextRow = tiles.find((tile) => tile.top > first.top + 1)
+      return {
+        height: grid.clientHeight,
+        content: grid.scrollHeight,
+        tileHeight: first.height,
+        rowGap: nextRow ? nextRow.top - first.bottom : undefined,
+      }
+    })
+  const tallGallery = await measureGallery()
+  const previewPane = await setup.locator('.companion-add-preview').boundingBox()
+  const wizardFooter = await setup.locator('[data-slot="dialog-footer"]').boundingBox()
+  if (!previewPane || !wizardFooter) throw new Error('Expected a preview pane and wizard footer')
+  expect(previewPane.y + previewPane.height).toBeCloseTo(wizardFooter.y, 0)
+  await page.setViewportSize({ width: 1280, height: 690 })
+  const shortGallery = await measureGallery()
+  expect(tallGallery.height).toBeGreaterThan(shortGallery.height + 100)
+  expect(shortGallery.content).toBeGreaterThan(shortGallery.height)
+  expect(shortGallery.rowGap).toBeGreaterThanOrEqual(0)
+  const shortPreviewPane = await setup.locator('.companion-add-preview').boundingBox()
+  const shortWizardFooter = await setup.locator('[data-slot="dialog-footer"]').boundingBox()
+  if (!shortPreviewPane || !shortWizardFooter) throw new Error('Expected the shorter modal panes')
+  expect(shortPreviewPane.y + shortPreviewPane.height).toBeCloseTo(shortWizardFooter.y, 0)
+  await page.setViewportSize({ width: 1440, height: 1040 })
   await expect(coverPreview).toHaveAttribute('src', /\/horse\.webp$/)
   await expect(previewFade).toHaveCSS('transform', 'matrix(-1, 0, 0, 1, 0, 0)')
   expect(
@@ -375,6 +407,10 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(coverPreview).toHaveAttribute('src', /\/horse\.webp$/)
   await expect(zoom).toHaveAttribute('aria-valuenow', '105')
   await page.setViewportSize({ width: 520, height: 760 })
+  const compactGallery = await measureGallery()
+  expect(compactGallery.height).toBeGreaterThanOrEqual(compactGallery.tileHeight)
+  expect(compactGallery.content).toBeGreaterThan(compactGallery.height)
+  expect(compactGallery.rowGap).toBeGreaterThanOrEqual(0)
   await coverPreview.scrollIntoViewIfNeeded()
   await expect(coverPreview).toBeInViewport()
   await setup.getByRole('button', { name: 'Cancel' }).click()
@@ -455,6 +491,15 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await page.getByRole('option', { name: 'Owl', exact: true }).click()
   await expect(setup.getByLabel('Name', { exact: true })).toHaveValue('Sable')
   await expect(presetStats).toContainText('Flyby')
+  await presetStats.getByRole('button', { name: 'Keen Hearing and Sight', exact: true }).hover()
+  const keenPreview = page.getByRole('dialog', {
+    name: 'Keen Hearing and Sight preview',
+    exact: true,
+  })
+  await expect(keenPreview.getByRole('button', { name: 'Perception', exact: true })).toBeVisible()
+  await keenPreview.getByRole('button', { name: 'Perception', exact: true }).hover()
+  await expect(page.getByRole('dialog', { name: 'Perception preview', exact: true })).toBeVisible()
+  await addName.hover()
   const coverInput = setup.locator('input[type="file"]')
   await coverInput.setInputFiles({
     name: 'invalid.svg',
@@ -862,10 +907,14 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await page.setViewportSize({ width: 1440, height: 1040 })
   await expect(page.getByRole('button', { name: 'Save character', exact: true })).toBeDisabled()
   await editCard('River Wren').press('Enter')
+  await expect(coverPicker.getByRole('img', { name: 'Selected companion cover' })).toHaveAttribute(
+    'src',
+    /\/horse\.webp$/,
+  )
   await nextStep('Stat overrides')
   await nextStep('Actions & Traits')
   await finishEdit('River Wren')
-  await expect(page.getByRole('button', { name: 'Save character', exact: true })).toBeDisabled()
+  await expect(familiarCard.locator('img')).toHaveAttribute('src', /\/horse\.webp$/)
   await editCard('Drake Companion').press('Enter')
   await expect(coverPicker.getByRole('combobox', { name: 'Companion type' })).toHaveCount(0)
   await coverPicker.getByRole('button', { name: 'Steel defender', exact: true }).click()
@@ -876,7 +925,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     path: testInfo.outputPath('companion-card-edit.png'),
     animations: 'disabled',
   })
-  await coverPicker.getByRole('button', { name: 'Use default cover', exact: true }).click()
+  await coverPicker.getByRole('button', { name: 'Drake', exact: true }).click()
   await finishEdit('Drake Companion')
   await expect(drakeCard.locator('img')).toHaveAttribute('src', /\/drake\.webp$/)
   await editCard('Drake Companion').press('Enter')
@@ -928,11 +977,11 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(npcCard.locator('img')).toHaveCSS('transform', 'matrix(1.25, 0, 0, 1.25, 0, 0)')
   await expect(sheet).toContainText('Spear')
   await editCard('Ash').press('Enter')
-  await coverPicker.getByRole('button', { name: 'Remove cover', exact: true }).click()
+  await coverPicker.getByRole('button', { name: 'Dog', exact: true }).click()
   await nextStep('Stat overrides')
   await nextStep('Actions & Traits')
   await finishEdit('Ash')
-  await expect(npcCard.locator('img')).toHaveCount(0)
+  await expect(npcCard.locator('img')).toHaveAttribute('src', /\/dog\.webp$/)
   await familiarCard.click()
   await expect(sheet.getByRole('heading', { name: 'River Wren', exact: true })).toBeVisible()
   await roster.getByRole('button', { name: 'Delete Ash', exact: true }).press('Enter')

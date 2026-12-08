@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { RulesPreviewButton } from '@/components/editor/RulesPreviewButton'
 import { getEntryWithHoverTitles, type RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
+import { cn } from '@/lib/utils'
 
 interface TraitTooltipProps {
   name: string
@@ -8,6 +9,8 @@ interface TraitTooltipProps {
   source?: string
   entries: unknown[]
   recursiveLookup: RecursiveLookup
+  className?: string
+  dismissWithTrigger?: boolean
 }
 
 export function TraitTooltip({
@@ -16,6 +19,8 @@ export function TraitTooltip({
   source,
   entries,
   recursiveLookup,
+  className,
+  dismissWithTrigger,
 }: TraitTooltipProps) {
   const descriptor = useMemo(
     () => ({
@@ -32,7 +37,11 @@ export function TraitTooltip({
   return (
     <RulesPreviewButton
       descriptor={descriptor}
-      className="inline-flex items-center rounded-md border border-border bg-muted/40 px-3 py-1.5 text-sm font-medium transition-colors hover:border-accent hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      dismissWithTrigger={dismissWithTrigger}
+      className={cn(
+        'inline-flex items-center rounded-md border border-border bg-muted/40 px-3 py-1.5 text-sm font-medium transition-colors hover:border-accent hover:bg-accent/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        className,
+      )}
     >
       {name}
     </RulesPreviewButton>

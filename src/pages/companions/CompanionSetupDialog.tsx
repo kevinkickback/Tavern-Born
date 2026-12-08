@@ -1,6 +1,7 @@
 import { PencilSimple, Plus, Trash } from '@phosphor-icons/react'
 import { type FormEvent, type Ref, useId, useRef, useState } from 'react'
 import { WizardNavigation } from '@/components/character/wizard/WizardNavigation'
+import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -22,7 +23,6 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { WorkspacePaneHeader } from '@/components/workspace/WorkspacePaneHeader'
-import { buildCreatureChoiceSummary } from '@/lib/5etools/creatureStatBlock'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getNumericCreatureArmorClass } from '@/lib/calculations/classicCompanion'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
@@ -32,6 +32,7 @@ import {
   updateCompanionDetails,
 } from '@/lib/character/companionDetails'
 import { getCompanionPreset, getCompanionPresetOptions } from '@/lib/character/companionPresets'
+import { COMPANION_COVER_IDS } from '@/lib/schema/companionCoverIds'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import {
   COMPANION_NAME_MAX_LENGTH,
@@ -52,6 +53,7 @@ import { useGameDataStore } from '@/store/gameDataStore'
 import type { Character, CompanionRuleEntry } from '@/types/character'
 import { CompanionCoverOptions } from './CompanionCoverPicker'
 import { CompanionCoverPreview } from './CompanionCoverPreview'
+import { CompanionPresetStatistics } from './CompanionPresetStatistics'
 import { CompanionSizeField, CompanionTypeField } from './CustomCompanionForms'
 import {
   createCompanionCoverAssignment,
@@ -212,6 +214,7 @@ export function CompanionSetupDialog({
   onCreated?: (id: string) => void
 }) {
   const title = useRef<HTMLHeadingElement>(null)
+  const { setPortalHost } = useRulesPreview()
   const [snapshot, setSnapshot] = useState<EditSnapshot>()
 
   return (
@@ -252,6 +255,7 @@ export function CompanionSetupDialog({
       <DialogContent
         className="character-wizard-modal companion-edit-dialog"
         initialFocusRef={title}
+        viewportPortalHostRef={setPortalHost}
       >
         <DialogHeader className="companion-add-header">
           <DialogTitle ref={title} tabIndex={-1} className="wrap-anywhere outline-none">
@@ -272,53 +276,6 @@ export function CompanionSetupDialog({
         )}
       </DialogContent>
     </Dialog>
-  )
-}
-
-function PresetStatistics({
-  creature,
-}: {
-  creature?: ReturnType<typeof getCompanionPreset>['creature']
-}) {
-  const summary = creature && buildCreatureChoiceSummary(creature)
-  return (
-    <section aria-label="Preset statistics" className="companion-preset-panel">
-      <dl className="companion-preset-stats">
-        <div>
-          <dt>Armor Class</dt>
-          <dd>{summary?.armorClass ?? '—'}</dd>
-        </div>
-        <div>
-          <dt>Max HP</dt>
-          <dd>{summary?.hitPoints ?? '—'}</dd>
-        </div>
-        <div>
-          <dt>Movement</dt>
-          <dd>{summary?.speed ?? '—'}</dd>
-        </div>
-      </dl>
-      {!creature && (
-        <p className="text-xs text-muted-foreground">Choose a preset to preview its stats.</p>
-      )}
-      {!!creature?.trait?.length && (
-        <p className="text-xs text-muted-foreground">
-          Traits ·{' '}
-          {creature.trait
-            .map(({ name }) => name)
-            .filter(Boolean)
-            .join(', ')}
-        </p>
-      )}
-      {!!creature?.action?.length && (
-        <p className="text-xs text-muted-foreground">
-          Actions ·{' '}
-          {creature.action
-            .map(({ name }) => name)
-            .filter(Boolean)
-            .join(', ')}
-        </p>
-      )}
-    </section>
   )
 }
 
@@ -355,6 +312,8 @@ function CompanionSetupForm({
   const { cover, transform, setTransform, selectCover, uploading, setUploading } =
     useCompanionCoverDraft(initialCover)
   const automatic = companion && getDefaultCompanionCover(companion)
+  const galleryDefault = automatic ? undefined : COMPANION_COVER_IDS[0]
+  const selectedCover = cover ?? galleryDefault
   const steps = supportsManual
     ? [typeStep, statsStep, rulesStep]
     : earnedProfile
@@ -492,7 +451,7 @@ function CompanionSetupForm({
     const coverOwner = companion?.id ?? newId
     if (
       coverOwner &&
-      (cover !== originalArt ||
+      (selectedCover !== originalArt ||
         transform.zoom !== originalFrame.zoom ||
         transform.panX !== originalFrame.panX ||
         transform.panY !== originalFrame.panY ||
@@ -501,7 +460,7 @@ function CompanionSetupForm({
       updates.companionCovers = updateCompanionCover(
         character.companionCovers,
         coverOwner,
-        createCompanionCoverAssignment(cover, transform),
+        createCompanionCoverAssignment(selectedCover, transform),
       )
     }
     if (Object.keys(updates).length) {
@@ -523,95 +482,86 @@ function CompanionSetupForm({
   return (
     <form className="companion-edit-form" onSubmit={submit}>
       <div ref={body} className="companion-edit-body">
-        <fieldset
-          hidden={active !== 'type'}
-          disabled={active !== 'type'}
-          className="companion-add-layout companion-edit-profile"
-        >
-          <div className="companion-add-main">
-            <h3
-              data-active-step-heading={active === 'type' || undefined}
-              tabIndex={-1}
-              className="text-xl font-semibold outline-none"
-            >
-              Type
-            </h3>
-            {(supportsManual || earnedProfile) && (
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor={`${id}-name`}>Name</Label>
-                  <Input
-                    id={`${id}-name`}
-                    required={supportsManual}
-                    maxLength={COMPANION_NAME_MAX_LENGTH}
-                    placeholder={earnedProfile?.baseName}
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                  />
-                </div>
-                {supportsManual && (
-                  <>
-                    <CompanionTypeField id={`${id}-type`} value={type} onChange={selectType} />
-                    <div className="space-y-2">
-                      <Label htmlFor={`${id}-preset`}>Preset</Label>
-                      <Select
-                        disabled={!presets.length}
-                        value={selectedPreset?.id ?? 'none'}
-                        onValueChange={(value) =>
-                          setPresetId(presets.find(({ id }) => id === value)?.id)
-                        }
-                      >
-                        <SelectTrigger id={`${id}-preset`} className="w-full">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">No preset</SelectItem>
-                          {presets.map(({ id, creature, sourceLabel }) => (
-                            <SelectItem key={id} value={id}>
-                              {creature.name}
-                              {presets.some(
-                                (option) =>
-                                  option.id !== id && option.creature.name === creature.name,
-                              ) && ` · ${sourceLabel}`}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <PresetStatistics creature={selectedPreset?.creature} />
-                  </>
-                )}
-              </div>
-            )}
-            <section aria-label="Cover library" className="companion-add-library">
-              <WorkspacePaneHeader title="Cover library" className="companion-add-pane-heading" />
-              <CompanionCoverOptions
-                automatic={automatic}
-                selected={cover}
-                onChange={(next) => selectCover(next, automatic)}
-                onBusyChange={setUploading}
-              />
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={cover === undefined || uploading}
-                onClick={() => selectCover(undefined, automatic)}
+        {active === 'type' && (
+          <div className="companion-add-layout">
+            <div className="companion-add-main">
+              <h3
+                data-active-step-heading
+                tabIndex={-1}
+                className="text-xl font-semibold outline-none"
               >
-                {automatic ? 'Use default cover' : 'Remove cover'}
-              </Button>
-            </section>
+                Type
+              </h3>
+              {(supportsManual || earnedProfile) && (
+                <div className="shrink-0 space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor={`${id}-name`}>Name</Label>
+                    <Input
+                      id={`${id}-name`}
+                      required={supportsManual}
+                      maxLength={COMPANION_NAME_MAX_LENGTH}
+                      placeholder={earnedProfile?.baseName}
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                    />
+                  </div>
+                  {supportsManual && (
+                    <>
+                      <div className="grid grid-cols-2 gap-3">
+                        <CompanionTypeField id={`${id}-type`} value={type} onChange={selectType} />
+                        <div className="min-w-0 space-y-2">
+                          <Label htmlFor={`${id}-preset`}>Preset</Label>
+                          <Select
+                            disabled={!presets.length}
+                            value={selectedPreset?.id ?? 'none'}
+                            onValueChange={(value) =>
+                              setPresetId(presets.find(({ id }) => id === value)?.id)
+                            }
+                          >
+                            <SelectTrigger id={`${id}-preset`} className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="none">No preset</SelectItem>
+                              {presets.map(({ id, creature, sourceLabel }) => (
+                                <SelectItem key={id} value={id}>
+                                  {creature.name}
+                                  {presets.some(
+                                    (option) =>
+                                      option.id !== id && option.creature.name === creature.name,
+                                  ) && ` · ${sourceLabel}`}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      </div>
+                      <CompanionPresetStatistics creature={selectedPreset?.creature} />
+                    </>
+                  )}
+                </div>
+              )}
+              <section aria-label="Cover library" className="companion-add-library">
+                <WorkspacePaneHeader title="Cover library" className="companion-add-pane-heading" />
+                <CompanionCoverOptions
+                  automatic={automatic}
+                  selected={selectedCover}
+                  onChange={(next) => selectCover(next, automatic ?? galleryDefault)}
+                  onBusyChange={setUploading}
+                />
+              </section>
+            </div>
+            <CompanionCoverPreview
+              name={name.trim() || companion?.baseName || 'Unnamed companion'}
+              subtitle={subtitle}
+              cover={selectedCover}
+              automatic={automatic}
+              transform={transform}
+              uploading={uploading}
+              onTransformChange={setTransform}
+            />
           </div>
-          <CompanionCoverPreview
-            name={name.trim() || companion?.baseName || 'Unnamed companion'}
-            subtitle={subtitle}
-            cover={cover}
-            automatic={automatic}
-            transform={transform}
-            uploading={uploading}
-            onTransformChange={setTransform}
-          />
-        </fieldset>
+        )}
         {(supportsManual || earnedProfile) && (
           <fieldset
             hidden={!editingStatsOrNotes}

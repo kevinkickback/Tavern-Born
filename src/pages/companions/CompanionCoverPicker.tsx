@@ -59,7 +59,7 @@ export function CompanionCoverOptions({
   }
 
   return (
-    <div className="space-y-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="companion-cover-options">
         <ImageUploadTile
           accept="image/png,image/jpeg"
@@ -82,7 +82,7 @@ export function CompanionCoverOptions({
         ))}
       </div>
       {error && (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="shrink-0 text-sm text-destructive">
           {error}
         </p>
       )}

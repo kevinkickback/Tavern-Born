@@ -141,15 +141,6 @@
     container-type: inline-size;
   }
 
-  .companion-edit-profile {
-    @apply min-w-0 p-0;
-    min-height: 100%;
-
-    &[hidden] {
-      display: none;
-    }
-  }
-
   .companion-edit-footer {
     @apply shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-t border-border bg-workspace-canvas px-4 py-3 sm:px-6;
 
@@ -166,15 +157,21 @@
   .companion-add-layout {
     @apply grid min-w-0;
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: max(36rem, 100%) auto;
+    block-size: 100%;
   }
 
   .companion-add-main,
   .companion-add-preview {
-    @apply min-w-0 space-y-4 p-4 sm:p-6;
+    @apply min-w-0 p-4 sm:p-6;
+  }
+
+  .companion-add-main {
+    @apply flex min-h-0 flex-col gap-4;
   }
 
   .companion-add-library {
-    @apply space-y-3 rounded-lg border border-border bg-workspace-pane p-3;
+    @apply flex min-h-0 flex-1 flex-col gap-3 rounded-lg border border-border bg-workspace-pane p-3;
   }
 
   .companion-add-pane-heading {
@@ -190,7 +187,7 @@
   }
 
   .companion-add-preview {
-    @apply border-t border-border bg-workspace-canvas;
+    @apply space-y-4 border-t border-border bg-workspace-canvas;
   }
 
   .companion-preview-card {
@@ -205,23 +202,29 @@
   @media (min-width: 760px) {
     .companion-add-layout {
       grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+      min-block-size: 30rem;
     }
 
     .companion-add-preview {
-      @apply border-s border-t-0;
+      @apply overflow-y-auto border-s border-t-0;
     }
   }
 
   .companion-preset-panel {
-    @apply space-y-2 overflow-y-auto rounded-md border border-border bg-surface-raised p-3;
-    block-size: 7rem;
+    @apply space-y-2 overflow-y-auto rounded-lg border border-border bg-workspace-pane p-3;
+    block-size: 8.75rem;
   }
 
   .companion-preset-stats {
     @apply grid grid-cols-3 gap-2 text-xs;
 
+    > div {
+      @apply min-w-0 rounded-md bg-surface-raised px-2 py-1.5;
+    }
+
     dt {
-      @apply text-muted-foreground;
+      @apply flex items-center gap-1.5 font-medium text-muted-foreground;
     }
 
     dd {
@@ -230,9 +233,9 @@
   }
 
   .companion-cover-options {
-    @apply grid gap-2 overflow-y-auto p-1;
+    @apply grid min-h-0 flex-1 content-start gap-2 overflow-y-auto p-1;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.25rem), 1fr));
-    max-block-size: 15rem;
+    grid-auto-rows: max-content;
     scrollbar-width: thin;
 
     > button {
