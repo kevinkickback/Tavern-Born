@@ -72,6 +72,7 @@ import { WorkspaceBody, WorkspacePage, WorkspaceToolbar } from '@/components/wor
 import { useCharacterContentOpening } from '@/hooks/character/useCharacterContentOpening'
 import { useLibraryAttention } from '@/hooks/character/useLibraryAttention'
 import { useAsyncAction } from '@/hooks/ui/useAsyncAction'
+import { desktopShortcutAriaKey, useDesktopShortcut } from '@/hooks/ui/useDesktopShortcut'
 import { useRouteFocusTarget } from '@/hooks/ui/useRouteFocusTarget'
 import { MAX_CHARACTER_SIZE } from '@/lib/calculations/gameRules'
 import { getOriginEditionLabel } from '@/lib/calculations/originSystem'
@@ -318,7 +319,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const favoriteCharacterIds = useAppPreferencesStore((state) => state.favoriteCharacterIds)
   const favorites = useMemo(() => new Set(favoriteCharacterIds), [favoriteCharacterIds])
   const [showCreateWizard, setShowCreateWizard] = useState(false)
-  const createWizardTrigger = useRef<HTMLButtonElement>(null)
+  const createWizardTrigger = useRef<HTMLElement>(null)
   const [pendingChange, setPendingChange] = useState<PendingCharacterChange | null>(null)
   const changeOpen = pendingChange !== null
   const isChangePending = isLibraryPending || isDiscardPending
@@ -433,16 +434,27 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
 
   const getCreateWizardReturnFocus = () => {
     const trigger = createWizardTrigger.current
-    return trigger?.isConnected && !trigger.disabled ? trigger : characterSearch.current
+    return trigger?.isConnected && !trigger.matches('body, :disabled')
+      ? trigger
+      : characterSearch.current
   }
 
-  const requestCreate = (event: MouseEvent<HTMLButtonElement>) => {
-    createWizardTrigger.current = event.currentTarget
+  const requestCreate = (trigger: Element | null) => {
+    createWizardTrigger.current = trigger instanceof HTMLElement ? trigger : null
     const state = useCharacterStore.getState()
     if (state.hasUnsavedChanges()) {
-      rememberTrigger(event.currentTarget)
+      rememberTrigger(trigger)
       setPendingChange({ editSession: state.editSession })
     } else setShowCreateWizard(true)
+  }
+
+  const canCreateWithShortcut =
+    !isChangePending && !changeOpen && !showCreateWizard && !opening.pending
+  const createShortcut = canCreateWithShortcut ? desktopShortcutAriaKey('n') : undefined
+  useDesktopShortcut('n', canCreateWithShortcut, () => requestCreate(document.activeElement))
+
+  const handleCreateClick = (event: MouseEvent<HTMLButtonElement>) => {
+    requestCreate(event.currentTarget)
   }
 
   const restoreLibraryDialogFocus = (event: Event) => {
@@ -901,7 +913,8 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                 size="sm"
                 className="gap-1.5"
                 disabled={isLibraryPending}
-                onClick={requestCreate}
+                aria-keyshortcuts={createShortcut}
+                onClick={handleCreateClick}
               >
                 <Plus /> Create character
               </Button>
@@ -917,7 +930,8 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                     type="button"
                     className="cursor-pointer font-medium hover:text-primary"
                     disabled={isLibraryPending}
-                    onClick={requestCreate}
+                    aria-keyshortcuts={createShortcut}
+                    onClick={handleCreateClick}
                   >
                     Create character
                   </button>
@@ -954,7 +968,8 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                       data-character-action="new"
                       className="group relative flex min-h-0 cursor-pointer flex-col items-center justify-center gap-1.5 px-4 transition-colors hover:bg-primary/10 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary"
                       disabled={isLibraryPending}
-                      onClick={requestCreate}
+                      aria-keyshortcuts={createShortcut}
+                      onClick={handleCreateClick}
                     >
                       <Plus className="size-5 text-muted-foreground transition-colors group-hover:text-primary" />
                       <span className="text-sm font-semibold">Create character</span>
@@ -968,7 +983,8 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
                       type="button"
                       className="cursor-pointer font-medium hover:text-primary"
                       disabled={isLibraryPending}
-                      onClick={requestCreate}
+                      aria-keyshortcuts={createShortcut}
+                      onClick={handleCreateClick}
                     >
                       Create character
                     </button>

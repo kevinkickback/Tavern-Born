@@ -7,10 +7,15 @@ interface Shortcut {
   keys: string[]
 }
 
-const plannedShortcuts = [
-  { action: 'Open Character Creator', key: 'N', icon: UserPlus },
-  { action: 'Save current draft', key: 'S', icon: FloppyDisk },
-  { action: 'Export PDF', key: 'P', icon: FilePdf },
+const desktopShortcuts = [
+  {
+    action: 'Save current draft',
+    scope: 'When the active character has changes',
+    key: 'S',
+    icon: FloppyDisk,
+  },
+  { action: 'Open Character Creator', scope: 'On Home', key: 'N', icon: UserPlus },
+  { action: 'Export character sheet PDF', scope: 'On Character Sheet', key: 'P', icon: FilePdf },
 ]
 
 const focusAndActivation: Shortcut[] = [
@@ -81,30 +86,36 @@ function ShortcutList({ shortcuts }: { shortcuts: Shortcut[] }) {
 }
 
 export function KeyboardShortcutsPanel() {
+  const modifier = window.electronAPI?.platform === 'darwin' ? 'Command' : 'Ctrl'
+
   return (
     <div className="@container space-y-8">
       <section className="space-y-3">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <div>
           <h2 className="text-xl font-semibold tracking-tight">Keyboard Shortcuts</h2>
-          <span className="rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
-            Planned
-          </span>
+          <p className="mt-1 text-muted-foreground">
+            In the desktop app, use <kbd>Ctrl</kbd> on Windows and Linux or <kbd>Command</kbd> on
+            Mac.
+          </p>
         </div>
         <dl className="grid divide-y divide-border-subtle overflow-hidden rounded-lg border border-border-subtle border-l-2 border-l-primary bg-surface-raised @min-[37rem]:grid-cols-3 @min-[37rem]:divide-x @min-[37rem]:divide-y-0">
-          {plannedShortcuts.map(({ action, key, icon: Icon }) => (
+          {desktopShortcuts.map(({ action, scope, key, icon: Icon }) => (
             <div key={action} className="flex min-w-0 flex-col gap-3 px-3 py-3.5 @min-[37rem]:p-5">
               <dt className="flex items-center gap-2 font-medium">
                 <Icon aria-hidden className="size-4 shrink-0 text-primary" />
                 <span>{action}</span>
               </dt>
-              <dd className="flex flex-wrap items-center gap-2">
-                <Keycap className="min-h-9 min-w-12 border-border-strong bg-background px-2.5 font-semibold">
-                  Ctrl
-                </Keycap>
-                <span className="text-muted-foreground">+</span>
-                <Keycap className="min-h-9 min-w-9 border-primary/30 bg-primary/10 text-sm font-semibold text-primary">
-                  {key}
-                </Keycap>
+              <dd className="space-y-2">
+                <p className="text-xs text-muted-foreground">{scope}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Keycap className="min-h-9 min-w-12 border-border-strong bg-background px-2.5 font-semibold">
+                    {modifier}
+                  </Keycap>
+                  <span className="text-muted-foreground">+</span>
+                  <Keycap className="min-h-9 min-w-9 border-primary/30 bg-primary/10 text-sm font-semibold text-primary">
+                    {key}
+                  </Keycap>
+                </div>
               </dd>
             </div>
           ))}

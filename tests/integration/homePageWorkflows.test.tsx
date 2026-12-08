@@ -817,16 +817,17 @@ describe('home page integration workflows', () => {
     expect(useCharacterStore.getState().characters[0].name).toBe('Alpha')
   })
 
-  test('a dirty Create character waits for Save & continue and stays open on a failed save', async () => {
+  test('the Creator shortcut respects a dirty draft and returns focus when canceled', async () => {
+    vi.stubGlobal('electronAPI', { platform: 'win32' })
     const user = userEvent.setup()
     const saved = makeCharacterFixture({ id: 'current', name: 'Current' })
     const draft = { ...saved, name: 'Current draft' }
     const persist = vi
       .fn()
       .mockRejectedValueOnce(new Error('Write failed'))
-      .mockImplementationOnce(async () => {
-        useCharacterStore.setState({ characters: [draft], isActiveCharacterDirty: false })
-      })
+      .mockImplementationOnce(() =>
+        useCharacterStore.setState({ characters: [draft], isActiveCharacterDirty: false }),
+      )
     useCharacterStore.setState({
       characters: [saved],
       activeCharacter: draft,
@@ -842,8 +843,11 @@ describe('home page integration workflows', () => {
           name: 'Save changes before creating a character?',
         }),
       )
-    await user.click(create)
+    const search = screen.getByRole('searchbox', { name: 'Search characters' })
+    await user.click(search)
+    await user.keyboard('{Control>}n{/Control}')
     await user.click(alert().getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(document.activeElement).toBe(search))
     expect(persist).not.toHaveBeenCalled()
     expect(useCharacterStore.getState().activeCharacter).toBe(draft)
     expect(screen.queryByText('Character Wizard Open')).toBeNull()

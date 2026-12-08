@@ -654,7 +654,7 @@ describe('CharacterSheetPage', () => {
           finishSave = resolve
         }),
     )
-    vi.stubGlobal('electronAPI', { savePdfFile })
+    vi.stubGlobal('electronAPI', { platform: 'win32', savePdfFile })
     useCharacterStore.setState({
       activeCharacter: makeCharacterFixture({ name: '', details: { faction: 'The Harpers' } }),
     })
@@ -665,7 +665,11 @@ describe('CharacterSheetPage', () => {
     useGameDataStore.setState({ gameData: { ...data, lookups: buildGameDataLookups(data) } })
     renderPage()
 
-    await user.click(screen.getByRole('button', { name: 'Generate preview' }))
+    const generate = screen.getByRole('button', { name: 'Generate preview' })
+    await user.keyboard('{Control>}p{/Control}')
+    expect(document.activeElement).toBe(generate)
+    expect(savePdfFile).not.toHaveBeenCalled()
+    await user.keyboard('{Enter}')
     await waitFor(() => expect(screen.getByText('PDF preview')).toBeTruthy())
     await user.click(screen.getByText(/Restore the source for Human/))
     expect(screen.getByText(/selected race or species cannot be resolved/)).toBeTruthy()
@@ -674,12 +678,13 @@ describe('CharacterSheetPage', () => {
     expect(screen.queryByText('Name the character')).toBeNull()
     expect(screen.queryByText(/^\d+ to review$/)).toBeNull()
     const save = screen.getByRole<HTMLButtonElement>('button', { name: 'Save PDF' })
-    await user.click(save)
+    save.focus()
+    await user.keyboard('{Control>}p{/Control}')
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(save.getAttribute('aria-disabled')).toBe('true')
     expect(save.disabled).toBe(false)
     expect(document.activeElement).toBe(save)
-    await user.keyboard('{Enter}')
+    await user.keyboard('{Control>}p{/Control}{Enter}')
     expect(savePdfFile).toHaveBeenCalledExactlyOnceWith(
       'Unnamed Character.pdf',
       new Uint8Array([1, 2, 3]),

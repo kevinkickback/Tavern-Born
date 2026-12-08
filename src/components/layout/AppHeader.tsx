@@ -28,6 +28,7 @@ import { toast } from 'sonner'
 import { reportCharacterSaveError } from '@/components/character/characterSaveFeedback'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
+import { desktopShortcutAriaKey, useDesktopShortcut } from '@/hooks/ui/useDesktopShortcut'
 import { getRaceDisplayName } from '@/lib/calculations/raceDisplay'
 import { BUILD_CHOICES_PATH } from '@/lib/character/buildChoices'
 import { isSettingsPath } from '@/lib/navigation/settingsNavigation'
@@ -112,6 +113,8 @@ export function AppHeader() {
     }
   }
 
+  useDesktopShortcut('s', !!activeCharacter && hasUnsavedChanges, handleSave)
+
   return (
     <TooltipProvider delayDuration={300}>
       <header className="app-drag grid h-16 shrink-0 grid-cols-[minmax(12rem,1fr)_auto_minmax(12rem,1fr)] items-center bg-workspace-canvas px-5">
@@ -190,6 +193,9 @@ export function AppHeader() {
                 size="sm"
                 className="h-9 gap-2 px-3 aria-disabled:pointer-events-none aria-disabled:opacity-50"
                 aria-label="Save character"
+                aria-keyshortcuts={
+                  activeCharacter && hasUnsavedChanges ? desktopShortcutAriaKey('s') : undefined
+                }
                 disabled={!activeCharacter}
                 aria-disabled={activeCharacter && !hasUnsavedChanges ? true : undefined}
                 tabIndex={hasUnsavedChanges ? undefined : -1}

@@ -42,6 +42,7 @@ import {
 } from '@/hooks/data/useGameData'
 import { useAnchoredHintPosition } from '@/hooks/ui/useAnchoredHintPosition'
 import { useAsyncAction } from '@/hooks/ui/useAsyncAction'
+import { desktopShortcutAriaKey, useDesktopShortcut } from '@/hooks/ui/useDesktopShortcut'
 import { getBundledFileUrl } from '@/lib/assetUrls'
 import { getOriginEditionLabel } from '@/lib/calculations/originSystem'
 import {
@@ -126,6 +127,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
   const [contentOpen, setContentOpen] = useState(false)
   const customizeButton = useRef<HTMLButtonElement>(null)
   const previewViewport = useRef<HTMLDivElement>(null)
+  const previewAction = useRef<HTMLButtonElement>(null)
   const [generated, setGenerated] = useState<{
     bytes: Uint8Array
     truncatedFields: string[]
@@ -384,6 +386,13 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
     toast.info('Character sheet PDF download started.')
   }
 
+  const canExportWithShortcut = !!viewModel && !isGenerating && !isSaving
+  const exportShortcut = canExportWithShortcut ? desktopShortcutAriaKey('p') : undefined
+  useDesktopShortcut('p', canExportWithShortcut, () => {
+    if (pdfBytes) handleDownload()
+    else previewAction.current?.focus()
+  })
+
   if (!character) {
     return <NoCharCard icon={<FilePdf weight="duotone" />} noun="generate a character sheet PDF" />
   }
@@ -480,6 +489,7 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
             type="button"
             size="sm"
             onClick={handleDownload}
+            aria-keyshortcuts={pdfBytes ? exportShortcut : undefined}
             disabled={isGenerating || !pdfBytes}
             aria-disabled={isSaving || undefined}
             aria-busy={isSaving || undefined}
@@ -555,7 +565,14 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
                   <p className="text-sm font-semibold">Preview could not be generated</p>
                   <p className="text-sm text-muted-foreground">{errorMessage}</p>
                 </div>
-                <Button type="button" variant="outline" size="sm" onClick={handleGenerate}>
+                <Button
+                  ref={previewAction}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleGenerate}
+                  aria-keyshortcuts={exportShortcut}
+                >
                   Try again
                 </Button>
               </div>
@@ -571,7 +588,14 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
                   Preview and export your character sheet as a PDF. Customize PDF controls content
                   and descriptions; Optional pages lets you choose extra pages.
                 </p>
-                <Button type="button" size="sm" onClick={handleGenerate} className="mt-4 gap-1.5">
+                <Button
+                  ref={previewAction}
+                  type="button"
+                  size="sm"
+                  onClick={handleGenerate}
+                  aria-keyshortcuts={exportShortcut}
+                  className="mt-4 gap-1.5"
+                >
                   <ArrowsClockwise className="size-4" />
                   Generate preview
                 </Button>
