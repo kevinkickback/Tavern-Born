@@ -1,5 +1,4 @@
 import { useCallback, useLayoutEffect, useMemo, useRef } from 'react'
-import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
@@ -34,6 +33,7 @@ import type { ChoiceDomain, ChoiceRecord, ProvenanceLedger } from '@/lib/provena
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { emptyProvenance } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 import type { Feat5e, GameData, Spell5e } from '@/types/5etools'
 import type { AsiChoice, Character, FeatOptionSelections } from '@/types/character'
 
@@ -263,7 +263,10 @@ export function useFeatProvenanceMutations(
           throw new RangeError('The feat choices could not be applied to the draft.')
         return true
       } catch (error) {
-        toast.info(error instanceof Error ? error.message : 'The feat choices could not be saved.')
+        toast.info(
+          error instanceof Error ? error.message : 'The feat choices could not be saved.',
+          { history: { title: 'The feat choices could not be saved.' } },
+        )
         return false
       }
     },

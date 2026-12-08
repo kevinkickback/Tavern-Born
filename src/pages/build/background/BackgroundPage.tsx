@@ -1,7 +1,6 @@
 import { Scroll, Star } from '@phosphor-icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { toast } from 'sonner'
 import { AbilityBonusAlternatives } from '@/components/character/AbilityBonusAlternatives'
 import { BackgroundAbilityBonusPanel } from '@/components/character/AbilityBonusPanels'
 import {
@@ -74,6 +73,7 @@ import { BuildBackgroundDetailsPanel } from '@/pages/build/background/components
 import { getBackgroundProficiencyDetails } from '@/pages/build/background/model/data'
 import { useBackgroundStartingEquipment } from '@/pages/build/background/model/useBackgroundStartingEquipment'
 import { useCharacterStore } from '@/store/characterStore'
+import { toast } from '@/store/notificationToast'
 
 export function BuildBackgroundPage() {
   const [searchParams] = useSearchParams()
@@ -265,7 +265,10 @@ export function BuildBackgroundPage() {
         sameOwner ? bgEquipmentItemChoices : undefined,
       )
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'The background could not be selected.')
+      toast.error(
+        error instanceof Error ? error.message : 'The background could not be selected.',
+        { history: { title: 'The background could not be selected.' } },
+      )
     }
   }
 

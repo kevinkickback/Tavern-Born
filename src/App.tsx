@@ -1,10 +1,10 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { HashRouter, Link, Navigate, Outlet, Route, Routes } from 'react-router-dom'
-import { Toaster, toast } from 'sonner'
 import { reportCharacterSaveError } from '@/components/character/characterSaveFeedback'
 import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { AppLoadingOverlay } from '@/components/layout/AppLoadingOverlay'
+import { AppToaster } from '@/components/layout/AppToaster'
 import { RequireActiveCharacter } from '@/components/layout/RequireActiveCharacter'
 import { DataSourceStartupModal } from '@/components/settings/DataSourceStartupModal'
 import {
@@ -29,8 +29,8 @@ import { CompendiumRoute, preloadCompendium } from '@/pages/compendium/Compendiu
 import { applyUiScale, useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
-
-const TOAST_VIEWPORT_OFFSET = { bottom: '3rem' }
+import { useNotificationStore } from '@/store/notificationStore'
+import { toast } from '@/store/notificationToast'
 
 const ChangelogModal = lazy(() =>
   import('@/components/updates/ChangelogModal').then(({ ChangelogModal }) => ({
@@ -202,6 +202,11 @@ function App() {
   const themeAppearance = useAppPreferencesStore((s) => s.themeAppearance)
   const uiScale = useAppPreferencesStore((s) => s.uiScale)
   const choosingRecoverySource = useGameDataStore((s) => s.remoteStartup === 'setup')
+  const gameDataFallback = useGameDataStore(({ cacheStatus }) =>
+    cacheStatus === 'session-srd' || cacheStatus === 'remote-cache' ? cacheStatus : null,
+  )
+  const isStartupRecovering = useGameDataStore((s) => s.isStartupRecovering)
+  const reportedGameDataFallback = useRef<typeof gameDataFallback>(null)
 
   const [updateData, setUpdateData] = useState<{
     version: string
@@ -230,6 +235,17 @@ function App() {
   )
   const canOpenStartupDialogs = initialRouteReady && startupComplete
   const finishStartup = useCallback(() => setStartupComplete(true), [])
+
+  useEffect(() => {
+    if (
+      !canOpenStartupDialogs ||
+      isStartupRecovering ||
+      gameDataFallback === reportedGameDataFallback.current
+    )
+      return
+    reportedGameDataFallback.current = gameDataFallback
+    if (gameDataFallback) useNotificationStore.getState().recordGameDataFallback(gameDataFallback)
+  }, [canOpenStartupDialogs, gameDataFallback, isStartupRecovering])
 
   useEffect(() => {
     if (startupComplete) return
@@ -274,8 +290,9 @@ function App() {
   useEffect(() => {
     if (!canOpenStartupDialogs || !deferredUpdateNotice || downloadedVersion) return
     const id = 'deferred-app-update-failure'
-    toast.error('Scheduled update could not be installed', {
+    toast.error('Scheduled update failed', {
       id,
+      history: false,
       description: deferredUpdateNotice,
       closeButton: true,
       duration: 10000,
@@ -299,17 +316,25 @@ function App() {
     if (!api?.onUpdateAvailable) return
     let subscribed = true
     let updateToast: ReturnType<typeof toast.info> | undefined
+    let offeredVersion: string | undefined
+    const unsubscribeChecking = api.onUpdateChecking?.(() => {
+      offeredVersion = undefined
+    })
     const unsubscribeAvailable = api.onUpdateAvailable((data) => {
       setUpdateData(data)
       setHasAppUpdate(true)
+      if (offeredVersion === data.version) return
+      offeredVersion = data.version
       if (updateToast !== undefined) toast.dismiss(updateToast)
       updateToast = toast.info(`Update v${data.version} available`, {
+        history: { key: `app-update:${data.version}` },
         action: { label: 'View', onClick: openAppUpdate },
         duration: 8000,
       })
     })
     const unsubscribeUnavailable = api.onUpdateNotAvailable?.(() => {
       setHasAppUpdate(false)
+      offeredVersion = undefined
       if (updateToast !== undefined) toast.dismiss(updateToast)
       updateToast = undefined
     })
@@ -323,11 +348,14 @@ function App() {
         if (!subscribed) return
         const failure = status.deferredInstallFailure
         if (failure) {
-          setDeferredUpdateNotice(
+          const message =
             failure.reason === 'package'
               ? `The downloaded installer for v${failure.version} is missing or could not be used.`
-              : `Tavern Born could not finish the scheduled update to v${failure.version}.`,
-          )
+              : `Tavern Born could not finish the scheduled update to v${failure.version}.`
+          setDeferredUpdateNotice(message)
+          useNotificationStore
+            .getState()
+            .recordScheduledUpdateFailure(`${failure.version}:${failure.reason}`, message)
         }
         if (status.status !== 'downloaded' || !status.version) return
         if (status.error) {
@@ -342,6 +370,7 @@ function App() {
       .catch(() => undefined)
     return () => {
       subscribed = false
+      unsubscribeChecking?.()
       unsubscribeAvailable()
       unsubscribeUnavailable?.()
       unsubscribeDownloaded?.()
@@ -408,11 +437,7 @@ function App() {
               <Route path="*" element={workspaceRoute} />
             </Routes>
           </AppLayout>
-          <Toaster
-            position="bottom-right"
-            offset={TOAST_VIEWPORT_OFFSET}
-            mobileOffset={TOAST_VIEWPORT_OFFSET}
-          />
+          <AppToaster />
           {(canOpenStartupDialogs || choosingRecoverySource) && <DataSourceStartupModal />}
           <AppLoadingOverlay
             initialRoutePending={!initialRouteReady}

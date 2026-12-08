@@ -1,5 +1,4 @@
 import { useCallback } from 'react'
-import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import {
@@ -34,6 +33,7 @@ import {
 } from '@/lib/character/managedClassSpellIdentity'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 import type { Character, SpellProfile } from '@/types/character'
 import type { ManagedClassSpellChoice } from '@/types/classCasting'
 import { useSpellProvenanceMutations } from './useSpellProvenanceMutations'
@@ -105,7 +105,10 @@ export function useSpellProfileMutations(spellProfiles: SpellProfile[]) {
               captureIndependentSpellHistory(result.spellHistoryChanges),
             )
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'The spell change could not be saved.')
+        toast.error(
+          error instanceof Error ? error.message : 'The spell change could not be saved.',
+          { history: { title: 'The spell change could not be saved.' } },
+        )
       }
     },
     [character, calculation, editingStore, sourceData],
@@ -134,7 +137,9 @@ export function useSpellProfileMutations(spellProfiles: SpellProfile[]) {
     try {
       finishClassSpellChoices([{ slot: choice.slot, expected: choice }])
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'The spell change could not be saved.')
+      toast.error(error instanceof Error ? error.message : 'The spell change could not be saved.', {
+        history: { title: 'The spell change could not be saved.' },
+      })
     }
   }
   const togglePrepared = (profileId: string, reference: string) => {
@@ -160,7 +165,10 @@ export function useSpellProfileMutations(spellProfiles: SpellProfile[]) {
           },
         ])
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'The spell change could not be saved.')
+        toast.error(
+          error instanceof Error ? error.message : 'The spell change could not be saved.',
+          { history: { title: 'The spell change could not be saved.' } },
+        )
       }
       return
     }
@@ -193,7 +201,10 @@ export function useSpellProfileMutations(spellProfiles: SpellProfile[]) {
       try {
         finishClassSpellChoices([{ slot: choice.slot, expected: choice }])
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'The spell change could not be saved.')
+        toast.error(
+          error instanceof Error ? error.message : 'The spell change could not be saved.',
+          { history: { title: 'The spell change could not be saved.' } },
+        )
       }
       return
     }

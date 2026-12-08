@@ -1,6 +1,5 @@
 import { Plus, SlidersHorizontal, Trash } from '@phosphor-icons/react'
 import { useId, useMemo, useState } from 'react'
-import { toast } from 'sonner'
 import { MechanicsList, MechanicsRow } from '@/components/character/MechanicsList'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -21,6 +20,7 @@ import {
   upsertManualEffectCommand,
 } from '@/lib/character/commands/effectCommands'
 import { useCharacterStore } from '@/store/characterStore'
+import { toast } from '@/store/notificationToast'
 import type { CharacterEffect, NumericEffectOperation, NumericEffectTarget } from '@/types/effects'
 
 type ManualTargetKind = NumericEffectTarget['kind']

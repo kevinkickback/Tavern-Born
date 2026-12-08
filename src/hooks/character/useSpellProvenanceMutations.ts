@@ -1,5 +1,4 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { filterCharacterGameData } from '@/lib/5etools/filterGameData'
 import { getCachedCharacterCalculationContext } from '@/lib/calculations/cachedCharacterCalculationContext'
@@ -12,6 +11,7 @@ import {
 } from '@/lib/character/commands/managedClassSpellCommands'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 
 export interface ManagedSpellConfirmation {
   consequences: string[]
@@ -88,6 +88,7 @@ export function useSpellProvenanceMutations() {
             } catch (error) {
               toast.error(
                 error instanceof Error ? error.message : 'The spell change could not be saved.',
+                { history: { title: 'The spell change could not be saved.' } },
               )
             }
           },

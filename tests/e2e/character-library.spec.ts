@@ -156,7 +156,7 @@ test('secondary sidebar stays collapsed across workspaces and reloads', async ({
   const filter = sidebar.getByRole('button', { name: '5.5e (2024) 0' })
   await filter.click()
   const content = page.locator('main').locator('..')
-  const status = page.getByRole('status', { name: 'Application status' })
+  const status = page.getByTestId('app-status-bar')
   const sidebarWidth = (await sidebar.boundingBox())!.width
   const openContent = (await content.boundingBox())!
   const openStatus = (await status.boundingBox())!
@@ -379,7 +379,94 @@ test('character deletion persists and its confirmation can be skipped and restor
     await expect(skipWarning).not.toBeChecked()
     await skipWarning.check()
     await dialog.getByRole('button', { name: 'Delete character' }).click()
-    await expect(page.getByText('Character deleted')).toBeVisible()
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Character deleted' })
+    const bell = page.getByRole('button', { name: /^Notifications(?:, new activity)?$/ })
+    await expect(toast).toBeVisible()
+    const countdown = toast.locator('[data-app-toast-countdown]')
+    await expect(countdown).toHaveCSS('animation-duration', '4s')
+    await toast.hover()
+    await expect(countdown).toHaveCSS('animation-play-state', 'paused')
+    await bell.hover()
+    await expect(countdown).toHaveCSS('animation-play-state', 'running')
+    await page.keyboard.press('Alt+t')
+    await expect(page.locator('[data-sonner-toaster]')).toBeFocused()
+    await expect(countdown).toHaveCSS('animation-play-state', 'paused')
+    await page.keyboard.press('Escape')
+    await expect(countdown).toHaveCSS('animation-play-state', 'running')
+    await page.keyboard.press('Alt+t')
+    const closeToast = toast.getByRole('button', { name: 'Close toast' })
+    await closeToast.focus()
+    await expect(closeToast).toBeFocused()
+    await expect(countdown).toHaveCSS('animation-play-state', 'paused')
+    await page.keyboard.press('Escape')
+    await expect(countdown).toHaveCSS('animation-play-state', 'running')
+    await bell.focus()
+    await expect(bell).toHaveAccessibleName('Notifications, new activity')
+    const dot = bell.locator('[data-notification-dot]')
+    await expect(dot).toBeVisible()
+    await expect
+      .poll(async () => {
+        const [frameBox, bellBox] = await Promise.all([
+          main.locator('..').boundingBox(),
+          bell.boundingBox(),
+        ])
+        if (!frameBox || !bellBox) return Number.POSITIVE_INFINITY
+        return Math.abs(frameBox.x + frameBox.width - bellBox.x - bellBox.width)
+      })
+      .toBeLessThan(2)
+    const bellBox = await bell.boundingBox()
+    const gameDataBox = await page.getByTestId('game-data-status').boundingBox()
+    expect(gameDataBox?.x).toBeLessThan(bellBox?.x ?? 0)
+    await expect(page.getByRole('complementary', { name: 'Characters navigation' })).toBeVisible()
+    const sidebarBox = await page
+      .getByRole('complementary', { name: 'Characters navigation' })
+      .boundingBox()
+    const toastBox = await toast.boundingBox()
+    expect(toastBox?.x).toBeGreaterThan((sidebarBox?.x ?? 0) + (sidebarBox?.width ?? 0))
+    expect((toastBox?.x ?? 0) + (toastBox?.width ?? 0)).toBeGreaterThan(bellBox?.x ?? 0)
+    await bell.click()
+    await expect(bell).toHaveAccessibleName('Notifications')
+    await expect(dot).toHaveCount(0)
+    const history = page.getByRole('dialog', { name: 'Notifications', exact: true })
+    let edgeCheck: { right: number; bottom: number; onTop: boolean } | null = null
+    await expect
+      .poll(async () => {
+        edgeCheck =
+          (await history.evaluate((panel) => {
+            const toast = [...document.querySelectorAll('[data-sonner-toast]')].find((item) =>
+              item.textContent?.includes('Character deleted'),
+            )
+            if (!toast) return null
+            const panelRect = panel.getBoundingClientRect()
+            const toastRect = toast.getBoundingClientRect()
+            const left = Math.max(panelRect.left, toastRect.left)
+            const right = Math.min(panelRect.right, toastRect.right)
+            const top = Math.max(panelRect.top, toastRect.top)
+            const bottom = Math.min(panelRect.bottom, toastRect.bottom)
+            return {
+              right: Math.round(panelRect.right - toastRect.right),
+              bottom: Math.round(panelRect.bottom - toastRect.bottom),
+              onTop:
+                left < right &&
+                top < bottom &&
+                panel.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)),
+            }
+          })) ?? edgeCheck
+        return edgeCheck
+      })
+      .toEqual({ right: 0, bottom: 0, onTop: true })
+    const deletion = history.getByRole('listitem').filter({ hasText: 'Character deleted' })
+    await expect(deletion).toHaveCount(1)
+    await expect(deletion.getByRole('button')).toHaveCount(1)
+    await expect(
+      deletion.getByRole('button', {
+        name: 'Delete notification: Character deleted',
+        exact: true,
+      }),
+    ).toBeVisible()
+    await expect(toast).toBeHidden({ timeout: 7000 })
+    await expect(deletion).toBeVisible()
+    await page.keyboard.press('Escape')
     await expect(main.getByText('Bravo Mage')).toHaveCount(0)
     await expect(main.getByText('Alpha Hero').first()).toBeVisible()
 
@@ -541,6 +628,18 @@ test('malformed and schema-invalid imports show distinct errors without changing
 
   await expect(page.getByText('Alpha Hero').first()).toBeVisible()
   await expect(page.getByText('Bravo Mage').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Notifications, new activity', exact: true }).click()
+  const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
+  const failedImports = notifications.getByRole('button', {
+    name: 'Details: Character import',
+    exact: true,
+  })
+  await expect(failedImports).toHaveCount(2)
+  await expect(notifications).not.toContainText('0 imported · 1 failed')
+  await failedImports.last().click()
+  await expect(page.getByRole('region', { name: 'Notification details' })).toContainText(
+    'malformed.tbc',
+  )
   const persisted = (await readPersistedCharacters(page)) as Array<{ id?: string }>
   expect(persisted.map((character) => character.id).sort()).toEqual([
     'library-alpha',
@@ -569,16 +668,94 @@ test('exports and restores a complete library backup with collision-safe identit
 
   const chooserEvent = page.waitForEvent('filechooser')
   await page.getByRole('button', { name: 'Import' }).first().click()
-  await (await chooserEvent).setFiles({
-    name: download.suggestedFilename(),
-    mimeType: 'application/json',
-    buffer: Buffer.from(JSON.stringify(backup)),
-  })
-  const dialog = page.getByRole('dialog', { name: 'Character import results' })
-  await expect(dialog).toContainText('2 imported · 0 failed')
+  await (await chooserEvent).setFiles([
+    {
+      name: download.suggestedFilename(),
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(backup)),
+    },
+    {
+      name: 'invalid-characters.tbclib',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          ...backup,
+          characters: Array.from({ length: 30 }, (_, index) => ({ name: `Invalid ${index + 1}` })),
+        }),
+      ),
+    },
+  ])
+  const dialog = page.getByRole('dialog', { name: 'Character import' })
+  await expect(dialog).toContainText('2 imported · 30 failed')
   await expect(dialog).toContainText('renamed to avoid a name collision')
   await expect(dialog).toContainText('assigned a new ID')
   await dialog.getByRole('button', { name: 'Done' }).click()
+  await expect(page.getByRole('button', { name: 'Import', exact: true }).first()).toBeFocused()
+
+  await page.setViewportSize({ width: 760, height: 540 })
+  for (let index = 0; index < 8; index++) {
+    const failedChooser = page.waitForEvent('filechooser')
+    await page.getByRole('button', { name: 'Import', exact: true }).first().click()
+    await (await failedChooser).setFiles({
+      name: 'broken.tbc',
+      mimeType: 'application/json',
+      buffer: Buffer.from('{broken'),
+    })
+  }
+  await page.getByRole('button', { name: 'Collapse secondary sidebar', exact: true }).click()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'App Updates' })).toBeVisible()
+  const bell = page.getByRole('button', { name: /^Notifications(?:, new activity)?$/ })
+  await bell.press('Enter')
+  const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
+  await expect(notifications).toBeInViewport({ ratio: 1 })
+  await expect(notifications.getByRole('heading', { name: 'Notifications' })).toBeFocused()
+  const importRows = notifications.getByRole('listitem').filter({ hasText: 'Character import' })
+  await expect(importRows).toHaveCount(9)
+  await expect(notifications).not.toContainText('2 imported · 30 failed')
+  const panelHeight = (await notifications.boundingBox())!.height
+  const recent = notifications.getByRole('region', { name: 'Recent notifications' })
+  const importResult = importRows
+    .last()
+    .getByRole('button', { name: 'Details: Character import', exact: true })
+  await expect(importResult).toHaveText('')
+  await recent.press('End')
+  await expect.poll(() => recent.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+  await importResult.press('Enter')
+  const details = page.getByRole('dialog', { name: 'Character import' })
+  const report = details.getByRole('region', { name: 'Notification details' })
+  await expect(details.getByRole('heading', { name: 'Character import' })).toBeFocused()
+  await expect.poll(() => report.evaluate((element) => element.scrollTop)).toBe(0)
+  await expect(details).toContainText('Alpha Hero (Imported)')
+  await expect(details).toContainText('assigned a new ID')
+  await report.press('End')
+  await expect.poll(() => report.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
+  await details.getByRole('button', { name: 'Back to notifications' }).press('Enter')
+  await expect(importResult).toBeFocused()
+  await importRows
+    .first()
+    .getByRole('button', { name: 'Details: Character import', exact: true })
+    .click()
+  await expect(details).toContainText('0 imported · 1 failed')
+  await expect.poll(async () => (await details.boundingBox())?.height).toBeCloseTo(panelHeight, 0)
+  await details.getByRole('button', { name: 'Back to notifications' }).press('Enter')
+  await importRows
+    .first()
+    .getByRole('button', { name: 'Delete notification: Character import' })
+    .click()
+  await expect(importRows).toHaveCount(8)
+  await expect(
+    importRows.first().getByRole('button', { name: 'Delete notification: Character import' }),
+  ).toBeFocused()
+  await notifications.getByRole('button', { name: 'Clear all' }).press('Space')
+  await expect(notifications.getByRole('status')).toHaveText('No notifications yet.')
+  await expect(notifications.getByRole('button', { name: 'Clear all' })).toBeDisabled()
+  await expect
+    .poll(async () => (await notifications.boundingBox())?.height)
+    .toBeCloseTo(panelHeight, 0)
+  await page.keyboard.press('Escape')
+  await expect(bell).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Expand secondary sidebar' })).toBeInViewport()
 
   await expect
     .poll(async () => {
@@ -591,6 +768,11 @@ test('exports and restores a complete library backup with collision-safe identit
       return characters.map((character) => character.name).sort()
     })
     .toEqual(['Alpha Hero', 'Alpha Hero (Imported)', 'Bravo Mage', 'Bravo Mage (Imported)'])
+
+  await page.reload()
+  await ensureStartupPromptResolved(page, 'e2e-library-seed')
+  await bell.click()
+  await expect(notifications).toContainText('No notifications yet.')
 })
 
 test('startup downloads all incompatible originals in one library backup', async ({ page }) => {

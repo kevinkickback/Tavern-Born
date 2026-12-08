@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -18,6 +17,7 @@ import {
 } from '@/lib/character/pactWeapons'
 import { renderEntriesToText } from '@/lib/entryText'
 import { useCharacterStore } from '@/store/characterStore'
+import { toast } from '@/store/notificationToast'
 import type { Character, PactWeaponSelection } from '@/types/character'
 
 type PactOwner = ReturnType<typeof getCurrentPactWeaponOwners>[number]
@@ -52,7 +52,9 @@ function PactWeaponControl({
       )
       setEdit(undefined)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'The pact weapon could not be saved.')
+      toast.error(error instanceof Error ? error.message : 'The pact weapon could not be saved.', {
+        history: { title: 'The pact weapon could not be saved.' },
+      })
     }
   }
   const confirm = () => {

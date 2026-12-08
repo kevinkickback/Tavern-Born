@@ -1,6 +1,5 @@
 import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { Button } from '@/components/ui/button'
 import {
@@ -18,6 +17,7 @@ import {
 } from '@/store/characterEditingContext'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 import type { Character } from '@/types/character'
 
 export interface EditorProps {

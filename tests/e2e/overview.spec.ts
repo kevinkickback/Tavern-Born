@@ -439,14 +439,75 @@ test('Overview loads live character details and saves level changes', async ({ p
   await page.keyboard.press('Escape')
   await page.getByRole('link', { name: 'Class', exact: true }).click()
   const selectedClass = page.getByRole('region', { name: 'Selected class' })
+  const levelToasts = page
+    .locator('[data-sonner-toast]')
+    .filter({ hasText: /^Fighter is now level/ })
+  const firstGainTime = Date.now()
+  for (const [level, elapsed] of [
+    [4, 0],
+    [5, 3_000],
+    [6, 7_000],
+  ]) {
+    await page.clock.setFixedTime(new Date(firstGainTime + elapsed))
+    await selectedClass.getByRole('button', { name: 'Add a level to Fighter' }).click()
+    await expect(selectedClass.getByRole('status', { name: 'Class level' })).toHaveText(
+      `Level ${level}`,
+    )
+    await expect(levelToasts).toHaveText(`Fighter is now level ${level}.`)
+  }
+  await expect(levelToasts).toHaveCount(0, { timeout: 7_000 })
   await selectedClass.getByRole('button', { name: 'Add a level to Fighter' }).click()
-  await expect(selectedClass.getByRole('status', { name: 'Class level' })).toHaveText('Level 4')
+  await expect(levelToasts).toHaveText('Fighter is now level 7.')
+  const bell = page.getByRole('button', { name: /^Notifications(?:, new activity)?$/ })
+  await bell.press('Enter')
+  const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
+  const classGroup = notifications.getByRole('button', {
+    name: 'View grouped notifications: Class level gains',
+    exact: true,
+  })
+  await expect(classGroup).toHaveText('')
+  await expect(notifications).toContainText('4 notifications')
+  await expect(notifications.getByRole('heading', { name: 'Notifications' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(notifications.getByRole('button', { name: 'Clear all' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(notifications.getByRole('button', { name: 'Close notifications' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(notifications.getByRole('region', { name: 'Recent notifications' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(classGroup).toBeFocused()
+  await page.keyboard.press('Space')
+  const results = page.getByRole('dialog', { name: 'Class level gains', exact: true })
+  await expect(results.getByRole('heading', { name: 'Class level gains' })).toBeFocused()
+  const backToNotifications = results.getByRole('button', { name: 'Back to notifications' })
+  await page.keyboard.press('Tab')
+  await expect(backToNotifications).toBeFocused()
+  await expect(results.getByRole('listitem')).toHaveCount(4)
+  await results
+    .getByRole('button', { name: 'Delete notification: Fighter is now level 5.' })
+    .press('Enter')
+  await expect(results.getByRole('listitem')).toHaveCount(3)
+  await expect(
+    results.getByRole('button', { name: 'Delete notification: Fighter is now level 4.' }),
+  ).toBeFocused()
+  await backToNotifications.press('Enter')
+  await expect(classGroup).toBeFocused()
+  await notifications
+    .getByRole('button', { name: 'Delete group: Class level gains' })
+    .press('Enter')
+  await expect(notifications).toContainText('No notifications yet.')
+  await page.keyboard.press('Escape')
+  await expect(bell).toBeFocused()
   await page.getByRole('link', { name: /^Overview\b/ }).click()
   await expect(page.getByTestId('character-save-status')).toHaveText('Unsaved changes')
 
   const portrait = summary.getByRole('img', { name: `${actor.name} portrait`, exact: true })
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect(page.getByTestId('character-save-status')).toHaveText('Character saved')
+  await expect(
+    page.locator('[data-sonner-toast]').filter({ hasText: 'Character saved' }),
+  ).toHaveCount(0)
+  await expect(bell).toHaveAccessibleName('Notifications')
   await page.reload()
   await selectCharacterFromHome(page, actor.name)
   await expect(portrait).toHaveAttribute('src', /placeholder_char_card\.jpg$/)

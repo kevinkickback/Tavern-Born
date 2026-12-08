@@ -1,5 +1,4 @@
 import { Backpack } from '@phosphor-icons/react'
-import { toast } from 'sonner'
 import { GenericEquipmentSelect } from '@/components/character/GenericEquipmentSelect'
 import { GameContent } from '@/components/editor/GameContent'
 import { Button } from '@/components/ui/button'
@@ -14,6 +13,7 @@ import {
   type ResolvedEquipmentBlock,
 } from '@/lib/5etools/startingEquipment'
 import { resolveRecursiveEntity } from '@/lib/renderer/recursiveTooltip'
+import { toast } from '@/store/notificationToast'
 import type { StartingEquipmentItemChoices, StartingItemReference } from '@/types/character'
 
 interface StartingEquipmentBlocksProps {
@@ -111,7 +111,9 @@ export function StartingEquipmentBlocks({
     try {
       onBlockChange(index, value)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'The package could not be applied.')
+      toast.error(error instanceof Error ? error.message : 'The package could not be applied.', {
+        history: { title: 'The package could not be applied.' },
+      })
     }
   }
   return (
@@ -127,6 +129,7 @@ export function StartingEquipmentBlocks({
             } catch (error) {
               toast.error(
                 error instanceof Error ? error.message : 'The package could not be applied.',
+                { history: { title: 'The package could not be applied.' } },
               )
             }
           }}

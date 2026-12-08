@@ -120,7 +120,7 @@ test('import -> edit portrait -> save -> reload persists character changes', asy
   await fileChooser.setFiles(fixturePath)
 
   await expect(page.getByText('Character imported successfully', { exact: true })).toBeVisible()
-  await expect(page.getByRole('dialog', { name: 'Character import results' })).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: 'Character import' })).toHaveCount(0)
   const missingRules = page.getByRole('dialog', {
     name: 'Additional content unavailable',
     exact: true,

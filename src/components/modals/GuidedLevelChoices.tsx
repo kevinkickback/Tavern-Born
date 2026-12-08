@@ -1,6 +1,5 @@
 import { MagicWand, Star } from '@phosphor-icons/react'
 import { useLayoutEffect, useMemo, useState } from 'react'
-import { toast } from 'sonner'
 import { useChoiceDetails } from '@/components/character/ChoiceDetails'
 import {
   CreatorChoicePill,
@@ -63,6 +62,7 @@ import { useClassSpellChoiceController } from '@/pages/build/class/hooks/useClas
 import { getCreatorClassSpellStatus } from '@/pages/build/class/model/creatorClassSpellStatus'
 import { classSpellPickerLabel, isEarnedSpellChoice } from '@/pages/build/class/model/levelsUtils'
 import { getClassChoiceGainCount } from '@/pages/build/class/model/pageUtils'
+import { toast } from '@/store/notificationToast'
 import type { OptionalFeatureLike } from '@/types/5etools'
 import type { Character, CharacterClassEntry } from '@/types/character'
 import { FeatOptionsModal } from './FeatOptionsModal'
@@ -320,7 +320,10 @@ export function GuidedLevelChoices({
                   try {
                     casting.finishClassSpellChoices([{ slot, expected: choice }])
                   } catch (error) {
-                    toast.error(error instanceof Error ? error.message : 'Could not remove spell.')
+                    toast.error(
+                      error instanceof Error ? error.message : 'Could not remove spell.',
+                      { history: { title: 'Could not remove spell.' } },
+                    )
                   }
                 },
               }

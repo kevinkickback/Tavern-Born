@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { useChoiceDetails } from '@/components/character/ChoiceDetails'
 import {
   CreatorChoicePill,
@@ -23,6 +22,7 @@ import {
   selectSubclass,
 } from '@/lib/character/commands/classCommands'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
+import { toast } from '@/store/notificationToast'
 import type { Class5e, Subclass5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 
@@ -108,7 +108,9 @@ export function CreatorClassChoices({
         )
       setPickerOpen(false)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'The subclass could not be selected.')
+      toast.error(error instanceof Error ? error.message : 'The subclass could not be selected.', {
+        history: { title: 'The subclass could not be selected.' },
+      })
     }
   }
 

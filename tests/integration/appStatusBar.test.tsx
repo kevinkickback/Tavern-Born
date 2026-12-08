@@ -8,6 +8,8 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { useNotificationStore } from '@/store/notificationStore'
+import { toast } from '@/store/notificationToast'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
 
@@ -33,8 +35,141 @@ describe('application status bar', () => {
 
   afterEach(() => {
     cleanup()
+    useNotificationStore.getState().clear()
     vi.clearAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  test('keeps a retained description in details while the history row shows a title and date', async () => {
+    useNotificationStore.getState().recordToast({
+      severity: 'warning',
+      title: 'Character backup exported',
+      description: 'The backup exceeds the import limit.',
+    })
+    render(<AppStatusBar />)
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Notifications, new activity' }))
+    const history = screen.getByRole('dialog', { name: 'Notifications' })
+    expect(history.querySelector('time')?.dateTime).toBeTruthy()
+    expect(history.textContent).not.toContain('The backup exceeds the import limit.')
+
+    await user.click(screen.getByRole('button', { name: 'Details: Character backup exported' }))
+    expect(screen.getByRole('region', { name: 'Notification details' }).textContent).toContain(
+      'The backup exceeds the import limit.',
+    )
+  })
+
+  test('acknowledges new history on open and keeps the accessible bell name in sync with the dot', async () => {
+    const user = userEvent.setup()
+    const { recordToast } = useNotificationStore.getState()
+    const available = { key: 'update-v2', title: 'Update available', severity: 'info' as const }
+    render(<AppStatusBar />)
+    const bell = screen.getByRole('button', { name: 'Notifications' })
+    const dot = () => bell.querySelector('[data-notification-dot]')
+    expect(dot()).toBeNull()
+    await act(() => {
+      toast.info('Transient progress completed', { history: false })
+    })
+    expect(dot()).toBeNull()
+
+    await act(() => recordToast(available))
+    expect(screen.getByRole('button', { name: 'Notifications, new activity' })).toBe(bell)
+    expect(dot()?.getAttribute('aria-hidden')).toBe('true')
+
+    bell.focus()
+    await user.keyboard('{Enter}')
+    const history = screen.getByRole('dialog', { name: 'Notifications' })
+    expect(history.textContent).toContain('Update available')
+    expect(screen.getByRole('button', { name: 'Notifications' })).toBe(bell)
+    expect(dot()).toBeNull()
+
+    await act(() => recordToast({ severity: 'success', title: 'Character saved' }))
+    expect(history.textContent).toContain('Character saved')
+    expect(dot()).toBeNull()
+    await user.keyboard('{Escape}')
+    expect(dot()).toBeNull()
+
+    await act(() => recordToast(available))
+    expect(dot()).toBeNull()
+    await act(() => recordToast({ ...available, title: 'Update ready' }))
+    expect(screen.getByRole('button', { name: 'Notifications, new activity' })).toBe(bell)
+    expect(dot()).not.toBeNull()
+  })
+
+  test('keeps keyboard focus after the last group member is removed and a new notice arrives', async () => {
+    const user = userEvent.setup()
+    const { recordToast } = useNotificationStore.getState()
+    const group = { key: 'class-level-up:hero', title: 'Class level gains' }
+    recordToast({ severity: 'success', title: 'Fighter is now level 2.', group })
+    recordToast({ severity: 'success', title: 'Fighter is now level 3.', group })
+    render(<AppStatusBar />)
+
+    await user.click(screen.getByRole('button', { name: 'Notifications, new activity' }))
+    await user.click(
+      screen.getByRole('button', { name: 'View grouped notifications: Class level gains' }),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Delete notification: Fighter is now level 3.' }),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Delete notification: Fighter is now level 2.' }),
+    )
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Notifications' }))
+    await user.tab()
+    const close = screen.getByRole('button', { name: 'Close notifications' })
+    expect(document.activeElement).toBe(close)
+
+    await act(() => recordToast({ severity: 'info', title: 'Game data updated' }))
+    expect(
+      screen.getByRole('button', { name: 'Delete notification: Game data updated' }),
+    ).toBeTruthy()
+    expect(document.activeElement).toBe(close)
+  })
+
+  test('returns focus to the remaining notice when a group no longer needs an info button', async () => {
+    const user = userEvent.setup()
+    const { recordToast } = useNotificationStore.getState()
+    const group = { key: 'class-level-up:hero', title: 'Class level gains' }
+    recordToast({ severity: 'success', title: 'Fighter is now level 2.', group })
+    recordToast({ severity: 'success', title: 'Fighter is now level 3.', group })
+    render(<AppStatusBar />)
+
+    await user.click(screen.getByRole('button', { name: 'Notifications, new activity' }))
+    await user.click(
+      screen.getByRole('button', { name: 'View grouped notifications: Class level gains' }),
+    )
+    await user.click(
+      screen.getByRole('button', { name: 'Delete notification: Fighter is now level 3.' }),
+    )
+    await user.click(screen.getByRole('button', { name: 'Back to notifications' }))
+
+    expect(
+      screen.queryByRole('button', { name: /^View grouped notifications|^Details/ }),
+    ).toBeNull()
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Delete notification: Fighter is now level 2.' }),
+    )
+  })
+
+  test('keeps focus in the center when incoming notices evict a focused action', async () => {
+    const user = userEvent.setup()
+    const { recordToast } = useNotificationStore.getState()
+    const group = { key: 'class-level-up:hero', title: 'Class level gains' }
+    recordToast({ severity: 'success', title: 'Fighter is now level 2.', group })
+    recordToast({ severity: 'success', title: 'Fighter is now level 3.', group })
+    for (let index = 1; index <= 28; index++) {
+      recordToast({ severity: 'info', title: `Catalog notice ${index}` })
+    }
+    render(<AppStatusBar />)
+
+    await user.click(screen.getByRole('button', { name: 'Notifications, new activity' }))
+    screen.getByRole('button', { name: 'View grouped notifications: Class level gains' }).focus()
+    await act(() => recordToast({ severity: 'info', title: 'Game data updated' }))
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Delete notification: Fighter is now level 3.' }),
+    )
+    await act(() => recordToast({ severity: 'info', title: 'Update available' }))
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Notifications' }))
   })
 
   test.each(['local', 'remote'] as const)('labels %s content in the same status slot', (type) => {
@@ -287,7 +422,7 @@ describe('application status bar', () => {
     expect(screen.queryByRole('button', { name: 'Restore additional content' })).toBeNull()
   })
 
-  test('shows active-character save state', () => {
+  test('keeps character and game data status alongside the Notifications button', () => {
     const character = makeCharacterFixture({ name: 'Aelar' })
     useCharacterStore.setState({
       characters: [character],
@@ -297,6 +432,10 @@ describe('application status bar', () => {
 
     render(<AppStatusBar />)
 
-    expect(screen.getByTestId('character-save-status').textContent).toBe('Character saved')
+    expect(screen.getByRole('status', { name: 'Character save status' }).textContent).toBe(
+      'Character saved',
+    )
+    expect(screen.getByRole('status', { name: 'Game data status' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Notifications' })).toBeTruthy()
   })
 })

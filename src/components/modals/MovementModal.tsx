@@ -1,6 +1,5 @@
 import { Lightning, Plus, Trash } from '@phosphor-icons/react'
 import { type ReactNode, useEffect, useId, useMemo, useState } from 'react'
-import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -24,6 +23,7 @@ import { useMovement } from '@/hooks/character/useMovement'
 import { formatEffectiveMovement } from '@/lib/calculations/movement'
 import { capitalizeLabel } from '@/lib/displayLabels'
 import { cn } from '@/lib/utils'
+import { toast } from '@/store/notificationToast'
 import type { MovementAdjustment, MovementMode } from '@/types/character'
 
 interface MovementModalProps {

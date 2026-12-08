@@ -9,7 +9,6 @@ import {
   Warning,
 } from '@phosphor-icons/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { PdfCanvasPreview } from '@/components/PdfCanvasPreview'
 import { CharacterSheetAttribution } from '@/components/pdf/CharacterSheetAttribution'
 import { SheetContentDialog } from '@/components/pdf/SheetContentDialog'
@@ -75,6 +74,7 @@ import {
   writeSheetExportPreferences,
 } from '@/lib/storage/sheetExportPreferences'
 import { useCharacterStore } from '@/store/characterStore'
+import { toast } from '@/store/notificationToast'
 import { NoCharCard } from './_shared'
 
 const EMPTY_PAGE_CHOICES: CharacterSheetPageOptions = {}

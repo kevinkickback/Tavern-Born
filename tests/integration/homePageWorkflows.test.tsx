@@ -22,6 +22,7 @@ import { HomePage } from '@/pages/HomePage'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { useNotificationStore } from '@/store/notificationStore'
 import { characterPersistenceSchema } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeClassFixture, makeGameDataFixture } from '../fixtures/gameDataFixtures'
@@ -103,6 +104,13 @@ const libraryActions = {
   duplicateCharacter: useCharacterStore.getState().duplicateCharacter,
   importCharacters: useCharacterStore.getState().importCharacters,
   dismissUnsupportedCharacters: useCharacterStore.getState().dismissUnsupportedCharacters,
+}
+
+function importReportRows() {
+  const report = screen.getByRole('region', { name: 'Import details' })
+  return within(report)
+    .getAllByRole('listitem')
+    .map((row) => row.textContent)
 }
 
 function mockDynamicFileInput() {
@@ -315,7 +323,7 @@ describe('home page integration workflows', () => {
     await act(() => {
       rejectDelete(new Error('Storage unavailable'))
     })
-    expect(toast.error).toHaveBeenCalledWith('Storage unavailable')
+    expect(toast.error).toHaveBeenCalledWith('Storage unavailable', expect.any(Object))
     expect(screen.getByText('Delete character?')).toBeTruthy()
     expect(useCharacterStore.getState().characters).toEqual([first])
     expect(useAppPreferencesStore.getState().favoriteCharacterIds).toEqual([first.id])
@@ -323,7 +331,7 @@ describe('home page integration workflows', () => {
     await user.click(screen.getByRole('button', { name: 'Delete character' }))
     await waitFor(() => expect(screen.queryByText('Delete character?')).toBeNull())
     expect(deletion).toHaveBeenCalledTimes(2)
-    expect(toast.success).toHaveBeenCalledWith('Character deleted')
+    expect(toast.success).toHaveBeenCalledWith('Character deleted', expect.any(Object))
     expect(useCharacterStore.getState().characters).toEqual([])
     expect(useAppPreferencesStore.getState().favoriteCharacterIds).toEqual([])
     expect(isConfirmationDismissed('delete-character')).toBe(true)
@@ -374,11 +382,11 @@ describe('home page integration workflows', () => {
     await act(() => {
       rejectDuplicate(new Error('Storage unavailable'))
     })
-    expect(toast.error).toHaveBeenCalledWith('Storage unavailable')
+    expect(toast.error).toHaveBeenCalledWith('Storage unavailable', expect.any(Object))
     expect(screen.queryByRole('status')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'duplicate-first' }))
     await waitFor(() => expect(useCharacterStore.getState().characters).toHaveLength(2))
-    expect(toast.success).toHaveBeenCalledWith('Character duplicated')
+    expect(toast.success).toHaveBeenCalledWith('Character duplicated', expect.any(Object))
   })
 
   test('shows empty-state actions when there are no characters', async () => {
@@ -504,9 +512,10 @@ describe('home page integration workflows', () => {
 
     const downloadButton = screen.getByRole('button', { name: 'Download backup' })
     await user.click(downloadButton)
-    expect(toast.error).toHaveBeenCalledWith('Could not export the character backup.', {
-      description: 'Download unavailable',
-    })
+    expect(toast.error).toHaveBeenCalledWith(
+      'Could not export the character backup.',
+      expect.objectContaining({ description: 'Download unavailable' }),
+    )
     expect(toast.success).not.toHaveBeenCalled()
     expect(toast.warning).not.toHaveBeenCalled()
     expect(downloadLinks).toHaveLength(0)
@@ -554,7 +563,9 @@ describe('home page integration workflows', () => {
     expect(screen.getByRole('alertdialog')).toBeTruthy()
     expect(useCharacterStore.getState().unsupportedCharacters).toEqual([unsupported])
     await act(async () => rejectWrite(new Error('Storage unavailable')))
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Storage unavailable'))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith('Storage unavailable', expect.any(Object)),
+    )
     expect(
       (screen.getByRole('button', { name: 'Download backup' }) as HTMLButtonElement).disabled,
     ).toBe(false)
@@ -1058,13 +1069,17 @@ describe('home page integration workflows', () => {
     )
     expect(toast.success).not.toHaveBeenCalled()
     await act(async () => completeSave(true))
-    expect(toast.success).toHaveBeenCalledWith('Character exported successfully')
+    expect(toast.success).toHaveBeenCalledWith(
+      'Character exported successfully',
+      expect.any(Object),
+    )
     await user.click(exportButton)
     expect(toast.success).toHaveBeenCalledTimes(1)
     await user.click(exportButton)
-    expect(toast.error).toHaveBeenCalledWith('Could not export the character.', {
-      description: 'Disk unavailable',
-    })
+    expect(toast.error).toHaveBeenCalledWith(
+      'Could not export the character.',
+      expect.objectContaining({ description: 'Disk unavailable' }),
+    )
   })
 
   test('downloads the saved library or selected characters in the browser without a completion toast', async () => {
@@ -1125,7 +1140,7 @@ describe('home page integration workflows', () => {
     expect(JSON.parse(text)).toMatchObject({ version: 1, characters: [first, second] })
     expect(toast.success).not.toHaveBeenCalled()
     await act(async () => completeSave(true))
-    expect(toast.success).toHaveBeenCalledWith('2 characters exported')
+    expect(toast.success).toHaveBeenCalledWith('2 characters exported', expect.any(Object))
 
     await user.click(screen.getByRole('button', { name: 'Select multiple' }))
     await user.click(screen.getByRole('button', { name: 'select-first' }))
@@ -1135,12 +1150,12 @@ describe('home page integration workflows', () => {
     expect(toast.error).not.toHaveBeenCalled()
     await user.click(exportSelected)
     expect(toast.success).toHaveBeenCalledTimes(1)
-    expect(toast.error).toHaveBeenCalledWith('Disk unavailable')
+    expect(toast.error).toHaveBeenCalledWith('Disk unavailable', expect.any(Object))
     await user.click(exportSelected)
     expect(JSON.parse(saveCharacterFile.mock.calls[3][1])).toMatchObject({
       characters: [first],
     })
-    expect(toast.success).toHaveBeenCalledWith('1 character exported')
+    expect(toast.success).toHaveBeenCalledWith('1 character exported', expect.any(Object))
   })
 
   test('imports valid files despite failures and reports name and ID conflicts before checking saved content', async () => {
@@ -1189,7 +1204,9 @@ describe('home page integration workflows', () => {
     expect(screen.queryByText(/Valid characters were added/)).toBeNull()
     expect(screen.queryByText(/Some characters reference game content/)).toBeNull()
     expect(screen.queryByRole('dialog', { name: 'Additional content unavailable' })).toBeNull()
-    expect(screen.getByText(/broken.tbc: Could not parse JSON/)).toBeTruthy()
+    expect(importReportRows()).toContainEqual(
+      expect.stringMatching(/broken\.tbc: Could not parse JSON/),
+    )
   })
 
   test('imports a valid save without warning when game content cannot be checked', async () => {
@@ -1202,7 +1219,10 @@ describe('home page integration workflows', () => {
     await fileInput.onchange?.({ target: fileInput } as unknown as Event)
 
     expect(screen.queryByText(/Game content is not loaded/)).toBeNull()
-    expect(toast.success).toHaveBeenCalledWith('Character imported successfully')
+    expect(toast.success).toHaveBeenCalledWith(
+      'Character imported successfully',
+      expect.any(Object),
+    )
   })
 
   test('shows the assigned name and ID for a single import with collisions', async () => {
@@ -1222,9 +1242,14 @@ describe('home page integration workflows', () => {
     await fileInput.onchange?.({ target: fileInput } as unknown as Event)
 
     expect(await screen.findByText(/1 imported · 0 failed/)).toBeTruthy()
-    expect(screen.getByText(/Hero \(Imported\).*renamed to avoid a name collision/)).toBeTruthy()
+    expect(importReportRows()).toContainEqual(
+      expect.stringMatching(/Hero \(Imported\).*renamed to avoid a name collision/),
+    )
     expect(screen.getByText(/assigned a new ID/)).toBeTruthy()
-    expect(toast.success).not.toHaveBeenCalledWith('Character imported successfully')
+    expect(toast.success).not.toHaveBeenCalledWith(
+      'Character imported successfully',
+      expect.any(Object),
+    )
   })
 
   test('does not show a content warning when no backup entry was imported', async () => {
@@ -1264,9 +1289,21 @@ describe('home page integration workflows', () => {
     await fileInput.onchange?.({ target: fileInput } as unknown as Event)
 
     expect(await screen.findByText(/0 imported · 1 failed/)).toBeTruthy()
-    expect(screen.getByText(/party.tbclib · Valid: Storage full/)).toBeTruthy()
+    expect(importReportRows()).toContain('party.tbclib · Valid: Storage full')
     expect(screen.queryByText(/Game content is not loaded/)).toBeNull()
     expect(useCharacterStore.getState().characters).toHaveLength(0)
+    expect(useNotificationStore.getState().entries[0]).toMatchObject({
+      kind: 'character-import',
+      result: {
+        importedCount: 0,
+        failedCount: 1,
+        report: {
+          failures: [
+            { label: 'party.tbclib · Valid', reason: 'Could not read or save this entry.' },
+          ],
+        },
+      },
+    })
   })
 
   test('imports valid backup entries while showing individual validation failures', async () => {
@@ -1295,7 +1332,9 @@ describe('home page integration workflows', () => {
       'Valid',
     ])
     expect(await screen.findByText(/1 imported · 1 failed/)).toBeTruthy()
-    expect(screen.getByText(/party.tbclib · Invalid: Invalid character structure/)).toBeTruthy()
+    expect(importReportRows()).toContainEqual(
+      expect.stringMatching(/party\.tbclib · Invalid: Invalid character structure/),
+    )
     expect(screen.queryByText(/Game content is not loaded/)).toBeNull()
   })
 
@@ -1320,7 +1359,10 @@ describe('home page integration workflows', () => {
     await fileInput.onchange?.({ target: fileInput } as unknown as Event)
 
     expect(text).not.toHaveBeenCalled()
-    expect(toast.error).toHaveBeenCalledWith('Character file exceeds the 10MB safety limit.')
+    expect(toast.error).toHaveBeenCalledWith(
+      'Character file exceeds the 10MB safety limit.',
+      expect.any(Object),
+    )
   })
 
   test('rejects a current-version character with corrupted nested data and reports why', async () => {
@@ -1360,6 +1402,7 @@ describe('home page integration workflows', () => {
       expect.stringMatching(
         /Invalid character: Invalid character structure: proficiencies\.weapons\.0/,
       ),
+      expect.any(Object),
     )
   })
 })

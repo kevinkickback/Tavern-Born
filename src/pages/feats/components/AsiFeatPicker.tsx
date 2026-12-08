@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { toast } from 'sonner'
 import { FeatOptionsModal } from '@/components/modals/FeatOptionsModal'
 import { FeatSelectionModal } from '@/components/modals/FeatSelectionModal'
 import { useFilteredGameData } from '@/hooks/data/useFilteredGameData'
@@ -8,6 +7,7 @@ import { type FeatClassSlot, formatFeatClassSlot } from '@/lib/character/featCla
 import { useClassAsiFeatController } from '@/pages/build/class/hooks/useClassAsiFeatController'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 import type { Feat5e, Spell5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 

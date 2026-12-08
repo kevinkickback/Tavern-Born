@@ -63,7 +63,7 @@ describe('data source refresh feedback', () => {
     const alert = await screen.findByRole('alert')
     expect(within(alert).getByText('Source check failed')).toBeTruthy()
     expect(within(alert).getByText('The selected data folder is unavailable.')).toBeTruthy()
-    expect(toast.info).not.toHaveBeenCalledWith('Game data is up to date')
+    expect(toast.info).not.toHaveBeenCalledWith('Game data is up to date', expect.any(Object))
   })
 
   test('disables checks while the catalog is being applied', async () => {
@@ -119,8 +119,10 @@ describe('data source refresh feedback', () => {
     expect(screen.getByRole('button', { name: 'Check for updates' }).hasAttribute('disabled')).toBe(
       false,
     )
-    if (outcome === 'updated') expect(toast.info).toHaveBeenCalledWith('Game data ready for review')
-    if (outcome === 'unchanged') expect(toast.info).toHaveBeenCalledWith('Game data is up to date')
+    if (outcome === 'updated')
+      expect(toast.info).toHaveBeenCalledWith('Game data ready for review', expect.any(Object))
+    if (outcome === 'unchanged')
+      expect(toast.info).toHaveBeenCalledWith('Game data is up to date', expect.any(Object))
     if (outcome === 'failed') {
       const alert = screen.getByRole('alert')
       expect(within(alert).getByText(checkError)).toBeTruthy()
@@ -164,7 +166,10 @@ describe('data source refresh feedback', () => {
 
     await user.click(screen.getByRole('button', { name: 'Check for updates' }))
 
-    expect(toast.info).toHaveBeenCalledWith('Additional content ready to restore')
+    expect(toast.info).toHaveBeenCalledWith(
+      'Additional content ready to restore',
+      expect.any(Object),
+    )
     expect(screen.getByRole('button', { name: 'Restore additional content' })).toBeTruthy()
   })
 
@@ -218,9 +223,12 @@ describe('data source refresh feedback', () => {
 
     await waitFor(() => {
       expect(restoreBundledData).toHaveBeenCalledTimes(1)
-      expect(toast.success).toHaveBeenCalledWith('Additional content removed', {
-        description: 'The included 2014 and 2024 SRD rules remain ready to use.',
-      })
+      expect(toast.success).toHaveBeenCalledWith(
+        'Additional content removed',
+        expect.objectContaining({
+          description: 'The included 2014 and 2024 SRD rules remain ready to use.',
+        }),
+      )
       expect(onSourceLoaded).toHaveBeenCalledTimes(1)
     })
   })

@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useLocation } from 'react-router-dom'
 import { AboutPanel } from '@/components/settings/AboutPanel'
 import { AppearancePanel } from '@/components/settings/AppearancePanel'
@@ -10,16 +10,24 @@ import { getSettingsSection } from '@/lib/navigation/settingsNavigation'
 export function SettingsPage({ pendingUpdate, deferredUpdateNotice }: GeneralPanelProps) {
   const location = useLocation()
   const activePanel = getSettingsSection(location.search)
+  const dataRegion = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (location.hash === '#game-data-update') {
-      document.getElementById('game-data-update')?.focus()
+    if (activePanel.id === 'data' && location.hash === '#game-data-update') {
+      const target = document.getElementById('game-data-update') ?? dataRegion.current
+      target?.focus()
     }
-  }, [location])
+  }, [activePanel.id, location])
 
   return (
     <WorkspacePage>
-      <WorkspaceBody key={activePanel.id} role="region" aria-label={activePanel.label}>
+      <WorkspaceBody
+        key={activePanel.id}
+        role="region"
+        aria-label={activePanel.label}
+        ref={activePanel.id === 'data' ? dataRegion : undefined}
+        tabIndex={activePanel.id === 'data' ? -1 : undefined}
+      >
         <div className="mx-auto w-full max-w-4xl px-6 py-5">
           {activePanel.id === 'general' && (
             <GeneralPanel
