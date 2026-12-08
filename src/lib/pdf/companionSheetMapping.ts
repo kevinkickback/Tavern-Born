@@ -75,6 +75,7 @@ export function mapCompanionSheet(
     'burrowing speed': data.movement.burrow ?? '',
     'Attacks.3': data.attacks,
     'Feats & Traits': data.traits,
+    personality: data.notes,
   }
   const checkboxFields: Record<string, boolean> = {}
   data.abilities.forEach((ability, index) => {

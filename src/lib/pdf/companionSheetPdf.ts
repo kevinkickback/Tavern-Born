@@ -51,7 +51,10 @@ export async function createCompanionSheetDocument(
       const name = field.getName()
       field.disableReadOnly()
       if (field instanceof PDFTextField) {
-        const value = clean(mapping.textFields[name] ?? '')
+        const text = mapping.textFields[name] ?? ''
+        const personalText = name === 'companion name' || name === 'personality'
+        // Keep player text in the editable field, even when the template font lacks a glyph.
+        const value = personalText ? text : clean(text)
         field.disableRichFormatting()
         field.removeMaxLength()
         const multiline =
@@ -76,15 +79,26 @@ export async function createCompanionSheetDocument(
           min: multiline ? 9 : 6,
           max: multiline ? 10 : rect.height < 12 ? 8 : 12,
           multiline,
+          splitLongWords: name === 'personality',
+          preWrap: name === 'personality',
         })
         if (value && (fitted.truncated || candidate !== value)) {
-          const label = name.startsWith('Attacks.')
-            ? 'Attack details'
-            : name.startsWith('companion.')
-              ? 'Companion identity'
-              : name
+          const label =
+            name === 'personality'
+              ? 'Companion notes'
+              : name === 'companion name'
+                ? 'Companion name'
+                : name.startsWith('Attacks.')
+                  ? 'Attack details'
+                  : name.startsWith('companion.')
+                    ? 'Companion identity'
+                    : name
           onTextTruncated?.(`Companion ${index + 1}: ${label}`)
-          onOverflow?.(`Companion ${index + 1}: ${label}`, value, `${prefix}${name}`)
+          onOverflow?.(
+            `${companion.name || `Companion ${index + 1}`}: ${label}`,
+            value,
+            `${prefix}${name}`,
+          )
         }
         field.setText(fitted.text)
         field.setFontSize(fitted.fontSize)

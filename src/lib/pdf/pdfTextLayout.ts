@@ -5,6 +5,7 @@ export interface PdfTextBounds {
   max: number
   multiline?: boolean
   preWrap?: boolean
+  splitLongWords?: boolean
 }
 
 /** Match PDF word boundaries using a binary search, avoiding quadratic paragraph scanning. */
@@ -14,6 +15,7 @@ function wrapPdfText(
   size: number,
   width: number,
   maxLines = Infinity,
+  splitLongWords = false,
 ): string[] {
   const lines: string[] = []
   for (const paragraph of value.replace(/\r\n?/g, '\n').split('\n')) {
@@ -38,7 +40,23 @@ function wrapPdfText(
           low = middle + 1
         } else high = middle - 1
       }
-      const end = ends[best < 0 ? first : best]
+      let end = ends[best < 0 ? first : best]
+      if (best < 0 && splitLongWords) {
+        // A pasted URL or a language without word spacing can be wider than the column.
+        // Find its longest printable prefix so pagination can still use the other lines.
+        let low = start + 1
+        let high = end
+        while (low < high) {
+          const middle = Math.ceil((low + high) / 2)
+          if (font.widthOfTextAtSize(paragraph.slice(start, middle), size) < width) low = middle
+          else high = middle - 1
+        }
+        end = low
+        // Keep supplementary Unicode characters intact when splitting UTF-16 strings.
+        if (/[\uDC00-\uDFFF]/.test(paragraph[end] ?? '')) {
+          end = end === start + 1 ? end + 1 : end - 1
+        }
+      }
       lines.push(paragraph.slice(start, end))
       if (lines.length >= maxLines) return lines
       start = end
@@ -74,7 +92,14 @@ export function fitPdfText(
       continue
     }
     const capacity = capacityAt(size)
-    const lines = wrapPdfText(value, font, size, availableWidth, capacity + 1)
+    const lines = wrapPdfText(
+      value,
+      font,
+      size,
+      availableWidth,
+      capacity + 1,
+      bounds.splitLongWords,
+    )
     if (
       lines.length <= capacity &&
       lines.every((line) => font.widthOfTextAtSize(line, size) < availableWidth)
@@ -88,7 +113,14 @@ export function fitPdfText(
     }
   }
   const capacity = Math.max(1, capacityAt(bounds.min))
-  const lines = wrapPdfText(value, font, bounds.min, availableWidth, capacity + 1)
+  const lines = wrapPdfText(
+    value,
+    font,
+    bounds.min,
+    availableWidth,
+    capacity + 1,
+    bounds.splitLongWords,
+  )
   const shorten = (text: string, force = false) => {
     if (!force && font.widthOfTextAtSize(text, bounds.min) < availableWidth) return text
     let low = 0

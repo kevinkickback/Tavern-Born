@@ -147,6 +147,11 @@ export interface CharacterClassChoiceSelection {
   selected: CharacterClassChoiceOption[]
 }
 
+export interface CharacterCompanionDetails {
+  name?: string
+  notes?: string
+}
+
 export interface MysticDisciplineReplacement {
   classLevel: number
   choiceId: string
@@ -275,6 +280,8 @@ export interface Character {
 
   /** Structured choices owned by a source-qualified class feature or progression. */
   classChoiceSelections?: CharacterClassChoiceSelection[]
+  /** Personalization keyed by the exact earned choice, owner and creature or form. */
+  companionDetails?: Record<string, CharacterCompanionDetails>
 
   /** One optional known-discipline replacement per recorded Mystic level gain. */
   mysticDisciplineReplacements?: MysticDisciplineReplacement[]

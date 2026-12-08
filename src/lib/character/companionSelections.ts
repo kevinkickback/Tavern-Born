@@ -192,6 +192,7 @@ export function getCompanionSelectionStates(
   character: Character,
   classes: readonly Class5e[],
   catalogs?: ClassChoiceFeatureCatalogs,
+  { includeUnavailableAdoptions = false } = {},
 ): CompanionSelectionState[] {
   const selections = character.classChoiceSelections ?? []
   const saved = selections.filter((row) => row.kind === 'creature')
@@ -221,19 +222,19 @@ export function getCompanionSelectionStates(
           selectionOwnerKey(selection))
     )
       return []
+    let unavailableAdoption = false
     if (rule) {
       const identity = optionalClassOwner(rule.owner)
       if (activity.suppressed(identity, rule.target)) return []
-      if (
-        rule.featureSource === 'TCE' &&
-        !activity.states.some(
+      if (rule.featureSource === 'TCE') {
+        const adoption = activity.states.find(
           (row) =>
             row.root.target === rule.target &&
-            JSON.stringify(row.root.owner) === JSON.stringify(identity) &&
-            row.state === 'active',
+            JSON.stringify(row.root.owner) === JSON.stringify(identity),
         )
-      )
-        return []
+        unavailableAdoption = includeUnavailableAdoptions && adoption?.state === 'unavailable'
+        if (adoption?.state !== 'active' && !unavailableAdoption) return []
+      }
     }
     const current = classes.filter((row) => findClassReference(owner, [row]))
     const cls = current.length === 1 && !current[0].sourceIdentityConflict ? current[0] : undefined
@@ -261,7 +262,7 @@ export function getCompanionSelectionStates(
       candidate && rule && catalogs && cls && subclass && !subclass.sourceIdentityConflict
         ? getCurrentDeclaration(candidate, rule, cls, subclass, catalogs)
         : undefined
-    const choice = !rule || declaration ? candidate : undefined
+    const choice = !unavailableAdoption && (!rule || declaration) ? candidate : undefined
     if (!choice && !rule && !isCompanionFamilyOption(selected)) return []
     const family =
       choice && catalogs && isCompanionFamilyOption(selected)

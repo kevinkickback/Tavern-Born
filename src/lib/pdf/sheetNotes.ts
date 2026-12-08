@@ -54,7 +54,7 @@ export async function appendSheetNotes(
           font,
           column.width - NOTES_RIGHT_GUTTER,
           column.height,
-          { min: 9, max: 9, multiline: true, preWrap: true },
+          { min: 9, max: 9, multiline: true, preWrap: true, splitLongWords: true },
           column.border,
         )
       let low = 0

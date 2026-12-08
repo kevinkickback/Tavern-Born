@@ -1,101 +1,20 @@
-import { buildCreatureChoiceSummary, buildCreatureStatBlock } from '@/lib/5etools/creatureStatBlock'
 import { ABILITY_FULL_TO_ABBREV } from '@/lib/calculations/abilityNames'
 import type { AbilityName } from '@/lib/calculations/abilityScores'
-import {
-  getNumericCreatureArmorClass,
-  scaleClassicCompanion,
-} from '@/lib/calculations/classicCompanion'
 import { ALL_SKILLS, getSkillAbility } from '@/lib/calculations/skills'
+import { getCompanionStats } from '@/lib/character/companionStats'
 import { renderEntriesToText } from '@/lib/entryText'
 import type { CharacterSheetViewModel } from './characterSheetViewModel'
 
-/** Shared companion values for the bundled form and Tavern Born supplements. */
 export function getCompanionSheetValues(
   viewModel: CharacterSheetViewModel,
   companion = viewModel.companions[0],
 ) {
-  const classicLevel = companion?.classicRangerLevel
-  const baseCreature = companion?.creature
-  const creature =
-    baseCreature && classicLevel
-      ? scaleClassicCompanion(baseCreature, classicLevel, viewModel.proficiencyBonus)
-      : baseCreature
-  const stat = creature ? buildCreatureStatBlock(creature) : undefined
-  const summary = creature ? buildCreatureChoiceSummary(creature) : undefined
-  const classEntry = viewModel.character.classProgression.find(
-    (entry) =>
-      entry.name === companion?.className &&
-      (!companion.classSource || entry.source === companion.classSource),
-  )
-  const armorFormula =
-    /^(\d+)\s*(?:\+|plus)\s*(PB|your (strength|dexterity|constitution|intelligence|wisdom|charisma) modifier)$/iu.exec(
-      (summary?.armorClass ?? '').replace(/\s*\(natural armor\)$/iu, ''),
-    )
-  const numericArmorClass = getNumericCreatureArmorClass(creature?.ac?.[0])
-  const armorClass =
-    numericArmorClass !== undefined
-      ? String(numericArmorClass)
-      : armorFormula
-        ? String(
-            Number(armorFormula[1]) +
-              (armorFormula[2].toUpperCase() === 'PB'
-                ? viewModel.proficiencyBonus
-                : viewModel.abilityModifiers[armorFormula[3].toLowerCase() as AbilityName]),
-          )
-        : (summary?.armorClass.match(/^\d+$/u)?.[0] ?? '')
-  const hpFormula =
-    /^(\d+)\s*(?:\+|plus)\s*(?:your (strength|dexterity|constitution|intelligence|wisdom|charisma) modifier\s*(?:\+|plus)\s*)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten) times your (\w+) level\b/iu.exec(
-      creature?.hp?.special ?? '',
-    )
-  const numberWords = [
-    'zero',
-    'one',
-    'two',
-    'three',
-    'four',
-    'five',
-    'six',
-    'seven',
-    'eight',
-    'nine',
-    'ten',
-  ]
-  const multiplier = hpFormula
-    ? Number(hpFormula[3]) || numberWords.indexOf(hpFormula[3].toLowerCase())
-    : 0
-  const hpModifier = hpFormula?.[2]
-    ? viewModel.abilityModifiers[hpFormula[2].toLowerCase() as AbilityName]
-    : 0
-  const maxHp =
-    creature?.hp?.average != null
-      ? String(creature.hp.average)
-      : hpFormula && classEntry?.name.toLowerCase() === hpFormula[4].toLowerCase() && multiplier > 0
-        ? String(Number(hpFormula[1]) + hpModifier + multiplier * classEntry.levels)
-        : ''
-  const walkSpeed = creature?.speed?.walk
-  const speed = typeof walkSpeed === 'number' ? `${walkSpeed} ft.` : (summary?.speed ?? '')
-  const proficiency = /^equals your (?:proficiency )?bonus$/iu.test(String(creature?.pbNote ?? ''))
-    ? `+${viewModel.proficiencyBonus}`
-    : (stat?.proficiencyBonus ?? '')
-  const spellAttackBonus = viewModel.spellcastingDetails.find(
-    (detail) => detail.className === classEntry?.name && detail.classSource === classEntry?.source,
-  )?.spellAttackBonus
-  const dice = /Hit Dice \[d(\d+)s\] equal to your (\w+) level/iu.exec(creature?.hp?.special ?? '')
-  const hitDice =
-    dice && classEntry?.name.toLowerCase() === dice[2].toLowerCase()
-      ? `${classEntry.levels}d${dice[1]}`
-      : (creature?.hp?.formula ?? '')
-  return {
-    creature,
-    stat,
-    summary,
-    armorClass,
-    maxHp,
-    speed,
-    proficiency,
-    spellAttackBonus,
-    hitDice,
-  }
+  return getCompanionStats(companion, {
+    classProgression: viewModel.character.classProgression,
+    proficiencyBonus: viewModel.proficiencyBonus,
+    abilityModifiers: viewModel.abilityModifiers,
+    spellcastingDetails: viewModel.spellcastingDetails,
+  })
 }
 
 export function renderCompanionEntries(entries: readonly unknown[] | undefined): string {
@@ -220,6 +139,7 @@ export function buildCompanionSheetData(
     `${section.title.toUpperCase()}\n${renderCompanionEntries([...section.intro, ...section.entries])}`
   return {
     name: companion.name,
+    notes: companion.notes ?? '',
     creature: creature?.name ?? companion.name,
     boundTo: companion.name ? vm.character.name : '',
     size: summary?.sizes.join('/') ?? '',

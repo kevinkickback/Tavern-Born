@@ -85,7 +85,7 @@ import {
   isSameFeatOptionSource,
   isSameGrantSource,
 } from '@/lib/character/commands/featCommandIdentity'
-import { getCompanionSelectionStates } from '@/lib/character/companionSelections'
+import { getCompanionRows } from '@/lib/character/companionDetails'
 import { isDeclaredRevisedInvocationOption } from '@/lib/character/declaredInvocationPrerequisites'
 import { getEffectiveClassChoiceFeatureRoutes } from '@/lib/character/effectiveClassChoiceFeatures'
 import { getCurrentEldritchAdepts } from '@/lib/character/eldritchAdept'
@@ -272,6 +272,8 @@ export interface CharacterSheetViewModel {
   magicItems: Equipment[]
   companions: Array<{
     name: string
+    baseName?: string
+    notes?: string
     source?: string
     className?: string
     classSource?: string
@@ -1487,23 +1489,26 @@ export function projectCharacterSheetViewModel(
     description: item.description?.trim() || descriptions.get(item) || '',
   }))
   const companionCatalogs = primaryLookups.classChoiceFeatureCatalogs
-  const companions = getCompanionSelectionStates(
+  const companions: CharacterSheetViewModel['companions'] = getCompanionRows(
     character,
     companionCatalogs?.classes ?? calculationContext.classChoices.classes,
     companionCatalogs,
-  ).flatMap(({ creature, selection, classicRangerLevel, family }) =>
-    creature
-      ? [
-          {
-            name: family?.family.name ?? creature.name,
-            source: family?.source.source ?? creature.source,
-            className: selection.className,
-            classSource: selection.classSource,
-            creature,
-            classicRangerLevel,
-          },
-        ]
-      : [],
+  ).flatMap(
+    ({ creature, name, baseName, notes, source, className, classSource, classicRangerLevel }) =>
+      creature
+        ? [
+            {
+              name,
+              baseName,
+              notes,
+              source,
+              className,
+              classSource,
+              creature,
+              classicRangerLevel,
+            },
+          ]
+        : [],
   )
   const drake = getRangerCompanion(character, companionCatalogs)
   if (drake) companions.push({ ...drake, classicRangerLevel: undefined })

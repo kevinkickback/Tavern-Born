@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { Link } from 'react-router-dom'
 import { AdditionalContentBadge } from '@/components/character/AdditionalContentBadge'
 import { ManualAdjustments } from '@/components/character/ManualAdjustments'
 import { useCharacterReadiness } from '@/hooks/character/useCharacterReadiness'
@@ -9,6 +10,8 @@ import {
   characterUsesContentOutsideCatalog,
   getCachedGameDataAvailabilityIndex,
 } from '@/lib/character/additionalContentAvailability'
+import { getCompanionRows } from '@/lib/character/companionDetails'
+import { companionDetailsPath } from '@/lib/navigation/companionNavigation'
 import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import { getImplicitSource } from '@/lib/sourcePresets'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -28,6 +31,15 @@ export function OverviewSections({
   skillChecks: SkillsState
 }) {
   const readiness = useCharacterReadiness(character, true)
+  const companions = useMemo(() => {
+    const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
+    return getCompanionRows(
+      character,
+      catalogs?.classes ?? calculation.classChoices.classes,
+      catalogs,
+      { includeUnavailableAdoptions: true },
+    ).filter((row) => row.beastMaster)
+  }, [character, calculation])
   const gameData = useGameDataStore((state) => state.gameData)
   const usingIncludedSrd = useGameDataStore(
     (state) => !!state.sessionBundledSource || state.dataSourceConfig?.type === 'bundled',
@@ -73,6 +85,23 @@ export function OverviewSections({
       <div className="overview-panels overview-section-surface rounded-xl border border-border">
         {readiness && <OverviewAttention readiness={readiness} />}
         <ManualAdjustments />
+        {companions.length > 0 && (
+          <section aria-label="Companions" className="space-y-2 border-t border-border p-3">
+            <h2 className="font-display text-lg font-semibold">Companions</h2>
+            <ul className="flex flex-wrap gap-x-4 gap-y-2">
+              {companions.map((companion) => (
+                <li key={companion.id} className="min-w-0">
+                  <Link
+                    to={companionDetailsPath(character.id, companion.id)}
+                    className="wrap-anywhere font-medium text-primary underline-offset-4 hover:underline"
+                  >
+                    {companion.name}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
       <CharacterOverviewDetails
         calculation={calculation}

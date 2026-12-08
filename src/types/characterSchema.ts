@@ -80,6 +80,10 @@ import {
   getInvalidClassProficiencyPaths,
   getInvalidClassProficiencySelectionIds,
 } from '@/lib/schema/classProficiencyValidation'
+import {
+  COMPANION_NAME_MAX_LENGTH,
+  COMPANION_NOTES_MAX_LENGTH,
+} from '@/lib/schema/companionTextLimits'
 import { getInvalidFeatureOptionSelectionPaths } from '@/lib/schema/featureOptionValidation'
 import { getInvalidFixedProficiencyPaths } from '@/lib/schema/fixedProficiencyValidation'
 import {
@@ -2321,6 +2325,17 @@ export const characterSchema = z
     specialFeats: z.array(featSchema).optional(),
     classFeatChoices: z.array(classFeatChoiceSchema).optional(),
     classChoiceSelections: z.array(characterClassChoiceSelectionSchema).optional(),
+    companionDetails: z
+      .record(
+        z.string().startsWith('["'),
+        z
+          .strictObject({
+            name: z.string().trim().min(1).max(COMPANION_NAME_MAX_LENGTH).optional(),
+            notes: z.string().trim().min(1).max(COMPANION_NOTES_MAX_LENGTH).optional(),
+          })
+          .refine((entry) => entry.name !== undefined || entry.notes !== undefined),
+      )
+      .optional(),
     mysticDisciplineReplacements: z
       .array(
         z.strictObject({

@@ -368,7 +368,12 @@ export function mapCharacterSheet2014(viewModel: CharacterSheetViewModel): Chara
       .join('\n\n'),
     'P4.AScomp.Cnote.Left': companionStat
       ? [
-          `${companion?.name} (${companion?.source ?? 'unknown source'})`,
+          `${companion?.baseName ?? companion?.name} (${companion?.source ?? 'unknown source'})`,
+          ...(companionCreature &&
+          companion?.baseName &&
+          companionCreature.name !== companion.baseName
+            ? [`Form: ${companionCreature.name} (${companionCreature.source})`]
+            : []),
           ...(companionHitDice ? [`Hit Dice: ${companionHitDice}`] : []),
           ...(companionSummary?.armorClass && companionArmorClass !== companionSummary.armorClass
             ? [`Armor Class: ${companionSummary.armorClass}`]
@@ -376,6 +381,7 @@ export function mapCharacterSheet2014(viewModel: CharacterSheetViewModel): Chara
           ...(companionSummary?.speed && companionSummary.speed !== companionSpeed
             ? [`Speed: ${companionSummary.speed}`]
             : []),
+          ...(companion?.notes ? [`Notes: ${companion.notes}`, ''] : []),
           ...companionStat.core
             .filter((line) => line.label === 'Hit Points' && companionCreature?.hp?.average == null)
             .map((line) => `${line.label}: ${line.value}`),

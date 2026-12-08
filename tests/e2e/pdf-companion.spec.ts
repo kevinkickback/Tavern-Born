@@ -27,9 +27,16 @@ import {
   addRangerArchetypeGain,
   optionalDeclarationSources,
 } from '../fixtures/optionalClassDeclarationFixtures'
-import { ensureStartupPromptResolved, openCharacterFromHome, seedAppState } from './helpers/startup'
+import {
+  ensureStartupPromptResolved,
+  openCharacterFromHome,
+  readPersistedCharacters,
+  seedAppState,
+} from './helpers/startup'
 
-test('2014 MPMB export fills the active creature companion page', async ({ page }, testInfo) => {
+test('saves Beast Master companion edits and prints them in both companion forms', async ({
+  page,
+}, testInfo) => {
   test.setTimeout(60_000)
   test.skip(
     !fs.existsSync(path.resolve('data/bestiary/bestiary-tce.json')),
@@ -132,6 +139,36 @@ test('2014 MPMB export fills the active creature companion page', async ({ page 
   await page.reload()
   await ensureStartupPromptResolved(page, 'e2e-pdf-companion')
   await openCharacterFromHome(page, character.name)
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
+  const editorNav = page.getByRole('complementary', { name: 'Editor navigation' })
+  await editorNav.getByRole('link', { name: 'Companions', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Beast of the Land', exact: true })).toBeVisible()
+  await expect(page.getByRole('article')).toContainText(/Melee Weapon Attack:\s*\+4 to hit/)
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  const companionDialog = page.getByRole('dialog', { name: 'Edit companion' })
+  await companionDialog.getByLabel('Name', { exact: true }).fill('Sable')
+  await companionDialog.getByLabel('Notes', { exact: true }).fill('Waits by the old oak.')
+  await companionDialog.getByRole('button', { name: 'Apply changes' }).click()
+  await expect(page.getByRole('heading', { name: 'Sable', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+  const persistedDetails = async () => {
+    const characters = (await readPersistedCharacters(page)) as (typeof character)[]
+    const saved = characters.find((record) => record.id === character.id)
+    return saved ? Object.values(saved.companionDetails ?? {}) : undefined
+  }
+  await expect.poll(persistedDetails).toEqual([{ name: 'Sable', notes: 'Waits by the old oak.' }])
+  await page.goto('/')
+  await page.reload()
+  await ensureStartupPromptResolved(page, 'e2e-pdf-companion')
+  await openCharacterFromHome(page, character.name)
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
+  await page
+    .getByRole('region', { name: 'Companions' })
+    .getByRole('link', { name: 'Sable' })
+    .click()
+  await expect(page.getByRole('heading', { name: 'Sable', exact: true })).toBeVisible()
+  await expect(page.getByText('Waits by the old oak.', { exact: true })).toBeVisible()
+
   await page.getByRole('button', { name: 'Character Sheet' }).click()
   await page.getByRole('link', { name: 'MorePurpleMoreBetter' }).click()
   await expect(page.getByText('MorePurpleMoreBetter (2014)', { exact: true })).toBeVisible()
@@ -145,7 +182,10 @@ test('2014 MPMB export fills the active creature companion page', async ({ page 
   await download.saveAs(outputPath)
 
   const form = (await PDFDocument.load(fs.readFileSync(outputPath))).getForm()
-  expect(form.getTextField('P4.AScomp.Comp.Desc.Name').getText()).toBe('Beast of the Land')
+  expect(form.getTextField('P4.AScomp.Comp.Desc.Name').getText()).toBe('Sable')
+  const mpmbNotes = form.getTextField('P4.AScomp.Cnote.Left').getText()
+  expect(mpmbNotes).toContain('Beast of the Land (TCE)')
+  expect(mpmbNotes).toContain('Waits by the old oak.')
   expect(form.getTextField('P4.AScomp.Comp.Use.AC').getText()).toBe('15')
   expect(form.getTextField('P4.AScomp.Comp.Use.HP.Max').getText()).toBe('20')
   expect(form.getDropdown('P4.AScomp.Comp.Use.Attack.1.Weapon Selection').getSelected()).toEqual([
@@ -185,11 +225,31 @@ test('2014 MPMB export fills the active creature companion page', async ({ page 
   expect(officialForm.getFields().some((field) => field.getName().includes('Continuation'))).toBe(
     false,
   )
-  expect(officialForm.getTextField('Companion1__companion name').getText()).toBe(
-    'Beast of the Land',
+  expect(officialForm.getTextField('Companion1__companion name').getText()).toBe('Sable')
+  expect(officialForm.getTextField('Companion1__companion.0.0').getText()).toBe('Beast of the Land')
+  expect(officialForm.getTextField('Companion1__personality').getText()).toBe(
+    'Waits by the old oak.',
   )
   expect(officialForm.getTextField('Companion1__AC').getText()).toBe('15')
   expect(officialForm.getTextField('Companion1__MAX HP').getText()).toBe('20')
   expect(officialForm.getTextField('Companion1__Attacks.3').getText()).toContain('Maul')
   expect(officialForm.getTextField('P5.ASnotes.Notes.Left')).toBeDefined()
+
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
+  await editorNav.getByRole('link', { name: 'Companions', exact: true }).click()
+  await page.setViewportSize({ width: 520, height: 760 })
+  const roster = page.getByRole('navigation', { name: 'Companion roster' })
+  await roster.getByRole('link', { name: /Sable/ }).click()
+  await expect(page.getByRole('heading', { name: 'Sable', exact: true })).toBeFocused()
+  await page.getByRole('link', { name: 'Back to companions' }).click()
+  await expect(roster.getByRole('link', { name: /Sable/ })).toBeFocused()
+  await roster.getByRole('link', { name: /Sable/ }).click()
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
+  await companionDialog.getByLabel('Name', { exact: true }).clear()
+  await companionDialog.getByLabel('Notes', { exact: true }).clear()
+  await companionDialog.getByRole('button', { name: 'Apply changes' }).click()
+  await expect(page.getByRole('heading', { name: 'Beast of the Land', exact: true })).toBeVisible()
+  await expect(page.getByText('Waits by the old oak.', { exact: true })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+  await expect.poll(persistedDetails).toEqual([])
 })
