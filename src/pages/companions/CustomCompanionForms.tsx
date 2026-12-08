@@ -1,5 +1,5 @@
-import { Plus, Trash } from '@phosphor-icons/react'
-import { type FormEvent, type Ref, useId, useRef, useState } from 'react'
+import { Trash } from '@phosphor-icons/react'
+import { useRef, useState } from 'react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,16 +11,6 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -29,40 +19,19 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
-import { WorkspacePaneHeader } from '@/components/workspace/WorkspacePaneHeader'
-import { buildCreatureChoiceSummary } from '@/lib/5etools/creatureStatBlock'
-import { getNumericCreatureArmorClass } from '@/lib/calculations/classicCompanion'
 import { updateCompanionCover } from '@/lib/character/companionDetails'
-import { getCompanionPreset, getCompanionPresetOptions } from '@/lib/character/companionPresets'
-import type { CompanionCoverAssignment } from '@/lib/schema/companionCoverIds'
-import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
-import {
-  COMPANION_NAME_MAX_LENGTH,
-  COMPANION_NOTES_MAX_LENGTH,
-} from '@/lib/schema/companionTextLimits'
 import {
   CUSTOM_COMPANION_SIZES,
-  customCompanionSchema,
   getSelectableManualCompanionType,
-  MAX_CUSTOM_COMPANIONS,
   type ManualCompanionType,
   SELECTABLE_MANUAL_COMPANION_TYPES,
   type SelectableManualCompanionType,
 } from '@/lib/schema/customCompanionSchema'
-import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
-import type { CharacterCustomCompanion, OriginSystem } from '@/types/character'
-import { CompanionCoverOptions } from './CompanionCoverPicker'
-import { CompanionCoverPreview } from './CompanionCoverPreview'
-import { createCompanionCoverAssignment } from './companionCovers'
-import { useCompanionCoverDraft } from './useCompanionCoverDraft'
-import { useCompanionLiveField } from './useCompanionLiveField'
+import { useCharacterStore } from '@/store/characterStore'
+import type { CharacterCustomCompanion } from '@/types/character'
 
 type ManualCompanion = CharacterCustomCompanion
 type CharacterDraft = { characterId: string; session: symbol }
-type CustomSection = 'profile' | 'stats'
-type EditManualCompanion = (patch: Partial<Omit<ManualCompanion, 'id'>>) => boolean
-type ManualStat = 'armorClass' | 'maxHp' | 'walkingSpeed'
 
 function readCurrentCompanions(draft: CharacterDraft) {
   const state = useCharacterStore.getState()
@@ -72,31 +41,16 @@ function readCurrentCompanions(draft: CharacterDraft) {
   return state.activeCharacter.customCompanions ?? []
 }
 
-function applyCustomCompanions(
-  draft: CharacterDraft,
-  records: ManualCompanion[],
-  coverEdit?: { id: string; cover?: CompanionCoverAssignment },
-) {
+function removeCustomCompanion(draft: CharacterDraft, records: ManualCompanion[], id: string) {
   const state = useCharacterStore.getState()
   const before = state.activeCharacter
   if (state.editSession !== draft.session || before?.id !== draft.characterId) {
     return 'The character draft changed. Try again on the current character.'
   }
-  const updates = {
+  state.updateCharacter(draft.characterId, {
     customCompanions: records.length ? records : undefined,
-    ...(coverEdit && {
-      companionCovers: updateCompanionCover(
-        before.companionCovers,
-        `custom:${coverEdit.id}`,
-        coverEdit.cover,
-      ),
-    }),
-  }
-  if (coverEdit?.cover) {
-    const error = validateCharacterData({ ...before, ...updates })
-    if (error) return error
-  }
-  state.updateCharacter(draft.characterId, updates)
+    companionCovers: updateCompanionCover(before.companionCovers, `custom:${id}`),
+  })
   return useCharacterStore.getState().activeCharacter === before
     ? 'The companion changes couldn’t be applied.'
     : null
@@ -133,7 +87,7 @@ export function CompanionTypeField({
   )
 }
 
-function CompanionSizeField({
+export function CompanionSizeField({
   id,
   value,
   onChange,
@@ -161,402 +115,6 @@ function CompanionSizeField({
   )
 }
 
-function CustomProfileFields({
-  companion,
-  onEdit,
-}: {
-  companion: ManualCompanion
-  onEdit: EditManualCompanion
-}) {
-  const id = useId()
-  const name = useCompanionLiveField(companion.name, (value) => onEdit({ name: value }))
-  const notes = useCompanionLiveField(companion.notes ?? '', (value) =>
-    onEdit({ notes: value.trim() || undefined }),
-  )
-
-  return (
-    <>
-      <div className="companion-profile-identity">
-        <div className="space-y-2">
-          <Label htmlFor={`${id}-name`}>Name</Label>
-          <Input
-            id={`${id}-name`}
-            required
-            maxLength={COMPANION_NAME_MAX_LENGTH}
-            aria-describedby={name['aria-invalid'] ? `${id}-name-error` : undefined}
-            {...name}
-          />
-          {name['aria-invalid'] && (
-            <p id={`${id}-name-error`} className="text-sm text-destructive">
-              Enter a name.
-            </p>
-          )}
-        </div>
-        <CompanionSizeField
-          id={`${id}-size`}
-          value={companion.size}
-          onChange={(size) => onEdit({ size })}
-        />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor={`${id}-notes`}>Notes</Label>
-        <Textarea
-          id={`${id}-notes`}
-          className="companion-profile-notes"
-          maxLength={COMPANION_NOTES_MAX_LENGTH}
-          {...notes}
-        />
-      </div>
-    </>
-  )
-}
-
-function CustomStatField({
-  field,
-  label,
-  value,
-  baseline,
-  onEdit,
-}: {
-  field: ManualStat
-  label: string
-  value?: number
-  baseline?: number
-  onEdit: EditManualCompanion
-}) {
-  const id = useId()
-  const live = useCompanionLiveField(value?.toString() ?? '', (text) =>
-    onEdit({ [field]: text === '' ? undefined : Number(text) }),
-  )
-
-  return (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        name={field}
-        type="number"
-        min={0}
-        max={Number.MAX_SAFE_INTEGER}
-        placeholder={baseline?.toString()}
-        aria-describedby={live['aria-invalid'] ? `${id}-error` : undefined}
-        {...live}
-      />
-      {live['aria-invalid'] && (
-        <p id={`${id}-error`} className="text-sm text-destructive">
-          Enter a whole number of zero or more.
-        </p>
-      )}
-    </div>
-  )
-}
-
-function NewCustomCompanionForm({
-  characterId,
-  originSystem,
-  onCancel,
-  onCreated,
-}: {
-  characterId: string
-  originSystem: OriginSystem
-  onCancel: () => void
-  onCreated: (id: string) => void
-}) {
-  const id = useId()
-  const [draft] = useState(() => ({
-    characterId,
-    session: useCharacterStore.getState().editSession,
-  }))
-  const [type, setType] = useState<SelectableManualCompanionType>()
-  const [presetId, setPresetId] = useState<CompanionPresetId>()
-  const [name, setName] = useState('')
-  const { cover, transform, setTransform, selectCover, uploading, setUploading } =
-    useCompanionCoverDraft()
-  const [error, setError] = useState('')
-  const presets = getCompanionPresetOptions(originSystem, type)
-  const preset = presets.find(({ id }) => id === presetId)
-  const summary = preset && buildCreatureChoiceSummary(preset.creature)
-
-  function selectType(value: SelectableManualCompanionType) {
-    const nextPreset = getCompanionPresetOptions(originSystem, value).find(
-      ({ id }) => id === presetId,
-    )
-    setType(value)
-    setPresetId(nextPreset?.id)
-  }
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (uploading) return
-
-    const records = readCurrentCompanions(draft)
-    if (!records || useCharacterStore.getState().activeCharacter?.originSystem !== originSystem) {
-      setError('The character draft changed. Reopen Add companion and try again.')
-      return
-    }
-    if (records.length >= MAX_CUSTOM_COMPANIONS) {
-      setError(`A character can have up to ${MAX_CUSTOM_COMPANIONS} custom companions.`)
-      return
-    }
-    const result = customCompanionSchema.safeParse({
-      id: crypto.randomUUID(),
-      name,
-      size: preset?.size ?? 'M',
-      companionType: type,
-      preset: preset?.id,
-    })
-    if (!result.success) {
-      setError('Enter a name and select a companion type.')
-      return
-    }
-    const assignment = createCompanionCoverAssignment(cover, transform)
-    const failure = applyCustomCompanions(
-      draft,
-      [...records, result.data],
-      assignment ? { id: result.data.id, cover: assignment } : undefined,
-    )
-    if (failure) {
-      setError(failure)
-      return
-    }
-    onCreated(`custom:${result.data.id}`)
-  }
-
-  return (
-    <form className="min-w-0" onSubmit={submit}>
-      <div className="companion-add-layout">
-        <div className="companion-add-main">
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-name`}>Name</Label>
-            <Input
-              id={`${id}-name`}
-              required
-              maxLength={COMPANION_NAME_MAX_LENGTH}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </div>
-          <div className="companion-add-selects">
-            <CompanionTypeField id={`${id}-type`} value={type} onChange={selectType} />
-            <div className="min-w-0 space-y-2">
-              <Label htmlFor={`${id}-preset`}>Preset</Label>
-              <Select
-                disabled={!type}
-                value={preset?.id ?? 'none'}
-                onValueChange={(value) => setPresetId(presets.find(({ id }) => id === value)?.id)}
-              >
-                <SelectTrigger id={`${id}-preset`} className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No preset</SelectItem>
-                  {presets.map(({ id, creature }) => (
-                    <SelectItem key={id} value={id}>
-                      {creature.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <section aria-label="Preset statistics" className="companion-preset-panel">
-            <dl className="companion-preset-stats">
-              <div>
-                <dt>Armor Class</dt>
-                <dd>{summary?.armorClass ?? '—'}</dd>
-              </div>
-              <div>
-                <dt>Max HP</dt>
-                <dd>{summary?.hitPoints ?? '—'}</dd>
-              </div>
-              <div>
-                <dt>Movement</dt>
-                <dd>{summary?.speed ?? '—'}</dd>
-              </div>
-            </dl>
-            {!preset && (
-              <p className="text-xs text-muted-foreground">Choose a preset to preview its stats.</p>
-            )}
-            {preset?.creature.trait?.length ? (
-              <p className="text-xs text-muted-foreground">
-                Traits ·{' '}
-                {preset.creature.trait
-                  .map(({ name }) => name)
-                  .filter(Boolean)
-                  .join(', ')}
-              </p>
-            ) : null}
-            {preset?.creature.action?.length ? (
-              <p className="text-xs text-muted-foreground">
-                Actions ·{' '}
-                {preset.creature.action
-                  .map(({ name }) => name)
-                  .filter(Boolean)
-                  .join(', ')}
-              </p>
-            ) : null}
-          </section>
-          <section aria-label="Cover library" className="companion-add-library">
-            <WorkspacePaneHeader title="Cover library" className="companion-add-pane-heading" />
-            <CompanionCoverOptions
-              selected={cover}
-              onChange={selectCover}
-              onBusyChange={setUploading}
-            />
-          </section>
-        </div>
-        <CompanionCoverPreview
-          name={name.trim() || 'Unnamed companion'}
-          subtitle={type ? `${SELECTABLE_MANUAL_COMPANION_TYPES[type]} · Manual` : 'Manual'}
-          cover={cover}
-          transform={transform}
-          uploading={uploading}
-          onTransformChange={setTransform}
-        />
-      </div>
-      {error && (
-        <p role="alert" className="companion-add-error">
-          {error}
-        </p>
-      )}
-      <DialogFooter className="companion-add-footer">
-        <Button type="button" variant="outline" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={uploading}>
-          Add companion
-        </Button>
-      </DialogFooter>
-    </form>
-  )
-}
-
-export function AddCompanionModal({
-  characterId,
-  originSystem,
-  onCreated,
-  triggerRef,
-}: {
-  characterId: string
-  originSystem: OriginSystem
-  onCreated: (id: string) => void
-  triggerRef: Ref<HTMLButtonElement>
-}) {
-  const title = useRef<HTMLHeadingElement>(null)
-  const [open, setOpen] = useState(false)
-  return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <button ref={triggerRef} type="button" className="companion-roster-add-card">
-          <Plus aria-hidden />
-          <span>Add companion</span>
-        </button>
-      </DialogTrigger>
-      <DialogContent
-        className="companion-add-dialog"
-        onOpenAutoFocus={(event) => {
-          event.preventDefault()
-          title.current?.focus()
-        }}
-      >
-        <DialogHeader className="companion-add-header">
-          <DialogTitle ref={title} tabIndex={-1}>
-            Add companion
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            Choose a companion type, optional preset, and cover image.
-          </DialogDescription>
-        </DialogHeader>
-        {open && (
-          <NewCustomCompanionForm
-            characterId={characterId}
-            originSystem={originSystem}
-            onCancel={() => setOpen(false)}
-            onCreated={(id) => {
-              setOpen(false)
-              onCreated(id)
-            }}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-export function CustomCompanionEditorForm({
-  characterId,
-  companion,
-  section,
-}: {
-  characterId: string
-  companion: ManualCompanion
-  section: CustomSection
-}) {
-  const session = useCharacterStore((state) => state.editSession)
-  const isProfile = section === 'profile'
-  const baseline = companion.preset ? getCompanionPreset(companion.preset).creature : undefined
-  const walk = baseline?.speed?.walk
-
-  function edit(patch: Partial<Omit<ManualCompanion, 'id'>>) {
-    const draft = { characterId, session }
-    const records = readCurrentCompanions(draft)
-    const current = records?.find(({ id }) => id === companion.id)
-    if (!records || !current) return false
-
-    const result = customCompanionSchema.safeParse({ ...current, ...patch })
-    if (!result.success) return false
-    if (JSON.stringify(current) === JSON.stringify(result.data)) return true
-
-    return (
-      applyCustomCompanions(
-        draft,
-        records.map((record) => (record.id === current.id ? result.data : record)),
-      ) === null
-    )
-  }
-
-  return (
-    <section
-      className="companion-editor-section @container"
-      aria-label={isProfile ? 'Custom companion profile' : 'Custom companion stats'}
-    >
-      {!isProfile && <h3 className="text-lg font-semibold">Stat overrides</h3>}
-      {isProfile ? (
-        <CustomProfileFields companion={companion} onEdit={edit} />
-      ) : (
-        <div className="companion-manual-stats grid grid-cols-1 gap-3">
-          {baseline && (
-            <p className="col-span-full text-sm text-muted-foreground">
-              Empty fields use the preset’s statistics.
-            </p>
-          )}
-          <CustomStatField
-            field="armorClass"
-            label="Armor Class"
-            value={companion.armorClass}
-            baseline={getNumericCreatureArmorClass(baseline?.ac?.[0])}
-            onEdit={edit}
-          />
-          <CustomStatField
-            field="maxHp"
-            label="Max HP"
-            value={companion.maxHp}
-            baseline={baseline?.hp?.average}
-            onEdit={edit}
-          />
-          <CustomStatField
-            field="walkingSpeed"
-            label="Walk (ft.)"
-            value={companion.walkingSpeed}
-            baseline={typeof walk === 'number' ? walk : undefined}
-            onEdit={edit}
-          />
-        </div>
-      )}
-    </section>
-  )
-}
-
 export function RemoveCompanionCardButton({
   characterId,
   companion,
@@ -580,10 +138,10 @@ export function RemoveCompanionCardButton({
       setError('This companion changed. Close this dialog and try again.')
       return
     }
-    const failure = applyCustomCompanions(
+    const failure = removeCustomCompanion(
       draft,
       records.filter((record) => record.id !== original.id),
-      { id: original.id },
+      original.id,
     )
     if (failure) {
       setError(failure)

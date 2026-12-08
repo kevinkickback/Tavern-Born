@@ -1,9 +1,10 @@
 import type { Ref } from 'react'
+import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import type { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
 import type { Character } from '@/types/character'
-import { CompanionCardEdit } from './CompanionCardEdit'
 import { CompanionCardFrame } from './CompanionCardFrame'
-import { AddCompanionModal, RemoveCompanionCardButton } from './CustomCompanionForms'
+import { CompanionSetupDialog } from './CompanionSetupDialog'
+import { RemoveCompanionCardButton } from './CustomCompanionForms'
 import { getDefaultCompanionCover, readCompanionCoverAssignment } from './companionCovers'
 
 type Companion = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
@@ -14,6 +15,7 @@ function companionType(companion: Companion) {
 
 export function CompanionRoster({
   character,
+  calculation,
   companions,
   selectedId,
   addButton,
@@ -22,6 +24,7 @@ export function CompanionRoster({
   onRemoved,
 }: {
   character: Character
+  calculation: CharacterCalculationContext
   companions: readonly Companion[]
   selectedId?: string
   addButton: Ref<HTMLButtonElement>
@@ -35,9 +38,9 @@ export function CompanionRoster({
     <div className="@container p-4">
       <ul aria-label="Companion roster" className="companion-roster-grid">
         <li className="companion-roster-item">
-          <AddCompanionModal
-            characterId={character.id}
-            originSystem={character.originSystem}
+          <CompanionSetupDialog
+            character={character}
+            calculation={calculation}
             triggerRef={addButton}
             onCreated={onCreated}
           />
@@ -71,7 +74,11 @@ export function CompanionRoster({
                 />
               </button>
               <div className="companion-roster-tools">
-                <CompanionCardEdit character={character} companion={companion} />
+                <CompanionSetupDialog
+                  character={character}
+                  companion={companion}
+                  calculation={calculation}
+                />
                 {companion.kind === 'manual' && (
                   <RemoveCompanionCardButton
                     characterId={character.id}

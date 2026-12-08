@@ -5,63 +5,6 @@
     @apply min-h-28 resize-y;
   }
 
-  .companion-editor-section {
-    @apply min-w-0 space-y-5 p-5;
-  }
-
-  .companion-workspace {
-    container-name: companion-workspace;
-  }
-
-  @container companion-workspace (min-width: 840px) {
-    .companion-detail-duplicate {
-      display: none;
-    }
-  }
-
-  .companion-tab-panel[data-state="inactive"] {
-    display: none;
-  }
-
-  .companion-header-tabs {
-    @apply h-full w-max min-w-full justify-start gap-4 rounded-none border-0 bg-transparent p-0;
-
-    > button {
-      @apply flex-none rounded-none border-0 border-b-2 border-transparent bg-transparent px-1 text-xs font-semibold shadow-none;
-    }
-
-    > button[data-state="active"] {
-      @apply border-primary bg-transparent text-foreground shadow-none;
-
-      > svg {
-        @apply text-primary;
-      }
-    }
-  }
-
-  @container (width < 16rem) {
-    .companion-pane-header {
-      height: auto;
-      min-height: var(--workspace-pane-header-height);
-    }
-  }
-
-  @container tab-strip (width < 14rem) {
-    .companion-header-tabs {
-      min-height: var(--workspace-pane-header-height);
-
-      > button {
-        max-width: 100cqw;
-        white-space: normal;
-        overflow-wrap: anywhere;
-      }
-
-      > button > svg {
-        display: none;
-      }
-    }
-  }
-
   .companion-roster-grid {
     @apply flex flex-wrap gap-2;
     --companion-card-height: 9rem;
@@ -175,12 +118,44 @@
     @apply font-semibold;
   }
 
-  .companion-add-dialog {
+  .companion-edit-dialog,
+  .companion-edit-form {
+    @apply flex min-h-0 min-w-0 flex-col overflow-hidden;
+  }
+
+  .companion-edit-dialog {
     @apply gap-0 bg-workspace-detail p-0;
-    width: min(calc(100% - 2rem), 54rem);
-    max-width: 54rem;
-    max-height: calc(100dvh - 2rem);
-    overflow-y: auto;
+  }
+
+  .companion-edit-form,
+  .companion-edit-body {
+    @apply min-h-0 flex-1;
+  }
+
+  .companion-edit-body {
+    @apply overflow-y-auto;
+  }
+
+  .companion-edit-fields {
+    @apply mx-auto min-w-0 max-w-2xl space-y-5 p-4 sm:p-6;
+    container-type: inline-size;
+  }
+
+  .companion-edit-profile {
+    @apply min-w-0 p-0;
+    min-height: 100%;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+
+  .companion-edit-footer {
+    @apply shrink-0 flex-row flex-wrap items-center justify-between gap-2 border-t border-border bg-workspace-canvas px-4 py-3 sm:px-6;
+
+    > :last-child {
+      margin-inline-start: auto;
+    }
   }
 
   .companion-add-header {
@@ -235,10 +210,6 @@
     @apply px-4 pb-3 text-sm text-destructive sm:px-6;
   }
 
-  .companion-add-footer {
-    @apply border-t border-border bg-workspace-canvas px-4 py-3 sm:px-6;
-  }
-
   @media (min-width: 760px) {
     .companion-add-layout {
       grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
@@ -268,7 +239,7 @@
 
   .companion-cover-options {
     @apply grid gap-2;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 3.25rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.25rem), 1fr));
 
     > button {
       @apply aspect-square min-h-0;
@@ -312,19 +283,9 @@
     }
   }
 
-  .companion-profile-identity {
-    @apply grid gap-3;
-  }
-
   @container (min-width: 300px) {
     .companion-ability-totals {
       @apply grid-cols-6;
-    }
-  }
-
-  @container (min-width: 310px) {
-    .companion-profile-identity {
-      grid-template-columns: minmax(0, 1fr) minmax(7rem, 0.35fr);
     }
   }
 

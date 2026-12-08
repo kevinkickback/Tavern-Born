@@ -1,19 +1,8 @@
-import {
-  BookOpenText,
-  IdentificationCard,
-  PawPrint,
-  SlidersHorizontal,
-} from '@phosphor-icons/react'
-import { type Ref, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { type Ref, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { ScrollableTabStrip } from '@/components/ui/ScrollableTabStrip'
 import { type CompactPane, SplitPane } from '@/components/ui/SplitPane'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Textarea } from '@/components/ui/textarea'
 import {
   WorkspaceBody,
   WorkspaceDetailContent,
@@ -23,12 +12,7 @@ import {
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
-import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
-import {
-  getCharacterCompanionRoster,
-  getCompanionRows,
-  updateCompanionDetails,
-} from '@/lib/character/companionDetails'
+import { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
 import {
   formatCompanionRuleEntry,
   getCharacterCompanionStats,
@@ -36,212 +20,28 @@ import {
 } from '@/lib/character/companionStats'
 import { COMPANIONS_PATH, companionDetailsPath } from '@/lib/navigation/companionNavigation'
 import { withStableContentKeys } from '@/lib/renderer/stableContentKeys'
-import {
-  COMPANION_NAME_MAX_LENGTH,
-  COMPANION_NOTES_MAX_LENGTH,
-} from '@/lib/schema/companionTextLimits'
 import { cn } from '@/lib/utils'
 import { useCharacterStore } from '@/store/characterStore'
-import { useGameDataStore } from '@/store/gameDataStore'
 import type { Character } from '@/types/character'
 import { CompanionRoster } from './CompanionRoster'
-import { CustomCompanionEditorForm } from './CustomCompanionForms'
-import { useCompanionLiveField } from './useCompanionLiveField'
 import './companions.css'
 
-type EarnedCompanionRow = ReturnType<typeof getCompanionRows>[number]
 type CompanionRow = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
 type CompanionStats = ReturnType<typeof getCharacterCompanionStats>
-function CompanionProfile({
-  character,
-  companion,
-  calculation,
-}: {
-  character: Character
-  companion: EarnedCompanionRow
-  calculation: CharacterCalculationContext
-}) {
-  const sourceData = useGameDataStore((state) => state.gameData)
-  const editSession = useCharacterStore((state) => state.editSession)
-  const id = useId()
-  const name = useCompanionLiveField(companion.details?.name ?? '', (value) => edit('name', value))
-  const notes = useCompanionLiveField(companion.details?.notes ?? '', (value) =>
-    edit('notes', value),
-  )
-
-  function edit(field: 'name' | 'notes', value: string) {
-    const state = useCharacterStore.getState()
-    const current = state.activeCharacter
-    const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
-    if (
-      !current ||
-      state.editSession !== editSession ||
-      !hasCurrentCharacterSourceContext(
-        current,
-        character,
-        useGameDataStore.getState().gameData,
-        sourceData,
-      ) ||
-      !getCompanionRows(
-        current,
-        catalogs?.classes ?? calculation.classChoices.classes,
-        catalogs,
-      ).some((row) => row.id === companion.id && row.beastMaster && row.creature)
-    ) {
-      return false
-    }
-
-    const details = current.companionDetails?.[companion.id]
-    if ((details?.[field] ?? '') === value.trim()) return true
-    state.updateCharacter(current.id, {
-      companionDetails: updateCompanionDetails(current.companionDetails, companion.id, {
-        ...details,
-        [field]: value,
-      }),
-    })
-    return useCharacterStore.getState().activeCharacter !== current
-  }
-
-  if (!companion.creature) {
-    return <p className="p-5 text-muted-foreground">Restore the companion’s source to edit it.</p>
-  }
-
-  return (
-    <section aria-label="Companion profile" className="companion-editor-section">
-      <div className="space-y-2">
-        <Label htmlFor={`${id}-name`}>Name</Label>
-        <Input
-          id={`${id}-name`}
-          maxLength={COMPANION_NAME_MAX_LENGTH}
-          placeholder={companion.baseName}
-          {...name}
-        />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor={`${id}-notes`}>Notes</Label>
-        <Textarea
-          id={`${id}-notes`}
-          className="companion-profile-notes"
-          maxLength={COMPANION_NOTES_MAX_LENGTH}
-          {...notes}
-        />
-      </div>
-    </section>
-  )
-}
-
-const editorTabs = [
-  ['profile', 'Profile', IdentificationCard],
-  ['stats', 'Stats', SlidersHorizontal],
-  ['rules', 'Rules', BookOpenText],
-] as const
-
-function CompanionEditor({
-  character,
-  companion,
-  calculation,
-  stats,
-}: {
-  character: Character
-  companion: CompanionRow
-  calculation: CharacterCalculationContext
-  stats: CompanionStats
-}) {
-  return (
-    <>
-      <TabsContent
-        value="profile"
-        forceMount
-        className="companion-tab-panel min-h-0 overflow-y-auto"
-      >
-        {companion.kind === 'manual' ? (
-          <CustomCompanionEditorForm
-            key={companion.id}
-            characterId={character.id}
-            companion={companion.custom}
-            section="profile"
-          />
-        ) : companion.kind === 'choice' && companion.beastMaster ? (
-          <CompanionProfile
-            key={companion.id}
-            character={character}
-            companion={companion}
-            calculation={calculation}
-          />
-        ) : (
-          <section aria-label="Companion profile" className="companion-editor-section">
-            <h3 className="text-xl font-semibold">{companion.name}</h3>
-            <p className="text-sm text-muted-foreground">
-              {companion.creature
-                ? `Granted by ${companion.label} · ${companion.source}`
-                : 'Restore the companion’s source to view its profile.'}
-            </p>
-          </section>
-        )}
-      </TabsContent>
-      <TabsContent value="stats" className="companion-tab-panel min-h-0 overflow-y-auto">
-        {companion.kind === 'manual' ? (
-          <CustomCompanionEditorForm
-            key={companion.id}
-            characterId={character.id}
-            companion={companion.custom}
-            section="stats"
-          />
-        ) : (
-          <section aria-label="Source statistics" className="companion-editor-section">
-            <p className="text-sm text-muted-foreground">
-              {stats.stat
-                ? `Statistics from ${companion.label}.`
-                : 'Restore the companion’s source to view its statistics.'}
-            </p>
-            {stats.stat && <CompanionStatSummary stats={stats} />}
-          </section>
-        )}
-      </TabsContent>
-      <TabsContent value="rules" className="companion-tab-panel min-h-0 overflow-y-auto">
-        <CompanionRulesPanel companion={companion} stats={stats} />
-      </TabsContent>
-    </>
-  )
-}
-
-function CompanionRulesPanel({
-  companion,
-  stats,
-}: {
-  companion: CompanionRow
-  stats: CompanionStats
-}) {
+function CompanionEquipment({ stats }: { stats: CompanionStats }) {
   const lookup = useRecursiveLookup()
-  const sections = stats.stat?.sections ?? []
   const rawGear = stats.creature?.gear
   const gear = (Array.isArray(rawGear) ? rawGear : [rawGear]).filter(
     (entry): entry is string => typeof entry === 'string',
   )
+  if (!gear.length) return null
   return (
-    <section aria-label="Companion rules" className="companion-editor-section">
-      {(companion.kind !== 'manual' || companion.custom.preset) && stats.creature && (
-        <p className="text-sm text-muted-foreground">
-          {stats.creature.name} · {companion.source}
-        </p>
-      )}
-      <CompanionRuleSections sections={sections} spellAttackBonus={stats.spellAttackBonus} />
-      {gear.length > 0 && (
-        <section className="space-y-2 border-t border-border pt-3">
-          <h3 className="text-lg font-semibold">Equipment</h3>
-          <GameContent
-            entry={{ type: 'list', items: gear.map((uid) => `{@item ${uid}}`) }}
-            recursiveLookup={lookup}
-          />
-        </section>
-      )}
-      {!sections.length && !gear.length && (
-        <p className="text-sm text-muted-foreground">
-          {stats.stat
-            ? 'This companion has no listed actions, traits, or equipment.'
-            : 'Restore the companion’s source to view its rules.'}
-        </p>
-      )}
+    <section className="space-y-2 border-t border-border pt-3">
+      <h3 className="text-lg font-semibold">Equipment</h3>
+      <GameContent
+        entry={{ type: 'list', items: gear.map((uid) => `{@item ${uid}}`) }}
+        recursiveLookup={lookup}
+      />
     </section>
   )
 }
@@ -329,12 +129,10 @@ function CompanionDetail({
   companion,
   stats,
   headingRef,
-  editorSection,
 }: {
   companion: CompanionRow
   stats: CompanionStats
   headingRef: Ref<HTMLHeadingElement>
-  editorSection?: string
 }) {
   const { stat, spellAttackBonus } = stats
   const formName = companion.creature?.name
@@ -368,21 +166,9 @@ function CompanionDetail({
       </header>
       {stat ? (
         <>
-          <div
-            className={cn(
-              'space-y-5',
-              editorSection === 'stats' &&
-                companion.kind !== 'manual' &&
-                'companion-detail-duplicate',
-            )}
-          >
-            <CompanionStatSummary stats={stats} />
-          </div>
-          <div
-            className={cn('space-y-5', editorSection === 'rules' && 'companion-detail-duplicate')}
-          >
-            <CompanionRuleSections sections={stat.sections} spellAttackBonus={spellAttackBonus} />
-          </div>
+          <CompanionStatSummary stats={stats} />
+          <CompanionRuleSections sections={stat.sections} spellAttackBonus={spellAttackBonus} />
+          <CompanionEquipment stats={stats} />
         </>
       ) : (
         <p className="text-muted-foreground">
@@ -417,7 +203,6 @@ function CompanionWorkspace({
   const navigate = useNavigate()
   const location = useLocation()
   const [search] = useSearchParams()
-  const [section, setSection] = useState('roster')
   const [compactPane, setCompactPane] = useState<CompactPane>('left')
   const [collapsedPane, setCollapsedPane] = useState<CompactPane>()
   const addButton = useRef<HTMLButtonElement>(null)
@@ -460,7 +245,6 @@ function CompanionWorkspace({
 
   const companion = requested ?? rows[0]
   const stats = companion && getCharacterCompanionStats(companion, calculation)
-  const activeSection = companion ? section : 'roster'
 
   function selectCompanion(id: string) {
     navigate(companionDetailsPath(character.id, id), {
@@ -490,100 +274,56 @@ function CompanionWorkspace({
     <WorkspacePage className="p-3">
       <h1 className="sr-only">Companions</h1>
       <WorkspaceBody className="flex overflow-hidden">
-        <Tabs value={activeSection} onValueChange={setSection} className="min-h-0 flex-1 gap-0">
-          <SplitPane
-            className="companion-workspace"
-            leftCollapsed={collapsedPane === 'left'}
-            rightCollapsed={collapsedPane === 'right'}
-            onLeftCollapsedChange={(collapsed) => setCollapsedPane(collapsed ? 'left' : undefined)}
-            onRightCollapsedChange={(collapsed) =>
-              setCollapsedPane(collapsed ? 'right' : undefined)
-            }
-            compactPane={compactPane}
-            onCompactPaneChange={setCompactPane}
-            compactLeftLabel="Editor"
-            compactRightLabel="Details"
-            leftCollapseLabel="editor"
-            left={
-              <div className="@container flex h-full min-h-0 flex-col">
-                <WorkspacePaneHeader
-                  ariaLabel="Companion editor"
-                  className={cn(
-                    'companion-pane-header',
-                    collapsedPane === 'right' && '@min-[840px]:pr-20',
-                  )}
-                >
-                  <ScrollableTabStrip
-                    active={activeSection}
-                    label="companion tabs"
-                    stackNarrowControls
-                  >
-                    <TabsList
-                      aria-label="Companion editor sections"
-                      className="companion-header-tabs"
-                    >
-                      <TabsTrigger value="roster">
-                        <PawPrint aria-hidden />
-                        Roster
-                      </TabsTrigger>
-                      {editorTabs.map(([value, label, Icon]) => (
-                        <TabsTrigger key={value} value={value} disabled={!companion}>
-                          <Icon aria-hidden />
-                          {label}
-                        </TabsTrigger>
-                      ))}
-                    </TabsList>
-                  </ScrollableTabStrip>
-                </WorkspacePaneHeader>
-                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                  <TabsContent
-                    value="roster"
-                    forceMount
-                    className="companion-tab-panel min-h-0 overflow-y-auto"
-                  >
-                    <CompanionRoster
-                      character={character}
-                      companions={rows}
-                      selectedId={companion?.id}
-                      addButton={addButton}
-                      onSelect={showDetails}
-                      onCreated={selectNewCompanion}
-                      onRemoved={onCompanionRemoved}
-                    />
-                  </TabsContent>
-                  {companion && stats && (
-                    <CompanionEditor
-                      character={character}
-                      companion={companion}
-                      calculation={calculation}
-                      stats={stats}
-                    />
-                  )}
-                </div>
+        <SplitPane
+          leftCollapsed={collapsedPane === 'left'}
+          rightCollapsed={collapsedPane === 'right'}
+          onLeftCollapsedChange={(collapsed) => setCollapsedPane(collapsed ? 'left' : undefined)}
+          onRightCollapsedChange={(collapsed) => setCollapsedPane(collapsed ? 'right' : undefined)}
+          compactPane={compactPane}
+          onCompactPaneChange={setCompactPane}
+          compactLeftLabel="Roster"
+          compactRightLabel="Details"
+          leftCollapseLabel="roster"
+          left={
+            <div className="@container flex h-full min-h-0 flex-col">
+              <WorkspacePaneHeader
+                title="Roster"
+                className={cn(collapsedPane === 'right' && '@min-[840px]:pr-20')}
+              />
+              <div className="min-h-0 flex-1 overflow-y-auto">
+                <CompanionRoster
+                  character={character}
+                  calculation={calculation}
+                  companions={rows}
+                  selectedId={companion?.id}
+                  addButton={addButton}
+                  onSelect={showDetails}
+                  onCreated={selectNewCompanion}
+                  onRemoved={onCompanionRemoved}
+                />
               </div>
-            }
-            right={
-              <>
-                <WorkspacePaneHeader title="Companion details" />
-                <div className="min-h-0 flex-1 overflow-auto">
-                  <WorkspaceDetailContent>
-                    {companion && stats ? (
-                      <CompanionDetail
-                        key={companion.id}
-                        companion={companion}
-                        stats={stats}
-                        headingRef={heading}
-                        editorSection={collapsedPane === 'left' ? undefined : activeSection}
-                      />
-                    ) : (
-                      <p className="text-muted-foreground">No companion selected.</p>
-                    )}
-                  </WorkspaceDetailContent>
-                </div>
-              </>
-            }
-          />
-        </Tabs>
+            </div>
+          }
+          right={
+            <>
+              <WorkspacePaneHeader title="Companion details" />
+              <div className="min-h-0 flex-1 overflow-auto">
+                <WorkspaceDetailContent>
+                  {companion && stats ? (
+                    <CompanionDetail
+                      key={companion.id}
+                      companion={companion}
+                      stats={stats}
+                      headingRef={heading}
+                    />
+                  ) : (
+                    <p className="text-muted-foreground">No companion selected.</p>
+                  )}
+                </WorkspaceDetailContent>
+              </div>
+            </>
+          }
+        />
       </WorkspaceBody>
     </WorkspacePage>
   )

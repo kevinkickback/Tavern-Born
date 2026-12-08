@@ -36,6 +36,19 @@ export function getSelectableManualCompanionType(
   return type
 }
 export const MAX_CUSTOM_COMPANIONS = 20
+export const MAX_COMPANION_RULES_PER_SECTION = 20
+export const COMPANION_RULE_NAME_MAX_LENGTH = 100
+export const COMPANION_RULE_DESCRIPTION_MAX_LENGTH = 2000
+
+const companionRulesSchema = z
+  .array(
+    z.strictObject({
+      name: z.string().trim().min(1).max(COMPANION_RULE_NAME_MAX_LENGTH),
+      description: z.string().trim().min(1).max(COMPANION_RULE_DESCRIPTION_MAX_LENGTH),
+    }),
+  )
+  .max(MAX_COMPANION_RULES_PER_SECTION)
+  .optional()
 
 export const customCompanionSchema = z
   .strictObject({
@@ -51,6 +64,8 @@ export const customCompanionSchema = z
     armorClass: z.number().int().nonnegative().optional(),
     maxHp: z.number().int().nonnegative().optional(),
     walkingSpeed: z.number().int().nonnegative().optional(),
+    actions: companionRulesSchema,
+    traits: companionRulesSchema,
   })
   .refine(
     ({ companionType, creatureType }) => companionType !== undefined || creatureType !== undefined,

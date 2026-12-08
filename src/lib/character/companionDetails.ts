@@ -66,6 +66,18 @@ function getCustomCompanionRows(character: Pick<Character, 'customCompanions'>) 
       ...(custom.armorClass != null && { ac: [custom.armorClass] }),
       ...(custom.maxHp != null && { hp: { ...base?.hp, average: custom.maxHp } }),
       ...(custom.walkingSpeed != null && { speed: { ...base?.speed, walk: custom.walkingSpeed } }),
+      ...(custom.actions?.length && {
+        action: [
+          ...(base?.action ?? []),
+          ...custom.actions.map(({ name, description }) => ({ name, entries: [description] })),
+        ],
+      }),
+      ...(custom.traits?.length && {
+        trait: [
+          ...(base?.trait ?? []),
+          ...custom.traits.map(({ name, description }) => ({ name, entries: [description] })),
+        ],
+      }),
     }
     return {
       kind: 'manual' as const,

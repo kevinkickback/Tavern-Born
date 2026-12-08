@@ -169,6 +169,13 @@ export interface CharacterCustomCompanion {
   armorClass?: number
   maxHp?: number
   walkingSpeed?: number
+  actions?: CompanionRuleEntry[]
+  traits?: CompanionRuleEntry[]
+}
+
+export interface CompanionRuleEntry {
+  name: string
+  description: string
 }
 
 export interface MysticDisciplineReplacement {

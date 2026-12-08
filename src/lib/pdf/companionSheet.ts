@@ -46,6 +46,7 @@ export function buildCompanionSheetData(
       : bonus(value)
   }
   const addsProficiencyToChecksAndSaves =
+    !companion.manualCompanionType &&
     !companion.classicRangerLevel &&
     (creature?.trait ?? []).some((trait) =>
       /add your proficiency bonus to any ability check or saving throw/iu.test(
