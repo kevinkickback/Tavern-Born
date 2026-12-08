@@ -1,3 +1,5 @@
+import type { PortraitTransform } from '@/types/character'
+
 /** Stable identifiers for built-in companion art in saved characters. */
 export const COMPANION_COVER_IDS = [
   'horse',
@@ -10,6 +12,9 @@ export const COMPANION_COVER_IDS = [
   'drake',
   'defender',
   'trail',
+  'cat',
+  'raven',
+  'guard',
 ] as const
 
 export type CompanionCoverId = (typeof COMPANION_COVER_IDS)[number]
@@ -18,6 +23,9 @@ export const MAX_COMPANION_COVER_EDGE = 512
 const MAX_COMPANION_COVER_LENGTH = 200 * 1024
 export type CompanionCoverImage = `${typeof COMPANION_COVER_IMAGE_PREFIX}${string}`
 export type CompanionCover = CompanionCoverId | CompanionCoverImage
+export type CompanionCoverAssignment =
+  | CompanionCover
+  | { cover?: CompanionCover; transform: PortraitTransform }
 
 export function isCompanionCoverImage(value: unknown): value is CompanionCoverImage {
   if (

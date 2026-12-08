@@ -26,6 +26,7 @@ import {
   getCompanionCoverUrl,
   getDefaultCompanionCover,
   type RosterCompanion,
+  readCompanionCoverAssignment,
   showAutomaticCoverOnError,
 } from './companionCovers'
 
@@ -38,7 +39,9 @@ export function CompanionCoverPicker({
 }) {
   const [open, setOpen] = useState(false)
   const openedSession = useRef<symbol>(null)
-  const selected = character.companionCovers?.[companion.id]
+  const { cover: selected } = readCompanionCoverAssignment(
+    character.companionCovers?.[companion.id],
+  )
   const automatic = getDefaultCompanionCover(companion)
   const current = selected ?? automatic
 

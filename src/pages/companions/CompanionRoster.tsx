@@ -1,13 +1,9 @@
-import { PawPrint } from '@phosphor-icons/react'
 import type { Ref } from 'react'
 import type { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
 import type { Character } from '@/types/character'
+import { CompanionCardFrame } from './CompanionCardFrame'
 import { AddCompanionModal, RemoveCompanionCardButton } from './CustomCompanionForms'
-import {
-  getCompanionCoverUrl,
-  getDefaultCompanionCover,
-  showAutomaticCoverOnError,
-} from './companionCovers'
+import { getDefaultCompanionCover, readCompanionCoverAssignment } from './companionCovers'
 
 type Companion = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
 
@@ -53,7 +49,9 @@ export function CompanionRoster({
             .filter(Boolean)
             .join(' · ')
           const automatic = getDefaultCompanionCover(companion)
-          const cover = character.companionCovers?.[companion.id] ?? automatic
+          const { cover, transform } = readCompanionCoverAssignment(
+            character.companionCovers?.[companion.id],
+          )
           return (
             <li key={companion.id} className="companion-roster-item">
               <button
@@ -62,25 +60,14 @@ export function CompanionRoster({
                 className="companion-roster-card"
                 onClick={(event) => onSelect(companion.id, event.currentTarget)}
               >
-                <img
-                  className="companion-roster-cover"
-                  src={getCompanionCoverUrl(cover)}
-                  alt=""
-                  onError={(event) => showAutomaticCoverOnError(event.currentTarget, automatic)}
-                  loading="lazy"
+                <CompanionCardFrame
+                  name={companion.name}
+                  subtitle={subtitle}
+                  cover={cover ?? automatic}
+                  automatic={automatic}
+                  transform={transform}
+                  sourceUnavailable={!companion.creature}
                 />
-                <span className="companion-roster-card-text">
-                  <span className="companion-roster-card-name font-display" title={companion.name}>
-                    {companion.name}
-                  </span>
-                  <span className="companion-roster-card-source">
-                    <PawPrint aria-hidden />
-                    <span>{subtitle}</span>
-                  </span>
-                  {!companion.creature && (
-                    <span className="companion-roster-card-status">Source unavailable</span>
-                  )}
-                </span>
               </button>
               {companion.kind === 'manual' && (
                 <RemoveCompanionCardButton

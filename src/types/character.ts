@@ -1,5 +1,5 @@
 import type { ProvenanceLedger } from '@/lib/provenance/types'
-import type { CompanionCover } from '@/lib/schema/companionCoverIds'
+import type { CompanionCoverAssignment } from '@/lib/schema/companionCoverIds'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import type { ManualCompanionType } from '@/lib/schema/customCompanionSchema'
 import type { FeatOptionSelections, OptionalFeatureFollowUpSelection } from '@/types/feat'
@@ -303,7 +303,7 @@ export interface Character {
   companionDetails?: Record<string, CharacterCompanionDetails>
   customCompanions?: CharacterCustomCompanion[]
   /** Explicit roster cover choices keyed by the exact companion row. */
-  companionCovers?: Record<string, CompanionCover>
+  companionCovers?: Record<string, CompanionCoverAssignment>
 
   /** One optional known-discipline replacement per recorded Mystic level gain. */
   mysticDisciplineReplacements?: MysticDisciplineReplacement[]

@@ -4,10 +4,12 @@ import { getCompanionPreset } from '@/lib/character/companionPresets'
 import {
   COMPANION_COVER_IMAGE_PREFIX,
   type CompanionCover,
+  type CompanionCoverAssignment,
   type CompanionCoverId,
 } from '@/lib/schema/companionCoverIds'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import type { ManualCompanionType } from '@/lib/schema/customCompanionSchema'
+import type { PortraitTransform } from '@/types/character'
 
 export type RosterCompanion = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
 
@@ -21,7 +23,29 @@ export const COMPANION_COVER_LABELS: Record<CompanionCoverId, string> = {
   sea: 'Primal otter',
   drake: 'Drake',
   defender: 'Steel defender',
-  trail: 'Forest trail',
+  trail: 'Travel camp',
+  cat: 'Cat',
+  raven: 'Raven',
+  guard: 'Armored guard',
+}
+
+export const DEFAULT_COMPANION_COVER_TRANSFORM: PortraitTransform = {
+  zoom: 100,
+  panX: 0,
+  panY: 0,
+  rotation: 0,
+}
+
+export function createCompanionCoverAssignment(
+  cover: CompanionCover | undefined,
+  transform: PortraitTransform,
+): CompanionCoverAssignment | undefined {
+  if (transform.zoom === 100 && transform.panX === 0 && transform.panY === 0) return cover
+  return { ...(cover && { cover }), transform }
+}
+
+export function readCompanionCoverAssignment(assignment?: CompanionCoverAssignment) {
+  return typeof assignment === 'object' ? assignment : { cover: assignment, transform: undefined }
 }
 
 const manualCovers: Record<ManualCompanionType, CompanionCoverId> = {
@@ -68,6 +92,8 @@ export function getDefaultCompanionCover(companion: RosterCompanion): CompanionC
   if (/\bwolf\b/i.test(baseName)) return 'land'
   if (/\b(?:hawk|eagle|falcon)\b/i.test(baseName)) return 'air'
   if (/\bowl\b/i.test(baseName)) return 'familiar'
+  if (/\bcat\b/i.test(baseName)) return 'cat'
+  if (/\braven\b/i.test(baseName)) return 'raven'
   if (/\botter\b/i.test(baseName)) return 'sea'
   return 'trail'
 }

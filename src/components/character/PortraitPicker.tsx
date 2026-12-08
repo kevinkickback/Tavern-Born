@@ -2,9 +2,9 @@ import { Crop, Image, Images, Trash, X } from '@phosphor-icons/react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { PortraitCardPreview } from '@/components/character/PortraitCardPreview'
 import { Button } from '@/components/ui/button'
+import { ImageFramingSliders } from '@/components/ui/ImageFramingSliders'
 import { ImageChoiceTile, ImageUploadTile } from '@/components/ui/ImagePickerTiles'
 import { SplitPane } from '@/components/ui/SplitPane'
-import { Slider } from '@/components/ui/slider'
 import { WorkspacePaneHeader } from '@/components/workspace'
 import { readCharacterImage } from '@/lib/characterImageUpload'
 import {
@@ -24,12 +24,6 @@ import {
 import { cn } from '@/lib/utils'
 import { toast } from '@/store/notificationToast'
 import type { CharacterClassEntry, OriginSystem, PortraitTransform } from '@/types/character'
-
-const portraitSliders = [
-  { field: 'zoom', label: 'Zoom', min: 50, max: 400, unit: '%' },
-  { field: 'panX', label: 'Pan X', min: -240, max: 240, unit: 'px' },
-  { field: 'panY', label: 'Pan Y', min: -240, max: 240, unit: 'px' },
-] as const
 
 const portraitPreviewModes = [
   { value: 'card', label: 'Character Card' },
@@ -236,28 +230,12 @@ export function PortraitPicker({
           {isCreator ? 'Adjust portrait' : 'Image Controls'}
         </span>
       </div>
-      <div className="space-y-2.5">
-        {portraitSliders.map(({ field, label, min, max, unit }) => (
-          <div key={field} className="flex items-center gap-3">
-            <span className="text-xs text-muted-foreground w-10 shrink-0">{label}</span>
-            <Slider
-              thumbLabel={label}
-              value={[t[field]]}
-              onValueChange={(value) => handleTransformPreview({ [field]: value[0] })}
-              onValueCommit={(value) => handleTransformCommit({ [field]: value[0] })}
-              min={min}
-              max={max}
-              step={5}
-              disabled={!portrait}
-              className="flex-1"
-            />
-            <span className="text-xs font-medium tabular-nums w-10 text-right shrink-0">
-              {t[field]}
-              {unit}
-            </span>
-          </div>
-        ))}
-      </div>
+      <ImageFramingSliders
+        value={t}
+        disabled={!portrait}
+        onChange={handleTransformPreview}
+        onCommit={handleTransformCommit}
+      />
       {isCreator ? (
         <div className="flex flex-wrap gap-2">
           {resetViewButton}

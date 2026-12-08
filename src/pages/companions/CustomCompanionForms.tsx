@@ -20,6 +20,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
+import { ImageFramingSliders } from '@/components/ui/ImageFramingSliders'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -35,7 +36,7 @@ import { buildCreatureChoiceSummary } from '@/lib/5etools/creatureStatBlock'
 import { getNumericCreatureArmorClass } from '@/lib/calculations/classicCompanion'
 import { updateCompanionCover } from '@/lib/character/companionDetails'
 import { getCompanionPreset, getCompanionPresetOptions } from '@/lib/character/companionPresets'
-import type { CompanionCover } from '@/lib/schema/companionCoverIds'
+import type { CompanionCover, CompanionCoverAssignment } from '@/lib/schema/companionCoverIds'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import {
   COMPANION_NAME_MAX_LENGTH,
@@ -50,8 +51,13 @@ import {
 } from '@/lib/schema/customCompanionSchema'
 import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
 import type { CharacterCustomCompanion, OriginSystem } from '@/types/character'
+import { CompanionCardFrame } from './CompanionCardFrame'
 import { CompanionCoverOptions } from './CompanionCoverPicker'
-import { getCompanionCoverUrl, getManualCompanionCover } from './companionCovers'
+import {
+  createCompanionCoverAssignment,
+  DEFAULT_COMPANION_COVER_TRANSFORM,
+  getManualCompanionCover,
+} from './companionCovers'
 import { useCompanionLiveField } from './useCompanionLiveField'
 
 type ManualCompanion = CharacterCustomCompanion
@@ -71,7 +77,7 @@ function readCurrentCompanions(draft: CharacterDraft) {
 function applyCustomCompanions(
   draft: CharacterDraft,
   records: ManualCompanion[],
-  coverEdit?: { id: string; cover?: CompanionCover },
+  coverEdit?: { id: string; cover?: CompanionCoverAssignment },
 ) {
   const state = useCharacterStore.getState()
   const before = state.activeCharacter
@@ -264,6 +270,7 @@ function NewCustomCompanionForm({
   const [presetId, setPresetId] = useState<CompanionPresetId>()
   const [customName, setCustomName] = useState<string>()
   const [cover, setCover] = useState<CompanionCover>()
+  const [transform, setTransform] = useState(DEFAULT_COMPANION_COVER_TRANSFORM)
   const [uploading, setUploading] = useState(false)
   const [error, setError] = useState('')
   const presets = getCompanionPresetOptions(originSystem, type)
@@ -273,15 +280,30 @@ function NewCustomCompanionForm({
   const summary = preset && buildCreatureChoiceSummary(preset.creature)
 
   function selectType(value: ManualCompanionType) {
-    setType(value)
-    if (!getCompanionPresetOptions(originSystem, value).some(({ id }) => id === presetId)) {
-      setPresetId(undefined)
+    const nextPreset = getCompanionPresetOptions(originSystem, value).find(
+      ({ id }) => id === presetId,
+    )
+    if (!cover && getManualCompanionCover(value, nextPreset?.id) !== automaticCover) {
+      setTransform(DEFAULT_COMPANION_COVER_TRANSFORM)
     }
+    setType(value)
+    setPresetId(nextPreset?.id)
   }
 
   function selectPreset(value: string) {
-    setPresetId(presets.find(({ id }) => id === value)?.id)
+    const nextPreset = presets.find(({ id }) => id === value)?.id
+    if (!cover && getManualCompanionCover(type, nextPreset) !== automaticCover) {
+      setTransform(DEFAULT_COMPANION_COVER_TRANSFORM)
+    }
+    setPresetId(nextPreset)
     if (!customName?.trim()) setCustomName(undefined)
+  }
+
+  function selectCover(next?: CompanionCover) {
+    if ((next ?? automaticCover) !== (cover ?? automaticCover)) {
+      setTransform(DEFAULT_COMPANION_COVER_TRANSFORM)
+    }
+    setCover(next)
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -308,10 +330,11 @@ function NewCustomCompanionForm({
       setError('Enter a name and select a companion type.')
       return
     }
+    const assignment = createCompanionCoverAssignment(cover, transform)
     const failure = applyCustomCompanions(
       draft,
       [...records, result.data],
-      cover ? { id: result.data.id, cover } : undefined,
+      assignment ? { id: result.data.id, cover: assignment } : undefined,
     )
     if (failure) {
       setError(failure)
@@ -401,18 +424,38 @@ function NewCustomCompanionForm({
               automatic={automaticCover}
               selected={cover}
               compact
-              onChange={setCover}
+              onChange={selectCover}
               onBusyChange={setUploading}
             />
           </section>
         </div>
         <aside className="companion-add-preview">
           <WorkspacePaneHeader title="Cover preview" className="companion-add-pane-heading" />
-          <img
-            className="companion-add-preview-image"
-            src={getCompanionCoverUrl(cover ?? automaticCover)}
-            alt="Selected companion cover"
+          <div className="companion-roster-card companion-preview-card">
+            <CompanionCardFrame
+              name={name.trim() || 'Unnamed companion'}
+              subtitle={`${MANUAL_COMPANION_TYPES[type]} · Manual`}
+              cover={cover ?? automaticCover}
+              automatic={automaticCover}
+              transform={transform}
+              imageAlt="Selected companion cover"
+            />
+          </div>
+          <WorkspacePaneHeader title="Adjust cover" className="companion-add-pane-heading" />
+          <ImageFramingSliders
+            value={transform}
+            disabled={uploading}
+            onChange={(updates) => setTransform((current) => ({ ...current, ...updates }))}
           />
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="w-full"
+            onClick={() => setTransform(DEFAULT_COMPANION_COVER_TRANSFORM)}
+          >
+            Reset view
+          </Button>
         </aside>
       </div>
       {error && (

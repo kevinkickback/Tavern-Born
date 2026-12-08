@@ -108,6 +108,34 @@ describe('characterPersistenceSchema', () => {
     expect(result.success ? [] : result.error.issues).toEqual([])
   })
 
+  test('pairs optional cover art and bounded framing under the same exact companion owner', () => {
+    const key = 'custom:5b831c9a-5f31-4d27-8f6f-81803afe4760'
+    const character = {
+      ...makeCharacterFixture(),
+      customCompanions: [{ id: key.slice(7), name: 'Ash', size: 'S', companionType: 'pet' }],
+    }
+    const transform = { zoom: 125, panX: 30, panY: -15, rotation: 0 }
+    for (const assignment of [{ transform }, { cover: 'raven', transform }]) {
+      expect(
+        characterPersistenceSchema.parse({
+          ...character,
+          companionCovers: { [key]: assignment },
+        }).companionCovers,
+      ).toEqual({ [key]: assignment })
+    }
+    for (const assignment of [
+      { transform: { ...transform, zoom: 401 } },
+      { cover: 'https://example.com/cover.png', transform },
+    ]) {
+      expect(
+        characterPersistenceSchema.safeParse({
+          ...character,
+          companionCovers: { [key]: assignment },
+        }).success,
+      ).toBe(false)
+    }
+  })
+
   test('keeps edition-qualified starting stats for manual companions without a bestiary', () => {
     const character = makeCharacterFixture()
     const horses = [

@@ -43,6 +43,7 @@ import {
   getOptionalClassAdoptionRule,
 } from '@/lib/character/optionalClassFeatureIdentity'
 import { raceHistoryAddress } from '@/lib/character/originChoiceHistory'
+import { IMAGE_FRAMING_LIMITS } from '@/lib/imageFraming'
 import { isReservedProficiencyCheckNoteId } from '@/lib/provenance/conditionalProficiencyIdentity'
 import {
   getEarnedMagicInitiateId,
@@ -1852,6 +1853,18 @@ const portraitTransformSchema = z.object({
   rotation: z.number(),
 })
 
+const companionCoverImageSchema = z.union([
+  z.enum(COMPANION_COVER_IDS),
+  z.custom<CompanionCoverImage>(isCompanionCoverImage),
+])
+
+const companionCoverTransformSchema = z.strictObject({
+  zoom: z.number().min(IMAGE_FRAMING_LIMITS.zoom.min).max(IMAGE_FRAMING_LIMITS.zoom.max),
+  panX: z.number().min(IMAGE_FRAMING_LIMITS.panX.min).max(IMAGE_FRAMING_LIMITS.panX.max),
+  panY: z.number().min(IMAGE_FRAMING_LIMITS.panY.min).max(IMAGE_FRAMING_LIMITS.panY.max),
+  rotation: z.literal(0),
+})
+
 const allySchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
@@ -2357,8 +2370,11 @@ export const characterSchema = z
           z.string().refine(isEarnedCompanionCoverKey),
         ]),
         z.union([
-          z.enum(COMPANION_COVER_IDS),
-          z.custom<CompanionCoverImage>(isCompanionCoverImage),
+          companionCoverImageSchema,
+          z.strictObject({
+            cover: companionCoverImageSchema.optional(),
+            transform: companionCoverTransformSchema,
+          }),
         ]),
       )
       .optional(),

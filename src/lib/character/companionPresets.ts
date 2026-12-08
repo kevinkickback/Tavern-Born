@@ -33,10 +33,12 @@ const presetCovers: Readonly<Partial<Record<CompanionPresetKind, CompanionCoverI
   mule: 'horse',
   warhorse: 'horse',
   owl: 'familiar',
+  cat: 'cat',
+  raven: 'raven',
   mastiff: 'dog',
   wolf: 'land',
   commoner: 'human',
-  guard: 'human',
+  guard: 'guard',
   scout: 'human',
 }
 
