@@ -6,7 +6,6 @@ import {
   type CompanionCoverAssignment,
   type CompanionCoverId,
 } from '@/lib/schema/companionCoverIds'
-import type { ManualCompanionType } from '@/lib/schema/customCompanionSchema'
 import type { PortraitTransform } from '@/types/character'
 
 export type RosterCompanion = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
@@ -46,26 +45,14 @@ export function readCompanionCoverAssignment(assignment?: CompanionCoverAssignme
   return typeof assignment === 'object' ? assignment : { cover: assignment, transform: undefined }
 }
 
-const manualCovers: Record<ManualCompanionType, CompanionCoverId> = {
-  mount: 'horse',
-  familiar: 'familiar',
-  pet: 'dog',
-  sidekick: 'human',
-  hireling: 'human',
-  follower: 'human',
-  custom: 'trail',
-}
-
 const primalCovers = new Map<string, CompanionCoverId>([
   ['Beast of the Land', 'land'],
   ['Beast of the Sky', 'air'],
   ['Beast of the Sea', 'sea'],
 ])
 
-export function getDefaultCompanionCover(companion: RosterCompanion): CompanionCoverId {
-  if (companion.kind === 'manual') {
-    return getManualCompanionCover(companion.custom.companionType)
-  }
+export function getDefaultCompanionCover(companion: RosterCompanion): CompanionCoverId | undefined {
+  if (companion.kind === 'manual') return undefined
 
   const { baseName, source } = companion
   if (companion.kind === 'feature') {
@@ -93,17 +80,14 @@ export function getDefaultCompanionCover(companion: RosterCompanion): CompanionC
   return 'trail'
 }
 
-export function getManualCompanionCover(type: ManualCompanionType = 'custom') {
-  return manualCovers[type]
-}
-
 export function getCompanionCoverUrl(cover: CompanionCover) {
   if (cover.startsWith(COMPANION_COVER_IMAGE_PREFIX)) return cover
   return getBundledFileUrl(`assets/images/companions/${cover}.webp`)
 }
 
-export function showAutomaticCoverOnError(image: HTMLImageElement, automatic: CompanionCoverId) {
+export function showAutomaticCoverOnError(image: HTMLImageElement, automatic?: CompanionCoverId) {
   if (image.getAttribute('src')?.startsWith(COMPANION_COVER_IMAGE_PREFIX)) {
-    image.src = getCompanionCoverUrl(automatic)
+    if (automatic) image.src = getCompanionCoverUrl(automatic)
+    else image.removeAttribute('src')
   }
 }

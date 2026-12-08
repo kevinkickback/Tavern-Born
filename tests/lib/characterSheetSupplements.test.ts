@@ -29,7 +29,12 @@ describe('Tavern Born PDF supplements', () => {
     }
     character.customCompanions = [
       companion,
-      { ...companion, id: '848ed24f-d4c9-4c52-bfb7-b6218868f79d', name: 'Cinder' },
+      {
+        ...companion,
+        id: '848ed24f-d4c9-4c52-bfb7-b6218868f79d',
+        name: 'Cinder',
+        companionType: 'hireling',
+      },
     ]
     const vm = createCurrentCharacterSheetViewModel(character, {})
     const official = await PDFDocument.load(await generateTestCharacterSheet(vm, '2014-official'))
@@ -41,7 +46,10 @@ describe('Tavern Born PDF supplements', () => {
     expect(officialForm.getTextField('Companion1__Proficiency Bonus').getText() ?? '').toBe('')
     expect(officialForm.getTextField('Companion1__companion.1.0').getText() ?? '').toBe('')
     expect(officialForm.getTextField('Companion1__personality').getText()).toBe(
-      'Companion type: Sidekick',
+      'Companion type: Companion',
+    )
+    expect(officialForm.getTextField('Companion2__personality').getText()).toBe(
+      'Companion type: NPC Companion',
     )
     expect(officialForm.getTextField('Companion1__companion.1.2').getText()).toContain(
       'spirit-touched',
@@ -53,7 +61,10 @@ describe('Tavern Born PDF supplements', () => {
     expect(mpmbForm.getTextField('Companion2__P4.AScomp.Comp.Desc.Name').getText()).toBe('Cinder')
     expect(mpmbForm.getTextField('P4.AScomp.Comp.Use.Speed').getText()).toBe('0 ft.')
     expect(mpmbForm.getTextField('P4.AScomp.Cnote.Left').getText()).toContain(
-      'Companion type: Sidekick',
+      'Companion type: Companion',
+    )
+    expect(mpmbForm.getTextField('Companion2__P4.AScomp.Cnote.Left').getText()).toContain(
+      'Companion type: NPC Companion',
     )
     expect(mpmbForm.getTextField('P4.AScomp.Comp.Use.HP.Max').getText() ?? '').toBe('')
     expect(mpmbForm.getTextField('P4.AScomp.Comp.Use.Proficiency Bonus').getText() ?? '').toBe('')

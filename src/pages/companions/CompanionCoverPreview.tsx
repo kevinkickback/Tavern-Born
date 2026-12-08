@@ -18,11 +18,12 @@ export function CompanionCoverPreview({
   name: string
   subtitle: string
   cover?: CompanionCover
-  automatic: CompanionCoverId
+  automatic?: CompanionCoverId
   transform: PortraitTransform
   uploading: boolean
   onTransformChange: (transform: PortraitTransform) => void
 }) {
+  const effectiveCover = cover ?? automatic
   return (
     <aside className="companion-add-preview">
       <WorkspacePaneHeader title="Cover preview" className="companion-add-pane-heading" />
@@ -30,7 +31,7 @@ export function CompanionCoverPreview({
         <CompanionCardFrame
           name={name}
           subtitle={subtitle}
-          cover={cover ?? automatic}
+          cover={effectiveCover}
           automatic={automatic}
           transform={transform}
           imageAlt="Selected companion cover"
@@ -39,7 +40,7 @@ export function CompanionCoverPreview({
       <WorkspacePaneHeader title="Adjust cover" className="companion-add-pane-heading" />
       <ImageFramingSliders
         value={transform}
-        disabled={uploading}
+        disabled={uploading || !effectiveCover}
         onChange={(updates) => onTransformChange({ ...transform, ...updates })}
       />
       <Button
@@ -47,6 +48,7 @@ export function CompanionCoverPreview({
         variant="outline"
         size="sm"
         className="w-full"
+        disabled={!effectiveCover}
         onClick={() => onTransformChange(DEFAULT_COMPANION_COVER_TRANSFORM)}
       >
         Reset view

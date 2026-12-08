@@ -15,18 +15,26 @@ export const SELECTABLE_MANUAL_COMPANION_TYPES = {
   familiar: 'Familiar',
   mount: 'Mount',
   pet: 'Pet',
-  sidekick: 'Sidekick',
-  hireling: 'Hireling',
-  follower: 'Follower / Retainer',
+  follower: 'NPC Companion',
 } as const
 
 export const MANUAL_COMPANION_TYPES = {
   ...SELECTABLE_MANUAL_COMPANION_TYPES,
+  hireling: SELECTABLE_MANUAL_COMPANION_TYPES.follower,
+  sidekick: 'Companion',
   custom: 'Companion',
 } as const
 
 export type ManualCompanionType = keyof typeof MANUAL_COMPANION_TYPES
 export type SelectableManualCompanionType = keyof typeof SELECTABLE_MANUAL_COMPANION_TYPES
+
+export function getSelectableManualCompanionType(
+  type?: ManualCompanionType,
+): SelectableManualCompanionType | undefined {
+  if (type === 'hireling') return 'follower'
+  if (type === 'custom' || type === 'sidekick') return undefined
+  return type
+}
 export const MAX_CUSTOM_COMPANIONS = 20
 
 export const customCompanionSchema = z

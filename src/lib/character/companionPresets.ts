@@ -11,14 +11,11 @@ import presetData from './companionPresetCreatures.json'
 // under CC BY 4.0. See resources/srd/THIRD_PARTY_NOTICES.md for the original sources.
 const creatures: Readonly<Record<CompanionPresetId, Creature5e>> = presetData
 
-const people: readonly CompanionPresetKind[] = ['commoner', 'guard', 'scout']
 const options: Readonly<Record<SelectableManualCompanionType, readonly CompanionPresetKind[]>> = {
   mount: ['riding-horse', 'pony', 'mule', 'warhorse'],
   familiar: ['owl', 'cat', 'raven', 'bat', 'weasel'],
   pet: ['mastiff', 'cat', 'raven', 'wolf'],
-  sidekick: people,
-  hireling: people,
-  follower: people,
+  follower: ['commoner', 'guard', 'scout'],
 }
 
 export function getCompanionPreset(id: CompanionPresetId) {

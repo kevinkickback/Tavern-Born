@@ -22,7 +22,6 @@ import {
   createCompanionCoverAssignment,
   DEFAULT_COMPANION_COVER_TRANSFORM,
   getDefaultCompanionCover,
-  getManualCompanionCover,
   type RosterCompanion,
   readCompanionCoverAssignment,
 } from './companionCovers'
@@ -93,10 +92,7 @@ function EditForm({
   const [error, setError] = useState('')
   const { cover, transform, setTransform, selectCover, uploading, setUploading } =
     useCompanionCoverDraft(initialCover)
-  const automatic =
-    companion.kind === 'manual'
-      ? getManualCompanionCover(type)
-      : getDefaultCompanionCover(companion)
+  const automatic = getDefaultCompanionCover(companion)
   const subtitle =
     companion.kind === 'manual'
       ? `${MANUAL_COMPANION_TYPES[type ?? 'custom']} · Manual`
@@ -169,7 +165,7 @@ function EditForm({
               disabled={cover === undefined || uploading}
               onClick={() => selectCover(undefined, automatic)}
             >
-              Use default cover
+              {automatic ? 'Use default cover' : 'Remove cover'}
             </Button>
           </section>
         </div>

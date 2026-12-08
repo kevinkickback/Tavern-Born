@@ -9,7 +9,7 @@ export function useCompanionCoverDraft(initial?: CompanionCoverAssignment) {
   )
   const [uploading, setUploading] = useState(false)
 
-  function selectCover(next: CompanionCover | undefined, automatic: CompanionCover) {
+  function selectCover(next?: CompanionCover, automatic?: CompanionCover) {
     if ((next ?? automatic) !== (cover ?? automatic)) {
       setTransform(DEFAULT_COMPANION_COVER_TRANSFORM)
     }

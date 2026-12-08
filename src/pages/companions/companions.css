@@ -136,6 +136,10 @@
     > img[src^="data:image/jpeg;"] {
       object-position: left center;
     }
+
+    > img:not([src]) {
+      visibility: hidden;
+    }
   }
 
   .companion-roster-card-text {

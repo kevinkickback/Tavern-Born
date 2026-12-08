@@ -44,6 +44,7 @@ import {
 import {
   CUSTOM_COMPANION_SIZES,
   customCompanionSchema,
+  getSelectableManualCompanionType,
   MAX_CUSTOM_COMPANIONS,
   type ManualCompanionType,
   SELECTABLE_MANUAL_COMPANION_TYPES,
@@ -53,11 +54,7 @@ import { useCharacterStore, validateCharacterData } from '@/store/characterStore
 import type { CharacterCustomCompanion, OriginSystem } from '@/types/character'
 import { CompanionCoverOptions } from './CompanionCoverPicker'
 import { CompanionCoverPreview } from './CompanionCoverPreview'
-import {
-  createCompanionCoverAssignment,
-  DEFAULT_COMPANION_COVER_TRANSFORM,
-  getManualCompanionCover,
-} from './companionCovers'
+import { createCompanionCoverAssignment } from './companionCovers'
 import { useCompanionCoverDraft } from './useCompanionCoverDraft'
 import { useCompanionLiveField } from './useCompanionLiveField'
 
@@ -118,7 +115,7 @@ export function CompanionTypeField({
     <div className="space-y-2">
       <Label htmlFor={id}>Companion type</Label>
       <Select
-        value={value === 'custom' ? '' : (value ?? '')}
+        value={getSelectableManualCompanionType(value) ?? ''}
         onValueChange={(type) => onChange(type as SelectableManualCompanionType)}
       >
         <SelectTrigger id={id} className="w-full">
@@ -278,16 +275,12 @@ function NewCustomCompanionForm({
   const [error, setError] = useState('')
   const presets = getCompanionPresetOptions(originSystem, type)
   const preset = presets.find(({ id }) => id === presetId)
-  const automaticCover = getManualCompanionCover(type)
   const summary = preset && buildCreatureChoiceSummary(preset.creature)
 
   function selectType(value: SelectableManualCompanionType) {
     const nextPreset = getCompanionPresetOptions(originSystem, value).find(
       ({ id }) => id === presetId,
     )
-    if (!cover && getManualCompanionCover(value) !== automaticCover) {
-      setTransform(DEFAULT_COMPANION_COVER_TRANSFORM)
-    }
     setType(value)
     setPresetId(nextPreset?.id)
   }
@@ -406,9 +399,8 @@ function NewCustomCompanionForm({
           <section aria-label="Cover library" className="companion-add-library">
             <WorkspacePaneHeader title="Cover library" className="companion-add-pane-heading" />
             <CompanionCoverOptions
-              automatic={automaticCover}
               selected={cover}
-              onChange={(next) => selectCover(next, automaticCover)}
+              onChange={selectCover}
               onBusyChange={setUploading}
             />
           </section>
@@ -417,7 +409,6 @@ function NewCustomCompanionForm({
           name={name.trim() || 'Unnamed companion'}
           subtitle={type ? `${SELECTABLE_MANUAL_COMPANION_TYPES[type]} · Manual` : 'Manual'}
           cover={cover}
-          automatic={automaticCover}
           transform={transform}
           uploading={uploading}
           onTransformChange={setTransform}

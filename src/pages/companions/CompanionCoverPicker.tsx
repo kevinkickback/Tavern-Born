@@ -14,7 +14,7 @@ export function CompanionCoverOptions({
   onChange,
   onBusyChange,
 }: {
-  automatic: CompanionCoverId
+  automatic?: CompanionCoverId
   selected?: CompanionCover
   onChange: (cover?: CompanionCover) => void
   onBusyChange?: (busy: boolean) => void

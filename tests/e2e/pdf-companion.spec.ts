@@ -188,7 +188,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
         id: legacyCompanionId,
         name: 'Ash',
         size: 'M',
-        companionType: 'custom',
+        companionType: 'sidekick',
         preset: '2024:guard',
       },
     ],
@@ -271,14 +271,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const coverLibrary = setup.getByRole('region', { name: 'Cover library' })
   const coverPreview = setup.getByRole('img', { name: 'Selected companion cover' })
   const previewFade = setup.locator('[data-slot="card-artwork-fade"]')
-  await expect(previewFade).toHaveCSS('transform', 'matrix(-1, 0, 0, 1, 0, 0)')
-  expect(
-    await previewFade
-      .locator(':scope > *')
-      .evaluateAll((layers) => layers.map((layer) => getComputedStyle(layer).backgroundImage)),
-  ).toEqual(characterGradients)
   const zoom = setup.getByRole('slider', { name: 'Zoom' })
-  await expect(coverPreview).toHaveAttribute('src', /\/trail\.webp$/)
+  await expect(coverPreview).toHaveCount(0)
+  await expect(setup.getByRole('button', { name: 'Reset view' })).toBeDisabled()
   await expect(coverLibrary.getByRole('button', { name: 'Automatic' })).toHaveCount(0)
   await expect(coverLibrary).not.toContainText('Horse')
   for (const [name, cover] of [
@@ -314,7 +309,15 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const addName = setup.getByLabel('Name', { exact: true })
   await expect(addName).toHaveValue('')
   await addName.fill('Cinder')
+  await expect(coverPreview).toHaveCount(0)
+  await coverLibrary.getByRole('button', { name: 'Horse', exact: true }).click()
   await expect(coverPreview).toHaveAttribute('src', /\/horse\.webp$/)
+  await expect(previewFade).toHaveCSS('transform', 'matrix(-1, 0, 0, 1, 0, 0)')
+  expect(
+    await previewFade
+      .locator(':scope > *')
+      .evaluateAll((layers) => layers.map((layer) => getComputedStyle(layer).backgroundImage)),
+  ).toEqual(characterGradients)
   await expect(coverLibrary.getByRole('button', { name: 'Horse', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
@@ -336,13 +339,14 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   })
   await coverLibrary.getByRole('button', { name: 'Dog', exact: true }).click()
   await expect(coverPreview).toHaveAttribute('src', /\/dog\.webp$/)
-  await coverLibrary.getByRole('button', { name: 'Horse', exact: true }).click()
+  await zoom.press('ArrowRight')
   await setup.getByRole('combobox', { name: 'Companion type' }).click()
   await page.getByRole('option', { name: 'Familiar', exact: true }).click()
-  await expect(coverPreview).toHaveAttribute('src', /\/familiar\.webp$/)
+  await expect(coverPreview).toHaveAttribute('src', /\/dog\.webp$/)
+  await expect(zoom).toHaveAttribute('aria-valuenow', '105')
   await preset.click()
   await page.getByRole('option', { name: 'Cat', exact: true }).click()
-  await expect(coverPreview).toHaveAttribute('src', /\/familiar\.webp$/)
+  await expect(coverPreview).toHaveAttribute('src', /\/dog\.webp$/)
   await expect(addName).toHaveValue('Cinder')
   await coverLibrary.getByRole('button', { name: 'Cat', exact: true }).click()
   await expect(coverPreview).toHaveAttribute('src', /\/cat\.webp$/)
@@ -444,14 +448,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   // Match the earned companion’s nickname to exercise independent selection and editing.
   await setup.getByLabel('Name', { exact: true }).fill('Sable')
   await setup.getByRole('combobox', { name: 'Companion type' }).click()
-  await expect(page.getByRole('option')).toHaveText([
-    'Familiar',
-    'Mount',
-    'Pet',
-    'Sidekick',
-    'Hireling',
-    'Follower / Retainer',
-  ])
+  await expect(page.getByRole('option')).toHaveText(['Familiar', 'Mount', 'Pet', 'NPC Companion'])
   await page.screenshot({
     path: testInfo.outputPath('companion-types.png'),
     animations: 'disabled',
@@ -849,7 +846,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const drakeCard = roster.getByRole('button', { name: /Drake Companion.*FTD/ })
   const familiarCard = roster.getByRole('button', { name: /River Wren.*Familiar.*Manual/ })
   await expect(drakeCard.locator('img')).toHaveAttribute('src', /\/drake\.webp$/)
-  await expect(familiarCard.locator('img')).toHaveAttribute('src', /\/familiar\.webp$/)
+  await expect(familiarCard.locator('img')).toHaveCount(0)
   const legacyCard = roster.getByRole('button', { name: /Ash.*Companion.*Manual/ })
   await expect(legacyCard.locator('img')).toHaveAttribute('src', /\/human\.webp$/)
   await expect(legacyCard.locator('[data-slot="card-artwork-fade"]')).toHaveCSS(
@@ -942,10 +939,16 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     'Select a type',
   )
   await coverPicker.getByRole('button', { name: 'Traveler', exact: true }).click()
-  await editRole('Hireling')
+  await editRole('NPC Companion')
   await finishEdit('Ash')
-  const hirelingCard = roster.getByRole('button', { name: /Ash.*Hireling.*Manual/ })
-  await expect(hirelingCard.locator('img')).toHaveCSS('transform', 'matrix(1.25, 0, 0, 1.25, 0, 0)')
+  const npcCard = roster.getByRole('button', { name: /Ash.*NPC Companion.*Manual/ })
+  await expect(npcCard.locator('img')).toHaveAttribute('src', /\/human\.webp$/)
+  await expect(npcCard.locator('img')).toHaveCSS('transform', 'matrix(1.25, 0, 0, 1.25, 0, 0)')
+  await expect(sheet).toContainText('Spear')
+  await editCard('Ash').press('Enter')
+  await coverPicker.getByRole('button', { name: 'Remove cover', exact: true }).click()
+  await finishEdit('Ash')
+  await expect(npcCard.locator('img')).toHaveCount(0)
   await familiarCard.click()
   await expect(sheet.getByRole('heading', { name: 'River Wren', exact: true })).toBeVisible()
   await roster.getByRole('button', { name: 'Delete Ash', exact: true }).press('Enter')
@@ -953,7 +956,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     .getByRole('alertdialog', { name: 'Remove Ash?' })
     .getByRole('button', { name: 'Remove companion' })
     .click()
-  await expect(hirelingCard).toHaveCount(0)
+  await expect(npcCard).toHaveCount(0)
   await expect(familiarCard).toHaveAttribute('aria-pressed', 'true')
   await expect(sheet.getByRole('heading', { name: 'River Wren', exact: true })).toBeVisible()
   await page.evaluate(
