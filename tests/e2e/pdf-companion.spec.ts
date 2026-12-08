@@ -146,7 +146,7 @@ test('saves Beast Master companion edits and prints them in both companion forms
   const editorHeader = page.locator('header').filter({
     has: page.getByRole('heading', { name: 'Companion editor', exact: true }),
   })
-  const addCompanion = editorHeader.getByRole('link', { name: 'Add companion' })
+  const addCompanion = editorHeader.getByRole('button', { name: 'Add companion' })
   const companionPicker = editorHeader.getByRole('combobox', { name: 'Select companion' })
   await expect(addCompanion).toBeVisible()
   await expect(companionPicker).toContainText('Beast of the Land')
@@ -157,6 +157,34 @@ test('saves Beast Master companion edits and prints them in both companion forms
   await expect(companionPicker).toBeFocused()
   await page.getByRole('button', { name: 'Expand details panel' }).click()
   await addCompanion.click()
+  const setup = page.getByRole('region', { name: 'Add companion' })
+  await expect(setup.getByRole('heading', { name: 'Add companion' })).toBeFocused()
+  await expect(page.getByRole('article', { name: 'Companion sheet' })).toBeVisible()
+  const setupSource = setup.getByRole('combobox', { name: 'Companion source' })
+  const chooseSetupSource = async (name: string) => {
+    await setupSource.click()
+    await page.getByRole('option', { name, exact: true }).click()
+  }
+  await chooseSetupSource('Spell companion')
+  await expect(setup.getByRole('combobox', { name: 'Familiar form' })).toBeVisible()
+  await expect(setup.getByRole('button', { name: 'Add to companions' })).toBeDisabled()
+  await page.screenshot({
+    path: testInfo.outputPath('companion-setup.png'),
+    animations: 'disabled',
+  })
+  await chooseSetupSource('Compendium creature')
+  await expect(setup.getByRole('combobox', { name: 'Creature', exact: true })).toBeVisible()
+  await chooseSetupSource('Custom companion')
+  await expect(setup.getByRole('combobox', { name: 'Size' })).toBeVisible()
+  await chooseSetupSource('Class feature')
+  const classFeature = setup.getByRole('combobox', { name: 'Class feature' })
+  await classFeature.click()
+  await page.getByRole('option', { name: 'Steel Defender', exact: true }).click()
+  await expect(setup).toContainText('appears when the character gains')
+  await expect(setup.getByRole('button', { name: 'Add to companions' })).toHaveCount(0)
+  await classFeature.click()
+  await page.getByRole('option', { name: 'Beast Master', exact: true }).click()
+  await setup.getByRole('link', { name: 'Open Class setup' }).click()
   await expect(page).toHaveURL(/\/build\/class\?class=Ranger%7CPHB&level=3/)
   const levelThreeSetup = page.getByRole('region', { name: 'Level 3 options' })
   await expect(levelThreeSetup).toContainText('Primal Companion')
@@ -183,6 +211,11 @@ test('saves Beast Master companion edits and prints them in both companion forms
   await expect(sheet.getByRole('textbox')).toHaveCount(0)
   await name.fill('Temporary name')
   await expect(sheet).not.toContainText('Temporary name')
+  await addCompanion.click()
+  await expect(profile).toBeHidden()
+  await setup.getByRole('button', { name: 'Cancel' }).click()
+  await expect(addCompanion).toBeFocused()
+  await expect(name).toHaveValue('Temporary name')
   await profile.getByRole('button', { name: 'Discard edits' }).click()
   await expect(name).toHaveValue('')
   await name.fill('Sable')
@@ -208,7 +241,58 @@ test('saves Beast Master companion edits and prints them in both companion forms
   await expect(sheet.getByRole('heading', { name: 'Sable', exact: true })).toBeFocused()
   await expect(sheet.getByText('Waits by the old oak.', { exact: true })).toBeVisible()
   await expect(notes).toHaveValue('Waits by the old oak.')
-  await page.screenshot({ path: testInfo.outputPath('companion-editor.png') })
+  await page.screenshot({
+    path: testInfo.outputPath('companion-editor.png'),
+    animations: 'disabled',
+  })
+
+  const sections = page.getByRole('tablist', { name: 'Companion editor sections' })
+  const selectSection = async (name: string) => {
+    const tab = sections.getByRole('tab', { name, exact: true })
+    await tab.click()
+    await expect(tab).toHaveAttribute('aria-selected', 'true')
+    return page.getByRole('tabpanel', { name, exact: true })
+  }
+  const stats = await selectSection('Stats')
+  const armorOverride = stats.getByLabel('Armor Class', { exact: true })
+  await expect(armorOverride).toHaveAccessibleDescription('Source value 15')
+  await armorOverride.fill('22')
+  await expect(
+    sheet.getByText('Armor class', { exact: true }).locator('..').locator('dd'),
+  ).toHaveText('15')
+  await expect(page.getByRole('button', { name: 'Save character', exact: true })).toBeDisabled()
+  await page.screenshot({
+    path: testInfo.outputPath('companion-stats.png'),
+    animations: 'disabled',
+  })
+  await stats.getByRole('button', { name: 'Use source Armor Class' }).click()
+  await expect(armorOverride).toHaveValue('')
+  const actions = await selectSection('Actions')
+  await expect(actions.getByLabel('Attack bonus')).toBeVisible()
+  await page.screenshot({
+    path: testInfo.outputPath('companion-actions.png'),
+    animations: 'disabled',
+  })
+  await actions.getByRole('combobox', { name: 'Resolution' }).click()
+  await page.getByRole('option', { name: 'Saving throw', exact: true }).click()
+  await expect(actions.getByLabel('Save DC')).toBeVisible()
+  await expect(actions.getByLabel('Attack bonus')).toHaveCount(0)
+  const traits = await selectSection('Traits')
+  await expect(traits.getByLabel('Trait name')).toBeVisible()
+  await page.screenshot({
+    path: testInfo.outputPath('companion-traits.png'),
+    animations: 'disabled',
+  })
+  const equipment = await selectSection('Equipment')
+  await expect(equipment.getByLabel('Quantity')).toHaveValue('1')
+  await page.screenshot({
+    path: testInfo.outputPath('companion-equipment.png'),
+    animations: 'disabled',
+  })
+  await equipment.getByRole('combobox', { name: 'Item source' }).click()
+  await page.getByRole('option', { name: 'Custom item', exact: true }).click()
+  await expect(equipment.getByLabel('Item name')).toBeVisible()
+  await selectSection('Profile')
 
   await page.getByRole('button', { name: 'Character Sheet' }).click()
   await page.getByRole('link', { name: 'MorePurpleMoreBetter' }).click()
@@ -278,7 +362,7 @@ test('saves Beast Master companion edits and prints them in both companion forms
 
   await page.getByRole('button', { name: 'Editor', exact: true }).click()
   await editorNav.getByRole('link', { name: 'Companions', exact: true }).click()
-  await page.setViewportSize({ width: 520, height: 760 })
+  await page.setViewportSize({ width: 460, height: 760 })
   await expect(companionPicker).toBeVisible()
   await expect(profile).toBeVisible()
   await expect(sheet).toBeHidden()
@@ -290,6 +374,11 @@ test('saves Beast Master companion edits and prints them in both companion forms
   await page.getByRole('tab', { name: 'Editor', exact: true }).click()
   await expect(companionPicker).toBeVisible()
   await expect(addCompanion).toBeVisible()
+  await selectSection('Stats')
+  await expect(armorOverride).toBeVisible()
+  const narrowOverride = await armorOverride.boundingBox()
+  expect(narrowOverride?.width ?? 0).toBeGreaterThan(90)
+  await selectSection('Profile')
   await name.clear()
   await notes.clear()
   await apply.click()
