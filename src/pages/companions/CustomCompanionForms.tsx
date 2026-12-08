@@ -45,9 +45,10 @@ import {
 import {
   CUSTOM_COMPANION_SIZES,
   customCompanionSchema,
-  MANUAL_COMPANION_TYPES,
   MAX_CUSTOM_COMPANIONS,
   type ManualCompanionType,
+  SELECTABLE_MANUAL_COMPANION_TYPES,
+  type SelectableManualCompanionType,
 } from '@/lib/schema/customCompanionSchema'
 import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
 import type { CharacterCustomCompanion, OriginSystem } from '@/types/character'
@@ -110,18 +111,21 @@ function CompanionTypeField({
   onChange,
 }: {
   id: string
-  value: ManualCompanionType
-  onChange: (value: ManualCompanionType) => void
+  value?: ManualCompanionType
+  onChange: (value: SelectableManualCompanionType) => void
 }) {
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>Companion type</Label>
-      <Select value={value} onValueChange={(type) => onChange(type as ManualCompanionType)}>
+      <Select
+        value={value === 'custom' ? '' : (value ?? '')}
+        onValueChange={(type) => onChange(type as SelectableManualCompanionType)}
+      >
         <SelectTrigger id={id} className="w-full">
-          <SelectValue />
+          <SelectValue placeholder="Select a type" />
         </SelectTrigger>
         <SelectContent>
-          {Object.entries(MANUAL_COMPANION_TYPES).map(([value, label]) => (
+          {Object.entries(SELECTABLE_MANUAL_COMPANION_TYPES).map(([value, label]) => (
             <SelectItem key={value} value={value}>
               {label}
             </SelectItem>
@@ -178,7 +182,7 @@ function CustomProfileFields({
       <div className="companion-form-fields grid grid-cols-1 gap-3">
         <CompanionTypeField
           id={`${id}-type`}
-          value={companion.companionType ?? 'custom'}
+          value={companion.companionType}
           onChange={(companionType) => onEdit({ companionType })}
         />
         <CompanionSizeField
@@ -266,7 +270,7 @@ function NewCustomCompanionForm({
     characterId,
     session: useCharacterStore.getState().editSession,
   }))
-  const [type, setType] = useState<ManualCompanionType>('custom')
+  const [type, setType] = useState<SelectableManualCompanionType>()
   const [presetId, setPresetId] = useState<CompanionPresetId>()
   const [name, setName] = useState('')
   const [cover, setCover] = useState<CompanionCover>()
@@ -278,7 +282,7 @@ function NewCustomCompanionForm({
   const automaticCover = getManualCompanionCover(type)
   const summary = preset && buildCreatureChoiceSummary(preset.creature)
 
-  function selectType(value: ManualCompanionType) {
+  function selectType(value: SelectableManualCompanionType) {
     const nextPreset = getCompanionPresetOptions(originSystem, value).find(
       ({ id }) => id === presetId,
     )
@@ -352,6 +356,7 @@ function NewCustomCompanionForm({
             <div className="min-w-0 space-y-2">
               <Label htmlFor={`${id}-preset`}>Preset</Label>
               <Select
+                disabled={!type}
                 value={preset?.id ?? 'none'}
                 onValueChange={(value) => setPresetId(presets.find(({ id }) => id === value)?.id)}
               >
@@ -422,7 +427,7 @@ function NewCustomCompanionForm({
           <div className="companion-roster-card companion-preview-card">
             <CompanionCardFrame
               name={name.trim() || 'Unnamed companion'}
-              subtitle={`${MANUAL_COMPANION_TYPES[type]} · Manual`}
+              subtitle={type ? `${SELECTABLE_MANUAL_COMPANION_TYPES[type]} · Manual` : 'Manual'}
               cover={cover ?? automaticCover}
               automatic={automaticCover}
               transform={transform}

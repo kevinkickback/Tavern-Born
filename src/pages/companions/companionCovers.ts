@@ -64,7 +64,7 @@ const primalCovers = new Map<string, CompanionCoverId>([
 
 export function getDefaultCompanionCover(companion: RosterCompanion): CompanionCoverId {
   if (companion.kind === 'manual') {
-    return getManualCompanionCover(companion.custom.companionType ?? 'custom')
+    return getManualCompanionCover(companion.custom.companionType)
   }
 
   const { baseName, source } = companion
@@ -93,7 +93,7 @@ export function getDefaultCompanionCover(companion: RosterCompanion): CompanionC
   return 'trail'
 }
 
-export function getManualCompanionCover(type: ManualCompanionType) {
+export function getManualCompanionCover(type: ManualCompanionType = 'custom') {
   return manualCovers[type]
 }
 

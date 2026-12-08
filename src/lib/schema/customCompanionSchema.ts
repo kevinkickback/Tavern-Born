@@ -11,17 +11,22 @@ export const CUSTOM_COMPANION_SIZES = {
   G: 'Gargantuan',
 } as const
 
-export const MANUAL_COMPANION_TYPES = {
+export const SELECTABLE_MANUAL_COMPANION_TYPES = {
   familiar: 'Familiar',
   mount: 'Mount',
   pet: 'Pet',
   sidekick: 'Sidekick',
   hireling: 'Hireling',
   follower: 'Follower / Retainer',
-  custom: 'Custom Companion',
+} as const
+
+export const MANUAL_COMPANION_TYPES = {
+  ...SELECTABLE_MANUAL_COMPANION_TYPES,
+  custom: 'Companion',
 } as const
 
 export type ManualCompanionType = keyof typeof MANUAL_COMPANION_TYPES
+export type SelectableManualCompanionType = keyof typeof SELECTABLE_MANUAL_COMPANION_TYPES
 export const MAX_CUSTOM_COMPANIONS = 20
 
 export const customCompanionSchema = z

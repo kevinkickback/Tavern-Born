@@ -1,11 +1,7 @@
-import {
-  COMPANION_PRESET_KINDS,
-  type CompanionPresetId,
-  type CompanionPresetKind,
-} from '@/lib/schema/companionPresetIds'
+import type { CompanionPresetId, CompanionPresetKind } from '@/lib/schema/companionPresetIds'
 import {
   CUSTOM_COMPANION_SIZES,
-  type ManualCompanionType,
+  type SelectableManualCompanionType,
 } from '@/lib/schema/customCompanionSchema'
 import type { Creature5e } from '@/types/5etools'
 import type { CharacterCustomCompanion, OriginSystem } from '@/types/character'
@@ -16,14 +12,13 @@ import presetData from './companionPresetCreatures.json'
 const creatures: Readonly<Record<CompanionPresetId, Creature5e>> = presetData
 
 const people: readonly CompanionPresetKind[] = ['commoner', 'guard', 'scout']
-const options: Readonly<Record<ManualCompanionType, readonly CompanionPresetKind[]>> = {
+const options: Readonly<Record<SelectableManualCompanionType, readonly CompanionPresetKind[]>> = {
   mount: ['riding-horse', 'pony', 'mule', 'warhorse'],
   familiar: ['owl', 'cat', 'raven', 'bat', 'weasel'],
   pet: ['mastiff', 'cat', 'raven', 'wolf'],
   sidekick: people,
   hireling: people,
   follower: people,
-  custom: COMPANION_PRESET_KINDS,
 }
 
 export function getCompanionPreset(id: CompanionPresetId) {
@@ -41,6 +36,9 @@ export function getCompanionPreset(id: CompanionPresetId) {
   }
 }
 
-export function getCompanionPresetOptions(edition: OriginSystem, type: ManualCompanionType) {
-  return options[type].map((kind) => getCompanionPreset(`${edition}:${kind}`))
+export function getCompanionPresetOptions(
+  edition: OriginSystem,
+  type?: SelectableManualCompanionType,
+) {
+  return type ? options[type].map((kind) => getCompanionPreset(`${edition}:${kind}`)) : []
 }

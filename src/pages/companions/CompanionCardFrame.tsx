@@ -1,4 +1,5 @@
 import { PawPrint } from '@phosphor-icons/react'
+import { CardArtworkFade } from '@/components/ui/CardArtworkFade'
 import type { CompanionCover, CompanionCoverId } from '@/lib/schema/companionCoverIds'
 import type { PortraitTransform } from '@/types/character'
 import { getCompanionCoverUrl, showAutomaticCoverOnError } from './companionCovers'
@@ -37,6 +38,7 @@ export function CompanionCardFrame({
           }
         />
       </span>
+      <CardArtworkFade side="left" />
       <span className="companion-roster-card-text">
         <span className="companion-roster-card-name font-display" title={name}>
           {name}

@@ -162,7 +162,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   })
 
   const travelerCompanionId = crypto.randomUUID()
-  const hirelingId = crypto.randomUUID()
+  const legacyCompanionId = crypto.randomUUID()
   const travelerNotes = 'Looks <b>bright</b> near {@spell Light}.'
   const traveler = characterPersistenceSchema.parse({
     ...character,
@@ -185,14 +185,14 @@ test('keeps companion rosters character-specific and prints saved edits in both 
         notes: travelerNotes,
       },
       {
-        id: hirelingId,
+        id: legacyCompanionId,
         name: 'Ash',
         size: 'M',
-        companionType: 'hireling',
+        companionType: 'custom',
       },
     ],
     companionCovers: {
-      [`custom:${hirelingId}`]: {
+      [`custom:${legacyCompanionId}`]: {
         cover: 'human',
         transform: { zoom: 125, panX: 0, panY: 0, rotation: 0 },
       },
@@ -207,6 +207,12 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   })
   await page.reload()
   await ensureStartupPromptResolved(page, 'e2e-pdf-companion')
+  const characterFade = page.locator('[data-slot="card-artwork-fade"]').first()
+  await expect(characterFade).toHaveCSS('transform', 'none')
+  const characterGradients = await characterFade
+    .locator(':scope > *')
+    .evaluateAll((layers) => layers.map((layer) => getComputedStyle(layer).backgroundImage))
+  expect(characterGradients).toHaveLength(3)
   await openCharacterFromHome(page, character.name)
   await page.getByRole('button', { name: 'Editor', exact: true }).click()
   await page.setViewportSize({ width: 1440, height: 1040 })
@@ -254,10 +260,19 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(setup.getByRole('combobox', { name: 'Class feature' })).toHaveCount(0)
   await expect(setup.getByRole('link', { name: 'Open Class setup' })).toHaveCount(0)
   const preset = setup.getByRole('combobox', { name: 'Preset' })
+  await expect(preset).toBeDisabled()
+  await expect(setup.getByRole('combobox', { name: 'Companion type' })).toHaveText('Select a type')
   const presetStats = setup.getByRole('region', { name: 'Preset statistics' })
   const statsPlaceholder = presetStats.getByText('Choose a preset to preview its stats.')
   const coverLibrary = setup.getByRole('region', { name: 'Cover library' })
   const coverPreview = setup.getByRole('img', { name: 'Selected companion cover' })
+  const previewFade = setup.locator('[data-slot="card-artwork-fade"]')
+  await expect(previewFade).toHaveCSS('transform', 'matrix(-1, 0, 0, 1, 0, 0)')
+  expect(
+    await previewFade
+      .locator(':scope > *')
+      .evaluateAll((layers) => layers.map((layer) => getComputedStyle(layer).backgroundImage)),
+  ).toEqual(characterGradients)
   const zoom = setup.getByRole('slider', { name: 'Zoom' })
   await expect(coverPreview).toHaveAttribute('src', /\/trail\.webp$/)
   await expect(coverLibrary.getByRole('button', { name: 'Automatic' })).toHaveCount(0)
@@ -452,7 +467,6 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     'Sidekick',
     'Hireling',
     'Follower / Retainer',
-    'Custom Companion',
   ])
   await page.screenshot({
     path: testInfo.outputPath('companion-types.png'),
@@ -835,9 +849,13 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const familiarCard = roster.getByRole('button', { name: /River Wren.*Familiar.*Manual/ })
   await expect(drakeCard.locator('img')).toHaveAttribute('src', /\/drake\.webp$/)
   await expect(familiarCard.locator('img')).toHaveAttribute('src', /\/familiar\.webp$/)
-  const hirelingCard = roster.getByRole('button', { name: /Ash.*Hireling.*Manual/ })
-  await expect(hirelingCard.locator('img')).toHaveAttribute('src', /\/human\.webp$/)
-  const coverCards = [addCompanion, hirelingCard, drakeCard, familiarCard]
+  const legacyCard = roster.getByRole('button', { name: /Ash.*Companion.*Manual/ })
+  await expect(legacyCard.locator('img')).toHaveAttribute('src', /\/human\.webp$/)
+  await expect(legacyCard.locator('[data-slot="card-artwork-fade"]')).toHaveCSS(
+    'transform',
+    'matrix(-1, 0, 0, 1, 0, 0)',
+  )
+  const coverCards = [addCompanion, legacyCard, drakeCard, familiarCard]
   const boxes = await Promise.all(coverCards.map((card) => card.boundingBox()))
   expect(new Set(boxes.map((box) => box?.y)).size).toBe(2)
   expect(new Set(boxes.map((box) => box?.x)).size).toBe(2)
@@ -906,10 +924,19 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(coverPicker).toBeHidden()
   await selectSection('Roster')
   await expect(drakeCard.locator('img')).toHaveAttribute('src', /\/drake\.webp$/)
-  await hirelingCard.click()
+  await legacyCard.click()
   await selectSection('Profile')
+  const legacyProfile = page.getByRole('region', { name: 'Custom companion profile' })
+  const legacyType = legacyProfile.getByRole('combobox', { name: 'Companion type' })
+  await expect(legacyType).toHaveText('Select a type')
+  await legacyProfile.getByLabel('Notes').fill('Travels quietly.')
+  await expect(sheet.getByText('Travels quietly.')).toBeVisible()
   await chooseCover('Traveler')
+  await legacyType.click()
+  await expect(page.getByRole('option', { name: 'Custom Companion' })).toHaveCount(0)
+  await page.getByRole('option', { name: 'Hireling', exact: true }).click()
   await selectSection('Roster')
+  const hirelingCard = roster.getByRole('button', { name: /Ash.*Hireling.*Manual/ })
   await expect(hirelingCard.locator('img')).toHaveCSS('transform', 'matrix(1.25, 0, 0, 1.25, 0, 0)')
   await familiarCard.click()
   await expect(sheet.getByRole('heading', { name: 'River Wren', exact: true })).toBeVisible()
