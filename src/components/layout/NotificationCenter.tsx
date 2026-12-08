@@ -129,7 +129,11 @@ export function NotificationCenter() {
   const entries = useNotificationStore((state) => state.entries)
   const remove = useNotificationStore((state) => state.remove)
   const clear = useNotificationStore((state) => state.clear)
+  const hasNewActivity = useNotificationStore((state) => state.hasNewActivity)
+  const markSeen = useNotificationStore((state) => state.markSeen)
   const rows = useMemo(() => getNotificationRows(entries), [entries])
+  const [open, setOpen] = useState(false)
+  const showNewActivity = !open && hasNewActivity
   const [selection, setSelection] = useState<{ id: number; grouped: boolean } | null>(null)
   const selected = selection && rows.find(({ id }) => id === selection.id)
   const title = useRef<HTMLHeadingElement>(null)
@@ -182,7 +186,10 @@ export function NotificationCenter() {
   return (
     <Dialog.Root
       modal={false}
+      open={open}
       onOpenChange={(open) => {
+        setOpen(open)
+        markSeen()
         if (open) return
         nextFocus.current = null
         lastFocused.current = null
@@ -194,10 +201,17 @@ export function NotificationCenter() {
           <Dialog.Trigger asChild>
             <button
               type="button"
-              aria-label="Notifications"
-              className="flex size-7 shrink-0 items-center justify-center rounded-md text-base outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:bg-secondary aria-expanded:text-primary"
+              aria-label={showNewActivity ? 'Notifications, new activity' : 'Notifications'}
+              className="relative flex size-7 shrink-0 items-center justify-center rounded-md text-base outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:bg-secondary aria-expanded:text-primary"
             >
               <Bell aria-hidden="true" />
+              {showNewActivity && (
+                <span
+                  aria-hidden="true"
+                  data-notification-dot=""
+                  className="pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full bg-primary ring-1 ring-app-shell"
+                />
+              )}
             </button>
           </Dialog.Trigger>
         </TooltipTrigger>

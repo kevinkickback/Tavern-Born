@@ -32,6 +32,8 @@ export type NotificationEntry = { id: number; createdAt: number } & (
 interface NotificationState {
   entries: NotificationEntry[]
   activeGroupId: number | null
+  hasNewActivity: boolean
+  markSeen: () => void
   recordImport: (report: CharacterImportReport) => void
   recordScheduledUpdateFailure: (failureKey: string, message: string) => void
   recordToast: (outcome: ToastOutcome) => void
@@ -91,10 +93,13 @@ function prependEntry(entries: NotificationEntry[], entry: NotificationEntry) {
 export const useNotificationStore = create<NotificationState>()((set) => ({
   entries: [],
   activeGroupId: null,
+  hasNewActivity: false,
+  markSeen: () => set({ hasNewActivity: false }),
   recordImport: (report) => {
     const result = retainImportReport(report)
     set(({ entries }) => ({
       activeGroupId: null,
+      hasNewActivity: true,
       entries: prependEntry(entries, {
         id: nextId++,
         createdAt: Date.now(),
@@ -115,6 +120,7 @@ export const useNotificationStore = create<NotificationState>()((set) => ({
 
       return {
         activeGroupId: null,
+        hasNewActivity: true,
         entries: prependEntry(state.entries, {
           id: nextId++,
           createdAt: Date.now(),
@@ -166,6 +172,7 @@ export const useNotificationStore = create<NotificationState>()((set) => ({
       }
       return {
         activeGroupId,
+        hasNewActivity: true,
         entries: prependEntry(
           previous ? state.entries.filter(({ id }) => id !== previous.id) : state.entries,
           entry,
@@ -175,5 +182,5 @@ export const useNotificationStore = create<NotificationState>()((set) => ({
   },
   remove: (ids) =>
     set(({ entries }) => ({ entries: entries.filter(({ id }) => !ids.includes(id)) })),
-  clear: () => set({ entries: [], activeGroupId: null }),
+  clear: () => set({ entries: [], activeGroupId: null, hasNewActivity: false }),
 }))

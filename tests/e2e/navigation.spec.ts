@@ -560,7 +560,7 @@ test('recovers a failed deferred update from App Updates after startup', async (
   await expect(notice).toBeVisible()
   await page.getByRole('button', { name: 'Close toast' }).click()
   await expect(notice).toBeHidden()
-  await page.getByRole('button', { name: 'Notifications', exact: true }).click()
+  await page.getByRole('button', { name: 'Notifications, new activity', exact: true }).click()
   await page
     .getByRole('dialog', { name: 'Notifications', exact: true })
     .getByRole('button', { name: 'Details: Scheduled update could not be installed', exact: true })
@@ -582,7 +582,7 @@ test('recovers a failed deferred update from App Updates after startup', async (
     .locator('[data-sonner-toast]')
     .filter({ hasText: 'Update v1.2.3 available' })
   await expect(availableToast).toHaveCount(1)
-  await page.getByRole('button', { name: 'Notifications', exact: true }).click()
+  await page.getByRole('button', { name: 'Notifications, new activity', exact: true }).click()
   const history = page.getByRole('dialog', { name: 'Notifications', exact: true })
   const availableHistory = history
     .getByRole('listitem')

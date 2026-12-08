@@ -380,8 +380,11 @@ test('character deletion persists and its confirmation can be skipped and restor
     await skipWarning.check()
     await dialog.getByRole('button', { name: 'Delete character' }).click()
     const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Character deleted' })
-    const bell = page.getByRole('button', { name: 'Notifications', exact: true })
+    const bell = page.getByRole('button', { name: /^Notifications(?:, new activity)?$/ })
     await expect(toast).toBeVisible()
+    await expect(bell).toHaveAccessibleName('Notifications, new activity')
+    const dot = bell.locator('[data-notification-dot]')
+    await expect(dot).toBeVisible()
     await expect
       .poll(async () => {
         const [frameBox, bellBox] = await Promise.all([
@@ -403,6 +406,8 @@ test('character deletion persists and its confirmation can be skipped and restor
     expect(toastBox?.x).toBeGreaterThan((sidebarBox?.x ?? 0) + (sidebarBox?.width ?? 0))
     expect((toastBox?.x ?? 0) + (toastBox?.width ?? 0)).toBeGreaterThan(bellBox?.x ?? 0)
     await bell.click()
+    await expect(bell).toHaveAccessibleName('Notifications')
+    await expect(dot).toHaveCount(0)
     const history = page.getByRole('dialog', { name: 'Notifications', exact: true })
     let edgeCheck: { right: number; bottom: number; onTop: boolean } | null = null
     await expect
@@ -604,7 +609,7 @@ test('malformed and schema-invalid imports show distinct errors without changing
 
   await expect(page.getByText('Alpha Hero').first()).toBeVisible()
   await expect(page.getByText('Bravo Mage').first()).toBeVisible()
-  await page.getByRole('button', { name: 'Notifications', exact: true }).click()
+  await page.getByRole('button', { name: 'Notifications, new activity', exact: true }).click()
   const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
   const failedImports = notifications
     .getByRole('listitem')
@@ -680,7 +685,7 @@ test('exports and restores a complete library backup with collision-safe identit
   await page.getByRole('button', { name: 'Collapse secondary sidebar', exact: true }).click()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'App Updates' })).toBeVisible()
-  const bell = page.getByRole('button', { name: 'Notifications', exact: true })
+  const bell = page.getByRole('button', { name: /^Notifications(?:, new activity)?$/ })
   await bell.press('Enter')
   const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
   await expect(notifications).toBeInViewport({ ratio: 1 })

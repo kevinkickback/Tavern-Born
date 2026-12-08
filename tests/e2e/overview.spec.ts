@@ -458,7 +458,7 @@ test('Overview loads live character details and saves level changes', async ({ p
   await expect(levelToasts).toHaveCount(0, { timeout: 7_000 })
   await selectedClass.getByRole('button', { name: 'Add a level to Fighter' }).click()
   await expect(levelToasts).toHaveText('Fighter is now level 7.')
-  const bell = page.getByRole('button', { name: 'Notifications', exact: true })
+  const bell = page.getByRole('button', { name: /^Notifications(?:, new activity)?$/ })
   await bell.press('Enter')
   const notifications = page.getByRole('dialog', { name: 'Notifications', exact: true })
   const classGroup = notifications.getByRole('button', {
