@@ -985,6 +985,7 @@ export function BuildClassLevelsPanel({
                     type="button"
                     size="sm"
                     variant="ghost"
+                    className="not-focus-visible:sr-only"
                     onClick={() => classOptionsFilter.current?.focus()}
                   >
                     Jump to Class Options
