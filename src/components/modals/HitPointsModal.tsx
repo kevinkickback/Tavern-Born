@@ -1,6 +1,5 @@
 import { DiceFive, Heart, Plus, Trash } from '@phosphor-icons/react'
 import { type ReactElement, useEffect, useId, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { NumericEffectBreakdown } from '@/components/effects/NumericEffectBreakdown'
 import { Button } from '@/components/ui/button'
 import {
@@ -27,6 +26,7 @@ import {
 } from '@/lib/characterUtils'
 import { cn } from '@/lib/utils'
 import { useCharacterStore } from '@/store/characterStore'
+import { toast } from '@/store/notificationToast'
 import type { HitPointAdjustment, HitPointLevelOverride } from '@/types/character'
 
 interface HitPointsModalProps {

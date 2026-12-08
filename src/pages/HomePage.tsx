@@ -11,7 +11,6 @@ import {
 import { useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useSearchParams } from 'react-router-dom'
-import { toast } from 'sonner'
 import { AdditionalContentBadge } from '@/components/character/AdditionalContentBadge'
 import { CharacterCard } from '@/components/character/CharacterCard'
 import { CharacterActionButtons } from '@/components/character/CharacterCardActions'
@@ -89,6 +88,7 @@ import { useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { useNotificationStore } from '@/store/notificationStore'
+import { toast } from '@/store/notificationToast'
 import type { Character } from '@/types/character'
 
 const DELETE_CHARACTER_CONFIRMATION = 'delete-character'
@@ -436,6 +436,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
   const reportLibraryError = useCallback((error: unknown) => {
     toast.error(
       error instanceof Error ? error.message : 'Could not save library changes. Please try again.',
+      { history: { title: 'Could not save library changes. Please try again.' } },
     )
   }, [])
 
@@ -542,6 +543,7 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
       downloadPreparedFile(backup)
       if ('blob' in backup && backup.blob.size > MAX_LIBRARY_BACKUP_SIZE) {
         toast.warning('Character backup exported', {
+          history: { includeDescription: true },
           description:
             'This backup exceeds the 250 MB import limit. For individual recovery, save each record in the characters array as its own .tbc file.',
           duration: 10000,
@@ -565,7 +567,10 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
         }
       },
       (error) => {
-        toast.error(error instanceof Error ? error.message : 'Could not export the library backup.')
+        toast.error(
+          error instanceof Error ? error.message : 'Could not export the library backup.',
+          { history: { title: 'Could not export the library backup.' } },
+        )
       },
     )
 
@@ -673,15 +678,16 @@ export function HomePage({ readinessFocus, showCompatibilityDialog = true }: Hom
           if (report.imported[0]?.renamed || report.imported[0]?.idChanged) {
             setImportReport(report)
           } else {
-            toast.success('Character imported successfully')
+            toast.success('Character imported successfully', { history: false })
           }
           return
         }
         const failure = report.failures[0]
         if (!failure) return
-        if (failure.kind === 'size') toast.error(failure.reason)
-        else if (failure.kind === 'validation') toast.error(`Invalid character: ${failure.reason}`)
-        else toast.error(`Failed to import character: ${failure.reason}`)
+        if (failure.kind === 'size') toast.error(failure.reason, { history: false })
+        else if (failure.kind === 'validation') {
+          toast.error(`Invalid character: ${failure.reason}`, { history: false })
+        } else toast.error(`Failed to import character: ${failure.reason}`, { history: false })
       }, reportLibraryError)
     }
     input.click()

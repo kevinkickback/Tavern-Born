@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { HashRouter, Link, Navigate, Outlet, Route, Routes } from 'react-router-dom'
-import { Toaster, toast } from 'sonner'
+import { Toaster } from 'sonner'
 import { reportCharacterSaveError } from '@/components/character/characterSaveFeedback'
 import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
 import { AppLayout } from '@/components/layout/AppLayout'
@@ -30,6 +30,7 @@ import { applyUiScale, useAppPreferencesStore } from '@/store/appPreferencesStor
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { useNotificationStore } from '@/store/notificationStore'
+import { toast } from '@/store/notificationToast'
 
 const TOAST_VIEWPORT_OFFSET = { bottom: '3rem' }
 
@@ -277,6 +278,7 @@ function App() {
     const id = 'deferred-app-update-failure'
     toast.error('Scheduled update could not be installed', {
       id,
+      history: false,
       description: deferredUpdateNotice,
       closeButton: true,
       duration: 10000,
@@ -300,17 +302,25 @@ function App() {
     if (!api?.onUpdateAvailable) return
     let subscribed = true
     let updateToast: ReturnType<typeof toast.info> | undefined
+    let offeredVersion: string | undefined
+    const unsubscribeChecking = api.onUpdateChecking?.(() => {
+      offeredVersion = undefined
+    })
     const unsubscribeAvailable = api.onUpdateAvailable((data) => {
       setUpdateData(data)
       setHasAppUpdate(true)
+      if (offeredVersion === data.version) return
+      offeredVersion = data.version
       if (updateToast !== undefined) toast.dismiss(updateToast)
       updateToast = toast.info(`Update v${data.version} available`, {
+        history: { key: `app-update:${data.version}` },
         action: { label: 'View', onClick: openAppUpdate },
         duration: 8000,
       })
     })
     const unsubscribeUnavailable = api.onUpdateNotAvailable?.(() => {
       setHasAppUpdate(false)
+      offeredVersion = undefined
       if (updateToast !== undefined) toast.dismiss(updateToast)
       updateToast = undefined
     })
@@ -346,6 +356,7 @@ function App() {
       .catch(() => undefined)
     return () => {
       subscribed = false
+      unsubscribeChecking?.()
       unsubscribeAvailable()
       unsubscribeUnavailable?.()
       unsubscribeDownloaded?.()

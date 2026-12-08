@@ -1,3 +1,8 @@
+/* Keep the open history above the toast stack while preserving normal dialog layering. */
+body:has([data-notification-center]) [data-sonner-toaster] {
+  z-index: 30;
+}
+
 @layer base {
   * {
     @apply border-border;

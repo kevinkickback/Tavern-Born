@@ -1,6 +1,5 @@
 import { PencilSimple, Plus, SlidersHorizontal, Trash } from '@phosphor-icons/react'
 import { useId, useState } from 'react'
-import { toast } from 'sonner'
 import { AbilityBonusRow, AbilityBonusSection } from '@/components/character/AbilityBonusSection'
 import {
   AlertDialog,
@@ -43,6 +42,7 @@ import { isClassAsiFeatForSlot, resetClassAsiChoice } from '@/pages/build/class/
 import { getAsiFeatSlots } from '@/pages/build/class/model/pageUtils'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 import type { Class5e, Feat5e } from '@/types/5etools'
 import type { AsiChoice, Character } from '@/types/character'
 

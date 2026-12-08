@@ -379,7 +379,54 @@ test('character deletion persists and its confirmation can be skipped and restor
     await expect(skipWarning).not.toBeChecked()
     await skipWarning.check()
     await dialog.getByRole('button', { name: 'Delete character' }).click()
-    await expect(page.getByText('Character deleted')).toBeVisible()
+    const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Character deleted' })
+    const bell = page.getByRole('button', { name: 'Notifications', exact: true })
+    await expect(toast).toBeVisible()
+    await expect
+      .poll(async () => {
+        const [frameBox, bellBox] = await Promise.all([
+          main.locator('..').boundingBox(),
+          bell.boundingBox(),
+        ])
+        if (!frameBox || !bellBox) return Number.POSITIVE_INFINITY
+        return Math.abs(frameBox.x + frameBox.width - bellBox.x - bellBox.width)
+      })
+      .toBeLessThan(2)
+    const bellBox = await bell.boundingBox()
+    const gameDataBox = await page.getByTestId('game-data-status').boundingBox()
+    expect(gameDataBox?.x).toBeLessThan(bellBox?.x ?? 0)
+    await expect(page.getByRole('complementary', { name: 'Characters navigation' })).toBeVisible()
+    const sidebarBox = await page
+      .getByRole('complementary', { name: 'Characters navigation' })
+      .boundingBox()
+    const toastBox = await toast.boundingBox()
+    expect(toastBox?.x).toBeGreaterThan((sidebarBox?.x ?? 0) + (sidebarBox?.width ?? 0))
+    expect((toastBox?.x ?? 0) + (toastBox?.width ?? 0)).toBeGreaterThan(bellBox?.x ?? 0)
+    await bell.click()
+    const history = page.getByRole('dialog', { name: 'Notifications', exact: true })
+    await expect
+      .poll(() =>
+        history.evaluate((panel) => {
+          const toast = document.querySelector('[data-sonner-toast]')
+          if (!toast) return false
+          const panelRect = panel.getBoundingClientRect()
+          const toastRect = toast.getBoundingClientRect()
+          const left = Math.max(panelRect.left, toastRect.left)
+          const right = Math.min(panelRect.right, toastRect.right)
+          const top = Math.max(panelRect.top, toastRect.top)
+          const bottom = Math.min(panelRect.bottom, toastRect.bottom)
+          if (left >= right || top >= bottom) return false
+          return panel.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))
+        }),
+      )
+      .toBe(true)
+    const deletion = history.getByRole('button', { name: /Character deleted/ })
+    await expect(deletion).toHaveCount(1)
+    await deletion.click()
+    await expect(page.getByRole('dialog', { name: 'Character deleted' })).toBeVisible()
+    await expect(toast).toBeHidden({ timeout: 7000 })
+    await expect(page.getByRole('dialog', { name: 'Character deleted' })).toBeVisible()
+    await page.keyboard.press('Escape')
     await expect(main.getByText('Bravo Mage')).toHaveCount(0)
     await expect(main.getByText('Alpha Hero').first()).toBeVisible()
 
@@ -637,10 +684,7 @@ test('exports and restores a complete library backup with collision-safe identit
   await expect(importResult).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(bell).toBeFocused()
-  await page.keyboard.press('Tab')
-  await expect(page.getByRole('button', { name: 'Expand secondary sidebar' })).toBeFocused()
-  await page.keyboard.press('Shift+Tab')
-  await expect(bell).toBeFocused()
+  await expect(page.getByRole('button', { name: 'Expand secondary sidebar' })).toBeInViewport()
 
   await expect
     .poll(async () => {

@@ -5,6 +5,15 @@ const MAX_NOTIFICATIONS = 30
 const MAX_IMPORT_ROWS_PER_OUTCOME = 40
 const MAX_DETAIL_LENGTH = 300
 
+export type ToastSeverity = 'error' | 'info' | 'success' | 'warning'
+
+interface ToastOutcome {
+  severity: ToastSeverity
+  title: string
+  description?: string
+  key?: string | number
+}
+
 interface RetainedImportReport {
   report: CharacterImportReport
   importedCount: number
@@ -15,15 +24,21 @@ interface RetainedImportReport {
 export type NotificationEntry = { id: number; createdAt: number } & (
   | { kind: 'character-import'; result: RetainedImportReport }
   | { kind: 'scheduled-update-failure'; failureKey: string; message: string }
+  | ({ kind: 'toast' } & ToastOutcome)
 )
 
 interface NotificationState {
   entries: NotificationEntry[]
   recordImport: (report: CharacterImportReport) => void
   recordScheduledUpdateFailure: (failureKey: string, message: string) => void
+  recordToast: (outcome: ToastOutcome) => void
 }
 
 let nextId = 1
+
+function boundedText(value: string) {
+  return value.length <= MAX_DETAIL_LENGTH ? value : `${value.slice(0, MAX_DETAIL_LENGTH - 1)}…`
+}
 
 function retainImportReport({ imported, failures }: CharacterImportReport): RetainedImportReport {
   let shortened =
@@ -32,7 +47,7 @@ function retainImportReport({ imported, failures }: CharacterImportReport): Reta
   const limitText = (value: string) => {
     if (value.length <= MAX_DETAIL_LENGTH) return value
     shortened = true
-    return `${value.slice(0, MAX_DETAIL_LENGTH - 1)}…`
+    return boundedText(value)
   }
 
   const retainedReason = (entry: CharacterImportReport['failures'][number]) => {
@@ -99,6 +114,40 @@ export const useNotificationStore = create<NotificationState>()((set) => ({
           failureKey,
           message,
         }),
+      }
+    })
+  },
+  recordToast: ({ key, severity, title, description }) => {
+    const safeTitle = boundedText(title)
+    const safeDescription = description ? boundedText(description) : undefined
+    set((state) => {
+      const previous =
+        key === undefined
+          ? undefined
+          : state.entries.find((entry) => entry.kind === 'toast' && entry.key === key)
+      if (
+        previous?.kind === 'toast' &&
+        previous.severity === severity &&
+        previous.title === safeTitle &&
+        previous.description === safeDescription
+      ) {
+        return state
+      }
+
+      const entry: NotificationEntry = {
+        id: previous?.id ?? nextId++,
+        createdAt: Date.now(),
+        kind: 'toast',
+        key,
+        severity,
+        title: safeTitle,
+        description: safeDescription,
+      }
+      return {
+        entries: prependEntry(
+          previous ? state.entries.filter(({ id }) => id !== previous.id) : state.entries,
+          entry,
+        ),
       }
     })
   },

@@ -287,7 +287,7 @@ describe('application status bar', () => {
     expect(screen.queryByRole('button', { name: 'Restore additional content' })).toBeNull()
   })
 
-  test('shows active-character save state', () => {
+  test('keeps character and game data status alongside the Notifications button', () => {
     const character = makeCharacterFixture({ name: 'Aelar' })
     useCharacterStore.setState({
       characters: [character],
@@ -297,6 +297,10 @@ describe('application status bar', () => {
 
     render(<AppStatusBar />)
 
-    expect(screen.getByTestId('character-save-status').textContent).toBe('Character saved')
+    expect(screen.getByRole('status', { name: 'Character save status' }).textContent).toBe(
+      'Character saved',
+    )
+    expect(screen.getByRole('status', { name: 'Game data status' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Notifications' })).toBeTruthy()
   })
 })

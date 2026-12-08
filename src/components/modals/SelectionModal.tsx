@@ -1,7 +1,6 @@
 import { Funnel, MagnifyingGlass, X } from '@phosphor-icons/react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import {
   Accordion,
   AccordionContent,
@@ -23,6 +22,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { savedSelectionsFirst } from '@/lib/selectionOrder'
 import { cn } from '@/lib/utils'
+import { toast } from '@/store/notificationToast'
 
 export type ActiveFilters = Record<string, Set<string>>
 
@@ -387,7 +387,9 @@ function SelectionModalInner<T>({
       )
       if (closeOnConfirm) onClose()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'The selection could not be applied.')
+      toast.error(error instanceof Error ? error.message : 'The selection could not be applied.', {
+        history: { title: 'The selection could not be applied.' },
+      })
     }
   }
 

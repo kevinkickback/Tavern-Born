@@ -8,7 +8,6 @@ import {
   useRef,
   useState,
 } from 'react'
-import { toast } from 'sonner'
 import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import {
@@ -74,6 +73,7 @@ import { cn } from '@/lib/utils'
 import type { createCharacterEditingDraft } from '@/store/characterEditingContext'
 import { parseCharacterUpdate, useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 import type { AbilityScores, Character } from '@/types/character'
 import type {
   PendingAbilityAssignmentHistoryEntry,
@@ -418,7 +418,9 @@ export function CharacterCreationWizard({
         const message =
           error instanceof Error ? error.message : 'Could not save the character. Please try again.'
         setValidationError(message)
-        toast.error(message)
+        toast.error(message, {
+          history: { title: 'Could not save the character. Please try again.' },
+        })
       },
     )
 

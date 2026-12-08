@@ -50,7 +50,6 @@ import {
 import { cn } from '@/lib/utils'
 import { useAppPreferencesStore } from '@/store/appPreferencesStore'
 import { useCharacterStore } from '@/store/characterStore'
-import { NotificationCenter } from './NotificationCenter'
 import { SidebarSectionHeading } from './SidebarSectionHeading'
 import { getSidebarRowClassName } from './sidebarRowStyles'
 
@@ -378,7 +377,6 @@ export function AppSidebar({ libraryControlsRef }: { libraryControlsRef?: Ref<HT
             )
             return workspace.id === 'settings' ? (
               <div key={workspace.id} className="mt-auto flex flex-col gap-1">
-                <NotificationCenter />
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button

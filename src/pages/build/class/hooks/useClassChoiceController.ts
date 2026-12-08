@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react'
-import { toast } from 'sonner'
 import { useClassProvenanceMutations } from '@/hooks/character/useClassProvenanceMutations'
 import { useItemPropertyLookup, useItemTypeLookup } from '@/hooks/data/useGameData'
 import { BLESSED_STRIKES_ID } from '@/lib/5etools/blessedStrikesSource'
@@ -84,6 +83,7 @@ import { getSubclassConfigurations } from '@/lib/character/subclassConfiguration
 import { getInvocationOwnershipKey } from '@/lib/character/warlockInvocationChoices'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 import type { Class5e, Race5e, Subclass5e } from '@/types/5etools'
 import type { Character, CharacterClassEntry, FavoredEnemySetup } from '@/types/character'
 import type { NormalizedCharacterChoice } from '@/types/classRules'
@@ -728,6 +728,7 @@ export function useClassChoiceController({
           error instanceof Error
             ? error.message
             : 'The saved choice changed. Review it before confirming.',
+          { history: { title: 'The saved choice changed. Review it before confirming.' } },
         )
         return
       }
@@ -813,6 +814,9 @@ export function useClassChoiceController({
         error instanceof Error
           ? error.message
           : 'This choice could not be verified. Review the current source rules.',
+        {
+          history: { title: 'This choice could not be verified. Review the current source rules.' },
+        },
       )
       return
     }
@@ -935,7 +939,9 @@ export function useClassChoiceController({
           throw new RangeError('The saved choice changed. Review it before confirming.')
         applyClassChoiceSelection(choice, remaining, undefined, expected, gain)
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'Could not remove this choice.')
+        toast.error(error instanceof Error ? error.message : 'Could not remove this choice.', {
+          history: { title: 'Could not remove this choice.' },
+        })
       }
     },
     activeChoice: activeDisplayChoice,
@@ -980,7 +986,9 @@ export function useClassChoiceController({
                 )
                 close()
               } catch (e) {
-                toast.error(e instanceof Error ? e.message : 'Review this enemy setup.')
+                toast.error(e instanceof Error ? e.message : 'Review this enemy setup.', {
+                  history: { title: 'Review this enemy setup.' },
+                })
               }
             },
             onClear: () => {
@@ -992,7 +1000,9 @@ export function useClassChoiceController({
                 retainSavedFeatureOptions(activeSaved.selection.choiceId, [], request?.savedHandle)
                 close()
               } catch (e) {
-                toast.error(e instanceof Error ? e.message : 'Could not clear this setup.')
+                toast.error(e instanceof Error ? e.message : 'Could not clear this setup.', {
+                  history: { title: 'Could not clear this setup.' },
+                })
               }
             },
           }
@@ -1028,6 +1038,7 @@ export function useClassChoiceController({
               } catch (error) {
                 toast.error(
                   error instanceof Error ? error.message : 'This setup could not be verified.',
+                  { history: { title: 'This setup could not be verified.' } },
                 )
               }
             },

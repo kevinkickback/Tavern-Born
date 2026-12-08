@@ -500,6 +500,7 @@ test('recovers a failed deferred update from App Updates after startup', async (
     const offer = { version, changelog: null, useReleaseDownloadPage: false }
     const unsubscribe = () => {}
     const availabilityListeners = new Set<(data: typeof offer) => void>()
+    const checkingListeners = new Set<() => void>()
     let notifyDownloaded: (data: { version: string }) => void
     Object.defineProperty(window, 'electronAPI', {
       value: {
@@ -509,6 +510,12 @@ test('recovers a failed deferred update from App Updates after startup', async (
           deferredInstallFailure: { version, reason: 'package' },
         }),
         onConfirmClose: () => unsubscribe,
+        onUpdateChecking: (callback: () => void) => {
+          checkingListeners.add(callback)
+          return () => {
+            checkingListeners.delete(callback)
+          }
+        },
         onUpdateAvailable: (callback: (data: typeof offer) => void) => {
           availabilityListeners.add(callback)
           return () => {
@@ -524,7 +531,11 @@ test('recovers a failed deferred update from App Updates after startup', async (
         onDownloadProgress: () => unsubscribe,
         onUpdateCancelled: () => unsubscribe,
         checkForUpdate: () => {
-          for (const listener of availabilityListeners) listener(offer)
+          for (const listener of checkingListeners) listener()
+          for (const listener of availabilityListeners) {
+            listener(offer)
+            listener(offer)
+          }
           return Promise.resolve({ success: true, data: { status: 'available', version } })
         },
         downloadUpdate: () => {
@@ -567,6 +578,28 @@ test('recovers a failed deferred update from App Updates after startup', async (
   await expect(failedPackage).toBeVisible()
 
   await page.getByRole('button', { name: 'Check Now' }).click()
+  const availableToast = page
+    .locator('[data-sonner-toast]')
+    .filter({ hasText: 'Update v1.2.3 available' })
+  await expect(availableToast).toHaveCount(1)
+  await page.getByRole('button', { name: 'Notifications', exact: true }).click()
+  const history = page.getByRole('dialog', { name: 'Notifications', exact: true })
+  await expect(history.getByRole('button', { name: /Update v1\.2\.3 available/ })).toHaveCount(1)
+  await expect(
+    history.getByRole('button', { name: /Scheduled update could not be installed/ }),
+  ).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await availableToast.getByRole('button', { name: 'View', exact: true }).click()
+  await expect(
+    page.getByRole('dialog').getByRole('button', { name: 'Download', exact: true }),
+  ).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(availableToast).toBeHidden()
+  await page.getByRole('button', { name: 'Check Now' }).click()
+  await expect(availableToast).toHaveCount(1)
+  await page.getByRole('button', { name: 'Notifications', exact: true }).click()
+  await expect(history.getByRole('button', { name: /Update v1\.2\.3 available/ })).toHaveCount(1)
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'App update available' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Download', exact: true }).click()
   const ready = page.getByRole('dialog', { name: 'Update Ready' })

@@ -1,6 +1,5 @@
 import { Crop, Image, Images, Trash, Upload, X } from '@phosphor-icons/react'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { PortraitCardPreview } from '@/components/character/PortraitCardPreview'
 import { Button } from '@/components/ui/button'
 import { SplitPane } from '@/components/ui/SplitPane'
@@ -22,6 +21,7 @@ import {
   savePortrait,
 } from '@/lib/portraitLibrary'
 import { cn } from '@/lib/utils'
+import { toast } from '@/store/notificationToast'
 import type { CharacterClassEntry, OriginSystem, PortraitTransform } from '@/types/character'
 
 const portraitSliders = [
@@ -149,7 +149,9 @@ export function PortraitPicker({
         if (mountedRef.current) setSavedPortraits(saved)
       })
       .catch((error: unknown) =>
-        toast.error(error instanceof Error ? error.message : 'Portrait could not be saved.'),
+        toast.error(error instanceof Error ? error.message : 'Portrait could not be saved.', {
+          history: { title: 'Portrait could not be saved.' },
+        }),
       )
   }
 

@@ -1,5 +1,4 @@
 import { useCallback, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { useStore } from 'zustand'
 import { FeatOptionsModal } from '@/components/modals/FeatOptionsModal'
 import { FeatSelectionModal } from '@/components/modals/FeatSelectionModal'
@@ -32,6 +31,7 @@ import { isRevisedHumanFeatAddress } from '@/lib/provenance/revisedHumanFeatIden
 import { NativeRacialSpellControls } from '@/pages/spells/components/NativeRacialSpellControls'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 import type { Feat5e } from '@/types/5etools'
 import type { Character, FeatOptionSelections } from '@/types/character'
 import { useChoiceDetails } from '../ChoiceDetails'

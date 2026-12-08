@@ -1,4 +1,13 @@
-import { ArrowLeft, Bell, Tray, WarningCircle, X } from '@phosphor-icons/react'
+import {
+  ArrowLeft,
+  Bell,
+  CheckCircle,
+  Info,
+  Tray,
+  WarningCircle,
+  X,
+  XCircle,
+} from '@phosphor-icons/react'
 import * as Popover from '@radix-ui/react-popover'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
@@ -12,13 +21,22 @@ const notificationTime = new Intl.DateTimeFormat(undefined, {
   timeStyle: 'short',
 })
 
+const toastPresentation = {
+  error: { icon: XCircle, label: 'Error' },
+  info: { icon: Info, label: 'Info' },
+  success: { icon: CheckCircle, label: 'Success' },
+  warning: { icon: WarningCircle, label: 'Warning' },
+}
+
 function getNotificationTitle(entry: NotificationEntry) {
+  if (entry.kind === 'toast') return entry.title
   return entry.kind === 'character-import'
     ? 'Character import results'
     : 'Scheduled update could not be installed'
 }
 
 function getNotificationSummary(entry: NotificationEntry) {
+  if (entry.kind === 'toast') return entry.description
   if (entry.kind === 'scheduled-update-failure') return entry.message
   return `${entry.result.importedCount} imported · ${entry.result.failedCount} failed`
 }
@@ -55,24 +73,25 @@ export function NotificationCenter() {
             <button
               type="button"
               aria-label="Notifications"
-              className="flex size-12 items-center justify-center rounded-md border border-muted-foreground/45 bg-background/10 text-[1.625rem] text-[color:var(--navigation-foreground)] transition-colors hover:border-muted-foreground/75 hover:bg-secondary hover:text-foreground data-[state=open]:border-primary/50 data-[state=open]:text-primary"
+              className="flex size-7 shrink-0 items-center justify-center rounded-md text-base outline-none transition-colors hover:bg-secondary hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-expanded:bg-secondary aria-expanded:text-primary"
             >
               <Bell aria-hidden="true" />
             </button>
           </Popover.Trigger>
         </TooltipTrigger>
-        <TooltipContent side="right" sideOffset={8}>
+        <TooltipContent side="top" sideOffset={8}>
           Notifications
         </TooltipContent>
       </Tooltip>
 
       <Popover.Portal>
         <Popover.Content
-          side="right"
+          side="top"
           align="end"
-          sideOffset={12}
+          sideOffset={8}
           collisionPadding={12}
           aria-labelledby={titleId}
+          data-notification-center=""
           className="z-40 flex max-h-[min(32rem,var(--radix-popover-content-available-height))] w-96 max-w-[var(--radix-popover-content-available-width)] flex-col rounded-lg border border-border-strong bg-popover text-popover-foreground shadow-lg"
           onOpenAutoFocus={(event) => {
             if (!title.current) return
@@ -95,9 +114,9 @@ export function NotificationCenter() {
               id={titleId}
               ref={title}
               tabIndex={-1}
-              className="min-w-0 flex-1 font-semibold outline-none"
+              className="min-w-0 flex-1 font-semibold outline-none [overflow-wrap:anywhere]"
             >
-              {selected ? getNotificationTitle(selected) : 'Notifications'}
+              {selected ? <bdi>{getNotificationTitle(selected)}</bdi> : 'Notifications'}
             </h2>
             <Popover.Close asChild>
               <Button variant="ghost" size="icon" aria-label="Close notifications">
@@ -114,7 +133,11 @@ export function NotificationCenter() {
               tabIndex={0}
               className="min-h-0 space-y-3 overflow-y-auto p-4"
             >
-              <p className="text-sm text-muted-foreground">{getNotificationSummary(selected)}</p>
+              {getNotificationSummary(selected) && (
+                <p className="text-sm break-words text-muted-foreground">
+                  <bdi>{getNotificationSummary(selected)}</bdi>
+                </p>
+              )}
               {selected.kind === 'character-import' ? (
                 <>
                   <CharacterImportReportDetails report={selected.result.report} />
@@ -124,12 +147,19 @@ export function NotificationCenter() {
                     </p>
                   )}
                 </>
-              ) : (
+              ) : selected.kind === 'scheduled-update-failure' ? (
                 <Popover.Close asChild>
                   <Button variant="outline" size="sm" asChild>
                     <Link to="/settings">App Updates</Link>
                   </Button>
                 </Popover.Close>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {toastPresentation[selected.severity].label} ·{' '}
+                  <time dateTime={new Date(selected.createdAt).toISOString()}>
+                    {notificationTime.format(selected.createdAt)}
+                  </time>
+                </p>
               )}
             </section>
           ) : entries.length === 0 ? (
@@ -142,8 +172,11 @@ export function NotificationCenter() {
             >
               <ul className="space-y-1">
                 {entries.map((entry) => {
-                  const isImport = entry.kind === 'character-import'
-                  const Icon = isImport ? Tray : WarningCircle
+                  const presentation =
+                    entry.kind === 'toast' ? toastPresentation[entry.severity] : null
+                  const Icon =
+                    presentation?.icon ?? (entry.kind === 'character-import' ? Tray : WarningCircle)
+                  const summary = getNotificationSummary(entry)
                   return (
                     <li key={entry.id}>
                       <button
@@ -160,12 +193,17 @@ export function NotificationCenter() {
                       >
                         <Icon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
                         <span className="min-w-0 space-y-1">
-                          <span className="block text-sm font-medium">
-                            {getNotificationTitle(entry)}
+                          <span className="block text-sm font-medium break-words">
+                            {presentation && (
+                              <span className="sr-only">{presentation.label}: </span>
+                            )}
+                            <bdi>{getNotificationTitle(entry)}</bdi>
                           </span>
-                          <span className="block text-sm break-words text-muted-foreground">
-                            {getNotificationSummary(entry)}
-                          </span>
+                          {summary && (
+                            <span className="block text-sm break-words text-muted-foreground">
+                              <bdi>{summary}</bdi>
+                            </span>
+                          )}
                           <time
                             dateTime={new Date(entry.createdAt).toISOString()}
                             className="block text-xs text-muted-foreground"

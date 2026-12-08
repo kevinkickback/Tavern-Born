@@ -9,7 +9,6 @@ import {
   Users,
 } from '@phosphor-icons/react'
 import { type ChangeEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { IDENTITY_PLACEHOLDERS } from '@/components/character/identityPlaceholders'
 import { RichTextArea } from '@/components/editor/RichTextArea'
 import { Button } from '@/components/ui/button'
@@ -34,6 +33,7 @@ import {
 import { readCharacterImage } from '@/lib/characterImageUpload'
 import { cn } from '@/lib/utils'
 import { useCharacterStore } from '@/store/characterStore'
+import { toast } from '@/store/notificationToast'
 import { MAX_CHARACTER_NAME_LENGTH } from '@/types/characterSchema'
 import { NoCharCard } from '../_shared'
 import { CharacteristicsField as Field } from './characteristics/CharacteristicsField'
@@ -191,7 +191,9 @@ export function CharacteristicsPage() {
       })
       .catch((error: unknown) => {
         if (isCurrent())
-          toast.error(error instanceof Error ? error.message : 'The emblem could not be read.')
+          toast.error(error instanceof Error ? error.message : 'The emblem could not be read.', {
+            history: { title: 'The emblem could not be read.' },
+          })
       })
   }
 

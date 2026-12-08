@@ -1,5 +1,4 @@
 import { type ReactNode, useRef } from 'react'
-import { toast } from 'sonner'
 import {
   Select,
   SelectContent,
@@ -7,6 +6,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { toast } from '@/store/notificationToast'
 import { RaceChoiceRow } from './RaceChoiceRow'
 
 export type WorkbenchChoiceOption = { value: string; label: string; disabled?: boolean }
@@ -44,7 +44,9 @@ export function ChoiceDropdown({
           const confirm = opening.current ?? onChange
           confirm(value === CLEAR_CHOICE ? '' : value)
         } catch (error) {
-          toast.error(error instanceof Error ? error.message : 'The choice could not be applied.')
+          toast.error(error instanceof Error ? error.message : 'The choice could not be applied.', {
+            history: { title: 'The choice could not be applied.' },
+          })
         }
       }}
     >

@@ -1,6 +1,5 @@
 import { Plus, Sword, Trash } from '@phosphor-icons/react'
 import { useId, useState } from 'react'
-import { toast } from 'sonner'
 import { MechanicsList, MechanicsRow } from '@/components/character/MechanicsList'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -20,6 +19,7 @@ import {
   upsertManualActionCommand,
 } from '@/lib/character/commands/actionCommands'
 import { useCharacterStore } from '@/store/characterStore'
+import { toast } from '@/store/notificationToast'
 import type { CharacterAction } from '@/types/actions'
 
 type ActionKind = CharacterAction['kind']

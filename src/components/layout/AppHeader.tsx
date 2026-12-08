@@ -24,7 +24,6 @@ import {
 } from '@phosphor-icons/react'
 import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
-import { toast } from 'sonner'
 import { reportCharacterSaveError } from '@/components/character/characterSaveFeedback'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -33,6 +32,7 @@ import { BUILD_CHOICES_PATH } from '@/lib/character/buildChoices'
 import { isSettingsPath } from '@/lib/navigation/settingsNavigation'
 import { resolvePortraitSrc } from '@/lib/portraitConstants'
 import { useCharacterStore } from '@/store/characterStore'
+import { toast } from '@/store/notificationToast'
 
 const GuidedLevelUpWizard = lazy(() => import('@/components/modals/GuidedLevelUpWizard'))
 

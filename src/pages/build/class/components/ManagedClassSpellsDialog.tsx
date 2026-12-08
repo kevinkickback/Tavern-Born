@@ -1,6 +1,5 @@
 import { Check } from '@phosphor-icons/react'
 import { type RefObject, useId, useMemo, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { SpellSelectionModal } from '@/components/modals/SpellSelectionModal'
 import { Button } from '@/components/ui/button'
 import {
@@ -51,6 +50,7 @@ import {
   getSelectedFeatureCantripSetups,
 } from '@/lib/character/selectedFeatureSpells'
 import { cn } from '@/lib/utils'
+import { toast } from '@/store/notificationToast'
 import type { Character, CharacterClassEntry } from '@/types/character'
 import type {
   ClassSpellSelectionPolicy,
@@ -436,7 +436,10 @@ export function ManagedClassSpellsDialog({
       finish(pendingRequests, consequences)
       onOpenChange(false)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'The spell choices could not be saved.')
+      toast.error(
+        error instanceof Error ? error.message : 'The spell choices could not be saved.',
+        { history: { title: 'The spell choices could not be saved.' } },
+      )
     }
   }
   const allowedLevels = new Set(
@@ -463,7 +466,10 @@ export function ManagedClassSpellsDialog({
       finish(requests, [])
       onOpenChange(false)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'The spell choices could not be saved.')
+      toast.error(
+        error instanceof Error ? error.message : 'The spell choices could not be saved.',
+        { history: { title: 'The spell choices could not be saved.' } },
+      )
     }
   }
   return (

@@ -1,7 +1,6 @@
 import { BookOpen, Books, Database, Warning } from '@phosphor-icons/react'
 import { useId, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { toast } from 'sonner'
 import { SourcebookBrowser } from '@/components/SourcebookBrowser'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -35,6 +34,7 @@ import { cn } from '@/lib/utils'
 import { NoCharCard } from '@/pages/_shared'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 
 const HINT_ID = 'sources-implicit-rulebook'
 const HINT_WIDTH = 300

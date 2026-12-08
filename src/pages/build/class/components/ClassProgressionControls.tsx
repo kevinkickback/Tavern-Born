@@ -1,6 +1,5 @@
 import { Minus, Plus, Users } from '@phosphor-icons/react'
 import { type ReactNode, useId, useRef, useState } from 'react'
-import { toast } from 'sonner'
 import { ArcaneWarriorReplacementFields } from '@/components/character/ArcaneWarriorReplacementFields'
 import { ClassToAddSelect } from '@/components/character/ClassToAddSelect'
 import { FeatLevelUpReplacementFields } from '@/components/character/FeatLevelUpReplacementFields'
@@ -76,6 +75,7 @@ import { normalizeKey } from '@/lib/provenance/normalization'
 import { dismissConfirmation, isConfirmationDismissed } from '@/lib/storage/hints'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
+import { toast } from '@/store/notificationToast'
 import type { Class5e } from '@/types/5etools'
 import type { CharacterClassEntry, MysticDisciplineReplacement } from '@/types/character'
 
@@ -286,7 +286,9 @@ export function ClassProgressionControls({
         )
         commitProgression(applyCharacterCommandResult(character, result))
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'Could not add the level.')
+        toast.error(error instanceof Error ? error.message : 'Could not add the level.', {
+          history: { title: 'Could not add the level.' },
+        })
         return
       }
       toast.success(`${pending.className} is now level ${pending.classLevel}.`)
@@ -308,7 +310,9 @@ export function ClassProgressionControls({
       commitProgression(applyCharacterCommandResult(character, result))
       toast.success(`Added ${pending.className} (level 1).`)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not add the class.')
+      toast.error(error instanceof Error ? error.message : 'Could not add the class.', {
+        history: { title: 'Could not add the class.' },
+      })
       return false
     }
 
@@ -416,7 +420,9 @@ export function ClassProgressionControls({
       )
       return true
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Could not remove the level.')
+      toast.error(error instanceof Error ? error.message : 'Could not remove the level.', {
+        history: { title: 'Could not remove the level.' },
+      })
       return false
     }
   }
