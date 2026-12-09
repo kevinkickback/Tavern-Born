@@ -1,11 +1,13 @@
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import { type CompanionPresetId, isCompanionPresetId } from '@/lib/schema/companionPresetIds'
 import type {
   CompanionCreatureReference,
   CompanionSpellSetup,
   ManualCompanionSheet,
 } from '@/lib/schema/customCompanionSchema'
 import type { Creature5e } from '@/types/5etools'
-import type { CharacterCustomCompanion } from '@/types/character'
+import type { CharacterCustomCompanion, OriginSystem } from '@/types/character'
+import { getCompanionPreset, getCompanionPresetOptions } from './companionPresets'
 
 export function companionCreatureKey({ name, source }: CompanionCreatureReference) {
   return JSON.stringify([normalizeOwnerIdentity(name), normalizeOwnerIdentity(source)])
@@ -67,6 +69,48 @@ export function manualCompanionFormKey(
         base,
       ])
     : base
+}
+
+export function getManualCompanionStatBlockOptions(
+  creatures: readonly Creature5e[] | undefined,
+  rulesBasis: OriginSystem,
+  retainedPresets: readonly CompanionPresetId[],
+  formEdits: CharacterCustomCompanion['formEdits'],
+) {
+  const options: {
+    value: string
+    label: string
+    preset?: CompanionPresetId
+    bestiary?: CompanionCreatureReference
+  }[] = getCompanionBestiaryOptions(creatures).map(({ name, source }) => {
+    const bestiary = { name, source }
+    return {
+      value: manualCompanionFormKey(undefined, bestiary),
+      label: `${name} · ${source}`,
+      bestiary,
+    }
+  })
+  const savedPresets = new Set(retainedPresets)
+  for (const key of Object.keys(formEdits ?? {})) {
+    if (!key.startsWith('preset:')) continue
+    const id = key.slice('preset:'.length)
+    if (isCompanionPresetId(id)) savedPresets.add(id)
+  }
+  const bundled = new Set([
+    ...getCompanionPresetOptions(rulesBasis).map(({ id }) => id),
+    ...savedPresets,
+  ])
+  for (const id of bundled) {
+    const { creature, sourceLabel } = getCompanionPreset(id)
+    if (!savedPresets.has(id) && resolveCompanionCreature(creature, creatures)) continue
+    options.push({
+      value: manualCompanionFormKey(id),
+      label: `${creature.name} · ${sourceLabel}`,
+      preset: id,
+    })
+  }
+  options.sort((left, right) => left.label.localeCompare(right.label))
+  return [{ value: manualCompanionFormKey(), label: 'No stat block' }, ...options]
 }
 
 export function getManualCompanionSheet(companion: CharacterCustomCompanion): ManualCompanionSheet {

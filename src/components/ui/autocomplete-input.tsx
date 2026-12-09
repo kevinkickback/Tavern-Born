@@ -1,7 +1,8 @@
 import * as Popover from '@radix-ui/react-popover'
 import { Slot } from '@radix-ui/react-slot'
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
 import ChevronDown from 'lucide-react/dist/esm/icons/chevron-down'
-import { type ComponentProps, useEffect, useId, useRef, useState } from 'react'
+import { type ComponentProps, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { RemoveScroll } from 'react-remove-scroll'
 import { cn } from '@/lib/utils'
 import { Input } from './input'
@@ -15,6 +16,8 @@ export function AutocompleteInput({
   value,
   onValueChange,
   suggestionsLabel,
+  selectionOnly = false,
+  unavailableLabel,
   onFocus,
   onClick,
   onKeyDown,
@@ -26,39 +29,111 @@ export function AutocompleteInput({
   value: string
   onValueChange: (value: string) => void
   suggestionsLabel: string
+  /** In selection mode, value is the selected option key. Typing only filters the list. */
+  selectionOnly?: boolean
+  unavailableLabel?: string
 }) {
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const anchorRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  const scrollingByKeyboard = useRef(false)
   const [open, setOpen] = useState(false)
   const [showAll, setShowAll] = useState(true)
   const [activeKey, setActiveKey] = useState<string | null>(null)
-  const query = value.trim().toLocaleLowerCase()
-  const visible = options.filter(
-    (option) =>
-      showAll || `${option.value} ${option.label ?? ''}`.toLocaleLowerCase().includes(query),
+  const [search, setSearch] = useState<string>()
+  const query = (selectionOnly ? (search ?? '') : value).trim().toLocaleLowerCase()
+  const visible = useMemo(
+    () =>
+      showAll
+        ? options
+        : options.filter((option) =>
+            (selectionOnly
+              ? (option.label ?? option.value)
+              : `${option.value} ${option.label ?? ''}`
+            )
+              .toLocaleLowerCase()
+              .includes(query),
+          ),
+    [options, query, selectionOnly, showAll],
   )
   const activeIndex = visible.findIndex((option) => keyOf(option) === activeKey)
   const optionId = (index: number) => `${listId}-${index}`
   const expanded = open && !disabled
+  const virtualized = selectionOnly && visible.length > 80
+  const virtualizer = useVirtualizer({
+    count: expanded && virtualized ? visible.length : 0,
+    getScrollElement: () => listRef.current,
+    estimateSize: () => 32,
+    overscan: 5,
+    rangeExtractor: (range) => {
+      const indexes = defaultRangeExtractor(range)
+      // Keep the element referenced by aria-activedescendant in the document.
+      if (activeIndex >= 0 && !indexes.includes(activeIndex)) indexes.push(activeIndex)
+      return indexes
+    },
+  })
+  const inputValue = selectionOnly
+    ? ((expanded ? search : undefined) ??
+      options.find((option) => option.value === value)?.label ??
+      unavailableLabel ??
+      '')
+    : value
   const parentDialog = anchorRef.current?.closest<HTMLElement>('[role="dialog"]')
   useEffect(() => {
-    if (expanded && activeIndex >= 0)
-      document.getElementById(`${listId}-${activeIndex}`)?.scrollIntoView({ block: 'nearest' })
-  }, [expanded, activeIndex, listId])
+    if (expanded && activeIndex >= 0 && (!selectionOnly || scrollingByKeyboard.current)) {
+      if (virtualized) virtualizer.scrollToIndex(activeIndex, { align: 'auto' })
+      else document.getElementById(`${listId}-${activeIndex}`)?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [expanded, activeIndex, listId, selectionOnly, virtualizer, virtualized])
+  const changeOpen = (next: boolean) => {
+    if (!next && selectionOnly) {
+      setSearch(undefined)
+      setActiveKey(null)
+      scrollingByKeyboard.current = false
+    }
+    setOpen(next)
+  }
   const choose = (option: Option) => {
     onValueChange(option.value)
-    setOpen(false)
+    changeOpen(false)
     setActiveKey(null)
   }
+  function renderOption(option: Option, index: number) {
+    return (
+      <button
+        type="button"
+        id={optionId(index)}
+        key={keyOf(option)}
+        role="option"
+        tabIndex={-1}
+        aria-selected={selectionOnly ? option.value === value : index === activeIndex}
+        aria-posinset={virtualized ? index + 1 : undefined}
+        aria-setsize={virtualized ? visible.length : undefined}
+        className={cn(
+          'block w-full cursor-default rounded-sm px-2 py-1.5 text-left text-sm',
+          virtualized && 'h-8 truncate',
+          index === activeIndex && 'bg-accent text-accent-foreground',
+        )}
+        onPointerMove={() => {
+          scrollingByKeyboard.current = false
+          setActiveKey(keyOf(option))
+        }}
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={() => choose(option)}
+      >
+        {option.label ?? option.value}
+      </button>
+    )
+  }
   return (
-    <Popover.Root open={expanded} onOpenChange={setOpen}>
+    <Popover.Root open={expanded} onOpenChange={changeOpen}>
       <Popover.Anchor asChild>
         <div ref={anchorRef} className="relative">
           <Input
             {...props}
             ref={inputRef}
-            value={value}
+            value={inputValue}
             disabled={disabled}
             role="combobox"
             aria-autocomplete="list"
@@ -71,14 +146,19 @@ export function AutocompleteInput({
               setShowAll(true)
               setOpen(true)
               setActiveKey(null)
+              if (selectionOnly) event.currentTarget.select()
               onFocus?.(event)
             }}
             onClick={(event) => {
               setOpen(true)
+              if (selectionOnly && search === undefined) event.currentTarget.select()
               onClick?.(event)
             }}
             onChange={(event) => {
-              onValueChange(event.target.value)
+              if (selectionOnly) {
+                setSearch(event.target.value)
+                listRef.current?.scrollTo({ top: 0 })
+              } else onValueChange(event.target.value)
               setShowAll(false)
               setActiveKey(null)
               setOpen(true)
@@ -88,6 +168,7 @@ export function AutocompleteInput({
               if (event.defaultPrevented || event.nativeEvent.isComposing) return
               if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
                 event.preventDefault()
+                scrollingByKeyboard.current = true
                 setOpen(true)
                 if (!visible.length) return
                 const next =
@@ -95,14 +176,15 @@ export function AutocompleteInput({
                     ? (activeIndex + 1) % visible.length
                     : (activeIndex <= 0 ? visible.length : activeIndex) - 1
                 setActiveKey(keyOf(visible[next]))
-              } else if (event.key === 'Enter' && expanded && activeIndex >= 0) {
+              } else if (event.key === 'Enter' && expanded && (selectionOnly || activeIndex >= 0)) {
                 event.preventDefault()
-                choose(visible[activeIndex])
+                if (activeIndex >= 0) choose(visible[activeIndex])
+                else if (visible.length === 1) choose(visible[0])
               } else if (event.key === 'Escape' && expanded) {
                 event.preventDefault()
                 event.stopPropagation()
-                setOpen(false)
-              } else if (event.key === 'Tab') setOpen(false)
+                changeOpen(false)
+              } else if (event.key === 'Tab') changeOpen(false)
             }}
           />
           <Popover.Trigger asChild>
@@ -118,6 +200,7 @@ export function AutocompleteInput({
               onClick={() => {
                 setShowAll(true)
                 setActiveKey(null)
+                setSearch(undefined)
               }}
             >
               <ChevronDown className="size-4" aria-hidden />
@@ -134,6 +217,7 @@ export function AutocompleteInput({
           shards={parentDialog ? [parentDialog] : [anchorRef]}
         >
           <Popover.Content
+            ref={listRef}
             id={listId}
             role="listbox"
             aria-label={suggestionsLabel}
@@ -144,6 +228,7 @@ export function AutocompleteInput({
             onOpenAutoFocus={(event) => {
               event.preventDefault()
               inputRef.current?.focus()
+              if (selectionOnly && search === undefined) inputRef.current?.select()
             }}
             onCloseAutoFocus={(event) => event.preventDefault()}
             onInteractOutside={(event) => {
@@ -152,29 +237,30 @@ export function AutocompleteInput({
             }}
             onEscapeKeyDown={(event) => {
               event.preventDefault()
-              setOpen(false)
+              changeOpen(false)
             }}
           >
             {visible.length ? (
-              visible.map((option, index) => (
-                <button
-                  type="button"
-                  id={optionId(index)}
-                  key={keyOf(option)}
-                  role="option"
-                  tabIndex={-1}
-                  aria-selected={index === activeIndex}
-                  className={cn(
-                    'block w-full cursor-default rounded-sm px-2 py-1.5 text-left text-sm',
-                    index === activeIndex && 'bg-accent text-accent-foreground',
-                  )}
-                  onPointerMove={() => setActiveKey(keyOf(option))}
-                  onPointerDown={(event) => event.preventDefault()}
-                  onClick={() => choose(option)}
+              virtualized ? (
+                <div
+                  role="presentation"
+                  className="relative"
+                  style={{ height: virtualizer.getTotalSize() }}
                 >
-                  {option.label ?? option.value}
-                </button>
-              ))
+                  {virtualizer.getVirtualItems().map(({ index, start }) => (
+                    <div
+                      role="presentation"
+                      key={keyOf(visible[index])}
+                      className="absolute inset-x-0 top-0"
+                      style={{ transform: `translateY(${start}px)` }}
+                    >
+                      {renderOption(visible[index], index)}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                visible.map(renderOption)
+              )
             ) : (
               <div className="px-2 py-1.5 text-sm text-muted-foreground" role="status">
                 No suggestions found

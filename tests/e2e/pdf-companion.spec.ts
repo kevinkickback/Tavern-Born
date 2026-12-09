@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { PDFDocument } from '@cantoo/pdf-lib'
-import { expect, test } from '@playwright/test'
+import { expect, type Locator, test } from '@playwright/test'
 import {
   getClassFeatureIdentity,
   getSubclassFeatureIdentity,
@@ -55,9 +55,12 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const bestiaryPath = 'data/bestiary'
   const rangerPath = 'data/class/class-ranger.json'
   test.skip(
-    ![rangerPath, `${bestiaryPath}/bestiary-tce.json`, `${bestiaryPath}/bestiary-ftd.json`].every(
-      (file) => fs.existsSync(path.resolve(file)),
-    ),
+    ![
+      rangerPath,
+      `${bestiaryPath}/bestiary-tce.json`,
+      `${bestiaryPath}/bestiary-ftd.json`,
+      `${bestiaryPath}/bestiary-mm.json`,
+    ].every((file) => fs.existsSync(path.resolve(file))),
     'Requires the external 5etools corpus',
   )
   let character = characterPersistenceSchema.parse(
@@ -112,7 +115,24 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     )
   })
   gameData.optionalfeatures = optionalDeclarationSources.optionalfeatures ?? []
-  gameData.creatures = [creature('Beast of the Land', 'TCE'), creature('Drake Companion', 'FTD')]
+  const { monster: monsters } = JSON.parse(
+    fs.readFileSync(`${bestiaryPath}/bestiary-mm.json`, 'utf8'),
+  ) as { monster: Creature5e[] }
+  const catalogForms = monsters
+    .filter(
+      ({ name, source, ...row }) =>
+        source === 'MM' &&
+        /^[A-D]/u.test(name) &&
+        !['Bat', 'Blood Hawk', 'Cat', 'Commoner'].includes(name) &&
+        !('_copy' in row),
+    )
+    .slice(0, 85)
+  gameData.creatures = [
+    creature('Beast of the Land', 'TCE'),
+    creature('Drake Companion', 'FTD'),
+    creature('Blood Hawk', 'MM'),
+    ...catalogForms,
+  ]
   gameData.lookups = buildGameDataLookups(gameData)
   const catalogs = scopeClassChoiceFeatureCatalogs(
     buildClassChoiceFeatureCatalogs(gameData),
@@ -296,8 +316,14 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(setup.getByRole('spinbutton')).toHaveCount(0)
   await expect(setup.getByRole('combobox', { name: 'Class feature' })).toHaveCount(0)
   await expect(setup.getByRole('link', { name: 'Open Class setup' })).toHaveCount(0)
-  const preset = setup.getByRole('combobox', { name: 'Preset' })
-  await expect(preset).toBeDisabled()
+  const statBlock = setup.getByRole('combobox', { name: 'Stat block' })
+  const statBlockList = page.getByRole('listbox', { name: 'Bestiary stat blocks' })
+  const chooseStatBlock = async (field: Locator, search: string, label: string) => {
+    await field.fill(search)
+    await statBlockList.getByRole('option', { name: label, exact: true }).click()
+  }
+  await expect(statBlock).toHaveValue('No stat block')
+  await expect(setup.getByRole('button', { name: 'Choose from Bestiary' })).toHaveCount(0)
   await expect(setup.getByRole('combobox', { name: 'Companion type' })).toHaveText('Select a type')
   const presetStats = setup.getByRole('region', { name: 'Details preview' })
   const previewSheet = presetStats.getByRole('article', { name: 'Companion sheet' })
@@ -314,10 +340,10 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(coverPreview).toHaveCount(0)
   await expect(setup.getByRole('button', { name: /Remove cover|Use default cover/ })).toHaveCount(0)
   const typeBounds = await setup.getByRole('combobox', { name: 'Companion type' }).boundingBox()
-  const presetBounds = await preset.boundingBox()
-  if (!typeBounds || !presetBounds) throw new Error('Expected type and preset controls')
-  expect(Math.abs(typeBounds.y - presetBounds.y)).toBeLessThan(2)
-  expect(presetBounds.x).toBeGreaterThan(typeBounds.x)
+  const statBlockBounds = await statBlock.boundingBox()
+  if (!typeBounds || !statBlockBounds) throw new Error('Expected type and stat-block controls')
+  expect(Math.abs(typeBounds.y - statBlockBounds.y)).toBeLessThan(2)
+  expect(statBlockBounds.x).toBeGreaterThan(typeBounds.x)
   await expect(previewSheet).toBeVisible()
   const displayOnlyRemovedFacts =
     /^(Damage Vulnerabilities|Damage Resistances|Damage Immunities|Condition Immunities|Current HP|Temporary HP|Ruleset)$/
@@ -345,15 +371,29 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const initialStatsBounds = await presetStats.boundingBox()
   await setup.getByRole('combobox', { name: 'Companion type' }).click()
   await page.getByRole('option', { name: 'Mount', exact: true }).click()
-  await preset.click()
-  await expect(page.getByRole('option')).toHaveText([
-    'No preset',
-    'Riding Horse',
-    'Pony',
-    'Mule',
-    'Warhorse',
-  ])
-  await page.getByRole('option', { name: 'Riding Horse', exact: true }).click()
+  await statBlock.click()
+  await statBlock.press('ArrowUp')
+  const lastStatBlock = statBlockList.getByRole('option', { name: 'Wolf · SRD 5.1', exact: true })
+  await expect(lastStatBlock).toBeInViewport()
+  const completeStatBlockCount = await lastStatBlock.getAttribute('aria-setsize')
+  expect(Number(completeStatBlockCount)).toBeGreaterThan(80)
+  await expect(lastStatBlock).toHaveAttribute('aria-posinset', completeStatBlockCount!)
+  await statBlock.fill('Blood Hawk')
+  await statBlock.press('ArrowDown')
+  await statBlock.press('Enter')
+  await expect(statBlock).toHaveValue('Blood Hawk · MM')
+  await expect(presetStats).toContainText('Beak')
+  await expect(presetStats).toContainText('Keen Sight')
+  await expect(addName).toHaveValue('')
+  await addName.fill('Cinder')
+  await nextStep('Stats', setup)
+  await expect(setup.getByRole('spinbutton', { name: 'Armor Class', exact: true })).toHaveValue(
+    '12',
+  )
+  await expect(setup.getByRole('spinbutton', { name: 'Max HP', exact: true })).toHaveValue('7')
+  await setup.getByRole('button', { name: 'Back', exact: true }).click()
+  await addName.clear()
+  await chooseStatBlock(statBlock, 'Riding Horse', 'Riding Horse · SRD 5.1')
   await expect(addName).toHaveValue('')
   await addName.fill('Cinder')
   const setupHeader = setup.locator('[data-slot="dialog-header"]')
@@ -472,11 +512,20 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await setup.getByRole('combobox', { name: 'Companion type' }).click()
   await page.getByRole('option', { name: 'Familiar', exact: true }).click()
   await expect(setupCaption).toHaveText('Cinder · Familiar · Riding Horse')
-  await expect(preset).toHaveText('Riding Horse')
-  await preset.click()
-  await page.getByRole('option', { name: 'Cat', exact: true }).click()
-  await preset.click()
-  await page.getByRole('option', { name: 'No preset', exact: true }).click()
+  await expect(statBlock).toHaveValue('Riding Horse · SRD 5.1')
+  await statBlock.fill('arbitrary text')
+  await statBlock.press('Enter')
+  await expect(presetStats).toBeVisible()
+  await statBlock.fill('Cat')
+  await statBlock.press('ArrowDown')
+  await statBlock.press('Escape')
+  await expect(statBlock).toHaveValue('Riding Horse · SRD 5.1')
+  await statBlock.click()
+  await statBlock.press('Enter')
+  await expect(statBlock).toHaveValue('Riding Horse · SRD 5.1')
+  await statBlock.press('Escape')
+  await chooseStatBlock(statBlock, 'Cat', 'Cat · SRD 5.1')
+  await chooseStatBlock(statBlock, 'No stat block', 'No stat block')
   await expect(presetStats.getByRole('heading', { name: 'Cinder', exact: true })).toBeVisible()
   await expect(
     presetStats.getByText('Armor class', { exact: true }).locator('..').locator('dd'),
@@ -488,8 +537,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(addName).toHaveValue('Cinder')
   await setup.getByRole('combobox', { name: 'Companion type' }).click()
   await page.getByRole('option', { name: 'Mount', exact: true }).click()
-  await preset.click()
-  await page.getByRole('option', { name: 'Riding Horse', exact: true }).click()
+  await chooseStatBlock(statBlock, 'Riding Horse', 'Riding Horse · SRD 5.1')
   await expect(
     presetStats.getByText('Armor class', { exact: true }).locator('..').locator('dd'),
   ).toHaveText('13')
@@ -606,9 +654,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     animations: 'disabled',
   })
   await page.getByRole('option', { name: 'Familiar', exact: true }).click()
-  await preset.click()
-  await expect(page.getByRole('option', { name: 'Riding Horse', exact: true })).toHaveCount(0)
-  await page.getByRole('option', { name: 'Owl', exact: true }).click()
+  await chooseStatBlock(statBlock, 'Blood Hawk', 'Blood Hawk · MM')
+  await expect(presetStats).toContainText('Beak')
+  await chooseStatBlock(statBlock, 'Owl', 'Owl · SRD 5.1')
   await expect(setup.getByLabel('Name', { exact: true })).toHaveValue('Sable')
   await expect(presetStats).toContainText('Flyby')
   await presetStats.getByRole('button', { name: 'Perception', exact: true }).hover()
@@ -768,12 +816,10 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(coverPicker.locator('[data-slot="companion-header-caption"]')).toHaveText(
     'Pet · Owl',
   )
-  const editPreset = coverPicker.getByRole('combobox', { name: 'Preset' })
-  await expect(editPreset).toHaveText('Owl')
-  await editPreset.click()
-  await page.getByRole('option', { name: 'No preset', exact: true }).click()
-  await editPreset.click()
-  await page.getByRole('option', { name: 'Owl', exact: true }).click()
+  const editStatBlock = coverPicker.getByRole('combobox', { name: 'Stat block' })
+  await expect(editStatBlock).toHaveValue('Owl · SRD 5.1')
+  await chooseStatBlock(editStatBlock, 'No stat block', 'No stat block')
+  await chooseStatBlock(editStatBlock, 'Owl', 'Owl · SRD 5.1')
   await page.screenshot({
     path: testInfo.outputPath('companion-edit-profile.png'),
     animations: 'disabled',
@@ -1053,6 +1099,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const decoded = decodeCharacterImport(downloadFile.text, downloadFile.filename)
   const imported = characterPersistenceSchema.parse(decoded.characters[0]?.character)
   expect(imported.customCompanions?.[0]?.preset).toBe('2014:owl')
+  expect(imported.customCompanions?.[0]?.formEdits).toBeUndefined()
   const savedRules = imported.customCompanions?.[0]?.rules
   expect(savedRules?.actions?.added?.[0]?.name).toBe('Dust Burst')
   expect(savedRules?.traits?.added?.[0]?.name).toBe('Watchful')
@@ -1431,17 +1478,15 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     'Select a type',
   )
   await editRole('NPC Companion')
-  await expect(editPreset).toHaveText('Guard · 2024')
-  await editPreset.click()
-  await page.getByRole('option', { name: 'Guard · 2014', exact: true }).click()
+  await expect(editStatBlock).toHaveValue('Guard · SRD 5.2.1')
+  await chooseStatBlock(editStatBlock, 'Guard', 'Guard · SRD 5.1')
   const legacyCaption = coverPicker.locator('[data-slot="companion-header-caption"]')
   await expect(legacyCaption).toHaveText('NPC Companion · Guard · 2014')
   const legacyPreview = coverPicker.getByRole('region', { name: 'Details preview' })
   const guardArmor = legacyPreview.getByText('Armor class', { exact: true }).locator('..')
   await expect(guardArmor.getByRole('button', { name: 'chain shirt', exact: true })).toBeVisible()
   await expect(guardArmor.getByRole('button', { name: 'shield', exact: true })).toBeVisible()
-  await editPreset.click()
-  await page.getByRole('option', { name: 'Guard · 2024', exact: true }).click()
+  await chooseStatBlock(editStatBlock, 'Guard', 'Guard · SRD 5.2.1')
   await expect(legacyCaption).toHaveText('NPC Companion · Guard · 2024')
   await coverPicker.getByRole('button', { name: 'Traveler', exact: true }).click()
   await nextStep('Stats')
@@ -1478,6 +1523,72 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   )
   await expect(drakeHeading).toBeVisible()
   await expect(sheet.getByRole('heading', { name: 'River Wren', exact: true })).toHaveCount(0)
+})
+
+test('only archives a companion form size when it differs from its source', async ({ page }) => {
+  const file = 'data/bestiary/bestiary-mm.json'
+  test.skip(!fs.existsSync(file), 'Requires the external Bestiary')
+  const { monster } = JSON.parse(fs.readFileSync(file, 'utf8')) as { monster: Creature5e[] }
+  const bloodHawk = monster.find(({ name, source }) => name === 'Blood Hawk' && source === 'MM')
+  if (!bloodHawk) throw new Error('Missing Blood Hawk|MM in the configured catalog')
+  const bestiary = { name: bloodHawk.name, source: bloodHawk.source }
+  const id = '8d3ee562-5bb3-4572-93b5-1ef1d7a0ab88'
+  const character = makeCharacterFixture({
+    name: 'Stat block form edits',
+    allowedSources: ['PHB', 'MM'],
+    customCompanions: [{ id, name: 'Scout', companionType: 'familiar', size: 'S', bestiary }],
+  })
+  const sourcePath = 'e2e-companion-stat-block-forms'
+  const openRoster = async () => {
+    await openCharacterFromHome(page, character.name)
+    await page.getByRole('button', { name: 'Editor', exact: true }).click()
+    await page.getByRole('link', { name: 'Companions', exact: true }).click()
+  }
+  const editor = page.getByRole('dialog', { name: 'Edit Scout' })
+  const field = editor.getByRole('combobox', { name: 'Stat block' })
+  const choose = async (name: string, source = 'SRD 5.1') => {
+    await page.getByRole('button', { name: 'Edit Scout', exact: true }).press('Enter')
+    await field.fill(name)
+    await page.getByRole('option', { name: `${name} · ${source}`, exact: true }).click()
+    await editor.getByRole('button', { name: 'Next', exact: true }).click()
+  }
+  const save = async () => {
+    await editor.getByRole('button', { name: 'Next', exact: true }).click()
+    await editor.getByRole('button', { name: 'Done', exact: true }).click()
+    await page.getByRole('button', { name: 'Save character', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Save character', exact: true })).toBeDisabled()
+    const saved = (await readPersistedCharacters(page)).map((row) =>
+      characterPersistenceSchema.parse(row),
+    )
+    return saved.find(({ id }) => id === character.id)?.customCompanions?.[0]
+  }
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath,
+    characters: [character],
+    gameData: makeGameDataFixture({ creatures: [bloodHawk] }),
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, sourcePath)
+  await openRoster()
+  await choose('Riding Horse')
+  const size = editor.getByRole('combobox', { name: 'Size' })
+  await expect(size).toHaveText('Large')
+  await size.click()
+  await page.getByRole('option', { name: 'Medium', exact: true }).click()
+  const rider = await save()
+  expect(rider).toMatchObject({ preset: '2014:riding-horse', size: 'M' })
+  expect(rider?.formEdits).toBeUndefined()
+  await page.goto('/')
+  await page.reload()
+  await openRoster()
+  await choose('Blood Hawk', 'MM')
+  const hawk = await save()
+  expect(hawk).toMatchObject({ bestiary, size: 'S' })
+  expect(hawk?.formEdits).toEqual({ 'preset:2014:riding-horse': { size: 'M' } })
+  await choose('Riding Horse')
+  await expect(size).toHaveText('Medium')
+  await editor.getByRole('button', { name: 'Cancel', exact: true }).click()
 })
 
 test('saves a Wild Companion form and prints a frozen saved-character Simulacrum', async ({

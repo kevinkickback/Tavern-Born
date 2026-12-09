@@ -3,6 +3,7 @@ import { type FormEvent, type Ref, type RefObject, useId, useMemo, useRef, useSt
 import { WizardNavigation, WizardStepStatus } from '@/components/character/wizard/WizardNavigation'
 import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
 import { SelectionModal } from '@/components/modals/SelectionModal'
+import { AutocompleteInput } from '@/components/ui/autocomplete-input'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -33,6 +34,7 @@ import {
   companionCreatureKey,
   getCompanionBestiaryOptions,
   getManualCompanionSheet,
+  getManualCompanionStatBlockOptions,
   manualCompanionFormKey,
   resolveCompanionCreature,
 } from '@/lib/character/companionBestiary'
@@ -41,7 +43,7 @@ import {
   getManualCompanionRow,
   type RosterCompanion,
 } from '@/lib/character/companionDetails'
-import { getCompanionPreset, getCompanionPresetOptions } from '@/lib/character/companionPresets'
+import { getCompanionPreset } from '@/lib/character/companionPresets'
 import {
   type CompanionRuleSection,
   changeEarnedCompanionRule,
@@ -83,7 +85,6 @@ import {
   DRAKE_ESSENCES,
   type EarnedCompanionOverrides,
   type EarnedCompanionRuleEdit,
-  getSelectableManualCompanionType,
   MANUAL_COMPANION_TYPES,
   type ManualCompanionStatistics,
   type SelectableManualCompanionType,
@@ -260,11 +261,11 @@ function CompanionSetupForm({
     manual?.rulesBasis ?? manual?.statistics?.ruleset,
   )
   const creatures = calculation.lookups.primary.classChoiceFeatureCatalogs?.creatures
-  const bestiaryOptions = useMemo(
+  const spellBestiaryOptions = useMemo(
     () =>
-      getCompanionBestiaryOptions(creatures).filter(
-        (item) => !fromSpell || (route && isCompanionSpellForm(route, item)),
-      ),
+      fromSpell && route
+        ? getCompanionBestiaryOptions(creatures).filter((item) => isCompanionSpellForm(route, item))
+        : [],
     [creatures, fromSpell, route],
   )
   const [bestiaryOpen, setBestiaryOpen] = useState(false)
@@ -361,22 +362,20 @@ function CompanionSetupForm({
   const selectedCover = cover ?? galleryDefault
   const steps = supportsEditor ? [typeStep, statsStep, rulesStep] : [typeStep]
   const active = steps[step - 1].id
-  const selectableType = getSelectableManualCompanionType(type)
   const rulesBasis = basis ?? character.originSystem
-  const presets = getCompanionPresetOptions(rulesBasis, selectableType)
+  const statBlockOptions = useMemo(
+    () =>
+      supportsManual && !fromSpell
+        ? getManualCompanionStatBlockOptions(
+            creatures,
+            rulesBasis,
+            [presetId, manual?.preset].filter((id) => id !== undefined),
+            formEdits,
+          )
+        : [],
+    [supportsManual, fromSpell, creatures, rulesBasis, presetId, manual?.preset, formEdits],
+  )
   const selectedPreset = presetId ? getCompanionPreset(presetId) : undefined
-  // Existing stat blocks survive role changes and older ruleset imports.
-  for (const savedPreset of [presetId, manual?.preset]) {
-    if (savedPreset && !presets.some(({ id }) => id === savedPreset)) {
-      presets.unshift(getCompanionPreset(savedPreset))
-    }
-  }
-  const presetOptions = presets.map(({ id, creature }) => ({
-    id,
-    label: presets.some((option) => option.id !== id && option.creature.name === creature.name)
-      ? `${creature.name} · ${id.split(':')[0]}`
-      : creature.name,
-  }))
   const spellBase =
     fromSpell &&
     type &&
@@ -430,10 +429,19 @@ function CompanionSetupForm({
         : 'Manual'
   const bannerCover = supportsEditor ? (selectedCover ?? automatic) : undefined
   const draftName = name.trim()
+  const presetName = selectedPreset?.creature.name
+  const hasOtherBundledPrinting =
+    selectedPreset &&
+    statBlockOptions.some(
+      ({ preset }) =>
+        preset &&
+        preset !== selectedPreset.id &&
+        getCompanionPreset(preset).creature.name === presetName,
+    )
   const headerDetails = [
     companion ? undefined : draftName,
     earnedProfile?.label ?? (type && MANUAL_COMPANION_TYPES[type]),
-    presetOptions.find(({ id }) => id === presetId)?.label,
+    hasOtherBundledPrinting ? `${presetName} · ${selectedPreset.id.split(':')[0]}` : presetName,
     bestiary?.name,
     snapshotCharacterId && subjectSnapshot?.name,
   ]
@@ -541,7 +549,13 @@ function CompanionSetupForm({
     const next = formEdits[newKey]
     const form = next && { ...buildManualDraft(manual?.id ?? 'preview', previewName), ...next }
     const previous = getManualCompanionSheet(buildManualDraft(manual?.id ?? 'preview', previewName))
-    const saved = { ...formEdits, [oldKey]: previous }
+    const saved = { ...formEdits }
+    // Derived size alone cannot turn a browse-only visit into a saved form edit.
+    const { size: _derivedSize, ...edits } = previous
+    const sizeOverride =
+      size !== undefined && (size !== baseSize || (!baseline && (bestiary || spellSetup)))
+    if (sizeOverride || Object.values(edits).some((value) => value !== undefined))
+      saved[oldKey] = previous
     delete saved[newKey]
     setFormEdits(saved)
     setFormSheet(form)
@@ -953,31 +967,24 @@ function CompanionSetupForm({
                             errorId={fieldError(`${id}-type`)['aria-describedby']}
                           />
                           <div className="min-w-0 space-y-2">
-                            <Label htmlFor={`${id}-preset`}>Preset</Label>
-                            <Select
-                              disabled={!presets.length && !bestiary}
-                              value={bestiary ? 'bestiary' : (selectedPreset?.id ?? 'none')}
-                              onValueChange={(value) =>
-                                selectBase(presets.find(({ id }) => id === value)?.id)
+                            <Label htmlFor={`${id}-stat-block`}>Stat block</Label>
+                            <AutocompleteInput
+                              id={`${id}-stat-block`}
+                              selectionOnly
+                              suggestionsLabel="Bestiary stat blocks"
+                              value={manualCompanionFormKey(presetId, bestiary)}
+                              unavailableLabel={
+                                bestiary &&
+                                `${bestiary.name} · ${bestiary.source} (source unavailable)`
                               }
-                            >
-                              <SelectTrigger id={`${id}-preset`} className="w-full">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="none">No preset</SelectItem>
-                                {bestiary && (
-                                  <SelectItem value="bestiary">
-                                    {bestiary.name} · {bestiary.source}
-                                  </SelectItem>
-                                )}
-                                {presetOptions.map(({ id, label }) => (
-                                  <SelectItem key={id} value={id}>
-                                    {label}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
+                              options={statBlockOptions}
+                              onValueChange={(value) => {
+                                const option = statBlockOptions.find(
+                                  (entry) => entry.value === value,
+                                )
+                                if (option) selectBase(option.preset, option.bestiary)
+                              }}
+                            />
                           </div>
                         </div>
                         <div className="grid grid-cols-2 items-end gap-3">
@@ -1001,24 +1008,16 @@ function CompanionSetupForm({
                               </SelectContent>
                             </Select>
                           </div>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            ref={bestiaryButton}
-                            onClick={() => setBestiaryOpen(true)}
-                          >
-                            Choose from Bestiary
-                          </Button>
                         </div>
                       </>
                     )}
-                    {supportsManual && bestiaryOpen && (
+                    {supportsManual && fromSpell && bestiaryOpen && (
                       <SelectionModal
                         open
                         onOpenChange={setBestiaryOpen}
                         returnFocusRef={bestiaryButton}
                         title="Choose from Bestiary"
-                        items={bestiaryOptions}
+                        items={spellBestiaryOptions}
                         getItemId={companionCreatureKey}
                         getItemLabel={(item) => `${item.name} · ${item.source}`}
                         matchItem={(item, search) =>

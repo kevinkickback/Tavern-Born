@@ -4,6 +4,7 @@ import { describe, expect, expectTypeOf, test } from 'vitest'
 import { getEffectiveCharacterMovement } from '@/lib/calculations/movement'
 import { resolveProficiencyChoiceCommand } from '@/lib/character/commands/featCommands'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
+import { getManualCompanionStatBlockOptions } from '@/lib/character/companionBestiary'
 import {
   getCharacterCompanionRoster,
   getManualCompanionRow,
@@ -379,6 +380,21 @@ describe('characterPersistenceSchema', () => {
         customCompanions: [{ ...horses[0], preset: '2014:unknown' }],
       }).error?.issues[0]?.path,
     ).toEqual(['customCompanions', 0, 'preset'])
+  })
+
+  test('offers an exact catalog form next to an already edited bundled stat block', () => {
+    const cat = { name: 'Cat', source: 'MM' }
+    const optionsFor = (formEdits?: Parameters<typeof getManualCompanionStatBlockOptions>[3]) =>
+      getManualCompanionStatBlockOptions([cat], '2014', [], formEdits).filter(({ label }) =>
+        label.startsWith('Cat ·'),
+      )
+    expect(optionsFor()).toEqual([
+      { value: 'bestiary:["cat","mm"]', label: 'Cat · MM', bestiary: cat },
+    ])
+    expect(optionsFor({ 'preset:2014:cat': { size: 'T', armorClass: 15 } })).toEqual([
+      { value: 'bestiary:["cat","mm"]', label: 'Cat · MM', bestiary: cat },
+      { value: 'preset:2014:cat', label: 'Cat · SRD 5.1', preset: '2014:cat' },
+    ])
   })
 
   test('rejects oversized or incomplete embedded JPEGs when importing a companion cover', () => {
