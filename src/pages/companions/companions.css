@@ -341,7 +341,7 @@
   }
 
   .companion-rule-panel > .companion-inspector-body {
-    @apply pb-2.5;
+    @apply pb-5;
   }
 
   @media (max-width: 819px) and (min-height: 610px) {
@@ -440,8 +440,8 @@
 
   .companion-rule-preview {
     @apply mx-4 mb-4 shrink-0 space-y-2 overflow-y-auto border-s-2 border-primary bg-primary/10 p-4 text-sm wrap-anywhere sm:mx-6;
-    /* The rule name takes one line above the four description lines. */
-    block-size: calc(5lh + 3.5rem);
+    /* The rule name takes one line above the three description lines. */
+    block-size: calc(4lh + 3.5rem);
   }
 
   .companion-rule-tag-help {

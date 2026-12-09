@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/select'
 import type { ChangelogEntry } from '@/lib/changelog'
 import { toast } from '@/store/notificationToast'
+import './changelog.css'
 
 interface ChangelogModalProps {
   open: boolean

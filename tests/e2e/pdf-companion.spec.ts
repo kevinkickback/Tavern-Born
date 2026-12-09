@@ -780,8 +780,20 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   if (!descriptionBounds || !helpBounds || !previewBox) throw new Error('Missing rule editor')
   expect(descriptionBounds.height).toBeGreaterThan(140)
   const helpGap = previewBox.y - helpBounds.y - helpBounds.height
-  expect(helpGap).toBeGreaterThanOrEqual(0)
-  expect(helpGap).toBeLessThanOrEqual(16)
+  expect(helpGap).toBeGreaterThanOrEqual(16)
+  expect(helpGap).toBeLessThanOrEqual(24)
+  const editorOverflow = await tagHelp.evaluate((summary) =>
+    Math.max(
+      ...['.companion-inspector-body', '.companion-edit-body'].map((selector) => {
+        const body = summary.closest(selector)!
+        return body.scrollHeight - body.clientHeight
+      }),
+    ),
+  )
+  expect(editorOverflow).toBeLessThanOrEqual(1)
+  expect(
+    await livePreview.evaluate((node) => node.scrollHeight - node.clientHeight),
+  ).toBeLessThanOrEqual(1)
   const previewLines = await livePreview.evaluate((node) => {
     const style = getComputedStyle(node)
     const heading = node.querySelector('h5')!
@@ -796,7 +808,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
       headingGap
     return available / parseFloat(style.lineHeight) - 1
   })
-  expect(previewLines).toBeCloseTo(4, 1)
+  expect(previewLines).toBeCloseTo(3, 1)
   await dustDescription.fill('The companion scatters a cloud of dust.\n\n'.repeat(12))
   await expect
     .poll(() => livePreview.evaluate((node) => node.scrollHeight > node.clientHeight))
