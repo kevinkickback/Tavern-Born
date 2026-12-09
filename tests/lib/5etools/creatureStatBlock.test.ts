@@ -204,9 +204,7 @@ describe('buildCreatureStatBlock', () => {
       'Uses Intelligence.',
       '{@b At will:} {@spell light||Light}, {@spell guidance|XPHB|Guidance}, {@spell shield|}',
     ]
-    expect(structured.entry.description).toBe(
-      'Uses Intelligence.\n\n{@b At will:} {@spell light|PHB|Light}, {@spell guidance|XPHB|Guidance}, {@spell shield|PHB}',
-    )
+    expect(structured.entry.description).toBe(authoredEntries.join('\n\n'))
     expect(structured.original.sourceKey).toBe(
       `spell:${getFeatureSourceDigest(authoredEntries, false)}:0`,
     )
@@ -233,13 +231,15 @@ describe('buildCreatureStatBlock', () => {
         ],
       },
     ])
-    const changed = changeEarnedCompanionRule(edits, structured.original, {
+    const replacement = {
       name: 'Arcane Training',
-      description: 'Casts {@spell shield}.',
-    })
+      description: 'Casts {@spell shield|PHB}.',
+    }
+    const changed = changeEarnedCompanionRule(edits, structured.original, replacement)
+    expect(editablePresetRules(creature, 'bonusActions', changed)[0]?.entry).toEqual(replacement)
     const updated = applyCompanionRuleOverrides(creature, { bonusActions: { edits: changed } })
     expect(buildCreatureStatBlock(updated).sections[0]?.entries).toEqual([
-      { type: 'item', name: 'Arcane Training', entries: ['Casts {@spell shield}.'] },
+      { type: 'item', name: replacement.name, entries: [replacement.description] },
     ])
     expect(editablePresetRules(creature, 'bonusActions')).toEqual([structured, ordinary])
   })

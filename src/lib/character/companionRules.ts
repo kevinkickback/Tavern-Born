@@ -1,6 +1,5 @@
 import { getCreatureSpellcastingRules } from '@/lib/5etools/creatureStatBlock'
 import { getFeatureSourceDigest } from '@/lib/5etools/featureSourceAudit'
-import { SPELL_TAG_DEFAULT_SOURCE } from '@/lib/calculations/spellIdentity'
 import { renderEntriesToText } from '@/lib/entryText'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { CompanionPresetKind } from '@/lib/schema/companionPresetIds'
@@ -56,18 +55,7 @@ export function editablePresetRules(
   changes: readonly EarnedCompanionRuleEdit[] = [],
 ) {
   const rules = creature?.[companionRuleFields[section]] ?? []
-  // Qualify the editable text after deriving the source keys from the authored entries.
-  const spellcasting = readSourceRules(readSpellcastingRules(creature, section), 'spell:').map(
-    (rule) =>
-      rule && {
-        ...rule,
-        description: rule.description.replace(
-          /\{@spell\s+([^{}|]+)(?:\|\s*(\|[^{}]*)?)?\}/g,
-          (_tag, name: string, display = '') =>
-            `{@spell ${name.trim()}|${SPELL_TAG_DEFAULT_SOURCE}${display}}`,
-        ),
-      },
-  )
+  const spellcasting = readSourceRules(readSpellcastingRules(creature, section), 'spell:')
   return [...spellcasting, ...readSourceRules(rules)].flatMap((original) => {
     if (!original) return []
     const change = changes.find(

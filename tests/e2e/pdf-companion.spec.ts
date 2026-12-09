@@ -1850,9 +1850,8 @@ test('edits, removes, and restores the Abjurer Wizard spellcasting action', asyn
   await categories.getByRole('tab', { name: 'Actions', exact: true }).click()
   await setup.getByRole('button', { name: /^Spellcasting/ }).click()
   const description = setup.getByRole('textbox', { name: 'Description' })
-  await expect(description).toHaveValue(
-    /\{@spell mage hand\|PHB\}[\s\S]*\{@spell wall of force\|PHB\}/,
-  )
+  const authoredTags = /\{@spell mage hand\}[\s\S]*\{@spell wall of force\}/
+  await expect(description).toHaveValue(authoredTags)
   const mageHand = page.getByRole('dialog', { name: 'Mage Hand preview', exact: true })
   await setup
     .getByRole('region', { name: 'Rule preview' })
@@ -1894,6 +1893,7 @@ test('edits, removes, and restores the Abjurer Wizard spellcasting action', asyn
   const actionName = setup.getByRole('textbox', { name: 'Action name' })
   await expect(actionName).toBeFocused()
   await expect(actionName).toHaveValue('Spellcasting')
+  await expect(description).toHaveValue(authoredTags)
   await setup.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(sheet.getByText('Spellcasting', { exact: true })).toBeVisible()
 

@@ -3,7 +3,6 @@ import {
   decodeClassFeatureReference,
   decodeSubclassFeatureReference,
 } from '@/lib/5etools/classFeatureIdentity'
-import { SPELL_TAG_DEFAULT_SOURCE } from '@/lib/calculations/spellIdentity'
 
 export const ITEM_TAG_DEFAULT_SOURCE = 'DMG'
 
@@ -273,7 +272,7 @@ function renderTags(text: string): string {
     ),
     renderEntityTag(
       'spell',
-      SPELL_TAG_DEFAULT_SOURCE,
+      'PHB',
       'text-primary font-medium italic cursor-help',
       'spell',
       'Spell',
