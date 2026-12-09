@@ -42,7 +42,8 @@ export function SearchableSelect({
   const listId = useId()
   const trigger = useRef<HTMLButtonElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
-  const list = useRef<HTMLDivElement>(null)
+  // The portal mounts after the first open render, so track when the list node actually exists.
+  const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null)
   const leavingByTab = useRef(false)
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
@@ -60,7 +61,7 @@ export function SearchableSelect({
     count: visible.length,
     enabled: open && virtualized,
     getItemKey: useCallback((index: number) => visible[index].value, [visible]),
-    getScrollElement: () => list.current,
+    getScrollElement: () => scrollElement,
     estimateSize: () => 32,
     initialRect: { width: 0, height: 256 },
     overscan: 5,
@@ -166,7 +167,7 @@ export function SearchableSelect({
             )}
             onOpenAutoFocus={(event) => {
               event.preventDefault()
-              list.current?.scrollTo({ top: 0 })
+              scrollElement?.scrollTo({ top: 0 })
               searchInput.current?.focus()
             }}
             onCloseAutoFocus={(event) => {
@@ -191,7 +192,7 @@ export function SearchableSelect({
                     if (!next) return
                     filter.onValueChange(next)
                     setActiveIndex(-1)
-                    list.current?.scrollTo({ top: 0 })
+                    scrollElement?.scrollTo({ top: 0 })
                   }}
                 >
                   {filter.options.map((option) => (
@@ -221,7 +222,7 @@ export function SearchableSelect({
                 onChange={(event) => {
                   setSearch(event.target.value)
                   setActiveIndex(-1)
-                  list.current?.scrollTo({ top: 0 })
+                  scrollElement?.scrollTo({ top: 0 })
                 }}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing) return
@@ -242,7 +243,7 @@ export function SearchableSelect({
               />
             </div>
             <div
-              ref={list}
+              ref={setScrollElement}
               id={listId}
               role="listbox"
               aria-label={`Available ${label.toLocaleLowerCase()}s`}

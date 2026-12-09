@@ -42,6 +42,7 @@ import {
 import {
   getCompanionCoverAssignment,
   getManualCompanionRow,
+  getManualCompanionRuleset,
   type RosterCompanion,
 } from '@/lib/character/companionDetails'
 import { getCompanionPreset } from '@/lib/character/companionPresets'
@@ -114,7 +115,7 @@ import {
   serializeCompanionRules,
 } from './CompanionRulesEditor'
 import { type CompanionStatSection, CompanionStatsFields } from './CompanionStatsFields'
-import { CompanionTypeField } from './CustomCompanionForms'
+import { CompanionFieldHelp, CompanionTypeField } from './CustomCompanionForms'
 import {
   createCompanionCoverAssignment,
   DEFAULT_COMPANION_COVER_TRANSFORM,
@@ -380,7 +381,10 @@ function CompanionSetupForm({
   const selectedCover = cover ?? galleryDefault
   const steps = supportsEditor ? [typeStep, statsStep, rulesStep] : [typeStep]
   const active = steps[step - 1].id
-  const rulesBasis = basis ?? character.originSystem
+  const showRuleset = supportsManual && !fromSpell && character.originSystem === '2024'
+  const rulesBasis = fromSpell
+    ? (basis ?? character.originSystem)
+    : getManualCompanionRuleset(character.originSystem, basis)
   const recommendationRole = getSelectableManualCompanionType(type)
   const statBlockKey = manualCompanionFormKey(presetId, bestiary)
   const statBlockOptions = useMemo(
@@ -466,12 +470,7 @@ function CompanionSetupForm({
       : ['XPHB', 'EFA', 'AU', 'RHW'].includes(earnedProfile.featureSource ?? '')
         ? '2024'
         : character.originSystem)
-  const presetRuleset = presetId
-    ? presetId.startsWith('2014:')
-      ? '2014'
-      : '2024'
-    : earnedRuleset || character.originSystem
-  const exampleRuleset = earnedRuleset || (presetId ? presetRuleset : rulesBasis)
+  const exampleRuleset = earnedRuleset || rulesBasis
   const subtitle =
     companion && companion.kind !== 'manual'
       ? [companion.label, companion.source].filter(Boolean).join(' · ')
@@ -817,18 +816,43 @@ function CompanionSetupForm({
               <div className="companion-add-main">
                 {supportsEditor && (
                   <div className="shrink-0 space-y-4">
-                    <div className="space-y-2">
-                      <Label htmlFor={`${id}-name`}>Name</Label>
-                      <Input
-                        data-active-step-heading
-                        id={`${id}-name`}
-                        required={supportsManual}
-                        maxLength={COMPANION_NAME_MAX_LENGTH}
-                        placeholder={earnedProfile?.baseName}
-                        value={name}
-                        onChange={(event) => setName(event.target.value)}
-                        {...fieldError(`${id}-name`)}
-                      />
+                    <div className={showRuleset ? 'grid grid-cols-2 gap-3' : undefined}>
+                      <div className="min-w-0 space-y-2">
+                        <Label htmlFor={`${id}-name`}>Name</Label>
+                        <Input
+                          data-active-step-heading
+                          id={`${id}-name`}
+                          required={supportsManual}
+                          maxLength={COMPANION_NAME_MAX_LENGTH}
+                          placeholder={earnedProfile?.baseName}
+                          value={name}
+                          onChange={(event) => setName(event.target.value)}
+                          {...fieldError(`${id}-name`)}
+                        />
+                      </div>
+                      {showRuleset && (
+                        <div className="min-w-0 space-y-2">
+                          <Label htmlFor={`${id}-ruleset`}>Ruleset</Label>
+                          <Select
+                            value={basis ?? 'character'}
+                            onValueChange={(value) =>
+                              setBasis(value === '2014' || value === '2024' ? value : undefined)
+                            }
+                          >
+                            <SelectTrigger
+                              id={`${id}-ruleset`}
+                              className="w-full *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate"
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="character">Character default · 2024</SelectItem>
+                              <SelectItem value="2014">2014</SelectItem>
+                              <SelectItem value="2024">2024</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
                     </div>
                     {supportsManual && fromSpell && (
                       <div className="grid grid-cols-2 gap-3">
@@ -1009,77 +1033,57 @@ function CompanionSetupForm({
                       </div>
                     )}
                     {supportsManual && !fromSpell && (
-                      <>
-                        <div className="grid grid-cols-2 gap-3">
-                          <CompanionTypeField
-                            id={`${id}-type`}
-                            value={type}
-                            onChange={selectType}
-                            required={creating}
-                            errorId={fieldError(`${id}-type`)['aria-describedby']}
-                          />
-                          <div className="min-w-0 space-y-2">
+                      <div className="grid grid-cols-2 gap-3">
+                        <CompanionTypeField
+                          id={`${id}-type`}
+                          value={type}
+                          onChange={selectType}
+                          required={creating}
+                          errorId={fieldError(`${id}-type`)['aria-describedby']}
+                        />
+                        <div className="min-w-0 space-y-2">
+                          <div className="flex min-h-5 items-center gap-1">
                             <Label htmlFor={`${id}-preset`}>Preset</Label>
-                            <SearchableSelect
-                              key={type ?? 'unselected'}
-                              id={`${id}-preset`}
-                              label="Preset"
-                              searchLabel="Search presets"
-                              disabled={!type}
-                              value={statBlockKey}
-                              unavailableLabel={
-                                bestiary &&
-                                `${bestiary.name} · ${bestiary.source} (source unavailable)`
-                              }
-                              options={statBlockOptions}
-                              listedOptions={listedStatBlocks}
-                              filter={
-                                recommendationRole && {
-                                  label: 'Show presets',
-                                  value: statBlockFilter,
-                                  options: presetFilters,
-                                  onValueChange: setStatBlockFilter,
-                                }
-                              }
-                              guidance={
-                                type === 'mount'
-                                  ? riderSize
-                                    ? `${RACE_SIZE_LABELS[riderSize]} rider`
-                                    : 'Rider size is unavailable.'
-                                  : undefined
-                              }
-                              onValueChange={(value) => {
-                                const option = statBlockOptions.find(
-                                  (entry) => entry.value === value,
-                                )
-                                if (option) selectBase(option.preset, option.bestiary)
-                              }}
+                            <CompanionFieldHelp
+                              label="preset"
+                              text="Presets fill in a creature’s stats, traits, and actions."
                             />
                           </div>
-                        </div>
-                        <div className="grid grid-cols-2 items-end gap-3">
-                          <div className="space-y-2">
-                            <Label htmlFor={`${id}-rules-basis`}>Rules basis</Label>
-                            <Select
-                              value={basis ?? 'character'}
-                              onValueChange={(value) =>
-                                setBasis(value === '2014' || value === '2024' ? value : undefined)
+                          <SearchableSelect
+                            key={type ?? 'unselected'}
+                            id={`${id}-preset`}
+                            label="Preset"
+                            searchLabel="Search presets"
+                            disabled={!type}
+                            value={statBlockKey}
+                            unavailableLabel={
+                              bestiary &&
+                              `${bestiary.name} · ${bestiary.source} (source unavailable)`
+                            }
+                            options={statBlockOptions}
+                            listedOptions={listedStatBlocks}
+                            filter={
+                              recommendationRole && {
+                                label: 'Show presets',
+                                value: statBlockFilter,
+                                options: presetFilters,
+                                onValueChange: setStatBlockFilter,
                               }
-                            >
-                              <SelectTrigger id={`${id}-rules-basis`}>
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="character">
-                                  Character default · {character.originSystem}
-                                </SelectItem>
-                                <SelectItem value="2014">2014</SelectItem>
-                                <SelectItem value="2024">2024</SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </div>
+                            }
+                            guidance={
+                              type === 'mount'
+                                ? riderSize
+                                  ? `${RACE_SIZE_LABELS[riderSize]} rider`
+                                  : 'Rider size is unavailable.'
+                                : undefined
+                            }
+                            onValueChange={(value) => {
+                              const option = statBlockOptions.find((entry) => entry.value === value)
+                              if (option) selectBase(option.preset, option.bestiary)
+                            }}
+                          />
                         </div>
-                      </>
+                      </div>
                     )}
                     {supportsManual && fromSpell && bestiaryOpen && (
                       <SelectionModal
@@ -1242,7 +1246,7 @@ function CompanionSetupForm({
               }
               draft={statDraft}
               defaults={{
-                ...manualStatDefaults(baseline, presetRuleset),
+                ...manualStatDefaults(baseline, exampleRuleset),
                 ...(inheritedFlight !== undefined && { 'movement.fly': inheritedFlight }),
               }}
               onChange={setStatDraft}

@@ -1,4 +1,4 @@
-import { Trash } from '@phosphor-icons/react'
+import { Info, Trash } from '@phosphor-icons/react'
 import { useRef, useState } from 'react'
 import {
   AlertDialog,
@@ -19,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type {
   CompanionEditSession,
   CompanionMutations,
@@ -37,6 +38,31 @@ import type { Character, CharacterCustomCompanion } from '@/types/character'
 type ManualCompanion = CharacterCustomCompanion
 type RemovableCompanion = Extract<RosterCompanion, { kind: 'choice' | 'manual' }>
 
+export function CompanionFieldHelp({ label, text }: { label: string; text: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          className="size-5 text-muted-foreground"
+          aria-label={`About ${label}`}
+        >
+          <Info aria-hidden="true" />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent
+        side="right"
+        sideOffset={6}
+        className="z-[60] max-w-64 data-[state=closed]:animate-none"
+      >
+        {text}
+      </TooltipContent>
+    </Tooltip>
+  )
+}
+
 export function CompanionTypeField({
   id,
   value,
@@ -52,7 +78,13 @@ export function CompanionTypeField({
 }) {
   return (
     <div className="space-y-2">
-      <Label htmlFor={id}>Companion type</Label>
+      <div className="flex min-h-5 items-center gap-1">
+        <Label htmlFor={id}>Companion type</Label>
+        <CompanionFieldHelp
+          label="companion type"
+          text="Feature-granted companions, like the Steel Defender, join the roster automatically."
+        />
+      </div>
       <Select
         value={getSelectableManualCompanionType(value) ?? ''}
         onValueChange={(type) => onChange(type as SelectableManualCompanionType)}

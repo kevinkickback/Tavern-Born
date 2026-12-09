@@ -83,6 +83,28 @@ describe('characterPersistenceSchema', () => {
       16,
     )
   })
+
+  test('uses 2014 rules for a classic owner with a previously saved revised override', () => {
+    const [companion] = characterPersistenceSchema.parse({
+      ...makeCharacterFixture(),
+      customCompanions: [
+        {
+          id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+          name: 'Ash',
+          size: 'T',
+          companionType: 'pet',
+          preset: '2024:cat',
+          rulesBasis: '2024',
+        },
+      ],
+    }).customCompanions!
+    expect(getManualCompanionRow(companion, '2014')).toMatchObject({
+      ruleset: '2014',
+      source: 'SRD 5.2.1',
+    })
+    expect(getManualCompanionRow(companion, '2024').ruleset).toBe('2024')
+    expect(getManualCompanionRow({ ...companion, rulesBasis: '2014' }, '2024').ruleset).toBe('2014')
+  })
   test('derives trained preset saves from the edited score and monster challenge', () => {
     const character = makeCharacterFixture()
     const cat = {

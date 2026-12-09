@@ -292,6 +292,8 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await page.keyboard.press('Tab')
   await expect(setup.getByLabel('Name', { exact: true })).toBeFocused()
   await page.keyboard.press('Tab')
+  await expect(setup.getByRole('button', { name: 'About companion type' })).toBeFocused()
+  await page.keyboard.press('Tab')
   await expect(setup.getByRole('combobox', { name: 'Companion type' })).toBeFocused()
   const stepStatus = setup.getByRole('status').filter({ hasText: 'Step' })
   await expect(stepStatus).toHaveText('Step 1 of 3. Type')
@@ -389,12 +391,12 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     page.getByRole('dialog', { name: 'Choose preset' }).getByRole('checkbox'),
   ).toHaveCount(0)
   await statBlockSearch.press('Tab')
-  await expect(setup.getByRole('combobox', { name: 'Rules basis' })).toBeFocused()
+  await expect(setup.getByRole('button', { name: 'Adjust cover' })).toBeFocused()
   await statBlock.click()
   await statBlockSearch.press('Shift+Tab')
   await expect(recommendedStatBlocks).toBeFocused()
   await recommendedStatBlocks.press('Shift+Tab')
-  await expect(setup.getByRole('combobox', { name: 'Companion type' })).toBeFocused()
+  await expect(setup.getByRole('button', { name: 'About preset' })).toBeFocused()
   await statBlock.click()
   await expect(recommendedStatBlocks).toBeChecked()
   await allStatBlocks.click()
@@ -516,9 +518,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(zoom).toHaveAttribute('aria-valuenow', '100')
   await zoom.press('ArrowRight')
   await coverLibrary.getByRole('button', { name: 'Back to images' }).click()
-  await expect(setup.getByRole('combobox', { name: 'Rules basis' })).toHaveText(
-    'Character default · 2014',
-  )
+  await expect(setup.getByRole('combobox', { name: 'Ruleset' })).toHaveCount(0)
   const typeHeaderHeight = await setupHeader.evaluate((element) => element.clientHeight)
   await nextStep('Stats', setup)
   expect(await setupHeader.evaluate((element) => element.clientHeight)).toBe(typeHeaderHeight)
@@ -1571,6 +1571,104 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   )
   await expect(drakeHeading).toBeVisible()
   await expect(sheet.getByRole('heading', { name: 'River Wren', exact: true })).toHaveCount(0)
+})
+
+test('scrolls a long recommended preset list on first open and offers Ruleset for revised characters', async ({
+  page,
+}) => {
+  const character = makeCharacterFixture({
+    name: 'Revised companion keeper',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'XMM'],
+  })
+  const sourcePath = 'e2e-companion-preset-scroll'
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath,
+    characters: [character],
+    gameData: makeGameDataFixture({
+      creatures: Array.from({ length: 220 }, (_, index) => ({
+        name: `Test Beast ${String(index).padStart(3, '0')}`,
+        source: 'XMM',
+        type: 'beast',
+        size: ['T'],
+        cr: '0',
+      })),
+    }),
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, sourcePath)
+  await openCharacterFromHome(page, character.name)
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
+  await page.getByRole('link', { name: 'Companions', exact: true }).click()
+  await page.getByRole('button', { name: 'Add companion', exact: true }).click()
+  const setup = page.getByRole('dialog', { name: 'Add companion' })
+  const ruleset = setup.getByRole('combobox', { name: 'Ruleset' })
+  await expect(ruleset).toHaveText('Character default · 2024')
+  const nameBox = await setup.getByRole('textbox', { name: 'Name', exact: true }).boundingBox()
+  const rulesetBox = await ruleset.boundingBox()
+  expect(rulesetBox?.y).toBe(nameBox?.y)
+  expect(rulesetBox?.x).toBeGreaterThan(nameBox?.x ?? Infinity)
+  await page.setViewportSize({ width: 780, height: 900 })
+  await expect
+    .poll(() =>
+      ruleset.evaluate(
+        (node) =>
+          node.getBoundingClientRect().right <=
+          node.parentElement!.getBoundingClientRect().right + 1,
+      ),
+    )
+    .toBe(true)
+  await page.setViewportSize({ width: 1280, height: 900 })
+
+  await setup.getByRole('button', { name: 'About companion type' }).hover()
+  await expect(page.getByRole('tooltip')).toContainText('Steel Defender')
+  const presetHelp = setup.getByRole('button', { name: 'About preset' })
+  await presetHelp.focus()
+  await expect(presetHelp).toHaveAccessibleDescription(
+    'Presets fill in a creature’s stats, traits, and actions.',
+  )
+  await ruleset.click()
+  await page.getByRole('option', { name: '2014', exact: true }).click()
+  await setup.getByRole('combobox', { name: 'Companion type' }).click()
+  await page.getByRole('option', { name: 'Pet', exact: true }).click()
+  const preset = setup.getByRole('button', { name: 'Preset', exact: true })
+  await preset.click()
+  await expect(page.getByRole('radio', { name: 'Recommended', exact: true })).toBeChecked()
+  const list = page.getByRole('listbox', { name: 'Available presets' })
+  const firstPreset = list.getByRole('option', { name: 'No preset', exact: true })
+  await expect(firstPreset).toBeInViewport()
+  expect(Number(await firstPreset.getAttribute('aria-setsize'))).toBeGreaterThan(200)
+  await list.hover()
+  await page.mouse.wheel(0, 1700)
+  await expect.poll(() => list.evaluate((node) => node.scrollTop)).toBeGreaterThan(1400)
+  await expect
+    .poll(() =>
+      list.getByRole('option').evaluateAll(
+        (rows) =>
+          rows.filter((row) => {
+            const viewport = row.closest('[role=listbox]')?.getBoundingClientRect()
+            const bounds = row.getBoundingClientRect()
+            return viewport && bounds.bottom > viewport.top && bounds.top < viewport.bottom
+          }).length,
+      ),
+    )
+    .toBeGreaterThan(3)
+
+  const search = page.getByRole('combobox', { name: 'Search presets' })
+  await search.press('ArrowUp')
+  await expect(list.getByRole('option', { name: 'Wolf · SRD 5.1', exact: true })).toBeInViewport()
+  await search.press('Enter')
+  await expect(preset).toHaveText('Wolf · SRD 5.1')
+  await preset.click()
+  await search.fill('Cat')
+  await expect(list.getByRole('option', { name: 'Cat · SRD 5.1', exact: true })).toBeInViewport()
+  await search.press('Escape')
+  await ruleset.click()
+  await page.getByRole('option', { name: '2024', exact: true }).click()
+  await preset.click()
+  await search.fill('Cat')
+  await expect(list.getByRole('option', { name: 'Cat · SRD 5.2.1', exact: true })).toBeInViewport()
 })
 
 test('checks mount size without blocking save and archives only actual size edits', async ({

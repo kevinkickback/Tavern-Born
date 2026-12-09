@@ -77,6 +77,10 @@ export function getCompanionRows(
   })
 }
 
+export function getManualCompanionRuleset(origin: OriginSystem, override?: OriginSystem) {
+  return origin === '2014' ? '2014' : (override ?? origin)
+}
+
 /** A manual entry is independent of player-character class rules. */
 export function getManualCompanionRow(
   custom: CharacterCustomCompanion,
@@ -139,6 +143,7 @@ export function getManualCompanionRow(
           custom,
         )
   const creature = stats && applyManualCompanionRules(stats, custom)
+  const rulesBasis = custom.rulesBasis ?? custom.statistics?.ruleset
   return {
     kind: 'manual' as const,
     id: `custom:${custom.id}`,
@@ -153,7 +158,9 @@ export function getManualCompanionRow(
     explicitSkillTotals: custom.statistics?.skills,
     currentHp: custom.statistics?.currentHp,
     temporaryHp: custom.statistics?.temporaryHp,
-    ruleset: custom.rulesBasis ?? custom.statistics?.ruleset ?? originSystem,
+    ruleset: custom.spellSetup
+      ? (rulesBasis ?? originSystem)
+      : getManualCompanionRuleset(originSystem, rulesBasis),
     manualCompanionType: MANUAL_COMPANION_TYPES[custom.companionType ?? 'custom'],
   }
 }
