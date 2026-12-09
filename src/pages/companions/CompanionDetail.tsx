@@ -13,6 +13,36 @@ import { cn } from '@/lib/utils'
 
 type CompanionRow = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
 type CompanionStats = ReturnType<typeof getCharacterCompanionStats>
+type RuleSections = NonNullable<CompanionStats['stat']>['sections']
+
+const previewFactLabels = [
+  'Saving Throws',
+  'Skills',
+  'Damage Vulnerabilities',
+  'Damage Resistances',
+  'Damage Immunities',
+  'Condition Immunities',
+  'Senses',
+  'Languages',
+  'Challenge',
+  'Proficiency Bonus',
+]
+
+const editableSections: RuleSections = [
+  { id: 'traits', title: 'Traits', intro: [], entries: [] },
+  { id: 'actions', title: 'Actions', intro: [], entries: [] },
+]
+
+function completePreviewSections(sections: RuleSections) {
+  return [
+    ...sections.filter(({ id }) => id === 'description'),
+    ...editableSections.map((empty) => sections.find(({ id }) => id === empty.id) ?? empty),
+    ...sections.filter(
+      ({ id }) => id !== 'description' && !editableSections.some((empty) => empty.id === id),
+    ),
+  ]
+}
+
 function CompanionEquipment({ stats }: { stats: CompanionStats }) {
   const lookup = useRecursiveLookup()
   const rawGear = stats.creature?.gear
@@ -35,13 +65,14 @@ function CompanionRuleSections({
   sections,
   spellAttackBonus,
 }: {
-  sections: NonNullable<CompanionStats['stat']>['sections']
+  sections: RuleSections
   spellAttackBonus: CompanionStats['spellAttackBonus']
 }) {
   const recursiveLookup = useRecursiveLookup()
   return sections.map((section) => (
     <section key={section.id} className="space-y-1.5 border-t border-border pt-3">
       <h3 className="text-lg font-semibold">{section.title}</h3>
+      {!section.entries.length && <p className="text-muted-foreground">—</p>}
       {withStableContentKeys([...section.intro, ...section.entries], section.id).map(
         ({ entry, key }) => (
           <GameContent
@@ -55,11 +86,25 @@ function CompanionRuleSections({
   ))
 }
 
-function CompanionStatSummary({ stats }: { stats: CompanionStats }) {
+function CompanionStatSummary({
+  stats,
+  showEmptyFields,
+}: {
+  stats: CompanionStats
+  showEmptyFields: boolean
+}) {
   const recursiveLookup = useRecursiveLookup()
   const { stat } = stats
   if (!stat) return null
   const { core, details } = getCompanionStatFacts(stats)
+  const visibleDetails = showEmptyFields
+    ? [
+        ...previewFactLabels.map(
+          (label) => details.find((detail) => detail.label === label) ?? { label, value: '—' },
+        ),
+        ...details.filter(({ label }) => !previewFactLabels.includes(label)),
+      ]
+    : details
   return (
     <>
       <dl className="companion-core-stats grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border">
@@ -80,7 +125,7 @@ function CompanionStatSummary({ stats }: { stats: CompanionStats }) {
           </div>
         ))}
       </dl>
-      {stat.abilities.some((ability) => ability.score != null) && (
+      {(showEmptyFields || stat.abilities.some((ability) => ability.score != null)) && (
         <dl
           aria-label="Ability scores"
           className="companion-ability-totals grid grid-cols-3 gap-px overflow-hidden rounded-md border border-border bg-border"
@@ -94,9 +139,12 @@ function CompanionStatSummary({ stats }: { stats: CompanionStats }) {
           ))}
         </dl>
       )}
-      {details.length > 0 && (
-        <dl aria-label="Additional creature statistics" className="space-y-2">
-          {details.map(({ label, value }) => (
+      {visibleDetails.length > 0 && (
+        <dl
+          aria-label="Additional creature statistics"
+          className={showEmptyFields ? 'companion-preview-facts' : 'space-y-2'}
+        >
+          {visibleDetails.map(({ label, value }) => (
             <div key={label} className="flex flex-wrap items-baseline gap-x-2">
               <dt className="font-semibold">{label}</dt>
               <dd className="min-w-0">
@@ -114,13 +162,21 @@ export function CompanionDetail({
   companion,
   stats,
   headingRef,
+  showEmptyFields = false,
 }: {
   companion: CompanionRow
   stats: CompanionStats
   headingRef?: Ref<HTMLHeadingElement>
+  showEmptyFields?: boolean
 }) {
   const { stat, spellAttackBonus } = stats
   const formName = companion.creature?.name
+  const badge =
+    companion.kind === 'manual'
+      ? !showEmptyFields || companion.custom.companionType
+        ? companion.manualCompanionType
+        : undefined
+      : companion.label
   return (
     <article aria-label="Companion sheet" className="@container min-w-0 space-y-5">
       <header className="space-y-1">
@@ -132,9 +188,7 @@ export function CompanionDetail({
           >
             {companion.name}
           </h3>
-          <Badge variant="outline">
-            {companion.kind === 'manual' ? companion.manualCompanionType : companion.label}
-          </Badge>
+          {badge && <Badge variant="outline">{badge}</Badge>}
         </div>
         {stat?.subtitle && <p>{stat.subtitle}</p>}
         {(companion.kind !== 'manual' || companion.custom.preset) && (
@@ -151,7 +205,7 @@ export function CompanionDetail({
       </header>
       {stat ? (
         <>
-          <CompanionStatSummary stats={stats} />
+          <CompanionStatSummary stats={stats} showEmptyFields={showEmptyFields} />
           {companion.kind === 'manual' && (
             <dl className="companion-runtime-stats">
               <div>
@@ -168,7 +222,10 @@ export function CompanionDetail({
               </div>
             </dl>
           )}
-          <CompanionRuleSections sections={stat.sections} spellAttackBonus={spellAttackBonus} />
+          <CompanionRuleSections
+            sections={showEmptyFields ? completePreviewSections(stat.sections) : stat.sections}
+            spellAttackBonus={spellAttackBonus}
+          />
           <CompanionEquipment stats={stats} />
         </>
       ) : (

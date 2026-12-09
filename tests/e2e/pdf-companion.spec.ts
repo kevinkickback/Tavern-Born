@@ -277,7 +277,11 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(preset).toBeDisabled()
   await expect(setup.getByRole('combobox', { name: 'Companion type' })).toHaveText('Select a type')
   const presetStats = setup.getByRole('region', { name: 'Details preview' })
-  const statsPlaceholder = presetStats.getByText('Choose a companion type to preview its sheet.')
+  const previewSheet = presetStats.getByRole('article', { name: 'Companion sheet' })
+  const challengeFact = presetStats
+    .getByText('Challenge', { exact: true })
+    .locator('..')
+    .locator('dd')
   const coverLibrary = setup.getByRole('region', { name: 'Cover library' })
   const coverPreview = setup.getByRole('img', { name: 'Selected companion cover' })
   const previewFade = setup.locator('[data-slot="card-artwork-fade"]')
@@ -291,8 +295,22 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   if (!typeBounds || !presetBounds) throw new Error('Expected type and preset controls')
   expect(Math.abs(typeBounds.y - presetBounds.y)).toBeLessThan(2)
   expect(presetBounds.x).toBeGreaterThan(typeBounds.x)
-  await expect(statsPlaceholder).toBeVisible()
-  await expect(presetStats.getByRole('article', { name: 'Companion sheet' })).toHaveCount(0)
+  await expect(previewSheet).toBeVisible()
+  const abilitiesPreview = previewSheet.getByLabel('Ability scores')
+  await expect(abilitiesPreview.locator('dt')).toHaveText([
+    'STR',
+    'DEX',
+    'CON',
+    'INT',
+    'WIS',
+    'CHA',
+  ])
+  await expect(challengeFact).toHaveText('—')
+  await expect(
+    presetStats.getByText('Senses', { exact: true }).locator('..').locator('dd'),
+  ).toHaveText('—')
+  await expect(presetStats.getByRole('heading', { name: 'Actions', exact: true })).toBeVisible()
+  await expect(presetStats.getByRole('heading', { name: 'Traits', exact: true })).toBeVisible()
   await page.screenshot({
     path: testInfo.outputPath('companion-setup-placeholder.png'),
     animations: 'disabled',
@@ -327,7 +345,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(presetStats).toContainText('Hooves')
   await expect(presetStats).toContainText('2d4 + 3')
   await expect(presetStats).not.toContainText('{@damage')
-  await expect(statsPlaceholder).toBeHidden()
+  await expect(challengeFact).toHaveText('1/4')
   expect(await setup.boundingBox()).toEqual(initialSetupBounds)
   expect(await presetStats.boundingBox()).toEqual(initialStatsBounds)
   await expect(coverLibrary.getByRole('button', { name: 'Automatic' })).toHaveCount(0)
@@ -431,6 +449,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     presetStats.getByText('Armor class', { exact: true }).locator('..').locator('dd'),
   ).toHaveText('13')
   await expect(presetStats.getByText('Hooves', { exact: true })).toHaveCount(0)
+  await expect(abilitiesPreview).toBeVisible()
+  await expect(challengeFact).toHaveText('—')
+  await expect(presetStats.getByRole('heading', { name: 'Actions', exact: true })).toBeVisible()
   await expect(addName).toHaveValue('Cinder')
   await page.setViewportSize({ width: 520, height: 760 })
   const compactGallery = await measureGallery()
@@ -565,7 +586,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const dustName = dustCloud.getByRole('textbox', { name: 'Action name' })
   await expect(dustName).toBeFocused()
   await expect(dustName).toHaveValue('New action')
-  const livePreview = dustCloud.getByRole('region', { name: 'Rule preview' })
+  const livePreview = setup.getByRole('region', { name: 'Rule preview' })
   const dustDescription = dustCloud.getByRole('textbox', { name: 'Description' })
   await expect(livePreview).toBeVisible()
   await expect(dustDescription).toHaveValue('Describe what this action does.')
@@ -574,8 +595,27 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await setup.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(dustDescription).toBeFocused()
   await dustName.fill('Dust Cloud')
-  await dustDescription.fill('The target is {@condition blinded}.')
-  await expect(livePreview.getByRole('button', { name: 'blinded', exact: true })).toBeVisible()
+  await dustDescription.fill('The target is blinded.')
+  await dustDescription.evaluate((input) => {
+    if (input instanceof HTMLTextAreaElement) input.setSelectionRange(14, 21)
+  })
+  const tagHelp = dustCloud.getByText('Tag help', { exact: true })
+  await tagHelp.click()
+  await dustCloud.getByRole('button', { name: /Condition.*prone/ }).click()
+  await expect(dustDescription).toBeFocused()
+  await expect(dustDescription).toHaveValue('The target is {@condition prone|PHB}.')
+  await expect(livePreview.getByRole('button', { name: 'prone', exact: true })).toBeVisible()
+  const footer = setup.locator('[data-slot="dialog-footer"]')
+  const previewBounds = await livePreview.boundingBox()
+  const footerBounds = await footer.boundingBox()
+  if (!previewBounds || !footerBounds)
+    throw new Error('Expected the rule preview and wizard footer')
+  const previewInset = footerBounds.y - previewBounds.y - previewBounds.height
+  expect(previewInset).toBeGreaterThan(0)
+  expect(previewInset).toBeLessThanOrEqual(24)
+  await tagHelp.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: testInfo.outputPath('companion-tags.png'), animations: 'disabled' })
+  await tagHelp.click()
   await dustDescription.fill('   ')
   await expect(
     livePreview.getByText('The preview appears when you enter a description.'),
@@ -793,12 +833,12 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(editedTalons.getByRole('textbox', { name: 'Action name' })).toHaveValue(
     'Multiattack',
   )
-  await expect(editedTalons.getByText('Edited from Owl preset', { exact: true })).toBeVisible()
+  await expect(actionsPanel.getByText('Edited from Owl preset', { exact: true })).toBeVisible()
   await inheritedActionPreset.click()
   await page.getByRole('option', { name: 'Talons · Owl', exact: true }).click()
   await expect(editedTalons.getByRole('textbox', { name: 'Description' })).toHaveValue(talonsTag)
   await editedTalons.getByRole('textbox', { name: 'Action name' }).fill('Hooked Talons')
-  await expect(editedTalons.getByText('Edited from Owl preset', { exact: true })).toBeVisible()
+  await expect(actionsPanel.getByText('Edited from Owl preset', { exact: true })).toBeVisible()
   await editedTalons.getByRole('button', { name: 'Restore preset', exact: true }).click()
   await expect(editedTalons.getByRole('textbox', { name: 'Action name' })).toHaveValue('Talons')
   await editedTalons.getByRole('textbox', { name: 'Action name' }).fill('Hooked Talons')
@@ -816,7 +856,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await inheritedTrait.getByRole('combobox', { name: 'Trait preset' }).click()
   await page.getByRole('option', { name: 'Pack Tactics · Wolf', exact: true }).click()
   await expect(
-    inheritedTrait.getByRole('button', { name: 'incapacitated', exact: true }),
+    coverPicker
+      .getByRole('region', { name: 'Rule preview' })
+      .getByRole('button', { name: 'incapacitated', exact: true }),
   ).toBeVisible()
   await inheritedTrait.getByRole('button', { name: 'Restore preset', exact: true }).click()
   await coverPicker
@@ -876,9 +918,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await coverPicker.getByRole('button', { name: 'Remove New action', exact: true }).click()
   await traitsTab.click()
   await traitsPanel.getByRole('button', { name: /^Pack Tactics.*Copied from Wolf/ }).press('Enter')
-  await expect(
-    coverPicker.getByRole('heading', { name: 'Pack Tactics', exact: true }),
-  ).toBeFocused()
+  const packName = coverPicker.getByRole('textbox', { name: 'Trait name' })
+  await expect(packName).toBeFocused()
+  await expect(packName).toHaveValue('Pack Tactics')
   await expect(coverPicker.getByRole('button', { name: 'Done', exact: true })).toBeInViewport()
   await page.screenshot({
     path: testInfo.outputPath('companion-rules-compact.png'),

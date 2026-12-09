@@ -1,5 +1,6 @@
 import { CaretRight, Plus, Sparkle, Sword, Trash } from '@phosphor-icons/react'
 import { useId } from 'react'
+import { toast } from 'sonner'
 import { GameContent } from '@/components/editor/GameContent'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,11 +14,14 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
+import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import {
   type CompanionRuleSection,
   companionRuleInsertOptions,
   editablePresetRules,
 } from '@/lib/character/companionRules'
+import { formatCompanionRuleEntry } from '@/lib/character/companionStats'
+import { resolveRecursiveEntity } from '@/lib/renderer/recursiveTooltip'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import {
   COMPANION_RULE_DESCRIPTION_MAX_LENGTH,
@@ -86,12 +90,80 @@ function isEditedPresetRule(row: RuleRow) {
   return row.original && !sameRule(row.entry, row.original)
 }
 
+const ruleTagExamples = [
+  ['Attack type', '{@atk mw}'],
+  ['Attack bonus', '{@hit 5}'],
+  ['Hit label', '{@h}'],
+  ['Damage', '{@damage 1d6 + 2}'],
+  ['Dice', '{@dice 1d4}'],
+  ['Save DC', '{@dc 13}'],
+  ['Recharge', '{@recharge 5}'],
+] as const
+
+const referenceExamples = [
+  ['Condition', 'condition', 'conditions', 'prone', 'PHB', 'XPHB'],
+  ['Spell', 'spell', 'spells', 'Guidance', 'PHB', 'XPHB'],
+  ['Skill', 'skill', 'skills', 'Perception', 'PHB', 'XPHB'],
+  ['Item', 'item', 'items', 'Potion of Healing', 'DMG', 'XDMG'],
+  ['Creature', 'creature', 'creatures', 'Wolf', 'MM', 'XMM'],
+] as const
+
+function RuleTagHelp({
+  originSystem,
+  onInsert,
+}: {
+  originSystem: OriginSystem
+  onInsert: (syntax: string) => void
+}) {
+  const lookup = useRecursiveLookup()
+  const references = referenceExamples.map(([label, tag, collection, name, legacy, current]) => {
+    const sources = originSystem === '2024' ? [current, legacy] : [legacy, current]
+    const source = sources.find((id) =>
+      resolveRecursiveEntity<unknown>(lookup[collection], name, id),
+    )
+    return [label, `{@${tag} ${name}|${source ?? sources[0]}}`] as const
+  })
+  const examples = [
+    ...ruleTagExamples,
+    ...references,
+    ['Bold', '{@b Important}'],
+    ['Italic', '{@i Optional}'],
+  ] as const
+
+  return (
+    <details className="companion-rule-tag-help">
+      <summary>Tag help</summary>
+      <div>
+        <p>Click an example to insert it at the cursor and edit its value as needed.</p>
+        <p>
+          References use <code>name|source|display text</code>. Use <code>name||display text</code>{' '}
+          to keep the default source. Reference details depend on the character’s enabled sources.
+        </p>
+        <ul>
+          {examples.map(([label, syntax]) => (
+            <li key={label}>
+              <Button type="button" variant="outline" size="sm" onClick={() => onInsert(syntax)}>
+                {label} <code>{syntax}</code>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
+  )
+}
+
 function CompanionRulePreview({ entry }: { entry?: CompanionRuleEntry }) {
   return (
     <section className="companion-rule-preview" aria-label="Rule preview">
       <h5 className="companion-inspector-overline">Preview</h5>
       {entry?.description.trim() ? (
-        <GameContent entry={{ type: 'item', name: entry.name, entries: [entry.description] }} />
+        <GameContent
+          entry={formatCompanionRuleEntry(
+            { type: 'item', name: entry.name, entries: [entry.description] },
+            undefined,
+          )}
+        />
       ) : (
         <p className="text-muted-foreground">The preview appears when you enter a description.</p>
       )}
@@ -101,6 +173,7 @@ function CompanionRulePreview({ entry }: { entry?: CompanionRuleEntry }) {
 
 export function CompanionRulesEditor({
   edition,
+  originSystem,
   creature,
   presetId,
   groups,
@@ -109,6 +182,7 @@ export function CompanionRulesEditor({
   onChangePreset,
 }: {
   edition: OriginSystem
+  originSystem: OriginSystem
   creature?: Creature5e
   presetId?: CompanionPresetId
   groups: RuleGroup[]
@@ -141,15 +215,16 @@ export function CompanionRulesEditor({
       ({ section, rows }) => section === selectedKey || rows.some(({ key }) => key === selectedKey),
     ) ?? sections[0]
   const { rows } = activeGroup
-  const active = rows.find(({ key }) => key === selectedKey)?.key ?? rows[0]?.key
+  const activeRow = rows.find(({ key }) => key === selectedKey) ?? rows[0]
+  const active = activeRow?.key
 
-  function selectRow(key: string, focus: 'name' | 'heading' | 'row') {
+  function selectRow(key: string, focus: 'name' | 'row', selectName = false) {
     onSelect(key)
     requestAnimationFrame(() => {
       document.getElementById(`${id}-${key}-row`)?.scrollIntoView({ block: 'nearest' })
       const target = document.getElementById(`${id}-${key}-${focus}`)
       target?.focus()
-      if (focus === 'name' && target instanceof HTMLInputElement) target.select()
+      if (selectName && target instanceof HTMLInputElement) target.select()
     })
   }
 
@@ -169,7 +244,7 @@ export function CompanionRulesEditor({
       isNew: true,
     }
     group.onChangeDrafts([...group.drafts, draft])
-    selectRow(draft.key, 'name')
+    selectRow(draft.key, 'name', true)
   }
 
   function changeRule(group: RuleGroup, row: RuleRow, replacement: CompanionRuleEntry | null) {
@@ -179,6 +254,25 @@ export function CompanionRulesEditor({
         group.drafts.map((draft) => (draft.key === row.key ? { ...draft, ...replacement } : draft)),
       )
     } else group.onChangeDrafts(group.drafts.filter(({ key }) => key !== row.key))
+  }
+
+  function insertTag(group: RuleGroup, row: RuleRow, inputId: string, syntax: string) {
+    const input = document.getElementById(inputId)
+    if (!(input instanceof HTMLTextAreaElement)) return
+    const replaceStarter = row.isNew && input.value === starterDescription(group.section)
+    const start = replaceStarter ? 0 : input.selectionStart
+    const end = replaceStarter ? input.value.length : input.selectionEnd
+    const replacement = input.value.slice(0, start) + syntax + input.value.slice(end)
+    if (replacement.length > COMPANION_RULE_DESCRIPTION_MAX_LENGTH) {
+      toast.error('The tag would exceed the description limit.')
+      return
+    }
+    changeRule(group, row, { ...row.entry, description: replacement })
+    requestAnimationFrame(() => {
+      const caret = start + syntax.length
+      input.focus()
+      input.setSelectionRange(caret, caret)
+    })
   }
 
   function applyRulePreset(
@@ -239,7 +333,7 @@ export function CompanionRulesEditor({
                   className="companion-inspector-nav companion-rule-nav"
                   aria-current={active === row.key ? 'true' : undefined}
                   aria-controls={`${id}-${row.key}-panel`}
-                  onClick={() => selectRow(row.key, 'heading')}
+                  onClick={() => selectRow(row.key, 'name')}
                 >
                   <span>
                     {row.entry.name.trim() ||
@@ -271,157 +365,153 @@ export function CompanionRulesEditor({
           value={group.section}
           forceMount
           hidden={activeGroup.section !== group.section}
-          className="companion-inspector-body"
+          className="companion-rule-panel"
         >
-          {!group.rows.length && (
-            <div className="space-y-4">
+          <div className="companion-inspector-body flex-1">
+            {!group.rows.length && (
               <p className="text-sm text-muted-foreground">No {group.section} yet.</p>
-              <CompanionRulePreview />
-            </div>
-          )}
-          {group.rows.map((row) => {
-            const label = ruleLabel(group.section)
-            const field = `${id}-${row.key}`
-            const original = row.original
-            const description = row.entry.description.trim()
-            const title = row.entry.name.trim() || `New ${label.toLowerCase()}`
-            const options =
-              active === row.key && (row.isNew || original)
-                ? companionRuleInsertOptions(edition, group.section)
-                : []
-            if (active === row.key && original) {
-              const duplicate = options.findIndex(({ entry }) => sameRule(original, entry))
-              if (duplicate >= 0) options.splice(duplicate, 1)
-              options.unshift({
-                key: 'original',
-                label: `${original.name} · ${creature?.name ?? 'Original preset'}`,
-                creatureName: creature?.name ?? '',
-                entry: original,
-              })
-            }
-            const selectedOption = options.find(({ key, entry }) =>
-              original ? sameRule(row.entry, entry) : key === row.copiedFrom?.key,
-            )
-            return (
-              <fieldset
-                hidden={active !== row.key}
-                key={row.key}
-                id={`${field}-panel`}
-                data-companion-panel={row.key}
-                className="companion-rule-inspector"
-              >
-                <legend className="sr-only">
-                  {row.original
-                    ? `Preset ${label.toLowerCase()}: ${row.original.name}`
-                    : `Custom ${label.toLowerCase()}`}
-                </legend>
-                {active === row.key && (
-                  <>
-                    <header className="companion-rule-heading">
-                      <div>
-                        <h4 id={`${field}-heading`} tabIndex={-1}>
-                          {title}
-                        </h4>
-                        <p>{originLabel(row)}</p>
-                      </div>
-                      <div className="companion-rule-heading-tools">
-                        {original && isEditedPresetRule(row) && (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => {
-                              changeRule(group, row, original)
-                              selectRow(row.key, 'heading')
-                            }}
-                          >
-                            Restore preset
-                          </Button>
-                        )}
+            )}
+            {group.rows.map((row) => {
+              const label = ruleLabel(group.section)
+              const field = `${id}-${row.key}`
+              const original = row.original
+              const description = row.entry.description.trim()
+              const options =
+                active === row.key && (row.isNew || original)
+                  ? companionRuleInsertOptions(edition, group.section)
+                  : []
+              if (active === row.key && original) {
+                const duplicate = options.findIndex(({ entry }) => sameRule(original, entry))
+                if (duplicate >= 0) options.splice(duplicate, 1)
+                options.unshift({
+                  key: 'original',
+                  label: `${original.name} · ${creature?.name ?? 'Original preset'}`,
+                  creatureName: creature?.name ?? '',
+                  entry: original,
+                })
+              }
+              const selectedOption = options.find(({ key, entry }) =>
+                original ? sameRule(row.entry, entry) : key === row.copiedFrom?.key,
+              )
+              return (
+                <fieldset
+                  hidden={active !== row.key}
+                  key={row.key}
+                  id={`${field}-panel`}
+                  data-companion-panel={row.key}
+                  className="companion-rule-inspector"
+                >
+                  <legend className="sr-only">
+                    {row.original
+                      ? `Preset ${label.toLowerCase()}: ${row.original.name}`
+                      : `Custom ${label.toLowerCase()}`}
+                  </legend>
+                  {active === row.key && (
+                    <div className="companion-rule-tools">
+                      {original && isEditedPresetRule(row) && (
                         <Button
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="text-destructive"
-                          aria-label={`Remove ${row.entry.name || label.toLowerCase()}`}
-                          onClick={() => removeRule(group, row)}
+                          onClick={() => {
+                            changeRule(group, row, original)
+                            selectRow(row.key, 'name')
+                          }}
                         >
-                          <Trash aria-hidden /> Remove
+                          Restore preset
                         </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive"
+                        aria-label={`Remove ${row.entry.name || label.toLowerCase()}`}
+                        onClick={() => removeRule(group, row)}
+                      >
+                        <Trash aria-hidden /> Remove
+                      </Button>
+                    </div>
+                  )}
+                  <div className={options.length ? 'companion-rule-entry-fields' : undefined}>
+                    <div className="companion-stat-control">
+                      <Label htmlFor={`${field}-name`}>{label} name</Label>
+                      <Input
+                        id={`${field}-name`}
+                        ref={(input) => {
+                          input?.setCustomValidity(
+                            row.entry.name && !row.entry.name.trim()
+                              ? `Enter a ${label.toLowerCase()} name.`
+                              : '',
+                          )
+                        }}
+                        required
+                        maxLength={COMPANION_RULE_NAME_MAX_LENGTH}
+                        value={row.entry.name}
+                        onChange={(event) =>
+                          changeRule(group, row, { ...row.entry, name: event.target.value })
+                        }
+                      />
+                    </div>
+                    {options.length > 0 && (
+                      <div className="companion-stat-control companion-rule-preset">
+                        <Label htmlFor={`${field}-preset`}>{label} preset</Label>
+                        <Select
+                          value={selectedOption?.key ?? ''}
+                          onValueChange={(key) => {
+                            const example = options.find((item) => item.key === key)
+                            if (example) applyRulePreset(group, row, example)
+                          }}
+                        >
+                          <SelectTrigger id={`${field}-preset`} className="w-full">
+                            <SelectValue placeholder="Choose a preset" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {options.map(({ key, label: title }) => (
+                              <SelectItem value={key} key={key}>
+                                {title}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </div>
-                    </header>
-                    <CompanionRulePreview entry={row.entry} />
-                  </>
-                )}
-                <div className={options.length ? 'companion-rule-entry-fields' : undefined}>
+                    )}
+                  </div>
                   <div className="companion-stat-control">
-                    <Label htmlFor={`${field}-name`}>{label} name</Label>
-                    <Input
-                      id={`${field}-name`}
+                    <Label htmlFor={`${field}-description`}>Description</Label>
+                    <Textarea
+                      id={`${field}-description`}
                       ref={(input) => {
                         input?.setCustomValidity(
-                          row.entry.name && !row.entry.name.trim()
-                            ? `Enter a ${label.toLowerCase()} name.`
-                            : '',
+                          row.isNew && description === starterDescription(group.section)
+                            ? 'Replace the starter text with a description.'
+                            : row.entry.description && !description
+                              ? 'Enter a description.'
+                              : '',
                         )
                       }}
                       required
-                      maxLength={COMPANION_RULE_NAME_MAX_LENGTH}
-                      value={row.entry.name}
+                      rows={4}
+                      maxLength={COMPANION_RULE_DESCRIPTION_MAX_LENGTH}
+                      value={row.entry.description}
                       onChange={(event) =>
-                        changeRule(group, row, { ...row.entry, name: event.target.value })
+                        changeRule(group, row, { ...row.entry, description: event.target.value })
                       }
                     />
                   </div>
-                  {options.length > 0 && (
-                    <div className="companion-stat-control companion-rule-preset">
-                      <Label htmlFor={`${field}-preset`}>{label} preset</Label>
-                      <Select
-                        value={selectedOption?.key ?? ''}
-                        onValueChange={(key) => {
-                          const example = options.find((item) => item.key === key)
-                          if (example) applyRulePreset(group, row, example)
-                        }}
-                      >
-                        <SelectTrigger id={`${field}-preset`} className="w-full">
-                          <SelectValue placeholder="Choose a preset" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {options.map(({ key, label: title }) => (
-                            <SelectItem value={key} key={key}>
-                              {title}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
+                  {active === row.key && (
+                    <RuleTagHelp
+                      originSystem={originSystem}
+                      onInsert={(syntax) => insertTag(group, row, `${field}-description`, syntax)}
+                    />
                   )}
-                </div>
-                <div className="companion-stat-control">
-                  <Label htmlFor={`${field}-description`}>Description</Label>
-                  <Textarea
-                    id={`${field}-description`}
-                    ref={(input) => {
-                      input?.setCustomValidity(
-                        row.isNew && description === starterDescription(group.section)
-                          ? 'Replace the starter text with a description.'
-                          : row.entry.description && !description
-                            ? 'Enter a description.'
-                            : '',
-                      )
-                    }}
-                    required
-                    rows={4}
-                    maxLength={COMPANION_RULE_DESCRIPTION_MAX_LENGTH}
-                    value={row.entry.description}
-                    onChange={(event) =>
-                      changeRule(group, row, { ...row.entry, description: event.target.value })
-                    }
-                  />
-                </div>
-              </fieldset>
-            )
-          })}
+                </fieldset>
+              )
+            })}
+          </div>
+          {activeGroup.section === group.section && (
+            <CompanionRulePreview entry={activeRow?.entry} />
+          )}
         </TabsContent>
       ))}
     </Tabs>

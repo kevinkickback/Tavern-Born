@@ -277,7 +277,6 @@ function CompanionSetupForm({
         ? { ...earnedProfile, name: previewName, notes: notes.trim() || undefined }
         : companion
     }
-    if (!manual && !type) return
     return getManualCompanionRow(
       buildManualDraft(manual?.id ?? 'preview', previewName),
       character.originSystem,
@@ -602,17 +601,14 @@ function CompanionSetupForm({
                 </section>
               </div>
               <section aria-label="Details preview" className="companion-add-preview">
-                <WorkspacePaneHeader title="Details preview" />
                 <div className="companion-add-preview-body">
-                  {previewCompanion ? (
+                  <h2 className="companion-preview-title">Details preview</h2>
+                  {previewCompanion && (
                     <CompanionDetail
                       companion={previewCompanion}
                       stats={getCharacterCompanionStats(previewCompanion, calculation)}
+                      showEmptyFields={supportsManual && !presetId}
                     />
-                  ) : (
-                    <p className="text-sm text-muted-foreground">
-                      Choose a companion type to preview its sheet.
-                    </p>
                   )}
                 </div>
               </section>
@@ -649,6 +645,7 @@ function CompanionSetupForm({
           {active === 'rules' && (
             <CompanionRulesEditor
               edition={exampleRuleset}
+              originSystem={character.originSystem}
               creature={baseline}
               presetId={presetId}
               selectedKey={selectedRule}
