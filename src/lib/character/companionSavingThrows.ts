@@ -9,6 +9,7 @@ export type CompanionSaveTraining = NonNullable<ManualCompanionStatistics['saveT
 export type CompanionSaveAbility = (typeof ABILITY_CATALOG_FALLBACK)[number]['abbreviation']
 
 function inheritsSaveProficiency(source: Creature5e | undefined, ability: CompanionSaveAbility) {
+  if (Array.isArray(source?.saveProficiencies)) return source.saveProficiencies.includes(ability)
   return source?.save?.[ability] != null
 }
 
@@ -24,7 +25,7 @@ export function changeManualCompanionSaveProficiency(
   return updated
 }
 
-export function getManualCompanionProficiency(challenge: Creature5e['cr']) {
+export function getManualCompanionProficiency(challenge: Creature5e['cr'], frozenBonus?: unknown) {
   const rating = getCreatureChallengeRatingValue(challenge)
   const hasRating =
     rating !== null &&
@@ -33,7 +34,15 @@ export function getManualCompanionProficiency(challenge: Creature5e['cr']) {
       rating === 1 / 4 ||
       rating === 1 / 2)
   // Both editions use +2 through CR 4 and increase it every four CR thereafter.
-  return { bonus: hasRating ? 2 + Math.ceil(Math.max(0, rating - 4) / 4) : 2, hasRating }
+  return {
+    bonus:
+      typeof frozenBonus === 'number'
+        ? frozenBonus
+        : hasRating
+          ? 2 + Math.ceil(Math.max(0, rating - 4) / 4)
+          : 2,
+    hasRating,
+  }
 }
 
 export function getManualCompanionSaveTraining(
@@ -105,7 +114,12 @@ export function getEarnedCompanionSave(
       : modifier === undefined || sourceScore === undefined
         ? sourceTotal
         : modifier + sourceTotal - getAbilityModifier(sourceScore)
-  return { proficient: raw != null, modifier, total, adjustment: undefined }
+  return {
+    proficient: inheritsSaveProficiency(source, ability),
+    modifier,
+    total,
+    adjustment: undefined,
+  }
 }
 
 export function applyEarnedCompanionSaveOverrides(

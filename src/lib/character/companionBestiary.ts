@@ -49,12 +49,15 @@ export function manualCompanionFormKey(
   preset?: string,
   bestiary?: CompanionCreatureReference,
   spellSetup?: CompanionSpellSetup,
+  snapshotCharacterId?: string,
 ) {
-  const base = bestiary
-    ? `bestiary:${companionCreatureKey(bestiary)}`
-    : preset
-      ? `preset:${preset}`
-      : 'manual'
+  const base = snapshotCharacterId
+    ? `character:${snapshotCharacterId}`
+    : bestiary
+      ? `bestiary:${companionCreatureKey(bestiary)}`
+      : preset
+        ? `preset:${preset}`
+        : 'manual'
   return spellSetup
     ? JSON.stringify([
         'spell',

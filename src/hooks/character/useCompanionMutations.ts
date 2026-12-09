@@ -5,8 +5,11 @@ import {
   removeCompanionCommand,
   saveCompanionCommand,
 } from '@/lib/character/commands/companionCommands'
+import { setWildCompanionForm } from '@/lib/character/wildCompanion'
+import { captureSavedCompanionSubject } from '@/lib/pdf/characterCompanionSnapshot'
+import type { CompanionCreatureReference } from '@/lib/schema/customCompanionSchema'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
-import { validateCharacterData } from '@/store/characterStore'
+import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { GameData } from '@/types/5etools'
 import type { Character } from '@/types/character'
@@ -52,12 +55,18 @@ export function useCompanionMutations() {
 
   function save(opening: CompanionEditSession, input: Parameters<typeof saveCompanionCommand>[2]) {
     const state = current(opening, false)
-    const { characterPatch, createdId } = saveCompanionCommand(
+    const { characterPatch, createdId, revalidatesSource } = saveCompanionCommand(
       opening.character,
       opening.calculation,
-      input,
+      {
+        ...input,
+        resolveCharacterSubject: (id, source) => {
+          const subject = useCharacterStore.getState().characters.find((row) => row.id === id)
+          return subject && captureSavedCompanionSubject(subject, opening.sourceData, source)
+        },
+      },
     )
-    if ('companionDetails' in characterPatch) current(opening, true)
+    if (revalidatesSource || 'companionDetails' in characterPatch) current(opening, true)
     if (Object.keys(characterPatch).length) {
       const before = opening.character
       const validation = validateCharacterData({ ...before, ...characterPatch })
@@ -67,6 +76,27 @@ export function useCompanionMutations() {
         throw new Error('The companion changes couldn’t be applied.')
     }
     return createdId
+  }
+
+  function saveWildForm(
+    opening: CompanionEditSession,
+    source: 'TCE' | 'XPHB',
+    reference: CompanionCreatureReference | undefined,
+  ) {
+    const state = current(opening, true)
+    const { character, calculation } = opening
+    const wildCompanionForms = setWildCompanionForm(
+      character,
+      calculation.lookups.primary.classChoiceFeatureCatalogs,
+      source,
+      reference,
+    )
+    if (JSON.stringify(character.wildCompanionForms) === JSON.stringify(wildCompanionForms)) return
+    const validation = validateCharacterData({ ...character, wildCompanionForms })
+    if (validation) throw new RangeError(validation)
+    state.updateCharacter(character.id, { wildCompanionForms })
+    if (store.getState().activeCharacter === character)
+      throw new Error('The Wild Companion form couldn’t be applied.')
   }
 
   function remove(opening: CompanionEditSession, id: string) {
@@ -81,5 +111,5 @@ export function useCompanionMutations() {
       throw new Error('The companion changes couldn’t be applied.')
   }
 
-  return { begin, save, remove }
+  return { begin, save, saveWildForm, remove }
 }

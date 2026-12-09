@@ -201,7 +201,20 @@ export function isCompanionSpellForm(route: SpellSheetRoute, creature: Creature5
   if (fixed) return creature.name === fixed.name && creature.source === fixed.source
   if (route.kind === 'revisedSteed' || route.kind === 'servant' || route.kind === 'homunculus')
     return false
-  const declaration = route.spell.entries?.find(
+  if (isDeclaredCompanionForm(route.spell, creature)) return true
+  if (route.kind !== 'familiar') return false
+  const name = creature.name.toLowerCase()
+  if (!route.chain) return false
+  const options = ['imp', 'pseudodragon', 'quasit', 'sprite']
+  if (route.spell.source === 'XPHB')
+    options.push('skeleton', 'slaad tadpole', 'sphinx of wonder', 'venomous snake')
+  return (
+    options.includes(name) && creature.source === (route.spell.source === 'XPHB' ? 'XMM' : 'MM')
+  )
+}
+
+export function isDeclaredCompanionForm(spell: Spell5e, creature: Creature5e) {
+  const declaration = spell.entries?.find(
     (entry): entry is string => typeof entry === 'string' && /\{@creature /u.test(entry),
   )
   const printedOptions = [
@@ -215,24 +228,24 @@ export function isCompanionSpellForm(route: SpellSheetRoute, creature: Creature5
     )
   )
     return true
-  const name = creature.name.toLowerCase()
-  if (route.kind !== 'familiar') return false
-  if (route.chain) {
-    const options = ['imp', 'pseudodragon', 'quasit', 'sprite']
-    if (route.spell.source === 'XPHB')
-      options.push('skeleton', 'slaad tadpole', 'sphinx of wonder', 'venomous snake')
-    if (
-      options.includes(name) &&
-      creature.source === (route.spell.source === 'XPHB' ? 'XMM' : 'MM')
-    )
-      return true
-  }
-  if (route.spell.source !== 'XPHB' || !declaration?.includes('miscellaneous=!swarm')) return false
+  if (
+    getSpellReferenceKey(spell.name, spell.source) !== 'find familiar|xphb' ||
+    !declaration?.includes('miscellaneous=!swarm')
+  )
+    return false
   const type = typeof creature.type === 'string' ? creature.type : creature.type?.type
   return (
     type === 'beast' &&
     !(typeof creature.type === 'object' && creature.type.swarmSize) &&
     String(typeof creature.cr === 'object' ? creature.cr.cr : creature.cr) === '0'
+  )
+}
+
+export function withoutFamiliarAttacks(rules: Creature5e['action']) {
+  return rules?.filter(
+    (rule) =>
+      rule.name?.toLowerCase() !== 'multiattack' &&
+      !/\{@(?:atk|atkr|hit|hitYourSpellAttack)\b/u.test(JSON.stringify(rule.entries ?? [])),
   )
 }
 
@@ -281,12 +294,7 @@ export function resolveSpellCompanionSheet(
       : entry
   const copy = (rules: Creature5e['action']) =>
     rules?.map((rule) => ({ ...rule, entries: rule.entries?.map(resolveLevel) }))
-  const withoutAttacks = (rules: Creature5e['action']) =>
-    rules?.filter(
-      (rule) =>
-        rule.name?.toLowerCase() !== 'multiattack' &&
-        !/\{@(?:atk|atkr|hit|hitYourSpellAttack)\b/u.test(JSON.stringify(rule.entries ?? [])),
-    )
+  const restrictAttacks = route.kind === 'familiar' && !route.chain
   const creature: Creature5e = {
     ...base,
     ...(spirit && { type: spirit }),
@@ -298,9 +306,6 @@ export function resolveSpellCompanionSheet(
       ac: [10 + level],
       hp: { average: 5 + 10 * level, formula: `${level}d10` },
       speed: level >= 4 ? { ...base.speed, fly: 60 } : { ...base.speed, fly: undefined },
-      bonus: copy(
-        base.bonus?.filter((rule) => rule.name?.toLowerCase().includes(`(${spirit} only;`)),
-      ),
     }),
     ...(servant && { hp: { average: 5 + 5 * level, formula: `${level}d4` } }),
     ...(route.kind === 'simulacrum' &&
@@ -308,12 +313,14 @@ export function resolveSpellCompanionSheet(
         hp: { average: Math.floor(base.hp.average / 2) },
         type: 'construct',
       }),
-    action: copy(
-      route.kind === 'familiar' && !route.chain ? withoutAttacks(base.action) : base.action,
-    ),
-    reaction: copy(
-      route.kind === 'familiar' && !route.chain ? withoutAttacks(base.reaction) : base.reaction,
-    ),
+    action: copy(restrictAttacks ? withoutFamiliarAttacks(base.action) : base.action),
+    ...(restrictAttacks && { bonus: copy(withoutFamiliarAttacks(base.bonus)) }),
+    ...(revisedSteed && {
+      bonus: copy(
+        base.bonus?.filter((rule) => rule.name?.toLowerCase().includes(`(${spirit} only;`)),
+      ),
+    }),
+    reaction: copy(restrictAttacks ? withoutFamiliarAttacks(base.reaction) : base.reaction),
     trait: [
       ...(base.trait ?? []),
       {
@@ -338,6 +345,7 @@ export function captureCompanionSnapshot(creature: Creature5e): CompanionSnapsho
     name,
     source,
     size,
+    pb,
     ac,
     speed,
     str,
@@ -347,6 +355,7 @@ export function captureCompanionSnapshot(creature: Creature5e): CompanionSnapsho
     wis,
     cha,
     save,
+    saveProficiencies,
     skill,
     passive,
     alignment,
@@ -368,6 +377,7 @@ export function captureCompanionSnapshot(creature: Creature5e): CompanionSnapsho
     name,
     source,
     size,
+    pb: typeof pb === 'number' ? pb : undefined,
     ac,
     speed,
     str,
@@ -377,6 +387,7 @@ export function captureCompanionSnapshot(creature: Creature5e): CompanionSnapsho
     wis,
     cha,
     save,
+    saveProficiencies,
     skill,
     passive,
     alignment,

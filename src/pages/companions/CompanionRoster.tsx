@@ -9,6 +9,7 @@ import { CompanionCardFrame } from './CompanionCardFrame'
 import { CompanionSetupDialog } from './CompanionSetupDialog'
 import { RemoveCompanionCardButton } from './CustomCompanionForms'
 import { getDefaultCompanionCover, readCompanionCoverAssignment } from './companionCovers'
+import { WildCompanionForms } from './WildCompanionForm'
 
 function companionType(companion: RosterCompanion) {
   return companion.kind === 'manual' ? companion.manualCompanionType : companion.label
@@ -38,8 +39,9 @@ export function CompanionRoster({
 
   return (
     <div className="@container p-4">
-      {getCompanionSpellSheetRoutes(calculation).length > 0 && (
-        <div className="mb-3 flex justify-end">
+      <div className="flex flex-wrap justify-end gap-2 empty:hidden [&:not(:empty)]:mb-3">
+        <WildCompanionForms {...{ character, calculation, mutations }} />
+        {getCompanionSpellSheetRoutes(calculation).length > 0 && (
           <CompanionSetupDialog
             character={character}
             calculation={calculation}
@@ -47,8 +49,8 @@ export function CompanionRoster({
             onCreated={onCreated}
             fromSpell
           />
-        </div>
-      )}
+        )}
+      </div>
       <ul aria-label="Companion roster" className="companion-roster-grid">
         <li className="companion-roster-item">
           <CompanionSetupDialog

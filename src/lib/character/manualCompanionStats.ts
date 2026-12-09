@@ -12,7 +12,13 @@ import {
 } from '@/lib/schema/customCompanionSchema'
 import type { Creature5e } from '@/types/5etools'
 import type { CharacterCustomCompanion, OriginSystem } from '@/types/character'
-import { applyManualCompanionSaves, type CompanionSaveTraining } from './companionSavingThrows'
+import {
+  applyEarnedCompanionSaveOverrides,
+  applyManualCompanionSaves,
+  type CompanionSaveTraining,
+  getManualCompanionProficiency,
+  getManualCompanionSaveTraining,
+} from './companionSavingThrows'
 
 const abilities = ABILITY_CATALOG_FALLBACK.map(({ abbreviation }) => abbreviation)
 const skills = SKILL_CATALOG_FALLBACK.map(({ name }) => name)
@@ -259,9 +265,13 @@ export function applyCompanionStatOverrides(base: Creature5e, overrides: EarnedC
 }
 
 export function applyManualCompanionStats(base: Creature5e, companion: CharacterCustomCompanion) {
-  return applyManualCompanionSaves(
+  const creature = applyCompanionStatOverrides(base, companion)
+  const stats = companion.statistics
+  if (!companion.snapshot) return applyManualCompanionSaves(base, creature, stats)
+  return applyEarnedCompanionSaveOverrides(
     base,
-    applyCompanionStatOverrides(base, companion),
-    companion.statistics,
+    creature,
+    stats && { ...stats, saveTraining: getManualCompanionSaveTraining(base, stats) },
+    getManualCompanionProficiency(creature.cr, base.pb).bonus,
   )
 }

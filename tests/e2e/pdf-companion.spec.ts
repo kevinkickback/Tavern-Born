@@ -6,7 +6,10 @@ import {
   getClassFeatureIdentity,
   getSubclassFeatureIdentity,
 } from '@/lib/5etools/classFeatureIdentity'
+import { composeGameDataLayers } from '@/lib/5etools/contentLayers'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { parseClassDocument } from '@/lib/5etools/parsers/classes'
+import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { decodeCharacterImport, prepareCharacterDownload } from '@/lib/character/characterTransfer'
 import {
   buildClassChoiceFeatureCatalogs,
@@ -22,9 +25,12 @@ import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/comm
 import { setOptionalClassAdoptionCommand } from '@/lib/character/commands/optionalClassFeatureCommands'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { companionDetailsPath } from '@/lib/navigation/companionNavigation'
-import type { Creature5e } from '@/types/5etools'
+import type { Class5e, ClassFeature, Creature5e, Race5e, Spell5e } from '@/types/5etools'
 import { characterPersistenceSchema } from '@/types/characterSchema'
+import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { makeClassCastingLayer } from '../fixtures/classCastingFixtures'
+import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
+import { authorManagedClassSpellFixture } from '../fixtures/managedClassSpellFixtures'
 import {
   addRangerArchetypeGain,
   type OptionalDeclarationDocument,
@@ -1472,4 +1478,218 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   )
   await expect(drakeHeading).toBeVisible()
   await expect(sheet.getByRole('heading', { name: 'River Wren', exact: true })).toHaveCount(0)
+})
+
+test('saves a Wild Companion form and prints a frozen saved-character Simulacrum', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(60_000)
+  const required = [
+    'class/class-druid.json',
+    'class/class-wizard.json',
+    'class/class-fighter.json',
+    'spells/spells-xphb.json',
+    'generated/gendata-spell-source-lookup.json',
+    'bestiary/bestiary-xmm.json',
+    'races.json',
+  ]
+  test.skip(
+    !required.every((path) => fs.existsSync(`data/${path}`)),
+    'Requires 5etools source declarations',
+  )
+  const read = (file: string) => JSON.parse(fs.readFileSync(`data/${file}`, 'utf8'))
+  const classLayers = required
+    .filter((path) => path.startsWith('class/'))
+    .map((file) => {
+      const parsed = parseClassDocument(read(file), file)
+      return makeGameDataFixture({
+        classes: parsed.classes as Class5e[],
+        classFeatures: parsed.classFeatures as ClassFeature[],
+        optionalClassFeatureSources: parsed.optionalClassFeatureSources,
+        classCastingSources: parsed.classCastingSources,
+      })
+    })
+  const spellNames = ['Find Familiar', 'Simulacrum']
+  const spells = parseSpells(
+    read('spells/spells-xphb.json').spell.filter(({ name }: Spell5e) => spellNames.includes(name)),
+    { sourceLookup: read('generated/gendata-spell-source-lookup.json') },
+  ) as Spell5e[]
+  const gameData = composeGameDataLayers([
+    ...classLayers,
+    makeGameDataFixture({
+      spells,
+      races: read('races.json').race.filter(
+        ({ name, source }: Race5e) =>
+          (name === 'Human' && source === 'XPHB') || (name === 'Fairy' && source === 'MPMM'),
+      ),
+      creatures: read('bestiary/bestiary-xmm.json').monster.filter(
+        ({ name }: Creature5e) => name === 'Octopus',
+      ),
+    }),
+  ])
+  const saved = makeCharacterFixture()
+  const wizard = { name: 'Wizard', source: 'XPHB', levels: 13 }
+  const lookups = buildGameDataLookups(gameData)
+  const catalogs = buildClassChoiceFeatureCatalogs(gameData)
+  const caster = authorManagedClassSpellFixture(
+    makeCharacterFixture({
+      id: 'spell-companion-caster',
+      name: 'Nature and Illusion',
+      originSystem: '2024',
+      allowedSources: ['XPHB', 'XMM'],
+      raceSource: 'XPHB',
+      classProgression: [wizard, { name: 'Druid', source: 'XPHB', levels: 2 }],
+    }),
+    {
+      data: gameData,
+      spells,
+      context: { catalogs, spellsByKey: lookups.spellsByKey },
+      lookups: {
+        ...lookups,
+        classChoiceClasses: gameData.classes,
+        classChoiceFeatureCatalogs: catalogs,
+      },
+    },
+    [
+      {
+        owner: wizard,
+        domain: 'class-spellbook',
+        gain: 13,
+        targets: [{ name: 'Simulacrum', source: 'XPHB', prepare: true }],
+      },
+    ],
+  )
+  const subject = characterPersistenceSchema.parse(
+    makeCharacterFixture({
+      id: 'spell-companion-subject',
+      name: 'Cairn',
+      originSystem: '2024',
+      allowedSources: ['XPHB'],
+      raceSource: 'XPHB',
+      classProgression: [{ name: 'Fighter', source: 'XPHB', levels: 9 }],
+      abilityScores: { ...saved.abilityScores, strength: 18 },
+      proficiencies: { ...saved.proficiencies, savingThrows: ['strength', 'constitution'] },
+      maxHitPointsOverride: 77,
+      manualActions: [
+        {
+          id: 'cairn-sand-throw',
+          name: 'Sand Throw',
+          kind: 'bonus-action',
+          description: 'The target has {@condition blinded|XPHB}.',
+          source: { kind: 'manual', name: 'Sand Throw' },
+          active: true,
+          attackBonus: 8,
+          range: '10 ft.',
+          damage: [{ dice: '1d4', bonus: 4, damageType: 'bludgeoning' }],
+        },
+      ],
+    }),
+  )
+  const ineligible = characterPersistenceSchema.parse(
+    makeCharacterFixture({
+      id: 'spell-companion-fey',
+      name: 'Rejected Fairy',
+      originSystem: '2024',
+      race: 'Fairy',
+      raceSource: 'MPMM',
+      allowedSources: ['XPHB', 'MPMM'],
+    }),
+  )
+  const sourcePath = 'e2e-pdf-companion-spell-forms'
+  const openRoster = async () => {
+    await openCharacterFromHome(page, caster.name)
+    await page.getByRole('button', { name: 'Editor', exact: true }).click()
+    await page.getByRole('link', { name: 'Companions', exact: true }).click()
+  }
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath,
+    characters: [caster, subject, ineligible],
+    gameData: { ...gameData, lookups: undefined },
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, sourcePath)
+  await openRoster()
+  await page.getByRole('button', { name: 'Wild Companion · Owl' }).click()
+  const wildPicker = page.getByRole('dialog', { name: 'Choose Wild Companion form' })
+  await wildPicker.getByRole('button', { name: 'Octopus · XMM' }).click()
+  await wildPicker.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Wild Companion · Octopus' })).toBeFocused()
+  await expect(
+    page.getByRole('list', { name: 'Companion roster' }).getByText('Octopus'),
+  ).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Set up from a spell' }).click()
+  const setup = page.getByRole('dialog', { name: 'Add companion' })
+  await setup.getByRole('textbox', { name: 'Name', exact: true }).fill('Snow Cairn')
+  await setup.getByRole('combobox', { name: 'Companion spell' }).click()
+  await page.getByRole('option', { name: /^Simulacrum · XPHB/ }).click()
+  await setup.getByRole('button', { name: 'Choose saved character' }).click()
+  const subjectPicker = page.getByRole('dialog', { name: 'Choose a saved character' })
+  await expect(subjectPicker.getByText('Rejected Fairy')).toHaveCount(0)
+  await subjectPicker.getByRole('button', { name: /^Cairn Human/ }).click({ timeout: 5_000 })
+  await subjectPicker.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(setup.getByRole('button', { name: 'Cairn · Saved character' })).toBeFocused()
+  await setup.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(setup.getByRole('spinbutton', { name: 'Max HP', exact: true })).toHaveValue('38')
+  await expect(setup.getByLabel('Strength save', { exact: true })).toHaveText(/\+8$/)
+  await setup.getByRole('button', { name: 'Next', exact: true }).click()
+  await setup.getByRole('button', { name: 'Create', exact: true }).click()
+  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Save character', exact: true })).toBeDisabled()
+  const rows = (await readPersistedCharacters(page)).map((row) =>
+    characterPersistenceSchema.parse(row),
+  )
+  const savedCaster = rows.find(({ id }) => id === caster.id)!
+  expect(savedCaster.wildCompanionForms).toEqual({ XPHB: { name: 'Octopus', source: 'XMM' } })
+  expect(savedCaster.customCompanions?.[0]).toMatchObject({
+    snapshotCharacterId: subject.id,
+    snapshot: {
+      name: subject.name,
+      hp: { average: 77 },
+      pb: 4,
+      save: { str: '+8' },
+      bonus: expect.arrayContaining([
+        expect.objectContaining({
+          name: 'Sand Throw',
+          entries: [
+            '{@hit 8} to hit; 10 ft; 1d4 +4 bludgeoning',
+            'The target has {@condition blinded|XPHB}.',
+          ],
+        }),
+      ]),
+    },
+  })
+  expect(savedCaster.spells.spellSlots).toEqual(caster.spells.spellSlots)
+
+  // Reopen without the subject to verify the saved capture remains authoritative.
+  await seedAppState(page, {
+    sourcePath,
+    characters: [savedCaster],
+    gameData: { ...gameData, lookups: undefined },
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, sourcePath)
+  await openRoster()
+  await expect(page.getByRole('heading', { name: 'Snow Cairn', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Character Sheet' }).click()
+  await page.getByRole('link', { name: 'MorePurpleMoreBetter' }).click()
+  await page.getByRole('button', { name: 'Optional pages', exact: true }).click()
+  const referenceOption = page.getByRole('menuitemcheckbox', {
+    name: 'Companion feature references',
+  })
+  await expect(referenceOption).toHaveAttribute('aria-checked', 'false')
+  await referenceOption.click()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Generate preview' }).click()
+  await expect(page.getByRole('button', { name: 'Regenerate' })).toBeEnabled({ timeout: 30_000 })
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Download PDF' }).click()
+  const output = testInfo.outputPath('frozen-companion-and-reference.pdf')
+  await (await downloadPromise).saveAs(output)
+  const form = (await PDFDocument.load(fs.readFileSync(output))).getForm()
+  expect(form.getTextField('P4.AScomp.Comp.Desc.Name').getText()).toBe('Wild Companion (Octopus)')
+  expect(form.getTextField('P4.AScomp.Comp.Use.Traits').getText()).toContain('Wild Companion')
+  expect(form.getTextField('Companion2__P4.AScomp.Comp.Use.HP.Max').getText()).toBe('38')
+  expect(form.getTextField('Companion2__P4.AScomp.Cnote.Left').getText()).toContain('Str +8')
 })

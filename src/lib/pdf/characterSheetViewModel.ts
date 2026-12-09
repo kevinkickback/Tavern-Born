@@ -1498,7 +1498,7 @@ export function projectCharacterSheetViewModel(
     ...item,
     description: item.description?.trim() || descriptions.get(item) || '',
   }))
-  const { managed, printable } = getCalculatedCompanionRoster(calculationContext, character)
+  const { unavailable, printable } = getCalculatedCompanionRoster(calculationContext, character)
   const companions: CharacterSheetViewModel['companions'] = printable.map((row) => {
     const { name, source, creature } = row
     return {
@@ -1959,7 +1959,7 @@ export function projectCharacterSheetViewModel(
     spellSlots: calculationContext.classCasting.slots,
     magicItems,
     companions,
-    unavailableCompanions: managed.filter((row) => !row.creature).map((row) => row.name),
+    unavailableCompanions: unavailable,
     resolvedClasses,
     mergedRace: raceResolution.mergedRace,
     background,

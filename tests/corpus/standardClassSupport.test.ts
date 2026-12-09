@@ -14,20 +14,160 @@ import { createCharacterCalculationContext } from '@/lib/calculations/characterC
 import { getCharacterClassResources } from '@/lib/calculations/classResources'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { applyClassProgressionUpdate } from '@/lib/character/commands/classCommands'
+import { saveCompanionCommand } from '@/lib/character/commands/companionCommands'
 import { setDailyClassSpellPreparedCommand } from '@/lib/character/commands/dailyClassSpellCommands'
 import { setManagedClassSpellChoiceCommand } from '@/lib/character/commands/managedClassSpellCommands'
+import { setOptionalClassAdoptionCommand } from '@/lib/character/commands/optionalClassFeatureCommands'
 import { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import { getManagedClassSpellPool } from '@/lib/character/managedClassSpells'
+import { getWildCompanionReferences, setWildCompanionForm } from '@/lib/character/wildCompanion'
+import { captureSavedCompanionSubject } from '@/lib/pdf/characterCompanionSnapshot'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { buildCompanionSheetData } from '@/lib/pdf/companionSheet'
 import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import { SOURCE_PRESETS } from '@/lib/sourcePresets'
-import { characterPersistenceSchema } from '@/types/characterSchema'
+import { characterPersistenceSchema, readSavedCharacter } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { authorManagedClassSpellFixture } from '../fixtures/managedClassSpellFixtures'
 import { generateTestCharacterSheet } from '../fixtures/pdfTemplates'
 
 const hasCatalog = existsSync('data/class/class-bard.json')
+
+test.skipIf(!hasCatalog)(
+  'classic Wild Companion requires its adoption and retains an unavailable exact familiar form',
+  async () => {
+    const { primary, sources } = await loadStandardCatalog('2014')
+    const catalogs = primary.classChoiceFeatureCatalogs
+    const actor = makeCharacterFixture({
+      allowedSources: [...new Set([...sources, 'MM', 'TCE', 'XMM'])],
+      classProgression: [{ name: 'Druid', source: 'phb', levels: 2 }],
+      variantRules: { optionalClassFeatures: true },
+    })
+    const octopus = { name: 'Octopus', source: 'MM' }
+    expect(() => setWildCompanionForm(actor, catalogs, 'TCE', octopus)).toThrow(/Wild Companion/)
+    const adoption = setOptionalClassAdoptionCommand(
+      actor,
+      actor.provenance,
+      catalogs,
+      {
+        owner: ['class', 'druid', 'phb'],
+        target: 'class-feature|wild companion|druid|phb|2|tce',
+        earnedLevel: 2,
+      },
+      true,
+      [],
+    )
+    const druid = characterPersistenceSchema.parse({
+      ...actor,
+      ...adoption.characterPatch,
+      provenance: adoption.provenanceUpdate,
+    })
+    expect(() =>
+      setWildCompanionForm(druid, catalogs, 'TCE', { ...octopus, source: 'XMM' }),
+    ).toThrow(/Wild Companion/)
+    const wildCompanionForms = setWildCompanionForm(druid, catalogs, 'TCE', octopus)
+    const reopened = readSavedCharacter(
+      JSON.parse(JSON.stringify({ ...druid, wildCompanionForms })),
+    )
+    expect(reopened.success).toBe(true)
+    expect(readSavedCharacter({ ...druid, wildCompanionForms, schemaVersion: 17 }).success).toBe(
+      false,
+    )
+    if (!reopened.success) throw reopened.error
+    const [row] = getWildCompanionReferences(reopened.data, catalogs)
+    expect(row.creature).toMatchObject({ name: 'Octopus', type: 'fey' })
+    expect(row.creature?.action?.map(({ name }) => name)).toEqual([
+      expect.stringMatching(/Ink Cloud/),
+    ])
+    const withoutForm = {
+      ...catalogs,
+      creatures: catalogs.creatures?.filter(
+        (creature) => creature.name !== 'Octopus' || creature.source !== 'MM',
+      ),
+    }
+    const roster = getCharacterCompanionRoster(reopened.data, catalogs.classes ?? [], withoutForm)
+    expect(roster.unavailable).toContain('Wild Companion (Octopus)')
+    expect(roster.printable.some(({ name }) => name.startsWith('Wild Companion'))).toBe(false)
+    expect(setWildCompanionForm(reopened.data, withoutForm, 'TCE', undefined)).toBeUndefined()
+  },
+  30_000,
+)
+
+test.skipIf(!hasCatalog)(
+  'revised Simulacrum validates the exact saved subject and excludes its restricted spell action',
+  async () => {
+    const { data, primary, raw, sources } = await loadStandardCatalog('2024')
+    const wizard = { name: 'Wizard', source: 'XPHB', levels: 13 }
+    const actor = authorManagedClassSpellFixture(
+      makeCharacterFixture({
+        name: 'Orin',
+        originSystem: '2024',
+        allowedSources: sources,
+        raceSource: 'XPHB',
+        classProgression: [wizard],
+      }),
+      {
+        data,
+        spells: data.spells,
+        context: { catalogs: primary.classChoiceFeatureCatalogs, spellsByKey: primary.spellsByKey },
+        lookups: primary,
+      },
+      [
+        {
+          owner: wizard,
+          domain: 'class-spellbook',
+          gain: 13,
+          targets: [{ name: 'Simulacrum', source: 'XPHB', prepare: true }],
+        },
+      ],
+    )
+    const calculation = createCharacterCalculationContext(actor, primary, raw)
+    const copied = captureSavedCompanionSubject(actor, data, 'XPHB')
+    const legacy = captureSavedCompanionSubject(actor, data, 'PHB')
+    expect(JSON.stringify(legacy?.spellcasting)).toContain('Simulacrum')
+    expect(copied?.name).toBe(actor.name)
+    expect(JSON.stringify(copied?.spellcasting)).not.toContain('Simulacrum')
+    expect(copied?.action?.some(({ name }) => name === 'Simulacrum')).toBe(false)
+    const record = {
+      id: '722c52f2-ba45-4bdb-b282-50d9b8370edc',
+      name: 'Copy of Orin',
+      size: 'M' as const,
+      companionType: 'follower' as const,
+      snapshotCharacterId: actor.id,
+      snapshot: copied,
+      spellSetup: {
+        spell: { name: 'Simulacrum', source: 'XPHB' },
+        profileId: 'class:Wizard|XPHB',
+        level: 7,
+      },
+    }
+    const resolveCharacterSubject = (id: string) => (id === actor.id ? copied : undefined)
+    const saved = saveCompanionCommand(actor, calculation, {
+      draft: { kind: 'manual', record },
+      resolveCharacterSubject,
+    })
+    const reopened = characterPersistenceSchema.parse({ ...actor, ...saved.characterPatch })
+    expect(() =>
+      saveCompanionCommand(reopened, calculation, {
+        id: saved.createdId,
+        draft: {
+          kind: 'manual',
+          record: { ...record, snapshotCharacterId: 'different-character' },
+        },
+        resolveCharacterSubject,
+      }),
+    ).toThrow(/snapshot/)
+    expect(
+      saveCompanionCommand(reopened, calculation, {
+        id: saved.createdId,
+        draft: { kind: 'manual', record: { ...record, name: 'Renamed copy' } },
+        resolveCharacterSubject: () => undefined,
+      }).characterPatch.customCompanions?.[0].snapshot,
+    ).toEqual(copied)
+  },
+  30_000,
+)
 
 test.skipIf(!hasCatalog)(
   'classic Sorcerer can replace one bonus spell per earned level without an ordinary spell choice',
@@ -189,7 +329,7 @@ async function loadStandardCatalog(edition: '2014' | '2024' = '2024') {
     classChoiceFeatureCatalogs: buildClassChoiceFeatureCatalogs(current),
   }
   const raw = buildGameDataLookups(data)
-  return { sources, primary, raw }
+  return { data, sources, primary, raw }
 }
 
 test.skipIf(!hasCatalog)(

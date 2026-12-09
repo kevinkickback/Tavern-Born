@@ -1,4 +1,3 @@
-import { getEarnedDirectClassFeature } from '@/lib/5etools/earnedClassFeatureSource'
 import { optionalDeclarationObject as record } from '@/lib/5etools/optionalClassDeclarationStructure'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getNumericCreatureArmorClass } from '@/lib/calculations/classicCompanion'
@@ -30,9 +29,9 @@ import { getCompanionSelectionStates, isRegisteredCompanionSelection } from './c
 import { resolveSpellCompanionSheet } from './companionSpellSheets'
 import { getFeatureOptionSelectionStates } from './featureOptionSelections'
 import { applyManualCompanionStats } from './manualCompanionStats'
-import { createOptionalClassFeatureActivity } from './optionalClassFeatureActivity'
 import { applyDrakeSheetRules, getRangerCompanion } from './rangerCompanion'
 import { getSubclassCompanions } from './tceCompanions'
+import { getWildCompanionReferences } from './wildCompanion'
 
 export function getCompanionRows(
   character: Character,
@@ -239,42 +238,19 @@ export function getCharacterCompanionRoster(
         },
       )
     : []
-  const druidChoices = character.classProgression.filter(
-    ({ name, levels }) => name === 'Druid' && levels >= 2,
+  const wildCompanions = getWildCompanionReferences(character, catalogs).map(
+    ({ target, source, classSource, reference, defaultCreature, creature }) => ({
+      kind: 'reference' as const,
+      target,
+      name: `Wild Companion (${reference?.name ?? defaultCreature.name})`,
+      source: reference?.source ?? source,
+      className: 'Druid',
+      classSource,
+      subclassName: 'Wild Companion',
+      subclassSource: source,
+      creature,
+    }),
   )
-  const wildCompanions = druidChoices.flatMap((entry) => {
-    const edition = entry.source === 'XPHB' ? '2024' : '2014'
-    const target =
-      edition === '2024'
-        ? 'class-feature|wild companion|druid|xphb|2|xphb'
-        : 'class-feature|wild companion|druid|phb|2|tce'
-    const feature =
-      edition === '2024'
-        ? getEarnedDirectClassFeature(character, entry, catalogs, target)?.feature
-        : createOptionalClassFeatureActivity(character, catalogs).states.find(
-            ({ root, state }) => state === 'active' && root.target === target,
-          )?.current
-    if (!feature?.entries?.length) return []
-    const base = getCompanionPreset(`${edition}:owl`).creature
-    return [
-      {
-        kind: 'reference' as const,
-        target,
-        name: 'Wild Companion (owl example)',
-        source: feature.source ?? entry.source,
-        className: entry.name,
-        classSource: entry.source,
-        subclassName: 'Wild Companion',
-        subclassSource: feature.source,
-        creature: {
-          ...base,
-          type: 'fey',
-          action: undefined,
-          trait: [...(base.trait ?? []), { name: 'Wild Companion', entries: feature.entries }],
-        },
-      },
-    ]
-  })
   const grants = [
     ...(drake ? [drake] : []),
     ...getSubclassCompanions(character, catalogs),
@@ -323,6 +299,7 @@ export function getCharacterCompanionRoster(
   return {
     managed: rows.filter((row) => row.kind !== 'reference'),
     printable: rows.filter((row) => row.creature !== undefined),
+    unavailable: rows.filter((row) => !row.creature).map((row) => row.name),
   }
 }
 

@@ -175,6 +175,7 @@ export interface CharacterCustomCompanion {
   bestiary?: import('@/lib/schema/customCompanionSchema').CompanionCreatureReference
   spellSetup?: import('@/lib/schema/customCompanionSchema').CompanionSpellSetup
   snapshot?: import('@/lib/schema/customCompanionSchema').CompanionSnapshot
+  snapshotCharacterId?: string
   rulesBasis?: OriginSystem
   formEdits?: Record<string, import('@/lib/schema/customCompanionSchema').ManualCompanionSheet>
   /** Creature description saved by the original manual companion editor. */
@@ -326,6 +327,9 @@ export interface Character {
   classChoiceSelections?: CharacterClassChoiceSelection[]
   /** Personalization keyed by the exact earned choice, owner and creature or form. */
   companionDetails?: Record<string, CharacterCompanionDetails>
+  wildCompanionForms?: Partial<
+    Record<'TCE' | 'XPHB', import('@/lib/schema/customCompanionSchema').CompanionCreatureReference>
+  >
   customCompanions?: CharacterCustomCompanion[]
   /** Explicit roster cover choices keyed by the exact companion row. */
   companionCovers?: Record<string, CompanionCoverAssignment>

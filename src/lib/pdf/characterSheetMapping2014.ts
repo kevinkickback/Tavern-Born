@@ -110,11 +110,12 @@ function truncateActionEntry(value: string): string {
   return `${value.slice(0, ACTION_FIELD_MAX_LENGTH - 3).trimEnd()}...`
 }
 
-export function formatActionEntry(action: CharacterAction, fullText = false): string {
-  const mechanics = [
-    action.attackBonus != null
-      ? `${formatViewModelModifier(action.attackBonus)} to hit`
-      : undefined,
+export function getSheetActionDetails(
+  action: CharacterAction,
+  formatAttack = formatViewModelModifier,
+) {
+  return [
+    action.attackBonus != null ? `${formatAttack(action.attackBonus)} to hit` : undefined,
     action.attackDisadvantage,
     action.save
       ? `DC ${action.save.dc}${action.save.ability ? ` ${titleCase(action.save.ability)}` : ''}`
@@ -129,6 +130,10 @@ export function formatActionEntry(action: CharacterAction, fullText = false): st
   ]
     .filter((detail): detail is string => Boolean(detail))
     .map(withoutTerminalPunctuation)
+}
+
+export function formatActionEntry(action: CharacterAction, fullText = false): string {
+  const mechanics = getSheetActionDetails(action)
   const description = action.description ? withoutTerminalPunctuation(action.description) : ''
   const core = mechanics.length > 0 ? `${action.name}: ${mechanics.join('; ')}` : action.name
   if (fullText) return description ? `${core}: ${description}` : core

@@ -113,6 +113,7 @@ import {
   readCompanionCoverAssignment,
   showAutomaticCoverOnError,
 } from './companionCovers'
+import { SimulacrumSubjectPicker } from './SimulacrumSubjectPicker'
 import { useCompanionCoverDraft } from './useCompanionCoverDraft'
 
 type EditSnapshot = CompanionEditSession & {
@@ -223,6 +224,7 @@ function CompanionSetupForm({
   const fromSpell = !!(snapshot.fromSpell || manual?.spellSetup)
   const [spellSetup, setSpellSetup] = useState<CompanionSpellSetup | undefined>(manual?.spellSetup)
   const [subjectSnapshot, setSubjectSnapshot] = useState(manual?.snapshot)
+  const [snapshotCharacterId, setSnapshotCharacterId] = useState(manual?.snapshotCharacterId)
   const routes = useMemo(
     () => (fromSpell ? getCompanionSpellSheetRoutes(calculation) : []),
     [calculation, fromSpell],
@@ -387,6 +389,7 @@ function CompanionSetupForm({
         spellSetup,
         bestiary,
         snapshot: subjectSnapshot,
+        snapshotCharacterId,
       },
       calculation,
       creatures,
@@ -432,6 +435,7 @@ function CompanionSetupForm({
     earnedProfile?.label ?? (type && MANUAL_COMPANION_TYPES[type]),
     presetOptions.find(({ id }) => id === presetId)?.label,
     bestiary?.name,
+    snapshotCharacterId && subjectSnapshot?.name,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -470,6 +474,7 @@ function CompanionSetupForm({
       bestiary,
       spellSetup,
       snapshot: subjectSnapshot,
+      snapshotCharacterId,
       rulesBasis: basis,
       formEdits: Object.keys(formEdits).length ? formEdits : undefined,
       ...readManualStatDraft(
@@ -520,9 +525,15 @@ function CompanionSetupForm({
     nextBestiary?: CompanionCreatureReference,
     nextSpell = spellSetup,
     nextSnapshot?: CompanionSnapshot,
+    nextSnapshotCharacterId?: string,
   ) {
-    const oldKey = manualCompanionFormKey(presetId, bestiary, spellSetup)
-    const newKey = manualCompanionFormKey(nextPreset, nextBestiary, nextSpell)
+    const oldKey = manualCompanionFormKey(presetId, bestiary, spellSetup, snapshotCharacterId)
+    const newKey = manualCompanionFormKey(
+      nextPreset,
+      nextBestiary,
+      nextSpell,
+      nextSnapshotCharacterId,
+    )
     if (oldKey === newKey) {
       if (nextSnapshot) setSubjectSnapshot(nextSnapshot)
       return
@@ -538,6 +549,7 @@ function CompanionSetupForm({
     setBestiary(nextBestiary)
     setSpellSetup(nextSpell)
     setSubjectSnapshot(nextSnapshot)
+    setSnapshotCharacterId(nextSnapshotCharacterId)
     setSize(next?.size)
     setStatDraft(initialManualStatDraft(next))
     setScaling(next?.statistics?.ownerScaling)
@@ -545,7 +557,7 @@ function CompanionSetupForm({
       getManualCompanionSaveTraining(
         nextPreset
           ? getCompanionPreset(nextPreset).creature
-          : resolveCompanionCreature(nextBestiary, creatures),
+          : (nextSnapshot ?? resolveCompanionCreature(nextBestiary, creatures)),
         next?.statistics,
       ),
     )
@@ -895,6 +907,19 @@ function CompanionSetupForm({
                                     ? `${bestiary.name} · ${bestiary.source}`
                                     : 'Choose creature form'}
                                 </Button>
+                                {route.kind === 'simulacrum' && (
+                                  <SimulacrumSubjectPicker
+                                    sourceData={snapshot.sourceData}
+                                    spellSource={route.spell.source}
+                                    selectedId={snapshotCharacterId}
+                                    savedName={
+                                      snapshotCharacterId ? subjectSnapshot?.name : undefined
+                                    }
+                                    onSelect={(id, captured) =>
+                                      selectBase(undefined, undefined, spellSetup, captured, id)
+                                    }
+                                  />
+                                )}
                               </div>
                             )}
                             {(route.kind === 'legacySteed' || route.kind === 'greaterSteed') && (
@@ -1155,6 +1180,7 @@ function CompanionSetupForm({
               fieldError={fieldError}
               onFieldChange={clearFieldError}
               source={baseline}
+              frozenSource={!!subjectSnapshot}
               saveTraining={saveTraining}
               onSaveTrainingChange={setSaveTraining}
               section={statsSection}

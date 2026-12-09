@@ -32,6 +32,7 @@ import type { GameData } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import { readSavedCharacter } from '@/types/characterSchema'
 import { resolveCompanionCreature } from './companionBestiary'
+import { getWildCompanionReferences } from './wildCompanion'
 
 function selectedItemEligibility(
   character: Character,
@@ -97,6 +98,9 @@ function selectedClassRules(character: Character, catalogs: ClassChoiceCatalogs)
         row.bestiary && !row.snapshot
           ? [[row.id, resolveCompanionCreature(row.bestiary, catalogs.creatures)]]
           : [],
+      ),
+      ...getWildCompanionReferences(character, catalogs).flatMap(
+        ({ target, reference, creature }) => (reference ? [[target, creature]] : []),
       ),
     ],
   }

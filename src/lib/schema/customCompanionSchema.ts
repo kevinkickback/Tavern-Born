@@ -184,7 +184,7 @@ export const earnedCompanionOverridesSchema = z.strictObject({
 export type EarnedCompanionOverrides = z.infer<typeof earnedCompanionOverridesSchema>
 export type EarnedCompanionRuleEdit = z.infer<typeof earnedCompanionRuleChange>
 
-const companionCreatureReferenceSchema = z.strictObject({
+export const companionCreatureReferenceSchema = z.strictObject({
   name: z.string().trim().min(1).max(160),
   source: z.string().trim().min(1).max(80),
 })
@@ -209,11 +209,13 @@ const snapshotRules = z
   )
   .optional()
 const snapshotNumberOrText = z.union([z.number(), z.string()])
+export const SAVED_CHARACTER_SNAPSHOT_SOURCE = 'Saved character'
 const companionSnapshotFields = z.strictObject({
   ...companionCreatureReferenceSchema.shape,
   size: z.array(z.string()).optional(),
   type: z.string().optional(),
   cr: snapshotNumberOrText.optional(),
+  pb: z.number().int().nonnegative().optional(),
   hp: z.strictObject({ average: z.number().int().nonnegative() }),
   ac: snapshotEntries,
   speed: z.record(z.string(), z.json()).optional(),
@@ -224,6 +226,7 @@ const companionSnapshotFields = z.strictObject({
   wis: z.number().optional(),
   cha: z.number().optional(),
   save: z.record(z.string(), z.json()).optional(),
+  saveProficiencies: z.array(z.string()).optional(),
   skill: z.record(z.string(), z.json()).optional(),
   passive: snapshotNumberOrText.optional(),
   alignment: snapshotEntries,
@@ -277,6 +280,7 @@ export const customCompanionSchema = z
     bestiary: companionCreatureReferenceSchema.optional(),
     spellSetup: companionSpellSetupSchema.optional(),
     snapshot: companionSnapshotSchema.optional(),
+    snapshotCharacterId: z.string().min(1).max(180).optional(),
     rulesBasis: z.enum(['2014', '2024']).optional(),
     formEdits: z.record(z.string().min(1).max(500), manualCompanionSheet).optional(),
     ...manualCompanionSheet.shape,
@@ -286,12 +290,15 @@ export const customCompanionSchema = z
     path: ['bestiary'],
   })
   .refine(
-    ({ snapshot, bestiary, spellSetup }) =>
-      !snapshot ||
-      (spellSetup?.spell.name.toLowerCase() === 'simulacrum' &&
+    ({ snapshot, snapshotCharacterId, bestiary, spellSetup }) =>
+      (!snapshot && !snapshotCharacterId) ||
+      (!!snapshot &&
+        spellSetup?.spell.name.toLowerCase() === 'simulacrum' &&
         ['phb', 'xphb'].includes(spellSetup.spell.source.toLowerCase()) &&
-        snapshot.name.toLowerCase() === bestiary?.name.toLowerCase() &&
-        snapshot.source.toLowerCase() === bestiary?.source.toLowerCase()),
+        (snapshotCharacterId
+          ? !bestiary && snapshot.source === SAVED_CHARACTER_SNAPSHOT_SOURCE
+          : snapshot.name.toLowerCase() === bestiary?.name.toLowerCase() &&
+            snapshot.source.toLowerCase() === bestiary?.source.toLowerCase())),
     { message: 'A snapshot must match its selected Simulacrum subject.', path: ['snapshot'] },
   )
   .refine(({ formEdits }) => !formEdits || Object.keys(formEdits).length <= 30, {

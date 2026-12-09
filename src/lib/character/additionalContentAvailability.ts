@@ -28,6 +28,7 @@ import { getCompanionSelectionStates } from './companionSelections'
 import { getFeatureOptionSelectionStates } from './featureOptionSelections'
 import { getMysticDisciplineState } from './mysticDisciplineReplacement'
 import { createOptionalClassFeatureActivity } from './optionalClassFeatureActivity'
+import { getWildCompanionReferences } from './wildCompanion'
 
 export interface GameDataAvailabilityIndex {
   backgrounds: ReadonlySet<string>
@@ -200,6 +201,14 @@ export function* getUnavailableCharacterContent(
       !resolveCompanionCreature(companion.bestiary, index.featureOptions?.creatures)
     )
       yield companion.bestiary
+  }
+  for (const row of getWildCompanionReferences(character, index.featureOptions)) {
+    if (
+      row.reference &&
+      !row.creature &&
+      !resolveCompanionCreature(row.reference, index.featureOptions?.creatures)
+    )
+      yield row.reference
   }
 
   const classes = index.choiceClasses ?? []

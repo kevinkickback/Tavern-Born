@@ -49,6 +49,7 @@ export function CompanionStatsFields({
   fieldError,
   onFieldChange,
   source,
+  frozenSource,
   saveTraining,
   onSaveTrainingChange,
   section,
@@ -67,6 +68,7 @@ export function CompanionStatsFields({
   fieldError: (id: string) => AriaAttributes
   onFieldChange: (id: string) => void
   source?: Creature5e
+  frozenSource?: boolean
   saveTraining: CompanionSaveTraining
   onSaveTrainingChange: (training: CompanionSaveTraining) => void
   section: CompanionStatSection
@@ -144,8 +146,10 @@ export function CompanionStatsFields({
   const nonnegative = { min: 0, max: Number.MAX_SAFE_INTEGER }
   const modifier = { min: -99, max: 99 }
   const defenses = ['vulnerable', 'resist', 'immune', 'conditionImmune'] as const
-  const { bonus, hasRating } = getManualCompanionProficiency(value('challenge'))
+  const frozenBonus = frozenSource ? source?.pb : undefined
+  const { bonus, hasRating } = getManualCompanionProficiency(value('challenge'), frozenBonus)
   const proficiencyBonus = earned?.proficiency ?? bonus
+  const readSave = earned || frozenSource ? getEarnedCompanionSave : getManualCompanionSave
 
   return (
     <div className="companion-inspector-layout companion-stat-layout">
@@ -203,7 +207,14 @@ export function CompanionStatsFields({
               <ShieldCheck aria-hidden /> Ability scores &amp; saves
               <small>
                 Proficient saves add {formatModifier(proficiencyBonus)}
-                {earned ? ' from the owner' : hasRating ? ' from CR' : ' by default'}.
+                {earned
+                  ? ' from the owner'
+                  : frozenBonus !== undefined
+                    ? ' from the snapshot'
+                    : hasRating
+                      ? ' from CR'
+                      : ' by default'}
+                .
               </small>
             </h4>
             <div className="companion-stat-sheet">
@@ -216,7 +227,7 @@ export function CompanionStatsFields({
               </div>
               {ABILITY_CATALOG_FALLBACK.map(({ abbreviation, title }) => {
                 const score = value(`abilities.${abbreviation}`)
-                const save = (earned ? getEarnedCompanionSave : getManualCompanionSave)(
+                const save = readSave(
                   abbreviation,
                   score ? Number(score) : undefined,
                   proficiencyBonus,

@@ -97,6 +97,7 @@ import {
   COMPANION_NOTES_MAX_LENGTH,
 } from '@/lib/schema/companionTextLimits'
 import {
+  companionCreatureReferenceSchema,
   customCompanionSchema,
   DRAKE_ESSENCES,
   earnedCompanionOverridesSchema,
@@ -2383,6 +2384,9 @@ export const characterSchema = z
         { message: 'Companion overrides require an exact earned companion identity.' },
       )
       .optional(),
+    wildCompanionForms: z
+      .partialRecord(z.enum(['TCE', 'XPHB']), companionCreatureReferenceSchema)
+      .optional(),
     customCompanions: z
       .array(customCompanionSchema)
       .max(MAX_CUSTOM_COMPANIONS)
@@ -2796,6 +2800,7 @@ export function readSavedCharacter(value: unknown) {
     if (
       hasNewCompanions ||
       hasNewDetails ||
+      v17.wildCompanionForms !== undefined ||
       Object.keys(v17.companionCovers ?? {}).some(isCompanionProfileKey)
     ) {
       return characterPersistenceSchema.safeParse(value)

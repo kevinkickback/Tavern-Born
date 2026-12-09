@@ -1,6 +1,7 @@
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import type { CompanionCoverAssignment } from '@/lib/schema/companionCoverIds'
 import {
+  type CompanionSnapshot,
   customCompanionSchema,
   earnedCompanionOverridesSchema,
   MAX_CUSTOM_COMPANIONS,
@@ -42,15 +43,18 @@ export function saveCompanionCommand(
     id,
     draft,
     cover,
+    resolveCharacterSubject,
   }: {
     id?: string
     draft: CompanionDraft
     cover?: { assignment?: CompanionCoverAssignment }
+    resolveCharacterSubject?: (id: string, source: string) => CompanionSnapshot | undefined
   },
 ) {
   const characterPatch: Partial<Character> = {}
   let createdId: string | undefined
   let profileId: string | undefined
+  let revalidatesSource = false
   if (draft.kind === 'manual') {
     const records = character.customCompanions ?? []
     if (!id && records.length >= MAX_CUSTOM_COMPANIONS)
@@ -59,26 +63,33 @@ export function saveCompanionCommand(
     if (!result.success)
       throw new RangeError('Check the companion’s profile, statistics, actions, and traits.')
     const index = records.findIndex((record) => record.id === result.data.id)
-    const snapshot = result.data.snapshot
-    if (snapshot && JSON.stringify(records[index]?.snapshot) !== JSON.stringify(snapshot)) {
-      const subject = resolveCompanionCreature(
-        result.data.bestiary,
-        calculation.lookups.primary.classChoiceFeatureCatalogs?.creatures,
-      )
-      if (
-        !subject ||
-        JSON.stringify(captureCompanionSnapshot(subject)) !== JSON.stringify(snapshot)
-      )
+    const previousRecord = records[index]
+    const { snapshot, snapshotCharacterId, spellSetup: spell } = result.data
+    const sameSnapshot =
+      previousRecord?.snapshotCharacterId === snapshotCharacterId &&
+      JSON.stringify(previousRecord?.snapshot) === JSON.stringify(snapshot)
+    if (
+      snapshot &&
+      (!sameSnapshot || previousRecord?.spellSetup?.spell.source !== spell?.spell.source)
+    ) {
+      const subject = snapshotCharacterId
+        ? spell && resolveCharacterSubject?.(snapshotCharacterId, spell.spell.source)
+        : resolveCompanionCreature(
+            result.data.bestiary,
+            calculation.lookups.primary.classChoiceFeatureCatalogs?.creatures,
+          )
+      const expected = snapshotCharacterId ? subject : subject && captureCompanionSnapshot(subject)
+      if (JSON.stringify(expected) !== JSON.stringify(snapshot))
         throw new RangeError(
           'The snapshot does not match the selected creature. Choose the subject again.',
         )
     }
-    const spell = result.data.spellSetup
     if (spell) {
       const knownSetup =
-        JSON.stringify(records[index]?.spellSetup) === JSON.stringify(spell) &&
-        JSON.stringify(records[index]?.bestiary) === JSON.stringify(result.data.bestiary) &&
-        JSON.stringify(records[index]?.snapshot) === JSON.stringify(snapshot)
+        JSON.stringify(previousRecord?.spellSetup) === JSON.stringify(spell) &&
+        JSON.stringify(previousRecord?.bestiary) === JSON.stringify(result.data.bestiary) &&
+        sameSnapshot
+      revalidatesSource = !knownSetup
       if (
         !knownSetup &&
         !resolveSpellCompanionSheet(
@@ -158,7 +169,7 @@ export function saveCompanionCommand(
       coverOwner,
       cover.assignment,
     )
-  return { characterPatch, createdId }
+  return { characterPatch, createdId, revalidatesSource }
 }
 
 export function canRemoveCompanion(
