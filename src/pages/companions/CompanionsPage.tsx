@@ -11,6 +11,10 @@ import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCa
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getCalculatedCompanionRoster } from '@/lib/character/companionDetails'
 import { getCharacterCompanionStats } from '@/lib/character/companionStats'
+import {
+  getManualCompanionRiderSize,
+  getManualMountWarning,
+} from '@/lib/character/manualCompanionAdvice'
 import { COMPANIONS_PATH, companionDetailsPath } from '@/lib/navigation/companionNavigation'
 import { cn } from '@/lib/utils'
 import { useEditingCharacter } from '@/store/characterEditingContext'
@@ -144,6 +148,14 @@ function CompanionWorkspace({
                       key={companion.id}
                       companion={companion}
                       stats={stats}
+                      mountWarning={
+                        companion.kind === 'manual'
+                          ? getManualMountWarning(
+                              companion.custom,
+                              getManualCompanionRiderSize(calculation),
+                            )
+                          : undefined
+                      }
                       headingRef={heading}
                     />
                   ) : (

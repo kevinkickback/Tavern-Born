@@ -2,17 +2,21 @@ import * as Popover from '@radix-ui/react-popover'
 import { Slot } from '@radix-ui/react-slot'
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
 import ChevronDown from 'lucide-react/dist/esm/icons/chevron-down'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { RemoveScroll } from 'react-remove-scroll'
 import { cn } from '@/lib/utils'
 import { Button } from './button'
 import { Input } from './input'
+import { ToggleGroup, ToggleGroupItem } from './toggle-group'
 
 export function SearchableSelect({
   id,
   label,
   searchLabel,
   options,
+  listedOptions = options,
+  filter,
+  guidance,
   value,
   unavailableLabel,
   onValueChange,
@@ -20,7 +24,15 @@ export function SearchableSelect({
   id: string
   label: string
   searchLabel: string
-  options: readonly { value: string; label: string }[]
+  options: readonly { value: string; label: string; hint?: string }[]
+  listedOptions?: readonly { value: string; label: string; hint?: string }[]
+  filter?: {
+    label: string
+    value: string
+    options: readonly { value: string; label: string }[]
+    onValueChange: (value: string) => void
+  }
+  guidance?: string
   value: string
   unavailableLabel?: string
   onValueChange: (value: string) => void
@@ -36,9 +48,9 @@ export function SearchableSelect({
   const visible = useMemo(() => {
     const query = search.trim().toLocaleLowerCase()
     return query
-      ? options.filter((option) => option.label.toLocaleLowerCase().includes(query))
-      : options
-  }, [options, search])
+      ? listedOptions.filter((option) => option.label.toLocaleLowerCase().includes(query))
+      : listedOptions
+  }, [listedOptions, search])
   const selectedLabel = options.find((option) => option.value === value)?.label ?? unavailableLabel
   const active = activeIndex >= 0 && activeIndex < visible.length
   const virtualized = visible.length > 80
@@ -74,6 +86,15 @@ export function SearchableSelect({
     changeOpen(false)
   }
 
+  function leaveByKeyboard(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return
+    // Continue native tab order from the trigger instead of looping in the portal.
+    event.stopPropagation()
+    leavingByTab.current = true
+    trigger.current?.focus()
+    changeOpen(false)
+  }
+
   function renderOption(index: number, start?: number) {
     const option = visible[index]
     return (
@@ -82,6 +103,8 @@ export function SearchableSelect({
         id={`${listId}-${index}`}
         key={option.value}
         role="option"
+        aria-label={option.label}
+        aria-description={option.hint}
         tabIndex={-1}
         aria-selected={option.value === value}
         aria-posinset={virtualized ? index + 1 : undefined}
@@ -97,6 +120,7 @@ export function SearchableSelect({
         onClick={() => choose(index)}
       >
         {option.label}
+        {option.hint && <span className="ml-2 text-xs text-muted-foreground">{option.hint}</span>}
       </button>
     )
   }
@@ -146,7 +170,38 @@ export function SearchableSelect({
               }
             }}
           >
-            <div className="shrink-0 border-b p-2">
+            <div className="shrink-0 space-y-2 border-b p-2">
+              {guidance && <p className="text-xs text-muted-foreground">{guidance}</p>}
+              {filter && (
+                <ToggleGroup
+                  type="single"
+                  role="radiogroup"
+                  aria-label={filter.label}
+                  value={filter.value}
+                  variant="outline"
+                  size="sm"
+                  className="w-full"
+                  onValueChange={(next) => {
+                    if (!next) return
+                    filter.onValueChange(next)
+                    setActiveIndex(-1)
+                    list.current?.scrollTo({ top: 0 })
+                  }}
+                >
+                  {filter.options.map((option) => (
+                    <ToggleGroupItem
+                      key={option.value}
+                      value={option.value}
+                      className="px-1.5 text-xs leading-tight whitespace-normal"
+                      onKeyDown={(event) => {
+                        if (event.shiftKey) leaveByKeyboard(event)
+                      }}
+                    >
+                      {option.label}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+              )}
               <Input
                 ref={searchInput}
                 aria-label={searchLabel}
@@ -176,18 +231,7 @@ export function SearchableSelect({
                     event.preventDefault()
                     if (active) choose(activeIndex)
                     else if (visible.length === 1) choose(0)
-                  } else if (
-                    event.key === 'Tab' &&
-                    !event.altKey &&
-                    !event.ctrlKey &&
-                    !event.metaKey
-                  ) {
-                    // Continue native tab order from the trigger instead of looping in the portal.
-                    event.stopPropagation()
-                    leavingByTab.current = true
-                    trigger.current?.focus()
-                    changeOpen(false)
-                  }
+                  } else if (!filter || !event.shiftKey) leaveByKeyboard(event)
                 }}
               />
             </div>

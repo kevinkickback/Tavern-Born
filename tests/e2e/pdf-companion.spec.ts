@@ -319,8 +319,13 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const statBlock = setup.getByRole('button', { name: 'Stat block', exact: true })
   const statBlockSearch = page.getByRole('combobox', { name: 'Search stat blocks' })
   const statBlockList = page.getByRole('listbox', { name: 'Available stat blocks' })
+  const recommendedStatBlocks = page
+    .getByRole('radiogroup', { name: 'Show stat blocks' })
+    .getByRole('radio', { name: 'Recommended', exact: true })
+  const allStatBlocks = page.getByRole('radio', { name: 'All creatures', exact: true })
   const chooseStatBlock = async (field: Locator, search: string, label: string) => {
     await field.click()
+    await allStatBlocks.click()
     await statBlockSearch.fill(search)
     await statBlockList.getByRole('option', { name: label, exact: true }).click()
   }
@@ -386,8 +391,12 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(setup.getByRole('combobox', { name: 'Rules basis' })).toBeFocused()
   await statBlock.click()
   await statBlockSearch.press('Shift+Tab')
+  await expect(recommendedStatBlocks).toBeFocused()
+  await recommendedStatBlocks.press('Shift+Tab')
   await expect(setup.getByRole('combobox', { name: 'Companion type' })).toBeFocused()
   await statBlock.click()
+  await expect(recommendedStatBlocks).toBeChecked()
+  await allStatBlocks.click()
   await statBlockSearch.press('ArrowUp')
   const lastStatBlock = statBlockList.getByRole('option', { name: 'Wolf · SRD 5.1', exact: true })
   await expect(lastStatBlock).toBeInViewport()
@@ -1548,7 +1557,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(sheet.getByRole('heading', { name: 'River Wren', exact: true })).toHaveCount(0)
 })
 
-test('only archives a companion form size when it differs from its source', async ({ page }) => {
+test('checks mount size without blocking save and archives only actual size edits', async ({
+  page,
+}) => {
   const file = 'data/bestiary/bestiary-mm.json'
   test.skip(!fs.existsSync(file), 'Requires the external Bestiary')
   const { monster } = JSON.parse(fs.readFileSync(file, 'utf8')) as { monster: Creature5e[] }
@@ -1559,7 +1570,8 @@ test('only archives a companion form size when it differs from its source', asyn
   const character = makeCharacterFixture({
     name: 'Stat block form edits',
     allowedSources: ['PHB', 'MM'],
-    customCompanions: [{ id, name: 'Scout', companionType: 'familiar', size: 'S', bestiary }],
+    raceSize: 'M',
+    customCompanions: [{ id, name: 'Scout', companionType: 'mount', size: 'S', bestiary }],
   })
   const sourcePath = 'e2e-companion-stat-block-forms'
   const openRoster = async () => {
@@ -1572,6 +1584,14 @@ test('only archives a companion form size when it differs from its source', asyn
   const choose = async (name: string, source = 'SRD 5.1') => {
     await page.getByRole('button', { name: 'Edit Scout', exact: true }).press('Enter')
     await field.click()
+    await expect(page.getByRole('radio', { name: 'Recommended', exact: true })).toBeChecked()
+    await page.getByRole('radio', { name: 'Compatible', exact: true }).click()
+    if (source === 'MM') {
+      await expect(
+        page.getByRole('option', { name: `${name} · ${source}`, exact: true }),
+      ).toHaveCount(0)
+    }
+    await page.getByRole('radio', { name: 'All creatures', exact: true }).click()
     await page.getByRole('combobox', { name: 'Search stat blocks' }).fill(name)
     await page.getByRole('option', { name: `${name} · ${source}`, exact: true }).click()
     await editor.getByRole('button', { name: 'Next', exact: true }).click()
@@ -1595,14 +1615,31 @@ test('only archives a companion form size when it differs from its source', asyn
   await page.reload()
   await ensureStartupPromptResolved(page, sourcePath)
   await openRoster()
+  const sheet = page.getByRole('article', { name: 'Companion sheet' })
+  await expect(sheet.getByRole('status')).toContainText(
+    'This mount is Small and the rider is Medium',
+  )
   await choose('Riding Horse')
   const size = editor.getByRole('combobox', { name: 'Size' })
   await expect(size).toHaveText('Large')
+  await expect(editor.getByText('Mount size warning')).toHaveCount(0)
+  const liveWarning = editor.locator('[data-slot="companion-mount-warning"]')
+  await expect(liveWarning).toBeEmpty()
+  await liveWarning.evaluate((element) => {
+    element.dataset.observed = 'true'
+  })
   await size.click()
   await page.getByRole('option', { name: 'Medium', exact: true }).click()
+  await expect(editor.getByRole('status').filter({ hasText: 'Mount size warning' })).toContainText(
+    'This mount is Medium and the rider is Medium',
+  )
+  await expect(liveWarning).toHaveAttribute('data-observed', 'true')
   const rider = await save()
   expect(rider).toMatchObject({ preset: '2014:riding-horse', size: 'M' })
   expect(rider?.formEdits).toBeUndefined()
+  await expect(sheet.getByRole('status')).toContainText(
+    'This mount is Medium and the rider is Medium',
+  )
   await page.goto('/')
   await page.reload()
   await openRoster()
@@ -1613,6 +1650,20 @@ test('only archives a companion form size when it differs from its source', asyn
   await choose('Riding Horse')
   await expect(size).toHaveText('Medium')
   await editor.getByRole('button', { name: 'Cancel', exact: true }).click()
+  const savedCharacter = (await readPersistedCharacters(page))
+    .map((row) => characterPersistenceSchema.parse(row))
+    .find(({ id }) => id === character.id)
+  if (!savedCharacter) throw new Error('Missing saved rider')
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath,
+    characters: [{ ...savedCharacter, raceSize: 'T' }],
+    gameData: makeGameDataFixture({ creatures: [bloodHawk] }),
+  })
+  await page.reload()
+  await openRoster()
+  await expect(sheet.getByRole('heading', { name: 'Scout', exact: true })).toBeVisible()
+  await expect(sheet.getByText('Mount size warning')).toHaveCount(0)
 })
 
 test('saves a Wild Companion form and prints a frozen saved-character Simulacrum', async ({

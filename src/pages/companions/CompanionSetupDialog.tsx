@@ -30,6 +30,7 @@ import type {
   CompanionMutations,
 } from '@/hooks/character/useCompanionMutations'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import { RACE_SIZE_LABELS } from '@/lib/calculations/raceUtils'
 import {
   companionCreatureKey,
   getCompanionBestiaryOptions,
@@ -63,6 +64,12 @@ import {
   getCompanionBondProficiency,
 } from '@/lib/character/companionStats'
 import {
+  getAdvisedCompanionStatBlocks,
+  getManualCompanionRiderSize,
+  getManualMountWarning,
+  type ManualCompanionFilter,
+} from '@/lib/character/manualCompanionAdvice'
+import {
   initialManualStatDraft,
   manualStatDefaults,
   readManualStatDraft,
@@ -85,6 +92,7 @@ import {
   DRAKE_ESSENCES,
   type EarnedCompanionOverrides,
   type EarnedCompanionRuleEdit,
+  getSelectableManualCompanionType,
   MANUAL_COMPANION_TYPES,
   type ManualCompanionStatistics,
   type SelectableManualCompanionType,
@@ -94,10 +102,12 @@ import type {
   CharacterCustomCompanion,
   CompanionRuleEntry,
   OriginSystem,
+  RaceSize,
 } from '@/types/character'
 import { CompanionCoverOptions } from './CompanionCoverPicker'
 import { CompanionCoverPreview } from './CompanionCoverPreview'
 import { CompanionDetail } from './CompanionDetail'
+import { CompanionMountWarning } from './CompanionMountWarning'
 import {
   type CompanionRuleDraft,
   CompanionRulesEditor,
@@ -127,6 +137,15 @@ const statsStep = { id: 'stats', label: 'Stats' }
 const rulesStep = { id: 'rules', label: 'Actions & Traits' }
 const basicSections = ['actions', 'traits'] as const
 const mainEarnedSections = [...basicSections, 'bonusActions', 'reactions'] as const
+const roleFilters = [
+  { value: 'recommended', label: 'Recommended' },
+  { value: 'all', label: 'All creatures' },
+] as const
+const mountFilters = [
+  roleFilters[0],
+  { value: 'compatible', label: 'Compatible' },
+  roleFilters[1],
+] as const
 
 export function CompanionSetupDialog({
   character,
@@ -195,6 +214,7 @@ export function CompanionSetupDialog({
           <CompanionSetupForm
             titleRef={title}
             snapshot={snapshot}
+            riderSize={getManualCompanionRiderSize(calculation)}
             onSave={mutations.save}
             onClose={() => setSnapshot(undefined)}
             onCreated={onCreated}
@@ -208,12 +228,14 @@ export function CompanionSetupDialog({
 function CompanionSetupForm({
   titleRef,
   snapshot,
+  riderSize,
   onSave,
   onClose,
   onCreated,
 }: {
   titleRef: RefObject<HTMLHeadingElement | null>
   snapshot: EditSnapshot
+  riderSize?: RaceSize
   onSave: CompanionMutations['save']
   onClose: () => void
   onCreated?: (id: string) => void
@@ -256,11 +278,13 @@ function CompanionSetupForm({
   const [name, setName] = useState(initialName)
   const [notes, setNotes] = useState(initialNotes)
   const [type, setType] = useState(manual?.companionType)
+  const [statBlockFilter, setStatBlockFilter] = useState<ManualCompanionFilter>('recommended')
   const [size, setSize] = useState(manual?.size ?? savedOverrides?.size)
   const [basis, setBasis] = useState<OriginSystem | undefined>(
     manual?.rulesBasis ?? manual?.statistics?.ruleset,
   )
-  const creatures = calculation.lookups.primary.classChoiceFeatureCatalogs?.creatures
+  const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
+  const creatures = catalogs?.creatures
   const spellBestiaryOptions = useMemo(
     () =>
       fromSpell && route
@@ -363,18 +387,47 @@ function CompanionSetupForm({
   const steps = supportsEditor ? [typeStep, statsStep, rulesStep] : [typeStep]
   const active = steps[step - 1].id
   const rulesBasis = basis ?? character.originSystem
+  const recommendationRole = getSelectableManualCompanionType(type)
+  const statBlockKey = manualCompanionFormKey(presetId, bestiary)
   const statBlockOptions = useMemo(
     () =>
       supportsManual && !fromSpell
-        ? getManualCompanionStatBlockOptions(
-            creatures,
-            rulesBasis,
-            [presetId, manual?.preset].filter((id) => id !== undefined),
-            formEdits,
+        ? getAdvisedCompanionStatBlocks(
+            getManualCompanionStatBlockOptions(
+              creatures,
+              rulesBasis,
+              [presetId, manual?.preset].filter((id) => id !== undefined),
+              formEdits,
+            ),
+            {
+              type: recommendationRole,
+              rider: riderSize,
+              edition: rulesBasis,
+              catalogs,
+              sizeOverrides:
+                size === undefined ? formEdits : { ...formEdits, [statBlockKey]: { size } },
+            },
           )
         : [],
-    [supportsManual, fromSpell, creatures, rulesBasis, presetId, manual?.preset, formEdits],
+    [
+      supportsManual,
+      fromSpell,
+      creatures,
+      rulesBasis,
+      presetId,
+      manual?.preset,
+      formEdits,
+      recommendationRole,
+      riderSize,
+      catalogs,
+      size,
+      statBlockKey,
+    ],
   )
+  const listedStatBlocks =
+    statBlockFilter === 'all'
+      ? statBlockOptions
+      : statBlockOptions.filter((option) => option[statBlockFilter])
   const selectedPreset = presetId ? getCompanionPreset(presetId) : undefined
   const spellBase =
     fromSpell &&
@@ -408,6 +461,10 @@ function CompanionSetupForm({
       ? (sourceSize as CharacterCustomCompanion['size'])
       : (selectedPreset?.size ?? 'M')
   const currentSize = size ?? baseSize
+  const mountWarning =
+    supportsManual && !fromSpell && (size !== undefined || !!baseline || active !== 'type')
+      ? getManualMountWarning({ companionType: type, size: currentSize }, riderSize)
+      : undefined
   const earnedRuleset =
     earnedProfile &&
     (['PHB', 'TCE', 'FTD', 'XGE'].includes(earnedProfile.featureSource ?? '')
@@ -525,6 +582,7 @@ function CompanionSetupForm({
 
   function selectType(next: SelectableManualCompanionType) {
     setType(next)
+    setStatBlockFilter('recommended')
     clearFieldError(`${id}-type`)
   }
 
@@ -972,12 +1030,33 @@ function CompanionSetupForm({
                               id={`${id}-stat-block`}
                               label="Stat block"
                               searchLabel="Search stat blocks"
-                              value={manualCompanionFormKey(presetId, bestiary)}
+                              value={statBlockKey}
                               unavailableLabel={
                                 bestiary &&
                                 `${bestiary.name} · ${bestiary.source} (source unavailable)`
                               }
                               options={statBlockOptions}
+                              listedOptions={listedStatBlocks}
+                              filter={
+                                recommendationRole && {
+                                  label: 'Show stat blocks',
+                                  value: statBlockFilter,
+                                  options: type === 'mount' ? mountFilters : roleFilters,
+                                  onValueChange: (value) => {
+                                    const option = (
+                                      type === 'mount' ? mountFilters : roleFilters
+                                    ).find((item) => item.value === value)
+                                    if (option) setStatBlockFilter(option.value)
+                                  },
+                                }
+                              }
+                              guidance={
+                                type === 'mount'
+                                  ? riderSize
+                                    ? `${RACE_SIZE_LABELS[riderSize]} rider. Compatibility checks size. Suitability and willingness are table decisions.`
+                                    : 'Character size is unavailable for compatibility checks.'
+                                  : undefined
+                              }
                               onValueChange={(value) => {
                                 const option = statBlockOptions.find(
                                   (entry) => entry.value === value,
@@ -1291,6 +1370,9 @@ function CompanionSetupForm({
             />
           )}
         </div>
+        {supportsManual && !fromSpell && (
+          <CompanionMountWarning message={mountWarning} className="px-4 pb-2" />
+        )}
         {error && (
           <p id={errorId} role="alert" className="companion-add-error">
             {error.message}

@@ -202,15 +202,18 @@ export function isCompanionSpellForm(route: SpellSheetRoute, creature: Creature5
   if (route.kind === 'revisedSteed' || route.kind === 'servant' || route.kind === 'homunculus')
     return false
   if (isDeclaredCompanionForm(route.spell, creature)) return true
-  if (route.kind !== 'familiar') return false
-  const name = creature.name.toLowerCase()
-  if (!route.chain) return false
-  const options = ['imp', 'pseudodragon', 'quasit', 'sprite']
-  if (route.spell.source === 'XPHB')
-    options.push('skeleton', 'slaad tadpole', 'sphinx of wonder', 'venomous snake')
   return (
-    options.includes(name) && creature.source === (route.spell.source === 'XPHB' ? 'XMM' : 'MM')
+    route.kind === 'familiar' &&
+    !!route.chain &&
+    isPactOfTheChainFamiliarForm(route.spell.source === 'XPHB', creature)
   )
+}
+
+export function isPactOfTheChainFamiliarForm(revised: boolean, creature: Creature5e) {
+  const name = creature.name.toLowerCase()
+  const options = ['imp', 'pseudodragon', 'quasit', 'sprite']
+  if (revised) options.push('skeleton', 'slaad tadpole', 'sphinx of wonder', 'venomous snake')
+  return options.includes(name) && creature.source === (revised ? 'XMM' : 'MM')
 }
 
 export function isDeclaredCompanionForm(spell: Spell5e, creature: Creature5e) {

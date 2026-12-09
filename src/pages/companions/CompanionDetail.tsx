@@ -10,6 +10,7 @@ import {
 } from '@/lib/character/companionStats'
 import { withStableContentKeys } from '@/lib/renderer/stableContentKeys'
 import { cn } from '@/lib/utils'
+import { CompanionMountWarning } from './CompanionMountWarning'
 
 type CompanionStats = ReturnType<typeof getCharacterCompanionStats>
 type RuleSections = NonNullable<CompanionStats['stat']>['sections']
@@ -161,10 +162,12 @@ export function CompanionDetail({
   companion,
   stats,
   headingRef,
+  mountWarning,
 }: {
   companion: RosterCompanion
   stats: CompanionStats
   headingRef?: Ref<HTMLHeadingElement>
+  mountWarning?: string
 }) {
   const { stat } = stats
   const formName = companion.creature?.name
@@ -215,6 +218,7 @@ export function CompanionDetail({
           </p>
         )}
       </header>
+      <CompanionMountWarning message={mountWarning} />
       {stat ? (
         <>
           <CompanionStatSummary stats={stats} showEmptyFields={showEmptyFields} />
