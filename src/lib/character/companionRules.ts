@@ -1,5 +1,6 @@
 import { getCreatureSpellcastingRules } from '@/lib/5etools/creatureStatBlock'
 import { getFeatureSourceDigest } from '@/lib/5etools/featureSourceAudit'
+import { SPELL_TAG_DEFAULT_SOURCE } from '@/lib/calculations/spellIdentity'
 import { renderEntriesToText } from '@/lib/entryText'
 import type { CompanionPresetId, CompanionPresetKind } from '@/lib/schema/companionPresetIds'
 import {
@@ -54,26 +55,35 @@ export function editablePresetRules(
   changes: readonly EarnedCompanionRuleEdit[] = [],
 ) {
   const rules = creature?.[companionRuleFields[section]] ?? []
-  const spellcasting = readSpellcastingRules(creature, section)
-  return [...readSourceRules(spellcasting, 'spell:'), ...readSourceRules(rules)].flatMap(
-    (original) => {
-      if (!original) return []
-      const change = changes.find(
-        ({ originalName, sourceKey }) =>
-          originalName === original.name && sourceKey === original.sourceKey,
-      )
-      if (change?.replacement === null) return []
-      return [
-        {
-          original,
-          entry: {
-            name: change?.replacement.name ?? original.name,
-            description: change?.replacement.description ?? original.description,
-          },
-        },
-      ]
-    },
+  // Qualify the editable text after deriving the source keys from the authored entries.
+  const spellcasting = readSourceRules(readSpellcastingRules(creature, section), 'spell:').map(
+    (rule) =>
+      rule && {
+        ...rule,
+        description: rule.description.replace(
+          /\{@spell\s+([^{}|]+)(?:\|\s*(\|[^{}]*)?)?\}/g,
+          (_tag, name: string, display = '') =>
+            `{@spell ${name.trim()}|${SPELL_TAG_DEFAULT_SOURCE}${display}}`,
+        ),
+      },
   )
+  return [...spellcasting, ...readSourceRules(rules)].flatMap((original) => {
+    if (!original) return []
+    const change = changes.find(
+      ({ originalName, sourceKey }) =>
+        originalName === original.name && sourceKey === original.sourceKey,
+    )
+    if (change?.replacement === null) return []
+    return [
+      {
+        original,
+        entry: {
+          name: change?.replacement.name ?? original.name,
+          description: change?.replacement.description ?? original.description,
+        },
+      },
+    ]
+  })
 }
 
 export function changeEarnedCompanionRule(

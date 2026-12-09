@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
-import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { useCompanionRuleLookup, useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { scaleClassicCompanionEntries } from '@/lib/calculations/classicCompanion'
 import {
   type CompanionRuleSection,
@@ -147,7 +147,7 @@ function RuleTagHelp({
         <p>Click an example to insert it at the cursor and edit its value as needed.</p>
         <p>
           References use <code>name|source|display text</code>. Use <code>name||display text</code>{' '}
-          to keep the default source. Reference details depend on the character’s enabled sources.
+          to keep the default source. Spell previews use the referenced printing when it is loaded.
         </p>
         <ul>
           {examples.map(([label, syntax]) => (
@@ -172,6 +172,7 @@ function CompanionRulePreview({
   owner?: CompanionOwnerRules
   classic?: boolean
 }) {
+  const recursiveLookup = useCompanionRuleLookup()
   const paragraphs = entry?.description.split(/\n\s*\n/u) ?? []
   const raw = entry && {
     type: 'item',
@@ -188,7 +189,10 @@ function CompanionRulePreview({
     >
       <h5 className="companion-inspector-overline">Preview</h5>
       {entry?.description.trim() ? (
-        <GameContent entry={owner ? resolveCompanionOwnerRule(raw, owner) : raw} />
+        <GameContent
+          entry={owner ? resolveCompanionOwnerRule(raw, owner) : raw}
+          recursiveLookup={recursiveLookup}
+        />
       ) : (
         <p className="text-muted-foreground">The preview appears when you enter a description.</p>
       )}
@@ -361,7 +365,7 @@ export function CompanionRulesEditor({
           aria-label="Rule categories"
           className={
             dividedTabs
-              ? 'grid h-auto w-full shrink-0 grid-cols-2 gap-px border-border-strong bg-border-strong p-px'
+              ? 'grid h-auto w-full shrink-0 grid-cols-2 gap-px overflow-hidden border-border bg-border p-0'
               : 'w-full shrink-0'
           }
         >
@@ -372,7 +376,9 @@ export function CompanionRulesEditor({
                 key={section}
                 value={section}
                 className={
-                  dividedTabs ? 'rounded-none data-[state=inactive]:bg-surface-raised' : undefined
+                  dividedTabs
+                    ? 'rounded-none focus-visible:outline-offset-[-2px] focus-visible:ring-inset data-[state=active]:border-transparent data-[state=active]:shadow-none data-[state=inactive]:bg-surface-raised'
+                    : undefined
                 }
               >
                 <Icon aria-hidden /> {groupTitle(section)}

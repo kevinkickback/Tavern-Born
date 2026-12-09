@@ -1,11 +1,12 @@
 import { useMemo } from 'react'
 import { useStore } from 'zustand'
+import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { buildRecursiveLookup, type RecursiveLookup } from '@/lib/renderer/recursiveTooltip'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { GameData } from '@/types/5etools'
 import { useFilteredGameData } from './useFilteredGameData'
-import { useItemTextContext } from './useGameData'
+import { useItemTextContext, useSpellLookup } from './useGameData'
 
 const EMPTY_RECURSIVE_LOOKUP = buildRecursiveLookup({})
 const recursiveLookupCache = new WeakMap<GameData, RecursiveLookup>()
@@ -60,4 +61,20 @@ export function useRawRecursiveLookup(): RecursiveLookup {
   const gameData = useGameDataStore((state) => state.gameData)
 
   return useMemo(() => getRawRecursiveLookup(gameData), [gameData])
+}
+
+export function useCompanionRuleLookup(): RecursiveLookup {
+  const scoped = useRecursiveLookup()
+  const loadedSpells = useSpellLookup()
+  const referenceSpells = useMemo(
+    () =>
+      new Map(
+        Object.values(loadedSpells)
+          .filter((spell) => !spell.sourceIdentityConflict)
+          .map((spell) => [getSpellReferenceKey(spell.name, spell.source), spell]),
+      ),
+    [loadedSpells],
+  )
+  // The admitted stat block can cite a loaded spell printing outside the owner's choices.
+  return useMemo(() => ({ ...scoped, referenceSpells }), [scoped, referenceSpells])
 }

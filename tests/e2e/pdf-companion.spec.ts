@@ -1726,13 +1726,22 @@ test('scrolls revised companion presets on first open and preserves a saved lega
 
 test('edits, removes, and restores the Abjurer Wizard spellcasting action', async ({ page }) => {
   const file = 'data/bestiary/bestiary-mpmm.json'
-  test.skip(!fs.existsSync(file), 'Requires the external Bestiary')
+  const spellFiles = ['data/spells/spells-phb.json', 'data/spells/spells-xphb.json']
+  test.skip(
+    ![file, ...spellFiles].every((path) => fs.existsSync(path)),
+    'Requires the external catalog',
+  )
   const { monster } = JSON.parse(fs.readFileSync(file, 'utf8')) as { monster: Creature5e[] }
   const abjurer = monster.find(({ name, source }) => name === 'Abjurer Wizard' && source === 'MPMM')
   if (!abjurer) throw new Error('Missing Abjurer Wizard|MPMM in the configured catalog')
+  const spells = spellFiles
+    .flatMap((path) => (JSON.parse(fs.readFileSync(path, 'utf8')) as { spell: Spell5e[] }).spell)
+    .filter(({ name }) => name === 'Mage Hand')
+  expect(spells.map(({ source }) => source)).toEqual(['PHB', 'XPHB'])
   const character = makeCharacterFixture({
     name: 'Spellcasting companion keeper',
-    allowedSources: ['PHB', 'MPMM'],
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'MPMM'],
     customCompanions: [
       {
         id: '255acb48-e1a2-4346-8e8b-81b56f6d5606',
@@ -1748,7 +1757,7 @@ test('edits, removes, and restores the Abjurer Wizard spellcasting action', asyn
   await seedAppState(page, {
     sourcePath,
     characters: [character],
-    gameData: makeGameDataFixture({ creatures: [abjurer] }),
+    gameData: makeGameDataFixture({ creatures: [abjurer], spells }),
   })
   await page.reload()
   await ensureStartupPromptResolved(page, sourcePath)
@@ -1767,16 +1776,34 @@ test('edits, removes, and restores the Abjurer Wizard spellcasting action', asyn
   await editRules()
   const categories = setup.getByRole('tablist', { name: 'Rule categories' })
   await expect(categories.getByRole('tab')).toHaveCount(4)
+  await expect(categories).toHaveCSS('border-top-width', '1px')
+  await expect(categories).toHaveCSS('padding-top', '0px')
+  await expect(categories).toHaveCSS('gap', '1px')
+  await expect(categories).toHaveCSS('overflow', 'hidden')
   await categories.getByRole('tab', { name: 'Traits', exact: true }).click()
   await expect(setup.getByRole('button', { name: /^Spellcasting/ })).toHaveCount(0)
   await categories.getByRole('tab', { name: 'Actions', exact: true }).click()
   await setup.getByRole('button', { name: /^Spellcasting/ }).click()
   const description = setup.getByRole('textbox', { name: 'Description' })
-  await expect(description).toHaveValue(/\{@spell mage hand\}[\s\S]*\{@spell wall of force\}/)
+  await expect(description).toHaveValue(
+    /\{@spell mage hand\|PHB\}[\s\S]*\{@spell wall of force\|PHB\}/,
+  )
+  const mageHand = page.getByRole('dialog', { name: 'Mage Hand preview', exact: true })
+  await setup
+    .getByRole('region', { name: 'Rule preview' })
+    .getByRole('button', { name: 'mage hand', exact: true })
+    .press('Enter')
+  await expect(mageHand).toContainText('Casting Time:')
+  await expect(mageHand).toContainText('PHB p. 256')
+  await page.keyboard.press('Escape')
+  await expect(mageHand).toBeHidden()
   await setup.getByRole('textbox', { name: 'Action name' }).fill('Abjuration')
   await setup.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(sheet.getByText('Abjuration', { exact: true })).toBeVisible()
   await expect(sheet.locator('[data-hover-name="wall of force"]')).toBeVisible()
+  await sheet.getByRole('button', { name: 'mage hand', exact: true }).press('Enter')
+  await expect(mageHand).toContainText('PHB p. 256')
+  await page.keyboard.press('Escape')
   const save = page.getByRole('button', { name: 'Save character', exact: true })
   await save.click()
   await expect(save).toBeDisabled()
@@ -1804,6 +1831,13 @@ test('edits, removes, and restores the Abjurer Wizard spellcasting action', asyn
   await expect(actionName).toHaveValue('Spellcasting')
   await setup.getByRole('button', { name: 'Done', exact: true }).click()
   await expect(sheet.getByText('Spellcasting', { exact: true })).toBeVisible()
+
+  await page.getByRole('link', { name: /^Overview\b/ }).click()
+  await page.getByRole('tab', { name: 'Companions', exact: true }).click()
+  await page.getByRole('button', { name: 'Basil, NPC Companion', exact: true }).press('Enter')
+  const basil = page.getByRole('dialog', { name: 'Basil preview', exact: true })
+  await basil.getByRole('button', { name: 'mage hand', exact: true }).press('Enter')
+  await expect(mageHand).toContainText('PHB p. 256')
 })
 
 test('checks mount size without blocking save and archives only actual size edits', async ({

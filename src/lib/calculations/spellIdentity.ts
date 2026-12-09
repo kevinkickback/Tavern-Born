@@ -1,5 +1,8 @@
 import { normalizeKey } from '@/lib/provenance/normalization'
 
+/** The implicit printing for a 5etools spell tag. */
+export const SPELL_TAG_DEFAULT_SOURCE = 'PHB'
+
 export interface SpellReferenceParts {
   name: string
   source?: string

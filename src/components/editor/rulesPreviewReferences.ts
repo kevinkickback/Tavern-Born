@@ -4,7 +4,7 @@ import {
   normalizeKind,
   parseRecursiveReference,
   type RecursiveLookup,
-  resolveRecursiveEntity,
+  resolveRecursiveSpell,
 } from '@/lib/renderer/recursiveTooltip'
 import type { Spell5e } from '@/types/5etools'
 import type { RulesPreviewDescriptor } from './rulesPreviewState'
@@ -35,7 +35,7 @@ export function getRulesPreviewDescriptor(
   )
 
   if (normalizeKind(reference.kind) === 'spell') {
-    const spell = resolveRecursiveEntity(recursiveLookup.spells, reference.name, reference.source)
+    const spell = resolveRecursiveSpell(recursiveLookup, reference)
     if (spell) return getSpellPreviewDescriptor(spell, recursiveLookup)
   }
 

@@ -1,4 +1,5 @@
 import DOMPurify from 'dompurify'
+import { SPELL_TAG_DEFAULT_SOURCE } from '@/lib/calculations/spellIdentity'
 
 export const ITEM_TAG_DEFAULT_SOURCE = 'DMG'
 
@@ -267,7 +268,7 @@ function renderTags(text: string): string {
     ),
     renderEntityTag(
       'spell',
-      'PHB',
+      SPELL_TAG_DEFAULT_SOURCE,
       'text-primary font-medium italic cursor-help',
       'spell',
       'Spell',

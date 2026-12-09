@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { buildCreatureChoiceSummary, buildCreatureStatBlock } from '@/lib/5etools/creatureStatBlock'
+import { getFeatureSourceDigest } from '@/lib/5etools/featureSourceAudit'
 import {
   applyCompanionRuleOverrides,
   changeEarnedCompanionRule,
@@ -130,7 +131,12 @@ describe('buildCreatureStatBlock', () => {
           name: 'Spellcasting',
           displayAs: 'bonus',
           headerEntries: ['Uses Intelligence.'],
-          will: [{ entry: '{@spell light}' }, { entry: '{@spell sleep}', hidden: true }],
+          will: [
+            { entry: '{@spell light||Light}' },
+            '{@spell guidance|XPHB|Guidance}',
+            '{@spell shield|}',
+            { entry: '{@spell sleep}', hidden: true },
+          ],
           daily: { '1': ['{@spell mage armor}'] },
           hidden: ['daily'],
         },
@@ -138,7 +144,16 @@ describe('buildCreatureStatBlock', () => {
     }
     const [structured, ordinary] = editablePresetRules(creature, 'bonusActions')
     expect(editablePresetRules(creature, 'traits')).toEqual([])
-    expect(structured.entry.description).toBe('Uses Intelligence.\n\n{@b At will:} {@spell light}')
+    const authoredEntries = [
+      'Uses Intelligence.',
+      '{@b At will:} {@spell light||Light}, {@spell guidance|XPHB|Guidance}, {@spell shield|}',
+    ]
+    expect(structured.entry.description).toBe(
+      'Uses Intelligence.\n\n{@b At will:} {@spell light|PHB|Light}, {@spell guidance|XPHB|Guidance}, {@spell shield|PHB}',
+    )
+    expect(structured.original.sourceKey).toBe(
+      `spell:${getFeatureSourceDigest(authoredEntries, false)}:0`,
+    )
     const oldEdit = changeEarnedCompanionRule([], ordinary.original, null)
     const edits = changeEarnedCompanionRule(oldEdit, structured.original, {
       ...structured.entry,
@@ -157,7 +172,7 @@ describe('buildCreatureStatBlock', () => {
           {
             type: 'item',
             name: 'Arcane Training',
-            entries: ['Uses Intelligence.', '{@b At will:} {@spell light}'],
+            entries: authoredEntries,
           },
         ],
       },

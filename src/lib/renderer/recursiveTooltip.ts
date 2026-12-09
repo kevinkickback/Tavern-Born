@@ -14,6 +14,7 @@ import {
   inferWeaponRange,
 } from '@/lib/calculations/itemClassification'
 import { toTitleCase } from '@/lib/calculations/raceUtils'
+import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { buildCatalogItemDetailFields } from '@/lib/itemDetailFields'
 import { ITEM_TAG_DEFAULT_SOURCE, renderEntry } from '@/lib/renderer'
 import type { Creature5e, Item5e, ItemProperty5e, Psionic5e, Spell5e } from '@/types/5etools'
@@ -53,6 +54,7 @@ export interface RecursiveLookup {
   itemPropertyByAbbr?: Record<string, string>
   weaponPreviewPropertyLookup?: Record<string, string | undefined>
   spells: Map<string, Spell5e>
+  referenceSpells?: ReadonlyMap<string, Spell5e>
   items: Map<string, TooltipEntityLike>
   baseItems?: readonly Item5e[]
   feats: Map<string, TooltipEntityLike>
@@ -113,6 +115,16 @@ export function resolveRecursiveEntity<T>(
   source?: string,
 ): T | undefined {
   return entities.get(getEntityKey(name, source))
+}
+
+export function resolveRecursiveSpell(
+  lookup: RecursiveLookup,
+  { name, source }: RecursiveReference,
+): Spell5e | undefined {
+  return (
+    resolveRecursiveEntity(lookup.spells, name, source) ??
+    (source ? lookup.referenceSpells?.get(getSpellReferenceKey(name, source)) : undefined)
+  )
 }
 
 function getClassScopedKey(
@@ -499,7 +511,7 @@ export function getRecursiveTooltipData(
     return getProficiencyPreview(lookup, reference) ?? simpleFallback
 
   if (normalizeKind(reference.kind) === 'spell') {
-    const spell = resolveRecursiveEntity(lookup.spells, reference.name, reference.source)
+    const spell = resolveRecursiveSpell(lookup, reference)
     if (!spell) return simpleFallback
 
     const levelStr = formatSpellLevel ? formatSpellLevel(spell.level) : `Level ${spell.level}`

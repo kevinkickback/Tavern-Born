@@ -37,7 +37,7 @@ import {
   useRetainedCharacterDetails,
   useSpellLookup,
 } from '@/hooks/data/useGameData'
-import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { useCompanionRuleLookup, useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { findClassReference } from '@/lib/5etools/classReference'
 import { getClassResourceRuleTarget } from '@/lib/5etools/classRuleNormalization'
 import { getEarnedDirectClassFeature } from '@/lib/5etools/earnedClassFeatureSource'
@@ -1223,7 +1223,7 @@ function OverviewCompanionsPanel({
   calculation: CharacterCalculationContext
   companions: readonly RosterCompanion[]
 }) {
-  const lookup = useRecursiveLookup()
+  const lookup = useCompanionRuleLookup()
   const rows = useMemo(() => {
     const tagCounts = new Map<string, number>()
     const taggedCompanions = companions.map((companion) => {
