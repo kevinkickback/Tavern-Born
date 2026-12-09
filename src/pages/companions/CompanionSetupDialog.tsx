@@ -23,14 +23,12 @@ import {
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { WorkspacePaneHeader } from '@/components/workspace/WorkspacePaneHeader'
+import type {
+  CompanionEditSession,
+  CompanionMutations,
+} from '@/hooks/character/useCompanionMutations'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
-import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
-import {
-  getCharacterCompanionRoster,
-  getManualCompanionRow,
-  updateCompanionCover,
-  updateCompanionDetails,
-} from '@/lib/character/companionDetails'
+import { getManualCompanionRow, type RosterCompanion } from '@/lib/character/companionDetails'
 import { getCompanionPreset, getCompanionPresetOptions } from '@/lib/character/companionPresets'
 import {
   type CompanionRuleSection,
@@ -57,17 +55,12 @@ import {
   type CompanionPresetRuleEdits,
   CUSTOM_COMPANION_SIZES,
   companionRuleFields,
-  customCompanionSchema,
   type EarnedCompanionOverrides,
   type EarnedCompanionRuleEdit,
-  earnedCompanionOverridesSchema,
   getSelectableManualCompanionType,
   MANUAL_COMPANION_TYPES,
-  MAX_CUSTOM_COMPANIONS,
   type SelectableManualCompanionType,
 } from '@/lib/schema/customCompanionSchema'
-import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
-import { useGameDataStore } from '@/store/gameDataStore'
 import type { Character, CharacterCustomCompanion, CompanionRuleEntry } from '@/types/character'
 import { CompanionCoverOptions } from './CompanionCoverPicker'
 import { CompanionCoverPreview } from './CompanionCoverPreview'
@@ -85,18 +78,13 @@ import {
   DEFAULT_COMPANION_COVER_TRANSFORM,
   getCompanionCoverUrl,
   getDefaultCompanionCover,
-  type RosterCompanion,
   readCompanionCoverAssignment,
   showAutomaticCoverOnError,
 } from './companionCovers'
 import { useCompanionCoverDraft } from './useCompanionCoverDraft'
 
-type EditSnapshot = {
-  character: Character
+type EditSnapshot = CompanionEditSession & {
   companion?: RosterCompanion
-  session: symbol
-  calculation: CharacterCalculationContext
-  sourceData: ReturnType<typeof useGameDataStore.getState>['gameData']
 }
 
 const typeStep = { id: 'type', label: 'Type' }
@@ -109,12 +97,14 @@ export function CompanionSetupDialog({
   character,
   companion,
   calculation,
+  mutations,
   triggerRef,
   onCreated,
 }: {
   character: Character
   companion?: RosterCompanion
   calculation: CharacterCalculationContext
+  mutations: CompanionMutations
   triggerRef?: Ref<HTMLButtonElement>
   onCreated?: (id: string) => void
 }) {
@@ -129,11 +119,8 @@ export function CompanionSetupDialog({
         setSnapshot(
           open
             ? {
-                character,
+                ...mutations.begin(character, calculation),
                 companion,
-                calculation,
-                session: useCharacterStore.getState().editSession,
-                sourceData: useGameDataStore.getState().gameData,
               }
             : undefined,
         )
@@ -166,6 +153,7 @@ export function CompanionSetupDialog({
           <CompanionSetupForm
             titleRef={title}
             snapshot={snapshot}
+            onSave={mutations.save}
             onClose={() => setSnapshot(undefined)}
             onCreated={onCreated}
           />
@@ -177,15 +165,18 @@ export function CompanionSetupDialog({
 
 function CompanionSetupForm({
   titleRef,
-  snapshot: { character, companion, session, calculation, sourceData },
+  snapshot,
+  onSave,
   onClose,
   onCreated,
 }: {
   titleRef: RefObject<HTMLHeadingElement | null>
   snapshot: EditSnapshot
+  onSave: CompanionMutations['save']
   onClose: () => void
   onCreated?: (id: string) => void
 }) {
+  const { character, companion, calculation } = snapshot
   const id = useId()
   const creating = !companion
   const manual = companion?.kind === 'manual' ? companion.custom : undefined
@@ -467,98 +458,34 @@ function CompanionSetupForm({
       goToStep(step + 1)
       return
     }
-    const state = useCharacterStore.getState()
-    if (state.activeCharacter !== character || state.editSession !== session) {
-      setError('The character changed. Reopen this dialog and try again.')
-      return
-    }
-    const updates: Partial<Character> = {}
-    const records = character.customCompanions ?? []
-    if (creating && records.length >= MAX_CUSTOM_COMPANIONS) {
-      setError(`A character can have up to ${MAX_CUSTOM_COMPANIONS} custom companions.`)
-      return
-    }
-    let newId: string | undefined
-    if (supportsManual) {
-      const result = customCompanionSchema.safeParse(
-        buildManualDraft(manual?.id ?? crypto.randomUUID(), name),
-      )
-      if (!result.success) {
-        setError('Check the companion’s profile, statistics, actions, and traits.')
-        return
-      }
-      if (!manual) {
-        updates.customCompanions = [...records, result.data]
-        newId = `custom:${result.data.id}`
-      } else if (JSON.stringify(result.data) !== JSON.stringify(manual)) {
-        updates.customCompanions = records.map((row) => (row.id === manual.id ? result.data : row))
-      }
-    } else if (earnedProfile) {
-      const draftOverrides = buildEarnedOverrides()
-      const result = draftOverrides
-        ? earnedCompanionOverridesSchema.safeParse(draftOverrides)
-        : undefined
-      if (result && !result.success) {
-        setError('Check the companion’s statistics and rules.')
-        return
-      }
-      const details = updateCompanionDetails(character.companionDetails, earnedProfile.id, {
-        name,
-        notes,
-        overrides: result?.data,
-      })
-      const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
-      if (JSON.stringify(details) !== JSON.stringify(character.companionDetails)) {
-        if (
-          !hasCurrentCharacterSourceContext(
-            state.activeCharacter,
-            character,
-            useGameDataStore.getState().gameData,
-            sourceData,
-          ) ||
-          !getCharacterCompanionRoster(
-            character,
-            catalogs?.classes ?? calculation.classChoices.classes,
-            catalogs,
-          ).managed.some((row) => row.id === earnedProfile.id && row.creature)
-        ) {
-          setError('The companion’s source changed. Reopen this dialog and try again.')
-          return
-        }
-        updates.companionDetails = details
-      }
-    }
     const { cover: originalArt, transform: originalFrame = DEFAULT_COMPANION_COVER_TRANSFORM } =
       readCompanionCoverAssignment(initialCover)
-    const coverOwner = companion?.id ?? newId
-    if (
-      coverOwner &&
-      (selectedCover !== originalArt ||
-        transform.zoom !== originalFrame.zoom ||
-        transform.panX !== originalFrame.panX ||
-        transform.panY !== originalFrame.panY ||
-        transform.rotation !== originalFrame.rotation)
-    ) {
-      updates.companionCovers = updateCompanionCover(
-        character.companionCovers,
-        coverOwner,
-        createCompanionCoverAssignment(selectedCover, transform),
+    const coverChanged =
+      selectedCover !== originalArt ||
+      transform.zoom !== originalFrame.zoom ||
+      transform.panX !== originalFrame.panX ||
+      transform.panY !== originalFrame.panY ||
+      transform.rotation !== originalFrame.rotation
+    try {
+      const newId = onSave(snapshot, {
+        id: companion?.id,
+        draft: supportsManual
+          ? { kind: 'manual', record: buildManualDraft(manual?.id ?? crypto.randomUUID(), name) }
+          : {
+              kind: 'earned',
+              details: earnedProfile && { name, notes, overrides: buildEarnedOverrides() },
+            },
+        cover: coverChanged
+          ? { assignment: createCompanionCoverAssignment(selectedCover, transform) }
+          : undefined,
+      })
+      onClose()
+      if (newId) onCreated?.(newId)
+    } catch (failure) {
+      setError(
+        failure instanceof Error ? failure.message : 'The companion changes couldn’t be applied.',
       )
     }
-    if (Object.keys(updates).length) {
-      const validation = validateCharacterData({ ...character, ...updates })
-      if (validation) {
-        setError(validation)
-        return
-      }
-      state.updateCharacter(character.id, updates)
-      if (useCharacterStore.getState().activeCharacter === character) {
-        setError('The companion changes couldn’t be applied.')
-        return
-      }
-    }
-    onClose()
-    if (newId) onCreated?.(newId)
   }
 
   const notesControl = (

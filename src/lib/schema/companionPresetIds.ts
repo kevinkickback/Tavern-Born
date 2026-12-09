@@ -1,4 +1,4 @@
-export const COMPANION_PRESET_KINDS = [
+const COMPANION_PRESET_KINDS = [
   'bat',
   'cat',
   'commoner',

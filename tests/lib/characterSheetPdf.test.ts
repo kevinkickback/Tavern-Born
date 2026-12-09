@@ -28,13 +28,14 @@ import { getCompanionRows, updateCompanionDetails } from '@/lib/character/compan
 import { getCompanionPreset } from '@/lib/character/companionPresets'
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
+import { renderEntriesToText } from '@/lib/entryText'
 import { OFFICIAL_2014_SPELL_FIELDS_BY_LEVEL } from '@/lib/pdf/characterSheetMapping2014Official'
 import {
   type CharacterSheetTemplateId,
   buildCharacterSheetFieldMap as mapCharacterSheetViewModel,
 } from '@/lib/pdf/characterSheetPdf'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
-import { buildCompanionSheetData, renderCompanionEntries } from '@/lib/pdf/companionSheet'
+import { buildCompanionSheetData } from '@/lib/pdf/companionSheet'
 import { getPdfExportPreflight, getPdfPreviewNotes } from '@/lib/pdf/exportPreflight'
 import { OFFICIAL_2014_SECTION_LIMITS } from '@/lib/pdf/official2014Text'
 import { getOfficial2024FontBounds } from '@/lib/pdf/official2024Text'
@@ -101,10 +102,10 @@ function buildCharacterSheetFieldMap(
 describe('characterSheetPdf', () => {
   test('prints combined spear attack labels from both editions of the Guard preset', () => {
     expect(
-      renderCompanionEntries(getCompanionPreset('2014:guard').creature.action?.[0]?.entries),
+      renderEntriesToText(getCompanionPreset('2014:guard').creature.action?.[0]?.entries),
     ).toContain('Melee or Ranged Weapon Attack:')
     expect(
-      renderCompanionEntries(getCompanionPreset('2024:guard').creature.action?.[0]?.entries),
+      renderEntriesToText(getCompanionPreset('2024:guard').creature.action?.[0]?.entries),
     ).toContain('Melee or Ranged Attack Roll:')
   })
 
@@ -1262,6 +1263,51 @@ describe('characterSheetPdf', () => {
     const form = doc.getForm()
     expect(form.getTextField('Companion1__companion name').getText()).toBe('Sable 雪')
     expect(form.getTextField('Companion1__personality').getText()).toBe('Waits at the ford. 雪')
+  })
+
+  test('2014 custom companion continuation uses the effective actions', async () => {
+    const viewModel = createCurrentCharacterSheetViewModel(makeCharacterFixture(), {})
+    viewModel.companions = [
+      {
+        name: 'Bramble',
+        source: 'MM',
+        baseName: 'Wolf',
+        creature: {
+          name: 'Wolf',
+          source: 'MM',
+          action: [{ name: 'Bite', entries: ['{@atk mw} {@hit 4} to hit.'] }],
+        },
+        overrides: {
+          rules: {
+            actions: {
+              added: [
+                { name: 'Trip', description: 'Trips a target.' },
+                { name: 'Bark', description: 'Alerts its owner.' },
+                { name: 'Guard', description: 'Guards the approach.' },
+              ],
+            },
+          },
+        },
+      },
+    ]
+    const onReport = vi.fn<(report: SheetExportReport) => void>()
+    const bytes = await generateTestCharacterSheet(viewModel, '2014-custom', {
+      pages: { companion: true },
+      text: { overflow: 'notes' },
+      onReport,
+    })
+    const form = (await PDFDocument.load(bytes)).getForm()
+    expect(form.getTextField('P4.AScomp.Comp.Use.Attack.3.Description').getText()).toBe(
+      'Alerts its owner.',
+    )
+    expect(form.getTextField('P5.ASnotes.Notes.Left').getText()).toContain(
+      'Guard: Guards the approach.',
+    )
+    expect(onReport.mock.calls[0][0].preserved).toContainEqual({
+      id: 'companion-attacks:0',
+      title: 'Bramble: attacks',
+      text: 'Guard: Guards the approach.',
+    })
   })
 
   test('2014 Vision field from character visions', () => {

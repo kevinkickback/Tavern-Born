@@ -1,15 +1,15 @@
 import type { Ref } from 'react'
+import { useCompanionMutations } from '@/hooks/character/useCompanionMutations'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
-import type { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
+import { canRemoveCompanion } from '@/lib/character/commands/companionCommands'
+import type { RosterCompanion } from '@/lib/character/companionDetails'
 import type { Character } from '@/types/character'
 import { CompanionCardFrame } from './CompanionCardFrame'
 import { CompanionSetupDialog } from './CompanionSetupDialog'
-import { canRemoveCompanion, RemoveCompanionCardButton } from './CustomCompanionForms'
+import { RemoveCompanionCardButton } from './CustomCompanionForms'
 import { getDefaultCompanionCover, readCompanionCoverAssignment } from './companionCovers'
 
-type Companion = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
-
-function companionType(companion: Companion) {
+function companionType(companion: RosterCompanion) {
   return companion.kind === 'manual' ? companion.manualCompanionType : companion.label
 }
 
@@ -25,13 +25,14 @@ export function CompanionRoster({
 }: {
   character: Character
   calculation: CharacterCalculationContext
-  companions: readonly Companion[]
+  companions: readonly RosterCompanion[]
   selectedId?: string
   addButton: Ref<HTMLButtonElement>
   onSelect: (id: string, trigger: HTMLButtonElement) => void
   onCreated: (id: string) => void
   onRemoved: (id: string) => void
 }) {
+  const mutations = useCompanionMutations()
   const results = [...companions].sort((left, right) => left.name.localeCompare(right.name))
 
   return (
@@ -41,6 +42,7 @@ export function CompanionRoster({
           <CompanionSetupDialog
             character={character}
             calculation={calculation}
+            mutations={mutations}
             triggerRef={addButton}
             onCreated={onCreated}
           />
@@ -78,12 +80,14 @@ export function CompanionRoster({
                   character={character}
                   companion={companion}
                   calculation={calculation}
+                  mutations={mutations}
                 />
                 {canRemoveCompanion(companion) && (
                   <RemoveCompanionCardButton
                     character={character}
                     calculation={calculation}
                     companion={companion}
+                    mutations={mutations}
                     onRemoved={onRemoved}
                   />
                 )}

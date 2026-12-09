@@ -85,7 +85,7 @@ import {
   isSameFeatOptionSource,
   isSameGrantSource,
 } from '@/lib/character/commands/featCommandIdentity'
-import { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
+import { getCalculatedCompanionRoster } from '@/lib/character/companionDetails'
 import { isDeclaredRevisedInvocationOption } from '@/lib/character/declaredInvocationPrerequisites'
 import { getEffectiveClassChoiceFeatureRoutes } from '@/lib/character/effectiveClassChoiceFeatures'
 import { getCurrentEldritchAdepts } from '@/lib/character/eldritchAdept'
@@ -1492,12 +1492,7 @@ export function projectCharacterSheetViewModel(
     ...item,
     description: item.description?.trim() || descriptions.get(item) || '',
   }))
-  const companionCatalogs = primaryLookups.classChoiceFeatureCatalogs
-  const { printable } = getCharacterCompanionRoster(
-    character,
-    companionCatalogs?.classes ?? calculationContext.classChoices.classes,
-    companionCatalogs,
-  )
+  const { printable } = getCalculatedCompanionRoster(calculationContext, character)
   const companions: CharacterSheetViewModel['companions'] = printable.map((row) => {
     const { name, source, creature } = row
     return {

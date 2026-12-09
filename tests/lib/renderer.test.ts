@@ -40,6 +40,23 @@ describe('renderEntry', () => {
     expect(result).toContain('<li><p>Item B</p></li>')
   })
 
+  test('shares attack tag labels and signed bonuses between inline rules and text export', () => {
+    const entries = [
+      '{@atk mw,rw} {@hit -2} to hit.',
+      '{@atkr m} {@hit +3}.',
+      '{@atk Extra wording} {@hitYourSpellAttack} to hit.',
+      '{@atk ms,rs} {@hitYourSpellAttack Bonus equals your spell attack modifier}.',
+      '{@atk m} {@dcYourSpellSave uses your class DC}.',
+    ]
+    const inline = renderEntry({ type: 'entries', entries })
+    expect(inline).toContain('Melee or Ranged Weapon Attack:')
+    expect(inline).toContain('Melee Attack Roll:')
+    expect(inline).toContain('Melee or Ranged Spell Attack:')
+    expect(renderEntriesToText(entries)).toBe(
+      'Melee or Ranged Weapon Attack: -2 to hit. Melee Attack Roll: +3 . Extra wording your spell attack modifier to hit. Melee or Ranged Spell Attack: Bonus equals your spell attack modifier. Melee Attack: uses your class DC.',
+    )
+  })
+
   test('renders option groups with nested entries and source-qualified optional features', () => {
     const result = renderEntry({
       type: 'options',

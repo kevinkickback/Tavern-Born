@@ -1,6 +1,5 @@
 import { CaretRight, Plus, Sparkle, Sword, Trash } from '@phosphor-icons/react'
 import { useId } from 'react'
-import { toast } from 'sonner'
 import { GameContent } from '@/components/editor/GameContent'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -21,11 +20,7 @@ import {
   companionRuleInsertOptions,
   editablePresetRules,
 } from '@/lib/character/companionRules'
-import {
-  type CompanionOwnerRules,
-  formatCompanionRuleEntry,
-  resolveCompanionOwnerRule,
-} from '@/lib/character/companionStats'
+import { type CompanionOwnerRules, resolveCompanionOwnerRule } from '@/lib/character/companionStats'
 import { resolveRecursiveEntity } from '@/lib/renderer/recursiveTooltip'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import {
@@ -34,6 +29,7 @@ import {
   type EarnedCompanionRuleEdit,
   MAX_COMPANION_RULES_PER_SECTION,
 } from '@/lib/schema/customCompanionSchema'
+import { toast } from '@/store/notificationToast'
 import type { Creature5e } from '@/types/5etools'
 import type { CompanionRuleEntry, OriginSystem } from '@/types/character'
 
@@ -187,12 +183,7 @@ function CompanionRulePreview({
     <section className="companion-rule-preview" aria-label="Rule preview">
       <h5 className="companion-inspector-overline">Preview</h5>
       {entry?.description.trim() ? (
-        <GameContent
-          entry={formatCompanionRuleEntry(
-            owner ? resolveCompanionOwnerRule(raw, owner) : raw,
-            owner?.spellAttackBonus,
-          )}
-        />
+        <GameContent entry={owner ? resolveCompanionOwnerRule(raw, owner) : raw} />
       ) : (
         <p className="text-muted-foreground">The preview appears when you enter a description.</p>
       )}

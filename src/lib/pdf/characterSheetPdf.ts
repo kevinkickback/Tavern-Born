@@ -3,6 +3,7 @@ import {
   formatActionEntry,
   getAmmunitionRows,
   mapCharacterSheet2014,
+  mapCompanionSheet2014,
 } from '@/lib/pdf/characterSheetMapping2014'
 import {
   mapCharacterSheet2014Official,
@@ -39,7 +40,6 @@ import {
 import { CHARACTER_SHEET_CAPACITIES } from './characterSheetCapacities'
 import { formatSheetResource } from './classResourceSheetRules'
 import { addCombinedPactSlotTracker } from './combinedSpellSlotsPdf'
-import { buildCompanionSheetData } from './companionSheet'
 import { createCompanionSheetDocument } from './companionSheetPdf'
 import { getOfficial2014SectionText } from './official2014Text'
 import { get2024FieldLabel } from './official2024Text'
@@ -289,10 +289,7 @@ export async function generateFilledCharacterSheetPdf(
     if (part.id === 'companion' && template.id === '2014-custom') {
       const companions = viewModel.companions.length ? viewModel.companions : [{ name: '' }]
       for (const [index, companion] of companions.entries()) {
-        const fields = selectMap(
-          mapCharacterSheet2014({ ...viewModel, companions: [companion] }),
-          (name) => kind(name) === 'companion',
-        )
+        const { fields, additionalAttacks } = mapCompanionSheet2014(viewModel, companion)
         const prefix = index === 0 ? '' : `Companion${index + 1}__`
         const doc = await fillCharacterSheetDocument(source, fields, {
           templateId: '2014-custom',
@@ -316,11 +313,11 @@ export async function generateFilledCharacterSheetPdf(
             noteReferences.push(prefix + name)
           },
         })
-        if ((companion.creature?.action?.length ?? 0) > 3)
+        if (additionalAttacks)
           overflow.push({
             id: `companion-attacks:${index}`,
             title: `${companion.name}: attacks`,
-            text: buildCompanionSheetData(viewModel, companion).attacks,
+            text: additionalAttacks,
           })
         await appendPdfForm(output, doc, prefix)
       }

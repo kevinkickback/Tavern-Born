@@ -9,18 +9,18 @@ import {
 } from '@/components/workspace'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
-import { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
+import { getCalculatedCompanionRoster } from '@/lib/character/companionDetails'
 import { getCharacterCompanionStats } from '@/lib/character/companionStats'
 import { COMPANIONS_PATH, companionDetailsPath } from '@/lib/navigation/companionNavigation'
 import { cn } from '@/lib/utils'
-import { useCharacterStore } from '@/store/characterStore'
+import { useEditingCharacter } from '@/store/characterEditingContext'
 import type { Character } from '@/types/character'
 import { CompanionDetail } from './CompanionDetail'
 import { CompanionRoster } from './CompanionRoster'
 import './companions.css'
 
 export function CompanionsPage() {
-  const character = useCharacterStore((state) => state.activeCharacter)
+  const character = useEditingCharacter()
   const calculation = useCharacterCalculationContext(character)
   if (!character || !calculation) return null
 
@@ -42,14 +42,10 @@ function CompanionWorkspace({
   const addButton = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
   const rosterSelection = useRef<{ id: string; trigger: HTMLButtonElement }>(null)
-  const rows = useMemo(() => {
-    const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
-    return getCharacterCompanionRoster(
-      character,
-      catalogs?.classes ?? calculation.classChoices.classes,
-      catalogs,
-    ).managed
-  }, [character, calculation])
+  const rows = useMemo(
+    () => getCalculatedCompanionRoster(calculation, character).managed,
+    [calculation, character],
+  )
   const requested =
     search.get('character') === character.id
       ? rows.find((row) => row.id === search.get('companion'))

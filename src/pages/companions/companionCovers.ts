@@ -1,5 +1,5 @@
 import { getBundledFileUrl } from '@/lib/assetUrls'
-import type { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
+import type { RosterCompanion } from '@/lib/character/companionDetails'
 import {
   COMPANION_COVER_IMAGE_PREFIX,
   type CompanionCover,
@@ -7,8 +7,6 @@ import {
   type CompanionCoverId,
 } from '@/lib/schema/companionCoverIds'
 import type { PortraitTransform } from '@/types/character'
-
-export type RosterCompanion = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
 
 export const COMPANION_COVER_LABELS: Record<CompanionCoverId, string> = {
   horse: 'Horse',

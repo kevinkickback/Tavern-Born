@@ -1,10 +1,6 @@
 import { ABILITY_FULL_TO_ABBREV } from '@/lib/calculations/abilityNames'
 import { ALL_SKILLS, getSkillAbility } from '@/lib/calculations/skills'
-import {
-  formatCompanionCheckBonus,
-  formatCompanionRuleEntry,
-  getCompanionStats,
-} from '@/lib/character/companionStats'
+import { formatCompanionCheckBonus, getCompanionStats } from '@/lib/character/companionStats'
 import { renderEntriesToText } from '@/lib/entryText'
 import type { CharacterSheetViewModel } from './characterSheetViewModel'
 
@@ -18,14 +14,6 @@ export function getCompanionSheetValues(
     abilityModifiers: viewModel.abilityModifiers,
     spellcastingDetails: viewModel.spellcastingDetails,
   })
-}
-
-export function renderCompanionEntries(entries: readonly unknown[] | undefined): string {
-  return renderEntriesToText(entries?.map((entry) => formatCompanionRuleEntry(entry, undefined)))
-    .replace(/\bmw\b(?=\s+(?:\(|[+-]?\d|your|to hit))/gu, 'Melee Weapon Attack:')
-    .replace(/\brw\b(?=\s+(?:\(|[+-]?\d|your|to hit))/gu, 'Ranged Weapon Attack:')
-    .replace(/\bm\b(?=\s+(?:[+-]?\d|Bonus equals|your spell attack))/gu, 'Melee Attack Roll:')
-    .replace(/\br\b(?=\s+(?:[+-]?\d|Bonus equals|your spell attack))/gu, 'Ranged Attack Roll:')
 }
 
 /** Template-independent facts: a replacement layout can consume the same companion projection. */
@@ -117,7 +105,7 @@ export function buildCompanionSheetData(
   })
   const sections = stat?.sections ?? []
   const renderSection = (section: (typeof sections)[number]) =>
-    `${section.title.toUpperCase()}\n${renderCompanionEntries([...section.intro, ...section.entries])}`
+    `${section.title.toUpperCase()}\n${renderEntriesToText([...section.intro, ...section.entries])}`
   return {
     name: companion.name,
     notes: [
@@ -156,14 +144,10 @@ export function buildCompanionSheetData(
     traits: [
       companion.source ? `Source: ${companion.source}` : '',
       companion.className ? `Class: ${companion.className}` : '',
-      ...(stat?.core ?? []).map((line) => `${line.label}: ${renderCompanionEntries([line.value])}`),
-      ...(stat?.details ?? []).map(
-        (line) => `${line.label}: ${renderCompanionEntries([line.value])}`,
-      ),
+      ...(stat?.core ?? []).map((line) => `${line.label}: ${renderEntriesToText([line.value])}`),
+      ...(stat?.details ?? []).map((line) => `${line.label}: ${renderEntriesToText([line.value])}`),
       ...sections.filter((section) => section.id !== 'actions').map(renderSection),
-      ...(stat?.footer ?? []).map(
-        (line) => `${line.label}: ${renderCompanionEntries([line.value])}`,
-      ),
+      ...(stat?.footer ?? []).map((line) => `${line.label}: ${renderEntriesToText([line.value])}`),
     ]
       .filter(Boolean)
       .join('\n\n'),

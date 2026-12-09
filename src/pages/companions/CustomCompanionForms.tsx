@@ -19,16 +19,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { useCommitClassChoice } from '@/hooks/character/useCommitClassChoice'
+import type {
+  CompanionEditSession,
+  CompanionMutations,
+} from '@/hooks/character/useCompanionMutations'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
-import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
-import {
-  applyClassChoiceSelectionWithGrantsCommand,
-  retainSavedFeatureOptionsCommand,
-} from '@/lib/character/commands/classChoiceCommands'
-import { updateCompanionCover, updateCompanionDetails } from '@/lib/character/companionDetails'
-import { isRegisteredCompanionSelection } from '@/lib/character/companionSelections'
-import { getOptionalPoolSelectionHandle } from '@/lib/character/optionalClassPoolSelections'
+import type { RosterCompanion } from '@/lib/character/companionDetails'
 import {
   CUSTOM_COMPANION_SIZES,
   getSelectableManualCompanionType,
@@ -36,21 +32,10 @@ import {
   SELECTABLE_MANUAL_COMPANION_TYPES,
   type SelectableManualCompanionType,
 } from '@/lib/schema/customCompanionSchema'
-import { useCharacterStore } from '@/store/characterStore'
-import { useGameDataStore } from '@/store/gameDataStore'
 import type { Character, CharacterCustomCompanion } from '@/types/character'
-import type { RosterCompanion } from './companionCovers'
 
 type ManualCompanion = CharacterCustomCompanion
 type RemovableCompanion = Extract<RosterCompanion, { kind: 'choice' | 'manual' }>
-
-export function canRemoveCompanion(companion: RosterCompanion): companion is RemovableCompanion {
-  return (
-    companion.kind === 'manual' ||
-    (companion.kind === 'choice' &&
-      (!!companion.choice || isRegisteredCompanionSelection(companion.selection)))
-  )
-}
 
 export function CompanionTypeField({
   id,
@@ -115,86 +100,27 @@ export function RemoveCompanionCardButton({
   character,
   calculation,
   companion,
+  mutations,
   onRemoved,
 }: {
   character: Character
   calculation: CharacterCalculationContext
   companion: RemovableCompanion
+  mutations: CompanionMutations
   onRemoved: (id: string) => void
 }) {
-  const commitClassChoice = useCommitClassChoice()
   const trigger = useRef<HTMLButtonElement>(null)
   const [removal, setRemoval] = useState<{
-    session: symbol
-    character: Character
+    opening: CompanionEditSession
     companion: RemovableCompanion
-    sourceData: ReturnType<typeof useGameDataStore.getState>['gameData']
   }>()
   const [error, setError] = useState('')
 
   function remove() {
     if (!removal) return
-    const state = useCharacterStore.getState()
-    const before = state.activeCharacter
     const original = removal.companion
-    if (!before || state.editSession !== removal.session || before !== removal.character) {
-      setError('This companion changed. Close this dialog and try again.')
-      return
-    }
-    const companionCovers = updateCompanionCover(before.companionCovers, original.id)
     try {
-      if (original.kind === 'manual') {
-        const records = before.customCompanions?.filter(({ id }) => id !== original.custom.id)
-        state.updateCharacter(before.id, {
-          customCompanions: records?.length ? records : undefined,
-          companionCovers,
-        })
-      } else {
-        if (
-          !hasCurrentCharacterSourceContext(
-            before,
-            removal.character,
-            useGameDataStore.getState().gameData,
-            removal.sourceData,
-          )
-        )
-          throw new RangeError('Source rules changed. Review the companion before removing it.')
-        const registered = isRegisteredCompanionSelection(original.selection)
-        const result = registered
-          ? retainSavedFeatureOptionsCommand(
-              before,
-              before.provenance,
-              original.selection.choiceId,
-              [],
-              calculation.classChoices,
-              getOptionalPoolSelectionHandle(original.selection),
-            )
-          : original.choice &&
-            applyClassChoiceSelectionWithGrantsCommand(
-              before,
-              before.provenance,
-              original.choice,
-              [],
-              calculation.classChoices,
-            )
-        if (
-          !result ||
-          result.characterPatch.classChoiceSelections?.some(
-            ({ choiceId }) => choiceId === original.selection.choiceId,
-          )
-        )
-          throw new RangeError('This class companion selection could not be cleared.')
-        commitClassChoice(before, {
-          ...result,
-          characterPatch: {
-            ...result.characterPatch,
-            companionDetails: updateCompanionDetails(before.companionDetails, original.id, {}),
-            companionCovers,
-          },
-        })
-      }
-      if (useCharacterStore.getState().activeCharacter === before)
-        throw new Error('The companion changes couldn’t be applied.')
+      mutations.remove(removal.opening, original.id)
     } catch (failure) {
       setError(
         failure instanceof Error ? failure.message : 'The companion changes couldn’t be applied.',
@@ -225,10 +151,8 @@ export function RemoveCompanionCardButton({
         className="companion-roster-tool companion-roster-delete"
         onClick={() =>
           setRemoval({
-            session: useCharacterStore.getState().editSession,
-            character,
+            opening: mutations.begin(character, calculation),
             companion,
-            sourceData: useGameDataStore.getState().gameData,
           })
         }
       >

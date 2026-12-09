@@ -3,16 +3,14 @@ import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
 import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { asObject } from '@/lib/5etools/parsers/shared'
-import type { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
+import type { RosterCompanion } from '@/lib/character/companionDetails'
 import {
-  formatCompanionRuleEntry,
   type getCharacterCompanionStats,
   getCompanionStatFacts,
 } from '@/lib/character/companionStats'
 import { withStableContentKeys } from '@/lib/renderer/stableContentKeys'
 import { cn } from '@/lib/utils'
 
-type CompanionRow = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
 type CompanionStats = ReturnType<typeof getCharacterCompanionStats>
 type RuleSections = NonNullable<CompanionStats['stat']>['sections']
 
@@ -58,13 +56,7 @@ function CompanionEquipment({ stats }: { stats: CompanionStats }) {
   )
 }
 
-function CompanionRuleSections({
-  sections,
-  spellAttackBonus,
-}: {
-  sections: RuleSections
-  spellAttackBonus: CompanionStats['spellAttackBonus']
-}) {
+function CompanionRuleSections({ sections }: { sections: RuleSections }) {
   const recursiveLookup = useRecursiveLookup()
   return sections.map((section) => (
     <section key={section.id} className="space-y-1.5 border-t border-border pt-3">
@@ -72,11 +64,7 @@ function CompanionRuleSections({
       {!section.entries.length && <p className="text-muted-foreground">—</p>}
       {withStableContentKeys([...section.intro, ...section.entries], section.id).map(
         ({ entry, key }) => (
-          <GameContent
-            key={key}
-            entry={formatCompanionRuleEntry(entry, spellAttackBonus)}
-            recursiveLookup={recursiveLookup}
-          />
+          <GameContent key={key} entry={entry} recursiveLookup={recursiveLookup} />
         ),
       )}
     </section>
@@ -174,16 +162,16 @@ export function CompanionDetail({
   stats,
   headingRef,
 }: {
-  companion: CompanionRow
+  companion: RosterCompanion
   stats: CompanionStats
   headingRef?: Ref<HTMLHeadingElement>
 }) {
-  const { stat, spellAttackBonus } = stats
+  const { stat } = stats
   const formName = companion.creature?.name
   const showEmptyFields = companion.kind === 'manual'
   const badge =
     companion.kind === 'manual'
-      ? !showEmptyFields || companion.custom.companionType
+      ? companion.custom.companionType
         ? companion.manualCompanionType
         : undefined
       : companion.label
@@ -218,7 +206,6 @@ export function CompanionDetail({
           <CompanionStatSummary stats={stats} showEmptyFields={showEmptyFields} />
           <CompanionRuleSections
             sections={showEmptyFields ? completePreviewSections(stat.sections) : stat.sections}
-            spellAttackBonus={spellAttackBonus}
           />
           <CompanionEquipment stats={stats} />
         </>

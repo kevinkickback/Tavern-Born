@@ -2,6 +2,18 @@ import DOMPurify from 'dompurify'
 
 export const ITEM_TAG_DEFAULT_SOURCE = 'DMG'
 
+const attackTagLabels = new Map([
+  ['mw,rw', 'Melee or Ranged Weapon'],
+  ['mw', 'Melee Weapon'],
+  ['rw', 'Ranged Weapon'],
+  ['ms', 'Melee Spell'],
+  ['rs', 'Ranged Spell'],
+  ['ms,rs', 'Melee or Ranged Spell'],
+  ['m', 'Melee'],
+  ['r', 'Ranged'],
+  ['m,r', 'Melee or Ranged'],
+])
+
 // Keep renderer styling classes flexible, while rejecting unrelated class names
 // from external content.
 const ALLOWED_RENDERER_CLASS_PATTERNS = [
@@ -448,7 +460,16 @@ function renderTags(text: string): string {
   )
   result = result.replace(
     /{@hit ([^}]+)}/g,
-    '<span class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-mono bg-primary/20 text-foreground">+$1</span>',
+    (_, bonus: string) =>
+      `<span class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-mono bg-primary/20 text-foreground">${/^[+-]/u.test(bonus) ? bonus : `+${bonus}`}</span>`,
+  )
+  result = result.replace(
+    /\{@hitYourSpellAttack(?: ([^}]+))?\}/gu,
+    (_, display?: string) => display || 'your spell attack modifier',
+  )
+  result = result.replace(
+    /\{@dcYourSpellSave(?: ([^}]+))?\}/gu,
+    (_, display?: string) => display || 'your spell save DC',
   )
   result = result.replace(
     /{@dc ([^}]+)}/g,
@@ -461,10 +482,12 @@ function renderTags(text: string): string {
   result = renderSubclassFeatureTags(result)
   result = renderSubclassTags(result)
 
-  result = result.replace(
-    /{@atk ([^}]+)}/g,
-    '<span class="text-primary font-medium italic">$1</span>',
-  )
+  // 5etools e5d0520 distinguishes an attack from an attack roll by the tag.
+  result = result.replace(/\{@(atk|atkr) ([^}]+)\}/gu, (_, tag: string, code: string) => {
+    const label = attackTagLabels.get(code)
+    const suffix = tag === 'atkr' ? 'Attack Roll' : 'Attack'
+    return `<span class="text-primary font-medium italic">${label ? `${label} ${suffix}:` : code}</span>`
+  })
 
   result = result.replace(/{@h}/g, '<em class="text-primary">Hit:</em>')
   result = result.replace(

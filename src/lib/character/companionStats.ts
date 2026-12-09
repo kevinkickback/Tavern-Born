@@ -68,12 +68,11 @@ export function resolveCompanionOwnerRule(entry: unknown, owner: CompanionOwnerR
           `{@${tag} ${roll.replace(/\bPB\b/gu, String(owner.proficiency))}}`,
       )
       .replace(/\{@hitYourSpellAttack(?: [^}]+)?\}/gu, (tag) =>
-        owner.spellAttackBonus == null || owner.spellAttackBonus < 0
-          ? tag
-          : `{@hit ${owner.spellAttackBonus}}`,
+        owner.spellAttackBonus == null ? tag : `{@hit ${owner.spellAttackBonus}}`,
       )
-      .replace(/\b(?:DC (?:equals|equal to) )?your (?:spell|spellcasting) save DC\b/giu, (value) =>
-        owner.spellSaveDC == null ? value : `{@dc ${owner.spellSaveDC}}`,
+      .replace(
+        /\{@dcYourSpellSave(?: [^}]+)?\}|\b(?:DC (?:equals|equal to) )?your (?:spell|spellcasting) save DC\b/giu,
+        (value) => (owner.spellSaveDC == null ? value : `{@dc ${owner.spellSaveDC}}`),
       )
   }
   if (Array.isArray(entry)) return entry.map((value) => resolveCompanionOwnerRule(value, owner))
@@ -345,42 +344,4 @@ export function getCompanionStatFacts(stats: ReturnType<typeof getCompanionStats
       ...(proficiency ? [{ label: 'Proficiency Bonus', value: proficiency }] : []),
     ],
   }
-}
-
-const attackLabels: Record<string, string> = {
-  'mw,rw': 'Melee or Ranged Weapon Attack',
-  mw: 'Melee Weapon Attack',
-  rw: 'Ranged Weapon Attack',
-  ms: 'Melee Spell Attack',
-  rs: 'Ranged Spell Attack',
-  m: 'Melee Attack Roll',
-  r: 'Ranged Attack Roll',
-  'm,r': 'Melee or Ranged Attack Roll',
-}
-
-export function formatCompanionRuleEntry(
-  entry: unknown,
-  spellAttackBonus: number | null | undefined,
-): unknown {
-  if (typeof entry === 'string') {
-    const spellAttack =
-      spellAttackBonus == null
-        ? 'your spell attack modifier'
-        : `${spellAttackBonus >= 0 ? '+' : ''}${spellAttackBonus}`
-    return entry
-      .replace(
-        /\{@(?:atk|atkr) (mw,rw|m,r|mw|rw|ms|rs|m|r)\}/gu,
-        (_, mode: string) => `{@atk ${attackLabels[mode]}:}`,
-      )
-      .replace(/\{@hitYourSpellAttack(?: [^}]+)?\}/gu, spellAttack)
-  }
-  if (Array.isArray(entry))
-    return entry.map((row) => formatCompanionRuleEntry(row, spellAttackBonus))
-  if (!entry || typeof entry !== 'object') return entry
-  return Object.fromEntries(
-    Object.entries(entry).map(([key, value]) => [
-      key,
-      formatCompanionRuleEntry(value, spellAttackBonus),
-    ]),
-  )
 }

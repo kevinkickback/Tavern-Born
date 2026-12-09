@@ -1,3 +1,4 @@
+import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { CompanionCoverAssignment } from '@/lib/schema/companionCoverIds'
 import { MANUAL_COMPANION_TYPES } from '@/lib/schema/customCompanionSchema'
@@ -135,6 +136,20 @@ export function getCharacterCompanionRoster(
     managed: rows.filter((row) => row.kind !== 'reference'),
     printable: rows.filter((row) => row.creature !== undefined),
   }
+}
+
+export type RosterCompanion = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
+
+export function getCalculatedCompanionRoster(
+  calculation: CharacterCalculationContext,
+  character = calculation.character,
+) {
+  const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
+  return getCharacterCompanionRoster(
+    character,
+    catalogs?.classes ?? calculation.classChoices.classes,
+    catalogs,
+  )
 }
 
 export function updateCompanionDetails(

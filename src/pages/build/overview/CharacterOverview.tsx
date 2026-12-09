@@ -59,12 +59,11 @@ import { getInvocationCantripLabel } from '@/lib/character/classChoiceIdentity'
 import { effectiveDeclaredEntries } from '@/lib/character/classFeatureActivityView'
 import { removeManualExpertiseCommand } from '@/lib/character/commands/expertiseCommands'
 import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
-import { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
 import {
-  formatCompanionRuleEntry,
-  getCharacterCompanionStats,
-  getCompanionStatFacts,
-} from '@/lib/character/companionStats'
+  getCalculatedCompanionRoster,
+  type RosterCompanion,
+} from '@/lib/character/companionDetails'
+import { getCharacterCompanionStats, getCompanionStatFacts } from '@/lib/character/companionStats'
 import { hasManualExpertise } from '@/lib/character/expertiseOwnership'
 import {
   createOptionalClassFeatureActivity,
@@ -1187,7 +1186,6 @@ function OverviewResourcesPanel({
   )
 }
 
-type OverviewCompanion = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
 const companionPreviewStatLabels: Record<string, string> = {
   'Armor class': 'AC',
   Movement: 'Speed',
@@ -1198,14 +1196,14 @@ function OverviewCompanionsPanel({
   companions,
 }: {
   calculation: CharacterCalculationContext
-  companions: readonly OverviewCompanion[]
+  companions: readonly RosterCompanion[]
 }) {
   const lookup = useRecursiveLookup()
   const rows = useMemo(() => {
     const duplicates = duplicateNames(companions)
     return companions.map((companion) => {
       const stats = getCharacterCompanionStats(companion, calculation)
-      const { stat, spellAttackBonus } = stats
+      const { stat } = stats
       const { core, details } = getCompanionStatFacts(stats)
       const basicStats = core.filter(({ value }) => value)
       const abilities = stat?.abilities.filter(({ score }) => score != null) ?? []
@@ -1240,10 +1238,10 @@ function OverviewCompanionsPanel({
           type: 'entries',
           name: title,
           entries: [
-            ...intro.map((entry) => formatCompanionRuleEntry(entry, spellAttackBonus)),
+            ...intro,
             {
               type: 'list',
-              items: rules.map((entry) => formatCompanionRuleEntry(entry, spellAttackBonus)),
+              items: rules,
             },
           ],
         })
@@ -1302,14 +1300,7 @@ export function CharacterOverviewDetails({
   skillChecks: SkillsState
   sources: readonly { id: string; name: string; unavailable: boolean }[]
 }) {
-  const companions = useMemo(() => {
-    const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
-    return getCharacterCompanionRoster(
-      calculation.character,
-      catalogs?.classes ?? calculation.classChoices.classes,
-      catalogs,
-    ).managed
-  }, [calculation])
+  const companions = useMemo(() => getCalculatedCompanionRoster(calculation).managed, [calculation])
   const sourcesSection = (
     <>
       <h3 className="mb-2 overview-detail-heading">Content</h3>

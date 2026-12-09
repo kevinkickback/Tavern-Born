@@ -26,6 +26,8 @@ export interface TransientRulesPreview {
   anchor: HTMLElement | null
   anchorBounds: PreviewBounds
   descriptor: RulesPreviewDescriptor
+  // The initial trigger may leave the rolling chain before it unmounts.
+  origin?: RulesPreviewDescriptor
   placement: 'top-start' | 'right-start'
   position: PreviewPosition
   sourceElement: HTMLElement | null
@@ -75,19 +77,20 @@ export function rulesPreviewReducer(
     case 'open-child': {
       if (action.parentId === 'rules-preview-pinned') {
         const existingSlot = state.chain[0]
+        const preview = { ...action.preview, origin: state.pinned?.descriptor }
         return {
           ...state,
           chain: [
             existingSlot
               ? {
-                  ...action.preview,
+                  ...preview,
                   id: existingSlot.id,
                   anchor: null,
                   anchorBounds: existingSlot.anchorBounds,
                   position: existingSlot.position,
                   positionLocked: true,
                 }
-              : action.preview,
+              : preview,
           ],
         }
       }
@@ -95,6 +98,7 @@ export function rulesPreviewReducer(
       if (parentIndex < 0) return state
       const parent = {
         ...state.chain[parentIndex],
+        origin: state.chain[0]?.origin ?? state.chain[0]?.descriptor,
         parentId: null,
         anchor: null,
         positionLocked: true,
@@ -129,9 +133,13 @@ export function rulesPreviewReducer(
     case 'close-chain':
       return state.chain.length > 0 ? { ...state, chain: [] } : state
     case 'dismiss-descriptor': {
-      if (state.pinned?.descriptor === action.descriptor) return initialRulesPreviewState
-      const index = state.chain.findIndex((preview) => preview.descriptor === action.descriptor)
-      return index < 0 ? state : { ...state, chain: state.chain.slice(0, index) }
+      const pinned = state.pinned?.descriptor === action.descriptor ? null : state.pinned
+      const index =
+        state.chain[0]?.origin === action.descriptor
+          ? 0
+          : state.chain.findIndex((preview) => preview.descriptor === action.descriptor)
+      if (index < 0 && pinned === state.pinned) return state
+      return { pinned, chain: index < 0 ? state.chain : state.chain.slice(0, index) }
     }
     case 'close-from': {
       const index = state.chain.findIndex((preview) => preview.id === action.id)
@@ -139,7 +147,9 @@ export function rulesPreviewReducer(
     }
     case 'close-descendants': {
       if (action.parentId === 'rules-preview-pinned') {
-        return state.chain.length > 0 ? { ...state, chain: [] } : state
+        return state.pinned && state.chain[0]?.origin === state.pinned.descriptor
+          ? { ...state, chain: [] }
+          : state
       }
       const parentIndex = state.chain.findIndex((preview) => preview.id === action.parentId)
       if (parentIndex < 0 || parentIndex === state.chain.length - 1) return state
