@@ -74,6 +74,10 @@ function ruleLabel(section: CompanionRuleSection) {
   return section === 'actions' ? 'Action' : 'Trait'
 }
 
+function starterDescription(section: CompanionRuleSection) {
+  return `Describe what this ${ruleLabel(section).toLowerCase()} does.`
+}
+
 function sameRule(left: CompanionRuleEntry, right: CompanionRuleEntry) {
   return left.name === right.name && left.description === right.description
 }
@@ -143,7 +147,9 @@ export function CompanionRulesEditor({
     onSelect(key)
     requestAnimationFrame(() => {
       document.getElementById(`${id}-${key}-row`)?.scrollIntoView({ block: 'nearest' })
-      document.getElementById(`${id}-${key}-${focus}`)?.focus()
+      const target = document.getElementById(`${id}-${key}-${focus}`)
+      target?.focus()
+      if (focus === 'name' && target instanceof HTMLInputElement) target.select()
     })
   }
 
@@ -155,7 +161,13 @@ export function CompanionRulesEditor({
 
   function addRule(group: RuleGroup) {
     if (group.drafts.length >= MAX_COMPANION_RULES_PER_SECTION) return
-    const draft = { ...createCompanionRuleDraft(), isNew: true }
+    const draft = {
+      ...createCompanionRuleDraft({
+        name: `New ${ruleLabel(group.section).toLowerCase()}`,
+        description: starterDescription(group.section),
+      }),
+      isNew: true,
+    }
     group.onChangeDrafts([...group.drafts, draft])
     selectRow(draft.key, 'name')
   }
@@ -271,6 +283,7 @@ export function CompanionRulesEditor({
             const label = ruleLabel(group.section)
             const field = `${id}-${row.key}`
             const original = row.original
+            const description = row.entry.description.trim()
             const title = row.entry.name.trim() || `New ${label.toLowerCase()}`
             const options =
               active === row.key && (row.isNew || original)
@@ -390,9 +403,11 @@ export function CompanionRulesEditor({
                     id={`${field}-description`}
                     ref={(input) => {
                       input?.setCustomValidity(
-                        row.entry.description && !row.entry.description.trim()
-                          ? 'Enter a description.'
-                          : '',
+                        row.isNew && description === starterDescription(group.section)
+                          ? 'Replace the starter text with a description.'
+                          : row.entry.description && !description
+                            ? 'Enter a description.'
+                            : '',
                       )
                     }}
                     required

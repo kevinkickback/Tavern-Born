@@ -27,12 +27,14 @@ import type { CharacterCalculationContext } from '@/lib/calculations/characterCa
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
 import {
   getCompanionRows,
+  getManualCompanionRow,
   updateCompanionCover,
   updateCompanionDetails,
 } from '@/lib/character/companionDetails'
 import { getCompanionPreset, getCompanionPresetOptions } from '@/lib/character/companionPresets'
 import { type CompanionRuleSection, changePresetRule } from '@/lib/character/companionRules'
 import { getManualCompanionSaveTraining } from '@/lib/character/companionSavingThrows'
+import { getCharacterCompanionStats } from '@/lib/character/companionStats'
 import {
   initialManualStatDraft,
   manualStatDefaults,
@@ -54,10 +56,10 @@ import {
 } from '@/lib/schema/customCompanionSchema'
 import { useCharacterStore, validateCharacterData } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
-import type { Character, CompanionRuleEntry } from '@/types/character'
+import type { Character, CharacterCustomCompanion, CompanionRuleEntry } from '@/types/character'
 import { CompanionCoverOptions } from './CompanionCoverPicker'
 import { CompanionCoverPreview } from './CompanionCoverPreview'
-import { CompanionPresetStatistics } from './CompanionPresetStatistics'
+import { CompanionDetail } from './CompanionDetail'
 import {
   CompanionRulesEditor,
   createCompanionRuleDraft,
@@ -212,6 +214,7 @@ function CompanionSetupForm({
   const revealingInvalid = useRef(false)
   const { cover, transform, setTransform, selectCover, uploading, setUploading } =
     useCompanionCoverDraft(initialCover)
+  const [framingOpen, setFramingOpen] = useState(false)
   const automatic = companion && getDefaultCompanionCover(companion)
   const galleryDefault = automatic ? undefined : COMPANION_COVER_IDS[0]
   const selectedCover = cover ?? galleryDefault
@@ -264,6 +267,41 @@ function CompanionSetupForm({
   ]
     .filter(Boolean)
     .join(' · ')
+  const previewName = draftName || companion?.baseName || 'Unnamed companion'
+  const previewCompanion = getDetailsPreview()
+
+  function getDetailsPreview() {
+    if (active !== 'type') return
+    if (!supportsManual) {
+      return earnedProfile
+        ? { ...earnedProfile, name: previewName, notes: notes.trim() || undefined }
+        : companion
+    }
+    if (!manual && !type) return
+    return getManualCompanionRow(
+      buildManualDraft(manual?.id ?? 'preview', previewName),
+      character.originSystem,
+    )
+  }
+
+  function buildManualDraft(id: string, name: string): CharacterCustomCompanion {
+    return {
+      ...manual,
+      id,
+      name,
+      notes: notes.trim() || undefined,
+      size: currentSize,
+      companionType: type,
+      preset: presetId,
+      ...((statDraft !== initialStats ||
+        saveTraining !== initialSaveTraining ||
+        (manual?.statistics?.saves && presetId !== manual.preset)) &&
+        readManualStatDraft(statDraft, manual?.statistics, saveTraining)),
+      actions: serializeCompanionRules(actions, manual?.actions),
+      traits: serializeCompanionRules(traits, manual?.traits),
+      presetRuleEdits: currentRuleEdits,
+    }
+  }
 
   function selectType(next: SelectableManualCompanionType) {
     setType(next)
@@ -350,22 +388,9 @@ function CompanionSetupForm({
     }
     let newId: string | undefined
     if (supportsManual) {
-      const result = customCompanionSchema.safeParse({
-        ...manual,
-        id: manual?.id ?? crypto.randomUUID(),
-        name,
-        notes: notes.trim() || undefined,
-        size: currentSize,
-        companionType: type,
-        preset: presetId,
-        ...((statDraft !== initialStats ||
-          saveTraining !== initialSaveTraining ||
-          (manual?.statistics?.saves && presetId !== manual.preset)) &&
-          readManualStatDraft(statDraft, manual?.statistics, saveTraining)),
-        actions: serializeCompanionRules(actions, manual?.actions),
-        traits: serializeCompanionRules(traits, manual?.traits),
-        presetRuleEdits: currentRuleEdits,
-      })
+      const result = customCompanionSchema.safeParse(
+        buildManualDraft(manual?.id ?? crypto.randomUUID(), name),
+      )
       if (!result.success) {
         setError('Check the companion’s profile, statistics, actions, and traits.')
         return
@@ -539,33 +564,58 @@ function CompanionSetupForm({
                             </Select>
                           </div>
                         </div>
-                        <CompanionPresetStatistics creature={selectedPreset?.creature} />
                       </>
                     )}
                   </div>
                 )}
                 <section aria-label="Cover library" className="companion-add-library">
-                  <WorkspacePaneHeader
-                    title="Cover library"
-                    className="companion-add-pane-heading"
-                  />
-                  <CompanionCoverOptions
-                    automatic={automatic}
-                    selected={selectedCover}
-                    onChange={(next) => selectCover(next, automatic ?? galleryDefault)}
-                    onBusyChange={setUploading}
-                  />
+                  <WorkspacePaneHeader title="Cover library" className="companion-add-pane-heading">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={uploading || !(selectedCover ?? automatic)}
+                      aria-expanded={framingOpen}
+                      onClick={() => setFramingOpen(!framingOpen)}
+                    >
+                      {framingOpen ? 'Back to images' : 'Adjust cover'}
+                    </Button>
+                  </WorkspacePaneHeader>
+                  {framingOpen ? (
+                    <CompanionCoverPreview
+                      name={previewName}
+                      subtitle={subtitle}
+                      cover={selectedCover}
+                      automatic={automatic}
+                      transform={transform}
+                      uploading={uploading}
+                      onTransformChange={setTransform}
+                    />
+                  ) : (
+                    <CompanionCoverOptions
+                      automatic={automatic}
+                      selected={selectedCover}
+                      onChange={(next) => selectCover(next, automatic ?? galleryDefault)}
+                      onBusyChange={setUploading}
+                    />
+                  )}
                 </section>
               </div>
-              <CompanionCoverPreview
-                name={name.trim() || companion?.baseName || 'Unnamed companion'}
-                subtitle={subtitle}
-                cover={selectedCover}
-                automatic={automatic}
-                transform={transform}
-                uploading={uploading}
-                onTransformChange={setTransform}
-              />
+              <section aria-label="Details preview" className="companion-add-preview">
+                <WorkspacePaneHeader title="Details preview" />
+                <div className="companion-add-preview-body">
+                  {previewCompanion ? (
+                    <CompanionDetail
+                      companion={previewCompanion}
+                      stats={getCharacterCompanionStats(previewCompanion, calculation)}
+                    />
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      Choose a companion type to preview its sheet.
+                    </p>
+                  )}
+                </div>
+              </section>
             </div>
           )}
           {active === 'stats' && (

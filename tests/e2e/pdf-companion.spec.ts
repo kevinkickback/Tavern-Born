@@ -276,15 +276,15 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const preset = setup.getByRole('combobox', { name: 'Preset' })
   await expect(preset).toBeDisabled()
   await expect(setup.getByRole('combobox', { name: 'Companion type' })).toHaveText('Select a type')
-  const presetStats = setup.getByRole('region', { name: 'Preset statistics' })
-  const statsPlaceholder = presetStats.getByText('Choose a preset to preview its stats.')
+  const presetStats = setup.getByRole('region', { name: 'Details preview' })
+  const statsPlaceholder = presetStats.getByText('Choose a companion type to preview its sheet.')
   const coverLibrary = setup.getByRole('region', { name: 'Cover library' })
   const coverPreview = setup.getByRole('img', { name: 'Selected companion cover' })
   const previewFade = setup.locator('[data-slot="card-artwork-fade"]')
   const zoom = setup.getByRole('slider', { name: 'Zoom' })
   const horseThumbnail = coverLibrary.getByRole('button', { name: 'Horse', exact: true })
   await expect(horseThumbnail).toHaveAttribute('aria-pressed', 'true')
-  await expect(coverPreview).toHaveAttribute('src', /\/horse\.webp$/)
+  await expect(coverPreview).toHaveCount(0)
   await expect(setup.getByRole('button', { name: /Remove cover|Use default cover/ })).toHaveCount(0)
   const typeBounds = await setup.getByRole('combobox', { name: 'Companion type' }).boundingBox()
   const presetBounds = await preset.boundingBox()
@@ -292,7 +292,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   expect(Math.abs(typeBounds.y - presetBounds.y)).toBeLessThan(2)
   expect(presetBounds.x).toBeGreaterThan(typeBounds.x)
   await expect(statsPlaceholder).toBeVisible()
-  await expect(presetStats.locator('dd')).toHaveText(['—', '—', '—'])
+  await expect(presetStats.getByRole('article', { name: 'Companion sheet' })).toHaveCount(0)
   await page.screenshot({
     path: testInfo.outputPath('companion-setup-placeholder.png'),
     animations: 'disabled',
@@ -319,19 +319,17 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const setupBanner = setupHeader.locator('[data-slot="companion-header-banner"]')
   await expect(setupBanner).toBeVisible()
   await expect(setupBanner.locator('img')).toHaveAttribute('src', /\/horse\.webp$/)
-  await expect(presetStats.getByText('Armor Class').locator('..').locator('dd')).toHaveText('10')
+  await expect(presetStats.getByRole('heading', { name: 'Cinder', exact: true })).toBeVisible()
+  await expect(
+    presetStats.getByText('Armor class', { exact: true }).locator('..').locator('dd'),
+  ).toHaveText('10')
   await expect(presetStats).toContainText('60 ft.')
-  await expect(presetStats).not.toContainText(/Riding Horse|SRD/)
-  await presetStats.getByRole('button', { name: 'Hooves', exact: true }).hover()
-  const hoovesPreview = page.getByRole('dialog', { name: 'Hooves preview', exact: true })
-  await expect(hoovesPreview).toContainText('2d4 + 3')
-  await expect(hoovesPreview).not.toContainText('{@damage')
-  await addName.hover()
-  await expect(hoovesPreview).toBeHidden()
+  await expect(presetStats).toContainText('Hooves')
+  await expect(presetStats).toContainText('2d4 + 3')
+  await expect(presetStats).not.toContainText('{@damage')
   await expect(statsPlaceholder).toBeHidden()
   expect(await setup.boundingBox()).toEqual(initialSetupBounds)
   expect(await presetStats.boundingBox()).toEqual(initialStatsBounds)
-  await expect(coverPreview).toHaveAttribute('src', /\/horse\.webp$/)
   await expect(coverLibrary.getByRole('button', { name: 'Automatic' })).toHaveCount(0)
   for (const [name, cover] of [
     ['Cat', 'cat'],
@@ -375,6 +373,16 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   if (!shortPreviewPane || !shortWizardFooter) throw new Error('Expected the shorter modal panes')
   expect(shortPreviewPane.y + shortPreviewPane.height).toBeCloseTo(shortWizardFooter.y, 0)
   await page.setViewportSize({ width: 1440, height: 1040 })
+  await expect(coverLibrary.getByRole('button', { name: 'Horse', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect.poll(() => setup.boundingBox()).toEqual(initialSetupBounds)
+  await page.screenshot({
+    path: testInfo.outputPath('companion-setup.png'),
+    animations: 'disabled',
+  })
+  await coverLibrary.getByRole('button', { name: 'Adjust cover' }).click()
   await expect(coverPreview).toHaveAttribute('src', /\/horse\.webp$/)
   await expect(previewFade).toHaveCSS('transform', 'matrix(-1, 0, 0, 1, 0, 0)')
   expect(
@@ -382,21 +390,13 @@ test('keeps companion rosters character-specific and prints saved edits in both 
       .locator(':scope > *')
       .evaluateAll((layers) => layers.map((layer) => getComputedStyle(layer).backgroundImage)),
   ).toEqual(characterGradients)
-  await expect(coverLibrary.getByRole('button', { name: 'Horse', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
-  await expect.poll(() => setup.boundingBox()).toEqual(initialSetupBounds)
   await expect(setup.getByText('Mount · Manual', { exact: true })).toBeVisible()
   await zoom.press('ArrowRight')
   await expect(coverPreview).toHaveCSS('transform', 'matrix(1.05, 0, 0, 1.05, 0, 0)')
   await setup.getByRole('button', { name: 'Reset view' }).click()
   await expect(zoom).toHaveAttribute('aria-valuenow', '100')
-  await page.screenshot({
-    path: testInfo.outputPath('companion-setup.png'),
-    animations: 'disabled',
-  })
   await zoom.press('ArrowRight')
+  await coverLibrary.getByRole('button', { name: 'Back to images' }).click()
   const typeHeaderHeight = await setupHeader.evaluate((element) => element.clientHeight)
   await nextStep('Stats', setup)
   expect(await setupHeader.evaluate((element) => element.clientHeight)).toBe(typeHeaderHeight)
@@ -415,6 +415,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await creationAc.fill('13')
   const back = setup.getByRole('button', { name: 'Back', exact: true })
   await back.click()
+  await expect(
+    presetStats.getByText('Armor class', { exact: true }).locator('..').locator('dd'),
+  ).toHaveText('13')
   await setup.getByRole('combobox', { name: 'Companion type' }).click()
   await page.getByRole('option', { name: 'Familiar', exact: true }).click()
   await expect(setupCaption).toHaveText('Cinder · Familiar')
@@ -423,15 +426,22 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await page.getByRole('option', { name: 'Cat', exact: true }).click()
   await preset.click()
   await page.getByRole('option', { name: 'No preset', exact: true }).click()
-  await expect(statsPlaceholder).toBeVisible()
+  await expect(presetStats.getByRole('heading', { name: 'Cinder', exact: true })).toBeVisible()
+  await expect(
+    presetStats.getByText('Armor class', { exact: true }).locator('..').locator('dd'),
+  ).toHaveText('13')
+  await expect(presetStats.getByText('Hooves', { exact: true })).toHaveCount(0)
   await expect(addName).toHaveValue('Cinder')
-  await expect(coverPreview).toHaveAttribute('src', /\/horse\.webp$/)
-  await expect(zoom).toHaveAttribute('aria-valuenow', '105')
   await page.setViewportSize({ width: 520, height: 760 })
   const compactGallery = await measureGallery()
   expect(compactGallery.height).toBeGreaterThanOrEqual(compactGallery.tileHeight)
-  expect(compactGallery.content).toBeGreaterThan(compactGallery.height)
   expect(compactGallery.rowGap).toBeGreaterThanOrEqual(0)
+  const lastCover = coverLibrary.getByRole('button', { name: 'Armored guard', exact: true })
+  await lastCover.scrollIntoViewIfNeeded()
+  await expect(lastCover).toBeInViewport()
+  await coverLibrary.getByRole('button', { name: 'Adjust cover' }).click()
+  await expect(coverPreview).toHaveAttribute('src', /\/horse\.webp$/)
+  await expect(zoom).toHaveAttribute('aria-valuenow', '105')
   await coverPreview.scrollIntoViewIfNeeded()
   await expect(coverPreview).toBeInViewport()
   await setup.getByRole('button', { name: 'Cancel' }).click()
@@ -460,6 +470,11 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(coverPicker.getByRole('region', { name: 'Cover library' })).toBeVisible()
   await expect(editNotes).toHaveCount(0)
   await editName.fill('Temporary name')
+  await expect(
+    coverPicker
+      .getByRole('region', { name: 'Details preview' })
+      .getByRole('heading', { name: 'Temporary name', exact: true }),
+  ).toBeVisible()
   await coverPicker.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(editCard('Beast of the Land')).toBeFocused()
   await expect(sheet.getByRole('heading', { name: 'Beast of the Land', exact: true })).toBeVisible()
@@ -512,13 +527,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await page.getByRole('option', { name: 'Owl', exact: true }).click()
   await expect(setup.getByLabel('Name', { exact: true })).toHaveValue('Sable')
   await expect(presetStats).toContainText('Flyby')
-  await presetStats.getByRole('button', { name: 'Keen Hearing and Sight', exact: true }).hover()
-  const keenPreview = page.getByRole('dialog', {
-    name: 'Keen Hearing and Sight preview',
-    exact: true,
-  })
-  await expect(keenPreview.getByRole('button', { name: 'Perception', exact: true })).toBeVisible()
-  await keenPreview.getByRole('button', { name: 'Perception', exact: true }).hover()
+  await presetStats.getByRole('button', { name: 'Perception', exact: true }).hover()
   await expect(page.getByRole('dialog', { name: 'Perception preview', exact: true })).toBeVisible()
   await addName.hover()
   const coverInput = setup.locator('input[type="file"]')
@@ -533,6 +542,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     mimeType: 'image/png',
     buffer: tinyCover,
   })
+  await coverLibrary.getByRole('button', { name: 'Adjust cover' }).click()
   await expect(coverPreview).toHaveAttribute('src', /^data:image\/jpeg;base64,/)
   await zoom.press('ArrowRight')
   await setup.getByRole('slider', { name: 'Pan X' }).press('ArrowRight')
@@ -552,14 +562,18 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   ).toHaveValue(talonsTag)
   await setup.getByRole('button', { name: 'Add action' }).click()
   const dustCloud = setup.getByRole('group', { name: /^Custom action/ })
-  await expect(dustCloud.getByRole('textbox', { name: 'Action name' })).toBeFocused()
-  await dustCloud.getByRole('textbox', { name: 'Action name' }).fill('Dust Cloud')
+  const dustName = dustCloud.getByRole('textbox', { name: 'Action name' })
+  await expect(dustName).toBeFocused()
+  await expect(dustName).toHaveValue('New action')
   const livePreview = dustCloud.getByRole('region', { name: 'Rule preview' })
   const dustDescription = dustCloud.getByRole('textbox', { name: 'Description' })
   await expect(livePreview).toBeVisible()
-  await expect(
-    livePreview.getByText('The preview appears when you enter a description.'),
-  ).toBeVisible()
+  await expect(dustDescription).toHaveValue('Describe what this action does.')
+  await expect(livePreview).toContainText('New action')
+  await expect(livePreview).toContainText('Describe what this action does.')
+  await setup.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(dustDescription).toBeFocused()
+  await dustName.fill('Dust Cloud')
   await dustDescription.fill('The target is {@condition blinded}.')
   await expect(livePreview.getByRole('button', { name: 'blinded', exact: true })).toBeVisible()
   await dustDescription.fill('   ')
@@ -652,6 +666,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     path: testInfo.outputPath('companion-edit-profile.png'),
     animations: 'disabled',
   })
+  await coverPicker.getByRole('button', { name: 'Adjust cover' }).click()
   await expect(coverPicker.getByRole('img', { name: 'Selected companion cover' })).toHaveAttribute(
     'src',
     /^data:image\/jpeg;base64,/,
@@ -762,6 +777,13 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const traitsTab = rulesRail.getByRole('tab', { name: 'Traits', exact: true })
   const actionsPanel = rulesRail.getByRole('region', { name: 'Actions', exact: true })
   const traitsPanel = rulesRail.getByRole('region', { name: 'Traits', exact: true })
+  const actionRow = actionsPanel.getByRole('button', { name: /^Talons.*Owl preset/ })
+  const addActionRow = actionsPanel.getByRole('button', { name: 'Add action', exact: true })
+  const rowHeight = await actionRow.evaluate((row) => row.getBoundingClientRect().height)
+  expect(await addActionRow.evaluate((row) => row.getBoundingClientRect().height)).toBeCloseTo(
+    rowHeight,
+    0,
+  )
   await expect(rulesRail.getByRole('combobox')).toHaveCount(0)
   const editedTalons = coverPicker.getByRole('group', { name: 'Preset action: Talons' })
   const inheritedActionPreset = editedTalons.getByRole('combobox', { name: 'Action preset' })
@@ -851,7 +873,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   expect(
     await actionsPanel.getByRole('list').evaluate((list) => list.scrollHeight > list.clientHeight),
   ).toBe(true)
-  await coverPicker.getByRole('button', { name: 'Remove action', exact: true }).click()
+  await coverPicker.getByRole('button', { name: 'Remove New action', exact: true }).click()
   await traitsTab.click()
   await traitsPanel.getByRole('button', { name: /^Pack Tactics.*Copied from Wolf/ }).press('Enter')
   await expect(
@@ -1185,6 +1207,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await page.setViewportSize({ width: 1440, height: 1040 })
   await expect(page.getByRole('button', { name: 'Save character', exact: true })).toBeDisabled()
   await editCard('River Wren').press('Enter')
+  await coverPicker.getByRole('button', { name: 'Adjust cover' }).click()
   await expect(coverPicker.getByRole('img', { name: 'Selected companion cover' })).toHaveAttribute(
     'src',
     /\/horse\.webp$/,

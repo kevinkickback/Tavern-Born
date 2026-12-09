@@ -2,7 +2,12 @@ import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { CompanionCoverAssignment } from '@/lib/schema/companionCoverIds'
 import { MANUAL_COMPANION_TYPES } from '@/lib/schema/customCompanionSchema'
 import type { Class5e } from '@/types/5etools'
-import type { Character, CharacterCompanionDetails } from '@/types/character'
+import type {
+  Character,
+  CharacterCompanionDetails,
+  CharacterCustomCompanion,
+  OriginSystem,
+} from '@/types/character'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
 import { getClassChoiceOptionKey, getFeatureOwnerKey } from './classChoiceIdentity'
 import { getCompanionPreset } from './companionPresets'
@@ -55,43 +60,44 @@ export function getCompanionRows(
 }
 
 /** A manual entry is independent of player-character class rules. */
-function getCustomCompanionRows(character: Pick<Character, 'customCompanions' | 'originSystem'>) {
-  return (character.customCompanions ?? []).map((custom) => {
-    const preset = custom.preset ? getCompanionPreset(custom.preset) : undefined
-    const base = preset?.creature
-    const stats = applyManualCompanionStats(
-      {
-        ...base,
-        name: base?.name ?? custom.name,
-        source: base?.source ?? 'Custom companion',
-        size: [custom.size],
-        type: custom.creatureType ?? base?.type,
-        ...(custom.armorClass != null && { ac: [custom.armorClass] }),
-        ...(custom.maxHp != null && { hp: { ...base?.hp, average: custom.maxHp } }),
-        ...(custom.walkingSpeed != null && {
-          speed: { ...base?.speed, walk: custom.walkingSpeed },
-        }),
-      },
-      custom,
-    )
-    const creature = applyManualCompanionRules(stats, custom)
-    return {
-      kind: 'manual' as const,
-      id: `custom:${custom.id}`,
-      name: custom.name,
-      notes: custom.notes,
-      baseName: creature.name,
-      source: preset?.sourceLabel ?? creature.source,
-      creature,
-      custom,
-      currentHp: custom.statistics?.currentHp ?? creature.hp?.average,
-      temporaryHp: custom.statistics?.temporaryHp ?? 0,
-      ruleset:
-        custom.statistics?.ruleset ??
-        (preset ? (preset.id.startsWith('2014:') ? '2014' : '2024') : character.originSystem),
-      manualCompanionType: MANUAL_COMPANION_TYPES[custom.companionType ?? 'custom'],
-    }
-  })
+export function getManualCompanionRow(
+  custom: CharacterCustomCompanion,
+  originSystem: OriginSystem,
+) {
+  const preset = custom.preset ? getCompanionPreset(custom.preset) : undefined
+  const base = preset?.creature
+  const stats = applyManualCompanionStats(
+    {
+      ...base,
+      name: base?.name ?? custom.name,
+      source: base?.source ?? 'Custom companion',
+      size: [custom.size],
+      type: custom.creatureType ?? base?.type,
+      ...(custom.armorClass != null && { ac: [custom.armorClass] }),
+      ...(custom.maxHp != null && { hp: { ...base?.hp, average: custom.maxHp } }),
+      ...(custom.walkingSpeed != null && {
+        speed: { ...base?.speed, walk: custom.walkingSpeed },
+      }),
+    },
+    custom,
+  )
+  const creature = applyManualCompanionRules(stats, custom)
+  return {
+    kind: 'manual' as const,
+    id: `custom:${custom.id}`,
+    name: custom.name,
+    notes: custom.notes,
+    baseName: creature.name,
+    source: preset?.sourceLabel ?? creature.source,
+    creature,
+    custom,
+    currentHp: custom.statistics?.currentHp ?? creature.hp?.average,
+    temporaryHp: custom.statistics?.temporaryHp ?? 0,
+    ruleset:
+      custom.statistics?.ruleset ??
+      (preset ? (preset.id.startsWith('2014:') ? '2014' : '2024') : originSystem),
+    manualCompanionType: MANUAL_COMPANION_TYPES[custom.companionType ?? 'custom'],
+  }
 }
 
 /** Project the current character once for management and for the printable supplements. */
@@ -118,7 +124,9 @@ export function getCharacterCompanionRoster(
   const rows = [
     ...getCompanionRows(character, classes, catalogs, { includeUnavailableAdoptions: true }),
     ...grants,
-    ...getCustomCompanionRows(character),
+    ...(character.customCompanions ?? []).map((custom) =>
+      getManualCompanionRow(custom, character.originSystem),
+    ),
   ]
   return {
     managed: rows.filter((row) => row.kind !== 'reference'),
