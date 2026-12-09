@@ -760,7 +760,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     'Replace the starter text with a description.',
   )
   const tagHelp = dustCloud.getByText('Tag help', { exact: true })
-  await tagHelp.click()
+  await expect(tagHelp.locator('..')).toHaveAttribute('open', '')
   await dustCloud.getByRole('button', { name: /Condition.*prone/ }).click()
   await expect(dustDescription).toBeFocused()
   await expect(dustDescription).not.toHaveAttribute('aria-invalid', 'true')
@@ -773,6 +773,35 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(dustDescription).toBeFocused()
   await expect(dustDescription).toHaveValue('The target is {@condition prone|PHB}.')
   await expect(livePreview.getByRole('button', { name: 'prone', exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 1440, height: 1100 })
+  const descriptionBounds = await dustDescription.boundingBox()
+  const helpBounds = await tagHelp.locator('..').boundingBox()
+  const previewBox = await livePreview.boundingBox()
+  if (!descriptionBounds || !helpBounds || !previewBox) throw new Error('Missing rule editor')
+  expect(descriptionBounds.height).toBeGreaterThan(140)
+  const helpGap = previewBox.y - helpBounds.y - helpBounds.height
+  expect(helpGap).toBeGreaterThanOrEqual(0)
+  expect(helpGap).toBeLessThanOrEqual(16)
+  const previewLines = await livePreview.evaluate((node) => {
+    const style = getComputedStyle(node)
+    const heading = node.querySelector('h5')!
+    const headingGap =
+      heading.nextElementSibling!.getBoundingClientRect().top -
+      heading.getBoundingClientRect().bottom
+    const available =
+      node.clientHeight -
+      parseFloat(style.paddingTop) -
+      parseFloat(style.paddingBottom) -
+      heading.getBoundingClientRect().height -
+      headingGap
+    return available / parseFloat(style.lineHeight) - 1
+  })
+  expect(previewLines).toBeCloseTo(4, 1)
+  await dustDescription.fill('The companion scatters a cloud of dust.\n\n'.repeat(12))
+  await expect
+    .poll(() => livePreview.evaluate((node) => node.scrollHeight > node.clientHeight))
+    .toBe(true)
+  await dustDescription.fill('The target is {@condition prone|PHB}.')
   const footer = setup.locator('[data-slot="dialog-footer"]')
   const previewBounds = await livePreview.boundingBox()
   const footerBounds = await footer.boundingBox()
@@ -783,7 +812,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   expect(previewInset).toBeLessThanOrEqual(24)
   await tagHelp.scrollIntoViewIfNeeded()
   await page.screenshot({ path: testInfo.outputPath('companion-tags.png'), animations: 'disabled' })
+  await page.setViewportSize({ width: 1440, height: 1040 })
   await tagHelp.click()
+  await expect(tagHelp.locator('..')).not.toHaveAttribute('open', '')
   await dustDescription.fill('   ')
   await expect(
     livePreview.getByText('The preview appears when you enter a description.'),
@@ -998,16 +1029,16 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   )
   await expect(rulesRail.getByRole('combobox')).toHaveCount(0)
   const editedTalons = coverPicker.getByRole('group', { name: 'Preset action: Talons' })
-  const inheritedActionPreset = editedTalons.getByRole('combobox', { name: 'Action preset' })
-  await expect(inheritedActionPreset).toHaveText('Talons · Owl')
-  await inheritedActionPreset.click()
-  await page.getByRole('option', { name: 'Multiattack · Scout', exact: true }).click()
+  const inheritedActionTemplate = editedTalons.getByRole('combobox', { name: 'Action template' })
+  await expect(inheritedActionTemplate).toHaveText('Talons')
+  await inheritedActionTemplate.click()
+  await page.getByRole('option', { name: 'Multiattack', exact: true }).click()
   await expect(editedTalons.getByRole('textbox', { name: 'Action name' })).toHaveValue(
     'Multiattack',
   )
   await expect(actionsPanel.getByText('Edited from Owl preset', { exact: true })).toBeVisible()
-  await inheritedActionPreset.click()
-  await page.getByRole('option', { name: 'Talons · Owl', exact: true }).click()
+  await inheritedActionTemplate.click()
+  await page.getByRole('option', { name: 'Talons', exact: true }).click()
   await expect(editedTalons.getByRole('textbox', { name: 'Description' })).toHaveValue(talonsTag)
   await editedTalons.getByRole('textbox', { name: 'Action name' }).fill('Hooked Talons')
   await expect(actionsPanel.getByText('Edited from Owl preset', { exact: true })).toBeVisible()
@@ -1025,8 +1056,10 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const inheritedTrait = coverPicker.getByRole('group', {
     name: 'Preset trait: Keen Hearing and Sight',
   })
-  await inheritedTrait.getByRole('combobox', { name: 'Trait preset' }).click()
-  await page.getByRole('option', { name: 'Pack Tactics · Wolf', exact: true }).click()
+  const inheritedTraitTemplate = inheritedTrait.getByRole('combobox', { name: 'Trait template' })
+  await expect(inheritedTraitTemplate).toHaveText('Keen Hearing and Sight · Owl')
+  await inheritedTraitTemplate.click()
+  await page.getByRole('option', { name: 'Pack Tactics', exact: true }).click()
   await expect(
     coverPicker
       .getByRole('region', { name: 'Rule preview' })
@@ -1043,7 +1076,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     .getByRole('textbox', { name: 'Action name' })
   await expect(actionName).toHaveValue('Dust Cloud')
   await actionName.fill('Dust Burst')
-  await expect(coverPicker.getByRole('combobox', { name: 'Action preset' })).toHaveCount(0)
+  await expect(coverPicker.getByRole('combobox', { name: 'Action template' })).toHaveCount(0)
   await traitsTab.click()
   await traitsPanel.getByRole('button', { name: 'Add trait' }).click()
   const watchful = coverPicker.getByRole('group', { name: /^Custom trait/ })
@@ -1056,17 +1089,20 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await actionsTab.click()
   await actionsPanel.getByRole('button', { name: 'Add action', exact: true }).click()
   const actionsEditor = coverPicker.getByRole('tabpanel', { name: 'Actions', exact: true })
-  await actionsEditor.getByRole('combobox', { name: 'Action preset' }).click()
+  await actionsEditor.getByRole('combobox', { name: 'Action template' }).click()
   await expect(page.getByRole('option', { name: /SRD/ })).toHaveCount(0)
-  await page.getByRole('option', { name: 'Multiattack · Scout', exact: true }).click()
+  await page.getByRole('option', { name: 'Multiattack', exact: true }).click()
   await expect(actionName).toHaveValue('Multiattack')
   await traitsTab.click()
   await traitsPanel.getByRole('button', { name: 'Add trait', exact: true }).click()
   const traitsEditor = coverPicker.getByRole('tabpanel', { name: 'Traits', exact: true })
-  await traitsEditor.getByRole('combobox', { name: 'Trait preset' }).click()
-  await page.getByRole('option', { name: 'Pack Tactics · Wolf', exact: true }).click()
-  await expect(traitsEditor.getByRole('combobox', { name: 'Trait preset' })).toHaveText(
-    'Pack Tactics · Wolf',
+  await traitsEditor.getByRole('combobox', { name: 'Trait template' }).click()
+  await expect(
+    page.getByRole('option', { name: 'Keen Hearing and Sight · Owl', exact: true }),
+  ).toBeVisible()
+  await page.getByRole('option', { name: 'Pack Tactics', exact: true }).click()
+  await expect(traitsEditor.getByRole('combobox', { name: 'Trait template' })).toHaveText(
+    'Pack Tactics',
   )
   await expect(watchful.getByRole('textbox', { name: 'Trait name' })).toHaveValue('Pack Tactics')
   const packTactics = coverPicker.getByRole('region', { name: 'Rule preview' })
@@ -1089,16 +1125,31 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   ).toBe(true)
   await coverPicker.getByRole('button', { name: 'Remove New action', exact: true }).click()
   await traitsTab.click()
-  await traitsPanel.getByRole('button', { name: /^Pack Tactics.*Copied from Wolf/ }).press('Enter')
+  await traitsPanel.getByRole('button', { name: /^Pack Tactics.*From template/ }).press('Enter')
   const packName = coverPicker.getByRole('textbox', { name: 'Trait name' })
   await expect(packName).toBeFocused()
   await expect(packName).toHaveValue('Pack Tactics')
+  await expect(coverPicker.getByRole('combobox', { name: 'Trait template' })).toBeInViewport()
   await expect(coverPicker.getByRole('button', { name: 'Done', exact: true })).toBeInViewport()
   await page.screenshot({
     path: testInfo.outputPath('companion-rules-compact.png'),
     animations: 'disabled',
   })
+  await packTactics.scrollIntoViewIfNeeded()
+  await expect(packTactics).toBeInViewport()
   await page.setViewportSize({ width: 1440, height: 1040 })
+  for (const { tab, label, template } of [
+    { tab: 'Bonus actions', label: 'Bonus action', template: 'Nimble Escape' },
+    { tab: 'Reactions', label: 'Reaction', template: 'Parry' },
+  ]) {
+    await rulesRail.getByRole('tab', { name: tab, exact: true }).click()
+    await rulesRail.getByRole('button', { name: `Add ${label.toLowerCase()}`, exact: true }).click()
+    await coverPicker.getByRole('combobox', { name: `${label} template`, exact: true }).click()
+    await page.getByRole('option', { name: template, exact: true }).click()
+    await expect(
+      coverPicker.getByRole('textbox', { name: `${label} name`, exact: true }),
+    ).toHaveValue(template)
+  }
   await finishEdit('Pebble')
   await expect(roster.getByRole('button', { name: 'Pebble Pet', exact: true })).toBeVisible()
   await expect(sheet.getByRole('heading', { name: 'Pebble', exact: true })).toBeVisible()
@@ -1160,6 +1211,8 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const savedRules = imported.customCompanions?.[0]?.rules
   expect(savedRules?.actions?.added?.[0]?.name).toBe('Dust Burst')
   expect(savedRules?.traits?.added?.[0]?.name).toBe('Watchful')
+  expect(savedRules?.bonusActions?.added?.[0]?.name).toBe('Nimble Escape')
+  expect(savedRules?.reactions?.added?.[0]?.name).toBe('Parry')
   expect(savedRules?.actions?.edits).toEqual([
     {
       originalName: 'Talons',

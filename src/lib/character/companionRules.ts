@@ -2,7 +2,8 @@ import { getCreatureSpellcastingRules } from '@/lib/5etools/creatureStatBlock'
 import { getFeatureSourceDigest } from '@/lib/5etools/featureSourceAudit'
 import { SPELL_TAG_DEFAULT_SOURCE } from '@/lib/calculations/spellIdentity'
 import { renderEntriesToText } from '@/lib/entryText'
-import type { CompanionPresetId, CompanionPresetKind } from '@/lib/schema/companionPresetIds'
+import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
+import type { CompanionPresetKind } from '@/lib/schema/companionPresetIds'
 import {
   type CompanionRuleSection,
   companionRuleFields,
@@ -236,37 +237,117 @@ export function applyCompanionRuleOverrides(
   return result
 }
 
-const ruleExamples = {
+type StandardRuleTemplate = CompanionRuleEntry | { kind: CompanionPresetKind; name: string }
+
+const standardRuleTemplates: Partial<
+  Record<CompanionRuleSection, readonly StandardRuleTemplate[]>
+> = {
   actions: [
-    ['scout', 'Multiattack'],
-    ['wolf', 'Bite'],
-    ['guard', 'Spear'],
-    ['owl', 'Talons'],
+    { kind: 'scout', name: 'Multiattack' },
+    { kind: 'wolf', name: 'Bite' },
+    { kind: 'guard', name: 'Spear' },
+    { kind: 'owl', name: 'Talons' },
+    { kind: 'commoner', name: 'Club' },
+    { kind: 'riding-horse', name: 'Hooves' },
   ],
   traits: [
-    ['wolf', 'Pack Tactics'],
-    ['owl', 'Flyby'],
+    { kind: 'wolf', name: 'Pack Tactics' },
+    { kind: 'owl', name: 'Flyby' },
+    { kind: 'mule', name: 'Beast of Burden' },
+    { kind: 'raven', name: 'Mimicry' },
+    { name: 'Amphibious', description: 'The creature can breathe air and water.' },
+    {
+      name: 'Spider Climb',
+      description:
+        'The creature can climb difficult surfaces, including upside down on ceilings, without making an ability check.',
+    },
   ],
-} as const satisfies Partial<
-  Record<CompanionRuleSection, ReadonlyArray<readonly [CompanionPresetKind, string]>>
->
+  bonusActions: [
+    { name: 'Dash', description: 'The creature takes the Dash action.' },
+    { name: 'Disengage', description: 'The creature takes the Disengage action.' },
+    { name: 'Help', description: 'The creature takes the Help action.' },
+    { name: 'Hide', description: 'The creature takes the Hide action.' },
+    {
+      name: 'Nimble Escape',
+      description: 'The creature takes the Disengage or Hide action.',
+    },
+    {
+      name: 'Second Wind',
+      description:
+        'The creature regains {@dice 1d10} hit points. It can use this bonus action once per short or long rest.',
+    },
+  ],
+  reactions: [
+    {
+      name: 'Opportunity Attack',
+      description:
+        'When a hostile creature it can see moves out of its reach, the creature makes one melee attack against it just before it leaves.',
+    },
+    {
+      name: 'Parry',
+      description:
+        'When a melee attack would hit the creature, it adds 2 to its AC against that attack if it can see the attacker and is wielding a melee weapon.',
+    },
+    {
+      name: 'Uncanny Dodge',
+      description:
+        'When an attacker the creature can see hits it with an attack, the creature halves the damage it takes from that attack.',
+    },
+    {
+      name: 'Counterattack',
+      description:
+        'When a creature within reach misses it with a melee attack, the creature makes one melee attack against that attacker.',
+    },
+    {
+      name: 'Protective Intercept',
+      description:
+        'When an ally within 5 feet is hit by an attack the creature can see, the creature reduces the damage the ally takes by {@dice 1d6}.',
+    },
+    {
+      name: 'Shield',
+      description:
+        'When the creature is hit by an attack or targeted by Magic Missile, it casts the Shield spell.',
+    },
+  ],
+}
 
-export function companionRuleInsertOptions(edition: OriginSystem, section: CompanionRuleSection) {
-  const examples = section === 'actions' || section === 'traits' ? ruleExamples[section] : []
-  return examples.flatMap(([kind, name]) => {
-    const id: CompanionPresetId = `${edition}:${kind}`
-    const { creature } = getCompanionPreset(id)
-    const original = creature[companionRuleFields[section]]?.find((rule) => rule.name === name)
-    const entry = original && readPresetRule(original)
-    return entry
-      ? [
-          {
-            key: `${id}:${name}`,
-            label: `${name} · ${creature.name}`,
-            creatureName: creature.name,
-            entry,
-          },
-        ]
-      : []
+type CompanionRuleTemplate = {
+  key: string
+  label: string
+  entry: CompanionRuleEntry
+  creatureName?: string
+}
+
+export function companionRuleTemplates(
+  edition: OriginSystem,
+  section: CompanionRuleSection,
+  creature?: Creature5e,
+): CompanionRuleTemplate[] {
+  const templates = (standardRuleTemplates[section] ?? []).flatMap((template) => {
+    const { name } = template
+    if ('description' in template)
+      return [{ key: `standard:${name}`, label: name, entry: template }]
+
+    const preset = getCompanionPreset(`${edition}:${template.kind}`)
+    const rule = preset.creature[companionRuleFields[section]]?.find((rule) => rule.name === name)
+    const entry = rule && readPresetRule(rule)
+    return entry ? [{ key: `standard:${name}`, label: name, entry }] : []
   })
+  if (!creature) return templates
+
+  const usedNames = new Set(templates.map(({ entry }) => normalizeOwnerIdentity(entry.name)))
+  const inherited = editablePresetRules(creature, section).flatMap(({ original, entry }) => {
+    const name = normalizeOwnerIdentity(entry.name)
+    if (usedNames.has(name)) return []
+    usedNames.add(name)
+    return [
+      {
+        key: JSON.stringify([creature.name, creature.source, original.name, original.sourceKey]),
+        label: `${entry.name} · ${creature.name}`,
+        creatureName: creature.name,
+        entry,
+      },
+    ]
+  })
+  return [...templates, ...inherited]
 }

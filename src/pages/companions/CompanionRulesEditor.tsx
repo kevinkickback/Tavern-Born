@@ -17,7 +17,7 @@ import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { scaleClassicCompanionEntries } from '@/lib/calculations/classicCompanion'
 import {
   type CompanionRuleSection,
-  companionRuleInsertOptions,
+  companionRuleTemplates,
   editablePresetRules,
 } from '@/lib/character/companionRules'
 import { type CompanionOwnerRules, resolveCompanionOwnerRule } from '@/lib/character/companionStats'
@@ -33,7 +33,7 @@ import { toast } from '@/store/notificationToast'
 import type { Creature5e } from '@/types/5etools'
 import type { CompanionRuleEntry, OriginSystem } from '@/types/character'
 
-type CopiedRuleSource = { key: string; creatureName: string }
+type CopiedRuleSource = { key: string; creatureName?: string }
 
 export type CompanionRuleDraft = CompanionRuleEntry & {
   key: string
@@ -141,7 +141,7 @@ function RuleTagHelp({
   ] as const
 
   return (
-    <details className="companion-rule-tag-help">
+    <details className="companion-rule-tag-help" open>
       <summary>Tag help</summary>
       <div>
         <p>Click an example to insert it at the cursor and edit its value as needed.</p>
@@ -267,7 +267,8 @@ export function CompanionRulesEditor({
   function originLabel(row: RuleRow) {
     if (row.original)
       return `${isEditedPresetRule(row) ? 'Edited from ' : ''}${creature?.name} ${presetId ? 'preset' : 'source'}`
-    return row.copiedFrom ? `Copied from ${row.copiedFrom.creatureName}` : 'Custom'
+    if (row.copiedFrom?.creatureName) return `Copied from ${row.copiedFrom.creatureName}`
+    return row.copiedFrom ? 'From template' : 'Custom'
   }
 
   function addRule(group: RuleGroup) {
@@ -318,10 +319,10 @@ export function CompanionRulesEditor({
     })
   }
 
-  function applyRulePreset(
+  function applyRuleTemplate(
     group: RuleGroup,
     row: RuleRow,
-    option: ReturnType<typeof companionRuleInsertOptions>[number],
+    option: ReturnType<typeof companionRuleTemplates>[number],
   ) {
     if (row.original) {
       changeRule(group, row, option.entry)
@@ -466,18 +467,8 @@ export function CompanionRulesEditor({
               const description = row.entry.description.trim()
               const options =
                 active === row.key && (row.isNew || original)
-                  ? companionRuleInsertOptions(edition, group.section)
+                  ? companionRuleTemplates(edition, group.section, creature)
                   : []
-              if (active === row.key && original) {
-                const duplicate = options.findIndex(({ entry }) => sameRule(original, entry))
-                if (duplicate >= 0) options.splice(duplicate, 1)
-                options.unshift({
-                  key: 'original',
-                  label: `${original.name} · ${creature?.name ?? 'Original preset'}`,
-                  creatureName: creature?.name ?? '',
-                  entry: original,
-                })
-              }
               const selectedOption = options.find(({ key, entry }) =>
                 original ? sameRule(row.entry, entry) : key === row.copiedFrom?.key,
               )
@@ -490,8 +481,8 @@ export function CompanionRulesEditor({
                   className="companion-rule-inspector"
                 >
                   <legend className="sr-only">
-                    {row.original
-                      ? `Preset ${label.toLowerCase()}: ${row.original.name}`
+                    {original
+                      ? `Preset ${label.toLowerCase()}: ${original.name}`
                       : `Custom ${label.toLowerCase()}`}
                   </legend>
                   {active === row.key && (
@@ -543,21 +534,21 @@ export function CompanionRulesEditor({
                       />
                     </div>
                     {options.length > 0 && (
-                      <div className="companion-stat-control companion-rule-preset">
-                        <Label htmlFor={`${field}-preset`}>{label} preset</Label>
+                      <div className="companion-stat-control companion-rule-template">
+                        <Label htmlFor={`${field}-template`}>{label} template</Label>
                         <Select
                           value={selectedOption?.key ?? ''}
                           onValueChange={(key) => {
                             const example = options.find((item) => item.key === key)
-                            if (example) applyRulePreset(group, row, example)
+                            if (example) applyRuleTemplate(group, row, example)
                           }}
                         >
-                          <SelectTrigger id={`${field}-preset`} className="w-full">
-                            <SelectValue placeholder="Choose a preset" />
+                          <SelectTrigger id={`${field}-template`} className="w-full">
+                            <SelectValue placeholder="Choose a template" />
                           </SelectTrigger>
-                          <SelectContent>
+                          <SelectContent className="companion-rule-template-menu">
                             {options.map(({ key, label: title }) => (
-                              <SelectItem value={key} key={key}>
+                              <SelectItem value={key} key={key} className="wrap-anywhere">
                                 {title}
                               </SelectItem>
                             ))}
@@ -566,7 +557,7 @@ export function CompanionRulesEditor({
                       </div>
                     )}
                   </div>
-                  <div className="companion-stat-control">
+                  <div className="companion-stat-control companion-rule-description">
                     <Label htmlFor={`${field}-description`}>Description</Label>
                     <Textarea
                       id={`${field}-description`}
@@ -581,7 +572,7 @@ export function CompanionRulesEditor({
                       }}
                       required
                       {...fieldError(`${field}-description`)}
-                      rows={4}
+                      rows={5}
                       maxLength={COMPANION_RULE_DESCRIPTION_MAX_LENGTH}
                       value={row.entry.description}
                       onChange={(event) =>

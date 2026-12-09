@@ -340,14 +340,22 @@
     @apply flex min-h-0 min-w-0 flex-col;
   }
 
+  .companion-rule-panel > .companion-inspector-body {
+    @apply pb-2.5;
+  }
+
   @media (max-width: 819px) and (min-height: 610px) {
     .companion-rule-layout {
       block-size: 100%;
       grid-template-rows: auto minmax(0, 1fr);
     }
 
+    .companion-rule-panel:not([hidden]) {
+      @apply overflow-y-auto;
+    }
+
     .companion-rule-panel > .companion-inspector-body {
-      @apply min-h-0 overflow-y-auto;
+      @apply flex-auto;
     }
   }
 
@@ -398,12 +406,32 @@
     @apply grid gap-3;
   }
 
-  .companion-rule-preset {
+  .companion-rule-template {
     @apply max-w-xs;
+
+    [data-slot="select-value"] {
+      @apply block min-w-0 truncate;
+    }
+  }
+
+  .companion-rule-template-menu {
+    max-inline-size: min(28rem, var(--radix-select-content-available-width));
   }
 
   .companion-rule-inspector {
-    @apply m-0 min-w-0 space-y-4 p-0;
+    @apply m-0 min-w-0 p-0;
+
+    &:not([hidden]) {
+      @apply flex h-full flex-col gap-3;
+    }
+  }
+
+  .companion-rule-description {
+    @apply flex flex-1 flex-col;
+
+    textarea {
+      @apply min-h-24 flex-1;
+    }
   }
 
   .companion-rule-tools {
@@ -411,8 +439,9 @@
   }
 
   .companion-rule-preview {
-    @apply mx-4 mb-4 min-h-24 shrink-0 space-y-2 overflow-y-auto border-s-2 border-primary bg-primary/10 p-4 text-sm wrap-anywhere sm:mx-6;
-    max-block-size: min(13rem, 28vh);
+    @apply mx-4 mb-4 shrink-0 space-y-2 overflow-y-auto border-s-2 border-primary bg-primary/10 p-4 text-sm wrap-anywhere sm:mx-6;
+    /* The rule name takes one line above the four description lines. */
+    block-size: calc(5lh + 3.5rem);
   }
 
   .companion-rule-tag-help {

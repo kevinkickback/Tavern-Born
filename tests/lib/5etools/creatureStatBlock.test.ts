@@ -1,12 +1,68 @@
 import { describe, expect, test } from 'vitest'
 import { buildCreatureChoiceSummary, buildCreatureStatBlock } from '@/lib/5etools/creatureStatBlock'
 import { getFeatureSourceDigest } from '@/lib/5etools/featureSourceAudit'
+import { getCompanionPreset } from '@/lib/character/companionPresets'
 import {
   applyCompanionRuleOverrides,
   changeEarnedCompanionRule,
+  companionRuleTemplates,
   editablePresetRules,
 } from '@/lib/character/companionRules'
 import type { Creature5e } from '@/types/5etools'
+
+describe('companion rule templates', () => {
+  test.each([
+    '2014',
+    '2024',
+  ] as const)('offers six source-free templates per section in %s', (edition) => {
+    for (const section of ['actions', 'traits', 'bonusActions', 'reactions'] as const) {
+      const templates = companionRuleTemplates(edition, section)
+      expect(templates).toHaveLength(6)
+      expect(new Set(templates.map(({ key }) => key)).size).toBe(6)
+      for (const { label, entry } of templates) {
+        expect(label).toBe(entry.name)
+        expect(entry.description).not.toBe('')
+      }
+    }
+  })
+
+  test('includes only unique inherited names in the matching section and retains their prose', () => {
+    const wolf = getCompanionPreset('2014:wolf').creature
+    const traits = companionRuleTemplates('2014', 'traits', wolf)
+    expect(
+      traits.filter(({ entry }) => entry.name === 'Pack Tactics').map(({ label }) => label),
+    ).toEqual(['Pack Tactics'])
+    expect(traits).toContainEqual(
+      expect.objectContaining({
+        label: 'Keen Hearing and Smell · Wolf',
+        entry: expect.objectContaining({
+          description: expect.stringMatching(/Wisdom.*Perception/),
+        }),
+      }),
+    )
+
+    const creature: Creature5e = {
+      name: 'Sentinel',
+      source: 'TEST',
+      bonus: [{ name: 'Quick Step', entries: ['The sentinel moves 10 feet.'] }],
+      reaction: [
+        { name: 'parry', entries: ['The sentinel adds 4 to its armor class.'] },
+        { name: 'Warning Snap', entries: ['The sentinel snaps at the attacker.'] },
+      ],
+    }
+    expect(
+      companionRuleTemplates('2024', 'bonusActions', creature).map(({ label }) => label),
+    ).toContain('Quick Step · Sentinel')
+    const reactions = companionRuleTemplates('2024', 'reactions', creature)
+    expect(reactions.map(({ label }) => label)).not.toContain('parry · Sentinel')
+    expect(reactions).toContainEqual(
+      expect.objectContaining({
+        label: 'Warning Snap · Sentinel',
+        entry: { name: 'Warning Snap', description: 'The sentinel snaps at the attacker.' },
+      }),
+    )
+  })
+})
 
 describe('buildCreatureStatBlock', () => {
   test('adapts classic 5etools creature fields into stat-block sections', () => {
