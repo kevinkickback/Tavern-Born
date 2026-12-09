@@ -127,6 +127,10 @@
     @apply gap-0 bg-workspace-detail p-0;
   }
 
+  .companion-preview-focus:focus-visible {
+    @apply outline-2 -outline-offset-2 outline-ring;
+  }
+
   .companion-edit-form,
   .companion-edit-body {
     @apply min-h-0 flex-1;

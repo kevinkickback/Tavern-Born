@@ -38,11 +38,9 @@ export function ImageUploadTile({
         <Upload className="h-5 w-5" aria-hidden />
         <span className="text-xs leading-tight">{label}</span>
       </button>
-      {busy && (
-        <span role="status" className="sr-only">
-          Uploading image
-        </span>
-      )}
+      <span role="status" aria-atomic="true" className="sr-only">
+        {busy ? 'Uploading image' : ''}
+      </span>
       <input
         ref={input}
         type="file"

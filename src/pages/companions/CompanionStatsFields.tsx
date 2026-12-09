@@ -6,7 +6,7 @@ import {
   ShieldCheck,
   Sword,
 } from '@phosphor-icons/react'
-import type { ReactNode } from 'react'
+import type { AriaAttributes, ReactNode } from 'react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -52,6 +52,8 @@ export function CompanionStatsFields({
   draft,
   defaults,
   onChange,
+  fieldError,
+  onFieldChange,
   source,
   saveTraining,
   onSaveTrainingChange,
@@ -67,6 +69,8 @@ export function CompanionStatsFields({
   draft: CompanionStatDraft
   defaults: CompanionStatDraft
   onChange: (draft: CompanionStatDraft) => void
+  fieldError: (id: string) => AriaAttributes
+  onFieldChange: (id: string) => void
   source?: Creature5e
   saveTraining: CompanionSaveTraining
   onSaveTrainingChange: (training: CompanionSaveTraining) => void
@@ -110,7 +114,8 @@ export function CompanionStatsFields({
                 aria-label={`Reset ${accessibleLabel ?? label}`}
                 onClick={() => {
                   onChange({ ...draft, [field]: undefined })
-                  document.getElementById(inputId)?.focus()
+                  onFieldChange(inputId)
+                  requestAnimationFrame(() => document.getElementById(inputId)?.focus())
                 }}
               >
                 Reset
@@ -134,6 +139,7 @@ export function CompanionStatsFields({
           value={value(field)}
           placeholder={placeholder}
           aria-label={accessibleLabel}
+          {...fieldError(inputId)}
           onChange={(event) => change(field, event.target.value)}
         />
       </div>
@@ -249,7 +255,7 @@ export function CompanionStatsFields({
                     <div className="companion-stat-training">
                       <Checkbox
                         id={saveId}
-                        aria-label={`${title} saving throw proficiency`}
+                        aria-label={`Proficient in ${title} saving throws`}
                         checked={save.proficient}
                         onCheckedChange={(checked) =>
                           onSaveTrainingChange(

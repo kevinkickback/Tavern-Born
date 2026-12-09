@@ -1,6 +1,6 @@
 import { PencilSimple, Plus } from '@phosphor-icons/react'
 import { type FormEvent, type Ref, type RefObject, useId, useRef, useState } from 'react'
-import { WizardNavigation } from '@/components/character/wizard/WizardNavigation'
+import { WizardNavigation, WizardStepStatus } from '@/components/character/wizard/WizardNavigation'
 import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
 import { Button } from '@/components/ui/button'
 import {
@@ -247,7 +247,8 @@ function CompanionSetupForm({
   const [step, setStep] = useState(1)
   const [statsSection, setStatsSection] = useState<CompanionStatSection>('core')
   const [selectedRule, setSelectedRule] = useState<string>()
-  const [error, setError] = useState('')
+  const [error, setError] = useState<{ message: string; fieldId?: string }>()
+  const errorId = `${id}-error`
   const body = useRef<HTMLDivElement>(null)
   const revealingInvalid = useRef(false)
   const { cover, transform, setTransform, selectCover, uploading, setUploading } =
@@ -376,10 +377,12 @@ function CompanionSetupForm({
     setSize(undefined)
     setStatDraft({ currentHp: statDraft.currentHp, temporaryHp: statDraft.temporaryHp })
     setSaveTraining({})
+    setError(undefined)
   }
 
   function selectType(next: SelectableManualCompanionType) {
     setType(next)
+    clearFieldError(`${id}-type`)
     if (
       creating &&
       !getCompanionPresetOptions(character.originSystem, next).some(({ id }) => id === presetId)
@@ -415,7 +418,7 @@ function CompanionSetupForm({
 
   function goToStep(next: number) {
     setStep(next)
-    setError('')
+    setError(undefined)
     requestAnimationFrame(() => {
       if (body.current) body.current.scrollTop = 0
       body.current
@@ -424,22 +427,33 @@ function CompanionSetupForm({
     })
   }
 
+  function reportFieldError(fieldId: string, message: string) {
+    setError({ fieldId, message })
+    requestAnimationFrame(() => document.getElementById(fieldId)?.focus())
+  }
+
+  function fieldError(fieldId: string) {
+    return error?.fieldId === fieldId ? { 'aria-invalid': true, 'aria-describedby': errorId } : {}
+  }
+
+  function clearFieldError(fieldId: string) {
+    setError((previous) => (previous?.fieldId === fieldId ? undefined : previous))
+  }
+
   function revealInvalidField(event: FormEvent<HTMLFormElement>) {
     const input = event.target
     if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement)) return
-    const panel = input.closest<HTMLElement>('[hidden][data-companion-panel]')?.dataset
-      .companionPanel
-    if (!panel) return
+    if (!input.id) return
     event.preventDefault()
     if (revealingInvalid.current) return
     revealingInvalid.current = true
-    if (active === 'stats') setStatsSection(panel as CompanionStatSection)
-    else if (active === 'rules') setSelectedRule(panel)
+    const panel = input.closest<HTMLElement>('[hidden][data-companion-panel]')?.dataset
+      .companionPanel
+    if (panel && active === 'stats') setStatsSection(panel as CompanionStatSection)
+    else if (panel && active === 'rules') setSelectedRule(panel)
+    reportFieldError(input.id, input.validationMessage)
     requestAnimationFrame(() => {
       revealingInvalid.current = false
-      if (!input.isConnected || input.closest('[hidden]')) return
-      input.focus()
-      input.reportValidity()
     })
   }
 
@@ -447,11 +461,11 @@ function CompanionSetupForm({
     event.preventDefault()
     if (uploading) return
     if (active === 'type' && supportsManual && !name.trim()) {
-      setError('Enter a name for your companion.')
+      reportFieldError(`${id}-name`, 'Enter a name for your companion.')
       return
     }
     if (active === 'type' && creating && !type) {
-      setError('Select a companion type.')
+      reportFieldError(`${id}-type`, 'Select a companion type.')
       return
     }
     if (step < steps.length) {
@@ -482,9 +496,10 @@ function CompanionSetupForm({
       onClose()
       if (newId) onCreated?.(newId)
     } catch (failure) {
-      setError(
-        failure instanceof Error ? failure.message : 'The companion changes couldn’t be applied.',
-      )
+      setError({
+        message:
+          failure instanceof Error ? failure.message : 'The companion changes couldn’t be applied.',
+      })
     }
   }
 
@@ -541,7 +556,14 @@ function CompanionSetupForm({
             : 'Create a manual companion for this character.'}
         </DialogDescription>
       </DialogHeader>
-      <form className="companion-edit-form" onSubmit={submit} onInvalidCapture={revealInvalidField}>
+      <form
+        className="companion-edit-form"
+        onSubmit={submit}
+        onInvalidCapture={revealInvalidField}
+        onChange={(event) => {
+          if (event.target instanceof HTMLElement) clearFieldError(event.target.id)
+        }}
+      >
         <div ref={body} className="companion-edit-body">
           {active === 'type' && (
             <div className="companion-add-layout">
@@ -558,6 +580,7 @@ function CompanionSetupForm({
                         placeholder={earnedProfile?.baseName}
                         value={name}
                         onChange={(event) => setName(event.target.value)}
+                        {...fieldError(`${id}-name`)}
                       />
                     </div>
                     {supportsManual && (
@@ -567,6 +590,8 @@ function CompanionSetupForm({
                             id={`${id}-type`}
                             value={type}
                             onChange={selectType}
+                            required={creating}
+                            errorId={fieldError(`${id}-type`)['aria-describedby']}
                           />
                           <div className="min-w-0 space-y-2">
                             <Label htmlFor={`${id}-preset`}>Preset</Label>
@@ -608,33 +633,41 @@ function CompanionSetupForm({
                       variant="outline"
                       disabled={uploading || !(selectedCover ?? automatic)}
                       aria-expanded={framingOpen}
+                      aria-controls={`${id}-cover-controls`}
                       onClick={() => setFramingOpen(!framingOpen)}
                     >
                       {framingOpen ? 'Back to images' : 'Adjust cover'}
                     </Button>
                   </WorkspacePaneHeader>
-                  {framingOpen ? (
-                    <CompanionCoverPreview
-                      name={previewName}
-                      subtitle={subtitle}
-                      cover={selectedCover}
-                      automatic={automatic}
-                      transform={transform}
-                      uploading={uploading}
-                      onTransformChange={setTransform}
-                    />
-                  ) : (
-                    <CompanionCoverOptions
-                      automatic={automatic}
-                      selected={selectedCover}
-                      onChange={(next) => selectCover(next, automatic ?? galleryDefault)}
-                      onBusyChange={setUploading}
-                    />
-                  )}
+                  <div id={`${id}-cover-controls`} className="flex min-h-0 flex-1 flex-col">
+                    {framingOpen ? (
+                      <CompanionCoverPreview
+                        name={previewName}
+                        subtitle={subtitle}
+                        cover={selectedCover}
+                        automatic={automatic}
+                        transform={transform}
+                        uploading={uploading}
+                        onTransformChange={setTransform}
+                      />
+                    ) : (
+                      <CompanionCoverOptions
+                        automatic={automatic}
+                        selected={selectedCover}
+                        onChange={(next) => selectCover(next, automatic ?? galleryDefault)}
+                        onBusyChange={setUploading}
+                      />
+                    )}
+                  </div>
                 </section>
               </div>
-              <section aria-label="Details preview" className="companion-add-preview">
-                <div className="companion-add-preview-body">
+              <div className="companion-add-preview">
+                <section
+                  aria-label="Details preview"
+                  // biome-ignore lint/a11y/noNoninteractiveTabindex: Scrollable companion details also need keyboard access.
+                  tabIndex={0}
+                  className="companion-add-preview-body companion-preview-focus"
+                >
                   <WorkspacePaneHeader
                     title="Details preview"
                     className="companion-add-pane-heading"
@@ -645,8 +678,8 @@ function CompanionSetupForm({
                       stats={getCharacterCompanionStats(previewCompanion, calculation)}
                     />
                   )}
-                </div>
-              </section>
+                </section>
+              </div>
             </div>
           )}
           {active === 'stats' && (
@@ -662,11 +695,16 @@ function CompanionSetupForm({
                 ...(inheritedFlight !== undefined && { 'movement.fly': inheritedFlight }),
               }}
               onChange={setStatDraft}
+              fieldError={fieldError}
+              onFieldChange={clearFieldError}
               source={baseline}
               saveTraining={saveTraining}
               onSaveTrainingChange={setSaveTraining}
               section={statsSection}
-              onSectionChange={setStatsSection}
+              onSectionChange={(section) => {
+                setStatsSection(section)
+                setError(undefined)
+              }}
               notes={notesControl}
               earned={
                 earnedStats?.ownerRules && {
@@ -692,7 +730,12 @@ function CompanionSetupForm({
               owner={earnedStats?.ownerRules}
               classic={classicCompanion}
               selectedKey={selectedRule}
-              onSelect={setSelectedRule}
+              onSelect={(selection) => {
+                setSelectedRule(selection)
+                setError(undefined)
+              }}
+              fieldError={fieldError}
+              onFieldChange={clearFieldError}
               groups={ruleSections.map((section) => ({
                 section,
                 changes: earnedProfile
@@ -709,20 +752,28 @@ function CompanionSetupForm({
           )}
         </div>
         {error && (
-          <p role="alert" className="companion-add-error">
-            {error}
+          <p id={errorId} role="alert" className="companion-add-error">
+            {error.message}
           </p>
         )}
         <DialogFooter className="companion-edit-footer">
           {steps.length > 1 && (
-            <WizardNavigation
-              steps={steps}
-              label="Companion editing progress"
-              currentStep={step}
-              completedThrough={step - 1}
-              onRevisit={goToStep}
-              isPending={uploading}
-            />
+            <div className="min-w-0 max-w-full">
+              <WizardStepStatus
+                currentStep={step}
+                totalSteps={steps.length}
+                label={steps[step - 1].label}
+                className="sr-only"
+              />
+              <WizardNavigation
+                steps={steps}
+                label="Companion editing progress"
+                currentStep={step}
+                completedThrough={step - 1}
+                onRevisit={goToStep}
+                isPending={uploading}
+              />
+            </div>
           )}
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" onClick={onClose}>

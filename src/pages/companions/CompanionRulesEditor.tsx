@@ -1,5 +1,5 @@
 import { CaretRight, Plus, Sparkle, Sword, Trash } from '@phosphor-icons/react'
-import { useId } from 'react'
+import { type AriaAttributes, useId } from 'react'
 import { GameContent } from '@/components/editor/GameContent'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -180,7 +180,12 @@ function CompanionRulePreview({
       classic && owner ? scaleClassicCompanionEntries(paragraphs, owner.proficiency) : paragraphs,
   }
   return (
-    <section className="companion-rule-preview" aria-label="Rule preview">
+    <section
+      className="companion-rule-preview companion-preview-focus"
+      aria-label="Rule preview"
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: The scrollable rule preview needs keyboard access.
+      tabIndex={0}
+    >
       <h5 className="companion-inspector-overline">Preview</h5>
       {entry?.description.trim() ? (
         <GameContent entry={owner ? resolveCompanionOwnerRule(raw, owner) : raw} />
@@ -199,6 +204,8 @@ export function CompanionRulesEditor({
   groups,
   selectedKey,
   onSelect,
+  fieldError,
+  onFieldChange,
   onChangePreset,
   owner,
   classic,
@@ -212,6 +219,8 @@ export function CompanionRulesEditor({
   groups: RuleGroup[]
   selectedKey: string | undefined
   onSelect: (key: string | undefined) => void
+  fieldError: (id: string) => AriaAttributes
+  onFieldChange: (id: string) => void
   onChangePreset: (
     section: CompanionRuleSection,
     original: CompanionRuleEntry,
@@ -271,7 +280,14 @@ export function CompanionRulesEditor({
     selectRow(draft.key, 'name', true)
   }
 
+  function clearChangedRuleErrors(row: RuleRow, replacement: CompanionRuleEntry) {
+    if (row.entry.name !== replacement.name) onFieldChange(`${id}-${row.key}-name`)
+    if (row.entry.description !== replacement.description)
+      onFieldChange(`${id}-${row.key}-description`)
+  }
+
   function changeRule(group: RuleGroup, row: RuleRow, replacement: CompanionRuleEntry | null) {
+    if (replacement) clearChangedRuleErrors(row, replacement)
     if (row.original) onChangePreset(group.section, row.original, replacement)
     else if (replacement) {
       group.onChangeDrafts(
@@ -309,6 +325,7 @@ export function CompanionRulesEditor({
       return
     }
     const { key, creatureName, entry } = option
+    clearChangedRuleErrors(row, entry)
     group.onChangeDrafts(
       group.drafts.map((draft) =>
         draft.key === row.key ? { ...draft, ...entry, copiedFrom: { key, creatureName } } : draft,
@@ -424,7 +441,7 @@ export function CompanionRulesEditor({
           value={group.section}
           forceMount
           hidden={activeGroup.section !== group.section}
-          className="companion-rule-panel"
+          className="companion-rule-panel companion-preview-focus"
         >
           <div className="companion-inspector-body flex-1">
             {!group.rows.length && (
@@ -505,6 +522,7 @@ export function CompanionRulesEditor({
                           )
                         }}
                         required
+                        {...fieldError(`${field}-name`)}
                         maxLength={COMPANION_RULE_NAME_MAX_LENGTH}
                         value={row.entry.name}
                         onChange={(event) =>
@@ -550,6 +568,7 @@ export function CompanionRulesEditor({
                         )
                       }}
                       required
+                      {...fieldError(`${field}-description`)}
                       rows={4}
                       maxLength={COMPANION_RULE_DESCRIPTION_MAX_LENGTH}
                       value={row.entry.description}

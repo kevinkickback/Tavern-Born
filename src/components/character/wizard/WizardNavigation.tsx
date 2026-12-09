@@ -2,6 +2,25 @@ import { Check } from '@phosphor-icons/react'
 import { useEffect, useRef } from 'react'
 import { cn } from '@/lib/utils'
 
+export function WizardStepStatus({
+  currentStep,
+  totalSteps,
+  label,
+  className,
+}: {
+  currentStep: number
+  totalSteps: number
+  label?: string
+  className?: string
+}) {
+  return (
+    <p role="status" aria-atomic="true" className={className}>
+      Step {currentStep} of {totalSteps}
+      {label && <span className="sr-only">. {label}</span>}
+    </p>
+  )
+}
+
 interface WizardNavigationProps {
   steps: readonly { id: string; label: string }[]
   label?: string

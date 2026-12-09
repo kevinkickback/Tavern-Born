@@ -359,6 +359,10 @@ body:has([data-notification-center]) [data-sonner-toaster] {
     width: 95vw !important;
     height: 92vh !important;
     max-height: 61.25rem !important;
+
+    > [data-slot="dialog-close"] {
+      @apply top-3 right-3 z-20 flex size-8 items-center justify-center border border-border bg-workspace-pane;
+    }
   }
 
   @container (min-width: 21rem) {

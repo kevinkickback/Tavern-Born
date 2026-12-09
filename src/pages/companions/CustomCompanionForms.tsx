@@ -41,10 +41,14 @@ export function CompanionTypeField({
   id,
   value,
   onChange,
+  required,
+  errorId,
 }: {
   id: string
   value?: ManualCompanionType
   onChange: (value: SelectableManualCompanionType) => void
+  required?: boolean
+  errorId?: string
 }) {
   return (
     <div className="space-y-2">
@@ -53,7 +57,13 @@ export function CompanionTypeField({
         value={getSelectableManualCompanionType(value) ?? ''}
         onValueChange={(type) => onChange(type as SelectableManualCompanionType)}
       >
-        <SelectTrigger id={id} className="w-full">
+        <SelectTrigger
+          id={id}
+          className="w-full"
+          aria-required={required}
+          aria-invalid={!!errorId}
+          aria-describedby={errorId}
+        >
           <SelectValue placeholder="Select a type" />
         </SelectTrigger>
         <SelectContent>

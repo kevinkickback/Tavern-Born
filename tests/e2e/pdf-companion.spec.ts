@@ -267,6 +267,23 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(setup.getByLabel('Name', { exact: true })).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(setup.getByRole('combobox', { name: 'Companion type' })).toBeFocused()
+  const stepStatus = setup.getByRole('status').filter({ hasText: 'Step' })
+  await expect(stepStatus).toHaveText('Step 1 of 3. Type')
+  const addName = setup.getByLabel('Name', { exact: true })
+  const companionType = setup.getByRole('combobox', { name: 'Companion type' })
+  const next = setup.getByRole('button', { name: 'Next', exact: true })
+  await next.press('Enter')
+  await expect(addName).toBeFocused()
+  await expect(addName).toHaveAttribute('aria-invalid', 'true')
+  await addName.fill('Cinder')
+  await next.press('Enter')
+  await expect(companionType).toBeFocused()
+  await expect(companionType).toHaveAttribute('aria-required', 'true')
+  await expect(companionType).toHaveAccessibleDescription('Select a companion type.')
+  await page.keyboard.press('Escape')
+  await expect(addCompanion).toBeFocused()
+  await addCompanion.press('Enter')
+  await expect(setup.getByRole('heading', { name: 'Add companion' })).toBeFocused()
   await expect(setup.getByRole('heading', { name: 'Type', exact: true })).toHaveCount(0)
   await expect(setup.getByRole('combobox', { name: 'Size' })).toHaveCount(0)
   await expect(setup.getByRole('textbox', { name: 'Notes' })).toHaveCount(0)
@@ -331,7 +348,6 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     'Warhorse',
   ])
   await page.getByRole('option', { name: 'Riding Horse', exact: true }).click()
-  const addName = setup.getByLabel('Name', { exact: true })
   await expect(addName).toHaveValue('')
   await addName.fill('Cinder')
   const setupHeader = setup.locator('[data-slot="dialog-header"]')
@@ -514,8 +530,22 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await nextStep('Stats')
   const earnedAC = coverPicker.getByRole('spinbutton', { name: 'Armor Class', exact: true })
   await expect(earnedAC).toHaveValue('15')
-  await earnedAC.fill('17')
-  await coverPicker.getByRole('button', { name: 'Reset Armor Class', exact: true }).click()
+  await earnedAC.fill('-1')
+  await coverPicker.getByRole('button', { name: 'Next', exact: true }).press('Enter')
+  await expect(earnedAC).toBeFocused()
+  await expect(earnedAC).toHaveAttribute('aria-invalid', 'true')
+  await earnedAC.evaluate((element) => {
+    element.addEventListener(
+      'focus',
+      () => {
+        element.dataset.invalidWhenFocused = element.getAttribute('aria-invalid') ?? 'unset'
+      },
+      { once: true },
+    )
+  })
+  await coverPicker.getByRole('button', { name: 'Reset Armor Class', exact: true }).press('Enter')
+  await expect(earnedAC).toBeFocused()
+  await expect(earnedAC).toHaveAttribute('data-invalid-when-focused', 'unset')
   await expect(earnedAC).toHaveValue('15')
   await statSection('Defenses & notes').click()
   await editNotes.fill('Waits by the old oak.')
@@ -589,6 +619,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const previewCardBounds = await coverPreview.locator('../..').boundingBox()
   await nextStep('Stats', setup)
   await nextStep('Actions & Traits', setup)
+  await expect(stepStatus).toHaveText('Step 3 of 3. Actions & Traits')
   expect(await setupHeader.evaluate((element) => element.clientHeight)).toBe(typeHeaderHeight)
   await expect(setupBanner.locator('img')).toHaveAttribute('src', /^data:image\/jpeg;base64,/)
   const talonsTag = '{@atk mw} {@hit 3} to hit, reach 5 ft., one target. {@h}1 slashing damage.'
@@ -610,13 +641,19 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(livePreview).toContainText('Describe what this action does.')
   await setup.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(dustDescription).toBeFocused()
+  await expect(dustDescription).toHaveAccessibleDescription(
+    'Replace the starter text with a description.',
+  )
+  const tagHelp = dustCloud.getByText('Tag help', { exact: true })
+  await tagHelp.click()
+  await dustCloud.getByRole('button', { name: /Condition.*prone/ }).click()
+  await expect(dustDescription).toBeFocused()
+  await expect(dustDescription).not.toHaveAttribute('aria-invalid', 'true')
   await dustName.fill('Dust Cloud')
   await dustDescription.fill('The target is blinded.')
   await dustDescription.evaluate((input) => {
     if (input instanceof HTMLTextAreaElement) input.setSelectionRange(14, 21)
   })
-  const tagHelp = dustCloud.getByText('Tag help', { exact: true })
-  await tagHelp.click()
   await dustCloud.getByRole('button', { name: /Condition.*prone/ }).click()
   await expect(dustDescription).toBeFocused()
   await expect(dustDescription).toHaveValue('The target is {@condition prone|PHB}.')
@@ -643,9 +680,11 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     'true',
   )
   await expect(dustCloud.getByRole('textbox', { name: 'Description' })).toBeFocused()
+  await expect(dustDescription).toHaveAccessibleDescription('Enter a description.')
   await dustCloud
     .getByRole('textbox', { name: 'Description' })
     .fill('Scatters dust with a flap of its wings.')
+  await expect(dustDescription).not.toHaveAttribute('aria-invalid', 'true')
   await setup.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(setup).toBeHidden()
   await expect(addCompanion).toBeFocused()
@@ -758,7 +797,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(dexterity.getByRole('spinbutton', { name: 'Dexterity score' })).toHaveValue('13')
   const dexteritySave = dexterity.getByLabel('Dexterity save', { exact: true })
   const trainedDexterity = dexterity.getByRole('checkbox', {
-    name: 'Dexterity saving throw proficiency',
+    name: 'Proficient in Dexterity saving throws',
   })
   await expect(dexteritySave).toHaveText('+1', { useInnerText: true })
   await dexterity.getByRole('spinbutton', { name: 'Dexterity score' }).fill('14')
