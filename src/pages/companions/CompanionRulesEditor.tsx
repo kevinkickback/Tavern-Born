@@ -233,7 +233,7 @@ export function CompanionRulesEditor({
     rows: [
       ...editablePresetRules(creature, group.section, group.changes).map((row) => ({
         ...row,
-        key: `${group.section}-${presetId}-${encodeURIComponent(row.original.name)}`,
+        key: `${group.section}-${presetId}-${encodeURIComponent(row.original.name)}-${row.original.sourceKey ?? ''}`,
       })),
       ...group.drafts.map((entry) => ({
         key: entry.key,

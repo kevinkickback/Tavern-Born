@@ -67,6 +67,14 @@ export function isEarnedCompanionCoverKey(value: string): boolean {
   if (key.length === 4) {
     return key[0] === 'grant' && key.slice(1).every(isNonemptyString)
   }
+  if (key.length === 3 && key[0] === 'profile') {
+    return (
+      isNonemptyString(key[1]) &&
+      Array.isArray(key[2]) &&
+      key[2].length === 4 &&
+      key[2].every((part) => typeof part === 'string')
+    )
+  }
   const [choiceId, owner, option] = key
   return (
     key.length === 3 &&
@@ -76,6 +84,10 @@ export function isEarnedCompanionCoverKey(value: string): boolean {
     owner.every((part) => typeof part === 'string') &&
     isNonemptyString(option)
   )
+}
+
+export function isCompanionProfileKey(value: string) {
+  return value.startsWith('["profile",') && isEarnedCompanionCoverKey(value)
 }
 
 function isNonemptyString(value: unknown): value is string {

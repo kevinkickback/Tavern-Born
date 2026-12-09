@@ -23,6 +23,12 @@ export interface CompanionStatsSource {
   classicRangerLevel?: number
   flyMatchesWalk?: boolean
   overrides?: EarnedCompanionOverrides
+  casting?: {
+    spellAttackBonus: number | null
+    spellSaveDC: number | null
+  }
+  spellLevelBond?: number
+  explicitSkillTotals?: Readonly<Record<string, number | null | undefined>>
 }
 
 export interface CompanionOwnerRules {
@@ -52,6 +58,11 @@ export function resolveCompanionOwnerRule(entry: unknown, owner: CompanionOwnerR
       .replace(
         /\{@hit ([+-]?\d+)\}\s+(?:plus|\+)\s+PB\b/giu,
         (_, base: string) => `{@hit ${Number(base) + owner.proficiency}}`,
+      )
+      .replace(
+        /\{@hit ([+-]?\d+)\}\s+plus your (strength|dexterity|constitution|intelligence|wisdom|charisma) modifier\b/giu,
+        (_, base: string, ability: string) =>
+          `{@hit ${Number(base) + Math.max(0, owner.abilityModifiers[ability.toLowerCase() as AbilityName])}}`,
       )
       .replace(
         /\{@(damage|dice) ([^{}|]+)\}\s+(?:plus|\+)\s+(PB\b|your (strength|dexterity|constitution|intelligence|wisdom|charisma) modifier\b)/giu,
@@ -99,10 +110,15 @@ export function getCompanionBondProficiency(
   changes: EarnedCompanionOverrides['rules'],
 ) {
   const grantsBond = (description: string) =>
-    /add your proficiency bonus to any ability check or saving throw/iu.test(description)
+    /add your proficiency bonus to any ability check or saving throw/iu.test(
+      description.replace(
+        /\{@variantrule proficiency\|[^{}|]+\|proficiency bonus\}/giu,
+        'proficiency bonus',
+      ),
+    )
   return editablePresetRules(source, 'traits', changes?.traits?.edits).some(
     ({ original, entry }) =>
-      original.name === 'Primal Bond' &&
+      ['Primal Bond', 'Steel Bond', 'Pact Bond'].includes(original.name) &&
       grantsBond(original.description) &&
       grantsBond(entry.description),
   )
@@ -150,7 +166,7 @@ export function getCompanionStats(
           )
         : (sourceSummary?.armorClass.match(/^\d+$/u)?.[0] ?? '')
   const hpFormula =
-    /^(\d+)\s*(?:\+|plus)\s*(?:your (strength|dexterity|constitution|intelligence|wisdom|charisma) modifier\s*(?:\+|plus)\s*)?(\d+|one|two|three|four|five|six|seven|eight|nine|ten) times your (\w+) level\b/iu.exec(
+    /^(\d+)\s*(?:\+|plus)\s*(?:your (strength|dexterity|constitution|intelligence|wisdom|charisma) modifier\s*(?:\+|plus)\s*)?(?:(\d+|one|two|three|four|five|six|seven|eight|nine|ten) times )?your (\w+) level\b/iu.exec(
       sourceCreature?.hp?.special ?? '',
     )
   const numberWords = [
@@ -167,7 +183,9 @@ export function getCompanionStats(
     'ten',
   ]
   const multiplier = hpFormula
-    ? Number(hpFormula[3]) || numberWords.indexOf(hpFormula[3].toLowerCase())
+    ? hpFormula[3]
+      ? Number(hpFormula[3]) || numberWords.indexOf(hpFormula[3].toLowerCase())
+      : 1
     : 0
   const hpModifier = hpFormula?.[2]
     ? context.abilityModifiers[hpFormula[2].toLowerCase() as AbilityName]
@@ -181,7 +199,7 @@ export function getCompanionStats(
   const casting = context.spellcastingDetails.find(
     (detail) => detail.className === classEntry?.name && detail.classSource === classEntry?.source,
   )
-  const spellAttackBonus = casting?.spellAttackBonus
+  const spellAttackBonus = companion?.casting?.spellAttackBonus ?? casting?.spellAttackBonus
   const dice = /Hit Dice \[d(\d+)s\] equal to your (\w+) level/iu.exec(
     sourceCreature?.hp?.special ?? '',
   )
@@ -189,14 +207,15 @@ export function getCompanionStats(
     dice && classEntry?.name.toLowerCase() === dice[2].toLowerCase()
       ? `${classEntry.levels}d${dice[1]}`
       : (sourceCreature?.hp?.formula ?? '')
-  const ownerRules = classEntry
-    ? {
-        proficiency: context.proficiencyBonus,
-        abilityModifiers: context.abilityModifiers,
-        spellAttackBonus,
-        spellSaveDC: casting?.spellSaveDC,
-      }
-    : undefined
+  const ownerRules =
+    classEntry || companion?.casting
+      ? {
+          proficiency: context.proficiencyBonus,
+          abilityModifiers: context.abilityModifiers,
+          spellAttackBonus,
+          spellSaveDC: companion?.casting?.spellSaveDC ?? casting?.spellSaveDC,
+        }
+      : undefined
   const defaultCreature =
     sourceCreature && ownerRules
       ? {
@@ -230,7 +249,7 @@ export function getCompanionStats(
         }
       : sourceCreature
   const overrides = baseCreature ? companion?.overrides : undefined
-  const bondProficiency =
+  const ownerBond =
     ownerRules && !classicLevel
       ? getCompanionBondProficiency(baseCreature, ownerRules.proficiency, overrides?.rules)
       : 0
@@ -250,6 +269,13 @@ export function getCompanionStats(
             : undefined,
         )
       : defaultCreature
+  const bondProficiency =
+    ownerBond +
+    (edited?.trait?.some((trait) => trait.name === 'Magic Bond')
+      ? (companion?.spellLevelBond ?? 0)
+      : 0)
+  const explicitSkills: Readonly<Record<string, number | null | undefined>> | undefined =
+    overrides?.statistics?.skills ?? companion?.explicitSkillTotals
   const creature: Creature5e | undefined =
     edited && ownerRules
       ? {
@@ -258,7 +284,9 @@ export function getCompanionStats(
             overrides?.statistics?.movement?.fly === undefined && {
               speed: { ...edited.speed, fly: edited.speed?.walk },
             }),
-          ...(bondProficiency && typeof edited.passive === 'number'
+          ...(bondProficiency &&
+          explicitSkills?.perception == null &&
+          typeof edited.passive === 'number'
             ? { passive: edited.passive + bondProficiency }
             : {}),
           ...Object.fromEntries(
@@ -283,7 +311,10 @@ export function getCompanionStats(
     Object.fromEntries(
       Object.entries(bonusMap).map(([key, value]) => [
         key,
-        formatCompanionCheckBonus(value, bondProficiency),
+        formatCompanionCheckBonus(
+          value,
+          bonusMap === creature?.skill && explicitSkills?.[key] != null ? 0 : bondProficiency,
+        ),
       ]),
     )
   const stat = creature

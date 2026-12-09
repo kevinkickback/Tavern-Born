@@ -1,7 +1,8 @@
 import { PencilSimple, Plus } from '@phosphor-icons/react'
-import { type FormEvent, type Ref, type RefObject, useId, useRef, useState } from 'react'
+import { type FormEvent, type Ref, type RefObject, useId, useMemo, useRef, useState } from 'react'
 import { WizardNavigation, WizardStepStatus } from '@/components/character/wizard/WizardNavigation'
 import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
+import { SelectionModal } from '@/components/modals/SelectionModal'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -28,14 +29,33 @@ import type {
   CompanionMutations,
 } from '@/hooks/character/useCompanionMutations'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
-import { getManualCompanionRow, type RosterCompanion } from '@/lib/character/companionDetails'
+import {
+  companionCreatureKey,
+  getCompanionBestiaryOptions,
+  getManualCompanionSheet,
+  manualCompanionFormKey,
+  resolveCompanionCreature,
+} from '@/lib/character/companionBestiary'
+import {
+  getCompanionCoverAssignment,
+  getManualCompanionRow,
+  type RosterCompanion,
+} from '@/lib/character/companionDetails'
 import { getCompanionPreset, getCompanionPresetOptions } from '@/lib/character/companionPresets'
 import {
   type CompanionRuleSection,
   changeEarnedCompanionRule,
-  changePresetRule,
 } from '@/lib/character/companionRules'
 import { getManualCompanionSaveTraining } from '@/lib/character/companionSavingThrows'
+import {
+  captureCompanionSnapshot,
+  companionSpellFixedForm,
+  companionSpellRouteId,
+  companionSpellUsesSpirit,
+  getCompanionSpellSheetRoutes,
+  isCompanionSpellForm,
+  resolveSpellCompanionSheet,
+} from '@/lib/character/companionSpellSheets'
 import {
   getCharacterCompanionStats,
   getCompanionBondProficiency,
@@ -45,6 +65,7 @@ import {
   manualStatDefaults,
   readManualStatDraft,
 } from '@/lib/character/manualCompanionStats'
+import { applyDrakeSheetRules } from '@/lib/character/rangerCompanion'
 import { COMPANION_COVER_IDS } from '@/lib/schema/companionCoverIds'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import {
@@ -52,16 +73,27 @@ import {
   COMPANION_NOTES_MAX_LENGTH,
 } from '@/lib/schema/companionTextLimits'
 import {
-  type CompanionPresetRuleEdits,
+  COMPANION_SPIRIT_TYPES,
+  type CompanionCreatureReference,
+  type CompanionScaleInput,
+  type CompanionSnapshot,
+  type CompanionSpellSetup,
   CUSTOM_COMPANION_SIZES,
   companionRuleFields,
+  DRAKE_ESSENCES,
   type EarnedCompanionOverrides,
   type EarnedCompanionRuleEdit,
   getSelectableManualCompanionType,
   MANUAL_COMPANION_TYPES,
+  type ManualCompanionStatistics,
   type SelectableManualCompanionType,
 } from '@/lib/schema/customCompanionSchema'
-import type { Character, CharacterCustomCompanion, CompanionRuleEntry } from '@/types/character'
+import type {
+  Character,
+  CharacterCustomCompanion,
+  CompanionRuleEntry,
+  OriginSystem,
+} from '@/types/character'
 import { CompanionCoverOptions } from './CompanionCoverPicker'
 import { CompanionCoverPreview } from './CompanionCoverPreview'
 import { CompanionDetail } from './CompanionDetail'
@@ -85,6 +117,7 @@ import { useCompanionCoverDraft } from './useCompanionCoverDraft'
 
 type EditSnapshot = CompanionEditSession & {
   companion?: RosterCompanion
+  fromSpell?: boolean
 }
 
 const typeStep = { id: 'type', label: 'Type' }
@@ -100,6 +133,7 @@ export function CompanionSetupDialog({
   mutations,
   triggerRef,
   onCreated,
+  fromSpell,
 }: {
   character: Character
   companion?: RosterCompanion
@@ -107,6 +141,7 @@ export function CompanionSetupDialog({
   mutations: CompanionMutations
   triggerRef?: Ref<HTMLButtonElement>
   onCreated?: (id: string) => void
+  fromSpell?: boolean
 }) {
   const title = useRef<HTMLHeadingElement>(null)
   const { setPortalHost } = useRulesPreview()
@@ -121,6 +156,7 @@ export function CompanionSetupDialog({
             ? {
                 ...mutations.begin(character, calculation),
                 companion,
+                fromSpell,
               }
             : undefined,
         )
@@ -136,6 +172,10 @@ export function CompanionSetupDialog({
             className="companion-roster-tool"
           >
             <PencilSimple aria-hidden />
+          </Button>
+        ) : fromSpell ? (
+          <Button type="button" variant="outline" size="sm">
+            Set up from a spell
           </Button>
         ) : (
           <button ref={triggerRef} type="button" className="companion-roster-add-card">
@@ -180,33 +220,91 @@ function CompanionSetupForm({
   const id = useId()
   const creating = !companion
   const manual = companion?.kind === 'manual' ? companion.custom : undefined
+  const fromSpell = !!(snapshot.fromSpell || manual?.spellSetup)
+  const [spellSetup, setSpellSetup] = useState<CompanionSpellSetup | undefined>(manual?.spellSetup)
+  const [subjectSnapshot, setSubjectSnapshot] = useState(manual?.snapshot)
+  const routes = useMemo(
+    () => (fromSpell ? getCompanionSpellSheetRoutes(calculation) : []),
+    [calculation, fromSpell],
+  )
+  const routeId = spellSetup && companionSpellRouteId(spellSetup.spell, spellSetup.profileId)
+  const route = routes.find(({ id }) => id === routeId)
+  const fixedForm = route && companionSpellFixedForm(route)
   const supportsManual = creating || !!manual
   const earnedProfile =
     companion && companion.kind !== 'manual' && companion.creature ? companion : undefined
   const supportsEditor = supportsManual || !!earnedProfile
   const classicCompanion = earnedProfile?.kind === 'choice' && !!earnedProfile.classicRangerLevel
   const savedOverrides = earnedProfile?.overrides
+  const drake = earnedProfile?.kind === 'feature' ? earnedProfile.drakeSheet : undefined
+  const [essence, setEssence] = useState(earnedProfile?.details?.drakeEssence)
+  const earnedCreature = drake
+    ? applyDrakeSheetRules(drake.base, drake.rules, essence)
+    : earnedProfile?.creature
   const earnedStats =
     earnedProfile &&
-    getCharacterCompanionStats({ ...earnedProfile, overrides: undefined }, calculation)
+    getCharacterCompanionStats(
+      { ...earnedProfile, creature: earnedCreature, overrides: undefined },
+      calculation,
+    )
   const initialName = manual?.name ?? earnedProfile?.details?.name ?? ''
   const initialNotes = manual?.notes ?? earnedProfile?.details?.notes ?? ''
-  const initialCover = companion && character.companionCovers?.[companion.id]
+  const initialCover = companion && getCompanionCoverAssignment(character, companion)
   const [name, setName] = useState(initialName)
   const [notes, setNotes] = useState(initialNotes)
   const [type, setType] = useState(manual?.companionType)
   const [size, setSize] = useState(manual?.size ?? savedOverrides?.size)
-  const [initialStats] = useState(() => initialManualStatDraft(manual ?? savedOverrides))
-  const [statDraft, setStatDraft] = useState(initialStats)
-  const [initialSaveTraining] = useState(
+  const [basis, setBasis] = useState<OriginSystem | undefined>(
+    manual?.rulesBasis ?? manual?.statistics?.ruleset,
+  )
+  const creatures = calculation.lookups.primary.classChoiceFeatureCatalogs?.creatures
+  const bestiaryOptions = useMemo(
+    () =>
+      getCompanionBestiaryOptions(creatures).filter(
+        (item) => !fromSpell || (route && isCompanionSpellForm(route, item)),
+      ),
+    [creatures, fromSpell, route],
+  )
+  const [bestiaryOpen, setBestiaryOpen] = useState(false)
+  const bestiaryButton = useRef<HTMLButtonElement>(null)
+  const [bestiary, setBestiary] = useState(manual?.bestiary)
+  const [formEdits, setFormEdits] = useState(manual?.formEdits ?? {})
+  const [formSheet, setFormSheet] = useState(manual)
+  const [scaling, setScaling] = useState(manual?.statistics?.ownerScaling)
+  const scaleOptions: { value: CompanionScaleInput; label: string }[] = [
+    { value: 'character-level', label: 'Character level' },
+    { value: 'proficiency', label: 'Proficiency bonus' },
+    ...character.classProgression.flatMap(({ name, source }) => {
+      const casting = calculation.classCasting.details.some(
+        ({ className, classSource }) => className === name && classSource === source,
+      )
+      const inputs = [
+        ['class-level', 'level'],
+        ...(casting
+          ? ([
+              ['casting-modifier', 'casting ability modifier'],
+              ['spell-attack', 'spell attack modifier'],
+              ['spell-save', 'spell save DC'],
+            ] as const)
+          : []),
+      ] as const
+      return inputs.map(([input, label]) => ({
+        value: { input, name, source } as CompanionScaleInput,
+        label: `${name} ${label} · ${source}`,
+      }))
+    }),
+  ]
+  const [statDraft, setStatDraft] = useState(() => initialManualStatDraft(manual ?? savedOverrides))
+  const [saveTraining, setSaveTraining] = useState(
     () =>
       savedOverrides?.statistics?.saveTraining ??
       getManualCompanionSaveTraining(
-        manual?.preset ? getCompanionPreset(manual.preset).creature : undefined,
+        manual?.preset
+          ? getCompanionPreset(manual.preset).creature
+          : resolveCompanionCreature(manual?.bestiary, creatures),
         manual?.statistics,
       ),
   )
-  const [saveTraining, setSaveTraining] = useState(initialSaveTraining)
   const [presetId, setPresetId] = useState<CompanionPresetId | undefined>(manual?.preset)
   const ruleSections: readonly CompanionRuleSection[] = earnedProfile
     ? [
@@ -217,7 +315,7 @@ function CompanionSetupForm({
             savedOverrides?.rules?.[section],
         ),
       ]
-    : basicSections
+    : mainEarnedSections
   const [ruleDrafts, setRuleDrafts] = useState<
     Partial<Record<CompanionRuleSection, CompanionRuleDraft[]>>
   >(() =>
@@ -225,7 +323,7 @@ function CompanionSetupForm({
       ruleSections.map((section) => [
         section,
         (
-          savedOverrides?.rules?.[section]?.added ??
+          (savedOverrides?.rules ?? manual?.rules)?.[section]?.added ??
           (section === 'actions' || section === 'traits' ? manual?.[section] : undefined) ??
           []
         ).map(createCompanionRuleDraft),
@@ -236,13 +334,15 @@ function CompanionSetupForm({
     Partial<Record<CompanionRuleSection, EarnedCompanionRuleEdit[]>>
   >(() =>
     Object.fromEntries(
-      ruleSections.map((section) => [section, savedOverrides?.rules?.[section]?.edits]),
+      ruleSections.map((section) => [
+        section,
+        (savedOverrides?.rules ?? manual?.rules)?.[section]?.edits ??
+          ((section === 'actions' || section === 'traits') &&
+          manual?.presetRuleEdits?.preset === manual?.preset
+            ? manual?.presetRuleEdits?.[section]
+            : undefined),
+      ]),
     ),
-  )
-  const [ruleEditsByPreset, setRuleEditsByPreset] = useState<
-    Partial<Record<CompanionPresetId, CompanionPresetRuleEdits>>
-  >(() =>
-    manual?.presetRuleEdits ? { [manual.presetRuleEdits.preset]: manual.presetRuleEdits } : {},
   )
   const [step, setStep] = useState(1)
   const [statsSection, setStatsSection] = useState<CompanionStatSection>('core')
@@ -260,7 +360,8 @@ function CompanionSetupForm({
   const steps = supportsEditor ? [typeStep, statsStep, rulesStep] : [typeStep]
   const active = steps[step - 1].id
   const selectableType = getSelectableManualCompanionType(type)
-  const presets = getCompanionPresetOptions(character.originSystem, selectableType)
+  const rulesBasis = basis ?? character.originSystem
+  const presets = getCompanionPresetOptions(rulesBasis, selectableType)
   const selectedPreset = presetId ? getCompanionPreset(presetId) : undefined
   // Existing stat blocks survive role changes and older ruleset imports.
   for (const savedPreset of [presetId, manual?.preset]) {
@@ -274,12 +375,32 @@ function CompanionSetupForm({
       ? `${creature.name} · ${id.split(':')[0]}`
       : creature.name,
   }))
-  const baseline = earnedStats?.defaultCreature ?? selectedPreset?.creature
+  const spellBase =
+    fromSpell &&
+    type &&
+    resolveSpellCompanionSheet(
+      {
+        id: 'preview',
+        name,
+        size: size ?? 'M',
+        companionType: type,
+        spellSetup,
+        bestiary,
+        snapshot: subjectSnapshot,
+      },
+      calculation,
+      creatures,
+    )
+  const baseline =
+    earnedStats?.defaultCreature ??
+    (spellBase || undefined)?.creature ??
+    selectedPreset?.creature ??
+    resolveCompanionCreature(bestiary, creatures)
   const inheritedFlight =
     earnedProfile && 'flyMatchesWalk' in earnedProfile && earnedProfile.flyMatchesWalk
       ? statDraft['movement.walk']
       : undefined
-  const sourceSize = earnedStats?.defaultCreature?.size?.[0]
+  const sourceSize = baseline?.size?.[0]
   const baseSize =
     sourceSize && sourceSize in CUSTOM_COMPANION_SIZES
       ? (sourceSize as CharacterCustomCompanion['size'])
@@ -287,20 +408,17 @@ function CompanionSetupForm({
   const currentSize = size ?? baseSize
   const earnedRuleset =
     earnedProfile &&
-    (['PHB', 'TCE', 'FTD'].includes(earnedProfile.source ?? '') ? '2014' : character.originSystem)
+    (['PHB', 'TCE', 'FTD', 'XGE'].includes(earnedProfile.featureSource ?? '')
+      ? '2014'
+      : ['XPHB', 'EFA', 'AU', 'RHW'].includes(earnedProfile.featureSource ?? '')
+        ? '2024'
+        : character.originSystem)
   const presetRuleset = presetId
     ? presetId.startsWith('2014:')
       ? '2014'
       : '2024'
     : earnedRuleset || character.originSystem
-  const currentRuleEdits = presetId && ruleEditsByPreset[presetId]
-  const exampleRuleset =
-    earnedRuleset ||
-    (presetId
-      ? presetRuleset
-      : statDraft.ruleset === '2014' || statDraft.ruleset === '2024'
-        ? statDraft.ruleset
-        : character.originSystem)
+  const exampleRuleset = earnedRuleset || (presetId ? presetRuleset : rulesBasis)
   const subtitle =
     companion && companion.kind !== 'manual'
       ? [companion.label, companion.source].filter(Boolean).join(' · ')
@@ -313,6 +431,7 @@ function CompanionSetupForm({
     companion ? undefined : draftName,
     earnedProfile?.label ?? (type && MANUAL_COMPANION_TYPES[type]),
     presetOptions.find(({ id }) => id === presetId)?.label,
+    bestiary?.name,
   ]
     .filter(Boolean)
     .join(' · ')
@@ -325,6 +444,7 @@ function CompanionSetupForm({
       return earnedProfile
         ? {
             ...earnedProfile,
+            creature: earnedCreature,
             name: previewName,
             notes: notes.trim() || undefined,
             overrides: buildEarnedOverrides(),
@@ -334,29 +454,35 @@ function CompanionSetupForm({
     return getManualCompanionRow(
       buildManualDraft(manual?.id ?? 'preview', previewName),
       character.originSystem,
+      creatures,
+      calculation,
     )
   }
 
   function buildManualDraft(id: string, name: string): CharacterCustomCompanion {
     return {
-      ...manual,
       id,
       name,
       notes: notes.trim() || undefined,
       size: currentSize,
       companionType: type,
       preset: presetId,
-      ...((statDraft !== initialStats ||
-        saveTraining !== initialSaveTraining ||
-        (manual?.statistics?.saves && presetId !== manual.preset)) &&
-        readManualStatDraft(statDraft, manual?.statistics, saveTraining)),
-      actions: serializeCompanionRules(ruleDrafts.actions ?? [], manual?.actions),
-      traits: serializeCompanionRules(ruleDrafts.traits ?? [], manual?.traits),
-      presetRuleEdits: currentRuleEdits,
+      bestiary,
+      spellSetup,
+      snapshot: subjectSnapshot,
+      rulesBasis: basis,
+      formEdits: Object.keys(formEdits).length ? formEdits : undefined,
+      ...readManualStatDraft(
+        { ...statDraft, ruleset: undefined },
+        formSheet?.statistics,
+        saveTraining,
+        scaling,
+      ),
+      rules: readRuleEdits(),
     }
   }
 
-  function buildEarnedOverrides(): EarnedCompanionOverrides | undefined {
+  function readRuleEdits() {
     const rules: EarnedCompanionOverrides['rules'] = {}
     for (const section of ruleSections) {
       const added = serializeCompanionRules(ruleDrafts[section] ?? [])
@@ -364,11 +490,15 @@ function CompanionSetupForm({
       if (added?.length || edits?.length)
         rules[section] = { added, edits: edits?.length ? edits : undefined }
     }
+    return Object.keys(rules).length ? rules : undefined
+  }
+
+  function buildEarnedOverrides(): EarnedCompanionOverrides | undefined {
     const stats = readManualStatDraft(statDraft, savedOverrides?.statistics, saveTraining)
     const overrides = {
       ...stats,
       size,
-      rules: Object.keys(rules).length ? rules : undefined,
+      rules: readRuleEdits(),
     }
     return Object.values(overrides).some((value) => value !== undefined) ? overrides : undefined
   }
@@ -383,12 +513,53 @@ function CompanionSetupForm({
   function selectType(next: SelectableManualCompanionType) {
     setType(next)
     clearFieldError(`${id}-type`)
-    if (
-      creating &&
-      !getCompanionPresetOptions(character.originSystem, next).some(({ id }) => id === presetId)
-    ) {
-      setPresetId(undefined)
+  }
+
+  function selectBase(
+    nextPreset?: CompanionPresetId,
+    nextBestiary?: CompanionCreatureReference,
+    nextSpell = spellSetup,
+    nextSnapshot?: CompanionSnapshot,
+  ) {
+    const oldKey = manualCompanionFormKey(presetId, bestiary, spellSetup)
+    const newKey = manualCompanionFormKey(nextPreset, nextBestiary, nextSpell)
+    if (oldKey === newKey) {
+      if (nextSnapshot) setSubjectSnapshot(nextSnapshot)
+      return
     }
+    const next = formEdits[newKey]
+    const form = next && { ...buildManualDraft(manual?.id ?? 'preview', previewName), ...next }
+    const previous = getManualCompanionSheet(buildManualDraft(manual?.id ?? 'preview', previewName))
+    const saved = { ...formEdits, [oldKey]: previous }
+    delete saved[newKey]
+    setFormEdits(saved)
+    setFormSheet(form)
+    setPresetId(nextPreset)
+    setBestiary(nextBestiary)
+    setSpellSetup(nextSpell)
+    setSubjectSnapshot(nextSnapshot)
+    setSize(next?.size)
+    setStatDraft(initialManualStatDraft(next))
+    setScaling(next?.statistics?.ownerScaling)
+    setSaveTraining(
+      getManualCompanionSaveTraining(
+        nextPreset
+          ? getCompanionPreset(nextPreset).creature
+          : resolveCompanionCreature(nextBestiary, creatures),
+        next?.statistics,
+      ),
+    )
+    setEarnedRuleEdits(
+      Object.fromEntries(ruleSections.map((section) => [section, next?.rules?.[section]?.edits])),
+    )
+    setRuleDrafts(
+      Object.fromEntries(
+        ruleSections.map((section) => [
+          section,
+          (next?.rules?.[section]?.added ?? []).map(createCompanionRuleDraft),
+        ]),
+      ),
+    )
   }
 
   function editPresetRule(
@@ -396,24 +567,10 @@ function CompanionSetupForm({
     original: CompanionRuleEntry,
     replacement: CompanionRuleEntry | null,
   ) {
-    if (earnedProfile) {
-      setEarnedRuleEdits((edits) => ({
-        ...edits,
-        [section]: changeEarnedCompanionRule(edits[section] ?? [], original, replacement),
-      }))
-      return
-    }
-    if (!presetId) return
-    if (section !== 'actions' && section !== 'traits') return
-    setRuleEditsByPreset((allEdits) => {
-      const previous = allEdits[presetId]
-      const next = changePresetRule(previous?.[section] ?? [], original, replacement)
-      const updated = { ...previous, preset: presetId, [section]: next.length ? next : undefined }
-      return {
-        ...allEdits,
-        [presetId]: updated.actions?.length || updated.traits?.length ? updated : undefined,
-      }
-    })
+    setEarnedRuleEdits((edits) => ({
+      ...edits,
+      [section]: changeEarnedCompanionRule(edits[section] ?? [], original, replacement),
+    }))
   }
 
   function goToStep(next: number) {
@@ -465,7 +622,14 @@ function CompanionSetupForm({
       return
     }
     if (active === 'type' && creating && !type) {
-      reportFieldError(`${id}-type`, 'Select a companion type.')
+      reportFieldError(
+        fromSpell ? `${id}-spell` : `${id}-type`,
+        fromSpell ? 'Select a companion spell.' : 'Select a companion type.',
+      )
+      return
+    }
+    if (active === 'type' && creating && fromSpell && !spellBase) {
+      reportFieldError(`${id}-spell`, 'Choose an available creature form and spell source.')
       return
     }
     if (step < steps.length) {
@@ -487,7 +651,12 @@ function CompanionSetupForm({
           ? { kind: 'manual', record: buildManualDraft(manual?.id ?? crypto.randomUUID(), name) }
           : {
               kind: 'earned',
-              details: earnedProfile && { name, notes, overrides: buildEarnedOverrides() },
+              details: earnedProfile && {
+                name,
+                notes,
+                overrides: buildEarnedOverrides(),
+                drakeEssence: drake ? essence : undefined,
+              },
             },
         cover: coverChanged
           ? { assignment: createCompanionCoverAssignment(selectedCover, transform) }
@@ -583,7 +752,172 @@ function CompanionSetupForm({
                         {...fieldError(`${id}-name`)}
                       />
                     </div>
-                    {supportsManual && (
+                    {supportsManual && fromSpell && (
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="col-span-2 space-y-2">
+                          <Label htmlFor={`${id}-spell`}>Companion spell</Label>
+                          <Select
+                            value={routeId ?? ''}
+                            onValueChange={(value) => {
+                              const next = routes.find(({ id }) => id === value)
+                              if (!next) return
+                              setType(
+                                next.kind === 'familiar'
+                                  ? 'familiar'
+                                  : next.kind === 'servant' || next.kind === 'homunculus'
+                                    ? 'pet'
+                                    : next.kind === 'animateDead' || next.kind === 'simulacrum'
+                                      ? 'follower'
+                                      : 'mount',
+                              )
+                              selectBase(
+                                undefined,
+                                undefined,
+                                {
+                                  spell: { name: next.spell.name, source: next.spell.source },
+                                  profileId: next.profileId,
+                                  level: next.spell.level,
+                                  spirit: companionSpellUsesSpirit(next) ? 'fey' : undefined,
+                                },
+                                undefined,
+                              )
+                            }}
+                          >
+                            <SelectTrigger id={`${id}-spell`} {...fieldError(`${id}-spell`)}>
+                              <SelectValue placeholder="Choose a spell" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {spellSetup && !route && routeId && (
+                                <SelectItem value={routeId}>
+                                  {spellSetup.spell.name} · source unavailable
+                                </SelectItem>
+                              )}
+                              {routes.map(({ id, spell, label }) => (
+                                <SelectItem key={id} value={id}>
+                                  {spell.name} · {spell.source} · {label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                        {route && spellSetup && (
+                          <>
+                            <div className="space-y-2">
+                              <Label htmlFor={`${id}-spell-level`}>Spell level for sheet</Label>
+                              <Select
+                                value={String(spellSetup.level)}
+                                onValueChange={(value) =>
+                                  setSpellSetup({
+                                    ...spellSetup,
+                                    level: Number(value),
+                                    quantity: undefined,
+                                  })
+                                }
+                              >
+                                <SelectTrigger id={`${id}-spell-level`}>
+                                  <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {route.levels.map((level) => (
+                                    <SelectItem key={level} value={String(level)}>
+                                      {level}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            {companionSpellUsesSpirit(route) && (
+                              <div className="space-y-2">
+                                <Label htmlFor={`${id}-spirit`}>Spirit type</Label>
+                                <Select
+                                  value={spellSetup.spirit}
+                                  onValueChange={(value) => {
+                                    const spirit = COMPANION_SPIRIT_TYPES.find(
+                                      (option) => option === value,
+                                    )
+                                    if (spirit)
+                                      selectBase(presetId, bestiary, { ...spellSetup, spirit })
+                                  }}
+                                >
+                                  <SelectTrigger id={`${id}-spirit`} className="capitalize">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {COMPANION_SPIRIT_TYPES.map((option) => (
+                                      <SelectItem
+                                        key={option}
+                                        value={option}
+                                        className="capitalize"
+                                      >
+                                        {option}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                            )}
+                            {route.kind === 'animateDead' && (
+                              <div className="space-y-2">
+                                <Label htmlFor={`${id}-undead-quantity`}>
+                                  Creatures represented
+                                </Label>
+                                <Select
+                                  value={String(spellSetup.quantity ?? 1)}
+                                  onValueChange={(value) =>
+                                    setSpellSetup({ ...spellSetup, quantity: Number(value) })
+                                  }
+                                >
+                                  <SelectTrigger id={`${id}-undead-quantity`}>
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {Array.from(
+                                      { length: 1 + (spellSetup.level - route.spell.level) * 2 },
+                                      (_, index) => index + 1,
+                                    ).map((quantity) => (
+                                      <SelectItem key={quantity} value={String(quantity)}>
+                                        {quantity}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                            )}
+                            {!fixedForm && (
+                              <div className="space-y-2">
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  ref={bestiaryButton}
+                                  onClick={() => setBestiaryOpen(true)}
+                                >
+                                  {bestiary
+                                    ? `${bestiary.name} · ${bestiary.source}`
+                                    : 'Choose creature form'}
+                                </Button>
+                              </div>
+                            )}
+                            {(route.kind === 'legacySteed' || route.kind === 'greaterSteed') && (
+                              <div className="space-y-2">
+                                <Label htmlFor={`${id}-steed-language`}>Language understood</Label>
+                                <Input
+                                  id={`${id}-steed-language`}
+                                  maxLength={80}
+                                  value={spellSetup.language ?? ''}
+                                  onChange={(event) =>
+                                    setSpellSetup({
+                                      ...spellSetup,
+                                      language: event.target.value || undefined,
+                                    })
+                                  }
+                                />
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+                    )}
+                    {supportsManual && !fromSpell && (
                       <>
                         <div className="grid grid-cols-2 gap-3">
                           <CompanionTypeField
@@ -596,10 +930,10 @@ function CompanionSetupForm({
                           <div className="min-w-0 space-y-2">
                             <Label htmlFor={`${id}-preset`}>Preset</Label>
                             <Select
-                              disabled={!presets.length}
-                              value={selectedPreset?.id ?? 'none'}
+                              disabled={!presets.length && !bestiary}
+                              value={bestiary ? 'bestiary' : (selectedPreset?.id ?? 'none')}
                               onValueChange={(value) =>
-                                setPresetId(presets.find(({ id }) => id === value)?.id)
+                                selectBase(presets.find(({ id }) => id === value)?.id)
                               }
                             >
                               <SelectTrigger id={`${id}-preset`} className="w-full">
@@ -607,6 +941,11 @@ function CompanionSetupForm({
                               </SelectTrigger>
                               <SelectContent>
                                 <SelectItem value="none">No preset</SelectItem>
+                                {bestiary && (
+                                  <SelectItem value="bestiary">
+                                    {bestiary.name} · {bestiary.source}
+                                  </SelectItem>
+                                )}
                                 {presetOptions.map(({ id, label }) => (
                                   <SelectItem key={id} value={id}>
                                     {label}
@@ -616,11 +955,129 @@ function CompanionSetupForm({
                             </Select>
                           </div>
                         </div>
+                        <div className="grid grid-cols-2 items-end gap-3">
+                          <div className="space-y-2">
+                            <Label htmlFor={`${id}-rules-basis`}>Rules basis</Label>
+                            <Select
+                              value={basis ?? 'character'}
+                              onValueChange={(value) =>
+                                setBasis(value === '2014' || value === '2024' ? value : undefined)
+                              }
+                            >
+                              <SelectTrigger id={`${id}-rules-basis`}>
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="character">
+                                  Character default · {character.originSystem}
+                                </SelectItem>
+                                <SelectItem value="2014">2014</SelectItem>
+                                <SelectItem value="2024">2024</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            ref={bestiaryButton}
+                            onClick={() => setBestiaryOpen(true)}
+                          >
+                            Choose from Bestiary
+                          </Button>
+                        </div>
                       </>
+                    )}
+                    {supportsManual && bestiaryOpen && (
+                      <SelectionModal
+                        open
+                        onOpenChange={setBestiaryOpen}
+                        returnFocusRef={bestiaryButton}
+                        title="Choose from Bestiary"
+                        items={bestiaryOptions}
+                        getItemId={companionCreatureKey}
+                        getItemLabel={(item) => `${item.name} · ${item.source}`}
+                        matchItem={(item, search) =>
+                          `${item.name} ${item.source}`.toLowerCase().includes(search.toLowerCase())
+                        }
+                        renderCard={(item) => (
+                          <div>
+                            <strong>{item.name}</strong>
+                            <p>{item.source}</p>
+                          </div>
+                        )}
+                        renderSelectionDetails={([item]) => {
+                          if (!item) return null
+                          const row = getManualCompanionRow(
+                            {
+                              id: 'preview',
+                              name: item.name,
+                              size: 'M',
+                              bestiary: { name: item.name, source: item.source },
+                              companionType: type,
+                            },
+                            character.originSystem,
+                            creatures,
+                          )
+                          return (
+                            <CompanionDetail
+                              companion={row}
+                              stats={getCharacterCompanionStats(row, calculation)}
+                            />
+                          )
+                        }}
+                        categories={[
+                          { key: 'creature', label: 'Creature', max: 1, test: () => true },
+                        ]}
+                        swapOnLimit
+                        onConfirm={(_, [item]) => {
+                          if (!item) return
+                          const snapshot =
+                            route?.kind === 'simulacrum'
+                              ? captureCompanionSnapshot(item)
+                              : undefined
+                          if (route?.kind === 'simulacrum' && !snapshot) {
+                            setError({
+                              message: 'This creature could not be saved as a companion snapshot.',
+                            })
+                            return
+                          }
+                          selectBase(
+                            undefined,
+                            { name: item.name, source: item.source },
+                            spellSetup,
+                            snapshot,
+                          )
+                        }}
+                      />
+                    )}
+                    {drake && (
+                      <div className="space-y-2">
+                        <Label htmlFor={`${id}-essence`}>Draconic Essence</Label>
+                        <Select
+                          value={essence ?? 'unspecified'}
+                          onValueChange={(value) =>
+                            setEssence(DRAKE_ESSENCES.find((option) => option === value))
+                          }
+                        >
+                          <SelectTrigger id={`${id}-essence`}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="unspecified">Choose at the table</SelectItem>
+                            {DRAKE_ESSENCES.map((option) => (
+                              <SelectItem key={option} value={option} className="capitalize">
+                                {option}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
                     )}
                     {earnedProfile && (
                       <p className="text-sm text-muted-foreground">
-                        Granted by {earnedProfile.label}. Any form choices are managed in Class.
+                        Granted by {earnedProfile.label}
+                        {earnedProfile.featureSource ? ` · ${earnedProfile.featureSource}` : ''}.{' '}
+                        Any form choices are managed in the owning feature.
                       </p>
                     )}
                   </div>
@@ -719,13 +1176,75 @@ function CompanionSetupForm({
                 }
               }
               onReset={earnedProfile ? resetEarnedStats : undefined}
+              scaling={
+                supportsManual &&
+                !fromSpell && (
+                  <section className="companion-stat-block" aria-label="Owner scaling">
+                    <h4>
+                      Owner scaling{' '}
+                      <small>Add to the base stat. An entered total takes precedence.</small>
+                    </h4>
+                    <div className="companion-stat-combat">
+                      {(
+                        [
+                          ['armorClass', 'Armor Class scaling'],
+                          ['maxHp', 'Maximum HP scaling'],
+                          ['walkingSpeed', 'Walking speed scaling'],
+                        ] as const
+                      ).map(([field, label]) => (
+                        <div key={field} className="space-y-1">
+                          <Label htmlFor={`${id}-scale-${field}`}>{label}</Label>
+                          <Select
+                            value={scaling?.[field] ? JSON.stringify(scaling[field]) : 'none'}
+                            onValueChange={(value) => {
+                              const next: NonNullable<ManualCompanionStatistics['ownerScaling']> = {
+                                ...scaling,
+                              }
+                              const option = scaleOptions.find(
+                                ({ value: input }) => JSON.stringify(input) === value,
+                              )
+                              if (option) next[field] = option.value
+                              else delete next[field]
+                              setScaling(Object.keys(next).length ? next : {})
+                            }}
+                          >
+                            <SelectTrigger id={`${id}-scale-${field}`}>
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="none">Off</SelectItem>
+                              {scaling?.[field] &&
+                                !scaleOptions.some(
+                                  ({ value }) =>
+                                    JSON.stringify(value) === JSON.stringify(scaling[field]),
+                                ) && (
+                                  <SelectItem value={JSON.stringify(scaling[field])}>
+                                    Owner source unavailable
+                                  </SelectItem>
+                                )}
+                              {scaleOptions.map(({ value, label }) => (
+                                <SelectItem
+                                  key={JSON.stringify(value)}
+                                  value={JSON.stringify(value)}
+                                >
+                                  {label}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )
+              }
             />
           )}
           {active === 'rules' && (
             <CompanionRulesEditor
               edition={exampleRuleset}
               originSystem={character.originSystem}
-              creature={earnedProfile?.creature ?? baseline}
+              creature={earnedCreature ?? baseline}
               presetId={presetId}
               owner={earnedStats?.ownerRules}
               classic={classicCompanion}
@@ -738,11 +1257,7 @@ function CompanionSetupForm({
               onFieldChange={clearFieldError}
               groups={ruleSections.map((section) => ({
                 section,
-                changes: earnedProfile
-                  ? earnedRuleEdits[section]
-                  : section === 'actions' || section === 'traits'
-                    ? currentRuleEdits?.[section]
-                    : undefined,
+                changes: earnedRuleEdits[section],
                 drafts: ruleDrafts[section] ?? [],
                 onChangeDrafts: (drafts) =>
                   setRuleDrafts((previous) => ({ ...previous, [section]: drafts })),

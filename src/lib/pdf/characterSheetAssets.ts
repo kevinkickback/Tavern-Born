@@ -30,7 +30,7 @@ export function getCharacterSheetAssetPlan(
   )
   return [
     { id: 'main' as const, path: template.assetPath },
-    ...(included.has('companion')
+    ...(included.has('companion') || included.has('companionReferences')
       ? [
           {
             id: 'companion' as const,

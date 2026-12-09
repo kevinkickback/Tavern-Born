@@ -18,6 +18,7 @@ import type { Character, CharacterClassChoiceOption, Equipment, Feat } from '@/t
 import { getEffectiveClassChoiceSelections } from './classChoiceActivity'
 import { getClassProficiencySelectionStates } from './classProficiencySelections'
 import { hasProficiencyCatalogTarget } from './classProficiencyVocabulary'
+import { resolveCompanionCreature } from './companionBestiary'
 import {
   getCompanionFamilyRules,
   isCompanionFamilyMastery,
@@ -191,6 +192,14 @@ export function* getUnavailableCharacterContent(
   }
   if (referenceIsMissing(character.background, character.backgroundSource, index.backgrounds)) {
     yield { name: character.background, source: character.backgroundSource }
+  }
+  for (const companion of character.customCompanions ?? []) {
+    if (
+      companion.bestiary &&
+      !companion.snapshot &&
+      !resolveCompanionCreature(companion.bestiary, index.featureOptions?.creatures)
+    )
+      yield companion.bestiary
   }
 
   const classes = index.choiceClasses ?? []

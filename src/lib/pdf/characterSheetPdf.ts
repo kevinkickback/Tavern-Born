@@ -98,6 +98,15 @@ export async function generateFilledCharacterSheetPdf(
   const spellSheetStyle = resolveSpellSheetStyle(templateId, options.text?.spellSheetStyle)
   const continueInNotes =
     (options.text?.overflow ?? DEFAULT_SHEET_PRESENTATION_OPTIONS.overflow) === 'notes'
+  const plan = getCharacterSheetAssetPlan(viewModel, templateId, options.pages, spellSheetStyle)
+  viewModel = {
+    ...viewModel,
+    companions: viewModel.companions.filter((companion) =>
+      companion.referenceOnly
+        ? options.pages?.companionReferences === true
+        : options.pages?.companion !== false,
+    ),
+  }
   const selection = planSheetContent(
     options.text?.descriptions === 'names' ? withoutSheetDescriptions(viewModel) : viewModel,
     templateId,
@@ -204,7 +213,6 @@ export async function generateFilledCharacterSheetPdf(
         text: organization,
       })
   }
-  const plan = getCharacterSheetAssetPlan(original, templateId, options.pages, spellSheetStyle)
   const overflow: SheetOverflowSection[] = [...selection.overflow, ...actionDetails]
   const shortened: string[] = []
   const noteReferences: string[] = []

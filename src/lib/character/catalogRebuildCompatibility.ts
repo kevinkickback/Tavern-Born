@@ -30,7 +30,8 @@ import { getCharacterReadiness } from '@/lib/readiness/characterReadiness'
 import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import type { GameData } from '@/types/5etools'
 import type { Character } from '@/types/character'
-import { characterPersistenceSchema } from '@/types/characterSchema'
+import { readSavedCharacter } from '@/types/characterSchema'
+import { resolveCompanionCreature } from './companionBestiary'
 
 function selectedItemEligibility(
   character: Character,
@@ -88,9 +89,16 @@ function selectedClassRules(character: Character, catalogs: ClassChoiceCatalogs)
   })
   return {
     options,
-    companions: getCompanionSelectionStates(character, catalogs.classes ?? [], catalogs).map(
-      ({ creature, classicRangerLevel }) => [creature, classicRangerLevel],
-    ),
+    companions: [
+      ...getCompanionSelectionStates(character, catalogs.classes ?? [], catalogs).map(
+        ({ creature, classicRangerLevel }) => [creature, classicRangerLevel],
+      ),
+      ...(character.customCompanions ?? []).flatMap((row) =>
+        row.bestiary && !row.snapshot
+          ? [[row.id, resolveCompanionCreature(row.bestiary, catalogs.creatures)]]
+          : [],
+      ),
+    ],
   }
 }
 
@@ -212,7 +220,7 @@ export function savedCharactersSurviveRebuild(prior: GameData, rebuilt: GameData
   const assessPrior = assessCatalog(prior)
   const assessRebuilt = assessCatalog(rebuilt)
   return rows.every((row) => {
-    const parsed = characterPersistenceSchema.safeParse(row)
+    const parsed = readSavedCharacter(row)
     if (!parsed.success || characterUsesContentOutsideCatalog(parsed.data, available)) return false
     const before = assessPrior(parsed.data)
     const after = assessRebuilt(parsed.data)

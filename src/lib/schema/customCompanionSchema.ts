@@ -41,6 +41,7 @@ export const MAX_COMPANION_RULES_PER_SECTION = 20
 export const COMPANION_RULE_NAME_MAX_LENGTH = 100
 export const COMPANION_RULE_DESCRIPTION_MAX_LENGTH = 2000
 export const COMPANION_MOVEMENT_MODES = ['walk', 'climb', 'fly', 'swim', 'burrow'] as const
+export const DRAKE_ESSENCES = ['acid', 'cold', 'fire', 'lightning', 'poison'] as const
 export const COMPANION_LIST_FIELDS = {
   senses: 'Senses',
   languages: 'Languages',
@@ -48,16 +49,27 @@ export const COMPANION_LIST_FIELDS = {
   resist: 'Damage resistances',
   immune: 'Damage immunities',
   conditionImmune: 'Condition immunities',
+  gear: 'Gear',
 } as const
 
 const abilityKeys = z.enum(ABILITY_CATALOG_FALLBACK.map(({ abbreviation }) => abbreviation))
 const skillKeys = z.enum(SKILL_CATALOG_FALLBACK.map(({ name }) => name))
 const entryList = z.array(z.string().trim().min(1).max(120)).max(30).optional()
 const modifier = z.number().int().min(-99).max(99).nullable()
+const companionScaleInput = z.union([
+  z.enum(['character-level', 'proficiency']),
+  z.strictObject({
+    input: z.enum(['class-level', 'casting-modifier', 'spell-attack', 'spell-save']),
+    name: z.string().trim().min(1).max(80),
+    source: z.string().trim().min(1).max(80),
+  }),
+])
+export type CompanionScaleInput = z.infer<typeof companionScaleInput>
 const manualCompanionStatistics = z.strictObject({
   ruleset: z.enum(['2014', '2024']).optional(),
   challenge: z.string().trim().max(32).optional(),
   hitDice: z.string().trim().max(60).optional(),
+  spellcastingText: z.string().trim().max(2000).optional(),
   currentHp: z.number().int().nonnegative().optional(),
   temporaryHp: z.number().int().nonnegative().optional(),
   movement: z
@@ -84,6 +96,10 @@ const manualCompanionStatistics = z.strictObject({
   resist: entryList,
   immune: entryList,
   conditionImmune: entryList,
+  gear: entryList,
+  ownerScaling: z
+    .partialRecord(z.enum(['armorClass', 'maxHp', 'walkingSpeed']), companionScaleInput)
+    .optional(),
 })
 
 export type ManualCompanionStatistics = z.infer<typeof manualCompanionStatistics>
@@ -107,7 +123,15 @@ function companionRuleChanges<Change extends { originalName: string }>(schema: z
     .array(schema)
     .max(MAX_COMPANION_RULES_PER_SECTION)
     .refine(
-      (changes) => new Set(changes.map(({ originalName }) => originalName)).size === changes.length,
+      (changes) =>
+        new Set(
+          changes.map((change) =>
+            JSON.stringify([
+              change.originalName,
+              'sourceKey' in change ? change.sourceKey : undefined,
+            ]),
+          ),
+        ).size === changes.length,
       { message: 'A preset rule can only be changed once per section.' },
     )
     .optional()
@@ -115,6 +139,7 @@ function companionRuleChanges<Change extends { originalName: string }>(schema: z
 
 const companionPresetRuleChanges = companionRuleChanges(companionPresetRuleChange)
 const earnedCompanionRuleChange = companionPresetRuleChange.extend({
+  sourceKey: z.string().max(80).optional(),
   replacement: companionRuleSchema
     .partial()
     .refine(({ name, description }) => !!(name || description))
@@ -159,29 +184,119 @@ export const earnedCompanionOverridesSchema = z.strictObject({
 export type EarnedCompanionOverrides = z.infer<typeof earnedCompanionOverridesSchema>
 export type EarnedCompanionRuleEdit = z.infer<typeof earnedCompanionRuleChange>
 
+const companionCreatureReferenceSchema = z.strictObject({
+  name: z.string().trim().min(1).max(160),
+  source: z.string().trim().min(1).max(80),
+})
+export type CompanionCreatureReference = z.infer<typeof companionCreatureReferenceSchema>
+export const COMPANION_SPIRIT_TYPES = ['celestial', 'fey', 'fiend'] as const
+const companionSpellSetupSchema = z.strictObject({
+  spell: companionCreatureReferenceSchema,
+  profileId: z.string().trim().min(1).max(250),
+  level: z.number().int().min(1).max(9),
+  spirit: z.enum(COMPANION_SPIRIT_TYPES).optional(),
+  language: z.string().trim().min(1).max(80).optional(),
+  quantity: z.number().int().min(1).max(13).optional(),
+})
+export type CompanionSpellSetup = z.infer<typeof companionSpellSetupSchema>
+const snapshotEntries = z.array(z.json()).optional()
+const snapshotRules = z
+  .array(
+    z.strictObject({
+      name: z.string().optional(),
+      entries: snapshotEntries,
+    }),
+  )
+  .optional()
+const snapshotNumberOrText = z.union([z.number(), z.string()])
+const companionSnapshotFields = z.strictObject({
+  ...companionCreatureReferenceSchema.shape,
+  size: z.array(z.string()).optional(),
+  type: z.string().optional(),
+  cr: snapshotNumberOrText.optional(),
+  hp: z.strictObject({ average: z.number().int().nonnegative() }),
+  ac: snapshotEntries,
+  speed: z.record(z.string(), z.json()).optional(),
+  str: z.number().optional(),
+  dex: z.number().optional(),
+  con: z.number().optional(),
+  int: z.number().optional(),
+  wis: z.number().optional(),
+  cha: z.number().optional(),
+  save: z.record(z.string(), z.json()).optional(),
+  skill: z.record(z.string(), z.json()).optional(),
+  passive: snapshotNumberOrText.optional(),
+  alignment: snapshotEntries,
+  senses: snapshotEntries,
+  languages: snapshotEntries,
+  immune: snapshotEntries,
+  resist: snapshotEntries,
+  vulnerable: snapshotEntries,
+  conditionImmune: snapshotEntries,
+  trait: snapshotRules,
+  action: snapshotRules,
+  bonus: snapshotRules,
+  reaction: snapshotRules,
+  legendary: snapshotRules,
+  mythic: snapshotRules,
+  spellcasting: snapshotEntries,
+})
+export const companionSnapshotSchema = companionSnapshotFields.refine(
+  (snapshot) => JSON.stringify(snapshot).length <= 32000,
+  'The companion snapshot is too large.',
+)
+export type CompanionSnapshot = z.infer<typeof companionSnapshotSchema>
+
 const companionPresetRuleEdits = z.strictObject({
   preset: z.custom<CompanionPresetId>(isCompanionPresetId, 'Unknown companion preset.'),
   actions: companionPresetRuleChanges,
   traits: companionPresetRuleChanges,
 })
 
-export type CompanionPresetRuleEdit = z.infer<typeof companionPresetRuleChange>
 export type CompanionPresetRuleEdits = z.infer<typeof companionPresetRuleEdits>
+
+const manualCompanionSheet = z.strictObject({
+  size: z.enum(['T', 'S', 'M', 'L', 'H', 'G']),
+  ...companionStatFields,
+  actions: companionRulesSchema,
+  traits: companionRulesSchema,
+  presetRuleEdits: companionPresetRuleEdits.optional(),
+  rules: earnedCompanionOverridesSchema.shape.rules,
+})
+export type ManualCompanionSheet = z.infer<typeof manualCompanionSheet>
 
 export const customCompanionSchema = z
   .strictObject({
     id: z.uuid().transform((id) => id.toLowerCase()),
     name: z.string().trim().min(1).max(COMPANION_NAME_MAX_LENGTH),
     notes: z.string().trim().min(1).max(COMPANION_NOTES_MAX_LENGTH).optional(),
-    size: z.enum(['T', 'S', 'M', 'L', 'H', 'G']),
     companionType: z.enum(Object.keys(MANUAL_COMPANION_TYPES) as ManualCompanionType[]).optional(),
     preset: z
       .custom<CompanionPresetId>(isCompanionPresetId, 'Unknown companion preset.')
       .optional(),
-    ...companionStatFields,
-    actions: companionRulesSchema,
-    traits: companionRulesSchema,
-    presetRuleEdits: companionPresetRuleEdits.optional(),
+    bestiary: companionCreatureReferenceSchema.optional(),
+    spellSetup: companionSpellSetupSchema.optional(),
+    snapshot: companionSnapshotSchema.optional(),
+    rulesBasis: z.enum(['2014', '2024']).optional(),
+    formEdits: z.record(z.string().min(1).max(500), manualCompanionSheet).optional(),
+    ...manualCompanionSheet.shape,
+  })
+  .refine(({ preset, bestiary, snapshot }) => !preset || (!bestiary && !snapshot), {
+    message: 'Choose one companion stat block.',
+    path: ['bestiary'],
+  })
+  .refine(
+    ({ snapshot, bestiary, spellSetup }) =>
+      !snapshot ||
+      (spellSetup?.spell.name.toLowerCase() === 'simulacrum' &&
+        ['phb', 'xphb'].includes(spellSetup.spell.source.toLowerCase()) &&
+        snapshot.name.toLowerCase() === bestiary?.name.toLowerCase() &&
+        snapshot.source.toLowerCase() === bestiary?.source.toLowerCase()),
+    { message: 'A snapshot must match its selected Simulacrum subject.', path: ['snapshot'] },
+  )
+  .refine(({ formEdits }) => !formEdits || Object.keys(formEdits).length <= 30, {
+    message: 'A companion can store edits for up to 30 additional forms.',
+    path: ['formEdits'],
   })
   .refine(
     ({ companionType, creatureType }) => companionType !== undefined || creatureType !== undefined,

@@ -1,7 +1,7 @@
+import { getFeatureSourceDigest } from '@/lib/5etools/featureSourceAudit'
 import { renderEntriesToText } from '@/lib/entryText'
 import type { CompanionPresetId, CompanionPresetKind } from '@/lib/schema/companionPresetIds'
 import {
-  type CompanionPresetRuleEdit,
   type CompanionRuleSection,
   companionRuleFields,
   type EarnedCompanionOverrides,
@@ -25,16 +25,34 @@ function readPresetRule(rule: {
   return description ? { name: rule.name, description } : undefined
 }
 
+function readSourceRules(rules: NonNullable<Creature5e['trait']>) {
+  const names = new Map<string, number>()
+  for (const { name } of rules) if (name) names.set(name, (names.get(name) ?? 0) + 1)
+  const occurrences = new Map<string, number>()
+  return rules.map((rule) => {
+    const original = readPresetRule(rule)
+    if (!original || (names.get(original.name) ?? 0) === 1) return original
+    const digest = getFeatureSourceDigest(rule.entries ?? [], false)
+    if (!digest) return undefined
+    const key = JSON.stringify([original.name, digest])
+    const index = occurrences.get(key) ?? 0
+    occurrences.set(key, index + 1)
+    return { ...original, sourceKey: `${digest}:${index}` }
+  })
+}
+
 export function editablePresetRules(
   creature: Creature5e | undefined,
   section: CompanionRuleSection,
   changes: readonly EarnedCompanionRuleEdit[] = [],
 ) {
   const rules = creature?.[companionRuleFields[section]] ?? []
-  return rules.flatMap((rule) => {
-    const original = readPresetRule(rule)
-    if (!original || rules.filter(({ name }) => name === original.name).length !== 1) return []
-    const change = changes.find(({ originalName }) => originalName === original.name)
+  return readSourceRules(rules).flatMap((original) => {
+    if (!original) return []
+    const change = changes.find(
+      ({ originalName, sourceKey }) =>
+        originalName === original.name && sourceKey === original.sourceKey,
+    )
     if (change?.replacement === null) return []
     return [
       {
@@ -48,31 +66,23 @@ export function editablePresetRules(
   })
 }
 
-export function changePresetRule(
-  changes: readonly CompanionPresetRuleEdit[],
-  original: CompanionRuleEntry,
-  replacement: CompanionRuleEntry | null,
-) {
-  const remaining = changes.filter(({ originalName }) => originalName !== original.name)
-  if (replacement?.name === original.name && replacement.description === original.description) {
-    return remaining
-  }
-  return [...remaining, { originalName: original.name, replacement }]
-}
-
 export function changeEarnedCompanionRule(
   changes: readonly EarnedCompanionRuleEdit[],
   original: CompanionRuleEntry,
   replacement: CompanionRuleEntry | null,
 ) {
-  const remaining = changes.filter(({ originalName }) => originalName !== original.name)
-  if (replacement === null) return [...remaining, { originalName: original.name, replacement }]
+  const remaining = changes.filter(
+    ({ originalName, sourceKey }) =>
+      originalName !== original.name || sourceKey !== original.sourceKey,
+  )
+  const reference = { originalName: original.name, sourceKey: original.sourceKey }
+  if (replacement === null) return [...remaining, { ...reference, replacement }]
   const name = replacement.name === original.name ? undefined : replacement.name
   const description =
     replacement.description === original.description ? undefined : replacement.description
   return name === undefined && description === undefined
     ? remaining
-    : [...remaining, { originalName: original.name, replacement: { name, description } }]
+    : [...remaining, { ...reference, replacement: { name, description } }]
 }
 
 export function applyManualCompanionRules(
@@ -82,9 +92,38 @@ export function applyManualCompanionRules(
   const { presetRuleEdits } = companion
   const scoped = presetRuleEdits?.preset === companion.preset ? presetRuleEdits : undefined
   return applyCompanionRuleOverrides(creature, {
+    ...companion.rules,
     actions: { edits: scoped?.actions, added: companion.actions },
     traits: { edits: scoped?.traits, added: companion.traits },
+    ...(companion.rules?.actions && { actions: companion.rules.actions }),
+    ...(companion.rules?.traits && { traits: companion.rules.traits }),
   })
+}
+
+function editSourceDescription(description: string, source: readonly unknown[]) {
+  const retained = source
+    .flatMap((entry) => {
+      if (typeof entry === 'string') return []
+      const text = renderEntriesToText([entry])
+      const index = text && description.indexOf(text)
+      return typeof index === 'number' && index !== -1 && index === description.lastIndexOf(text)
+        ? [{ entry, index, end: index + text.length }]
+        : []
+    })
+    .sort((a, b) => a.index - b.index)
+  const paragraphs = (text: string) =>
+    text
+      .trim()
+      .split(/\n\s*\n/u)
+      .filter(Boolean)
+  const entries: unknown[] = []
+  let offset = 0
+  for (const { entry, index, end } of retained) {
+    if (index < offset) continue
+    entries.push(...paragraphs(description.slice(offset, index)), entry)
+    offset = end
+  }
+  return [...entries, ...paragraphs(description.slice(offset))]
 }
 
 export function applyCompanionRuleOverrides(
@@ -99,18 +138,22 @@ export function applyCompanionRuleOverrides(
     const { edits, added } = overrides[section] ?? {}
     if (!edits?.length && !added?.length) continue
     const field = companionRuleFields[section]
-    const source = originalCreature[field] ?? []
-    const inherited = (creature[field] ?? []).flatMap((rule) => {
-      const originals = source.filter(({ name }) => name === rule.name)
-      const original = originals.length === 1 ? readPresetRule(originals[0]) : undefined
-      const change = edits?.find(({ originalName }) => originalName === original?.name)
+    const source = readSourceRules(originalCreature[field] ?? [])
+    const inherited = (creature[field] ?? []).flatMap((rule, index) => {
+      const original = source[index]
+      const change = edits?.find(
+        ({ originalName, sourceKey }) =>
+          originalName === rule.name &&
+          originalName === original?.name &&
+          sourceKey === original?.sourceKey,
+      )
       if (!change) return [rule]
       if (!change.replacement) return []
       const { name, description } = change.replacement
       const entries =
         description === undefined || description === original?.description
           ? rule.entries
-          : description.split(/\n\s*\n/u)
+          : editSourceDescription(description, originalCreature[field]?.[index]?.entries ?? [])
       return [
         {
           ...rule,

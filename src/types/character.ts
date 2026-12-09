@@ -159,6 +159,8 @@ export interface CharacterCompanionDetails {
   name?: string
   notes?: string
   overrides?: EarnedCompanionOverrides
+  isProfile?: true
+  drakeEssence?: typeof import('@/lib/schema/customCompanionSchema').DRAKE_ESSENCES[number]
 }
 
 /** Manually authored creature. Its statistics and identity are independent of PC rules. */
@@ -170,6 +172,11 @@ export interface CharacterCustomCompanion {
   companionType?: ManualCompanionType
   /** Edition-qualified SRD starting statistics. Explicit fields take precedence. */
   preset?: CompanionPresetId
+  bestiary?: import('@/lib/schema/customCompanionSchema').CompanionCreatureReference
+  spellSetup?: import('@/lib/schema/customCompanionSchema').CompanionSpellSetup
+  snapshot?: import('@/lib/schema/customCompanionSchema').CompanionSnapshot
+  rulesBasis?: OriginSystem
+  formEdits?: Record<string, import('@/lib/schema/customCompanionSchema').ManualCompanionSheet>
   /** Creature description saved by the original manual companion editor. */
   creatureType?: string
   armorClass?: number
@@ -179,11 +186,14 @@ export interface CharacterCustomCompanion {
   actions?: CompanionRuleEntry[]
   traits?: CompanionRuleEntry[]
   presetRuleEdits?: CompanionPresetRuleEdits
+  rules?: EarnedCompanionOverrides['rules']
 }
 
 export interface CompanionRuleEntry {
   name: string
   description: string
+  /** Only present on an inherited editor row. */
+  sourceKey?: string
 }
 
 export interface MysticDisciplineReplacement {

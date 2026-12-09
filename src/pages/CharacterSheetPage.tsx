@@ -550,6 +550,11 @@ export function CharacterSheetPage({ templateId }: CharacterSheetPageProps) {
         <p className="sr-only" role="status" aria-atomic="true">
           {isGenerating && 'Generating PDF preview…'}
         </p>
+        {!!viewModel?.unavailableCompanions?.length && (
+          <p className="mx-4 mt-3 text-sm text-muted-foreground">
+            Companion sources unavailable for export. {viewModel.unavailableCompanions.join(', ')}
+          </p>
+        )}
         {!isGenerating && firstExportNote && (
           <details className="mx-4 mt-3 rounded-md border border-border px-3 py-2 text-sm">
             <summary className="cursor-pointer font-medium text-warning-foreground">

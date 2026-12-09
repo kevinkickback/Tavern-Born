@@ -440,15 +440,17 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(zoom).toHaveAttribute('aria-valuenow', '100')
   await zoom.press('ArrowRight')
   await coverLibrary.getByRole('button', { name: 'Back to images' }).click()
+  await expect(setup.getByRole('combobox', { name: 'Rules basis' })).toHaveText(
+    'Character default · 2014',
+  )
   const typeHeaderHeight = await setupHeader.evaluate((element) => element.clientHeight)
   await nextStep('Stats', setup)
   expect(await setupHeader.evaluate((element) => element.clientHeight)).toBe(typeHeaderHeight)
   await expect(setup.getByRole('combobox', { name: 'Size' })).toHaveText('Large')
   await expect(setup.getByRole('textbox', { name: 'Creature type' })).toHaveValue('beast')
   await expect(setup.getByRole('textbox', { name: 'Hit Dice' })).toHaveValue('2d10 + 2')
-  await expect(setup.getByRole('spinbutton', { name: 'Current HP' })).toHaveValue('13')
-  await expect(setup.getByRole('spinbutton', { name: 'Temporary HP' })).toHaveValue('0')
-  await expect(setup.getByRole('combobox', { name: 'Ruleset' })).toHaveText('2014')
+  await expect(setup.getByRole('spinbutton', { name: 'Current HP' })).toHaveValue('')
+  await expect(setup.getByRole('spinbutton', { name: 'Temporary HP' })).toHaveValue('')
   await page.screenshot({
     path: testInfo.outputPath('companion-banner.png'),
     animations: 'disabled',
@@ -463,8 +465,8 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   ).toHaveText('13')
   await setup.getByRole('combobox', { name: 'Companion type' }).click()
   await page.getByRole('option', { name: 'Familiar', exact: true }).click()
-  await expect(setupCaption).toHaveText('Cinder · Familiar')
-  await expect(preset).toHaveText('No preset')
+  await expect(setupCaption).toHaveText('Cinder · Familiar · Riding Horse')
+  await expect(preset).toHaveText('Riding Horse')
   await preset.click()
   await page.getByRole('option', { name: 'Cat', exact: true }).click()
   await preset.click()
@@ -472,12 +474,19 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(presetStats.getByRole('heading', { name: 'Cinder', exact: true })).toBeVisible()
   await expect(
     presetStats.getByText('Armor class', { exact: true }).locator('..').locator('dd'),
-  ).toHaveText('13')
+  ).toHaveText('—')
   await expect(presetStats.getByText('Hooves', { exact: true })).toHaveCount(0)
   await expect(abilitiesPreview).toBeVisible()
   await expect(challengeFact).toHaveText('—')
   await expect(presetStats.getByRole('heading', { name: 'Actions', exact: true })).toBeVisible()
   await expect(addName).toHaveValue('Cinder')
+  await setup.getByRole('combobox', { name: 'Companion type' }).click()
+  await page.getByRole('option', { name: 'Mount', exact: true }).click()
+  await preset.click()
+  await page.getByRole('option', { name: 'Riding Horse', exact: true }).click()
+  await expect(
+    presetStats.getByText('Armor class', { exact: true }).locator('..').locator('dd'),
+  ).toHaveText('13')
   await page.setViewportSize({ width: 520, height: 760 })
   const compactGallery = await measureGallery()
   expect(compactGallery.height).toBeGreaterThanOrEqual(compactGallery.tileHeight)
@@ -558,7 +567,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     const saved = characters.find((record) => record.id === character.id)
     return saved ? Object.values(saved.companionDetails ?? {}) : undefined
   }
-  await expect.poll(persistedDetails).toEqual([{ name: 'Sable', notes: 'Waits by the old oak.' }])
+  await expect
+    .poll(persistedDetails)
+    .toMatchObject([{ name: 'Sable', notes: 'Waits by the old oak.' }])
   await page.goto('/')
   await page.reload()
   await ensureStartupPromptResolved(page, 'e2e-pdf-companion')
@@ -790,7 +801,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(customHp).toBeFocused()
   await customHp.fill('11')
   const currentHp = coverPicker.getByRole('spinbutton', { name: 'Current HP' })
-  await expect(currentHp).toHaveValue('11')
+  await expect(currentHp).toHaveValue('')
   await currentHp.fill('7')
   await coverPicker.getByRole('spinbutton', { name: 'Temporary HP' }).fill('3')
   const dexterity = coverPicker.getByRole('region', { name: 'Dexterity', exact: true })
@@ -817,9 +828,6 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await statSection('Core stats').click()
   await coverPicker.getByRole('textbox', { name: 'Challenge rating' }).fill('5')
   await expect(dexteritySave).toHaveText('+5', { useInnerText: true })
-  const ruleset = coverPicker.getByRole('combobox', { name: 'Ruleset' })
-  await ruleset.click()
-  await page.getByRole('option', { name: '2024', exact: true }).click()
   await coverPicker.getByRole('heading', { name: 'Stats', exact: true }).scrollIntoViewIfNeeded()
   const coverBanner = coverPicker.locator('[data-slot="companion-header-banner"]')
   await expect(coverBanner).toBeVisible()
@@ -1018,7 +1026,6 @@ test('keeps companion rosters character-specific and prints saved edits in both 
       walkingSpeed: 0,
       statistics: {
         challenge: '5',
-        ruleset: '2024',
         currentHp: 7,
         temporaryHp: 3,
         abilities: { dex: 14 },
@@ -1040,21 +1047,21 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const decoded = decodeCharacterImport(downloadFile.text, downloadFile.filename)
   const imported = characterPersistenceSchema.parse(decoded.characters[0]?.character)
   expect(imported.customCompanions?.[0]?.preset).toBe('2014:owl')
-  expect(imported.customCompanions?.[0]?.actions?.[0]?.name).toBe('Dust Burst')
-  expect(imported.customCompanions?.[0]?.traits?.[0]?.name).toBe('Watchful')
-  expect(imported.customCompanions?.[0]?.presetRuleEdits).toEqual({
-    preset: '2014:owl',
-    actions: [
-      {
-        originalName: 'Talons',
-        replacement: {
-          name: 'Hooked Talons',
-          description: talonsTag.replace('{@hit 3}', '{@hit 4}'),
-        },
+  const savedRules = imported.customCompanions?.[0]?.rules
+  expect(savedRules?.actions?.added?.[0]?.name).toBe('Dust Burst')
+  expect(savedRules?.traits?.added?.[0]?.name).toBe('Watchful')
+  expect(savedRules?.actions?.edits).toEqual([
+    {
+      originalName: 'Talons',
+      replacement: {
+        name: 'Hooked Talons',
+        description: talonsTag.replace('{@hit 3}', '{@hit 4}'),
       },
-    ],
-    traits: [{ originalName: 'Keen Hearing and Sight', replacement: null }],
-  })
+    },
+  ])
+  expect(savedRules?.traits?.edits).toEqual([
+    { originalName: 'Keen Hearing and Sight', replacement: null },
+  ])
   expect(imported.customCompanions?.[0]?.statistics?.currentHp).toBe(7)
   expect(imported.customCompanions?.[0]?.statistics?.skills).toEqual({ perception: 5 })
   expect(imported.companionCovers?.[`custom:${manualId}`]).toEqual(savedAssignment)
@@ -1220,7 +1227,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(page.getByRole('heading', { name: 'Beast of the Land', exact: true })).toBeVisible()
   await expect(sheet.getByText('Waits by the old oak.', { exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
-  await expect.poll(persistedDetails).toEqual([])
+  await expect.poll(persistedDetails).toEqual([{ isProfile: true }])
   await expect.poll(async () => (await savedCharacter())?.customCompanions).toBeUndefined()
   await expect.poll(async () => (await savedCharacter())?.companionCovers).toBeUndefined()
 

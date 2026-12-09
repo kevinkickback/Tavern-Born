@@ -281,9 +281,15 @@ export interface CharacterSheetViewModel {
     flyMatchesWalk?: boolean
     manualCompanionType?: string
     currentHp?: number
+    referenceOnly?: boolean
+    featureSource?: string
+    casting?: { spellAttackBonus: number | null; spellSaveDC: number | null }
+    spellLevelBond?: number
+    explicitSkillTotals?: Readonly<Record<string, number | null | undefined>>
     temporaryHp?: number
     overrides?: EarnedCompanionOverrides
   }>
+  unavailableCompanions?: string[]
   resolvedClasses: readonly Class5e[]
   mergedRace: Race5e | undefined
   background: Background5e | undefined
@@ -1492,30 +1498,39 @@ export function projectCharacterSheetViewModel(
     ...item,
     description: item.description?.trim() || descriptions.get(item) || '',
   }))
-  const { printable } = getCalculatedCompanionRoster(calculationContext, character)
+  const { managed, printable } = getCalculatedCompanionRoster(calculationContext, character)
   const companions: CharacterSheetViewModel['companions'] = printable.map((row) => {
     const { name, source, creature } = row
     return {
       name,
       source,
       creature,
+      referenceOnly: row.kind === 'reference' || undefined,
       ...(row.kind === 'manual'
         ? {
             baseName: row.baseName,
             notes: row.notes,
             manualCompanionType: row.manualCompanionType,
             currentHp: row.currentHp,
+            casting: row.casting,
+            spellLevelBond: row.spellLevelBond,
+            explicitSkillTotals: row.explicitSkillTotals,
             temporaryHp: row.temporaryHp,
           }
         : {
             className: row.className,
             classSource: row.classSource,
+            featureSource: row.featureSource,
             baseName: row.baseName,
-            notes: row.notes,
+            notes: row.kind === 'reference' ? 'Short-lived feature reference' : row.notes,
             overrides: row.overrides,
             ...('flyMatchesWalk' in row && { flyMatchesWalk: row.flyMatchesWalk }),
             currentHp: row.overrides?.statistics?.currentHp,
-            temporaryHp: row.overrides?.statistics?.temporaryHp,
+            temporaryHp:
+              row.overrides?.statistics?.temporaryHp ??
+              ('startingTemporaryHp' in row && typeof row.startingTemporaryHp === 'number'
+                ? row.startingTemporaryHp
+                : undefined),
           }),
       ...(row.kind === 'choice' && {
         baseName: row.baseName,
@@ -1944,6 +1959,7 @@ export function projectCharacterSheetViewModel(
     spellSlots: calculationContext.classCasting.slots,
     magicItems,
     companions,
+    unavailableCompanions: managed.filter((row) => !row.creature).map((row) => row.name),
     resolvedClasses,
     mergedRace: raceResolution.mergedRace,
     background,

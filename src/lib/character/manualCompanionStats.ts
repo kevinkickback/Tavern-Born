@@ -1,7 +1,9 @@
 import { ABILITY_CATALOG_FALLBACK, SKILL_CATALOG_FALLBACK } from '@/lib/5etools/rulesetMetadata'
+import { ABILITY_FULL_TO_ABBREV } from '@/lib/calculations/abilityNames'
 import { formatModifier } from '@/lib/calculations/abilityScores'
 import { getNumericCreatureArmorClass } from '@/lib/calculations/classicCompanion'
 import { getAbilityModifier } from '@/lib/calculations/gameRules'
+import { getSkillAbility } from '@/lib/calculations/skills'
 import {
   COMPANION_LIST_FIELDS,
   COMPANION_MOVEMENT_MODES,
@@ -24,6 +26,7 @@ type CompanionStatField =
   | 'ruleset'
   | 'challenge'
   | 'hitDice'
+  | 'spellcastingText'
   | 'currentHp'
   | 'temporaryHp'
   | `movement.${(typeof COMPANION_MOVEMENT_MODES)[number]}`
@@ -41,8 +44,10 @@ function toInput(value: unknown) {
       : undefined
 }
 
-function listInput(value: unknown[] | undefined) {
-  return value?.filter((entry): entry is string => typeof entry === 'string').join(', ')
+function listInput(value: unknown) {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === 'string').join(', ')
+    : undefined
 }
 
 function numericInput(value: unknown) {
@@ -64,6 +69,7 @@ export function initialManualStatDraft(
     ruleset: stats?.ruleset,
     challenge: stats?.challenge,
     hitDice: stats?.hitDice,
+    spellcastingText: stats?.spellcastingText,
     currentHp: toInput(stats?.currentHp),
     temporaryHp: toInput(stats?.temporaryHp),
   }
@@ -92,7 +98,6 @@ export function manualStatDefaults(creature: Creature5e | undefined, ruleset: Or
     ruleset,
     challenge: toInput(typeof cr === 'object' ? cr.cr : cr),
     hitDice: creature?.hp?.formula,
-    temporaryHp: '0',
   }
   for (const mode of COMPANION_MOVEMENT_MODES) {
     const speed = creature?.speed?.[mode]
@@ -124,6 +129,7 @@ export function readManualStatDraft(
   draft: CompanionStatDraft,
   previous?: ManualCompanionStatistics,
   saveTraining?: CompanionSaveTraining,
+  ownerScaling = previous?.ownerScaling,
 ) {
   const movement = numberMap(COMPANION_MOVEMENT_MODES, (key) => draft[`movement.${key}`])
   const walkingSpeed = movement?.walk
@@ -133,6 +139,8 @@ export function readManualStatDraft(
     ruleset: draft.ruleset as OriginSystem | undefined,
     challenge: draft.challenge,
     hitDice: draft.hitDice,
+    spellcastingText: draft.spellcastingText?.trim() || undefined,
+    ownerScaling: ownerScaling && Object.keys(ownerScaling).length ? ownerScaling : undefined,
     currentHp: draft.currentHp ? Number(draft.currentHp) : undefined,
     temporaryHp: draft.temporaryHp ? Number(draft.temporaryHp) : undefined,
     movement: movement && Object.keys(movement).length ? movement : undefined,
@@ -204,15 +212,48 @@ export function applyCompanionStatOverrides(base: Creature5e, overrides: EarnedC
   for (const key of listKeys) {
     if (stats[key] !== undefined) creature[key] = stats[key]
   }
+  if (stats.spellcastingText) {
+    creature.spellcasting = [
+      ...(creature.spellcasting ?? []),
+      { name: 'Spellcasting notes', headerEntries: [stats.spellcastingText] },
+    ]
+  }
+  for (const skill of skills) {
+    if (stats.skills?.[skill] !== undefined) continue
+    const ability = getSkillAbility(skill)
+    const key = ability && (ABILITY_FULL_TO_ABBREV[ability] as (typeof abilities)[number])
+    if (!key || stats.abilities?.[key] === undefined) continue
+    const before = base[key]
+    const after = creature[key]
+    const inherited = numericInput(base.skill?.[skill])
+    if (before === undefined || after === undefined || inherited === undefined) continue
+    creature.skill = {
+      ...creature.skill,
+      [skill]: formatModifier(
+        Number(inherited) + getAbilityModifier(after) - getAbilityModifier(before),
+      ),
+    }
+  }
   if (stats.abilities?.wis !== undefined || stats.skills?.perception !== undefined) {
     const perception = creature.skill?.perception
     const numericPerception = numericInput(perception)
-    creature.passive =
+    const inheritedPerception = numericInput(base.skill?.perception)
+    const before =
+      inheritedPerception !== undefined
+        ? Number(inheritedPerception)
+        : base.wis === undefined
+          ? undefined
+          : getAbilityModifier(base.wis)
+    const after =
       numericPerception !== undefined
-        ? 10 + Number(numericPerception)
+        ? Number(numericPerception)
         : creature.wis === undefined
           ? undefined
-          : 10 + getAbilityModifier(creature.wis)
+          : getAbilityModifier(creature.wis)
+    if (typeof base.passive === 'number' && before !== undefined && after !== undefined)
+      creature.passive = base.passive + after - before
+    else if (base.passive === undefined || stats.skills?.perception !== undefined)
+      creature.passive = after === undefined ? undefined : 10 + after
   }
   return creature
 }

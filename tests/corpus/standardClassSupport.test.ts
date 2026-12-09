@@ -353,18 +353,22 @@ test.skipIf(!hasCatalog).each(['2014', '2024'] as const)(
     ] as const) {
       const sheet = (level: number) =>
         createCharacterSheetViewModel(actor(name, subclass, level), raw, primary)
-      expect(sheet(gain - 1).companions).toEqual([])
+      expect(sheet(gain - 1).companions.some((row) => row.name === companion)).toBe(false)
       const earned = sheet(gain)
-      expect(earned.companions.map((row) => row.name)).toEqual([companion])
+      const earnedRow = earned.companions.find((row) => row.name === companion)
+      expect(earnedRow).toBeDefined()
       const roster = getCharacterCompanionRoster(
         actor(name, subclass, gain),
         primary.classChoiceClasses,
         primary.classChoiceFeatureCatalogs,
       )
       expect(roster.managed.map((row) => row.name)).toEqual(name === 'Artificer' ? [companion] : [])
-      expect(buildCompanionSheetData(earned, earned.companions[0]).maxHp).toBe(String(hp))
+      expect(buildCompanionSheetData(earned, earnedRow!).maxHp).toBe(String(hp))
       const max = sheet(20)
-      const projected = buildCompanionSheetData(max, max.companions[0])
+      const projected = buildCompanionSheetData(
+        max,
+        max.companions.find((row) => row.name === companion)!,
+      )
       expect(projected.actions[0].damage).toMatch(/\+ 6/)
       if (name === 'Artificer') {
         const catalogs = primary.classChoiceFeatureCatalogs

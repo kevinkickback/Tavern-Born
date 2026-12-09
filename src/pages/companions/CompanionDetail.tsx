@@ -189,7 +189,10 @@ export function CompanionDetail({
           {badge && <Badge variant="outline">{badge}</Badge>}
         </div>
         {stat?.subtitle && <p>{stat.subtitle}</p>}
-        {(companion.kind !== 'manual' || companion.custom.preset) && (
+        {(companion.kind !== 'manual' ||
+          companion.custom.preset ||
+          companion.custom.bestiary ||
+          companion.custom.spellSetup) && (
           <p className="wrap-anywhere text-muted-foreground">
             {[
               companion.baseName,
@@ -198,6 +201,17 @@ export function CompanionDetail({
             ]
               .filter(Boolean)
               .join(' · ')}
+          </p>
+        )}
+        {companion.kind === 'manual' && companion.custom.spellSetup && (
+          <p className="text-sm text-muted-foreground">
+            {companion.custom.spellSetup.spell.name} · {companion.custom.spellSetup.spell.source} ·
+            Level {companion.custom.spellSetup.level}
+          </p>
+        )}
+        {companion.kind !== 'manual' && companion.featureSource && (
+          <p className="text-sm text-muted-foreground">
+            {companion.label} rules · {companion.featureSource}
           </p>
         )}
       </header>

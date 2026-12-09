@@ -47,14 +47,17 @@ export function buildCompanionSheetData(
     ),
     trained: creature?.save?.[ability.key] != null,
   }))
+  const explicitSkills: Readonly<Record<string, number | null | undefined>> | undefined =
+    companion.overrides?.statistics?.skills ?? companion.explicitSkillTotals
   const skills = ALL_SKILLS.map((name) => {
     const key = ABILITY_FULL_TO_ABBREV[getSkillAbility(name) ?? '']
     return {
       name,
-      modifier: checkBonus(
+      modifier: formatCompanionCheckBonus(
         bonus(creature?.skill?.[name]) ||
           abilities.find((ability) => ability.key === key)?.modifier ||
           '',
+        explicitSkills?.[name] == null ? bondProficiency : 0,
       ),
       trained: creature?.skill?.[name] != null,
     }
@@ -86,13 +89,22 @@ export function buildCompanionSheetData(
       : raw
     const damage = /\{@damage ([^}|]+)[^}]*\}\)?(?: ([a-z]+) damage)?/iu.exec(rolled ?? '')
     const damageParts = damage ? [damage[1], damage[2]] : []
+    const addedDamage =
+      !fixed &&
+      damage &&
+      /^(?: plus )\{@damage ([^{}|]+)\} ([a-z]+) damage/iu.exec(
+        raw.slice(damage.index + damage[0].length),
+      )
     // Mixed hits use short type labels in the narrow cell. The description retains full labels.
     const damageSummary =
       fixed && damage
         ? `${fixed[1]} ${fixed[2].slice(0, 4)} + ${damage[1].replace(/\s+/gu, '')} ${damage[2]?.slice(0, 4) ?? ''}`.trimEnd()
         : fixed
           ? `${fixed[1]} ${fixed[2]}`
-          : damageParts.filter(Boolean).join(' ') || (flatHit ? `${flatHit[1]} ${flatHit[2]}` : '')
+          : addedDamage && damage
+            ? `${damage[1].replace(/\s+/gu, '')} ${damage[2]?.slice(0, 4) ?? ''} + ${addedDamage[1]} ${addedDamage[2].slice(0, 4)}`
+            : damageParts.filter(Boolean).join(' ') ||
+              (flatHit ? `${flatHit[1]} ${flatHit[2]}` : '')
     return {
       name: action.name ?? '',
       bonus: hit
@@ -143,6 +155,9 @@ export function buildCompanionSheetData(
       .join('\n\n'),
     traits: [
       companion.source ? `Source: ${companion.source}` : '',
+      companion.featureSource && companion.featureSource !== companion.source
+        ? `Feature rules: ${companion.featureSource}`
+        : '',
       companion.className ? `Class: ${companion.className}` : '',
       ...(stat?.core ?? []).map((line) => `${line.label}: ${renderEntriesToText([line.value])}`),
       ...(stat?.details ?? []).map((line) => `${line.label}: ${renderEntriesToText([line.value])}`),

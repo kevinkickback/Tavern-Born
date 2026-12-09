@@ -10,13 +10,20 @@ import type {
   CharacterCompanionDetails,
   CharacterCustomCompanion,
 } from '@/types/character'
+import { companionCreatureKey, resolveCompanionCreature } from '../companionBestiary'
 import {
   getCalculatedCompanionRoster,
   type RosterCompanion,
   updateCompanionCover,
   updateCompanionDetails,
 } from '../companionDetails'
+import { clearChoiceCompanionFields } from '../companionIdentity'
 import { isRegisteredCompanionSelection } from '../companionSelections'
+import {
+  captureCompanionSnapshot,
+  companionSpellBondKind,
+  resolveSpellCompanionSheet,
+} from '../companionSpellSheets'
 import { getOptionalPoolSelectionHandle } from '../optionalClassPoolSelections'
 import {
   applyClassChoiceSelectionWithGrantsCommand,
@@ -43,6 +50,7 @@ export function saveCompanionCommand(
 ) {
   const characterPatch: Partial<Character> = {}
   let createdId: string | undefined
+  let profileId: string | undefined
   if (draft.kind === 'manual') {
     const records = character.customCompanions ?? []
     if (!id && records.length >= MAX_CUSTOM_COMPANIONS)
@@ -51,6 +59,60 @@ export function saveCompanionCommand(
     if (!result.success)
       throw new RangeError('Check the companion’s profile, statistics, actions, and traits.')
     const index = records.findIndex((record) => record.id === result.data.id)
+    const snapshot = result.data.snapshot
+    if (snapshot && JSON.stringify(records[index]?.snapshot) !== JSON.stringify(snapshot)) {
+      const subject = resolveCompanionCreature(
+        result.data.bestiary,
+        calculation.lookups.primary.classChoiceFeatureCatalogs?.creatures,
+      )
+      if (
+        !subject ||
+        JSON.stringify(captureCompanionSnapshot(subject)) !== JSON.stringify(snapshot)
+      )
+        throw new RangeError(
+          'The snapshot does not match the selected creature. Choose the subject again.',
+        )
+    }
+    const spell = result.data.spellSetup
+    if (spell) {
+      const knownSetup =
+        JSON.stringify(records[index]?.spellSetup) === JSON.stringify(spell) &&
+        JSON.stringify(records[index]?.bestiary) === JSON.stringify(result.data.bestiary) &&
+        JSON.stringify(records[index]?.snapshot) === JSON.stringify(snapshot)
+      if (
+        !knownSetup &&
+        !resolveSpellCompanionSheet(
+          result.data,
+          calculation,
+          calculation.lookups.primary.classChoiceFeatureCatalogs?.creatures,
+        )
+      ) {
+        throw new RangeError('Choose a legal form for the companion spell and its source.')
+      }
+      if (
+        companionSpellBondKind(spell.spell) !== 'animateDead' &&
+        records.some(
+          (record, i) =>
+            i !== index &&
+            record.spellSetup &&
+            companionSpellBondKind(record.spellSetup.spell) === companionSpellBondKind(spell.spell),
+        )
+      ) {
+        throw new RangeError('Edit the existing companion from this spell instead.')
+      }
+    }
+    const previous = records[index]?.bestiary
+    const requested = result.data.bestiary
+    if (
+      requested &&
+      (!previous || companionCreatureKey(previous) !== companionCreatureKey(requested)) &&
+      !resolveCompanionCreature(
+        requested,
+        calculation.lookups.primary.classChoiceFeatureCatalogs?.creatures,
+      )
+    ) {
+      throw new RangeError('This creature’s exact source is unavailable.')
+    }
     if (id) {
       if (index < 0 || id !== `custom:${result.data.id}`)
         throw new RangeError('This companion changed. Reopen the editor and try again.')
@@ -69,20 +131,27 @@ export function saveCompanionCommand(
     )
     if (!row || row.kind === 'manual' || (draft.details && !row.creature))
       throw new RangeError('The companion’s source changed. Reopen this dialog and try again.')
+    profileId = row.kind === 'choice' ? row.profileId : undefined
     if (draft.details) {
       const { overrides } = draft.details
       const result = overrides ? earnedCompanionOverridesSchema.safeParse(overrides) : undefined
       if (result && !result.success)
         throw new RangeError('Check the companion’s statistics and rules.')
-      const next = updateCompanionDetails(character.companionDetails, row.id, {
-        ...draft.details,
-        overrides: result?.data,
-      })
+      const next = profileId
+        ? updateCompanionDetails(
+            updateCompanionDetails(character.companionDetails, row.id, { overrides: result?.data }),
+            profileId,
+            { name: draft.details.name, notes: draft.details.notes, isProfile: true },
+          )
+        : updateCompanionDetails(character.companionDetails, row.id, {
+            ...draft.details,
+            overrides: result?.data,
+          })
       if (JSON.stringify(next) !== JSON.stringify(character.companionDetails))
         characterPatch.companionDetails = next
     }
   }
-  const coverOwner = id ?? createdId
+  const coverOwner = profileId ?? id ?? createdId
   if (cover && coverOwner)
     characterPatch.companionCovers = updateCompanionCover(
       character.companionCovers,
@@ -151,8 +220,7 @@ export function removeCompanionCommand(
     kind: 'choice',
     characterPatch: {
       ...result.characterPatch,
-      companionDetails: updateCompanionDetails(character.companionDetails, id, {}),
-      companionCovers,
+      ...clearChoiceCompanionFields(character, original.selection),
     },
   }
 }

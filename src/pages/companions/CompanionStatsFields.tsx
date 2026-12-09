@@ -10,13 +10,7 @@ import type { AriaAttributes, ReactNode } from 'react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { Textarea } from '@/components/ui/textarea'
 import { ABILITY_CATALOG_FALLBACK, SKILL_CATALOG_FALLBACK } from '@/lib/5etools/rulesetMetadata'
 import { formatModifier } from '@/lib/calculations/abilityScores'
 import {
@@ -62,6 +56,7 @@ export function CompanionStatsFields({
   notes,
   earned,
   onReset,
+  scaling,
 }: {
   id: string
   size: CharacterCustomCompanion['size']
@@ -79,10 +74,11 @@ export function CompanionStatsFields({
   notes: ReactNode
   earned?: { proficiency: number; bondProficiency: number }
   onReset?: () => void
+  scaling?: ReactNode
 }) {
   type Field = keyof CompanionStatDraft
   function defaultValue(field: Field) {
-    return field === 'currentHp' ? draft.maxHp || defaults.maxHp : defaults[field]
+    return defaults[field]
   }
   function value(field: Field) {
     return draft[field] ?? defaultValue(field) ?? ''
@@ -193,7 +189,15 @@ export function CompanionStatsFields({
               {input('temporaryHp', 'Temporary HP', nonnegative)}
               {input('hitDice', 'Hit Dice')}
             </div>
+            {value('currentHp') &&
+              value('maxHp') &&
+              Number(value('currentHp')) > Number(value('maxHp')) && (
+                <p role="status" className="text-sm text-muted-foreground">
+                  Current HP exceeds the maximum. Review the value before printing.
+                </p>
+              )}
           </section>
+          {scaling}
           <section className="companion-stat-block" aria-label="Ability scores and saves">
             <h4>
               <ShieldCheck aria-hidden /> Ability scores &amp; saves
@@ -283,22 +287,16 @@ export function CompanionStatsFields({
               {input('creatureType', 'Creature type')}
               <CompanionSizeField id={`${id}-size`} value={size} onChange={onSizeChange} />
               {input('challenge', 'Challenge rating')}
-              <div className="companion-stat-control">
-                <Label htmlFor={`${id}-ruleset`}>Ruleset</Label>
-                <Select
-                  disabled={!!earned}
-                  value={value('ruleset')}
-                  onValueChange={(next) => change('ruleset', next)}
-                >
-                  <SelectTrigger id={`${id}-ruleset`} className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="2014">2014</SelectItem>
-                    <SelectItem value="2024">2024</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+              {input('gear', 'Gear')}
+            </div>
+            <div className="mt-3 space-y-2">
+              <Label htmlFor={`${id}-spellcasting-notes`}>Spellcasting notes for the sheet</Label>
+              <Textarea
+                id={`${id}-spellcasting-notes`}
+                maxLength={2000}
+                value={value('spellcastingText')}
+                onChange={(event) => change('spellcastingText', event.target.value)}
+              />
             </div>
           </section>
         </div>

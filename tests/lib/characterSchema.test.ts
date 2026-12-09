@@ -4,7 +4,10 @@ import { describe, expect, expectTypeOf, test } from 'vitest'
 import { getEffectiveCharacterMovement } from '@/lib/calculations/movement'
 import { resolveProficiencyChoiceCommand } from '@/lib/character/commands/featCommands'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
-import { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
+import {
+  getCharacterCompanionRoster,
+  getManualCompanionRow,
+} from '@/lib/character/companionDetails'
 import { getCompanionPreset } from '@/lib/character/companionPresets'
 import {
   changeManualCompanionSaveProficiency,
@@ -17,10 +20,68 @@ import type { Race5e } from '@/types/5etools'
 import {
   type CharacterSchemaOutputContract,
   characterPersistenceSchema,
+  readSavedCharacter,
 } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 describe('characterPersistenceSchema', () => {
+  test('migrates format 17 without inventing printed HP and preserves an entered zero', () => {
+    const legacy = {
+      ...makeCharacterFixture(),
+      schemaVersion: 17,
+      customCompanions: [
+        {
+          id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+          name: 'Ash',
+          size: 'T',
+          companionType: 'pet',
+          preset: '2014:cat',
+          statistics: { currentHp: 0, abilities: { wis: 18 } },
+        },
+      ],
+    }
+    expect(characterPersistenceSchema.safeParse(legacy).success).toBe(false)
+    const upgraded = readSavedCharacter(legacy)
+    expect(upgraded.success).toBe(true)
+    if (!upgraded.success || !upgraded.data.customCompanions?.[0]) return
+    expect(upgraded.data.schemaVersion).toBe(CURRENT_CHARACTER_SCHEMA_VERSION)
+    expect(legacy.schemaVersion).toBe(17)
+    expect(readSavedCharacter({ ...legacy, unsupportedField: true }).success).toBe(false)
+    expect(
+      readSavedCharacter({
+        ...legacy,
+        customCompanions: [{ ...legacy.customCompanions[0], rulesBasis: '2024' }],
+      }).success,
+    ).toBe(false)
+    const row = getManualCompanionRow(upgraded.data.customCompanions[0], '2014')
+    expect(row.currentHp).toBe(0)
+    expect(row.temporaryHp).toBeUndefined()
+    expect(row.creature).toMatchObject({ wis: 18, skill: { perception: '+6' }, passive: 16 })
+  })
+
+  test('uses only the exact enabled bestiary printing and suspends an ambiguous reference', () => {
+    const companion = characterPersistenceSchema.parse({
+      ...makeCharacterFixture(),
+      customCompanions: [
+        {
+          id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+          name: 'Bramble',
+          size: 'S',
+          companionType: 'pet',
+          bestiary: { name: 'Wolf', source: 'XMM' },
+        },
+      ],
+    }).customCompanions![0]
+    const legacy = { name: 'Wolf', source: 'MM', hp: { average: 11 } }
+    const revised = { name: 'Wolf', source: 'XMM', hp: { average: 16 } }
+    expect(getManualCompanionRow(companion, '2024', [legacy]).creature).toBeUndefined()
+    expect(
+      getManualCompanionRow(companion, '2024', [revised, { ...revised }]).creature,
+    ).toBeUndefined()
+    expect(getManualCompanionRow(companion, '2024', [legacy, revised]).creature?.hp?.average).toBe(
+      16,
+    )
+  })
   test('derives trained preset saves from the edited score and monster challenge', () => {
     const character = makeCharacterFixture()
     const cat = {

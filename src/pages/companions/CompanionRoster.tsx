@@ -2,7 +2,8 @@ import type { Ref } from 'react'
 import { useCompanionMutations } from '@/hooks/character/useCompanionMutations'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { canRemoveCompanion } from '@/lib/character/commands/companionCommands'
-import type { RosterCompanion } from '@/lib/character/companionDetails'
+import { getCompanionCoverAssignment, type RosterCompanion } from '@/lib/character/companionDetails'
+import { getCompanionSpellSheetRoutes } from '@/lib/character/companionSpellSheets'
 import type { Character } from '@/types/character'
 import { CompanionCardFrame } from './CompanionCardFrame'
 import { CompanionSetupDialog } from './CompanionSetupDialog'
@@ -37,6 +38,17 @@ export function CompanionRoster({
 
   return (
     <div className="@container p-4">
+      {getCompanionSpellSheetRoutes(calculation).length > 0 && (
+        <div className="mb-3 flex justify-end">
+          <CompanionSetupDialog
+            character={character}
+            calculation={calculation}
+            mutations={mutations}
+            onCreated={onCreated}
+            fromSpell
+          />
+        </div>
+      )}
       <ul aria-label="Companion roster" className="companion-roster-grid">
         <li className="companion-roster-item">
           <CompanionSetupDialog
@@ -56,7 +68,7 @@ export function CompanionRoster({
             .join(' · ')
           const automatic = getDefaultCompanionCover(companion)
           const { cover, transform } = readCompanionCoverAssignment(
-            character.companionCovers?.[companion.id],
+            getCompanionCoverAssignment(character, companion),
           )
           return (
             <li key={companion.id} className="companion-roster-item">
