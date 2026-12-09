@@ -74,9 +74,11 @@ import { capitalizeLabel, formatProficiencyLabel } from '@/lib/displayLabels'
 import { getAllProficiencyRows } from '@/lib/provenance'
 import { normalizeKey } from '@/lib/provenance/normalization'
 import {
+  getCreatureTooltipData,
   getEntryWithHoverTitles,
   getItemPreviewEntries,
   type RecursiveLookup,
+  type RecursiveTooltipData,
 } from '@/lib/renderer/recursiveTooltip'
 import { cn } from '@/lib/utils'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
@@ -124,6 +126,7 @@ function OverviewRuleEntry({
   showSource,
   entry,
   spell,
+  preview,
   lookup,
   dismissWithTrigger,
   tag,
@@ -135,6 +138,7 @@ function OverviewRuleEntry({
   showSource?: boolean
   entry?: unknown
   spell?: Spell5e
+  preview?: RecursiveTooltipData
   lookup: RecursiveLookup
   dismissWithTrigger?: boolean
   tag?: { icon: Icon; subtitle: string; description: string }
@@ -155,15 +159,17 @@ function OverviewRuleEntry({
         : {
             kind: 'generic' as const,
             key: id,
-            title: name,
-            subtitle,
-            html: (Array.isArray(entry) ? entry : [entry])
-              .filter((value) => value !== undefined && value !== null)
-              .map(getEntryWithHoverTitles)
-              .join(''),
+            ...(preview ?? {
+              title: name,
+              subtitle,
+              html: (Array.isArray(entry) ? entry : [entry])
+                .filter((value) => value !== undefined && value !== null)
+                .map(getEntryWithHoverTitles)
+                .join(''),
+            }),
             recursiveLookup: lookup,
           },
-    [entry, id, lookup, name, spell, subtitle],
+    [entry, id, lookup, name, preview, spell, subtitle],
   )
   return (
     <li className={cn('overview-detail-item wrap-anywhere', TagIcon && 'pl-0 before:hidden')}>
@@ -1210,11 +1216,6 @@ function OverviewResourcesPanel({
   )
 }
 
-const companionPreviewStatLabels: Record<string, string> = {
-  'Armor class': 'AC',
-  Movement: 'Speed',
-}
-
 function OverviewCompanionsPanel({
   calculation,
   companions,
@@ -1235,46 +1236,23 @@ function OverviewCompanionsPanel({
       const stats = getCharacterCompanionStats(companion, calculation)
       const { stat } = stats
       const { core, details } = getCompanionStatFacts(stats)
-      const basicStats = core.filter(({ value }) => value)
       const abilities = stat?.abilities.filter(({ score }) => score != null) ?? []
       const entries: unknown[] = []
 
-      if (basicStats.length) {
-        entries.push({
-          type: 'table',
-          colLabels: basicStats.map(({ label }) => companionPreviewStatLabels[label] ?? label),
-          rows: [basicStats.map(({ value }) => value?.replace(/\n/g, ', '))],
-        })
-      }
-      if (abilities.length) {
-        entries.push({
-          type: 'table',
-          colLabels: abilities.map(({ label }) => label),
-          rows: [abilities.map(({ score, modifier }) => `${score} (${modifier})`)],
-        })
-      }
-      if (details.length) {
-        entries.push({
-          type: 'list',
-          items: details.map(({ label, value }) => ({
-            type: 'item',
-            name: `${label}.`,
-            entry: value,
-          })),
-        })
+      if (stat?.subtitle) entries.push(stat.subtitle)
+      const scores = abilities
+        .map(({ label, score, modifier }) => `${label} ${score} (${modifier})`)
+        .join(', ')
+      for (const { label, value } of [
+        ...core,
+        { label: 'Ability Scores', value: scores },
+        ...details,
+      ]) {
+        if (!value) continue
+        entries.push(`{@b ${label}} ${value.replace(/\n/g, ', ')}`)
       }
       for (const { title, intro, entries: rules } of stat?.sections ?? []) {
-        entries.push({
-          type: 'entries',
-          name: title,
-          entries: [
-            ...intro,
-            {
-              type: 'list',
-              items: rules,
-            },
-          ],
-        })
+        entries.push({ type: 'item', name: title }, ...intro, ...rules)
       }
       if (!stat) entries.push('Restore the companion’s source to view its stats.')
       if (companion.notes) {
@@ -1293,6 +1271,14 @@ function OverviewCompanionsPanel({
             (companion.custom.preset || companion.custom.bestiary ? companion.source : undefined))
           : companion.source
       const source = [origin.label, book, form, stat?.subtitle].filter(Boolean).join(' · ')
+      const preview = getCreatureTooltipData(
+        {
+          name: companion.name,
+          source: book,
+          page: book === stats.creature?.source ? stats.creature?.page : undefined,
+        },
+        entries,
+      )
       return {
         id: JSON.stringify(['companion', calculation.character.id, companion.id]),
         name: companion.name,
@@ -1302,21 +1288,21 @@ function OverviewCompanionsPanel({
           subtitle: (tagCounts.get(tagKey) ?? 0) > 1 ? source : origin.label,
           description: origin.description,
         },
-        entries,
+        preview,
       }
     })
   }, [calculation, companions])
 
   return (
     <ul className={DETAIL_GRID}>
-      {rows.map(({ id, name, source, tag, entries }) => (
+      {rows.map(({ id, name, source, tag, preview }) => (
         <OverviewRuleEntry
           key={id}
           id={id}
           name={name}
           source={source}
           tag={tag}
-          entry={entries}
+          preview={preview}
           lookup={lookup}
           dismissWithTrigger
         />

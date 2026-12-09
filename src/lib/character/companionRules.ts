@@ -1,3 +1,4 @@
+import { getCreatureSpellcastingRules } from '@/lib/5etools/creatureStatBlock'
 import { getFeatureSourceDigest } from '@/lib/5etools/featureSourceAudit'
 import { renderEntriesToText } from '@/lib/entryText'
 import type { CompanionPresetId, CompanionPresetKind } from '@/lib/schema/companionPresetIds'
@@ -25,20 +26,26 @@ function readPresetRule(rule: {
   return description ? { name: rule.name, description } : undefined
 }
 
-function readSourceRules(rules: NonNullable<Creature5e['trait']>) {
+function readSourceRules(rules: NonNullable<Creature5e['trait']>, prefix = '') {
   const names = new Map<string, number>()
   for (const { name } of rules) if (name) names.set(name, (names.get(name) ?? 0) + 1)
   const occurrences = new Map<string, number>()
   return rules.map((rule) => {
     const original = readPresetRule(rule)
-    if (!original || (names.get(original.name) ?? 0) === 1) return original
+    if (!original || (!prefix && names.get(original.name) === 1)) return original
     const digest = getFeatureSourceDigest(rule.entries ?? [], false)
     if (!digest) return undefined
     const key = JSON.stringify([original.name, digest])
     const index = occurrences.get(key) ?? 0
     occurrences.set(key, index + 1)
-    return { ...original, sourceKey: `${digest}:${index}` }
+    return { ...original, sourceKey: `${prefix}${digest}:${index}` }
   })
+}
+
+function readSpellcastingRules(creature: Creature5e | undefined, section: CompanionRuleSection) {
+  return getCreatureSpellcastingRules(creature?.spellcasting).filter(
+    (rule) => rule.field === companionRuleFields[section],
+  )
 }
 
 export function editablePresetRules(
@@ -47,23 +54,26 @@ export function editablePresetRules(
   changes: readonly EarnedCompanionRuleEdit[] = [],
 ) {
   const rules = creature?.[companionRuleFields[section]] ?? []
-  return readSourceRules(rules).flatMap((original) => {
-    if (!original) return []
-    const change = changes.find(
-      ({ originalName, sourceKey }) =>
-        originalName === original.name && sourceKey === original.sourceKey,
-    )
-    if (change?.replacement === null) return []
-    return [
-      {
-        original,
-        entry: {
-          name: change?.replacement.name ?? original.name,
-          description: change?.replacement.description ?? original.description,
+  const spellcasting = readSpellcastingRules(creature, section)
+  return [...readSourceRules(spellcasting, 'spell:'), ...readSourceRules(rules)].flatMap(
+    (original) => {
+      if (!original) return []
+      const change = changes.find(
+        ({ originalName, sourceKey }) =>
+          originalName === original.name && sourceKey === original.sourceKey,
+      )
+      if (change?.replacement === null) return []
+      return [
+        {
+          original,
+          entry: {
+            name: change?.replacement.name ?? original.name,
+            description: change?.replacement.description ?? original.description,
+          },
         },
-      },
-    ]
-  })
+      ]
+    },
+  )
 }
 
 export function changeEarnedCompanionRule(
@@ -134,6 +144,10 @@ export function applyCompanionRuleOverrides(
 ) {
   if (!overrides) return creature
   const result = { ...creature }
+  const spellEdits = new Map<
+    number,
+    { replacement: EarnedCompanionRuleEdit['replacement']; sourceEntries: unknown[] }
+  >()
   for (const section of Object.keys(companionRuleFields) as CompanionRuleSection[]) {
     const { edits, added } = overrides[section] ?? {}
     if (!edits?.length && !added?.length) continue
@@ -169,6 +183,45 @@ export function applyCompanionRuleOverrides(
       ...inherited,
       ...(added ?? []).map(({ name, description }) => ({ name, entries: [description] })),
     ]
+    if (!edits?.some(({ sourceKey }) => sourceKey?.startsWith('spell:'))) continue
+    const spells = readSpellcastingRules(originalCreature, section)
+    const spellSources = readSourceRules(spells, 'spell:')
+    for (const [offset, { index, entries }] of spells.entries()) {
+      const original = spellSources[offset]
+      const change = edits.find(
+        ({ originalName, sourceKey }) =>
+          originalName === original?.name && sourceKey === original?.sourceKey,
+      )
+      if (change) spellEdits.set(index, { replacement: change.replacement, sourceEntries: entries })
+    }
+  }
+  if (spellEdits.size && creature.spellcasting) {
+    const spellcasting = new Map(
+      getCreatureSpellcastingRules(creature.spellcasting).map((rule) => [rule.index, rule]),
+    )
+    result.spellcasting = creature.spellcasting.flatMap((record, index) => {
+      const edit = spellEdits.get(index)
+      const effect = spellcasting.get(index)
+      if (!effect) return [record]
+      if (!edit) {
+        return [
+          typeof effect.source.name === 'string' ? record : { ...effect.source, name: effect.name },
+        ]
+      }
+      if (edit.replacement === null) return []
+      const { name, description } = edit.replacement
+      if (description === undefined) {
+        return [{ ...effect.source, name: name ?? effect.name }]
+      }
+      const entries = editSourceDescription(description, edit.sourceEntries)
+      return [
+        {
+          name: name ?? effect.name,
+          displayAs: effect.field,
+          headerEntries: projectInheritedEntries ? projectInheritedEntries(entries) : entries,
+        },
+      ]
+    })
   }
   return result
 }

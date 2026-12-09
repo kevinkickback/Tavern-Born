@@ -29,6 +29,7 @@ import type {
   CompanionEditSession,
   CompanionMutations,
 } from '@/hooks/character/useCompanionMutations'
+import { getCreatureSpellcastingRules } from '@/lib/5etools/creatureStatBlock'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { RACE_SIZE_LABELS } from '@/lib/calculations/raceUtils'
 import {
@@ -135,8 +136,9 @@ type EditSnapshot = CompanionEditSession & {
 const typeStep = { id: 'type', label: 'Type' }
 const statsStep = { id: 'stats', label: 'Stats' }
 const rulesStep = { id: 'rules', label: 'Actions & Traits' }
-const basicSections = ['actions', 'traits'] as const
-const mainEarnedSections = [...basicSections, 'bonusActions', 'reactions'] as const
+const mainRuleSections = ['actions', 'traits', 'bonusActions', 'reactions'] as const
+const extraRuleSections = ['legendaryActions', 'mythicActions'] as const
+const allRuleSections = [...mainRuleSections, ...extraRuleSections]
 const presetFilters = [
   { value: 'recommended', label: 'Recommended' },
   { value: 'all', label: 'All creatures' },
@@ -328,21 +330,11 @@ function CompanionSetupForm({
       ),
   )
   const [presetId, setPresetId] = useState<CompanionPresetId | undefined>(manual?.preset)
-  const ruleSections: readonly CompanionRuleSection[] = earnedProfile
-    ? [
-        ...mainEarnedSections,
-        ...(['legendaryActions', 'mythicActions'] as const).filter(
-          (section) =>
-            earnedProfile.creature?.[companionRuleFields[section]]?.length ||
-            savedOverrides?.rules?.[section],
-        ),
-      ]
-    : mainEarnedSections
   const [ruleDrafts, setRuleDrafts] = useState<
     Partial<Record<CompanionRuleSection, CompanionRuleDraft[]>>
   >(() =>
     Object.fromEntries(
-      ruleSections.map((section) => [
+      allRuleSections.map((section) => [
         section,
         (
           (savedOverrides?.rules ?? manual?.rules)?.[section]?.added ??
@@ -356,7 +348,7 @@ function CompanionSetupForm({
     Partial<Record<CompanionRuleSection, EarnedCompanionRuleEdit[]>>
   >(() =>
     Object.fromEntries(
-      ruleSections.map((section) => [
+      allRuleSections.map((section) => [
         section,
         (savedOverrides?.rules ?? manual?.rules)?.[section]?.edits ??
           ((section === 'actions' || section === 'traits') &&
@@ -449,6 +441,19 @@ function CompanionSetupForm({
     (spellBase || undefined)?.creature ??
     selectedPreset?.creature ??
     resolveCompanionCreature(bestiary, creatures)
+  const spellcastingRules = getCreatureSpellcastingRules(baseline?.spellcasting)
+  const ruleSections = [
+    ...mainRuleSections,
+    ...extraRuleSections.filter((section) => {
+      const field = companionRuleFields[section]
+      return (
+        baseline?.[field]?.length ||
+        spellcastingRules.some((rule) => rule.field === field) ||
+        ruleDrafts[section]?.length ||
+        earnedRuleEdits[section]?.length
+      )
+    }),
+  ]
   const inheritedFlight =
     earnedProfile && 'flyMatchesWalk' in earnedProfile && earnedProfile.flyMatchesWalk
       ? statDraft['movement.walk']
@@ -545,7 +550,7 @@ function CompanionSetupForm({
 
   function readRuleEdits() {
     const rules: EarnedCompanionOverrides['rules'] = {}
-    for (const section of ruleSections) {
+    for (const section of allRuleSections) {
       const added = serializeCompanionRules(ruleDrafts[section] ?? [])
       const edits = earnedRuleEdits[section]
       if (added?.length || edits?.length)
@@ -625,11 +630,13 @@ function CompanionSetupForm({
       ),
     )
     setEarnedRuleEdits(
-      Object.fromEntries(ruleSections.map((section) => [section, next?.rules?.[section]?.edits])),
+      Object.fromEntries(
+        allRuleSections.map((section) => [section, next?.rules?.[section]?.edits]),
+      ),
     )
     setRuleDrafts(
       Object.fromEntries(
-        ruleSections.map((section) => [
+        allRuleSections.map((section) => [
           section,
           (next?.rules?.[section]?.added ?? []).map(createCompanionRuleDraft),
         ]),
@@ -832,10 +839,10 @@ function CompanionSetupForm({
                         <div className="min-w-0 space-y-2">
                           <Label htmlFor={`${id}-ruleset`}>Ruleset</Label>
                           <Select
-                            value={basis ?? 'character'}
-                            onValueChange={(value) =>
-                              setBasis(value === '2014' || value === '2024' ? value : undefined)
-                            }
+                            value={rulesBasis}
+                            onValueChange={(value) => {
+                              if (value === '2014' || value === '2024') setBasis(value)
+                            }}
                           >
                             <SelectTrigger
                               id={`${id}-ruleset`}
@@ -844,7 +851,6 @@ function CompanionSetupForm({
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="character">Character default · 2024</SelectItem>
                               <SelectItem value="2014">2014</SelectItem>
                               <SelectItem value="2024">2024</SelectItem>
                             </SelectContent>

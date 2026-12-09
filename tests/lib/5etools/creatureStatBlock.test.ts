@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'vitest'
 import { buildCreatureChoiceSummary, buildCreatureStatBlock } from '@/lib/5etools/creatureStatBlock'
+import {
+  applyCompanionRuleOverrides,
+  changeEarnedCompanionRule,
+  editablePresetRules,
+} from '@/lib/character/companionRules'
 import type { Creature5e } from '@/types/5etools'
 
 describe('buildCreatureStatBlock', () => {
@@ -113,5 +118,82 @@ describe('buildCreatureStatBlock', () => {
       traits: [{ name: 'Flyby' }],
       actions: [{ name: 'Shred' }],
     })
+  })
+
+  test('edits structured spellcasting independently of an ordinary rule with the same name', () => {
+    const creature: Creature5e = {
+      name: 'Test Mage',
+      source: 'TEST',
+      bonus: [{ name: 'Spellcasting', entries: ['An ordinary bonus action.'] }],
+      spellcasting: [
+        {
+          name: 'Spellcasting',
+          displayAs: 'bonus',
+          headerEntries: ['Uses Intelligence.'],
+          will: [{ entry: '{@spell light}' }, { entry: '{@spell sleep}', hidden: true }],
+          daily: { '1': ['{@spell mage armor}'] },
+          hidden: ['daily'],
+        },
+      ],
+    }
+    const [structured, ordinary] = editablePresetRules(creature, 'bonusActions')
+    expect(editablePresetRules(creature, 'traits')).toEqual([])
+    expect(structured.entry.description).toBe('Uses Intelligence.\n\n{@b At will:} {@spell light}')
+    const oldEdit = changeEarnedCompanionRule([], ordinary.original, null)
+    const edits = changeEarnedCompanionRule(oldEdit, structured.original, {
+      ...structured.entry,
+      name: 'Arcane Training',
+    })
+    const renamed = applyCompanionRuleOverrides(creature, { bonusActions: { edits } })
+    expect(renamed.spellcasting).toEqual([
+      { ...(creature.spellcasting?.[0] as object), name: 'Arcane Training' },
+    ])
+    expect(buildCreatureStatBlock(renamed).sections).toEqual([
+      {
+        id: 'bonus-actions',
+        title: 'Bonus Actions',
+        intro: [],
+        entries: [
+          {
+            type: 'item',
+            name: 'Arcane Training',
+            entries: ['Uses Intelligence.', '{@b At will:} {@spell light}'],
+          },
+        ],
+      },
+    ])
+    const changed = changeEarnedCompanionRule(edits, structured.original, {
+      name: 'Arcane Training',
+      description: 'Casts {@spell shield}.',
+    })
+    const updated = applyCompanionRuleOverrides(creature, { bonusActions: { edits: changed } })
+    expect(buildCreatureStatBlock(updated).sections[0]?.entries).toEqual([
+      { type: 'item', name: 'Arcane Training', entries: ['Casts {@spell shield}.'] },
+    ])
+    expect(editablePresetRules(creature, 'bonusActions')).toEqual([structured, ordinary])
+  })
+
+  test('retains generated spellcasting names when edits remove an earlier block', () => {
+    const creature: Creature5e = {
+      name: 'Test Mage',
+      source: 'TEST',
+      spellcasting: [
+        { headerEntries: ['Casts {@spell light}.'] },
+        { headerEntries: ['Casts {@spell guidance}.'] },
+        { headerEntries: ['Casts {@spell mage armor}.'] },
+      ],
+    }
+    const [first, second] = editablePresetRules(creature, 'traits')
+    const removed = changeEarnedCompanionRule([], first.original, null)
+    const edits = changeEarnedCompanionRule(removed, second.original, {
+      ...second.entry,
+      description: 'Casts {@spell shield}.',
+    })
+    const updated = applyCompanionRuleOverrides(creature, { traits: { edits } })
+
+    expect(buildCreatureStatBlock(updated).sections[0]?.entries).toEqual([
+      { type: 'item', name: 'Spellcasting 2', entries: ['Casts {@spell shield}.'] },
+      { type: 'item', name: 'Spellcasting 3', entries: ['Casts {@spell mage armor}.'] },
+    ])
   })
 })

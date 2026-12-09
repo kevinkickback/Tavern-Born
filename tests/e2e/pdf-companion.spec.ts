@@ -1386,10 +1386,10 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(drakePreview.getByRole('button', { name: 'Unpin tooltip' })).toBeFocused()
   await expect(drakePreview).toContainText('Saving Throws')
   await expect(drakePreview).toContainText('darkvision 60 ft.')
-  await expect(drakePreview.getByRole('table').first()).toContainText('Max HP')
-  await expect(drakePreview.getByRole('listitem').filter({ hasText: 'Saving Throws' })).toHaveCount(
-    1,
-  )
+  await expect(drakePreview).toContainText('Creature • FTD')
+  await expect(drakePreview).toContainText('Max HP')
+  await expect(drakePreview.getByText('Saving Throws', { exact: true })).toHaveCount(1)
+  await expect(drakePreview.getByRole('table')).toHaveCount(0)
   await expect(page).toHaveURL(/\/build\/overview$/)
   await page.screenshot({
     path: testInfo.outputPath('drake-overview-popover.png'),
@@ -1627,7 +1627,7 @@ test('scrolls a long recommended preset list on first open and offers Ruleset fo
   await page.getByRole('button', { name: 'Add companion', exact: true }).click()
   const setup = page.getByRole('dialog', { name: 'Add companion' })
   const ruleset = setup.getByRole('combobox', { name: 'Ruleset' })
-  await expect(ruleset).toHaveText('Character default · 2024')
+  await expect(ruleset).toHaveText('2024')
   const nameBox = await setup.getByRole('textbox', { name: 'Name', exact: true }).boundingBox()
   const rulesetBox = await ruleset.boundingBox()
   expect(rulesetBox?.y).toBe(nameBox?.y)
@@ -1652,6 +1652,7 @@ test('scrolls a long recommended preset list on first open and offers Ruleset fo
     'Presets fill in a creature’s stats, traits, and actions.',
   )
   await ruleset.click()
+  await expect(page.getByRole('option')).toHaveText(['2014', '2024'])
   await page.getByRole('option', { name: '2014', exact: true }).click()
   await setup.getByRole('combobox', { name: 'Companion type' }).click()
   await page.getByRole('option', { name: 'Pet', exact: true }).click()
@@ -1692,6 +1693,88 @@ test('scrolls a long recommended preset list on first open and offers Ruleset fo
   await preset.click()
   await search.fill('Cat')
   await expect(list.getByRole('option', { name: 'Cat · SRD 5.2.1', exact: true })).toBeInViewport()
+})
+
+test('edits, removes, and restores the Abjurer Wizard spellcasting action', async ({ page }) => {
+  const file = 'data/bestiary/bestiary-mpmm.json'
+  test.skip(!fs.existsSync(file), 'Requires the external Bestiary')
+  const { monster } = JSON.parse(fs.readFileSync(file, 'utf8')) as { monster: Creature5e[] }
+  const abjurer = monster.find(({ name, source }) => name === 'Abjurer Wizard' && source === 'MPMM')
+  if (!abjurer) throw new Error('Missing Abjurer Wizard|MPMM in the configured catalog')
+  const character = makeCharacterFixture({
+    name: 'Spellcasting companion keeper',
+    allowedSources: ['PHB', 'MPMM'],
+    customCompanions: [
+      {
+        id: '255acb48-e1a2-4346-8e8b-81b56f6d5606',
+        name: 'Basil',
+        companionType: 'follower',
+        size: 'M',
+        bestiary: { name: abjurer.name, source: abjurer.source },
+      },
+    ],
+  })
+  const sourcePath = 'e2e-companion-spellcasting'
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath,
+    characters: [character],
+    gameData: makeGameDataFixture({ creatures: [abjurer] }),
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, sourcePath)
+  await openCharacterFromHome(page, character.name)
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
+  await page.getByRole('link', { name: 'Companions', exact: true }).click()
+
+  const setup = page.getByRole('dialog', { name: 'Edit Basil' })
+  const sheet = page.getByRole('article', { name: 'Companion sheet' })
+  const editRules = async () => {
+    await page.getByRole('button', { name: 'Edit Basil', exact: true }).press('Enter')
+    for (const step of ['Next', 'Next']) {
+      await setup.getByRole('button', { name: step, exact: true }).click()
+    }
+  }
+  await editRules()
+  const categories = setup.getByRole('tablist', { name: 'Rule categories' })
+  await expect(categories.getByRole('tab')).toHaveCount(4)
+  await categories.getByRole('tab', { name: 'Traits', exact: true }).click()
+  await expect(setup.getByRole('button', { name: /^Spellcasting/ })).toHaveCount(0)
+  await categories.getByRole('tab', { name: 'Actions', exact: true }).click()
+  await setup.getByRole('button', { name: /^Spellcasting/ }).click()
+  const description = setup.getByRole('textbox', { name: 'Description' })
+  await expect(description).toHaveValue(/\{@spell mage hand\}[\s\S]*\{@spell wall of force\}/)
+  await setup.getByRole('textbox', { name: 'Action name' }).fill('Abjuration')
+  await setup.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(sheet.getByText('Abjuration', { exact: true })).toBeVisible()
+  await expect(sheet.locator('[data-hover-name="wall of force"]')).toBeVisible()
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const saved = (await readPersistedCharacters(page))
+    .map((row) => characterPersistenceSchema.parse(row))
+    .find(({ id }) => id === character.id)
+  expect(saved?.customCompanions?.[0].rules?.actions?.edits).toEqual([
+    {
+      originalName: 'Spellcasting',
+      replacement: { name: 'Abjuration' },
+      sourceKey: expect.stringMatching(/^spell:/),
+    },
+  ])
+
+  await editRules()
+  await setup.getByRole('button', { name: /^Abjuration/ }).click()
+  await setup.getByRole('button', { name: 'Remove Abjuration', exact: true }).click()
+  await setup.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(sheet.getByText('wall of force', { exact: true })).toHaveCount(0)
+  await editRules()
+  await setup.getByText('Removed rules', { exact: true }).click()
+  await setup.getByRole('button', { name: 'Restore Spellcasting', exact: true }).click()
+  const actionName = setup.getByRole('textbox', { name: 'Action name' })
+  await expect(actionName).toBeFocused()
+  await expect(actionName).toHaveValue('Spellcasting')
+  await setup.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(sheet.getByText('Spellcasting', { exact: true })).toBeVisible()
 })
 
 test('checks mount size without blocking save and archives only actual size edits', async ({

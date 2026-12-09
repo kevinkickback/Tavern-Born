@@ -228,12 +228,15 @@ export function CompanionRulesEditor({
   ) => void
 }) {
   const id = useId()
+  const ruleKey = (section: CompanionRuleSection, { name, sourceKey }: CompanionRuleEntry) =>
+    `${section}-${presetId}-${encodeURIComponent(name)}-${sourceKey ?? ''}`
+  const dividedTabs = groups.length > 2
   const sections = groups.map((group) => ({
     ...group,
     rows: [
       ...editablePresetRules(creature, group.section, group.changes).map((row) => ({
         ...row,
-        key: `${group.section}-${presetId}-${encodeURIComponent(row.original.name)}-${row.original.sourceKey ?? ''}`,
+        key: ruleKey(group.section, row.original),
       })),
       ...group.drafts.map((entry) => ({
         key: entry.key,
@@ -357,13 +360,21 @@ export function CompanionRulesEditor({
         <TabsList
           aria-label="Rule categories"
           className={
-            groups.length > 2 ? 'grid h-auto w-full shrink-0 grid-cols-2' : 'w-full shrink-0'
+            dividedTabs
+              ? 'grid h-auto w-full shrink-0 grid-cols-2 gap-px border-border-strong bg-border-strong p-px'
+              : 'w-full shrink-0'
           }
         >
           {sections.map(({ section }) => {
             const Icon = section === 'actions' ? Sword : Sparkle
             return (
-              <TabsTrigger key={section} value={section}>
+              <TabsTrigger
+                key={section}
+                value={section}
+                className={
+                  dividedTabs ? 'rounded-none data-[state=inactive]:bg-surface-raised' : undefined
+                }
+              >
                 <Icon aria-hidden /> {groupTitle(section)}
               </TabsTrigger>
             )
@@ -397,23 +408,22 @@ export function CompanionRulesEditor({
               {editablePresetRules(creature, activeGroup.section)
                 .filter(({ original }) =>
                   activeGroup.changes?.some(
-                    ({ originalName, replacement }) =>
-                      originalName === original.name && replacement === null,
+                    ({ originalName, sourceKey, replacement }) =>
+                      originalName === original.name &&
+                      sourceKey === original.sourceKey &&
+                      replacement === null,
                   ),
                 )
                 .map(({ original }) => (
                   <Button
-                    key={original.name}
+                    key={ruleKey(activeGroup.section, original)}
                     type="button"
                     size="sm"
                     variant="ghost"
                     className="w-full whitespace-normal"
                     onClick={() => {
                       onChangePreset(activeGroup.section, original, original)
-                      selectRow(
-                        `${activeGroup.section}-${presetId}-${encodeURIComponent(original.name)}`,
-                        'name',
-                      )
+                      selectRow(ruleKey(activeGroup.section, original), 'name')
                     }}
                   >
                     Restore {original.name}

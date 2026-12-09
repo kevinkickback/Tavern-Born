@@ -381,13 +381,30 @@ function getPreviewHtml(
   return entries.slice(0, 2).map(formatter).join('')
 }
 
-function getCreaturePreviewEntries(creature: Creature5e): unknown[] {
+type CreaturePreviewSource = Pick<Creature5e, 'name'> &
+  Partial<Pick<Creature5e, 'source' | 'page' | 'entries' | 'trait' | 'action'>>
+
+function getCreaturePreviewEntries(creature: CreaturePreviewSource): unknown[] {
   const namedEntries = [...(creature.trait ?? []), ...(creature.action ?? [])].map((entry) => ({
     type: 'item',
     name: entry.name,
     entries: entry.entries ?? [],
   }))
   return [...(creature.entries ?? []), ...namedEntries]
+}
+
+export function getCreatureTooltipData(
+  creature: CreaturePreviewSource,
+  entries?: readonly unknown[],
+): RecursiveTooltipData {
+  const prose = entries ?? getCreaturePreviewEntries(creature).slice(0, 2)
+  return {
+    title: creature.name,
+    subtitle: `Creature${creature.source ? ` • ${creature.source}` : ''}${creature.page ? ` p. ${creature.page}` : ''}`,
+    html: prose.length
+      ? prose.map((entry) => `<div>${getEntryWithHoverTitles(entry)}</div>`).join('')
+      : undefined,
+  }
 }
 
 const proficiencyPreviews = new WeakMap<RecursiveLookup, Map<string, RecursiveTooltipData>>()
@@ -564,13 +581,10 @@ export function getRecursiveTooltipData(
     ? resolveRecursiveEntity(entityMap, reference.name, reference.source)
     : undefined
   if (!entity) return simpleFallback
+  if (normalizedKind === 'creatures') return getCreatureTooltipData(entity as Creature5e)
 
   const previewEntries =
-    normalizedKind === 'creatures'
-      ? getCreaturePreviewEntries(entity as Creature5e)
-      : normalizedKind === 'items'
-        ? getItemPreviewEntries(entity as Item5e, lookup)
-        : entity.entries
+    normalizedKind === 'items' ? getItemPreviewEntries(entity as Item5e, lookup) : entity.entries
 
   const kindLabels: Record<string, string> = {
     items: 'Item',
@@ -592,7 +606,6 @@ export function getRecursiveTooltipData(
     traps: 'Trap',
     hazards: 'Hazard',
     rewards: 'Reward',
-    creatures: 'Creature',
   }
 
   return {
