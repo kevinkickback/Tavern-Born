@@ -103,16 +103,15 @@ const ruleExamples = {
 export function companionRuleInsertOptions(edition: OriginSystem, section: CompanionRuleSection) {
   return ruleExamples[section].flatMap(([kind, name]) => {
     const id: CompanionPresetId = `${edition}:${kind}`
-    const { creature, sourceLabel } = getCompanionPreset(id)
+    const { creature } = getCompanionPreset(id)
     const original = creature[creatureField[section]]?.find((rule) => rule.name === name)
     const entry = original && readPresetRule(original)
     return entry
       ? [
           {
             key: `${id}:${name}`,
-            label: `${name} · ${creature.name} (${sourceLabel})`,
+            label: `${name} · ${creature.name}`,
             creatureName: creature.name,
-            sourceLabel,
             entry,
           },
         ]

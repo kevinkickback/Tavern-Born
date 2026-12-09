@@ -517,13 +517,13 @@ function CompanionSetupForm({
                               </SelectTrigger>
                               <SelectContent>
                                 <SelectItem value="none">No preset</SelectItem>
-                                {presets.map(({ id, creature, sourceLabel }) => (
+                                {presets.map(({ id, creature }) => (
                                   <SelectItem key={id} value={id}>
                                     {creature.name}
                                     {presets.some(
                                       (option) =>
                                         option.id !== id && option.creature.name === creature.name,
-                                    ) && ` · ${sourceLabel}`}
+                                    ) && ` · ${id.split(':')[0]}`}
                                   </SelectItem>
                                 ))}
                               </SelectContent>
@@ -592,7 +592,6 @@ function CompanionSetupForm({
               edition={exampleRuleset}
               creature={baseline}
               presetId={presetId}
-              sourceLabel={selectedPreset?.sourceLabel}
               selectedKey={selectedRule}
               onSelect={setSelectedRule}
               groups={[

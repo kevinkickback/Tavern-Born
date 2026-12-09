@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import {
   type CompanionRuleSection,
@@ -27,9 +28,13 @@ import {
 import type { Creature5e } from '@/types/5etools'
 import type { CompanionRuleEntry, OriginSystem } from '@/types/character'
 
-type CopiedRuleSource = { creatureName: string; sourceLabel: string }
+type CopiedRuleSource = { key: string; creatureName: string }
 
-export type CompanionRuleDraft = CompanionRuleEntry & { key: string; copiedFrom?: CopiedRuleSource }
+export type CompanionRuleDraft = CompanionRuleEntry & {
+  key: string
+  isNew?: boolean
+  copiedFrom?: CopiedRuleSource
+}
 
 export function createCompanionRuleDraft(
   entry: CompanionRuleEntry = { name: '', description: '' },
@@ -57,6 +62,7 @@ type RuleRow = {
   key: string
   entry: CompanionRuleEntry
   original?: CompanionRuleEntry
+  isNew?: boolean
   copiedFrom?: CopiedRuleSource
 }
 
@@ -79,7 +85,6 @@ export function CompanionRulesEditor({
   edition,
   creature,
   presetId,
-  sourceLabel,
   groups,
   selectedKey,
   onSelect,
@@ -88,7 +93,6 @@ export function CompanionRulesEditor({
   edition: OriginSystem
   creature?: Creature5e
   presetId?: CompanionPresetId
-  sourceLabel?: string
   groups: RuleGroup[]
   selectedKey: string | undefined
   onSelect: (key: string | undefined) => void
@@ -106,10 +110,19 @@ export function CompanionRulesEditor({
         ...row,
         key: `${group.section}-${presetId}-${encodeURIComponent(row.original.name)}`,
       })),
-      ...group.drafts.map((entry) => ({ key: entry.key, entry, copiedFrom: entry.copiedFrom })),
+      ...group.drafts.map((entry) => ({
+        key: entry.key,
+        entry,
+        isNew: entry.isNew,
+        copiedFrom: entry.copiedFrom,
+      })),
     ] as RuleRow[],
   }))
-  const rows = sections.flatMap((section) => section.rows)
+  const activeGroup =
+    sections.find(
+      ({ section, rows }) => section === selectedKey || rows.some(({ key }) => key === selectedKey),
+    ) ?? sections[0]
+  const { rows } = activeGroup
   const active = rows.find(({ key }) => key === selectedKey)?.key ?? rows[0]?.key
 
   function selectRow(key: string, focus: 'name' | 'heading' | 'row') {
@@ -126,9 +139,9 @@ export function CompanionRulesEditor({
     return row.copiedFrom ? `Copied from ${row.copiedFrom.creatureName}` : 'Custom'
   }
 
-  function addRule(group: RuleGroup, entry?: CompanionRuleEntry, copiedFrom?: CopiedRuleSource) {
+  function addRule(group: RuleGroup) {
     if (group.drafts.length >= MAX_COMPANION_RULES_PER_SECTION) return
-    const draft = { ...createCompanionRuleDraft(entry), copiedFrom }
+    const draft = { ...createCompanionRuleDraft(), isNew: true }
     group.onChangeDrafts([...group.drafts, draft])
     selectRow(draft.key, 'name')
   }
@@ -148,106 +161,88 @@ export function CompanionRulesEditor({
     changeRule(group, row, null)
     if (neighbor) selectRow(neighbor.key, 'row')
     else {
-      onSelect(undefined)
+      onSelect(group.section)
       requestAnimationFrame(() => document.getElementById(`${id}-add-${group.section}`)?.focus())
     }
   }
 
   return (
-    <div className="companion-inspector-layout companion-rule-layout">
+    <Tabs
+      value={activeGroup.section}
+      onValueChange={onSelect}
+      className="companion-inspector-layout companion-rule-layout grid gap-0"
+    >
       <h3 data-active-step-heading tabIndex={-1} className="sr-only">
         Actions &amp; Traits
       </h3>
       <nav className="companion-inspector-rail" aria-label="Companion rules">
-        {sections.map((group) => {
-          const label = ruleLabel(group.section)
-          const GroupIcon = group.section === 'actions' ? Sword : Sparkle
-          const atLimit = group.drafts.length >= MAX_COMPANION_RULES_PER_SECTION
-          const options = companionRuleInsertOptions(edition, group.section)
-          return (
-            <section
-              key={group.section}
-              aria-label={groupTitle(group.section)}
-              className="companion-rule-group"
-            >
-              <h4>
-                <GroupIcon aria-hidden />
-                {groupTitle(group.section)} <small>{group.rows.length}</small>
-              </h4>
-              <ul>
-                {group.rows.map((row) => (
-                  <li key={row.key}>
-                    <button
-                      id={`${id}-${row.key}-row`}
-                      type="button"
-                      className="companion-inspector-nav companion-rule-nav"
-                      aria-current={active === row.key ? 'true' : undefined}
-                      aria-controls={`${id}-${row.key}-panel`}
-                      onClick={() => selectRow(row.key, 'heading')}
-                    >
-                      <span>
-                        {row.entry.name.trim() || `Untitled ${label.toLowerCase()}`}
-                        <small>{originLabel(row)}</small>
-                      </span>
-                      <CaretRight aria-hidden />
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              <div className="companion-rule-toolbar">
-                <Button
+        <TabsList aria-label="Rule categories" className="w-full shrink-0">
+          {sections.map(({ section }) => {
+            const Icon = section === 'actions' ? Sword : Sparkle
+            return (
+              <TabsTrigger key={section} value={section}>
+                <Icon aria-hidden /> {groupTitle(section)}
+              </TabsTrigger>
+            )
+          })}
+        </TabsList>
+        <section aria-label={groupTitle(activeGroup.section)} className="companion-rule-group">
+          <ul>
+            {rows.map((row) => (
+              <li key={row.key}>
+                <button
+                  id={`${id}-${row.key}-row`}
                   type="button"
-                  id={`${id}-add-${group.section}`}
-                  size="sm"
-                  variant="ghost"
-                  disabled={atLimit}
-                  onClick={() => addRule(group)}
+                  className="companion-inspector-nav companion-rule-nav"
+                  aria-current={active === row.key ? 'true' : undefined}
+                  aria-controls={`${id}-${row.key}-panel`}
+                  onClick={() => selectRow(row.key, 'heading')}
                 >
-                  <Plus aria-hidden /> Add {label.toLowerCase()}
-                </Button>
-                <Select
-                  value=""
-                  disabled={atLimit}
-                  onValueChange={(key) => {
-                    const example = options.find((item) => item.key === key)
-                    if (example) {
-                      const { creatureName, sourceLabel } = example
-                      addRule(group, example.entry, { creatureName, sourceLabel })
-                    }
-                  }}
-                >
-                  <SelectTrigger aria-label={`${label} preset`} className="companion-rule-preset">
-                    <SelectValue placeholder="Insert preset" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {options.map(({ key, label: title }) => (
-                      <SelectItem value={key} key={key}>
-                        {title}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </section>
-          )
-        })}
+                  <span>
+                    {row.entry.name.trim() ||
+                      `Untitled ${ruleLabel(activeGroup.section).toLowerCase()}`}
+                    <small>{originLabel(row)}</small>
+                  </span>
+                  <CaretRight aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+          <div className="companion-rule-toolbar">
+            <Button
+              type="button"
+              id={`${id}-add-${activeGroup.section}`}
+              size="sm"
+              variant="ghost"
+              disabled={activeGroup.drafts.length >= MAX_COMPANION_RULES_PER_SECTION}
+              onClick={() => addRule(activeGroup)}
+            >
+              <Plus aria-hidden /> Add {ruleLabel(activeGroup.section).toLowerCase()}
+            </Button>
+          </div>
+        </section>
       </nav>
-      <div className="companion-inspector-body">
-        {!active && (
-          <p className="text-sm text-muted-foreground">Add an action or trait to get started.</p>
-        )}
-        {sections.flatMap((group) =>
-          group.rows.map((row) => {
+      {sections.map((group) => (
+        <TabsContent
+          key={group.section}
+          value={group.section}
+          forceMount
+          hidden={activeGroup.section !== group.section}
+          className="companion-inspector-body"
+        >
+          {!group.rows.length && (
+            <p className="text-sm text-muted-foreground">No {group.section} yet.</p>
+          )}
+          {group.rows.map((row) => {
             const label = ruleLabel(group.section)
             const field = `${id}-${row.key}`
             const original = row.original
             const title = row.entry.name.trim() || `New ${label.toLowerCase()}`
-            const origin = [
-              originLabel(row),
-              row.original ? sourceLabel : row.copiedFrom?.sourceLabel,
-            ]
-              .filter(Boolean)
-              .join(' · ')
+            const options =
+              active === row.key && row.isNew
+                ? companionRuleInsertOptions(edition, group.section)
+                : []
+            const selectedOption = options.find(({ key }) => key === row.copiedFrom?.key)
             return (
               <fieldset
                 hidden={active !== row.key}
@@ -268,7 +263,7 @@ export function CompanionRulesEditor({
                         <h4 id={`${field}-heading`} tabIndex={-1}>
                           {title}
                         </h4>
-                        <p>{origin}</p>
+                        <p>{originLabel(row)}</p>
                       </div>
                       <div className="companion-rule-heading-tools">
                         {original && isEditedPresetRule(row) && (
@@ -310,24 +305,60 @@ export function CompanionRulesEditor({
                     )}
                   </>
                 )}
-                <div className="companion-stat-control">
-                  <Label htmlFor={`${field}-name`}>{label} name</Label>
-                  <Input
-                    id={`${field}-name`}
-                    ref={(input) => {
-                      input?.setCustomValidity(
-                        row.entry.name && !row.entry.name.trim()
-                          ? `Enter a ${label.toLowerCase()} name.`
-                          : '',
-                      )
-                    }}
-                    required
-                    maxLength={COMPANION_RULE_NAME_MAX_LENGTH}
-                    value={row.entry.name}
-                    onChange={(event) =>
-                      changeRule(group, row, { ...row.entry, name: event.target.value })
-                    }
-                  />
+                <div className={options.length ? 'companion-rule-entry-fields' : undefined}>
+                  <div className="companion-stat-control">
+                    <Label htmlFor={`${field}-name`}>{label} name</Label>
+                    <Input
+                      id={`${field}-name`}
+                      ref={(input) => {
+                        input?.setCustomValidity(
+                          row.entry.name && !row.entry.name.trim()
+                            ? `Enter a ${label.toLowerCase()} name.`
+                            : '',
+                        )
+                      }}
+                      required
+                      maxLength={COMPANION_RULE_NAME_MAX_LENGTH}
+                      value={row.entry.name}
+                      onChange={(event) =>
+                        changeRule(group, row, { ...row.entry, name: event.target.value })
+                      }
+                    />
+                  </div>
+                  {options.length > 0 && (
+                    <div className="companion-stat-control companion-rule-preset">
+                      <Label htmlFor={`${field}-preset`}>{label} preset</Label>
+                      <Select
+                        value={selectedOption?.key ?? ''}
+                        onValueChange={(key) => {
+                          const example = options.find((item) => item.key === key)
+                          if (example)
+                            group.onChangeDrafts(
+                              group.drafts.map((draft) =>
+                                draft.key === row.key
+                                  ? {
+                                      ...draft,
+                                      ...example.entry,
+                                      copiedFrom: { key, creatureName: example.creatureName },
+                                    }
+                                  : draft,
+                              ),
+                            )
+                        }}
+                      >
+                        <SelectTrigger id={`${field}-preset`} className="w-full">
+                          <SelectValue placeholder="Choose a preset" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {options.map(({ key, label: title }) => (
+                            <SelectItem value={key} key={key}>
+                              {title}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  )}
                 </div>
                 <div className="companion-stat-control">
                   <Label htmlFor={`${field}-description`}>Description</Label>
@@ -351,9 +382,9 @@ export function CompanionRulesEditor({
                 </div>
               </fieldset>
             )
-          }),
-        )}
-      </div>
-    </div>
+          })}
+        </TabsContent>
+      ))}
+    </Tabs>
   )
 }
