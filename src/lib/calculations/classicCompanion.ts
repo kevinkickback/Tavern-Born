@@ -73,6 +73,10 @@ function scaleEntry(entry: unknown, proficiency: number): unknown {
   }
 }
 
+export function scaleClassicCompanionEntries(entries: unknown[], proficiency: number) {
+  return entries.map((entry) => scaleEntry(entry, proficiency))
+}
+
 /** PHB Ranger's Companion adds the Ranger's bonuses to the published creature. */
 export function scaleClassicCompanion(
   creature: Creature5e,
@@ -82,7 +86,7 @@ export function scaleClassicCompanion(
   const scaleEntries = (rows: Creature5e['action']) =>
     rows?.map((row) =>
       row.entries
-        ? { ...row, entries: row.entries.map((entry) => scaleEntry(entry, proficiency)) }
+        ? { ...row, entries: scaleClassicCompanionEntries(row.entries, proficiency) }
         : row,
     )
   const normalHp = numericBonus(creature.hp?.average) ?? numericBonus(creature.hp?.special)

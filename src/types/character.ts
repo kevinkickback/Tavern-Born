@@ -3,6 +3,7 @@ import type { CompanionCoverAssignment } from '@/lib/schema/companionCoverIds'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import type {
   CompanionPresetRuleEdits,
+  EarnedCompanionOverrides,
   ManualCompanionStatistics,
   ManualCompanionType,
 } from '@/lib/schema/customCompanionSchema'
@@ -157,6 +158,7 @@ export interface CharacterClassChoiceSelection {
 export interface CharacterCompanionDetails {
   name?: string
   notes?: string
+  overrides?: EarnedCompanionOverrides
 }
 
 /** Manually authored creature. Its statistics and identity are independent of PC rules. */

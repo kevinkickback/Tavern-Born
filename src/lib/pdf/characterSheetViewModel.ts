@@ -130,6 +130,7 @@ import { normalizeKey, normalizeOwnerIdentity, toDisplayName } from '@/lib/prove
 import { getSelectedRaceAbilityChoices, isSelectedRaceOwner } from '@/lib/provenance/raceOwnership'
 import { resolveRaceAsiChoicesInLedger } from '@/lib/provenance/resolveRaceAsiChoices'
 import type { SourceTag } from '@/lib/provenance/types'
+import type { EarnedCompanionOverrides } from '@/lib/schema/customCompanionSchema'
 import type {
   Background5e,
   Class5e,
@@ -277,9 +278,11 @@ export interface CharacterSheetViewModel {
     classSource?: string
     creature?: Creature5e
     classicRangerLevel?: number
+    flyMatchesWalk?: boolean
     manualCompanionType?: string
     currentHp?: number
     temporaryHp?: number
+    overrides?: EarnedCompanionOverrides
   }>
   resolvedClasses: readonly Class5e[]
   mergedRace: Race5e | undefined
@@ -1509,7 +1512,16 @@ export function projectCharacterSheetViewModel(
             currentHp: row.currentHp,
             temporaryHp: row.temporaryHp,
           }
-        : { className: row.className, classSource: row.classSource }),
+        : {
+            className: row.className,
+            classSource: row.classSource,
+            baseName: row.baseName,
+            notes: row.notes,
+            overrides: row.overrides,
+            ...('flyMatchesWalk' in row && { flyMatchesWalk: row.flyMatchesWalk }),
+            currentHp: row.overrides?.statistics?.currentHp,
+            temporaryHp: row.overrides?.statistics?.temporaryHp,
+          }),
       ...(row.kind === 'choice' && {
         baseName: row.baseName,
         notes: row.notes,

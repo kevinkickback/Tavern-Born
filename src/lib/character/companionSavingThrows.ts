@@ -83,6 +83,59 @@ export function getManualCompanionSave(
   return { proficient, modifier, total, adjustment }
 }
 
+export function getEarnedCompanionSave(
+  ability: CompanionSaveAbility,
+  score: number | undefined,
+  bonus: number,
+  training: CompanionSaveTraining,
+  source: Creature5e | undefined,
+) {
+  const choice = training[ability]
+  if (choice) return getManualCompanionSave(ability, score, bonus, training, source)
+  const modifier = score === undefined ? undefined : getAbilityModifier(score)
+  const sourceScore = source?.[ability]
+  const raw = source?.save?.[ability]
+  const sourceTotal =
+    typeof raw === 'number' || (typeof raw === 'string' && /^[+-]?\d+$/u.test(raw))
+      ? Number(raw)
+      : undefined
+  const total =
+    sourceTotal === undefined
+      ? modifier
+      : modifier === undefined || sourceScore === undefined
+        ? sourceTotal
+        : modifier + sourceTotal - getAbilityModifier(sourceScore)
+  return { proficient: raw != null, modifier, total, adjustment: undefined }
+}
+
+export function applyEarnedCompanionSaveOverrides(
+  source: Creature5e,
+  creature: Creature5e,
+  stats: ManualCompanionStatistics | undefined,
+  proficiency: number,
+) {
+  if (!stats?.abilities && !stats?.saveTraining) return creature
+  const save = { ...creature.save }
+  for (const { abbreviation } of ABILITY_CATALOG_FALLBACK) {
+    const explicit = stats.saveTraining?.[abbreviation]
+    if (!explicit && (stats.abilities?.[abbreviation] === undefined || save[abbreviation] == null))
+      continue
+    if (explicit?.proficient === false) {
+      delete save[abbreviation]
+      continue
+    }
+    const result = getEarnedCompanionSave(
+      abbreviation,
+      creature[abbreviation],
+      proficiency,
+      stats.saveTraining ?? {},
+      source,
+    )
+    if (result.total !== undefined) save[abbreviation] = formatModifier(result.total)
+  }
+  return { ...creature, save: Object.keys(save).length ? save : undefined }
+}
+
 export function applyManualCompanionSaves(
   source: Creature5e,
   creature: Creature5e,

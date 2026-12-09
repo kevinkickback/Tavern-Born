@@ -91,7 +91,11 @@ import {
   COMPANION_NAME_MAX_LENGTH,
   COMPANION_NOTES_MAX_LENGTH,
 } from '@/lib/schema/companionTextLimits'
-import { customCompanionSchema, MAX_CUSTOM_COMPANIONS } from '@/lib/schema/customCompanionSchema'
+import {
+  customCompanionSchema,
+  earnedCompanionOverridesSchema,
+  MAX_CUSTOM_COMPANIONS,
+} from '@/lib/schema/customCompanionSchema'
 import { getInvalidFeatureOptionSelectionPaths } from '@/lib/schema/featureOptionValidation'
 import { getInvalidFixedProficiencyPaths } from '@/lib/schema/fixedProficiencyValidation'
 import {
@@ -2352,8 +2356,16 @@ export const characterSchema = z
           .strictObject({
             name: z.string().trim().min(1).max(COMPANION_NAME_MAX_LENGTH).optional(),
             notes: z.string().trim().min(1).max(COMPANION_NOTES_MAX_LENGTH).optional(),
+            overrides: earnedCompanionOverridesSchema.optional(),
           })
-          .refine((entry) => entry.name !== undefined || entry.notes !== undefined),
+          .refine(({ name, notes, overrides }) => !!(name || notes || overrides)),
+      )
+      .refine(
+        (details) =>
+          Object.entries(details).every(
+            ([key, detail]) => !detail.overrides || isEarnedCompanionCoverKey(key),
+          ),
+        { message: 'Companion overrides require an exact earned companion identity.' },
       )
       .optional(),
     customCompanions: z

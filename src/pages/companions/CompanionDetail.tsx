@@ -154,10 +154,7 @@ function CompanionStatSummary({
         </dl>
       )}
       {visibleDetails.length > 0 && (
-        <dl
-          aria-label="Additional creature statistics"
-          className={showEmptyFields ? 'companion-preview-facts' : 'space-y-2'}
-        >
+        <dl aria-label="Additional creature statistics" className="space-y-2">
           {visibleDetails.map(({ label, value }) => (
             <div key={label} className="flex flex-wrap items-baseline gap-x-2">
               <dt className="font-semibold">{label}</dt>
@@ -183,7 +180,7 @@ export function CompanionDetail({
 }) {
   const { stat, spellAttackBonus } = stats
   const formName = companion.creature?.name
-  const showEmptyFields = companion.kind === 'manual' && !companion.custom.preset
+  const showEmptyFields = companion.kind === 'manual'
   const badge =
     companion.kind === 'manual'
       ? !showEmptyFields || companion.custom.companionType

@@ -5,6 +5,7 @@ import { getAbilityModifier } from '@/lib/calculations/gameRules'
 import {
   COMPANION_LIST_FIELDS,
   COMPANION_MOVEMENT_MODES,
+  type EarnedCompanionOverrides,
   type ManualCompanionStatistics,
 } from '@/lib/schema/customCompanionSchema'
 import type { Creature5e } from '@/types/5etools'
@@ -49,7 +50,12 @@ function numericInput(value: unknown) {
   return input && Number.isFinite(Number(input)) ? String(Number(input)) : undefined
 }
 
-export function initialManualStatDraft(companion?: CharacterCustomCompanion): CompanionStatDraft {
+export function initialManualStatDraft(
+  companion?: Pick<
+    CharacterCustomCompanion,
+    'creatureType' | 'armorClass' | 'maxHp' | 'walkingSpeed' | 'statistics'
+  >,
+): CompanionStatDraft {
   const stats = companion?.statistics
   const draft: CompanionStatDraft = {
     creatureType: companion?.creatureType,
@@ -174,16 +180,23 @@ function withNumericOverrides(
   return entries
 }
 
-export function applyManualCompanionStats(base: Creature5e, companion: CharacterCustomCompanion) {
-  const { statistics: stats } = companion
-  if (!stats) return applyManualCompanionSaves(base, base, stats)
+export function applyCompanionStatOverrides(base: Creature5e, overrides: EarnedCompanionOverrides) {
+  const { statistics: stats, size, creatureType, armorClass, maxHp, walkingSpeed } = overrides
+  const hp = { ...base.hp }
+  if (maxHp !== undefined) hp.average = maxHp
+  if (stats?.hitDice !== undefined) hp.formula = stats.hitDice || undefined
+  const speed = walkingSpeed === undefined ? base.speed : { ...base.speed, walk: walkingSpeed }
   const creature: Creature5e = {
     ...base,
-    ...(stats.challenge !== undefined && { cr: stats.challenge || undefined }),
-    ...(stats.hitDice !== undefined && { hp: { ...base.hp, formula: stats.hitDice || undefined } }),
-    speed: withNumericOverrides(base.speed, stats.movement),
-    skill: withNumericOverrides(base.skill, stats.skills, formatModifier),
+    ...(size && { size: [size] }),
+    ...(creatureType && { type: creatureType }),
+    ...(armorClass !== undefined && { ac: [armorClass] }),
+    ...(maxHp !== undefined || stats?.hitDice !== undefined ? { hp } : {}),
+    ...(stats?.challenge !== undefined && { cr: stats.challenge || undefined }),
+    speed: withNumericOverrides(speed, stats?.movement),
+    skill: withNumericOverrides(base.skill, stats?.skills, formatModifier),
   }
+  if (!stats) return creature
   for (const key of abilities) {
     const score = stats.abilities?.[key]
     if (score !== undefined) creature[key] = score ?? undefined
@@ -193,12 +206,21 @@ export function applyManualCompanionStats(base: Creature5e, companion: Character
   }
   if (stats.abilities?.wis !== undefined || stats.skills?.perception !== undefined) {
     const perception = creature.skill?.perception
+    const numericPerception = numericInput(perception)
     creature.passive =
-      typeof perception === 'number' || typeof perception === 'string'
-        ? 10 + Number(perception)
+      numericPerception !== undefined
+        ? 10 + Number(numericPerception)
         : creature.wis === undefined
           ? undefined
           : 10 + getAbilityModifier(creature.wis)
   }
-  return applyManualCompanionSaves(base, creature, stats)
+  return creature
+}
+
+export function applyManualCompanionStats(base: Creature5e, companion: CharacterCustomCompanion) {
+  return applyManualCompanionSaves(
+    base,
+    applyCompanionStatOverrides(base, companion),
+    companion.statistics,
+  )
 }

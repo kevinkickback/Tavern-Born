@@ -4,7 +4,7 @@ import type { getCharacterCompanionRoster } from '@/lib/character/companionDetai
 import type { Character } from '@/types/character'
 import { CompanionCardFrame } from './CompanionCardFrame'
 import { CompanionSetupDialog } from './CompanionSetupDialog'
-import { RemoveCompanionCardButton } from './CustomCompanionForms'
+import { canRemoveCompanion, RemoveCompanionCardButton } from './CustomCompanionForms'
 import { getDefaultCompanionCover, readCompanionCoverAssignment } from './companionCovers'
 
 type Companion = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
@@ -79,10 +79,11 @@ export function CompanionRoster({
                   companion={companion}
                   calculation={calculation}
                 />
-                {companion.kind === 'manual' && (
+                {canRemoveCompanion(companion) && (
                   <RemoveCompanionCardButton
-                    characterId={character.id}
-                    companion={companion.custom}
+                    character={character}
+                    calculation={calculation}
+                    companion={companion}
                     onRemoved={onRemoved}
                   />
                 )}

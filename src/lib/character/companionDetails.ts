@@ -39,7 +39,7 @@ export function getCompanionRows(
     const beastMaster =
       selection.subclassName?.trim().toLowerCase() === 'beast master' &&
       isRegisteredCompanionSelection(selection)
-    const details = beastMaster ? character.companionDetails?.[id] : undefined
+    const details = character.companionDetails?.[id]
     const baseName = family?.family.name ?? creature?.name ?? option.name
     return {
       kind: 'choice' as const,
@@ -50,6 +50,9 @@ export function getCompanionRows(
       name: details?.name ?? baseName,
       notes: details?.notes,
       details,
+      overrides: details?.overrides,
+      selection,
+      choice: state.choice,
       source: family?.source.source ?? creature?.source ?? option.source,
       className: selection.className,
       classSource: selection.classSource,
@@ -71,13 +74,6 @@ export function getManualCompanionRow(
       ...base,
       name: base?.name ?? custom.name,
       source: base?.source ?? 'Custom companion',
-      size: [custom.size],
-      type: custom.creatureType ?? base?.type,
-      ...(custom.armorClass != null && { ac: [custom.armorClass] }),
-      ...(custom.maxHp != null && { hp: { ...base?.hp, average: custom.maxHp } }),
-      ...(custom.walkingSpeed != null && {
-        speed: { ...base?.speed, walk: custom.walkingSpeed },
-      }),
     },
     custom,
   )
@@ -108,18 +104,25 @@ export function getCharacterCompanionRoster(
 ) {
   const drake = getRangerCompanion(character, catalogs)
   const grants = [...(drake ? [drake] : []), ...getTceCompanions(character, catalogs)].map(
-    ({ target, subclassName, subclassSource, ...row }) => ({
-      ...row,
-      id: JSON.stringify([
+    ({ target, subclassName, subclassSource, ...row }) => {
+      const id = JSON.stringify([
         'grant',
         getFeatureOwnerKey(row.className, row.classSource, subclassName, subclassSource),
         target,
         getClassChoiceOptionKey({ entityType: 'creature', name: row.name, source: row.source }),
-      ]),
-      label: subclassName,
-      baseName: row.name,
-      notes: undefined,
-    }),
+      ])
+      const details = row.kind === 'feature' ? character.companionDetails?.[id] : undefined
+      return {
+        ...row,
+        id,
+        label: subclassName,
+        baseName: row.name,
+        name: details?.name ?? row.name,
+        notes: details?.notes,
+        details,
+        overrides: details?.overrides,
+      }
+    },
   )
   const rows = [
     ...getCompanionRows(character, classes, catalogs, { includeUnavailableAdoptions: true }),
@@ -142,8 +145,10 @@ export function updateCompanionDetails(
   const name = input.name?.trim()
   const notes = input.notes?.trim()
   const next = { ...current }
-  if (name || notes) next[id] = { ...(name && { name }), ...(notes && { notes }) }
-  else delete next[id]
+  const { overrides } = input
+  if (name || notes || overrides) {
+    next[id] = { ...(name && { name }), ...(notes && { notes }), ...(overrides && { overrides }) }
+  } else delete next[id]
   return Object.keys(next).length ? next : undefined
 }
 

@@ -26,15 +26,22 @@ import { WorkspacePaneHeader } from '@/components/workspace/WorkspacePaneHeader'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
 import {
-  getCompanionRows,
+  getCharacterCompanionRoster,
   getManualCompanionRow,
   updateCompanionCover,
   updateCompanionDetails,
 } from '@/lib/character/companionDetails'
 import { getCompanionPreset, getCompanionPresetOptions } from '@/lib/character/companionPresets'
-import { type CompanionRuleSection, changePresetRule } from '@/lib/character/companionRules'
+import {
+  type CompanionRuleSection,
+  changeEarnedCompanionRule,
+  changePresetRule,
+} from '@/lib/character/companionRules'
 import { getManualCompanionSaveTraining } from '@/lib/character/companionSavingThrows'
-import { getCharacterCompanionStats } from '@/lib/character/companionStats'
+import {
+  getCharacterCompanionStats,
+  getCompanionBondProficiency,
+} from '@/lib/character/companionStats'
 import {
   initialManualStatDraft,
   manualStatDefaults,
@@ -48,7 +55,12 @@ import {
 } from '@/lib/schema/companionTextLimits'
 import {
   type CompanionPresetRuleEdits,
+  CUSTOM_COMPANION_SIZES,
+  companionRuleFields,
   customCompanionSchema,
+  type EarnedCompanionOverrides,
+  type EarnedCompanionRuleEdit,
+  earnedCompanionOverridesSchema,
   getSelectableManualCompanionType,
   MANUAL_COMPANION_TYPES,
   MAX_CUSTOM_COMPANIONS,
@@ -61,6 +73,7 @@ import { CompanionCoverOptions } from './CompanionCoverPicker'
 import { CompanionCoverPreview } from './CompanionCoverPreview'
 import { CompanionDetail } from './CompanionDetail'
 import {
+  type CompanionRuleDraft,
   CompanionRulesEditor,
   createCompanionRuleDraft,
   serializeCompanionRules,
@@ -88,8 +101,9 @@ type EditSnapshot = {
 
 const typeStep = { id: 'type', label: 'Type' }
 const statsStep = { id: 'stats', label: 'Stats' }
-const notesStep = { id: 'notes', label: 'Notes' }
 const rulesStep = { id: 'rules', label: 'Actions & Traits' }
+const basicSections = ['actions', 'traits'] as const
+const mainEarnedSections = [...basicSections, 'bonusActions', 'reactions'] as const
 
 export function CompanionSetupDialog({
   character,
@@ -177,30 +191,63 @@ function CompanionSetupForm({
   const manual = companion?.kind === 'manual' ? companion.custom : undefined
   const supportsManual = creating || !!manual
   const earnedProfile =
-    companion?.kind === 'choice' && companion.beastMaster && companion.creature
-      ? companion
-      : undefined
+    companion && companion.kind !== 'manual' && companion.creature ? companion : undefined
+  const supportsEditor = supportsManual || !!earnedProfile
+  const classicCompanion = earnedProfile?.kind === 'choice' && !!earnedProfile.classicRangerLevel
+  const savedOverrides = earnedProfile?.overrides
+  const earnedStats =
+    earnedProfile &&
+    getCharacterCompanionStats({ ...earnedProfile, overrides: undefined }, calculation)
   const initialName = manual?.name ?? earnedProfile?.details?.name ?? ''
   const initialNotes = manual?.notes ?? earnedProfile?.details?.notes ?? ''
   const initialCover = companion && character.companionCovers?.[companion.id]
   const [name, setName] = useState(initialName)
   const [notes, setNotes] = useState(initialNotes)
   const [type, setType] = useState(manual?.companionType)
-  const [size, setSize] = useState(manual?.size)
-  const [initialStats] = useState(() => initialManualStatDraft(manual))
+  const [size, setSize] = useState(manual?.size ?? savedOverrides?.size)
+  const [initialStats] = useState(() => initialManualStatDraft(manual ?? savedOverrides))
   const [statDraft, setStatDraft] = useState(initialStats)
-  const [initialSaveTraining] = useState(() =>
-    getManualCompanionSaveTraining(
-      manual?.preset ? getCompanionPreset(manual.preset).creature : undefined,
-      manual?.statistics,
-    ),
+  const [initialSaveTraining] = useState(
+    () =>
+      savedOverrides?.statistics?.saveTraining ??
+      getManualCompanionSaveTraining(
+        manual?.preset ? getCompanionPreset(manual.preset).creature : undefined,
+        manual?.statistics,
+      ),
   )
   const [saveTraining, setSaveTraining] = useState(initialSaveTraining)
   const [presetId, setPresetId] = useState<CompanionPresetId | undefined>(manual?.preset)
-  const [actions, setActions] = useState(() =>
-    (manual?.actions ?? []).map(createCompanionRuleDraft),
+  const ruleSections: readonly CompanionRuleSection[] = earnedProfile
+    ? [
+        ...mainEarnedSections,
+        ...(['legendaryActions', 'mythicActions'] as const).filter(
+          (section) =>
+            earnedProfile.creature?.[companionRuleFields[section]]?.length ||
+            savedOverrides?.rules?.[section],
+        ),
+      ]
+    : basicSections
+  const [ruleDrafts, setRuleDrafts] = useState<
+    Partial<Record<CompanionRuleSection, CompanionRuleDraft[]>>
+  >(() =>
+    Object.fromEntries(
+      ruleSections.map((section) => [
+        section,
+        (
+          savedOverrides?.rules?.[section]?.added ??
+          (section === 'actions' || section === 'traits' ? manual?.[section] : undefined) ??
+          []
+        ).map(createCompanionRuleDraft),
+      ]),
+    ),
   )
-  const [traits, setTraits] = useState(() => (manual?.traits ?? []).map(createCompanionRuleDraft))
+  const [earnedRuleEdits, setEarnedRuleEdits] = useState<
+    Partial<Record<CompanionRuleSection, EarnedCompanionRuleEdit[]>>
+  >(() =>
+    Object.fromEntries(
+      ruleSections.map((section) => [section, savedOverrides?.rules?.[section]?.edits]),
+    ),
+  )
   const [ruleEditsByPreset, setRuleEditsByPreset] = useState<
     Partial<Record<CompanionPresetId, CompanionPresetRuleEdits>>
   >(() =>
@@ -218,11 +265,7 @@ function CompanionSetupForm({
   const automatic = companion && getDefaultCompanionCover(companion)
   const galleryDefault = automatic ? undefined : COMPANION_COVER_IDS[0]
   const selectedCover = cover ?? galleryDefault
-  const steps = supportsManual
-    ? [typeStep, statsStep, rulesStep]
-    : earnedProfile
-      ? [typeStep, notesStep]
-      : [typeStep]
+  const steps = supportsEditor ? [typeStep, statsStep, rulesStep] : [typeStep]
   const active = steps[step - 1].id
   const selectableType = getSelectableManualCompanionType(type)
   const presets = getCompanionPresetOptions(character.originSystem, selectableType)
@@ -239,30 +282,44 @@ function CompanionSetupForm({
       ? `${creature.name} · ${id.split(':')[0]}`
       : creature.name,
   }))
-  const baseline = selectedPreset?.creature
-  const currentSize = size ?? selectedPreset?.size ?? 'M'
+  const baseline = earnedStats?.defaultCreature ?? selectedPreset?.creature
+  const inheritedFlight =
+    earnedProfile && 'flyMatchesWalk' in earnedProfile && earnedProfile.flyMatchesWalk
+      ? statDraft['movement.walk']
+      : undefined
+  const sourceSize = earnedStats?.defaultCreature?.size?.[0]
+  const baseSize =
+    sourceSize && sourceSize in CUSTOM_COMPANION_SIZES
+      ? (sourceSize as CharacterCustomCompanion['size'])
+      : (selectedPreset?.size ?? 'M')
+  const currentSize = size ?? baseSize
+  const earnedRuleset =
+    earnedProfile &&
+    (['PHB', 'TCE', 'FTD'].includes(earnedProfile.source ?? '') ? '2014' : character.originSystem)
   const presetRuleset = presetId
     ? presetId.startsWith('2014:')
       ? '2014'
       : '2024'
-    : character.originSystem
+    : earnedRuleset || character.originSystem
   const currentRuleEdits = presetId && ruleEditsByPreset[presetId]
-  const exampleRuleset = presetId
-    ? presetRuleset
-    : statDraft.ruleset === '2014' || statDraft.ruleset === '2024'
-      ? statDraft.ruleset
-      : character.originSystem
+  const exampleRuleset =
+    earnedRuleset ||
+    (presetId
+      ? presetRuleset
+      : statDraft.ruleset === '2014' || statDraft.ruleset === '2024'
+        ? statDraft.ruleset
+        : character.originSystem)
   const subtitle =
     companion && companion.kind !== 'manual'
       ? [companion.label, companion.source].filter(Boolean).join(' · ')
       : type
         ? `${MANUAL_COMPANION_TYPES[type]} · Manual`
         : 'Manual'
-  const bannerCover = supportsManual ? (selectedCover ?? automatic) : undefined
+  const bannerCover = supportsEditor ? (selectedCover ?? automatic) : undefined
   const draftName = name.trim()
   const headerDetails = [
     companion ? undefined : draftName,
-    type && MANUAL_COMPANION_TYPES[type],
+    earnedProfile?.label ?? (type && MANUAL_COMPANION_TYPES[type]),
     presetOptions.find(({ id }) => id === presetId)?.label,
   ]
     .filter(Boolean)
@@ -274,7 +331,12 @@ function CompanionSetupForm({
     if (active !== 'type') return
     if (!supportsManual) {
       return earnedProfile
-        ? { ...earnedProfile, name: previewName, notes: notes.trim() || undefined }
+        ? {
+            ...earnedProfile,
+            name: previewName,
+            notes: notes.trim() || undefined,
+            overrides: buildEarnedOverrides(),
+          }
         : companion
     }
     return getManualCompanionRow(
@@ -296,10 +358,33 @@ function CompanionSetupForm({
         saveTraining !== initialSaveTraining ||
         (manual?.statistics?.saves && presetId !== manual.preset)) &&
         readManualStatDraft(statDraft, manual?.statistics, saveTraining)),
-      actions: serializeCompanionRules(actions, manual?.actions),
-      traits: serializeCompanionRules(traits, manual?.traits),
+      actions: serializeCompanionRules(ruleDrafts.actions ?? [], manual?.actions),
+      traits: serializeCompanionRules(ruleDrafts.traits ?? [], manual?.traits),
       presetRuleEdits: currentRuleEdits,
     }
+  }
+
+  function buildEarnedOverrides(): EarnedCompanionOverrides | undefined {
+    const rules: EarnedCompanionOverrides['rules'] = {}
+    for (const section of ruleSections) {
+      const added = serializeCompanionRules(ruleDrafts[section] ?? [])
+      const edits = earnedRuleEdits[section]
+      if (added?.length || edits?.length)
+        rules[section] = { added, edits: edits?.length ? edits : undefined }
+    }
+    const stats = readManualStatDraft(statDraft, savedOverrides?.statistics, saveTraining)
+    const overrides = {
+      ...stats,
+      size,
+      rules: Object.keys(rules).length ? rules : undefined,
+    }
+    return Object.values(overrides).some((value) => value !== undefined) ? overrides : undefined
+  }
+
+  function resetEarnedStats() {
+    setSize(undefined)
+    setStatDraft({ currentHp: statDraft.currentHp, temporaryHp: statDraft.temporaryHp })
+    setSaveTraining({})
   }
 
   function selectType(next: SelectableManualCompanionType) {
@@ -317,7 +402,15 @@ function CompanionSetupForm({
     original: CompanionRuleEntry,
     replacement: CompanionRuleEntry | null,
   ) {
+    if (earnedProfile) {
+      setEarnedRuleEdits((edits) => ({
+        ...edits,
+        [section]: changeEarnedCompanionRule(edits[section] ?? [], original, replacement),
+      }))
+      return
+    }
     if (!presetId) return
+    if (section !== 'actions' && section !== 'traits') return
     setRuleEditsByPreset((allEdits) => {
       const previous = allEdits[presetId]
       const next = changePresetRule(previous?.[section] ?? [], original, replacement)
@@ -400,32 +493,40 @@ function CompanionSetupForm({
       } else if (JSON.stringify(result.data) !== JSON.stringify(manual)) {
         updates.customCompanions = records.map((row) => (row.id === manual.id ? result.data : row))
       }
-    } else if (earnedProfile && (name.trim() !== initialName || notes.trim() !== initialNotes)) {
-      const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
-      if (
-        !hasCurrentCharacterSourceContext(
-          state.activeCharacter,
-          character,
-          useGameDataStore.getState().gameData,
-          sourceData,
-        ) ||
-        !getCompanionRows(
-          character,
-          catalogs?.classes ?? calculation.classChoices.classes,
-          catalogs,
-        ).some((row) => row.id === earnedProfile.id && row.beastMaster && row.creature)
-      ) {
-        setError('The companion’s source changed. Reopen this dialog and try again.')
+    } else if (earnedProfile) {
+      const draftOverrides = buildEarnedOverrides()
+      const result = draftOverrides
+        ? earnedCompanionOverridesSchema.safeParse(draftOverrides)
+        : undefined
+      if (result && !result.success) {
+        setError('Check the companion’s statistics and rules.')
         return
       }
-      updates.companionDetails = updateCompanionDetails(
-        character.companionDetails,
-        earnedProfile.id,
-        {
-          name,
-          notes,
-        },
-      )
+      const details = updateCompanionDetails(character.companionDetails, earnedProfile.id, {
+        name,
+        notes,
+        overrides: result?.data,
+      })
+      const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
+      if (JSON.stringify(details) !== JSON.stringify(character.companionDetails)) {
+        if (
+          !hasCurrentCharacterSourceContext(
+            state.activeCharacter,
+            character,
+            useGameDataStore.getState().gameData,
+            sourceData,
+          ) ||
+          !getCharacterCompanionRoster(
+            character,
+            catalogs?.classes ?? calculation.classChoices.classes,
+            catalogs,
+          ).managed.some((row) => row.id === earnedProfile.id && row.creature)
+        ) {
+          setError('The companion’s source changed. Reopen this dialog and try again.')
+          return
+        }
+        updates.companionDetails = details
+      }
     }
     const { cover: originalArt, transform: originalFrame = DEFAULT_COMPANION_COVER_TRANSFORM } =
       readCompanionCoverAssignment(initialCover)
@@ -477,7 +578,7 @@ function CompanionSetupForm({
     <>
       <DialogHeader
         className="companion-add-header"
-        data-manual-wizard={supportsManual ? 'true' : undefined}
+        data-manual-wizard={supportsEditor ? 'true' : undefined}
       >
         {bannerCover && (
           <span
@@ -495,14 +596,14 @@ function CompanionSetupForm({
         <div className="companion-dialog-title-row">
           <DialogTitle ref={titleRef} tabIndex={-1} className="wrap-anywhere outline-none">
             {companion
-              ? `Edit ${(supportsManual && draftName) || companion.name}`
+              ? `Edit ${(supportsEditor && draftName) || companion.name}`
               : 'Add companion'}
           </DialogTitle>
           {(active === 'stats' || active === 'rules') && (
             <span aria-hidden="true">{steps[step - 1].label}</span>
           )}
         </div>
-        {supportsManual && (
+        {supportsEditor && (
           <p className="companion-dialog-banner-caption" data-slot="companion-header-caption">
             {headerDetails}
           </p>
@@ -518,7 +619,7 @@ function CompanionSetupForm({
           {active === 'type' && (
             <div className="companion-add-layout">
               <div className="companion-add-main">
-                {(supportsManual || earnedProfile) && (
+                {supportsEditor && (
                   <div className="shrink-0 space-y-4">
                     <div className="space-y-2">
                       <Label htmlFor={`${id}-name`}>Name</Label>
@@ -565,6 +666,11 @@ function CompanionSetupForm({
                         </div>
                       </>
                     )}
+                    {earnedProfile && (
+                      <p className="text-sm text-muted-foreground">
+                        Granted by {earnedProfile.label}. Any form choices are managed in Class.
+                      </p>
+                    )}
                   </div>
                 )}
                 <section aria-label="Cover library" className="companion-add-library">
@@ -602,7 +708,10 @@ function CompanionSetupForm({
               </div>
               <section aria-label="Details preview" className="companion-add-preview">
                 <div className="companion-add-preview-body">
-                  <h2 className="companion-preview-title">Details preview</h2>
+                  <WorkspacePaneHeader
+                    title="Details preview"
+                    className="companion-add-pane-heading"
+                  />
                   {previewCompanion && (
                     <CompanionDetail
                       companion={previewCompanion}
@@ -617,9 +726,14 @@ function CompanionSetupForm({
             <CompanionStatsFields
               id={id}
               size={currentSize}
-              onSizeChange={setSize}
+              onSizeChange={(next) =>
+                setSize(earnedProfile && next === baseSize ? undefined : next)
+              }
               draft={statDraft}
-              defaults={manualStatDefaults(baseline, presetRuleset)}
+              defaults={{
+                ...manualStatDefaults(baseline, presetRuleset),
+                ...(inheritedFlight !== undefined && { 'movement.fly': inheritedFlight }),
+              }}
               onChange={setStatDraft}
               source={baseline}
               saveTraining={saveTraining}
@@ -627,42 +741,42 @@ function CompanionSetupForm({
               section={statsSection}
               onSectionChange={setStatsSection}
               notes={notesControl}
+              earned={
+                earnedStats?.ownerRules && {
+                  proficiency: earnedStats.ownerRules.proficiency,
+                  bondProficiency: classicCompanion
+                    ? 0
+                    : getCompanionBondProficiency(
+                        earnedProfile?.creature,
+                        earnedStats.ownerRules.proficiency,
+                        { traits: { edits: earnedRuleEdits.traits } },
+                      ),
+                }
+              }
+              onReset={earnedProfile ? resetEarnedStats : undefined}
             />
-          )}
-          {active === 'notes' && (
-            <div className="companion-edit-fields">
-              <h3
-                data-active-step-heading
-                tabIndex={-1}
-                className="text-xl font-semibold outline-none"
-              >
-                Notes
-              </h3>
-              {notesControl}
-            </div>
           )}
           {active === 'rules' && (
             <CompanionRulesEditor
               edition={exampleRuleset}
               originSystem={character.originSystem}
-              creature={baseline}
+              creature={earnedProfile?.creature ?? baseline}
               presetId={presetId}
+              owner={earnedStats?.ownerRules}
+              classic={classicCompanion}
               selectedKey={selectedRule}
               onSelect={setSelectedRule}
-              groups={[
-                {
-                  section: 'actions',
-                  changes: currentRuleEdits?.actions,
-                  drafts: actions,
-                  onChangeDrafts: setActions,
-                },
-                {
-                  section: 'traits',
-                  changes: currentRuleEdits?.traits,
-                  drafts: traits,
-                  onChangeDrafts: setTraits,
-                },
-              ]}
+              groups={ruleSections.map((section) => ({
+                section,
+                changes: earnedProfile
+                  ? earnedRuleEdits[section]
+                  : section === 'actions' || section === 'traits'
+                    ? currentRuleEdits?.[section]
+                    : undefined,
+                drafts: ruleDrafts[section] ?? [],
+                onChangeDrafts: (drafts) =>
+                  setRuleDrafts((previous) => ({ ...previous, [section]: drafts })),
+              }))}
               onChangePreset={editPresetRule}
             />
           )}

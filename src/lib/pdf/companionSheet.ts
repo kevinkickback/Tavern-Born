@@ -1,7 +1,10 @@
 import { ABILITY_FULL_TO_ABBREV } from '@/lib/calculations/abilityNames'
-import type { AbilityName } from '@/lib/calculations/abilityScores'
 import { ALL_SKILLS, getSkillAbility } from '@/lib/calculations/skills'
-import { formatCompanionRuleEntry, getCompanionStats } from '@/lib/character/companionStats'
+import {
+  formatCompanionCheckBonus,
+  formatCompanionRuleEntry,
+  getCompanionStats,
+} from '@/lib/character/companionStats'
 import { renderEntriesToText } from '@/lib/entryText'
 import type { CharacterSheetViewModel } from './characterSheetViewModel'
 
@@ -30,39 +33,29 @@ export function buildCompanionSheetData(
   vm: CharacterSheetViewModel,
   companion: CharacterSheetViewModel['companions'][number],
 ) {
-  const { creature, stat, summary, armorClass, maxHp, proficiency, spellAttackBonus, hitDice } =
-    getCompanionSheetValues(vm, companion)
+  const {
+    creature,
+    stat,
+    summary,
+    armorClass,
+    maxHp,
+    proficiency,
+    spellAttackBonus,
+    hitDice,
+    bondProficiency,
+  } = getCompanionSheetValues(vm, companion)
   const bonus = (value: unknown) =>
     typeof value === 'number'
       ? `${value >= 0 ? '+' : ''}${value}`
       : typeof value === 'string'
         ? value
         : ''
-  const companionBonus = (value: unknown) => {
-    const match =
-      typeof value === 'string' && /^([+-]?\d+)\s*(?:\+|plus)\s*PB(?:\s*×\s*(2))?$/u.exec(value)
-    return match
-      ? bonus(Number(match[1]) + vm.proficiencyBonus * Number(match[2] ?? 1))
-      : bonus(value)
-  }
-  const addsProficiencyToChecksAndSaves =
-    !companion.manualCompanionType &&
-    !companion.classicRangerLevel &&
-    (creature?.trait ?? []).some((trait) =>
-      /add your proficiency bonus to any ability check or saving throw/iu.test(
-        renderCompanionEntries(trait.entries),
-      ),
-    )
-  const checkBonus = (value: string) =>
-    addsProficiencyToChecksAndSaves && /^[+-]?\d+$/u.test(value)
-      ? bonus(Number(value) + vm.proficiencyBonus)
-      : value
+  const checkBonus = (value: string) => formatCompanionCheckBonus(value, bondProficiency)
   const abilities = (stat?.abilities ?? []).map((ability) => ({
     ...ability,
     modifier: ability.score == null ? '' : ability.modifier,
     save: checkBonus(
-      companionBonus(creature?.save?.[ability.key]) ||
-        (ability.score == null ? '' : ability.modifier),
+      bonus(creature?.save?.[ability.key]) || (ability.score == null ? '' : ability.modifier),
     ),
     trained: creature?.save?.[ability.key] != null,
   }))
@@ -71,7 +64,7 @@ export function buildCompanionSheetData(
     return {
       name,
       modifier: checkBonus(
-        companionBonus(creature?.skill?.[name]) ||
+        bonus(creature?.skill?.[name]) ||
           abilities.find((ability) => ability.key === key)?.modifier ||
           '',
       ),
@@ -94,7 +87,7 @@ export function buildCompanionSheetData(
   )
   const actions = (creature?.action ?? []).map((action) => {
     const raw = JSON.stringify(action.entries ?? [])
-    const hit = /\{@hit ([+-]?\d+)\}( plus PB)?/u.exec(raw)
+    const hit = /\{@hit ([+-]?\d+)\}/u.exec(raw)
     const flatHit = /\{@h\}\s*(\d+) ([a-z]+) damage/iu.exec(raw)
     const fixed = companion.classicRangerLevel ? flatHit : null
     // A separate save effect belongs in the full description, outside the fixed hit.
@@ -103,32 +96,19 @@ export function buildCompanionSheetData(
           raw.slice(fixed.index + fixed[0].length),
         )?.[0]
       : raw
-    const damage =
-      /\{@damage ([^}|]+)[^}]*\}\)?(?: plus (PB)| plus your (strength|dexterity|constitution|intelligence|wisdom|charisma) modifier)?(?: ([a-z]+) damage)?/iu.exec(
-        rolled ?? '',
-      )
-    const damageParts = damage
-      ? [
-          damage[1].replace(/\bPB\b/gu, String(vm.proficiencyBonus)),
-          damage[2]
-            ? `+ ${vm.proficiencyBonus}`
-            : damage[3]
-              ? `${vm.abilityModifiers[damage[3].toLowerCase() as AbilityName] >= 0 ? '+' : '-'} ${Math.abs(vm.abilityModifiers[damage[3].toLowerCase() as AbilityName])}`
-              : '',
-          damage[4],
-        ]
-      : []
+    const damage = /\{@damage ([^}|]+)[^}]*\}\)?(?: ([a-z]+) damage)?/iu.exec(rolled ?? '')
+    const damageParts = damage ? [damage[1], damage[2]] : []
     // Mixed hits use short type labels in the narrow cell. The description retains full labels.
     const damageSummary =
       fixed && damage
-        ? `${fixed[1]} ${fixed[2].slice(0, 4)} + ${damage[1].replace(/\s+/gu, '')} ${damage[4]?.slice(0, 4) ?? ''}`.trimEnd()
+        ? `${fixed[1]} ${fixed[2].slice(0, 4)} + ${damage[1].replace(/\s+/gu, '')} ${damage[2]?.slice(0, 4) ?? ''}`.trimEnd()
         : fixed
           ? `${fixed[1]} ${fixed[2]}`
           : damageParts.filter(Boolean).join(' ') || (flatHit ? `${flatHit[1]} ${flatHit[2]}` : '')
     return {
       name: action.name ?? '',
       bonus: hit
-        ? bonus(Number(hit[1]) + (hit[2] ? vm.proficiencyBonus : 0))
+        ? bonus(Number(hit[1]))
         : /\{@hitYourSpellAttack\b/u.test(raw)
           ? bonus(spellAttackBonus)
           : '',
@@ -157,14 +137,7 @@ export function buildCompanionSheetData(
     temporaryHp: String(companion.temporaryHp ?? ''),
     hitDice,
     proficiency,
-    passive:
-      creature?.passive == null
-        ? ''
-        : String(
-            typeof creature.passive === 'number' && addsProficiencyToChecksAndSaves
-              ? creature.passive + vm.proficiencyBonus
-              : creature.passive,
-          ),
+    passive: String(creature?.passive ?? ''),
     abilities,
     skills,
     movement,

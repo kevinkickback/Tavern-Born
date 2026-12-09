@@ -15,18 +15,23 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
 import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { scaleClassicCompanionEntries } from '@/lib/calculations/classicCompanion'
 import {
   type CompanionRuleSection,
   companionRuleInsertOptions,
   editablePresetRules,
 } from '@/lib/character/companionRules'
-import { formatCompanionRuleEntry } from '@/lib/character/companionStats'
+import {
+  type CompanionOwnerRules,
+  formatCompanionRuleEntry,
+  resolveCompanionOwnerRule,
+} from '@/lib/character/companionStats'
 import { resolveRecursiveEntity } from '@/lib/renderer/recursiveTooltip'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import {
   COMPANION_RULE_DESCRIPTION_MAX_LENGTH,
   COMPANION_RULE_NAME_MAX_LENGTH,
-  type CompanionPresetRuleEdit,
+  type EarnedCompanionRuleEdit,
   MAX_COMPANION_RULES_PER_SECTION,
 } from '@/lib/schema/customCompanionSchema'
 import type { Creature5e } from '@/types/5etools'
@@ -57,7 +62,7 @@ export function serializeCompanionRules(
 
 type RuleGroup = {
   section: CompanionRuleSection
-  changes?: CompanionPresetRuleEdit[]
+  changes?: EarnedCompanionRuleEdit[]
   drafts: CompanionRuleDraft[]
   onChangeDrafts: (next: CompanionRuleDraft[]) => void
 }
@@ -70,12 +75,21 @@ type RuleRow = {
   copiedFrom?: CopiedRuleSource
 }
 
-function groupTitle(section: CompanionRuleSection) {
-  return section === 'actions' ? 'Actions' : 'Traits'
+const ruleLabels: Record<CompanionRuleSection, [string, string]> = {
+  actions: ['Action', 'Actions'],
+  traits: ['Trait', 'Traits'],
+  bonusActions: ['Bonus action', 'Bonus actions'],
+  reactions: ['Reaction', 'Reactions'],
+  legendaryActions: ['Legendary action', 'Legendary actions'],
+  mythicActions: ['Mythic action', 'Mythic actions'],
 }
 
 function ruleLabel(section: CompanionRuleSection) {
-  return section === 'actions' ? 'Action' : 'Trait'
+  return ruleLabels[section][0]
+}
+
+function groupTitle(section: CompanionRuleSection) {
+  return ruleLabels[section][1]
 }
 
 function starterDescription(section: CompanionRuleSection) {
@@ -153,15 +167,30 @@ function RuleTagHelp({
   )
 }
 
-function CompanionRulePreview({ entry }: { entry?: CompanionRuleEntry }) {
+function CompanionRulePreview({
+  entry,
+  owner,
+  classic,
+}: {
+  entry?: CompanionRuleEntry
+  owner?: CompanionOwnerRules
+  classic?: boolean
+}) {
+  const paragraphs = entry?.description.split(/\n\s*\n/u) ?? []
+  const raw = entry && {
+    type: 'item',
+    name: entry.name,
+    entries:
+      classic && owner ? scaleClassicCompanionEntries(paragraphs, owner.proficiency) : paragraphs,
+  }
   return (
     <section className="companion-rule-preview" aria-label="Rule preview">
       <h5 className="companion-inspector-overline">Preview</h5>
       {entry?.description.trim() ? (
         <GameContent
           entry={formatCompanionRuleEntry(
-            { type: 'item', name: entry.name, entries: [entry.description] },
-            undefined,
+            owner ? resolveCompanionOwnerRule(raw, owner) : raw,
+            owner?.spellAttackBonus,
           )}
         />
       ) : (
@@ -180,11 +209,15 @@ export function CompanionRulesEditor({
   selectedKey,
   onSelect,
   onChangePreset,
+  owner,
+  classic,
 }: {
   edition: OriginSystem
   originSystem: OriginSystem
   creature?: Creature5e
   presetId?: CompanionPresetId
+  owner?: CompanionOwnerRules
+  classic?: boolean
   groups: RuleGroup[]
   selectedKey: string | undefined
   onSelect: (key: string | undefined) => void
@@ -230,7 +263,7 @@ export function CompanionRulesEditor({
 
   function originLabel(row: RuleRow) {
     if (row.original)
-      return `${isEditedPresetRule(row) ? 'Edited from ' : ''}${creature?.name} preset`
+      return `${isEditedPresetRule(row) ? 'Edited from ' : ''}${creature?.name} ${presetId ? 'preset' : 'source'}`
     return row.copiedFrom ? `Copied from ${row.copiedFrom.creatureName}` : 'Custom'
   }
 
@@ -313,7 +346,12 @@ export function CompanionRulesEditor({
         Actions &amp; Traits
       </h3>
       <nav className="companion-inspector-rail" aria-label="Companion rules">
-        <TabsList aria-label="Rule categories" className="w-full shrink-0">
+        <TabsList
+          aria-label="Rule categories"
+          className={
+            groups.length > 2 ? 'grid h-auto w-full shrink-0 grid-cols-2' : 'w-full shrink-0'
+          }
+        >
           {sections.map(({ section }) => {
             const Icon = section === 'actions' ? Sword : Sparkle
             return (
@@ -345,6 +383,36 @@ export function CompanionRulesEditor({
               </li>
             ))}
           </ul>
+          {activeGroup.changes?.some(({ replacement }) => replacement === null) && (
+            <details className="companion-rule-tag-help px-2">
+              <summary>Removed rules</summary>
+              {editablePresetRules(creature, activeGroup.section)
+                .filter(({ original }) =>
+                  activeGroup.changes?.some(
+                    ({ originalName, replacement }) =>
+                      originalName === original.name && replacement === null,
+                  ),
+                )
+                .map(({ original }) => (
+                  <Button
+                    key={original.name}
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="w-full whitespace-normal"
+                    onClick={() => {
+                      onChangePreset(activeGroup.section, original, original)
+                      selectRow(
+                        `${activeGroup.section}-${presetId}-${encodeURIComponent(original.name)}`,
+                        'name',
+                      )
+                    }}
+                  >
+                    Restore {original.name}
+                  </Button>
+                ))}
+            </details>
+          )}
           <button
             type="button"
             id={`${id}-add-${activeGroup.section}`}
@@ -418,7 +486,7 @@ export function CompanionRulesEditor({
                             selectRow(row.key, 'name')
                           }}
                         >
-                          Restore preset
+                          {presetId ? 'Restore preset' : 'Restore source'}
                         </Button>
                       )}
                       <Button
@@ -510,7 +578,11 @@ export function CompanionRulesEditor({
             })}
           </div>
           {activeGroup.section === group.section && (
-            <CompanionRulePreview entry={activeRow?.entry} />
+            <CompanionRulePreview
+              entry={activeRow?.entry}
+              owner={owner}
+              classic={classic && !!activeRow?.original}
+            />
           )}
         </TabsContent>
       ))}

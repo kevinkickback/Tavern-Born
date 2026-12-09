@@ -80,6 +80,7 @@ export function getRangerCompanion(
     )
   return {
     ...grant,
+    flyMatchesWalk: !!fly,
     creature: {
       ...base,
       ...(medium && { size: [large ? 'L' : 'M'] }),

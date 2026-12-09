@@ -22,6 +22,7 @@ import { formatModifier } from '@/lib/calculations/abilityScores'
 import {
   type CompanionSaveTraining,
   changeManualCompanionSaveProficiency,
+  getEarnedCompanionSave,
   getManualCompanionProficiency,
   getManualCompanionSave,
 } from '@/lib/character/companionSavingThrows'
@@ -57,6 +58,8 @@ export function CompanionStatsFields({
   section,
   onSectionChange,
   notes,
+  earned,
+  onReset,
 }: {
   id: string
   size: CharacterCustomCompanion['size']
@@ -70,6 +73,8 @@ export function CompanionStatsFields({
   section: CompanionStatSection
   onSectionChange: (section: CompanionStatSection) => void
   notes: ReactNode
+  earned?: { proficiency: number; bondProficiency: number }
+  onReset?: () => void
 }) {
   type Field = keyof CompanionStatDraft
   function defaultValue(field: Field) {
@@ -91,7 +96,27 @@ export function CompanionStatsFields({
     const inputId = `${id}-${field}`
     return (
       <div key={field} className="companion-stat-control">
-        <Label htmlFor={inputId}>{label}</Label>
+        <div className="flex flex-wrap items-center justify-between gap-x-1">
+          <Label htmlFor={inputId} className="text-xs font-medium text-muted-foreground">
+            {label}
+          </Label>
+          {earned &&
+            draft[field] !== undefined &&
+            field !== 'currentHp' &&
+            field !== 'temporaryHp' && (
+              <button
+                type="button"
+                className="text-xs text-primary"
+                aria-label={`Reset ${accessibleLabel ?? label}`}
+                onClick={() => {
+                  onChange({ ...draft, [field]: undefined })
+                  document.getElementById(inputId)?.focus()
+                }}
+              >
+                Reset
+              </button>
+            )}
+        </div>
         <Input
           id={inputId}
           type={bounds ? 'number' : 'text'}
@@ -117,7 +142,8 @@ export function CompanionStatsFields({
   const nonnegative = { min: 0, max: Number.MAX_SAFE_INTEGER }
   const modifier = { min: -99, max: 99 }
   const defenses = ['vulnerable', 'resist', 'immune', 'conditionImmune'] as const
-  const { bonus: proficiencyBonus, hasRating } = getManualCompanionProficiency(value('challenge'))
+  const { bonus, hasRating } = getManualCompanionProficiency(value('challenge'))
+  const proficiencyBonus = earned?.proficiency ?? bonus
 
   return (
     <div className="companion-inspector-layout companion-stat-layout">
@@ -142,6 +168,11 @@ export function CompanionStatsFields({
             {title}
           </button>
         ))}
+        {onReset && (
+          <button type="button" className="companion-inspector-nav" onClick={onReset}>
+            Reset stats to source
+          </button>
+        )}
       </nav>
       <div id={`${id}-stats-content`} className="companion-inspector-body">
         <div id={`${id}-panel-core`} hidden={section !== 'core'} data-companion-panel="core">
@@ -162,7 +193,7 @@ export function CompanionStatsFields({
               <ShieldCheck aria-hidden /> Ability scores &amp; saves
               <small>
                 Proficient saves add {formatModifier(proficiencyBonus)}
-                {hasRating ? ' from CR' : ' by default'}.
+                {earned ? ' from the owner' : hasRating ? ' from CR' : ' by default'}.
               </small>
             </h4>
             <div className="companion-stat-sheet">
@@ -175,7 +206,7 @@ export function CompanionStatsFields({
               </div>
               {ABILITY_CATALOG_FALLBACK.map(({ abbreviation, title }) => {
                 const score = value(`abilities.${abbreviation}`)
-                const save = getManualCompanionSave(
+                const save = (earned ? getEarnedCompanionSave : getManualCompanionSave)(
                   abbreviation,
                   score ? Number(score) : undefined,
                   proficiencyBonus,
@@ -211,7 +242,9 @@ export function CompanionStatsFields({
                       <span className="companion-stat-compact-label" aria-hidden>
                         Save
                       </span>
-                      {save.total === undefined ? '—' : formatModifier(save.total)}
+                      {save.total === undefined
+                        ? '—'
+                        : formatModifier(save.total + (earned?.bondProficiency ?? 0))}
                     </output>
                     <div className="companion-stat-training">
                       <Checkbox
@@ -246,7 +279,11 @@ export function CompanionStatsFields({
               {input('challenge', 'Challenge rating')}
               <div className="companion-stat-control">
                 <Label htmlFor={`${id}-ruleset`}>Ruleset</Label>
-                <Select value={value('ruleset')} onValueChange={(next) => change('ruleset', next)}>
+                <Select
+                  disabled={!!earned}
+                  value={value('ruleset')}
+                  onValueChange={(next) => change('ruleset', next)}
+                >
                   <SelectTrigger id={`${id}-ruleset`} className="w-full">
                     <SelectValue />
                   </SelectTrigger>

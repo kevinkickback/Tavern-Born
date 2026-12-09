@@ -389,6 +389,22 @@ test.skipIf(!hasCatalog).each(['2014', '2024'] as const)(
         ])
         expect(ambiguous.printable).toEqual([])
         expect(projected).toMatchObject({ maxHp: '107', armorClass: '17', hitDice: '20d8' })
+        const veteran = actor(name, subclass, 15)
+        veteran.companionDetails = {
+          [roster.managed[0].id]: {
+            overrides: {
+              rules: {
+                reactions: {
+                  edits: [{ originalName: 'Deflect Attack', replacement: { name: 'Aegis' } }],
+                },
+              },
+            },
+          },
+        }
+        const renamed = createCharacterSheetViewModel(veteran, raw, primary)
+        const veteranStats = buildCompanionSheetData(renamed, renamed.companions[0])
+        expect(veteranStats.passive).toBe('20')
+        expect(veteranStats.traits).toMatch(/Aegis.*force damage/su)
         const pdf = await PDFDocument.load(
           await generateTestCharacterSheet(
             max,

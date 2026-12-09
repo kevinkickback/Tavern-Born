@@ -136,11 +136,6 @@
     @apply overflow-y-auto;
   }
 
-  .companion-edit-fields {
-    @apply mx-auto min-w-0 max-w-2xl space-y-5 p-4 sm:p-6;
-    container-type: inline-size;
-  }
-
   .companion-dialog-title-row {
     @apply flex flex-wrap items-baseline gap-x-3;
 
@@ -504,7 +499,7 @@
     }
   }
 
-  .companion-add-library .companion-add-pane-heading h2 {
+  .companion-add-pane-heading h2 {
     @apply text-sm font-semibold normal-case tracking-normal text-foreground;
   }
 
@@ -514,20 +509,6 @@
 
   .companion-add-preview-body {
     @apply min-h-0 flex-1 space-y-4 p-4 sm:p-6;
-  }
-
-  .companion-preview-title {
-    @apply text-xs font-semibold uppercase tracking-wide text-muted-foreground;
-  }
-
-  .companion-preview-facts {
-    @apply grid gap-x-4 gap-y-2;
-  }
-
-  @container (min-width: 400px) {
-    .companion-preview-facts {
-      @apply grid-cols-2;
-    }
   }
 
   .companion-cover-controls {

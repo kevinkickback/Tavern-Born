@@ -238,6 +238,26 @@ describe('characterPersistenceSchema', () => {
       companionCovers: { [incompleteKey]: 'drake' },
     })
     expect(malformedOwner.error?.issues[0]?.path).toEqual(['companionCovers', incompleteKey])
+    const olderDetails = { [incompleteKey]: { name: 'Ember' } }
+    const earnedDetails = {
+      [sourceKey]: { name: 'Ember', overrides: { statistics: { currentHp: 0 } } },
+    }
+    expect(
+      characterPersistenceSchema.parse({ ...saved, companionDetails: earnedDetails })
+        .companionDetails,
+    ).toEqual(earnedDetails)
+    expect(
+      characterPersistenceSchema.parse({ ...saved, companionDetails: olderDetails })
+        .companionDetails,
+    ).toEqual(olderDetails)
+    const malformedDetails = characterPersistenceSchema.safeParse({
+      ...saved,
+      companionDetails: { [incompleteKey]: earnedDetails[sourceKey] },
+    })
+    expect(malformedDetails.error?.issues[0]).toMatchObject({
+      path: ['companionDetails'],
+      message: 'Companion overrides require an exact earned companion identity.',
+    })
   })
 
   test('accepts the current exported character fixture', () => {

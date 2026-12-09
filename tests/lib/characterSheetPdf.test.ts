@@ -1033,6 +1033,27 @@ describe('characterSheetPdf', () => {
       maxHp: '12',
       actions: [{ name: 'Bite', bonus: '+7', damage: '2d4 + 5 piercing' }],
     })
+    const modified = buildCompanionSheetData(mixed, {
+      ...mixed.companions[0],
+      overrides: {
+        rules: {
+          actions: {
+            edits: [
+              {
+                originalName: 'Bite',
+                replacement: { description: `${wolf.action?.[0]?.entries?.[0]} Rowan barks.` },
+              },
+            ],
+            added: [{ name: 'Pounce', description: '{@atk mw} {@hit 4} to hit.' }],
+          },
+        },
+      },
+    })
+    expect(modified.actions).toMatchObject([
+      { name: 'Bite', bonus: '+7', damage: '2d4 + 5 piercing' },
+      { name: 'Pounce', bonus: '+4' },
+    ])
+    expect(modified.attacks).toContain('Rowan barks.')
     const highStats = buildCompanionSheetData(high, high.companions[0])
     expect(highStats.abilities.find((ability) => ability.key === 'str')?.save).toBe('+1')
     expect(highStats.skills.find((skill) => skill.name === 'perception')?.modifier).toBe('+9')

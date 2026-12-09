@@ -102,16 +102,62 @@ const companionPresetRuleChange = z.strictObject({
   originalName: companionRuleSchema.shape.name,
   replacement: companionRuleSchema.nullable(),
 })
-const companionPresetRuleChanges = z
-  .array(companionPresetRuleChange)
-  .max(MAX_COMPANION_RULES_PER_SECTION)
-  .refine(
-    (changes) => new Set(changes.map(({ originalName }) => originalName)).size === changes.length,
-    {
-      message: 'A preset rule can only be changed once per section.',
-    },
-  )
-  .optional()
+function companionRuleChanges<Change extends { originalName: string }>(schema: z.ZodType<Change>) {
+  return z
+    .array(schema)
+    .max(MAX_COMPANION_RULES_PER_SECTION)
+    .refine(
+      (changes) => new Set(changes.map(({ originalName }) => originalName)).size === changes.length,
+      { message: 'A preset rule can only be changed once per section.' },
+    )
+    .optional()
+}
+
+const companionPresetRuleChanges = companionRuleChanges(companionPresetRuleChange)
+const earnedCompanionRuleChange = companionPresetRuleChange.extend({
+  replacement: companionRuleSchema
+    .partial()
+    .refine(({ name, description }) => !!(name || description))
+    .nullable(),
+})
+
+export const companionRuleFields = {
+  traits: 'trait',
+  actions: 'action',
+  bonusActions: 'bonus',
+  reactions: 'reaction',
+  legendaryActions: 'legendary',
+  mythicActions: 'mythic',
+} as const
+
+export type CompanionRuleSection = keyof typeof companionRuleFields
+
+const companionRuleSectionKeys = Object.keys(companionRuleFields) as CompanionRuleSection[]
+
+const companionStatFields = {
+  creatureType: z.string().trim().min(1).max(60).optional(),
+  armorClass: z.number().int().nonnegative().optional(),
+  maxHp: z.number().int().nonnegative().optional(),
+  walkingSpeed: z.number().int().nonnegative().optional(),
+  statistics: manualCompanionStatistics.optional(),
+}
+
+export const earnedCompanionOverridesSchema = z.strictObject({
+  ...companionStatFields,
+  size: z.enum(['T', 'S', 'M', 'L', 'H', 'G']).optional(),
+  rules: z
+    .partialRecord(
+      z.enum(companionRuleSectionKeys),
+      z.strictObject({
+        added: companionRulesSchema,
+        edits: companionRuleChanges(earnedCompanionRuleChange),
+      }),
+    )
+    .optional(),
+})
+
+export type EarnedCompanionOverrides = z.infer<typeof earnedCompanionOverridesSchema>
+export type EarnedCompanionRuleEdit = z.infer<typeof earnedCompanionRuleChange>
 
 const companionPresetRuleEdits = z.strictObject({
   preset: z.custom<CompanionPresetId>(isCompanionPresetId, 'Unknown companion preset.'),
@@ -132,11 +178,7 @@ export const customCompanionSchema = z
     preset: z
       .custom<CompanionPresetId>(isCompanionPresetId, 'Unknown companion preset.')
       .optional(),
-    creatureType: z.string().trim().min(1).max(60).optional(),
-    armorClass: z.number().int().nonnegative().optional(),
-    maxHp: z.number().int().nonnegative().optional(),
-    walkingSpeed: z.number().int().nonnegative().optional(),
-    statistics: manualCompanionStatistics.optional(),
+    ...companionStatFields,
     actions: companionRulesSchema,
     traits: companionRulesSchema,
     presetRuleEdits: companionPresetRuleEdits.optional(),

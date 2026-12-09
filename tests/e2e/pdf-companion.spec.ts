@@ -340,6 +340,11 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const setupBanner = setupHeader.locator('[data-slot="companion-header-banner"]')
   await expect(setupBanner).toBeVisible()
   await expect(setupBanner.locator('img')).toHaveAttribute('src', /\/horse\.webp$/)
+  await expect(
+    presetStats.getByRole('heading', { name: 'Details preview', exact: true }),
+  ).toBeVisible()
+  await expect(presetStats.getByText('Saving Throws', { exact: true })).toBeVisible()
+  await expect(presetStats.getByText('Languages', { exact: true })).toBeVisible()
   await expect(presetStats.getByRole('heading', { name: 'Cinder', exact: true })).toBeVisible()
   await expect(
     presetStats.getByText('Armor class', { exact: true }).locator('..').locator('dd'),
@@ -506,8 +511,15 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await editCard('Beast of the Land').press('Enter')
   await expect(editName).toHaveValue('')
   await editName.fill('Sable')
-  await nextStep('Notes')
+  await nextStep('Stats')
+  const earnedAC = coverPicker.getByRole('spinbutton', { name: 'Armor Class', exact: true })
+  await expect(earnedAC).toHaveValue('15')
+  await earnedAC.fill('17')
+  await coverPicker.getByRole('button', { name: 'Reset Armor Class', exact: true }).click()
+  await expect(earnedAC).toHaveValue('15')
+  await statSection('Defenses & notes').click()
   await editNotes.fill('Waits by the old oak.')
+  await nextStep('Actions & Traits')
   await finishEdit('Sable')
   await expect(sheet.getByRole('heading', { name: 'Sable', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
@@ -527,7 +539,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(sheet.getByText('Waits by the old oak.', { exact: true })).toBeVisible()
   await expect(
     sheet.getByText('Armor class', { exact: true }).locator('..').locator('dd'),
-  ).toHaveText('15')
+  ).toHaveText(/^15.*natural armor/u)
   await expect(sheet.getByRole('heading', { name: 'Traits', exact: true })).toBeVisible()
   await expect(sheet.getByRole('heading', { name: 'Actions', exact: true })).toBeVisible()
   await expect(sheet).toContainText('Maul')
@@ -1148,7 +1160,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(sheet.getByRole('heading', { name: 'Pebble', exact: true })).toBeFocused()
   await page.getByRole('tab', { name: 'Roster', exact: true }).click()
   const deletePebble = roster.getByRole('button', { name: 'Delete Pebble', exact: true })
-  await expect(roster.getByRole('button', { name: 'Delete Sable', exact: true })).toHaveCount(0)
+  await expect(roster.getByRole('button', { name: 'Delete Sable', exact: true })).toHaveCount(1)
   await deletePebble.press('Enter')
   const removeDialog = page.getByRole('alertdialog', { name: 'Remove Pebble?' })
   await removeDialog.getByRole('button', { name: 'Cancel' }).click()
@@ -1159,9 +1171,11 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(addCompanion).toBeFocused()
   await editCard('Sable').press('Enter')
   await editName.clear()
-  await nextStep('Notes')
+  await nextStep('Stats')
+  await statSection('Defenses & notes').click()
   await expect(editNotes).toHaveValue('Waits by the old oak.')
   await editNotes.clear()
+  await nextStep('Actions & Traits')
   await finishEdit('Beast of the Land')
   await page.getByRole('tab', { name: 'Details', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Beast of the Land', exact: true })).toBeVisible()
@@ -1183,6 +1197,21 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const previousCompanionTag = overviewCompanions.getByRole('button', { name: 'Beast of the Land' })
   await expect(previousCompanionTag).toBeVisible()
   await page.setViewportSize({ width: 1440, height: 1040 })
+  await manageCompanions.click()
+  await roster.getByRole('button', { name: 'Delete Beast of the Land', exact: true }).press('Enter')
+  const removeEarned = page.getByRole('alertdialog', { name: 'Remove Beast of the Land?' })
+  await expect(removeEarned).toContainText('dependent choices')
+  await removeEarned.getByRole('button', { name: 'Remove companion', exact: true }).click()
+  await expect(roster.getByRole('button', { name: /Beast of the Land.*Beast Master/ })).toHaveCount(
+    0,
+  )
+  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+  await expect
+    .poll(async () => (await savedCharacter())?.classChoiceSelections ?? [])
+    .toEqual((character.classChoiceSelections ?? []).filter((row) => row.choiceId !== choice.id))
+  expect((await savedCharacter())?.optionalClassFeatureAdoptions).toEqual(
+    character.optionalClassFeatureAdoptions,
+  )
   await page.goto('/')
   await openCharacterFromHome(page, traveler.name)
   await page.getByRole('button', { name: 'Editor', exact: true }).click()
@@ -1271,7 +1300,23 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(familiarCard.locator('img')).toHaveAttribute('src', /\/horse\.webp$/)
   await editCard('Drake Companion').press('Enter')
   await expect(coverPicker.getByRole('combobox', { name: 'Companion type' })).toHaveCount(0)
+  await expect(
+    roster.getByRole('button', {
+      name: 'Delete Drake Companion',
+      exact: true,
+      includeHidden: true,
+    }),
+  ).toHaveCount(0)
   await coverPicker.getByRole('button', { name: 'Steel defender', exact: true }).click()
+  await nextStep('Stats')
+  await expect(earnedAC).toHaveValue('16')
+  await earnedAC.fill('18')
+  await nextStep('Actions & Traits')
+  await coverPicker.getByRole('tab', { name: 'Reactions', exact: true }).click()
+  const infusedStrikes = coverPicker.getByRole('group', {
+    name: 'Preset reaction: Infused Strikes',
+  })
+  await infusedStrikes.getByRole('textbox', { name: 'Reaction name' }).fill('Infused Strike')
   await finishEdit('Drake Companion')
   await expect(drakeCard.locator('img')).toHaveAttribute('src', /\/defender\.webp$/)
   await editCard('Drake Companion').press('Enter')
@@ -1280,6 +1325,20 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     animations: 'disabled',
   })
   await coverPicker.getByRole('button', { name: 'Drake', exact: true }).click()
+  const drakeDraft = coverPicker.getByRole('region', { name: 'Details preview' })
+  await expect(
+    drakeDraft.getByText('Armor class', { exact: true }).locator('..').locator('dd'),
+  ).toHaveText(/18/)
+  await expect(drakeDraft.getByText('Infused Strike', { exact: true })).toBeVisible()
+  await nextStep('Stats')
+  await coverPicker.getByRole('button', { name: 'Reset Armor Class', exact: true }).click()
+  await expect(earnedAC).toHaveValue('16')
+  await nextStep('Actions & Traits')
+  await coverPicker.getByRole('tab', { name: 'Reactions', exact: true }).click()
+  await infusedStrikes.getByRole('button', { name: 'Restore source', exact: true }).click()
+  await expect(infusedStrikes.getByRole('textbox', { name: 'Reaction name' })).toHaveValue(
+    'Infused Strikes',
+  )
   await finishEdit('Drake Companion')
   await expect(drakeCard.locator('img')).toHaveAttribute('src', /\/drake\.webp$/)
   await editCard('Drake Companion').press('Enter')

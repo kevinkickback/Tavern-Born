@@ -19,7 +19,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { updateCompanionCover } from '@/lib/character/companionDetails'
+import { useCommitClassChoice } from '@/hooks/character/useCommitClassChoice'
+import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
+import {
+  applyClassChoiceSelectionWithGrantsCommand,
+  retainSavedFeatureOptionsCommand,
+} from '@/lib/character/commands/classChoiceCommands'
+import { updateCompanionCover, updateCompanionDetails } from '@/lib/character/companionDetails'
+import { isRegisteredCompanionSelection } from '@/lib/character/companionSelections'
+import { getOptionalPoolSelectionHandle } from '@/lib/character/optionalClassPoolSelections'
 import {
   CUSTOM_COMPANION_SIZES,
   getSelectableManualCompanionType,
@@ -28,32 +37,19 @@ import {
   type SelectableManualCompanionType,
 } from '@/lib/schema/customCompanionSchema'
 import { useCharacterStore } from '@/store/characterStore'
-import type { CharacterCustomCompanion } from '@/types/character'
+import { useGameDataStore } from '@/store/gameDataStore'
+import type { Character, CharacterCustomCompanion } from '@/types/character'
+import type { RosterCompanion } from './companionCovers'
 
 type ManualCompanion = CharacterCustomCompanion
-type CharacterDraft = { characterId: string; session: symbol }
+type RemovableCompanion = Extract<RosterCompanion, { kind: 'choice' | 'manual' }>
 
-function readCurrentCompanions(draft: CharacterDraft) {
-  const state = useCharacterStore.getState()
-  if (state.editSession !== draft.session || state.activeCharacter?.id !== draft.characterId) {
-    return null
-  }
-  return state.activeCharacter.customCompanions ?? []
-}
-
-function removeCustomCompanion(draft: CharacterDraft, records: ManualCompanion[], id: string) {
-  const state = useCharacterStore.getState()
-  const before = state.activeCharacter
-  if (state.editSession !== draft.session || before?.id !== draft.characterId) {
-    return 'The character draft changed. Try again on the current character.'
-  }
-  state.updateCharacter(draft.characterId, {
-    customCompanions: records.length ? records : undefined,
-    companionCovers: updateCompanionCover(before.companionCovers, `custom:${id}`),
-  })
-  return useCharacterStore.getState().activeCharacter === before
-    ? 'The companion changes couldn’t be applied.'
-    : null
+export function canRemoveCompanion(companion: RosterCompanion): companion is RemovableCompanion {
+  return (
+    companion.kind === 'manual' ||
+    (companion.kind === 'choice' &&
+      (!!companion.choice || isRegisteredCompanionSelection(companion.selection)))
+  )
 }
 
 export function CompanionTypeField({
@@ -116,39 +112,97 @@ export function CompanionSizeField({
 }
 
 export function RemoveCompanionCardButton({
-  characterId,
+  character,
+  calculation,
   companion,
   onRemoved,
 }: {
-  characterId: string
-  companion: ManualCompanion
+  character: Character
+  calculation: CharacterCalculationContext
+  companion: RemovableCompanion
   onRemoved: (id: string) => void
 }) {
-  const session = useCharacterStore((state) => state.editSession)
+  const commitClassChoice = useCommitClassChoice()
   const trigger = useRef<HTMLButtonElement>(null)
-  const [removal, setRemoval] = useState<{ draft: CharacterDraft; companion: ManualCompanion }>()
+  const [removal, setRemoval] = useState<{
+    session: symbol
+    character: Character
+    companion: RemovableCompanion
+    sourceData: ReturnType<typeof useGameDataStore.getState>['gameData']
+  }>()
   const [error, setError] = useState('')
 
   function remove() {
     if (!removal) return
-    const { draft, companion: original } = removal
-    const records = readCurrentCompanions(draft)
-    const current = records?.find((record) => record.id === original.id)
-    if (!records || !current || JSON.stringify(current) !== JSON.stringify(original)) {
+    const state = useCharacterStore.getState()
+    const before = state.activeCharacter
+    const original = removal.companion
+    if (!before || state.editSession !== removal.session || before !== removal.character) {
       setError('This companion changed. Close this dialog and try again.')
       return
     }
-    const failure = removeCustomCompanion(
-      draft,
-      records.filter((record) => record.id !== original.id),
-      original.id,
-    )
-    if (failure) {
-      setError(failure)
+    const companionCovers = updateCompanionCover(before.companionCovers, original.id)
+    try {
+      if (original.kind === 'manual') {
+        const records = before.customCompanions?.filter(({ id }) => id !== original.custom.id)
+        state.updateCharacter(before.id, {
+          customCompanions: records?.length ? records : undefined,
+          companionCovers,
+        })
+      } else {
+        if (
+          !hasCurrentCharacterSourceContext(
+            before,
+            removal.character,
+            useGameDataStore.getState().gameData,
+            removal.sourceData,
+          )
+        )
+          throw new RangeError('Source rules changed. Review the companion before removing it.')
+        const registered = isRegisteredCompanionSelection(original.selection)
+        const result = registered
+          ? retainSavedFeatureOptionsCommand(
+              before,
+              before.provenance,
+              original.selection.choiceId,
+              [],
+              calculation.classChoices,
+              getOptionalPoolSelectionHandle(original.selection),
+            )
+          : original.choice &&
+            applyClassChoiceSelectionWithGrantsCommand(
+              before,
+              before.provenance,
+              original.choice,
+              [],
+              calculation.classChoices,
+            )
+        if (
+          !result ||
+          result.characterPatch.classChoiceSelections?.some(
+            ({ choiceId }) => choiceId === original.selection.choiceId,
+          )
+        )
+          throw new RangeError('This class companion selection could not be cleared.')
+        commitClassChoice(before, {
+          ...result,
+          characterPatch: {
+            ...result.characterPatch,
+            companionDetails: updateCompanionDetails(before.companionDetails, original.id, {}),
+            companionCovers,
+          },
+        })
+      }
+      if (useCharacterStore.getState().activeCharacter === before)
+        throw new Error('The companion changes couldn’t be applied.')
+    } catch (failure) {
+      setError(
+        failure instanceof Error ? failure.message : 'The companion changes couldn’t be applied.',
+      )
       return
     }
     setRemoval(undefined)
-    onRemoved(`custom:${original.id}`)
+    onRemoved(original.id)
   }
 
   return (
@@ -169,7 +223,14 @@ export function RemoveCompanionCardButton({
         aria-label={`Delete ${companion.name}`}
         aria-haspopup="dialog"
         className="companion-roster-tool companion-roster-delete"
-        onClick={() => setRemoval({ draft: { characterId, session }, companion })}
+        onClick={() =>
+          setRemoval({
+            session: useCharacterStore.getState().editSession,
+            character,
+            companion,
+            sourceData: useGameDataStore.getState().gameData,
+          })
+        }
       >
         <Trash aria-hidden />
       </Button>
@@ -184,8 +245,9 @@ export function RemoveCompanionCardButton({
             Remove {removal?.companion.name}?
           </AlertDialogTitle>
           <AlertDialogDescription>
-            This removes the custom companion from the character draft. Save changes to keep the
-            removal.
+            {companion.kind === 'manual'
+              ? 'This removes the custom companion from the character draft. Save changes to keep the removal.'
+              : 'This clears the companion choice and its dependent choices from the character draft. Choose a new companion in Class. Save changes to keep the removal.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && (
