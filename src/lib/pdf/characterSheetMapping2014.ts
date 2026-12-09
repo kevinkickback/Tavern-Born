@@ -1,5 +1,6 @@
 import type { AbilityName } from '@/lib/calculations/abilityScores'
 import { getNormalizedItemTraits } from '@/lib/calculations/itemClassification'
+import { companionGearEntries, getCompanionHpDefaults } from '@/lib/character/manualCompanionStats'
 import { renderEntriesToText } from '@/lib/entryText'
 import { CHARACTER_SHEET_CAPACITIES } from '@/lib/pdf/characterSheetCapacities'
 import {
@@ -195,6 +196,8 @@ export function mapCompanionSheet2014(
     speed: companionSpeed,
     hitDice: companionHitDice,
   } = getCompanionSheetValues(viewModel, companion)
+  const hpDefaults = getCompanionHpDefaults(companionMaxHp)
+  const gear = companionGearEntries(companionCreature)
   const textFields: Record<string, string> = {
     'P4.AScomp.Comp.Desc.Name': companion?.name ?? '',
     'P4.AScomp.Comp.Desc.Size': companionSummary?.sizes[0] ?? '',
@@ -202,8 +205,12 @@ export function mapCompanionSheet2014(
     'P4.AScomp.Comp.Use.Speed': companionSpeed,
     'P4.AScomp.Comp.Use.AC': companionArmorClass,
     'P4.AScomp.Comp.Use.HP.Max': companionMaxHp,
-    'P4.AScomp.Comp.Use.HP.Current': String(companion?.currentHp ?? ''),
-    'P4.AScomp.Comp.Use.HP.Temp': String(companion?.temporaryHp ?? ''),
+    'P4.AScomp.Comp.Use.HP.Current': companion
+      ? String(companion.currentHp ?? hpDefaults.currentHp)
+      : '',
+    'P4.AScomp.Comp.Use.HP.Temp': companion
+      ? String(companion.temporaryHp ?? hpDefaults.temporaryHp)
+      : '',
     'P4.AScomp.Comp.Use.Proficiency Bonus':
       companionCreature?.pbNote === 'equals your bonus'
         ? formatViewModelModifier(viewModel.proficiencyBonus)
@@ -243,6 +250,7 @@ export function mapCompanionSheet2014(
           ...companionStat.details
             .filter((line) => line.label !== 'Senses')
             .map((line) => `${line.label}: ${line.value}`),
+          ...(gear.length ? [`Gear: ${renderEntriesToText(gear)}`] : []),
         ].join('\n')
       : '',
   }

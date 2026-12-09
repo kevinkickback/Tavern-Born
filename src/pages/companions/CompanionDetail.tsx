@@ -8,6 +8,7 @@ import {
   type getCharacterCompanionStats,
   getCompanionStatFacts,
 } from '@/lib/character/companionStats'
+import { companionGearEntries } from '@/lib/character/manualCompanionStats'
 import { withStableContentKeys } from '@/lib/renderer/stableContentKeys'
 import { cn } from '@/lib/utils'
 import { CompanionMountWarning } from './CompanionMountWarning'
@@ -41,18 +42,12 @@ function completePreviewSections(sections: RuleSections) {
 
 function CompanionEquipment({ stats }: { stats: CompanionStats }) {
   const lookup = useRecursiveLookup()
-  const rawGear = stats.creature?.gear
-  const gear = (Array.isArray(rawGear) ? rawGear : [rawGear]).filter(
-    (entry): entry is string => typeof entry === 'string',
-  )
+  const gear = companionGearEntries(stats.creature)
   if (!gear.length) return null
   return (
     <section className="space-y-2 border-t border-border pt-3">
       <h3 className="text-lg font-semibold">Equipment</h3>
-      <GameContent
-        entry={{ type: 'list', items: gear.map((uid) => `{@item ${uid}}`) }}
-        recursiveLookup={lookup}
-      />
+      <GameContent entry={{ type: 'list', items: gear }} recursiveLookup={lookup} />
     </section>
   )
 }

@@ -150,6 +150,9 @@ export function captureSavedCompanionSubject(
       result.proficient ? [ABILITY_FULL_TO_ABBREV[ability]] : [],
     ),
     skill: Object.keys(skills).length ? skills : undefined,
+    skillProficiencies: [...sheet.skillByName].flatMap(([skill, result]) =>
+      result.proficient ? [skill] : [],
+    ),
     passive: 10 + (sheet.skillByName.get('perception')?.modifier ?? sheet.abilityModifiers.wisdom),
     senses: sheet.visionSummary ? [sheet.visionSummary] : undefined,
     languages: sheet.languageLabels,

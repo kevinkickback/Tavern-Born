@@ -40,6 +40,8 @@ export const MAX_CUSTOM_COMPANIONS = 20
 export const MAX_COMPANION_RULES_PER_SECTION = 20
 export const COMPANION_RULE_NAME_MAX_LENGTH = 100
 export const COMPANION_RULE_DESCRIPTION_MAX_LENGTH = 2000
+export const MAX_COMPANION_STAT_ENTRIES = 30
+export const COMPANION_STAT_ENTRY_MAX_LENGTH = 120
 export const COMPANION_MOVEMENT_MODES = ['walk', 'climb', 'fly', 'swim', 'burrow'] as const
 export const DRAKE_ESSENCES = ['acid', 'cold', 'fire', 'lightning', 'poison'] as const
 export const COMPANION_LIST_FIELDS = {
@@ -54,7 +56,10 @@ export const COMPANION_LIST_FIELDS = {
 
 const abilityKeys = z.enum(ABILITY_CATALOG_FALLBACK.map(({ abbreviation }) => abbreviation))
 const skillKeys = z.enum(SKILL_CATALOG_FALLBACK.map(({ name }) => name))
-const entryList = z.array(z.string().trim().min(1).max(120)).max(30).optional()
+const entryList = z
+  .array(z.string().trim().min(1).max(COMPANION_STAT_ENTRY_MAX_LENGTH))
+  .max(MAX_COMPANION_STAT_ENTRIES)
+  .optional()
 const modifier = z.number().int().min(-99).max(99).nullable()
 const companionScaleInput = z.union([
   z.enum(['character-level', 'proficiency']),
@@ -64,7 +69,6 @@ const companionScaleInput = z.union([
     source: z.string().trim().min(1).max(80),
   }),
 ])
-export type CompanionScaleInput = z.infer<typeof companionScaleInput>
 const manualCompanionStatistics = z.strictObject({
   ruleset: z.enum(['2014', '2024']).optional(),
   challenge: z.string().trim().max(32).optional(),
@@ -89,6 +93,7 @@ const manualCompanionStatistics = z.strictObject({
     .optional(),
   // Legacy manual saves are converted into training and an adjustment when edited.
   saves: z.partialRecord(abilityKeys, modifier).optional(),
+  skillTraining: z.partialRecord(skillKeys, z.boolean()).optional(),
   skills: z.partialRecord(skillKeys, modifier).optional(),
   senses: entryList,
   languages: entryList,
@@ -97,6 +102,7 @@ const manualCompanionStatistics = z.strictObject({
   immune: entryList,
   conditionImmune: entryList,
   gear: entryList,
+  // Read older saves without applying retired manual owner scaling.
   ownerScaling: z
     .partialRecord(z.enum(['armorClass', 'maxHp', 'walkingSpeed']), companionScaleInput)
     .optional(),
@@ -228,6 +234,7 @@ const companionSnapshotFields = z.strictObject({
   save: z.record(z.string(), z.json()).optional(),
   saveProficiencies: z.array(z.string()).optional(),
   skill: z.record(z.string(), z.json()).optional(),
+  skillProficiencies: z.array(skillKeys).optional(),
   passive: snapshotNumberOrText.optional(),
   alignment: snapshotEntries,
   senses: snapshotEntries,

@@ -49,6 +49,7 @@ import { getCompanionPreset } from '@/lib/character/companionPresets'
 import {
   type CompanionRuleSection,
   changeEarnedCompanionRule,
+  editablePresetRules,
 } from '@/lib/character/companionRules'
 import { getManualCompanionSaveTraining } from '@/lib/character/companionSavingThrows'
 import {
@@ -84,7 +85,6 @@ import {
 import {
   COMPANION_SPIRIT_TYPES,
   type CompanionCreatureReference,
-  type CompanionScaleInput,
   type CompanionSnapshot,
   type CompanionSpellSetup,
   CUSTOM_COMPANION_SIZES,
@@ -94,7 +94,6 @@ import {
   type EarnedCompanionRuleEdit,
   getSelectableManualCompanionType,
   MANUAL_COMPANION_TYPES,
-  type ManualCompanionStatistics,
   type SelectableManualCompanionType,
 } from '@/lib/schema/customCompanionSchema'
 import type {
@@ -288,31 +287,7 @@ function CompanionSetupForm({
   const bestiaryButton = useRef<HTMLButtonElement>(null)
   const [bestiary, setBestiary] = useState(manual?.bestiary)
   const [formEdits, setFormEdits] = useState(manual?.formEdits ?? {})
-  const [formSheet, setFormSheet] = useState(manual)
-  const [scaling, setScaling] = useState(manual?.statistics?.ownerScaling)
-  const scaleOptions: { value: CompanionScaleInput; label: string }[] = [
-    { value: 'character-level', label: 'Character level' },
-    { value: 'proficiency', label: 'Proficiency bonus' },
-    ...character.classProgression.flatMap(({ name, source }) => {
-      const casting = calculation.classCasting.details.some(
-        ({ className, classSource }) => className === name && classSource === source,
-      )
-      const inputs = [
-        ['class-level', 'level'],
-        ...(casting
-          ? ([
-              ['casting-modifier', 'casting ability modifier'],
-              ['spell-attack', 'spell attack modifier'],
-              ['spell-save', 'spell save DC'],
-            ] as const)
-          : []),
-      ] as const
-      return inputs.map(([input, label]) => ({
-        value: { input, name, source } as CompanionScaleInput,
-        label: `${name} ${label} · ${source}`,
-      }))
-    }),
-  ]
+  const [formStatistics, setFormStatistics] = useState(manual?.statistics)
   const [statDraft, setStatDraft] = useState(() => initialManualStatDraft(manual ?? savedOverrides))
   const [saveTraining, setSaveTraining] = useState(
     () =>
@@ -433,6 +408,15 @@ function CompanionSetupForm({
     (spellBase || undefined)?.creature ??
     selectedPreset?.creature ??
     resolveCompanionCreature(bestiary, creatures)
+  const spellSkillBond =
+    spellBase &&
+    spellBase.spellLevelBond !== undefined &&
+    (editablePresetRules(baseline, 'traits', earnedRuleEdits.traits).some(
+      ({ entry }) => entry.name === 'Magic Bond',
+    ) ||
+      ruleDrafts.traits?.some(({ name }) => name === 'Magic Bond'))
+      ? spellBase.spellLevelBond
+      : undefined
   const spellcastingRules = getCreatureSpellcastingRules(baseline?.spellcasting)
   const ruleSections = [
     ...mainRuleSections,
@@ -532,7 +516,7 @@ function CompanionSetupForm({
       snapshotCharacterId,
       rulesBasis: manual?.rulesBasis,
       formEdits: Object.keys(formEdits).length ? formEdits : undefined,
-      ...readManualStatDraft(statDraft, formSheet?.statistics, saveTraining, scaling),
+      ...readManualStatDraft(statDraft, formStatistics, saveTraining),
       rules: readRuleEdits(),
     }
   }
@@ -590,7 +574,6 @@ function CompanionSetupForm({
       return
     }
     const next = formEdits[newKey]
-    const form = next && { ...buildManualDraft(manual?.id ?? 'preview', previewName), ...next }
     const previous = getManualCompanionSheet(buildManualDraft(manual?.id ?? 'preview', previewName))
     const saved = { ...formEdits }
     // Derived size alone cannot turn a browse-only visit into a saved form edit.
@@ -601,7 +584,7 @@ function CompanionSetupForm({
       saved[oldKey] = previous
     delete saved[newKey]
     setFormEdits(saved)
-    setFormSheet(form)
+    setFormStatistics(next?.statistics)
     setPresetId(nextPreset)
     setBestiary(nextBestiary)
     setSpellSetup(nextSpell)
@@ -609,7 +592,6 @@ function CompanionSetupForm({
     setSnapshotCharacterId(nextSnapshotCharacterId)
     setSize(next?.size)
     setStatDraft(initialManualStatDraft(next))
-    setScaling(next?.statistics?.ownerScaling)
     setSaveTraining(
       getManualCompanionSaveTraining(
         nextPreset
@@ -1224,6 +1206,13 @@ function CompanionSetupForm({
               onFieldChange={clearFieldError}
               source={baseline}
               frozenSource={!!subjectSnapshot}
+              languageCatalog={catalogs?.languages}
+              startingTemporaryHp={
+                earnedProfile && 'startingTemporaryHp' in earnedProfile
+                  ? earnedProfile.startingTemporaryHp
+                  : undefined
+              }
+              skillBondProficiency={spellSkillBond}
               saveTraining={saveTraining}
               onSaveTrainingChange={setSaveTraining}
               section={statsSection}
@@ -1245,68 +1234,6 @@ function CompanionSetupForm({
                 }
               }
               onReset={earnedProfile ? resetEarnedStats : undefined}
-              scaling={
-                supportsManual &&
-                !fromSpell && (
-                  <section className="companion-stat-block" aria-label="Owner scaling">
-                    <h4>
-                      Owner scaling{' '}
-                      <small>Add to the base stat. An entered total takes precedence.</small>
-                    </h4>
-                    <div className="companion-stat-combat">
-                      {(
-                        [
-                          ['armorClass', 'Armor Class scaling'],
-                          ['maxHp', 'Maximum HP scaling'],
-                          ['walkingSpeed', 'Walking speed scaling'],
-                        ] as const
-                      ).map(([field, label]) => (
-                        <div key={field} className="space-y-1">
-                          <Label htmlFor={`${id}-scale-${field}`}>{label}</Label>
-                          <Select
-                            value={scaling?.[field] ? JSON.stringify(scaling[field]) : 'none'}
-                            onValueChange={(value) => {
-                              const next: NonNullable<ManualCompanionStatistics['ownerScaling']> = {
-                                ...scaling,
-                              }
-                              const option = scaleOptions.find(
-                                ({ value: input }) => JSON.stringify(input) === value,
-                              )
-                              if (option) next[field] = option.value
-                              else delete next[field]
-                              setScaling(Object.keys(next).length ? next : {})
-                            }}
-                          >
-                            <SelectTrigger id={`${id}-scale-${field}`}>
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="none">Off</SelectItem>
-                              {scaling?.[field] &&
-                                !scaleOptions.some(
-                                  ({ value }) =>
-                                    JSON.stringify(value) === JSON.stringify(scaling[field]),
-                                ) && (
-                                  <SelectItem value={JSON.stringify(scaling[field])}>
-                                    Owner source unavailable
-                                  </SelectItem>
-                                )}
-                              {scaleOptions.map(({ value, label }) => (
-                                <SelectItem
-                                  key={JSON.stringify(value)}
-                                  value={JSON.stringify(value)}
-                                >
-                                  {label}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      ))}
-                    </div>
-                  </section>
-                )
-              }
             />
           )}
           {active === 'rules' && (

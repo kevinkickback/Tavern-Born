@@ -531,10 +531,10 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await nextStep('Stats', setup)
   expect(await setupHeader.evaluate((element) => element.clientHeight)).toBe(typeHeaderHeight)
   await expect(setup.getByRole('combobox', { name: 'Size' })).toHaveText('Large')
-  await expect(setup.getByRole('textbox', { name: 'Creature type' })).toHaveValue('beast')
+  await expect(setup.getByRole('combobox', { name: 'Creature type' })).toHaveValue('beast')
   await expect(setup.getByRole('textbox', { name: 'Hit Dice' })).toHaveValue('2d10 + 2')
-  await expect(setup.getByRole('spinbutton', { name: 'Current HP' })).toHaveValue('')
-  await expect(setup.getByRole('spinbutton', { name: 'Temporary HP' })).toHaveValue('')
+  await expect(setup.getByRole('spinbutton', { name: 'Current HP' })).toHaveValue('13')
+  await expect(setup.getByRole('spinbutton', { name: 'Temporary HP' })).toHaveValue('0')
   await page.screenshot({
     path: testInfo.outputPath('companion-banner.png'),
     animations: 'disabled',
@@ -942,7 +942,11 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     profileSize,
   )
   const customHp = coverPicker.getByRole('spinbutton', { name: 'Max HP', exact: true })
+  const currentHp = coverPicker.getByRole('spinbutton', { name: 'Current HP', exact: true })
+  const temporaryHp = coverPicker.getByRole('spinbutton', { name: 'Temporary HP', exact: true })
   await expect(customHp).toHaveValue('1')
+  await expect(currentHp).toHaveValue('1')
+  await expect(temporaryHp).toHaveValue('0')
   await coverPicker.getByRole('spinbutton', { name: 'Armor Class', exact: true }).fill('12')
   await customHp.fill('-1')
   await statSection('Movement').click()
@@ -952,10 +956,20 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await coverPicker.getByRole('button', { name: 'Next', exact: true }).click()
   await expect(customHp).toBeFocused()
   await customHp.fill('11')
-  const currentHp = coverPicker.getByRole('spinbutton', { name: 'Current HP' })
-  await expect(currentHp).toHaveValue('')
+  await expect(currentHp).toHaveValue('11')
+  await currentHp.fill('0')
+  await expect(currentHp).toHaveValue('0')
   await currentHp.fill('7')
-  await coverPicker.getByRole('spinbutton', { name: 'Temporary HP' }).fill('3')
+  await temporaryHp.fill('3')
+  await expect(coverPicker.getByRole('region', { name: 'Owner scaling' })).toHaveCount(0)
+  await expect(coverPicker.getByLabel('Spellcasting notes for the sheet')).toHaveCount(0)
+  const creatureType = coverPicker.getByRole('combobox', { name: 'Creature type', exact: true })
+  await creatureType.fill('con')
+  await page.getByRole('option', { name: 'Construct', exact: true }).click()
+  await expect(creatureType).toHaveValue('construct')
+  const gear = coverPicker.getByRole('textbox', { name: 'Gear', exact: true })
+  expect(await gear.evaluate((input) => getComputedStyle(input).resize)).toBe('vertical')
+  await gear.fill('Rope, 50 ft.\nSmall bell')
   const dexterity = coverPicker.getByRole('region', { name: 'Dexterity', exact: true })
   await expect(dexterity.getByRole('spinbutton', { name: 'Dexterity score' })).toHaveValue('13')
   const dexteritySave = dexterity.getByLabel('Dexterity save', { exact: true })
@@ -967,13 +981,43 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(dexteritySave).toHaveText('+2', { useInnerText: true })
   await trainedDexterity.check()
   await expect(dexteritySave).toHaveText('+4', { useInnerText: true })
+  await coverPicker.getByRole('spinbutton', { name: 'Wisdom score', exact: true }).fill('14')
   await statSection('Skills & senses').click()
-  const perception = coverPicker.getByRole('spinbutton', { name: 'Perception' })
-  await expect(perception).toHaveValue('3')
-  await perception.fill('5')
-  const senses = coverPicker.getByRole('textbox', { name: 'Senses', exact: true })
-  await expect(senses).toHaveValue('darkvision 120 ft.')
-  await senses.fill('darkvision 100 ft.')
+  const perception = coverPicker.getByRole('checkbox', {
+    name: 'Proficient in Perception',
+    exact: true,
+  })
+  const perceptionBonus = coverPicker.getByLabel('Perception bonus', { exact: true })
+  await expect(perception).toBeChecked()
+  await expect(perceptionBonus).toHaveText('+4')
+  await perception.uncheck()
+  await expect(perceptionBonus).toHaveText('+2')
+  await perception.check()
+  const insight = coverPicker.getByRole('checkbox', { name: 'Proficient in Insight', exact: true })
+  const insightBonus = coverPicker.getByLabel('Insight bonus', { exact: true })
+  await expect(insightBonus).toHaveText('+2')
+  await insight.check()
+  await expect(insightBonus).toHaveText('+4')
+  await coverPicker.getByRole('button', { name: /remove sense darkvision 120 ft/i }).click()
+  const senses = coverPicker.getByRole('combobox', { name: 'Sense', exact: true })
+  await senses.fill('darkvi')
+  await page.getByRole('option', { name: 'Darkvision', exact: true }).click()
+  const senseRange = coverPicker.getByRole('textbox', { name: 'Range (ft.)', exact: true })
+  const addSense = coverPicker.getByRole('button', { name: 'Add sense', exact: true })
+  await senseRange.fill('-1')
+  await expect(addSense).toBeDisabled()
+  expect(await senseRange.evaluate((input: HTMLInputElement) => input.validity.valid)).toBe(true)
+  await senseRange.fill('100')
+  await addSense.click()
+  await senses.fill('Echo sight, underwater')
+  await addSense.click()
+  const language = coverPicker.getByRole('combobox', { name: 'Language', exact: true })
+  await language.fill('elv')
+  await page.getByRole('option', { name: 'Elvish', exact: true }).click()
+  const addLanguage = coverPicker.getByRole('button', { name: 'Add language', exact: true })
+  await addLanguage.click()
+  await language.fill('River Cant, quiet dialect')
+  await addLanguage.click()
   await statSection('Defenses & notes').click()
   await editNotes.fill('Made from river stones.')
   await coverPicker.getByRole('textbox', { name: 'Condition immunities' }).fill('Poisoned')
@@ -1000,9 +1044,14 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const coreWidth = await coreStats.evaluate((panel) => panel.getBoundingClientRect().width)
   expect(acWidth).toBeLessThan(coreWidth / 4)
   await statSection('Skills & senses').click()
-  const senseWidth = await senses.evaluate((input) => input.getBoundingClientRect().width)
-  const skillWidth = await perception.evaluate((input) => input.getBoundingClientRect().width)
-  expect(senseWidth).toBeGreaterThan(skillWidth * 2)
+  await expect(perceptionBonus).toHaveText('+5')
+  await expect(insightBonus).toHaveText('+5')
+  await expect(
+    coverPicker.getByRole('button', {
+      name: 'Remove language River Cant, quiet dialect',
+      exact: true,
+    }),
+  ).toBeVisible()
   await page.screenshot({
     path: testInfo.outputPath('companion-skills.png'),
     animations: 'disabled',
@@ -1179,7 +1228,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     sheet.getByText('Condition Immunities', { exact: true }).locator('..').locator('dd'),
   ).toHaveText('Poisoned')
   await expect(sheet).toContainText('Perception +5')
-  await expect(sheet).toContainText('darkvision 100 ft.')
+  await expect(sheet).toContainText('Darkvision 100 ft.')
+  await expect(sheet).toContainText('River Cant, quiet dialect')
+  await expect(sheet).toContainText('Rope, 50 ft.')
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   const savedCharacter = async () =>
     ((await readPersistedCharacters(page)) as (typeof character)[]).find(
@@ -1196,14 +1247,17 @@ test('keeps companion rosters character-specific and prints saved edits in both 
       armorClass: 12,
       maxHp: 11,
       walkingSpeed: 0,
+      creatureType: 'construct',
       statistics: {
         challenge: '5',
         currentHp: 7,
         temporaryHp: 3,
-        abilities: { dex: 14 },
+        abilities: { dex: 14, wis: 14 },
         saveTraining: { dex: { proficient: true } },
-        skills: { perception: 5 },
-        senses: ['darkvision 100 ft.'],
+        skillTraining: { insight: true },
+        senses: ['Darkvision 100 ft.', 'Echo sight, underwater'],
+        languages: ['Elvish', 'River Cant, quiet dialect'],
+        gear: ['Rope, 50 ft.', 'Small bell'],
         conditionImmune: ['Poisoned'],
       },
     })
@@ -1238,7 +1292,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     { originalName: 'Keen Hearing and Sight', replacement: null },
   ])
   expect(imported.customCompanions?.[0]?.statistics?.currentHp).toBe(7)
-  expect(imported.customCompanions?.[0]?.statistics?.skills).toEqual({ perception: 5 })
+  expect(imported.customCompanions?.[0]?.statistics?.skillTraining).toEqual({ insight: true })
   expect(imported.companionCovers?.[`custom:${manualId}`]).toEqual(savedAssignment)
   await page.goto('/')
   await page.reload()
@@ -2001,17 +2055,34 @@ test('checks mount size without blocking save and archives only actual size edit
   const savedCharacter = (await readPersistedCharacters(page))
     .map((row) => characterPersistenceSchema.parse(row))
     .find(({ id }) => id === character.id)
-  if (!savedCharacter) throw new Error('Missing saved rider')
+  if (!savedCharacter?.customCompanions?.[0]) throw new Error('Missing saved rider')
+  const legacyStatistics = {
+    ownerScaling: { maxHp: 'character-level' },
+    spellcastingText: 'A previously saved note for the hawk.',
+  } as const
   await page.goto('/')
   await seedAppState(page, {
     sourcePath,
-    characters: [{ ...savedCharacter, raceSize: 'T' }],
+    characters: [
+      {
+        ...savedCharacter,
+        raceSize: 'T',
+        customCompanions: [{ ...savedCharacter.customCompanions[0], statistics: legacyStatistics }],
+      },
+    ],
     gameData: makeGameDataFixture({ creatures: [bloodHawk] }),
   })
   await page.reload()
   await openRoster()
   await expect(sheet.getByRole('heading', { name: 'Scout', exact: true })).toBeVisible()
   await expect(sheet.getByText('Mount size warning')).toHaveCount(0)
+  await choose('Riding Horse')
+  await expect(size).toHaveText('Medium')
+  const restored = await save()
+  expect(restored?.statistics).toBeUndefined()
+  expect(restored?.formEdits?.['bestiary:["blood hawk","mm"]']?.statistics).toEqual(
+    legacyStatistics,
+  )
 })
 
 test('saves a Wild Companion form and prints a frozen saved-character Simulacrum', async ({

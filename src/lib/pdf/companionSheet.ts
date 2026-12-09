@@ -1,6 +1,11 @@
 import { ABILITY_FULL_TO_ABBREV } from '@/lib/calculations/abilityNames'
 import { ALL_SKILLS, getSkillAbility } from '@/lib/calculations/skills'
 import { formatCompanionCheckBonus, getCompanionStats } from '@/lib/character/companionStats'
+import {
+  companionGearEntries,
+  getCompanionFixedSkillTotals,
+  getCompanionHpDefaults,
+} from '@/lib/character/manualCompanionStats'
 import { renderEntriesToText } from '@/lib/entryText'
 import type { CharacterSheetViewModel } from './characterSheetViewModel'
 
@@ -48,7 +53,7 @@ export function buildCompanionSheetData(
     trained: creature?.save?.[ability.key] != null,
   }))
   const explicitSkills: Readonly<Record<string, number | null | undefined>> | undefined =
-    companion.overrides?.statistics?.skills ?? companion.explicitSkillTotals
+    getCompanionFixedSkillTotals(companion.overrides?.statistics) ?? companion.explicitSkillTotals
   const skills = ALL_SKILLS.map((name) => {
     const key = ABILITY_FULL_TO_ABBREV[getSkillAbility(name) ?? '']
     return {
@@ -59,7 +64,9 @@ export function buildCompanionSheetData(
           '',
         explicitSkills?.[name] == null ? bondProficiency : 0,
       ),
-      trained: creature?.skill?.[name] != null,
+      trained: Array.isArray(creature?.skillProficiencies)
+        ? creature.skillProficiencies.includes(name)
+        : creature?.skill?.[name] != null,
     }
   })
   const movement = Object.fromEntries(
@@ -116,6 +123,9 @@ export function buildCompanionSheetData(
     }
   })
   const sections = stat?.sections ?? []
+  const effectiveMaxHp = maxHp || summary?.hitPoints || ''
+  const hpDefaults = getCompanionHpDefaults(effectiveMaxHp)
+  const gear = companionGearEntries(creature)
   const renderSection = (section: (typeof sections)[number]) =>
     `${section.title.toUpperCase()}\n${renderEntriesToText([...section.intro, ...section.entries])}`
   return {
@@ -132,9 +142,9 @@ export function buildCompanionSheetData(
     type: summary?.creatureType ?? '',
     alignment: summary?.alignment ?? '',
     armorClass: armorClass || summary?.armorClass || '',
-    maxHp: maxHp || summary?.hitPoints || '',
-    currentHp: String(companion.currentHp ?? ''),
-    temporaryHp: String(companion.temporaryHp ?? ''),
+    maxHp: effectiveMaxHp,
+    currentHp: String(companion.currentHp ?? hpDefaults.currentHp),
+    temporaryHp: String(companion.temporaryHp ?? hpDefaults.temporaryHp),
     hitDice,
     proficiency,
     passive: String(creature?.passive ?? ''),
@@ -162,7 +172,10 @@ export function buildCompanionSheetData(
       ...(stat?.core ?? []).map((line) => `${line.label}: ${renderEntriesToText([line.value])}`),
       ...(stat?.details ?? []).map((line) => `${line.label}: ${renderEntriesToText([line.value])}`),
       ...sections.filter((section) => section.id !== 'actions').map(renderSection),
-      ...(stat?.footer ?? []).map((line) => `${line.label}: ${renderEntriesToText([line.value])}`),
+      ...(stat?.footer ?? []).map(
+        (line) =>
+          `${line.label}: ${renderEntriesToText(line.label === 'Gear' && gear.length ? gear : [line.value])}`,
+      ),
     ]
       .filter(Boolean)
       .join('\n\n'),

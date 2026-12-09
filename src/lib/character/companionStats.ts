@@ -13,8 +13,15 @@ import type { EarnedCompanionOverrides } from '@/lib/schema/customCompanionSchem
 import type { Creature5e } from '@/types/5etools'
 import type { AbilityName, Character } from '@/types/character'
 import { applyCompanionRuleOverrides, editablePresetRules } from './companionRules'
-import { applyEarnedCompanionSaveOverrides } from './companionSavingThrows'
-import { applyCompanionStatOverrides } from './manualCompanionStats'
+import {
+  applyEarnedCompanionSaveOverrides,
+  getManualCompanionProficiency,
+} from './companionSavingThrows'
+import {
+  applyCompanionStatOverrides,
+  getCompanionFixedSkillTotals,
+  getNumericCompanionMaxHp,
+} from './manualCompanionStats'
 
 export interface CompanionStatsSource {
   creature?: Creature5e
@@ -190,9 +197,10 @@ export function getCompanionStats(
   const hpModifier = hpFormula?.[2]
     ? context.abilityModifiers[hpFormula[2].toLowerCase() as AbilityName]
     : 0
+  const numericMaxHp = getNumericCompanionMaxHp(sourceCreature)
   const defaultMaxHp =
-    sourceCreature?.hp?.average != null
-      ? String(sourceCreature.hp.average)
+    numericMaxHp !== undefined
+      ? String(numericMaxHp)
       : hpFormula && classEntry?.name.toLowerCase() === hpFormula[4].toLowerCase() && multiplier > 0
         ? String(Number(hpFormula[1]) + hpModifier + multiplier * classEntry.levels)
         : ''
@@ -258,7 +266,13 @@ export function getCompanionStats(
       ? applyCompanionRuleOverrides(
           applyEarnedCompanionSaveOverrides(
             defaultCreature,
-            applyCompanionStatOverrides(defaultCreature, overrides),
+            applyCompanionStatOverrides(
+              defaultCreature,
+              overrides,
+              ownerRules?.proficiency ??
+                getManualCompanionProficiency(overrides.statistics?.challenge ?? defaultCreature.cr)
+                  .bonus,
+            ),
             overrides.statistics,
             context.proficiencyBonus,
           ),
@@ -275,7 +289,7 @@ export function getCompanionStats(
       ? (companion?.spellLevelBond ?? 0)
       : 0)
   const explicitSkills: Readonly<Record<string, number | null | undefined>> | undefined =
-    overrides?.statistics?.skills ?? companion?.explicitSkillTotals
+    getCompanionFixedSkillTotals(overrides?.statistics) ?? companion?.explicitSkillTotals
   const creature: Creature5e | undefined =
     edited && ownerRules
       ? {

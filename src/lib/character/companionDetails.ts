@@ -1,13 +1,7 @@
 import { optionalDeclarationObject as record } from '@/lib/5etools/optionalClassDeclarationStructure'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
-import { getNumericCreatureArmorClass } from '@/lib/calculations/classicCompanion'
-import { getProficiencyBonus } from '@/lib/calculations/gameRules'
-import { getTotalCharacterLevel } from '@/lib/characterUtils'
 import type { CompanionCoverAssignment } from '@/lib/schema/companionCoverIds'
-import {
-  type CompanionScaleInput,
-  MANUAL_COMPANION_TYPES,
-} from '@/lib/schema/customCompanionSchema'
+import { MANUAL_COMPANION_TYPES } from '@/lib/schema/customCompanionSchema'
 import type { Class5e, Creature5e } from '@/types/5etools'
 import type {
   Character,
@@ -28,7 +22,7 @@ import { applyManualCompanionRules } from './companionRules'
 import { getCompanionSelectionStates, isRegisteredCompanionSelection } from './companionSelections'
 import { resolveSpellCompanionSheet } from './companionSpellSheets'
 import { getFeatureOptionSelectionStates } from './featureOptionSelections'
-import { applyManualCompanionStats } from './manualCompanionStats'
+import { applyManualCompanionStats, getCompanionFixedSkillTotals } from './manualCompanionStats'
 import { applyDrakeSheetRules, getRangerCompanion } from './rangerCompanion'
 import { getSubclassCompanions } from './tceCompanions'
 import { getWildCompanionReferences } from './wildCompanion'
@@ -94,29 +88,6 @@ export function getManualCompanionRow(
   const base = custom.spellSetup
     ? spellSheet?.creature
     : (preset?.creature ?? resolveCompanionCreature(custom.bestiary, creatures))
-  const scaling = custom.statistics?.ownerScaling
-  const level = calculation && getTotalCharacterLevel(calculation.character)
-  function input(link: CompanionScaleInput | undefined) {
-    if (!level || !calculation || link === undefined) return
-    if (link === 'character-level') return level
-    if (link === 'proficiency') return getProficiencyBonus(level)
-    const owners = calculation.character.classProgression.filter(
-      ({ name, source }) => name === link.name && source === link.source,
-    )
-    if (owners.length !== 1) return
-    if (link.input === 'class-level') return owners[0].levels
-    const casting = calculation.classCasting.details.find(
-      ({ className, classSource }) => className === link.name && classSource === link.source,
-    )
-    if (link.input === 'spell-attack') return casting?.spellAttackBonus ?? undefined
-    if (link.input === 'spell-save') return casting?.spellSaveDC ?? undefined
-    return casting?.spellcastingAbility
-      ? calculation.abilityScores.modifiers[casting.spellcastingAbility]
-      : undefined
-  }
-  const hpBonus = input(scaling?.maxHp)
-  const acBonus = input(scaling?.armorClass)
-  const speedBonus = input(scaling?.walkingSpeed)
   const stats =
     (custom.bestiary || custom.spellSetup) && !base
       ? undefined
@@ -125,21 +96,6 @@ export function getManualCompanionRow(
             ...base,
             name: base?.name ?? custom.name,
             source: base?.source ?? 'Custom companion',
-            ...(hpBonus !== undefined && {
-              hp: { ...base?.hp, average: Math.max(0, (base?.hp?.average ?? 0) + hpBonus) },
-            }),
-            ...(acBonus !== undefined && {
-              ac: [Math.max(0, (getNumericCreatureArmorClass(base?.ac?.[0]) ?? 0) + acBonus)],
-            }),
-            ...(speedBonus !== undefined && {
-              speed: {
-                ...base?.speed,
-                walk: Math.max(
-                  0,
-                  (typeof base?.speed?.walk === 'number' ? base.speed.walk : 0) + speedBonus,
-                ),
-              },
-            }),
           },
           custom,
         )
@@ -156,7 +112,7 @@ export function getManualCompanionRow(
     custom,
     casting: spellSheet?.casting,
     spellLevelBond: spellSheet?.spellLevelBond,
-    explicitSkillTotals: custom.statistics?.skills,
+    explicitSkillTotals: getCompanionFixedSkillTotals(custom.statistics),
     currentHp: custom.statistics?.currentHp,
     temporaryHp: custom.statistics?.temporaryHp,
     ruleset: custom.spellSetup

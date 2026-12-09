@@ -2776,7 +2776,8 @@ export function readSavedCharacter(value: unknown) {
       !!stats &&
       (stats.ownerScaling !== undefined ||
         stats.spellcastingText !== undefined ||
-        stats.gear !== undefined)
+        stats.gear !== undefined ||
+        stats.skillTraining !== undefined)
     const hasNewCompanions = v17.customCompanions?.some(
       (row) =>
         !!(

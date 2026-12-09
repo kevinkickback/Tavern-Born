@@ -7,6 +7,7 @@ import {
   Sword,
 } from '@phosphor-icons/react'
 import type { AriaAttributes, ReactNode } from 'react'
+import { AutocompleteInput } from '@/components/ui/autocomplete-input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -20,10 +21,25 @@ import {
   getManualCompanionProficiency,
   getManualCompanionSave,
 } from '@/lib/character/companionSavingThrows'
-import type { CompanionStatDraft } from '@/lib/character/manualCompanionStats'
-import { COMPANION_LIST_FIELDS, COMPANION_MOVEMENT_MODES } from '@/lib/schema/customCompanionSchema'
-import type { Creature5e } from '@/types/5etools'
+import { formatCompanionCheckBonus } from '@/lib/character/companionStats'
+import {
+  type CompanionSkill,
+  type CompanionStatDraft,
+  companionGearLines,
+  getCompanionHpDefaults,
+  getCompanionSkill,
+  getCompanionSkillAbility,
+  hasCompanionSkillTraining,
+} from '@/lib/character/manualCompanionStats'
+import {
+  COMPANION_LIST_FIELDS,
+  COMPANION_MOVEMENT_MODES,
+  COMPANION_STAT_ENTRY_MAX_LENGTH,
+  MAX_COMPANION_STAT_ENTRIES,
+} from '@/lib/schema/customCompanionSchema'
+import type { Creature5e, Language5e } from '@/types/5etools'
 import type { CharacterCustomCompanion } from '@/types/character'
+import { CompanionEntryPicker } from './CompanionEntryPicker'
 import { CompanionSizeField } from './CustomCompanionForms'
 
 const statSections = [
@@ -39,6 +55,34 @@ function titleCase(value: string) {
   return value.replace(/(^| )\p{L}/gu, (letter) => letter.toUpperCase())
 }
 
+const creatureTypes = [
+  'aberration',
+  'beast',
+  'celestial',
+  'construct',
+  'dragon',
+  'elemental',
+  'fey',
+  'fiend',
+  'giant',
+  'humanoid',
+  'monstrosity',
+  'ooze',
+  'plant',
+  'undead',
+].map((value) => ({ value, label: titleCase(value) }))
+const commonSenses = ['Blindsight', 'Darkvision', 'Tremorsense', 'Truesight']
+const commonLanguages = [
+  'Common',
+  'Dwarvish',
+  'Elvish',
+  'Giant',
+  'Gnomish',
+  'Goblin',
+  'Halfling',
+  'Orc',
+]
+
 export function CompanionStatsFields({
   id,
   size,
@@ -50,6 +94,9 @@ export function CompanionStatsFields({
   onFieldChange,
   source,
   frozenSource,
+  languageCatalog,
+  startingTemporaryHp,
+  skillBondProficiency = 0,
   saveTraining,
   onSaveTrainingChange,
   section,
@@ -57,7 +104,6 @@ export function CompanionStatsFields({
   notes,
   earned,
   onReset,
-  scaling,
 }: {
   id: string
   size: CharacterCustomCompanion['size']
@@ -69,6 +115,9 @@ export function CompanionStatsFields({
   onFieldChange: (id: string) => void
   source?: Creature5e
   frozenSource?: boolean
+  languageCatalog?: readonly Language5e[]
+  startingTemporaryHp?: number
+  skillBondProficiency?: number
   saveTraining: CompanionSaveTraining
   onSaveTrainingChange: (training: CompanionSaveTraining) => void
   section: CompanionStatSection
@@ -76,17 +125,47 @@ export function CompanionStatsFields({
   notes: ReactNode
   earned?: { proficiency: number; bondProficiency: number }
   onReset?: () => void
-  scaling?: ReactNode
 }) {
-  type Field = keyof CompanionStatDraft
+  type Field = Exclude<keyof CompanionStatDraft, 'senses' | 'languages' | 'skillTraining'>
+  const hpDefaults = getCompanionHpDefaults(
+    draft.maxHp ?? defaults.maxHp ?? '',
+    startingTemporaryHp,
+  )
   function defaultValue(field: Field) {
-    return defaults[field]
+    return field === 'currentHp' || field === 'temporaryHp' ? hpDefaults[field] : defaults[field]
   }
   function value(field: Field) {
     return draft[field] ?? defaultValue(field) ?? ''
   }
   function change(field: Field, next: string) {
-    onChange({ ...draft, [field]: next === (defaultValue(field) ?? '') ? undefined : next })
+    const value =
+      field === 'currentHp' || field === 'temporaryHp'
+        ? next || undefined
+        : next === (defaultValue(field) ?? '')
+          ? undefined
+          : next
+    onChange({ ...draft, [field]: value })
+  }
+  function resetField(field: Field, inputId: string) {
+    onChange({ ...draft, [field]: undefined })
+    onFieldChange(inputId)
+    requestAnimationFrame(() => document.getElementById(inputId)?.focus())
+  }
+  function changeEntries(field: 'senses' | 'languages', next: string[]) {
+    const original = defaults[field] ?? []
+    const matches =
+      next.length === original.length && next.every((entry, index) => entry === original[index])
+    onChange({ ...draft, [field]: matches ? undefined : next })
+  }
+  function changeSkill(skill: CompanionSkill, trained: boolean) {
+    const next = { ...draft.skillTraining }
+    if (trained === hasCompanionSkillTraining(source, skill)) delete next[skill]
+    else next[skill] = trained
+    onChange({
+      ...draft,
+      [`skills.${skill}`]: undefined,
+      skillTraining: Object.keys(next).length ? next : undefined,
+    })
   }
   function input(
     field: Field,
@@ -110,46 +189,69 @@ export function CompanionStatsFields({
                 type="button"
                 className="text-xs text-primary"
                 aria-label={`Reset ${accessibleLabel ?? label}`}
-                onClick={() => {
-                  onChange({ ...draft, [field]: undefined })
-                  onFieldChange(inputId)
-                  requestAnimationFrame(() => document.getElementById(inputId)?.focus())
-                }}
+                onClick={() => resetField(field, inputId)}
               >
                 Reset
               </button>
             )}
         </div>
-        <Input
-          id={inputId}
-          type={bounds ? 'number' : 'text'}
-          min={bounds?.min}
-          max={bounds?.max}
-          maxLength={
-            bounds
-              ? undefined
-              : field === 'challenge'
-                ? 32
-                : field in COMPANION_LIST_FIELDS
-                  ? 640
-                  : 60
-          }
-          value={value(field)}
-          placeholder={placeholder}
-          aria-label={accessibleLabel}
-          {...fieldError(inputId)}
-          onChange={(event) => change(field, event.target.value)}
-        />
+        {field === 'creatureType' ? (
+          <AutocompleteInput
+            id={inputId}
+            options={creatureTypes}
+            suggestionsLabel="Creature types"
+            maxLength={60}
+            value={value(field)}
+            {...fieldError(inputId)}
+            onValueChange={(next) => {
+              change(field, next)
+              onFieldChange(inputId)
+            }}
+          />
+        ) : (
+          <Input
+            id={inputId}
+            type={bounds ? 'number' : 'text'}
+            min={bounds?.min}
+            max={bounds?.max}
+            maxLength={
+              bounds
+                ? undefined
+                : field === 'challenge'
+                  ? 32
+                  : field in COMPANION_LIST_FIELDS
+                    ? 640
+                    : 60
+            }
+            value={value(field)}
+            placeholder={placeholder}
+            aria-label={accessibleLabel}
+            {...fieldError(inputId)}
+            onChange={(event) => change(field, event.target.value)}
+          />
+        )}
       </div>
     )
   }
   const nonnegative = { min: 0, max: Number.MAX_SAFE_INTEGER }
-  const modifier = { min: -99, max: 99 }
   const defenses = ['vulnerable', 'resist', 'immune', 'conditionImmune'] as const
   const frozenBonus = frozenSource ? source?.pb : undefined
   const { bonus, hasRating } = getManualCompanionProficiency(value('challenge'), frozenBonus)
   const proficiencyBonus = earned?.proficiency ?? bonus
+  const sourceRating = getManualCompanionProficiency(source?.cr, frozenBonus)
+  const sourceSkillProficiency =
+    earned || (!sourceRating.hasRating && typeof frozenBonus !== 'number')
+      ? proficiencyBonus
+      : sourceRating.bonus
   const readSave = earned || frozenSource ? getEarnedCompanionSave : getManualCompanionSave
+  const languages = [
+    ...new Map(
+      [...commonLanguages, ...(languageCatalog?.map(({ name }) => name) ?? [])].map(
+        (name) => [name.toLowerCase(), name] as const,
+      ),
+    ).values(),
+  ].sort((left, right) => left.localeCompare(right))
+  const gearId = `${id}-gear`
 
   return (
     <div className="companion-inspector-layout companion-stat-layout">
@@ -181,7 +283,12 @@ export function CompanionStatsFields({
         )}
       </nav>
       <div id={`${id}-stats-content`} className="companion-inspector-body">
-        <div id={`${id}-panel-core`} hidden={section !== 'core'} data-companion-panel="core">
+        <div
+          id={`${id}-panel-core`}
+          hidden={section !== 'core'}
+          data-companion-panel="core"
+          className="companion-stat-core"
+        >
           <section className="companion-stat-block" aria-label="Combat">
             <h4>
               <Sword aria-hidden /> Combat
@@ -201,7 +308,6 @@ export function CompanionStatsFields({
                 </p>
               )}
           </section>
-          {scaling}
           <section className="companion-stat-block" aria-label="Ability scores and saves">
             <h4>
               <ShieldCheck aria-hidden /> Ability scores &amp; saves
@@ -290,7 +396,10 @@ export function CompanionStatsFields({
               })}
             </div>
           </section>
-          <section className="companion-stat-block" aria-label="Creature">
+          <section
+            className="companion-stat-block companion-stat-creature-section"
+            aria-label="Creature"
+          >
             <h4>
               <PawPrint aria-hidden /> Creature
             </h4>
@@ -298,15 +407,39 @@ export function CompanionStatsFields({
               {input('creatureType', 'Creature type')}
               <CompanionSizeField id={`${id}-size`} value={size} onChange={onSizeChange} />
               {input('challenge', 'Challenge rating')}
-              {input('gear', 'Gear')}
             </div>
-            <div className="mt-3 space-y-2">
-              <Label htmlFor={`${id}-spellcasting-notes`}>Spellcasting notes for the sheet</Label>
+            <div className="companion-stat-gear">
+              <div className="flex flex-wrap items-center justify-between gap-x-1">
+                <Label htmlFor={gearId}>Gear</Label>
+                {earned && draft.gear !== undefined && (
+                  <button
+                    type="button"
+                    className="text-xs text-primary"
+                    aria-label="Reset Gear"
+                    onClick={() => resetField('gear', gearId)}
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
               <Textarea
-                id={`${id}-spellcasting-notes`}
-                maxLength={2000}
-                value={value('spellcastingText')}
-                onChange={(event) => change('spellcastingText', event.target.value)}
+                id={gearId}
+                rows={3}
+                placeholder="One item per line"
+                value={value('gear')}
+                {...fieldError(gearId)}
+                ref={(field) => {
+                  if (!field) return
+                  const lines = companionGearLines(field.value)
+                  field.setCustomValidity(
+                    draft.gear !== undefined &&
+                      (lines.length > MAX_COMPANION_STAT_ENTRIES ||
+                        lines.some((line) => line.length > COMPANION_STAT_ENTRY_MAX_LENGTH))
+                      ? `Enter up to ${MAX_COMPANION_STAT_ENTRIES} items with at most ${COMPANION_STAT_ENTRY_MAX_LENGTH} characters each.`
+                      : '',
+                  )
+                }}
+                onChange={(event) => change('gear', event.target.value)}
               />
             </div>
           </section>
@@ -327,22 +460,65 @@ export function CompanionStatsFields({
         </div>
         <div id={`${id}-panel-skills`} hidden={section !== 'skills'} data-companion-panel="skills">
           <section className="companion-stat-block" aria-label="Senses and languages">
-            <h4>
-              Senses &amp; languages <small>Separate entries with commas.</small>
-            </h4>
-            <div className="companion-stat-pair">
-              {input('senses', COMPANION_LIST_FIELDS.senses)}
-              {input('languages', COMPANION_LIST_FIELDS.languages)}
+            <h4>Senses &amp; languages</h4>
+            <div className="companion-stat-choices">
+              <CompanionEntryPicker
+                id={`${id}-senses`}
+                kind="Sense"
+                choices={commonSenses}
+                entries={draft.senses ?? defaults.senses ?? []}
+                onChange={(next) => changeEntries('senses', next)}
+              />
+              <CompanionEntryPicker
+                id={`${id}-languages`}
+                kind="Language"
+                choices={languages}
+                entries={draft.languages ?? defaults.languages ?? []}
+                onChange={(next) => changeEntries('languages', next)}
+              />
             </div>
           </section>
           <section className="companion-stat-block" aria-label="Skills">
             <h4>
-              Skill proficiencies <small>Enter a modifier for each proficient skill.</small>
+              Skill proficiencies{' '}
+              <small>Training adds {formatModifier(proficiencyBonus)} proficiency.</small>
             </h4>
             <div className="companion-stat-skills">
-              {SKILL_CATALOG_FALLBACK.map(({ name }) =>
-                input(`skills.${name}`, titleCase(name), modifier),
-              )}
+              {SKILL_CATALOG_FALLBACK.map(({ name }) => {
+                const ability = getCompanionSkillAbility(name)
+                const score = ability && value(`abilities.${ability}`)
+                const legacy = draft[`skills.${name}`]
+                const skill = getCompanionSkill(
+                  source,
+                  name,
+                  score ? Number(score) : undefined,
+                  proficiencyBonus,
+                  draft.skillTraining?.[name],
+                  legacy === undefined ? undefined : legacy === '' ? null : Number(legacy),
+                  sourceSkillProficiency,
+                )
+                const label = titleCase(name)
+                const skillId = `${id}-skill-${name.replace(/ /gu, '-')}`
+                return (
+                  <div className="companion-stat-skill" key={name}>
+                    <Checkbox
+                      id={skillId}
+                      aria-label={`Proficient in ${label}`}
+                      checked={skill.trained}
+                      onCheckedChange={(checked) => changeSkill(name, checked === true)}
+                    />
+                    <Label htmlFor={skillId}>{label}</Label>
+                    <output aria-label={`${label} bonus`}>
+                      {formatCompanionCheckBonus(
+                        skill.total,
+                        legacy && draft.skillTraining?.[name] === undefined
+                          ? 0
+                          : (earned?.bondProficiency ?? skillBondProficiency),
+                      ) || '—'}
+                    </output>
+                  </div>
+                )
+              })}
             </div>
           </section>
         </div>

@@ -14,10 +14,16 @@ import {
   changeManualCompanionSaveProficiency,
   getManualCompanionSaveTraining,
 } from '@/lib/character/companionSavingThrows'
-import { initialManualStatDraft, readManualStatDraft } from '@/lib/character/manualCompanionStats'
+import {
+  companionGearEntries,
+  getCompanionHpDefaults,
+  initialManualStatDraft,
+  manualStatDefaults,
+  readManualStatDraft,
+} from '@/lib/character/manualCompanionStats'
 import { applyRaceGrants } from '@/lib/provenance'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
-import type { Race5e } from '@/types/5etools'
+import type { Creature5e, Race5e } from '@/types/5etools'
 import {
   type CharacterSchemaOutputContract,
   characterPersistenceSchema,
@@ -52,6 +58,14 @@ describe('characterPersistenceSchema', () => {
       readSavedCharacter({
         ...legacy,
         customCompanions: [{ ...legacy.customCompanions[0], rulesBasis: '2024' }],
+      }).success,
+    ).toBe(false)
+    expect(
+      readSavedCharacter({
+        ...legacy,
+        customCompanions: [
+          { ...legacy.customCompanions[0], statistics: { skillTraining: { perception: true } } },
+        ],
       }).success,
     ).toBe(false)
     const row = getManualCompanionRow(upgraded.data.customCompanions[0], '2014')
@@ -239,6 +253,115 @@ describe('characterPersistenceSchema', () => {
     expect(getCharacterCompanionRoster(edited, [], undefined).managed[0]?.creature?.resist).toEqual(
       ['Fire, except sunlight'],
     )
+  })
+
+  test('recalculates chosen skills and inherited expertise while retaining unrelated legacy values', () => {
+    const base = {
+      name: 'Giant Owl',
+      source: 'MM',
+      cr: '1/4',
+      wis: 13,
+      passive: 15,
+      hp: { average: 19 },
+      skill: { perception: '+5', stealth: '+4 (+6 while hidden)' },
+      languages: ["understands Common, Elvish, and Sylvan but can't speak them"],
+    }
+    const [owl] = characterPersistenceSchema.parse({
+      ...makeCharacterFixture(),
+      customCompanions: [
+        {
+          id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+          name: 'Ash',
+          size: 'L',
+          companionType: 'pet',
+          bestiary: { name: base.name, source: base.source },
+          statistics: { ownerScaling: { maxHp: 'character-level' }, skills: { history: 0 } },
+        },
+      ],
+    }).customCompanions!
+    const next = readManualStatDraft(
+      {
+        ...initialManualStatDraft(owl),
+        challenge: '5',
+        'abilities.wis': '14',
+        skillTraining: { insight: true },
+        languages: [...base.languages, 'River Cant, quiet dialect'],
+        gear: 'Rope, 50 ft.\nRations | as needed',
+      },
+      owl.statistics,
+    )
+    const [saved] = characterPersistenceSchema.parse({
+      ...makeCharacterFixture(),
+      customCompanions: [{ ...owl, ...next }],
+    }).customCompanions!
+    expect(saved.statistics).toMatchObject({
+      ownerScaling: { maxHp: 'character-level' },
+      skills: { history: 0 },
+      skillTraining: { insight: true },
+      gear: ['Rope, 50 ft.', 'Rations | as needed'],
+    })
+    expect(getManualCompanionRow(saved, '2014', [base]).creature).toMatchObject({
+      hp: { average: 19 },
+      skill: { history: '+0', insight: '+5', perception: '+8', stealth: '+4 (+6 while hidden)' },
+      passive: 18,
+      languages: [...base.languages, 'River Cant, quiet dialect'],
+    })
+    const cleared = {
+      ...saved,
+      statistics: { ...saved.statistics, skillTraining: { perception: false } },
+    }
+    const untrained = getManualCompanionRow(cleared, '2014', [base]).creature
+    expect(untrained?.skill?.perception).toBeUndefined()
+    expect(untrained?.passive).toBe(12)
+    const emptyGear = { ...saved, statistics: { gear: [] } }
+    expect(
+      readManualStatDraft(initialManualStatDraft(emptyGear), emptyGear.statistics).statistics?.gear,
+    ).toEqual([])
+    expect(
+      companionGearEntries({
+        name: 'Knight',
+        source: 'EFA',
+        freeTextGear: true,
+        gear: ['Kit|Spare'],
+      }),
+    ).toEqual(['Kit|Spare'])
+    expect(
+      manualStatDefaults(
+        { name: 'Animated Object (Tiny)', source: 'PHB', hp: { special: '20' } },
+        '2014',
+      ).maxHp,
+    ).toBe('20')
+    expect(
+      manualStatDefaults(
+        { name: 'Animated Object (Tiny)', source: 'PHB', hp: { special: '5 + PB' } },
+        '2014',
+      ).maxHp,
+    ).toBeUndefined()
+    expect(
+      manualStatDefaults({ name: 'Guard', source: 'XMM', gear: ['chain shirt|xphb'] }, '2024').gear,
+    ).toBe('{@item chain shirt|xphb}')
+    expect(getCompanionHpDefaults('19')).toEqual({ currentHp: '19', temporaryHp: '0' })
+    expect(getCompanionHpDefaults('0', 3)).toEqual({ currentHp: '0', temporaryHp: '3' })
+    expect(
+      companionGearEntries({
+        name: 'Knight',
+        source: 'EFA',
+        gear: [{ item: 'javelin|PHB', quantity: 5 }, 'Rations | as needed'],
+      }),
+    ).toEqual(['{@item javelin|PHB} × 5', 'Rations | as needed'])
+  })
+
+  test('leaves an authored creature type choice intact without using it as text input', () => {
+    const source = {
+      name: 'Empyrean',
+      source: 'XMM',
+      type: { type: { choose: ['celestial', 'fiend'] }, tags: ['titan'] },
+    } as unknown as Creature5e
+    expect(manualStatDefaults(source, '2024').creatureType).toBeUndefined()
+    expect(
+      manualStatDefaults({ ...source, type: { type: 'celestial', tags: ['titan'] } }, '2024')
+        .creatureType,
+    ).toBe('celestial')
   })
 
   test('admits independent manual companions and rejects class claims or duplicate IDs', () => {
