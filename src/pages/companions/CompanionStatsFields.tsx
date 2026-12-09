@@ -12,7 +12,11 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { ABILITY_CATALOG_FALLBACK, SKILL_CATALOG_FALLBACK } from '@/lib/5etools/rulesetMetadata'
+import {
+  ABILITY_CATALOG_FALLBACK,
+  DAMAGE_TYPE_LABEL_FALLBACKS,
+  SKILL_CATALOG_FALLBACK,
+} from '@/lib/5etools/rulesetMetadata'
 import { formatModifier } from '@/lib/calculations/abilityScores'
 import {
   type CompanionSaveTraining,
@@ -23,6 +27,8 @@ import {
 } from '@/lib/character/companionSavingThrows'
 import { formatCompanionCheckBonus } from '@/lib/character/companionStats'
 import {
+  COMPANION_DEFENSE_FIELDS,
+  type CompanionEntryField,
   type CompanionSkill,
   type CompanionStatDraft,
   companionGearLines,
@@ -83,6 +89,31 @@ const commonLanguages = [
   'Orc',
 ]
 
+const damageTypes = Object.values(DAMAGE_TYPE_LABEL_FALLBACKS).sort()
+const conditions = [
+  'Blinded',
+  'Charmed',
+  'Deafened',
+  'Exhaustion',
+  'Frightened',
+  'Grappled',
+  'Incapacitated',
+  'Invisible',
+  'Paralyzed',
+  'Petrified',
+  'Poisoned',
+  'Prone',
+  'Restrained',
+  'Stunned',
+  'Unconscious',
+]
+const defenseEntryLabels = {
+  vulnerable: 'damage vulnerability',
+  resist: 'damage resistance',
+  immune: 'damage immunity',
+  conditionImmune: 'condition immunity',
+} as const
+
 export function CompanionStatsFields({
   id,
   size,
@@ -126,7 +157,7 @@ export function CompanionStatsFields({
   earned?: { proficiency: number; bondProficiency: number }
   onReset?: () => void
 }) {
-  type Field = Exclude<keyof CompanionStatDraft, 'senses' | 'languages' | 'skillTraining'>
+  type Field = Exclude<keyof CompanionStatDraft, CompanionEntryField | 'skillTraining'>
   const hpDefaults = getCompanionHpDefaults(
     draft.maxHp ?? defaults.maxHp ?? '',
     startingTemporaryHp,
@@ -146,12 +177,12 @@ export function CompanionStatsFields({
           : next
     onChange({ ...draft, [field]: value })
   }
-  function resetField(field: Field, inputId: string) {
+  function resetField(field: Field | CompanionEntryField, inputId: string) {
     onChange({ ...draft, [field]: undefined })
     onFieldChange(inputId)
     requestAnimationFrame(() => document.getElementById(inputId)?.focus())
   }
-  function changeEntries(field: 'senses' | 'languages', next: string[]) {
+  function changeEntries(field: CompanionEntryField, next: string[]) {
     const original = defaults[field] ?? []
     const matches =
       next.length === original.length && next.every((entry, index) => entry === original[index])
@@ -214,15 +245,7 @@ export function CompanionStatsFields({
             type={bounds ? 'number' : 'text'}
             min={bounds?.min}
             max={bounds?.max}
-            maxLength={
-              bounds
-                ? undefined
-                : field === 'challenge'
-                  ? 32
-                  : field in COMPANION_LIST_FIELDS
-                    ? 640
-                    : 60
-            }
+            maxLength={bounds ? undefined : field === 'challenge' ? 32 : 60}
             value={value(field)}
             placeholder={placeholder}
             aria-label={accessibleLabel}
@@ -234,7 +257,6 @@ export function CompanionStatsFields({
     )
   }
   const nonnegative = { min: 0, max: Number.MAX_SAFE_INTEGER }
-  const defenses = ['vulnerable', 'resist', 'immune', 'conditionImmune'] as const
   const frozenBonus = frozenSource ? source?.pb : undefined
   const { bonus, hasRating } = getManualCompanionProficiency(value('challenge'), frozenBonus)
   const proficiencyBonus = earned?.proficiency ?? bonus
@@ -464,14 +486,15 @@ export function CompanionStatsFields({
             <div className="companion-stat-choices">
               <CompanionEntryPicker
                 id={`${id}-senses`}
-                kind="Sense"
+                label="Sense"
+                withRange
                 choices={commonSenses}
                 entries={draft.senses ?? defaults.senses ?? []}
                 onChange={(next) => changeEntries('senses', next)}
               />
               <CompanionEntryPicker
                 id={`${id}-languages`}
-                kind="Language"
+                label="Language"
                 choices={languages}
                 entries={draft.languages ?? defaults.languages ?? []}
                 onChange={(next) => changeEntries('languages', next)}
@@ -528,11 +551,24 @@ export function CompanionStatsFields({
           data-companion-panel="defenses"
         >
           <section className="companion-stat-block" aria-label="Defenses">
-            <h4>
-              Defenses <small>Separate entries with commas.</small>
-            </h4>
-            <div className="companion-stat-pair">
-              {defenses.map((field) => input(field, COMPANION_LIST_FIELDS[field]))}
+            <h4>Defenses</h4>
+            <div className="companion-stat-choices">
+              {COMPANION_DEFENSE_FIELDS.map((field) => (
+                <CompanionEntryPicker
+                  key={field}
+                  id={`${id}-${field}`}
+                  label={COMPANION_LIST_FIELDS[field]}
+                  entryLabel={defenseEntryLabels[field]}
+                  choices={field === 'conditionImmune' ? conditions : damageTypes}
+                  entries={draft[field] ?? defaults[field] ?? []}
+                  onChange={(next) => changeEntries(field, next)}
+                  onReset={
+                    earned && draft[field] !== undefined
+                      ? () => resetField(field, `${id}-${field}`)
+                      : undefined
+                  }
+                />
+              ))}
             </div>
           </section>
           <section className="companion-stat-block" aria-label="Companion notes">

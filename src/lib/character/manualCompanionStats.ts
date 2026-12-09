@@ -1,3 +1,4 @@
+import { formatNestedList } from '@/lib/5etools/creatureStatBlock'
 import { ABILITY_CATALOG_FALLBACK, SKILL_CATALOG_FALLBACK } from '@/lib/5etools/rulesetMetadata'
 import { ABILITY_FULL_TO_ABBREV } from '@/lib/calculations/abilityNames'
 import { formatModifier } from '@/lib/calculations/abilityScores'
@@ -24,7 +25,14 @@ const abilities = ABILITY_CATALOG_FALLBACK.map(({ abbreviation }) => abbreviatio
 const skills = SKILL_CATALOG_FALLBACK.map(({ name }) => name)
 type ListKey = keyof typeof COMPANION_LIST_FIELDS
 export type CompanionSkill = (typeof skills)[number]
-const textLists = ['vulnerable', 'resist', 'immune', 'conditionImmune', 'gear'] as const
+export const COMPANION_DEFENSE_FIELDS = [
+  'vulnerable',
+  'resist',
+  'immune',
+  'conditionImmune',
+] as const
+type DefenseField = (typeof COMPANION_DEFENSE_FIELDS)[number]
+export type CompanionEntryField = 'senses' | 'languages' | DefenseField
 
 type CompanionStatField =
   | 'creatureType'
@@ -38,10 +46,10 @@ type CompanionStatField =
   | `movement.${(typeof COMPANION_MOVEMENT_MODES)[number]}`
   | `abilities.${(typeof abilities)[number]}`
   | `skills.${CompanionSkill}`
-  | (typeof textLists)[number]
+  | 'gear'
 
 export type CompanionStatDraft = Partial<Record<CompanionStatField, string>> &
-  Pick<ManualCompanionStatistics, 'senses' | 'languages' | 'skillTraining'>
+  Pick<ManualCompanionStatistics, CompanionEntryField | 'skillTraining'>
 
 function toInput(value: unknown) {
   return value === null
@@ -55,12 +63,6 @@ function listEntries(value: unknown) {
   return Array.isArray(value)
     ? value.filter((entry): entry is string => typeof entry === 'string')
     : undefined
-}
-
-function listInput(field: (typeof textLists)[number], value: unknown) {
-  if (field === 'gear' && (Array.isArray(value) || typeof value === 'string'))
-    return gearEntries(value).join('\n')
-  return listEntries(value)?.join(', ')
 }
 
 export function companionGearLines(value: string) {
@@ -128,6 +130,7 @@ export function initialManualStatDraft(
     temporaryHp: toInput(stats?.temporaryHp),
     senses: stats?.senses,
     languages: stats?.languages,
+    gear: stats?.gear?.join('\n'),
     skillTraining: stats?.skillTraining,
   }
   for (const mode of COMPANION_MOVEMENT_MODES) {
@@ -141,7 +144,7 @@ export function initialManualStatDraft(
     draft[`abilities.${key}`] = toInput(stats?.abilities?.[key])
   }
   for (const key of skills) draft[`skills.${key}`] = toInput(stats?.skills?.[key])
-  for (const key of textLists) draft[key] = listInput(key, stats?.[key])
+  for (const key of COMPANION_DEFENSE_FIELDS) draft[key] = stats?.[key]
   return draft
 }
 
@@ -157,6 +160,7 @@ export function manualStatDefaults(creature: Creature5e | undefined, ruleset: Or
     hitDice: creature?.hp?.formula,
     senses: listEntries(creature?.senses),
     languages: listEntries(creature?.languages),
+    gear: companionGearEntries(creature).join('\n') || undefined,
   }
   for (const mode of COMPANION_MOVEMENT_MODES) {
     const speed = creature?.speed?.[mode]
@@ -167,11 +171,8 @@ export function manualStatDefaults(creature: Creature5e | undefined, ruleset: Or
   for (const key of abilities) {
     defaults[`abilities.${key}`] = toInput(creature?.[key])
   }
-  for (const key of textLists)
-    defaults[key] =
-      key === 'gear'
-        ? companionGearEntries(creature).join('\n') || undefined
-        : listInput(key, creature?.[key])
+  for (const key of COMPANION_DEFENSE_FIELDS)
+    defaults[key] = creature?.[key]?.map(formatNestedList).filter(Boolean)
   return defaults
 }
 
@@ -216,21 +217,14 @@ export function readManualStatDraft(
     skillTraining: draft.skillTraining,
     senses: draft.senses,
     languages: draft.languages,
+    gear:
+      draft.gear === previous?.gear?.join('\n')
+        ? previous?.gear
+        : draft.gear === undefined
+          ? undefined
+          : companionGearLines(draft.gear),
   }
-  for (const key of textLists) {
-    const input = draft[key]
-    if (input !== undefined) {
-      stats[key] =
-        input === listInput(key, previous?.[key])
-          ? previous?.[key]
-          : key === 'gear'
-            ? companionGearLines(input)
-            : input
-                .split(',')
-                .map((item) => item.trim())
-                .filter(Boolean)
-    }
-  }
+  for (const key of COMPANION_DEFENSE_FIELDS) stats[key] = draft[key]
   return {
     creatureType: draft.creatureType?.trim() || undefined,
     armorClass: draft.armorClass ? Number(draft.armorClass) : undefined,

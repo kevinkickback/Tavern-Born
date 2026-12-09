@@ -225,7 +225,7 @@ describe('characterPersistenceSchema', () => {
     expect(older?.creature?.trait?.map(({ name }) => name)).toContain('Pack Tactics')
   })
 
-  test('keeps imported conditional defense entries intact when updating another companion stat', () => {
+  test('keeps qualified defenses intact when adding a resistance to imported companion stats', () => {
     const character = makeCharacterFixture()
     const [companion] = characterPersistenceSchema.parse({
       ...character,
@@ -239,10 +239,38 @@ describe('characterPersistenceSchema', () => {
         },
       ],
     }).customCompanions!
+    const [qualified] =
+      manualStatDefaults(
+        {
+          name: 'Severin',
+          source: 'RoT',
+          resist: [
+            {
+              preNote: 'While wearing the mask of the Dragon Queen:',
+              resist: [
+                'acid',
+                'cold',
+                'lightning',
+                'poison',
+                'bludgeoning',
+                'piercing',
+                'slashing',
+              ],
+              note: 'from nonmagical attacks',
+            },
+          ],
+        },
+        '2014',
+      ).resist ?? []
+    if (!qualified) throw new Error('Expected a qualified resistance')
+    expect(qualified).toBe(
+      'While wearing the mask of the Dragon Queen: acid, cold, lightning, poison, bludgeoning, piercing, slashing from nonmagical attacks',
+    )
+    const draft = initialManualStatDraft(companion)
     const stats = readManualStatDraft(
       {
-        ...initialManualStatDraft(companion),
-        armorClass: '13',
+        ...draft,
+        resist: [...(draft.resist ?? []), qualified, 'Cold'],
       },
       companion.statistics,
     )
@@ -251,7 +279,7 @@ describe('characterPersistenceSchema', () => {
       customCompanions: [{ ...companion, ...stats }],
     })
     expect(getCharacterCompanionRoster(edited, [], undefined).managed[0]?.creature?.resist).toEqual(
-      ['Fire, except sunlight'],
+      ['Fire, except sunlight', qualified, 'Cold'],
     )
   })
 

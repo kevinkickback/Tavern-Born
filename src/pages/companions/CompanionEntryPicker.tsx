@@ -12,24 +12,32 @@ import {
 
 export function CompanionEntryPicker({
   id,
-  kind,
+  label,
+  entryLabel = label.toLowerCase(),
+  withRange = false,
   choices,
   entries,
   onChange,
+  onReset,
 }: {
   id: string
-  kind: 'Sense' | 'Language'
+  label: string
+  entryLabel?: string
+  withRange?: boolean
   choices: readonly string[]
   entries: readonly string[]
   onChange: (entries: string[]) => void
+  onReset?: () => void
 }) {
   const [input, setInput] = useState('')
   const [range, setRange] = useState('')
-  const label = kind.toLowerCase()
   const name = input.trim()
   const canonical = choices.find((choice) => choice.toLowerCase() === name.toLowerCase())
-  const needsRange = kind === 'Sense' && canonical !== undefined
-  const entry = needsRange ? `${canonical} ${Number(range)} ft.` : (canonical ?? name)
+  const showRange = withRange && !!name
+  const hasRange = showRange && range !== ''
+  const feet = Number(range)
+  const entryName = canonical ?? name
+  const entry = hasRange ? `${entryName} ${feet} ft.` : entryName
   const included = (value: string) =>
     entries.some((current) => current.toLowerCase() === value.toLowerCase())
   const canAdd =
@@ -37,45 +45,51 @@ export function CompanionEntryPicker({
     entry.length <= COMPANION_STAT_ENTRY_MAX_LENGTH &&
     entries.length < MAX_COMPANION_STAT_ENTRIES &&
     !included(entry) &&
-    (!needsRange ||
-      (/^\d+$/u.test(range) && Number.isSafeInteger(Number(range)) && Number(range) > 0))
+    (!withRange || !canonical || hasRange) &&
+    (!hasRange || (/^\d+$/u.test(range) && Number.isSafeInteger(feet) && feet > 0))
 
   function addEntry() {
-    if (!canAdd) return
+    if (!canAdd) return false
     onChange([...entries, entry])
     setInput('')
     setRange('')
+    return true
   }
 
   return (
-    <section className="min-w-0 space-y-2" aria-label={kind === 'Sense' ? 'Senses' : 'Languages'}>
+    <section className="min-w-0 space-y-2" aria-labelledby={`${id}-label`}>
       <div className="flex flex-wrap gap-2">
-        <div className="min-w-40 flex-1 space-y-1">
-          <Label htmlFor={id}>{kind}</Label>
+        <div className="min-w-32 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center justify-between gap-x-1">
+            <Label id={`${id}-label`} htmlFor={id}>
+              {label}
+            </Label>
+            {onReset && (
+              <button
+                type="button"
+                className="text-xs text-primary"
+                aria-label={`Reset ${label}`}
+                onClick={onReset}
+              >
+                Reset
+              </button>
+            )}
+          </div>
           <AutocompleteInput
             id={id}
-            placeholder={`Choose or type a ${label}`}
-            suggestionsLabel={`${kind} suggestions`}
+            placeholder="Choose or type"
+            suggestionsLabel={`${label} suggestions`}
             options={choices
-              .filter((choice) => kind === 'Sense' || !included(choice))
+              .filter((choice) => withRange || !included(choice))
               .map((value) => ({ value }))}
             maxLength={COMPANION_STAT_ENTRY_MAX_LENGTH}
             value={input}
             onValueChange={setInput}
-            onKeyDown={(event) => {
-              if (
-                event.key !== 'Enter' ||
-                event.nativeEvent.isComposing ||
-                event.currentTarget.hasAttribute('aria-activedescendant')
-              )
-                return
-              event.preventDefault()
-              addEntry()
-            }}
+            onConfirm={addEntry}
           />
         </div>
-        {needsRange && (
-          <div className="w-24 space-y-1">
+        {showRange && (
+          <div className="w-20 space-y-1">
             <Label htmlFor={`${id}-range`}>Range (ft.)</Label>
             <Input
               id={`${id}-range`}
@@ -84,7 +98,7 @@ export function CompanionEntryPicker({
               value={range}
               onChange={(event) => setRange(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key !== 'Enter') return
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
                 event.preventDefault()
                 addEntry()
               }}
@@ -95,10 +109,11 @@ export function CompanionEntryPicker({
           type="button"
           variant="outline"
           className="self-end"
+          aria-label={`Add ${entryLabel}`}
           disabled={!canAdd}
           onClick={addEntry}
         >
-          <Plus aria-hidden /> Add {label}
+          <Plus aria-hidden /> Add
         </Button>
       </div>
       {!!entries.length && (
@@ -110,7 +125,7 @@ export function CompanionEntryPicker({
                 type="button"
                 size="icon"
                 variant="ghost"
-                aria-label={`Remove ${label} ${entries[index]}`}
+                aria-label={`Remove ${entryLabel} ${entries[index]}`}
                 onClick={() => onChange(entries.filter((_, offset) => offset !== index))}
               >
                 <X aria-hidden />

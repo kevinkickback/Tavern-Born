@@ -15,6 +15,7 @@ export function AutocompleteInput({
   value,
   onValueChange,
   suggestionsLabel,
+  onConfirm,
   onFocus,
   onClick,
   onKeyDown,
@@ -26,6 +27,7 @@ export function AutocompleteInput({
   value: string
   onValueChange: (value: string) => void
   suggestionsLabel: string
+  onConfirm?: () => boolean
 }) {
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -98,6 +100,9 @@ export function AutocompleteInput({
               } else if (event.key === 'Enter' && expanded && activeIndex >= 0) {
                 event.preventDefault()
                 choose(visible[activeIndex])
+              } else if (event.key === 'Enter' && onConfirm) {
+                event.preventDefault()
+                if (onConfirm()) setOpen(false)
               } else if (event.key === 'Escape' && expanded) {
                 event.preventDefault()
                 event.stopPropagation()

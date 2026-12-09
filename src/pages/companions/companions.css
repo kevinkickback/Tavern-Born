@@ -264,7 +264,6 @@
     }
   }
 
-  .companion-stat-pair,
   .companion-stat-combat,
   .companion-stat-creature,
   .companion-stat-sheet,
@@ -272,7 +271,6 @@
     @apply grid grid-cols-2 gap-3;
   }
 
-  .companion-stat-pair,
   .companion-stat-skills {
     grid-template-columns: repeat(2, minmax(0, 21rem));
   }
@@ -316,13 +314,17 @@
 
   .companion-stat-choices {
     @apply grid gap-4;
+
+    > section + section {
+      @apply border-t border-border pt-4;
+    }
   }
 
   .companion-stat-entries {
     @apply flex flex-wrap gap-1.5;
 
     li {
-      @apply flex min-w-0 items-center gap-1 rounded-md border border-border bg-surface-raised ps-2 text-sm wrap-anywhere;
+      @apply flex min-w-0 items-center gap-1 rounded-md border border-accent/40 bg-accent/10 ps-2 text-sm wrap-anywhere;
     }
 
     button {
@@ -688,6 +690,14 @@
 
     .companion-stat-choices {
       @apply grid-cols-2;
+
+      > section:nth-child(even) {
+        @apply border-s border-border ps-4;
+      }
+
+      > section:nth-child(2) {
+        @apply border-t-0 pt-0;
+      }
     }
 
     .companion-stat-combat {

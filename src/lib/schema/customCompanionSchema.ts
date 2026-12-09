@@ -60,6 +60,10 @@ const entryList = z
   .array(z.string().trim().min(1).max(COMPANION_STAT_ENTRY_MAX_LENGTH))
   .max(MAX_COMPANION_STAT_ENTRIES)
   .optional()
+const defenseList = z
+  .array(z.string().trim().min(1).max(240))
+  .max(MAX_COMPANION_STAT_ENTRIES)
+  .optional()
 const modifier = z.number().int().min(-99).max(99).nullable()
 const companionScaleInput = z.union([
   z.enum(['character-level', 'proficiency']),
@@ -97,10 +101,10 @@ const manualCompanionStatistics = z.strictObject({
   skills: z.partialRecord(skillKeys, modifier).optional(),
   senses: entryList,
   languages: entryList,
-  vulnerable: entryList,
-  resist: entryList,
-  immune: entryList,
-  conditionImmune: entryList,
+  vulnerable: defenseList,
+  resist: defenseList,
+  immune: defenseList,
+  conditionImmune: defenseList,
   gear: entryList,
   // Read older saves without applying retired manual owner scaling.
   ownerScaling: z

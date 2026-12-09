@@ -1008,19 +1008,52 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(addSense).toBeDisabled()
   expect(await senseRange.evaluate((input: HTMLInputElement) => input.validity.valid)).toBe(true)
   await senseRange.fill('100')
+  await expect(addSense).toHaveText('Add')
   await addSense.click()
   await senses.fill('Echo sight, underwater')
+  await expect(senseRange).toBeVisible()
+  await senseRange.fill('30')
+  await senseRange.press('Enter')
+  await senses.fill('Can hear ghosts')
+  await expect(senseRange).toHaveValue('')
   await addSense.click()
   const language = coverPicker.getByRole('combobox', { name: 'Language', exact: true })
   await language.fill('elv')
   await page.getByRole('option', { name: 'Elvish', exact: true }).click()
   const addLanguage = coverPicker.getByRole('button', { name: 'Add language', exact: true })
+  await expect(addLanguage).toHaveText('Add')
   await addLanguage.click()
   await language.fill('River Cant, quiet dialect')
   await addLanguage.click()
   await statSection('Defenses & notes').click()
   await editNotes.fill('Made from river stones.')
-  await coverPicker.getByRole('textbox', { name: 'Condition immunities' }).fill('Poisoned')
+  const defenses = coverPicker.getByRole('region', { name: 'Defenses', exact: true })
+  for (const { field, label, name } of [
+    { field: 'Damage vulnerabilities', label: 'damage vulnerability', name: 'Cold' },
+    { field: 'Damage resistances', label: 'damage resistance', name: 'Lightning' },
+    { field: 'Damage immunities', label: 'damage immunity', name: 'Force' },
+    { field: 'Condition immunities', label: 'condition immunity', name: 'Poisoned' },
+  ]) {
+    await defenses.getByRole('combobox', { name: field, exact: true }).fill(name.toLowerCase())
+    await page.getByRole('option', { name, exact: true }).click()
+    const addDefense = defenses.getByRole('button', { name: `Add ${label}`, exact: true })
+    await expect(addDefense).toHaveText('Add')
+    await addDefense.click()
+    await expect(
+      defenses.getByRole('button', { name: `Remove ${label} ${name}`, exact: true }),
+    ).toBeVisible()
+  }
+  const resistance = defenses.getByRole('combobox', { name: 'Damage resistances' })
+  await resistance.fill('Fire, except sunlight')
+  await resistance.press('Enter')
+  await defenses.getByRole('button', { name: 'Remove damage resistance Lightning' }).click()
+  await expect(
+    defenses.getByRole('button', { name: 'Remove damage resistance Fire, except sunlight' }),
+  ).toBeVisible()
+  await page.screenshot({
+    path: testInfo.outputPath('companion-defenses.png'),
+    animations: 'disabled',
+  })
   await statSection('Core stats').click()
   await coverPicker.getByRole('textbox', { name: 'Challenge rating' }).fill('5')
   await expect(dexteritySave).toHaveText('+5', { useInnerText: true })
@@ -1060,6 +1093,13 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(dexterity.getByText('Modifier', { exact: true })).toBeVisible()
   await expect(dexterity.getByText('Save', { exact: true })).toBeVisible()
+  await statSection('Defenses & notes').click()
+  await expect(defenses).toBeVisible()
+  expect(await defenses.evaluate((panel) => panel.scrollWidth <= panel.clientWidth)).toBe(true)
+  await expect(defenses.getByRole('region', { name: 'Damage resistances' })).toHaveCSS(
+    'border-top-width',
+    '1px',
+  )
   await statSection('Movement').press('Enter')
   await expect(walkInput).toHaveValue('0')
   const movementGrid = coverPicker.getByRole('region', { name: 'Movement', exact: true })
@@ -1255,9 +1295,12 @@ test('keeps companion rosters character-specific and prints saved edits in both 
         abilities: { dex: 14, wis: 14 },
         saveTraining: { dex: { proficient: true } },
         skillTraining: { insight: true },
-        senses: ['Darkvision 100 ft.', 'Echo sight, underwater'],
+        senses: ['Darkvision 100 ft.', 'Echo sight, underwater 30 ft.', 'Can hear ghosts'],
         languages: ['Elvish', 'River Cant, quiet dialect'],
         gear: ['Rope, 50 ft.', 'Small bell'],
+        vulnerable: ['Cold'],
+        resist: ['Fire, except sunlight'],
+        immune: ['Force'],
         conditionImmune: ['Poisoned'],
       },
     })

@@ -217,7 +217,7 @@ function formatSpeedLines(value: unknown): string[] {
   })
 }
 
-function formatNestedList(value: unknown): string {
+export function formatNestedList(value: unknown): string {
   if (typeof value === 'string' || typeof value === 'number') return String(value)
   if (Array.isArray(value)) return value.map(formatNestedList).filter(Boolean).join(', ')
   if (!isRecord(value)) return ''
