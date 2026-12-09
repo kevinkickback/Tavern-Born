@@ -1,4 +1,13 @@
+import {
+  Binoculars,
+  Crosshair,
+  Footprints,
+  PawPrint,
+  ShieldCheck,
+  Sword,
+} from '@phosphor-icons/react'
 import type { ReactNode } from 'react'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -10,17 +19,23 @@ import {
 } from '@/components/ui/select'
 import { ABILITY_CATALOG_FALLBACK, SKILL_CATALOG_FALLBACK } from '@/lib/5etools/rulesetMetadata'
 import { formatModifier } from '@/lib/calculations/abilityScores'
-import { getAbilityModifier } from '@/lib/calculations/gameRules'
+import {
+  type CompanionSaveTraining,
+  changeManualCompanionSaveProficiency,
+  getManualCompanionProficiency,
+  getManualCompanionSave,
+} from '@/lib/character/companionSavingThrows'
 import type { CompanionStatDraft } from '@/lib/character/manualCompanionStats'
 import { COMPANION_LIST_FIELDS, COMPANION_MOVEMENT_MODES } from '@/lib/schema/customCompanionSchema'
+import type { Creature5e } from '@/types/5etools'
 import type { CharacterCustomCompanion } from '@/types/character'
 import { CompanionSizeField } from './CustomCompanionForms'
 
 const statSections = [
-  ['core', 'Core stats'],
-  ['movement', 'Movement'],
-  ['skills', 'Skills & senses'],
-  ['defenses', 'Defenses & notes'],
+  ['core', 'Core stats', Crosshair],
+  ['movement', 'Movement', Footprints],
+  ['skills', 'Skills & senses', Binoculars],
+  ['defenses', 'Defenses & notes', ShieldCheck],
 ] as const
 
 export type CompanionStatSection = (typeof statSections)[number][0]
@@ -36,6 +51,9 @@ export function CompanionStatsFields({
   draft,
   defaults,
   onChange,
+  source,
+  saveTraining,
+  onSaveTrainingChange,
   section,
   onSectionChange,
   notes,
@@ -46,6 +64,9 @@ export function CompanionStatsFields({
   draft: CompanionStatDraft
   defaults: CompanionStatDraft
   onChange: (draft: CompanionStatDraft) => void
+  source?: Creature5e
+  saveTraining: CompanionSaveTraining
+  onSaveTrainingChange: (training: CompanionSaveTraining) => void
   section: CompanionStatSection
   onSectionChange: (section: CompanionStatSection) => void
   notes: ReactNode
@@ -96,6 +117,7 @@ export function CompanionStatsFields({
   const nonnegative = { min: 0, max: Number.MAX_SAFE_INTEGER }
   const modifier = { min: -99, max: 99 }
   const defenses = ['vulnerable', 'resist', 'immune', 'conditionImmune'] as const
+  const { bonus: proficiencyBonus, hasRating } = getManualCompanionProficiency(value('challenge'))
 
   return (
     <div className="companion-inspector-layout companion-stat-layout">
@@ -104,7 +126,7 @@ export function CompanionStatsFields({
       </h3>
       <nav aria-label="Stat sections" className="companion-inspector-rail companion-stat-index">
         <h4 className="companion-inspector-overline">Stat sections</h4>
-        {statSections.map(([key, title]) => (
+        {statSections.map(([key, title, Icon]) => (
           <button
             key={key}
             type="button"
@@ -116,6 +138,7 @@ export function CompanionStatsFields({
               document.getElementById(`${id}-stats-content`)?.scrollTo(0, 0)
             }}
           >
+            <Icon aria-hidden />
             {title}
           </button>
         ))}
@@ -123,7 +146,9 @@ export function CompanionStatsFields({
       <div id={`${id}-stats-content`} className="companion-inspector-body">
         <div id={`${id}-panel-core`} hidden={section !== 'core'} data-companion-panel="core">
           <section className="companion-stat-block" aria-label="Combat">
-            <h4>Combat</h4>
+            <h4>
+              <Sword aria-hidden /> Combat
+            </h4>
             <div className="companion-stat-combat">
               {input('armorClass', 'Armor Class', nonnegative)}
               {input('maxHp', 'Max HP', nonnegative)}
@@ -134,8 +159,11 @@ export function CompanionStatsFields({
           </section>
           <section className="companion-stat-block" aria-label="Ability scores and saves">
             <h4>
-              Ability scores &amp; saves
-              <small>Blank saves use the ability modifier.</small>
+              <ShieldCheck aria-hidden /> Ability scores &amp; saves
+              <small>
+                Proficient saves add {formatModifier(proficiencyBonus)}
+                {hasRating ? ' from CR' : ' by default'}.
+              </small>
             </h4>
             <div className="companion-stat-sheet">
               <div className="companion-stat-axis" aria-hidden="true">
@@ -143,10 +171,18 @@ export function CompanionStatsFields({
                 <span>Score</span>
                 <span>Modifier</span>
                 <span>Save</span>
+                <span>Proficient</span>
               </div>
               {ABILITY_CATALOG_FALLBACK.map(({ abbreviation, title }) => {
                 const score = value(`abilities.${abbreviation}`)
-                const bonus = score ? formatModifier(getAbilityModifier(Number(score))) : '—'
+                const save = getManualCompanionSave(
+                  abbreviation,
+                  score ? Number(score) : undefined,
+                  proficiencyBonus,
+                  saveTraining,
+                  source,
+                )
+                const saveId = `${id}-save-${abbreviation}`
                 return (
                   <section key={abbreviation} aria-label={title} className="companion-stat-ability">
                     <h5 title={title}>{abbreviation.toUpperCase()}</h5>
@@ -157,15 +193,53 @@ export function CompanionStatsFields({
                       undefined,
                       `${title} score`,
                     )}
-                    <output aria-label={`${title} modifier`}>{bonus}</output>
-                    {input(`saves.${abbreviation}`, 'Save', modifier, bonus, `${title} save`)}
+                    <output aria-label={`${title} modifier`}>
+                      <span className="companion-stat-compact-label" aria-hidden>
+                        Modifier
+                      </span>
+                      {save.modifier === undefined ? '—' : formatModifier(save.modifier)}
+                    </output>
+                    <output
+                      aria-label={`${title} save`}
+                      className="companion-stat-save"
+                      title={
+                        save.adjustment
+                          ? `Includes a saved ${formatModifier(save.adjustment)} adjustment`
+                          : undefined
+                      }
+                    >
+                      <span className="companion-stat-compact-label" aria-hidden>
+                        Save
+                      </span>
+                      {save.total === undefined ? '—' : formatModifier(save.total)}
+                    </output>
+                    <div className="companion-stat-training">
+                      <Checkbox
+                        id={saveId}
+                        aria-label={`${title} saving throw proficiency`}
+                        checked={save.proficient}
+                        onCheckedChange={(checked) =>
+                          onSaveTrainingChange(
+                            changeManualCompanionSaveProficiency(
+                              saveTraining,
+                              source,
+                              abbreviation,
+                              checked === true,
+                            ),
+                          )
+                        }
+                      />
+                      <Label htmlFor={saveId}>Proficient</Label>
+                    </div>
                   </section>
                 )
               })}
             </div>
           </section>
           <section className="companion-stat-block" aria-label="Creature">
-            <h4>Creature</h4>
+            <h4>
+              <PawPrint aria-hidden /> Creature
+            </h4>
             <div className="companion-stat-creature">
               {input('creatureType', 'Creature type')}
               <CompanionSizeField id={`${id}-size`} value={size} onChange={onSizeChange} />

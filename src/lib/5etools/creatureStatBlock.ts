@@ -250,7 +250,7 @@ function formatChallengeRating(value: unknown): string {
   return rating == null ? '' : String(rating)
 }
 
-function challengeRatingValue(value: unknown): number | null {
+export function getCreatureChallengeRatingValue(value: unknown): number | null {
   const formatted = formatChallengeRating(value).trim()
   if (!formatted) return null
   const fraction = /^(\d+)\/(\d+)$/.exec(formatted)
@@ -449,7 +449,7 @@ export function buildCreatureChoiceSummary(creature: Creature5e): CreatureChoice
     creatureType,
     alignment,
     challenge: formatChallengeRating(creature.cr),
-    challengeValue: challengeRatingValue(creature.cr),
+    challengeValue: getCreatureChallengeRatingValue(creature.cr),
     armorClass: formatArmorClass(creature.ac),
     hitPoints: formatHitPoints(creature.hp),
     speed: speedLines.join(', '),

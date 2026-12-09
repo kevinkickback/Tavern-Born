@@ -5,6 +5,11 @@ import { getEffectiveCharacterMovement } from '@/lib/calculations/movement'
 import { resolveProficiencyChoiceCommand } from '@/lib/character/commands/featCommands'
 import { buildInitialCharacter } from '@/lib/character/commands/originSelectionCommand'
 import { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
+import { getCompanionPreset } from '@/lib/character/companionPresets'
+import {
+  changeManualCompanionSaveProficiency,
+  getManualCompanionSaveTraining,
+} from '@/lib/character/companionSavingThrows'
 import { initialManualStatDraft, readManualStatDraft } from '@/lib/character/manualCompanionStats'
 import { applyRaceGrants } from '@/lib/provenance'
 import { CURRENT_CHARACTER_SCHEMA_VERSION } from '@/lib/schema/characterSchemaVersion'
@@ -16,6 +21,78 @@ import {
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 
 describe('characterPersistenceSchema', () => {
+  test('derives trained preset saves from the edited score and monster challenge', () => {
+    const character = makeCharacterFixture()
+    const cat = {
+      id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+      name: 'Ash',
+      size: 'T',
+      companionType: 'pet',
+      preset: '2024:cat',
+    }
+    const read = (companion: unknown) =>
+      getCharacterCompanionRoster(
+        characterPersistenceSchema.parse({ ...character, customCompanions: [companion] }),
+        [],
+        undefined,
+      ).managed[0]?.creature
+    expect(read(cat)?.save).toEqual({ dex: '+4' })
+    const statistics = { challenge: '5', abilities: { dex: 18 } }
+    expect(read({ ...cat, statistics })).toMatchObject({ save: { dex: '+7' }, pb: 3 })
+    expect(
+      read({ ...cat, statistics: { ...statistics, saveTraining: { dex: { proficient: false } } } })
+        ?.save,
+    ).toBeUndefined()
+    expect(read({ ...cat, statistics: { challenge: '4.5' } })).toMatchObject({
+      cr: '4.5',
+      save: { dex: '+4' },
+    })
+    const source = getCompanionPreset('2024:cat').creature
+    const unchecked = changeManualCompanionSaveProficiency({}, source, 'dex', false)
+    const restored = changeManualCompanionSaveProficiency(unchecked, source, 'dex', true)
+    expect(restored).toEqual({})
+    expect(
+      read({ ...cat, preset: '2024:wolf', statistics: { saveTraining: restored } })?.save,
+    ).toBeUndefined()
+  })
+
+  test('carries legacy save adjustments and explicit untrained choices through a stat edit', () => {
+    const character = makeCharacterFixture()
+    const [cat] = characterPersistenceSchema.parse({
+      ...character,
+      customCompanions: [
+        {
+          id: '5b831c9a-5f31-4d27-8f6f-81803afe4760',
+          name: 'Ash',
+          size: 'T',
+          companionType: 'pet',
+          preset: '2024:cat',
+          statistics: { abilities: { wis: 14, con: null }, saves: { dex: null, wis: 3, con: 2 } },
+        },
+      ],
+    }).customCompanions!
+    const original = getCharacterCompanionRoster(
+      { ...character, customCompanions: [cat] },
+      [],
+      undefined,
+    )
+    expect(original.managed[0]?.creature?.save).toEqual({ wis: '+3', con: '+2' })
+    const training = getManualCompanionSaveTraining(
+      getCompanionPreset('2024:cat').creature,
+      cat.statistics,
+    )
+    const draft = { ...initialManualStatDraft(cat), 'abilities.wis': '18', challenge: '5' }
+    const saved = characterPersistenceSchema.parse({
+      ...character,
+      customCompanions: [{ ...cat, ...readManualStatDraft(draft, cat.statistics, training) }],
+    })
+    expect(saved.customCompanions?.[0]?.statistics?.saves).toBeUndefined()
+    expect(getCharacterCompanionRoster(saved, [], undefined).managed[0]?.creature?.save).toEqual({
+      wis: '+6',
+      con: '+3',
+    })
+  })
+
   test('scopes companion rule replacements and explicit removals to the exact preset', () => {
     const character = makeCharacterFixture()
     const wolf = {

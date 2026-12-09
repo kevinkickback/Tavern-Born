@@ -9,6 +9,7 @@ import {
 } from '@/lib/schema/customCompanionSchema'
 import type { Creature5e } from '@/types/5etools'
 import type { CharacterCustomCompanion, OriginSystem } from '@/types/character'
+import { applyManualCompanionSaves, type CompanionSaveTraining } from './companionSavingThrows'
 
 const abilities = ABILITY_CATALOG_FALLBACK.map(({ abbreviation }) => abbreviation)
 const skills = SKILL_CATALOG_FALLBACK.map(({ name }) => name)
@@ -26,7 +27,6 @@ type CompanionStatField =
   | 'temporaryHp'
   | `movement.${(typeof COMPANION_MOVEMENT_MODES)[number]}`
   | `abilities.${(typeof abilities)[number]}`
-  | `saves.${(typeof abilities)[number]}`
   | `skills.${(typeof skills)[number]}`
   | ListKey
 
@@ -70,7 +70,6 @@ export function initialManualStatDraft(companion?: CharacterCustomCompanion): Co
   }
   for (const key of abilities) {
     draft[`abilities.${key}`] = toInput(stats?.abilities?.[key])
-    draft[`saves.${key}`] = toInput(stats?.saves?.[key])
   }
   for (const key of skills) draft[`skills.${key}`] = toInput(stats?.skills?.[key])
   for (const key of listKeys) draft[key] = listInput(stats?.[key])
@@ -97,7 +96,6 @@ export function manualStatDefaults(creature: Creature5e | undefined, ruleset: Or
   }
   for (const key of abilities) {
     defaults[`abilities.${key}`] = toInput(creature?.[key])
-    defaults[`saves.${key}`] = numericInput(creature?.save?.[key])
   }
   for (const key of skills) defaults[`skills.${key}`] = numericInput(creature?.skill?.[key])
   for (const key of listKeys) defaults[key] = listInput(creature?.[key])
@@ -119,6 +117,7 @@ function numberMap<Key extends string>(
 export function readManualStatDraft(
   draft: CompanionStatDraft,
   previous?: ManualCompanionStatistics,
+  saveTraining?: CompanionSaveTraining,
 ) {
   const movement = numberMap(COMPANION_MOVEMENT_MODES, (key) => draft[`movement.${key}`])
   const walkingSpeed = movement?.walk
@@ -132,7 +131,12 @@ export function readManualStatDraft(
     temporaryHp: draft.temporaryHp ? Number(draft.temporaryHp) : undefined,
     movement: movement && Object.keys(movement).length ? movement : undefined,
     abilities: numberMap(abilities, (key) => draft[`abilities.${key}`]),
-    saves: numberMap(abilities, (key) => draft[`saves.${key}`]),
+    saves: saveTraining ? undefined : previous?.saves,
+    saveTraining: saveTraining
+      ? Object.keys(saveTraining).length
+        ? saveTraining
+        : undefined
+      : previous?.saveTraining,
     skills: numberMap(skills, (key) => draft[`skills.${key}`]),
   }
   for (const key of listKeys) {
@@ -172,13 +176,12 @@ function withNumericOverrides(
 
 export function applyManualCompanionStats(base: Creature5e, companion: CharacterCustomCompanion) {
   const { statistics: stats } = companion
-  if (!stats) return base
+  if (!stats) return applyManualCompanionSaves(base, base, stats)
   const creature: Creature5e = {
     ...base,
     ...(stats.challenge !== undefined && { cr: stats.challenge || undefined }),
     ...(stats.hitDice !== undefined && { hp: { ...base.hp, formula: stats.hitDice || undefined } }),
     speed: withNumericOverrides(base.speed, stats.movement),
-    save: withNumericOverrides(base.save, stats.saves, formatModifier),
     skill: withNumericOverrides(base.skill, stats.skills, formatModifier),
   }
   for (const key of abilities) {
@@ -197,5 +200,5 @@ export function applyManualCompanionStats(base: Creature5e, companion: Character
           ? undefined
           : 10 + getAbilityModifier(creature.wis)
   }
-  return creature
+  return applyManualCompanionSaves(base, creature, stats)
 }

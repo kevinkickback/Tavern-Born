@@ -398,6 +398,10 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(setup.getByRole('spinbutton', { name: 'Current HP' })).toHaveValue('13')
   await expect(setup.getByRole('spinbutton', { name: 'Temporary HP' })).toHaveValue('0')
   await expect(setup.getByRole('combobox', { name: 'Ruleset' })).toHaveText('2014')
+  await page.screenshot({
+    path: testInfo.outputPath('companion-banner.png'),
+    animations: 'disabled',
+  })
   const creationAc = setup.getByRole('spinbutton', { name: 'Armor Class' })
   await expect(creationAc).toHaveValue('10')
   await creationAc.fill('13')
@@ -651,8 +655,15 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await coverPicker.getByRole('spinbutton', { name: 'Temporary HP' }).fill('3')
   const dexterity = coverPicker.getByRole('region', { name: 'Dexterity', exact: true })
   await expect(dexterity.getByRole('spinbutton', { name: 'Dexterity score' })).toHaveValue('13')
+  const dexteritySave = dexterity.getByLabel('Dexterity save', { exact: true })
+  const trainedDexterity = dexterity.getByRole('checkbox', {
+    name: 'Dexterity saving throw proficiency',
+  })
+  await expect(dexteritySave).toHaveText('+1', { useInnerText: true })
   await dexterity.getByRole('spinbutton', { name: 'Dexterity score' }).fill('14')
-  await dexterity.getByRole('spinbutton', { name: 'Dexterity save' }).fill('3')
+  await expect(dexteritySave).toHaveText('+2', { useInnerText: true })
+  await trainedDexterity.check()
+  await expect(dexteritySave).toHaveText('+4', { useInnerText: true })
   await statSection('Skills & senses').click()
   const perception = coverPicker.getByRole('spinbutton', { name: 'Perception' })
   await expect(perception).toHaveValue('3')
@@ -664,16 +675,27 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await editNotes.fill('Made from river stones.')
   await coverPicker.getByRole('textbox', { name: 'Condition immunities' }).fill('Poisoned')
   await statSection('Core stats').click()
-  await coverPicker.getByRole('textbox', { name: 'Challenge rating' }).fill('1/4')
+  await coverPicker.getByRole('textbox', { name: 'Challenge rating' }).fill('5')
+  await expect(dexteritySave).toHaveText('+5', { useInnerText: true })
   const ruleset = coverPicker.getByRole('combobox', { name: 'Ruleset' })
   await ruleset.click()
   await page.getByRole('option', { name: '2024', exact: true }).click()
   await coverPicker.getByRole('heading', { name: 'Stats', exact: true }).scrollIntoViewIfNeeded()
+  const coverBanner = coverPicker.locator('[data-slot="companion-header-banner"]')
+  await expect(coverBanner).toBeVisible()
+  const statsRail = coverPicker.getByRole('navigation', { name: 'Stat sections' })
+  const statsRailWidth = await statsRail.evaluate((rail) => rail.getBoundingClientRect().width)
   await page.screenshot({
     path: testInfo.outputPath('companion-stats.png'),
     animations: 'disabled',
   })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await expect(coverBanner).toBeHidden()
+  await expect(coverPicker.getByRole('button', { name: 'Next', exact: true })).toBeInViewport()
+  await expect(dexteritySave).toBeInViewport()
   await page.setViewportSize({ width: 390, height: 844 })
+  await expect(dexterity.getByText('Modifier', { exact: true })).toBeVisible()
+  await expect(dexterity.getByText('Save', { exact: true })).toBeVisible()
   await statSection('Movement').press('Enter')
   await expect(walkInput).toHaveValue('0')
   const movementGrid = coverPicker.getByRole('region', { name: 'Movement', exact: true })
@@ -684,7 +706,14 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await nextStep('Actions & Traits')
   await coverPicker.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(customHp).toHaveValue('11')
+  await expect(trainedDexterity).toBeChecked()
+  await expect(dexteritySave).toHaveText('+5', { useInnerText: true })
   await nextStep('Actions & Traits')
+  await expect(coverBanner).toBeVisible()
+  const rulesRailWidth = await coverPicker
+    .getByRole('navigation', { name: 'Companion rules' })
+    .evaluate((rail) => rail.getBoundingClientRect().width)
+  expect(rulesRailWidth).toBeCloseTo(statsRailWidth, 0)
   const editedTalons = coverPicker.getByRole('group', { name: 'Preset action: Talons' })
   await editedTalons.getByRole('textbox', { name: 'Action name' }).fill('Hooked Talons')
   await expect(
@@ -785,12 +814,12 @@ test('keeps companion rosters character-specific and prints saved edits in both 
       maxHp: 11,
       walkingSpeed: 0,
       statistics: {
-        challenge: '1/4',
+        challenge: '5',
         ruleset: '2024',
         currentHp: 7,
         temporaryHp: 3,
         abilities: { dex: 14 },
-        saves: { dex: 3 },
+        saveTraining: { dex: { proficient: true } },
         skills: { perception: 5 },
         senses: ['darkvision 100 ft.'],
         conditionImmune: ['Poisoned'],
@@ -844,6 +873,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(sheet.getByRole('heading', { name: 'Pebble' })).toBeVisible()
   await expect(sheet.getByText('Made from river stones.')).toBeVisible()
   await expect(sheet.getByText('Pet', { exact: true })).toBeVisible()
+  await expect(sheet.getByText('Dex +5', { exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: 'Character Sheet' }).click()
   await page.getByRole('link', { name: 'MorePurpleMoreBetter' }).click()
@@ -875,6 +905,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const printedManualNotes = form.getTextField('Companion2__P4.AScomp.Cnote.Left').getText()
   expect(printedManualNotes).toContain('Companion type: Pet')
   expect(printedManualNotes).toContain('Made from river stones.')
+  expect(printedManualNotes).toContain('Saving Throws: Dex +5')
   expect(form.getTextField('Companion2__P4.AScomp.Comp.Use.Traits').getText()).toContain('Flyby')
 
   await page.getByRole('link', { name: 'Official 2014' }).click()
@@ -931,6 +962,8 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     'Keen Hearing and Sight',
   )
   expect(officialForm.getTextField('Companion2__passive wisdom (perception)').getText()).toBe('15')
+  expect(officialForm.getTextField('Companion2__saves number.1').getText()).toBe('+5')
+  expect(officialForm.getCheckBox('Companion2__saves.1').isChecked()).toBe(true)
   expect(officialForm.getCheckBox('Companion2__irv.2.7.1').isChecked()).toBe(true)
   expect(officialForm.getTextField('Companion2__Attacks.0.0.2').getText()).toBe('1 slashing')
   expect(officialForm.getTextField('Companion2__AC').getText()).toBe('12')

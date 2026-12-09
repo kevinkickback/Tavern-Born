@@ -64,6 +64,18 @@ const manualCompanionStatistics = z.strictObject({
     .partialRecord(z.enum(COMPANION_MOVEMENT_MODES), z.number().int().nonnegative().nullable())
     .optional(),
   abilities: z.partialRecord(abilityKeys, z.number().int().min(1).max(99).nullable()).optional(),
+  saveTraining: z
+    .partialRecord(
+      abilityKeys,
+      z
+        .strictObject({
+          proficient: z.boolean(),
+          adjustment: z.number().int().min(-200).max(200).optional(),
+        })
+        .refine(({ proficient, adjustment }) => proficient || adjustment === undefined),
+    )
+    .optional(),
+  // Legacy manual saves are converted into training and an adjustment when edited.
   saves: z.partialRecord(abilityKeys, modifier).optional(),
   skills: z.partialRecord(skillKeys, modifier).optional(),
   senses: entryList,

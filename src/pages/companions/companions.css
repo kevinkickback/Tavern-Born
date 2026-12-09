@@ -149,6 +149,32 @@
     }
   }
 
+  .companion-dialog-banner,
+  .companion-dialog-banner-caption {
+    display: none;
+  }
+
+  @media (min-width: 1440px) and (min-height: 850px) {
+    .companion-add-header[data-cover-banner="true"] {
+      @apply relative isolate;
+      min-block-size: 7.5rem;
+    }
+
+    .companion-dialog-banner {
+      @apply pointer-events-none absolute inset-y-0 end-0 -z-10 block w-3/5 overflow-hidden rounded-se-lg;
+      mask-image: linear-gradient(to right, transparent, black 44%, black 82%, transparent);
+
+      img {
+        @apply size-full object-cover;
+        object-position: center 24%;
+      }
+    }
+
+    .companion-dialog-banner-caption {
+      @apply block max-w-xl truncate text-sm text-muted-foreground;
+    }
+  }
+
   .companion-inspector-layout {
     @apply grid min-w-0;
     min-block-size: 100%;
@@ -184,6 +210,15 @@
     }
   }
 
+  .companion-stat-index button,
+  .companion-rule-group > h4 {
+    @apply flex items-center gap-2;
+
+    svg {
+      @apply size-4 shrink-0 text-primary;
+    }
+  }
+
   .companion-stat-block {
     @apply space-y-3;
 
@@ -192,7 +227,11 @@
     }
 
     > h4 {
-      @apply flex flex-wrap items-baseline gap-x-3 border-b border-border pb-2 font-semibold;
+      @apply flex flex-wrap items-center gap-x-2 border-b border-border pb-2 font-semibold;
+
+      svg {
+        @apply size-4 shrink-0 text-primary;
+      }
     }
 
     small {
@@ -226,9 +265,13 @@
     display: none;
   }
 
+  .companion-stat-compact-label {
+    @apply me-2 text-xs font-normal text-muted-foreground;
+  }
+
   .companion-stat-ability {
     @apply grid min-w-0 gap-1.5;
-    grid-template-rows: auto auto auto auto;
+    grid-template-rows: repeat(5, auto);
 
     > h5 {
       @apply text-center text-xs font-semibold;
@@ -241,6 +284,14 @@
     input {
       @apply text-center tabular-nums;
     }
+  }
+
+  .companion-stat-ability > .companion-stat-save {
+    @apply rounded-md bg-surface-raised py-1 font-semibold text-foreground;
+  }
+
+  .companion-stat-training {
+    @apply flex min-w-0 items-center justify-center gap-2 py-1;
   }
 
   .companion-rule-group {
@@ -259,6 +310,12 @@
     }
   }
 
+  @media (min-width: 621px) {
+    .companion-rule-group + .companion-rule-group {
+      @apply mt-4 border-t border-border-strong pt-3;
+    }
+  }
+
   @media (max-width: 819px) {
     .companion-rule-group > ul {
       @apply overflow-y-auto;
@@ -273,6 +330,10 @@
 
     .companion-rule-group {
       @apply m-0 min-w-0;
+
+      & + & {
+        @apply border-s border-border ps-2;
+      }
     }
   }
 
@@ -323,12 +384,8 @@
   @media (min-width: 820px) {
     .companion-inspector-layout {
       block-size: 100%;
-      grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
+      grid-template-columns: minmax(0, 18rem) minmax(0, 1fr);
       grid-template-rows: minmax(0, 1fr);
-    }
-
-    .companion-rule-layout {
-      grid-template-columns: minmax(0, 17rem) minmax(0, 1fr);
     }
 
     .companion-inspector-rail {
@@ -528,12 +585,16 @@
 
     .companion-stat-axis {
       @apply grid gap-1.5 text-xs text-muted-foreground;
-      grid-template-rows: 1rem 2.25rem 1.25rem 2.25rem;
+      grid-template-rows: 1rem 2.25rem 1.25rem 2rem 1.75rem;
       align-items: center;
     }
 
+    .companion-stat-compact-label {
+      display: none;
+    }
+
     .companion-stat-ability {
-      grid-template-rows: 1rem 2.25rem 1.25rem 2.25rem;
+      grid-template-rows: 1rem 2.25rem 1.25rem 2rem 1.75rem;
 
       label {
         @apply sr-only;

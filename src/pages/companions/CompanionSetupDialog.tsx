@@ -32,6 +32,7 @@ import {
 } from '@/lib/character/companionDetails'
 import { getCompanionPreset, getCompanionPresetOptions } from '@/lib/character/companionPresets'
 import { type CompanionRuleSection, changePresetRule } from '@/lib/character/companionRules'
+import { getManualCompanionSaveTraining } from '@/lib/character/companionSavingThrows'
 import {
   initialManualStatDraft,
   manualStatDefaults,
@@ -67,9 +68,11 @@ import { CompanionTypeField } from './CustomCompanionForms'
 import {
   createCompanionCoverAssignment,
   DEFAULT_COMPANION_COVER_TRANSFORM,
+  getCompanionCoverUrl,
   getDefaultCompanionCover,
   type RosterCompanion,
   readCompanionCoverAssignment,
+  showAutomaticCoverOnError,
 } from './companionCovers'
 import { useCompanionCoverDraft } from './useCompanionCoverDraft'
 
@@ -184,6 +187,13 @@ function CompanionSetupForm({
   const [size, setSize] = useState(manual?.size)
   const [initialStats] = useState(() => initialManualStatDraft(manual))
   const [statDraft, setStatDraft] = useState(initialStats)
+  const [initialSaveTraining] = useState(() =>
+    getManualCompanionSaveTraining(
+      manual?.preset ? getCompanionPreset(manual.preset).creature : undefined,
+      manual?.statistics,
+    ),
+  )
+  const [saveTraining, setSaveTraining] = useState(initialSaveTraining)
   const [presetId, setPresetId] = useState<CompanionPresetId | undefined>(manual?.preset)
   const [actions, setActions] = useState(() =>
     (manual?.actions ?? []).map(createCompanionRuleDraft),
@@ -239,6 +249,8 @@ function CompanionSetupForm({
       : type
         ? `${MANUAL_COMPANION_TYPES[type]} · Manual`
         : 'Manual'
+  const bannerCover =
+    active === 'stats' || active === 'rules' ? (selectedCover ?? automatic) : undefined
 
   function selectType(next: SelectableManualCompanionType) {
     setType(next)
@@ -333,7 +345,10 @@ function CompanionSetupForm({
         size: currentSize,
         companionType: type,
         preset: presetId,
-        ...(statDraft !== initialStats && readManualStatDraft(statDraft, manual?.statistics)),
+        ...((statDraft !== initialStats ||
+          saveTraining !== initialSaveTraining ||
+          (manual?.statistics?.saves && presetId !== manual.preset)) &&
+          readManualStatDraft(statDraft, manual?.statistics, saveTraining)),
         actions: serializeCompanionRules(actions, manual?.actions),
         traits: serializeCompanionRules(traits, manual?.traits),
         presetRuleEdits: currentRuleEdits,
@@ -423,7 +438,23 @@ function CompanionSetupForm({
 
   return (
     <>
-      <DialogHeader className="companion-add-header">
+      <DialogHeader
+        className="companion-add-header"
+        data-cover-banner={bannerCover ? 'true' : undefined}
+      >
+        {bannerCover && (
+          <span
+            className="companion-dialog-banner"
+            data-slot="companion-header-banner"
+            aria-hidden="true"
+          >
+            <img
+              src={getCompanionCoverUrl(bannerCover)}
+              alt=""
+              onError={(event) => showAutomaticCoverOnError(event.currentTarget, automatic)}
+            />
+          </span>
+        )}
         <div className="companion-dialog-title-row">
           <DialogTitle ref={titleRef} tabIndex={-1} className="wrap-anywhere outline-none">
             {companion ? `Edit ${companion.name}` : 'Add companion'}
@@ -432,6 +463,13 @@ function CompanionSetupForm({
             <span aria-hidden="true">{steps[step - 1].label}</span>
           )}
         </div>
+        {bannerCover && (
+          <p className="companion-dialog-banner-caption">
+            {[name.trim() || companion?.baseName, subtitle, selectedPreset?.creature.name]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+        )}
         <DialogDescription className="sr-only">
           {companion
             ? 'Edit the companion and apply changes to the character draft.'
@@ -529,6 +567,9 @@ function CompanionSetupForm({
               draft={statDraft}
               defaults={manualStatDefaults(baseline, presetRuleset)}
               onChange={setStatDraft}
+              source={baseline}
+              saveTraining={saveTraining}
+              onSaveTrainingChange={setSaveTraining}
               section={statsSection}
               onSectionChange={setStatsSection}
               notes={notesControl}

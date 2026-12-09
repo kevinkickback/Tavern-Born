@@ -1,4 +1,4 @@
-import { CaretRight, Plus, Trash } from '@phosphor-icons/react'
+import { CaretRight, Plus, Sparkle, Sword, Trash } from '@phosphor-icons/react'
 import { useId } from 'react'
 import { GameContent } from '@/components/editor/GameContent'
 import { Button } from '@/components/ui/button'
@@ -161,6 +161,7 @@ export function CompanionRulesEditor({
       <nav className="companion-inspector-rail" aria-label="Companion rules">
         {sections.map((group) => {
           const label = ruleLabel(group.section)
+          const GroupIcon = group.section === 'actions' ? Sword : Sparkle
           const atLimit = group.drafts.length >= MAX_COMPANION_RULES_PER_SECTION
           const options = companionRuleInsertOptions(edition, group.section)
           return (
@@ -170,6 +171,7 @@ export function CompanionRulesEditor({
               className="companion-rule-group"
             >
               <h4>
+                <GroupIcon aria-hidden />
                 {groupTitle(group.section)} <small>{group.rows.length}</small>
               </h4>
               <ul>
