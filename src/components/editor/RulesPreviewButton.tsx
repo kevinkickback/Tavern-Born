@@ -9,12 +9,14 @@ export function RulesPreviewButton({
   descriptor,
   dismissWithTrigger,
   label,
+  description,
 }: {
   children: ReactNode
   className?: string
   descriptor: RulesPreviewDescriptor
   dismissWithTrigger?: boolean
   label?: string
+  description?: string
 }) {
   const { cancelClose, dismissPreview, openPreview, pinPreview, scheduleClose } = useRulesPreview()
 
@@ -28,6 +30,7 @@ export function RulesPreviewButton({
       aria-haspopup="dialog"
       aria-expanded={false}
       aria-label={label}
+      aria-description={description}
       className={className}
       onMouseEnter={(event) => openPreview(descriptor, event.currentTarget)}
       onMouseMove={cancelClose}

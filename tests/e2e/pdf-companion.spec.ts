@@ -807,6 +807,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const sableCard = roster.getByRole('button', { name: 'Sable Familiar', exact: true })
   await expect(sableCard).toHaveAttribute('aria-pressed', 'true')
   await expect(sableCard).toHaveAccessibleDescription('Manually added companion')
+  const manualOriginIcon = await sableCard.locator('svg').innerHTML()
   await expect(sheet.getByText('Familiar', { exact: true })).toBeVisible()
   await expect(sheet.getByText('Dust Cloud', { exact: true })).toBeVisible()
   await expect(
@@ -835,11 +836,18 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const overviewCompanions = page.getByRole('tabpanel', { name: 'Companions', exact: true })
   await overviewLink.click()
   await companionOverviewTab.click()
-  await expect(
-    overviewCompanions.getByRole('button', { name: /Sable.*Beast Master/ }),
-  ).toBeVisible()
+  const earnedTag = overviewCompanions.getByRole('button', {
+    name: 'Sable, Primal Companion',
+    exact: true,
+  })
+  await expect(earnedTag).toHaveAccessibleDescription('Feature-granted companion')
+  await expect(earnedTag.locator('svg')).toBeVisible()
   await expect(overviewCompanions.getByRole('link')).toHaveCount(0)
-  await overviewCompanions.getByRole('button', { name: /Sable.*Manual.*Familiar/ }).hover()
+  await expect(overviewCompanions.getByText(/\bManual\b/)).toHaveCount(0)
+  const manualTag = overviewCompanions.getByRole('button', { name: 'Sable, Familiar', exact: true })
+  await expect(manualTag).toHaveAccessibleDescription('Manually added companion')
+  expect(await manualTag.locator('svg').innerHTML()).toBe(manualOriginIcon)
+  await manualTag.hover()
   const sablePreview = page.getByRole('dialog', { name: 'Sable preview', exact: true })
   await expect(sablePreview).toContainText('Flyby')
   await expect(page).toHaveURL(/\/build\/overview$/)
@@ -1344,7 +1352,10 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await detailsTabsLeft.click()
   await expect(detailsTabsLeft).toBeDisabled()
   await companionOverviewTab.click()
-  const previousCompanionTag = overviewCompanions.getByRole('button', { name: 'Beast of the Land' })
+  const previousCompanionTag = overviewCompanions.getByRole('button', {
+    name: 'Beast of the Land, Primal Companion',
+    exact: true,
+  })
   await expect(previousCompanionTag).toBeVisible()
   await page.setViewportSize({ width: 1440, height: 1040 })
   await manageCompanions.click()
@@ -1388,7 +1399,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(drakePreview).toBeHidden()
   await overviewLink.click()
   await companionOverviewTab.click()
-  await overviewCompanions.getByRole('button', { name: 'River Wren', exact: true }).hover()
+  await overviewCompanions
+    .getByRole('button', { name: 'River Wren, Familiar', exact: true })
+    .hover()
   const familiarPreview = page.getByRole('dialog', { name: 'River Wren preview', exact: true })
   await expect(familiarPreview).toContainText(travelerNotes)
   await expect(familiarPreview.getByRole('button', { name: 'Light', exact: true })).toHaveCount(0)
@@ -1988,6 +2001,23 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   await ensureStartupPromptResolved(page, sourcePath)
   await openRoster()
   await expect(page.getByRole('heading', { name: 'Snow Cairn', exact: true })).toBeVisible()
+  await page
+    .getByRole('complementary', { name: 'Editor navigation' })
+    .getByRole('link', { name: /^Overview\b/ })
+    .click()
+  await page
+    .getByRole('region', { name: 'Character Details', exact: true })
+    .getByRole('tab', { name: 'Companions', exact: true })
+    .click()
+  const overviewTag = page
+    .getByRole('tabpanel', { name: 'Companions', exact: true })
+    .getByRole('button', { name: 'Snow Cairn, Simulacrum', exact: true })
+  await expect(overviewTag).toHaveAccessibleDescription('Spell companion')
+  await overviewTag.press('Enter')
+  const overviewPreview = page.getByRole('dialog', { name: 'Snow Cairn preview', exact: true })
+  await expect(overviewPreview.getByRole('button', { name: 'Unpin tooltip' })).toBeFocused()
+  await expect(overviewPreview).toContainText('Sand Throw')
+  await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Character Sheet' }).click()
   await page.getByRole('link', { name: 'MorePurpleMoreBetter' }).click()
   await page.getByRole('button', { name: 'Optional pages', exact: true }).click()

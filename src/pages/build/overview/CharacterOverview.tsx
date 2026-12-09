@@ -14,6 +14,7 @@ import {
 } from '@phosphor-icons/react'
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useStore } from 'zustand'
+import { getCompanionOrigin, getCompanionOriginIcon } from '@/components/character/companionOrigin'
 import { PactWeaponControls } from '@/components/character/PactWeaponControls'
 import { GameContent } from '@/components/editor/GameContent'
 import { RulesPreviewButton } from '@/components/editor/RulesPreviewButton'
@@ -125,6 +126,7 @@ function OverviewRuleEntry({
   spell,
   lookup,
   dismissWithTrigger,
+  tag,
 }: {
   id: string
   name: string
@@ -135,8 +137,17 @@ function OverviewRuleEntry({
   spell?: Spell5e
   lookup: RecursiveLookup
   dismissWithTrigger?: boolean
+  tag?: { icon: Icon; subtitle: string; description: string }
 }) {
   const subtitle = [source, status].filter(Boolean).join(' · ')
+  const TagIcon = tag?.icon
+  const rowSubtitle = tag
+    ? tag.subtitle === name
+      ? undefined
+      : tag.subtitle
+    : showSource
+      ? subtitle
+      : undefined
   const descriptor = useMemo(
     () =>
       spell
@@ -155,17 +166,30 @@ function OverviewRuleEntry({
     [entry, id, lookup, name, spell, subtitle],
   )
   return (
-    <li className="overview-detail-item wrap-anywhere">
+    <li className={cn('overview-detail-item wrap-anywhere', TagIcon && 'pl-0 before:hidden')}>
       <RulesPreviewButton
         descriptor={descriptor}
         dismissWithTrigger={dismissWithTrigger}
-        label={showSource && subtitle ? `${name}, ${subtitle}` : undefined}
-        className="overview-rules-preview"
+        label={rowSubtitle ? `${name}, ${rowSubtitle}` : undefined}
+        description={tag?.description}
+        className={cn('overview-rules-preview', TagIcon && 'inline-flex items-start gap-1.5')}
       >
-        {name}
+        {TagIcon ? (
+          <>
+            <TagIcon className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
+            <span className="min-w-0">{name}</span>
+          </>
+        ) : (
+          name
+        )}
       </RulesPreviewButton>
-      {showSource && subtitle && (
-        <span className="block text-xs text-muted-foreground">{subtitle}</span>
+      {rowSubtitle && (
+        <span
+          className={cn('block text-xs text-muted-foreground', TagIcon && 'pl-5')}
+          aria-hidden={tag ? true : undefined}
+        >
+          {rowSubtitle}
+        </span>
       )}
     </li>
   )
@@ -1200,8 +1224,14 @@ function OverviewCompanionsPanel({
 }) {
   const lookup = useRecursiveLookup()
   const rows = useMemo(() => {
-    const duplicates = duplicateNames(companions)
-    return companions.map((companion) => {
+    const tagCounts = new Map<string, number>()
+    const taggedCompanions = companions.map((companion) => {
+      const origin = getCompanionOrigin(companion)
+      const tagKey = JSON.stringify([normalizeKey(companion.name), normalizeKey(origin.label)])
+      tagCounts.set(tagKey, (tagCounts.get(tagKey) ?? 0) + 1)
+      return { companion, origin, tagKey }
+    })
+    return taggedCompanions.map(({ companion, origin, tagKey }) => {
       const stats = getCharacterCompanionStats(companion, calculation)
       const { stat } = stats
       const { core, details } = getCompanionStatFacts(stats)
@@ -1256,16 +1286,22 @@ function OverviewCompanionsPanel({
           .replace(/\r?\n/g, '<br>')
         entries.push(`<p><strong>Notes.</strong> ${notes}</p>`)
       }
-      const origin =
-        companion.kind === 'manual'
-          ? `Manual · ${companion.manualCompanionType}`
-          : [companion.label, companion.source].filter(Boolean).join(' · ')
       const form = companion.baseName !== companion.name ? companion.baseName : undefined
+      const book =
+        companion.kind === 'manual'
+          ? (companion.custom.spellSetup?.spell.source ??
+            (companion.custom.preset || companion.custom.bestiary ? companion.source : undefined))
+          : companion.source
+      const source = [origin.label, book, form, stat?.subtitle].filter(Boolean).join(' · ')
       return {
         id: JSON.stringify(['companion', calculation.character.id, companion.id]),
         name: companion.name,
-        source: [origin, form, stat?.subtitle].filter(Boolean).join(' · '),
-        showSource: duplicates.has(normalizeKey(companion.name)),
+        source,
+        tag: {
+          icon: getCompanionOriginIcon(origin.manuallyAdded),
+          subtitle: (tagCounts.get(tagKey) ?? 0) > 1 ? source : origin.label,
+          description: origin.description,
+        },
         entries,
       }
     })
@@ -1273,13 +1309,13 @@ function OverviewCompanionsPanel({
 
   return (
     <ul className={DETAIL_GRID}>
-      {rows.map(({ id, name, source, showSource, entries }) => (
+      {rows.map(({ id, name, source, tag, entries }) => (
         <OverviewRuleEntry
           key={id}
           id={id}
           name={name}
           source={source}
-          showSource={showSource}
+          tag={tag}
           entry={entries}
           lookup={lookup}
           dismissWithTrigger

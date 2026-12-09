@@ -1,4 +1,4 @@
-import { PawPrint, PlusCircle } from '@phosphor-icons/react'
+import { getCompanionOriginIcon } from '@/components/character/companionOrigin'
 import { CardArtworkFade } from '@/components/ui/CardArtworkFade'
 import type { CompanionCover, CompanionCoverId } from '@/lib/schema/companionCoverIds'
 import type { PortraitTransform } from '@/types/character'
@@ -23,6 +23,7 @@ export function CompanionCardFrame({
   imageAlt?: string
   sourceUnavailable?: boolean
 }) {
+  const OriginIcon = getCompanionOriginIcon(manuallyAdded)
   return (
     <>
       {cover && (
@@ -50,7 +51,7 @@ export function CompanionCardFrame({
           {name}
         </span>
         <span className="companion-roster-card-source">
-          {manuallyAdded ? <PlusCircle aria-hidden /> : <PawPrint aria-hidden />}
+          <OriginIcon aria-hidden />
           <span aria-hidden={name === subtitle || undefined}>{subtitle}</span>
         </span>
         {sourceUnavailable && (

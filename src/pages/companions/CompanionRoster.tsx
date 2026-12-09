@@ -1,4 +1,5 @@
 import type { Ref } from 'react'
+import { getCompanionOrigin } from '@/components/character/companionOrigin'
 import { useCompanionMutations } from '@/hooks/character/useCompanionMutations'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { canRemoveCompanion } from '@/lib/character/commands/companionCommands'
@@ -58,11 +59,7 @@ export function CompanionRoster({
           />
         </li>
         {results.map((companion) => {
-          const manuallyAdded = companion.kind === 'manual' && !companion.custom.spellSetup
-          const subtitle =
-            companion.kind === 'manual'
-              ? (companion.custom.spellSetup?.spell.name ?? companion.manualCompanionType)
-              : companion.featureName
+          const origin = getCompanionOrigin(companion)
           const automatic = getDefaultCompanionCover(companion)
           const { cover, transform } = readCompanionCoverAssignment(
             getCompanionCoverAssignment(character, companion),
@@ -72,20 +69,14 @@ export function CompanionRoster({
               <button
                 type="button"
                 aria-pressed={companion.id === selectedId}
-                aria-description={
-                  manuallyAdded
-                    ? 'Manually added companion'
-                    : companion.kind === 'manual'
-                      ? 'Spell companion'
-                      : 'Feature-granted companion'
-                }
+                aria-description={origin.description}
                 className="companion-roster-card"
                 onClick={(event) => onSelect(companion.id, event.currentTarget)}
               >
                 <CompanionCardFrame
                   name={companion.name}
-                  subtitle={subtitle}
-                  manuallyAdded={manuallyAdded}
+                  subtitle={origin.label}
+                  manuallyAdded={origin.manuallyAdded}
                   cover={cover ?? automatic}
                   automatic={automatic}
                   transform={transform}
