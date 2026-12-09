@@ -313,6 +313,12 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const addName = setup.getByLabel('Name', { exact: true })
   await expect(addName).toHaveValue('')
   await addName.fill('Cinder')
+  const setupHeader = setup.locator('[data-slot="dialog-header"]')
+  const setupCaption = setupHeader.locator('[data-slot="companion-header-caption"]')
+  await expect(setupCaption).toHaveText('Cinder · Mount · Riding Horse')
+  const setupBanner = setupHeader.locator('[data-slot="companion-header-banner"]')
+  await expect(setupBanner).toBeVisible()
+  await expect(setupBanner.locator('img')).toHaveAttribute('src', /\/horse\.webp$/)
   await expect(presetStats.getByText('Armor Class').locator('..').locator('dd')).toHaveText('10')
   await expect(presetStats).toContainText('60 ft.')
   await expect(presetStats).not.toContainText(/Riding Horse|SRD/)
@@ -391,7 +397,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     animations: 'disabled',
   })
   await zoom.press('ArrowRight')
+  const typeHeaderHeight = await setupHeader.evaluate((element) => element.clientHeight)
   await nextStep('Stats', setup)
+  expect(await setupHeader.evaluate((element) => element.clientHeight)).toBe(typeHeaderHeight)
   await expect(setup.getByRole('combobox', { name: 'Size' })).toHaveText('Large')
   await expect(setup.getByRole('textbox', { name: 'Creature type' })).toHaveValue('beast')
   await expect(setup.getByRole('textbox', { name: 'Hit Dice' })).toHaveValue('2d10 + 2')
@@ -409,6 +417,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await back.click()
   await setup.getByRole('combobox', { name: 'Companion type' }).click()
   await page.getByRole('option', { name: 'Familiar', exact: true }).click()
+  await expect(setupCaption).toHaveText('Cinder · Familiar')
   await expect(preset).toHaveText('No preset')
   await preset.click()
   await page.getByRole('option', { name: 'Cat', exact: true }).click()
@@ -533,6 +542,8 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const previewCardBounds = await coverPreview.locator('../..').boundingBox()
   await nextStep('Stats', setup)
   await nextStep('Actions & Traits', setup)
+  expect(await setupHeader.evaluate((element) => element.clientHeight)).toBe(typeHeaderHeight)
+  await expect(setupBanner.locator('img')).toHaveAttribute('src', /^data:image\/jpeg;base64,/)
   const talonsTag = '{@atk mw} {@hit 3} to hit, reach 5 ft., one target. {@h}1 slashing damage.'
   await expect(
     setup
@@ -543,7 +554,18 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const dustCloud = setup.getByRole('group', { name: /^Custom action/ })
   await expect(dustCloud.getByRole('textbox', { name: 'Action name' })).toBeFocused()
   await dustCloud.getByRole('textbox', { name: 'Action name' }).fill('Dust Cloud')
-  await dustCloud.getByRole('textbox', { name: 'Description' }).fill('   ')
+  const livePreview = dustCloud.getByRole('region', { name: 'Rule preview' })
+  const dustDescription = dustCloud.getByRole('textbox', { name: 'Description' })
+  await expect(livePreview).toBeVisible()
+  await expect(
+    livePreview.getByText('The preview appears when you enter a description.'),
+  ).toBeVisible()
+  await dustDescription.fill('The target is {@condition blinded}.')
+  await expect(livePreview.getByRole('button', { name: 'blinded', exact: true })).toBeVisible()
+  await dustDescription.fill('   ')
+  await expect(
+    livePreview.getByText('The preview appears when you enter a description.'),
+  ).toBeVisible()
   await setup.getByRole('tab', { name: 'Traits', exact: true }).click()
   await setup.getByRole('button', { name: 'Create', exact: true }).click()
   await expect(setup.getByRole('tab', { name: 'Actions', exact: true })).toHaveAttribute(
@@ -615,7 +637,11 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await editManualSable.press('Enter')
   await expect(coverPicker.getByRole('heading', { name: 'Type', exact: true })).toHaveCount(0)
   await editName.fill('Pebble')
+  await expect(coverPicker.getByRole('heading', { name: 'Edit Pebble', exact: true })).toBeVisible()
   await editRole('Pet')
+  await expect(coverPicker.locator('[data-slot="companion-header-caption"]')).toHaveText(
+    'Pet · Owl',
+  )
   const editPreset = coverPicker.getByRole('combobox', { name: 'Preset' })
   await expect(editPreset).toHaveText('Owl')
   await editPreset.click()
@@ -738,6 +764,17 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const traitsPanel = rulesRail.getByRole('region', { name: 'Traits', exact: true })
   await expect(rulesRail.getByRole('combobox')).toHaveCount(0)
   const editedTalons = coverPicker.getByRole('group', { name: 'Preset action: Talons' })
+  const inheritedActionPreset = editedTalons.getByRole('combobox', { name: 'Action preset' })
+  await expect(inheritedActionPreset).toHaveText('Talons · Owl')
+  await inheritedActionPreset.click()
+  await page.getByRole('option', { name: 'Multiattack · Scout', exact: true }).click()
+  await expect(editedTalons.getByRole('textbox', { name: 'Action name' })).toHaveValue(
+    'Multiattack',
+  )
+  await expect(editedTalons.getByText('Edited from Owl preset', { exact: true })).toBeVisible()
+  await inheritedActionPreset.click()
+  await page.getByRole('option', { name: 'Talons · Owl', exact: true }).click()
+  await expect(editedTalons.getByRole('textbox', { name: 'Description' })).toHaveValue(talonsTag)
   await editedTalons.getByRole('textbox', { name: 'Action name' }).fill('Hooked Talons')
   await expect(editedTalons.getByText('Edited from Owl preset', { exact: true })).toBeVisible()
   await editedTalons.getByRole('button', { name: 'Restore preset', exact: true }).click()
@@ -751,6 +788,15 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(traitsTab).toHaveAttribute('aria-selected', 'true')
   await expect(actionsPanel).toBeHidden()
   await traitsPanel.getByRole('button', { name: /^Keen Hearing and Sight.*Owl preset/ }).click()
+  const inheritedTrait = coverPicker.getByRole('group', {
+    name: 'Preset trait: Keen Hearing and Sight',
+  })
+  await inheritedTrait.getByRole('combobox', { name: 'Trait preset' }).click()
+  await page.getByRole('option', { name: 'Pack Tactics · Wolf', exact: true }).click()
+  await expect(
+    inheritedTrait.getByRole('button', { name: 'incapacitated', exact: true }),
+  ).toBeVisible()
+  await inheritedTrait.getByRole('button', { name: 'Restore preset', exact: true }).click()
   await coverPicker
     .getByRole('button', { name: 'Remove Keen Hearing and Sight', exact: true })
     .click()
@@ -1200,8 +1246,12 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await editRole('NPC Companion')
   await expect(editPreset).toHaveText('Guard · 2024')
   await editPreset.click()
-  await expect(page.getByRole('option', { name: 'Guard · 2014', exact: true })).toBeVisible()
+  await page.getByRole('option', { name: 'Guard · 2014', exact: true }).click()
+  const legacyCaption = coverPicker.locator('[data-slot="companion-header-caption"]')
+  await expect(legacyCaption).toHaveText('NPC Companion · Guard · 2014')
+  await editPreset.click()
   await page.getByRole('option', { name: 'Guard · 2024', exact: true }).click()
+  await expect(legacyCaption).toHaveText('NPC Companion · Guard · 2024')
   await coverPicker.getByRole('button', { name: 'Traveler', exact: true }).click()
   await nextStep('Stats')
   await statSection('Defenses & notes').click()

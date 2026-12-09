@@ -149,13 +149,32 @@
     }
   }
 
-  .companion-dialog-banner,
-  .companion-dialog-banner-caption {
+  .companion-dialog-banner {
     display: none;
   }
 
+  .companion-dialog-banner-caption {
+    @apply min-h-5 max-w-xl truncate text-sm text-muted-foreground;
+  }
+
+  .companion-add-header[data-manual-wizard="true"] {
+    min-block-size: 4.25rem;
+
+    .companion-dialog-title-row {
+      @apply flex-nowrap;
+
+      h2 {
+        @apply min-w-0 truncate;
+      }
+
+      > span {
+        @apply shrink-0;
+      }
+    }
+  }
+
   @media (min-width: 1440px) and (min-height: 850px) {
-    .companion-add-header[data-cover-banner="true"] {
+    .companion-add-header[data-manual-wizard="true"] {
       @apply relative isolate;
       min-block-size: 7.5rem;
     }
@@ -168,10 +187,6 @@
         @apply size-full object-cover;
         object-position: center 24%;
       }
-    }
-
-    .companion-dialog-banner-caption {
-      @apply block max-w-xl truncate text-sm text-muted-foreground;
     }
   }
 
@@ -187,6 +202,10 @@
   .companion-inspector-body {
     @apply min-w-0 p-4 sm:p-6;
     container-type: inline-size;
+  }
+
+  .companion-stat-layout .companion-inspector-body > [data-companion-panel] {
+    @apply mx-auto max-w-[44rem];
   }
 
   .companion-inspector-overline {
@@ -353,8 +372,12 @@
     }
   }
 
-  .companion-rule-toolbar {
-    @apply shrink-0 pt-2;
+  .companion-rule-add {
+    @apply mt-2 min-h-11 shrink-0 border border-dashed border-border font-medium disabled:opacity-50;
+
+    > span {
+      @apply flex items-center gap-2;
+    }
   }
 
   .companion-rule-entry-fields {
@@ -386,7 +409,7 @@
   }
 
   .companion-rule-preview {
-    @apply space-y-2 border-s-2 border-primary bg-primary/10 p-4 text-sm wrap-anywhere;
+    @apply min-h-24 space-y-2 border-s-2 border-primary bg-primary/10 p-4 text-sm wrap-anywhere;
   }
 
   @media (min-width: 820px) {

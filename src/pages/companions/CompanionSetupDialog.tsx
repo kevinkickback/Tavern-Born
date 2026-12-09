@@ -230,6 +230,12 @@ function CompanionSetupForm({
       presets.unshift(getCompanionPreset(savedPreset))
     }
   }
+  const presetOptions = presets.map(({ id, creature }) => ({
+    id,
+    label: presets.some((option) => option.id !== id && option.creature.name === creature.name)
+      ? `${creature.name} · ${id.split(':')[0]}`
+      : creature.name,
+  }))
   const baseline = selectedPreset?.creature
   const currentSize = size ?? selectedPreset?.size ?? 'M'
   const presetRuleset = presetId
@@ -249,8 +255,15 @@ function CompanionSetupForm({
       : type
         ? `${MANUAL_COMPANION_TYPES[type]} · Manual`
         : 'Manual'
-  const bannerCover =
-    active === 'stats' || active === 'rules' ? (selectedCover ?? automatic) : undefined
+  const bannerCover = supportsManual ? (selectedCover ?? automatic) : undefined
+  const draftName = name.trim()
+  const headerDetails = [
+    companion ? undefined : draftName,
+    type && MANUAL_COMPANION_TYPES[type],
+    presetOptions.find(({ id }) => id === presetId)?.label,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
   function selectType(next: SelectableManualCompanionType) {
     setType(next)
@@ -440,7 +453,7 @@ function CompanionSetupForm({
     <>
       <DialogHeader
         className="companion-add-header"
-        data-cover-banner={bannerCover ? 'true' : undefined}
+        data-manual-wizard={supportsManual ? 'true' : undefined}
       >
         {bannerCover && (
           <span
@@ -457,17 +470,17 @@ function CompanionSetupForm({
         )}
         <div className="companion-dialog-title-row">
           <DialogTitle ref={titleRef} tabIndex={-1} className="wrap-anywhere outline-none">
-            {companion ? `Edit ${companion.name}` : 'Add companion'}
+            {companion
+              ? `Edit ${(supportsManual && draftName) || companion.name}`
+              : 'Add companion'}
           </DialogTitle>
           {(active === 'stats' || active === 'rules') && (
             <span aria-hidden="true">{steps[step - 1].label}</span>
           )}
         </div>
-        {bannerCover && (
-          <p className="companion-dialog-banner-caption">
-            {[name.trim() || companion?.baseName, subtitle, selectedPreset?.creature.name]
-              .filter(Boolean)
-              .join(' · ')}
+        {supportsManual && (
+          <p className="companion-dialog-banner-caption" data-slot="companion-header-caption">
+            {headerDetails}
           </p>
         )}
         <DialogDescription className="sr-only">
@@ -517,13 +530,9 @@ function CompanionSetupForm({
                               </SelectTrigger>
                               <SelectContent>
                                 <SelectItem value="none">No preset</SelectItem>
-                                {presets.map(({ id, creature }) => (
+                                {presetOptions.map(({ id, label }) => (
                                   <SelectItem key={id} value={id}>
-                                    {creature.name}
-                                    {presets.some(
-                                      (option) =>
-                                        option.id !== id && option.creature.name === creature.name,
-                                    ) && ` · ${id.split(':')[0]}`}
+                                    {label}
                                   </SelectItem>
                                 ))}
                               </SelectContent>

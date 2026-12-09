@@ -74,10 +74,24 @@ function ruleLabel(section: CompanionRuleSection) {
   return section === 'actions' ? 'Action' : 'Trait'
 }
 
+function sameRule(left: CompanionRuleEntry, right: CompanionRuleEntry) {
+  return left.name === right.name && left.description === right.description
+}
+
 function isEditedPresetRule(row: RuleRow) {
+  return row.original && !sameRule(row.entry, row.original)
+}
+
+function CompanionRulePreview({ entry }: { entry?: CompanionRuleEntry }) {
   return (
-    row.original &&
-    (row.entry.name !== row.original.name || row.entry.description !== row.original.description)
+    <section className="companion-rule-preview" aria-label="Rule preview">
+      <h5 className="companion-inspector-overline">Preview</h5>
+      {entry?.description.trim() ? (
+        <GameContent entry={{ type: 'item', name: entry.name, entries: [entry.description] }} />
+      ) : (
+        <p className="text-muted-foreground">The preview appears when you enter a description.</p>
+      )}
+    </section>
   )
 }
 
@@ -155,6 +169,23 @@ export function CompanionRulesEditor({
     } else group.onChangeDrafts(group.drafts.filter(({ key }) => key !== row.key))
   }
 
+  function applyRulePreset(
+    group: RuleGroup,
+    row: RuleRow,
+    option: ReturnType<typeof companionRuleInsertOptions>[number],
+  ) {
+    if (row.original) {
+      changeRule(group, row, option.entry)
+      return
+    }
+    const { key, creatureName, entry } = option
+    group.onChangeDrafts(
+      group.drafts.map((draft) =>
+        draft.key === row.key ? { ...draft, ...entry, copiedFrom: { key, creatureName } } : draft,
+      ),
+    )
+  }
+
   function removeRule(group: RuleGroup, row: RuleRow) {
     const index = rows.indexOf(row)
     const neighbor = rows[index + 1] ?? rows[index - 1]
@@ -208,18 +239,18 @@ export function CompanionRulesEditor({
               </li>
             ))}
           </ul>
-          <div className="companion-rule-toolbar">
-            <Button
-              type="button"
-              id={`${id}-add-${activeGroup.section}`}
-              size="sm"
-              variant="ghost"
-              disabled={activeGroup.drafts.length >= MAX_COMPANION_RULES_PER_SECTION}
-              onClick={() => addRule(activeGroup)}
-            >
+          <button
+            type="button"
+            id={`${id}-add-${activeGroup.section}`}
+            className="companion-inspector-nav companion-rule-nav companion-rule-add"
+            disabled={activeGroup.drafts.length >= MAX_COMPANION_RULES_PER_SECTION}
+            onClick={() => addRule(activeGroup)}
+          >
+            <span>
               <Plus aria-hidden /> Add {ruleLabel(activeGroup.section).toLowerCase()}
-            </Button>
-          </div>
+            </span>
+            <CaretRight aria-hidden />
+          </button>
         </section>
       </nav>
       {sections.map((group) => (
@@ -231,7 +262,10 @@ export function CompanionRulesEditor({
           className="companion-inspector-body"
         >
           {!group.rows.length && (
-            <p className="text-sm text-muted-foreground">No {group.section} yet.</p>
+            <div className="space-y-4">
+              <p className="text-sm text-muted-foreground">No {group.section} yet.</p>
+              <CompanionRulePreview />
+            </div>
           )}
           {group.rows.map((row) => {
             const label = ruleLabel(group.section)
@@ -239,10 +273,22 @@ export function CompanionRulesEditor({
             const original = row.original
             const title = row.entry.name.trim() || `New ${label.toLowerCase()}`
             const options =
-              active === row.key && row.isNew
+              active === row.key && (row.isNew || original)
                 ? companionRuleInsertOptions(edition, group.section)
                 : []
-            const selectedOption = options.find(({ key }) => key === row.copiedFrom?.key)
+            if (active === row.key && original) {
+              const duplicate = options.findIndex(({ entry }) => sameRule(original, entry))
+              if (duplicate >= 0) options.splice(duplicate, 1)
+              options.unshift({
+                key: 'original',
+                label: `${original.name} · ${creature?.name ?? 'Original preset'}`,
+                creatureName: creature?.name ?? '',
+                entry: original,
+              })
+            }
+            const selectedOption = options.find(({ key, entry }) =>
+              original ? sameRule(row.entry, entry) : key === row.copiedFrom?.key,
+            )
             return (
               <fieldset
                 hidden={active !== row.key}
@@ -291,18 +337,7 @@ export function CompanionRulesEditor({
                         </Button>
                       </div>
                     </header>
-                    {row.entry.description.trim() && (
-                      <section className="companion-rule-preview" aria-label="Rule preview">
-                        <h5 className="companion-inspector-overline">Preview</h5>
-                        <GameContent
-                          entry={{
-                            type: 'item',
-                            name: row.entry.name,
-                            entries: [row.entry.description],
-                          }}
-                        />
-                      </section>
-                    )}
+                    <CompanionRulePreview entry={row.entry} />
                   </>
                 )}
                 <div className={options.length ? 'companion-rule-entry-fields' : undefined}>
@@ -332,18 +367,7 @@ export function CompanionRulesEditor({
                         value={selectedOption?.key ?? ''}
                         onValueChange={(key) => {
                           const example = options.find((item) => item.key === key)
-                          if (example)
-                            group.onChangeDrafts(
-                              group.drafts.map((draft) =>
-                                draft.key === row.key
-                                  ? {
-                                      ...draft,
-                                      ...example.entry,
-                                      copiedFrom: { key, creatureName: example.creatureName },
-                                    }
-                                  : draft,
-                              ),
-                            )
+                          if (example) applyRulePreset(group, row, example)
                         }}
                       >
                         <SelectTrigger id={`${field}-preset`} className="w-full">
