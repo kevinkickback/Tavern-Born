@@ -35,6 +35,7 @@ export function getRangerCompanion(
     target: feature.target,
     name,
     source,
+    featureName: feature.name,
     className: current.owner.name,
     classSource: current.owner.source,
     subclassName: specialization.subclass.name,

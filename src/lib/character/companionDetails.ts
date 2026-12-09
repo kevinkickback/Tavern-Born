@@ -40,7 +40,7 @@ export function getCompanionRows(
   options?: { includeUnavailableAdoptions?: boolean },
 ) {
   return getCompanionSelectionStates(character, classes, catalogs, options).map((state) => {
-    const { selection, family, creature, classicRangerLevel } = state
+    const { selection, family, creature, classicRangerLevel, featureName } = state
     const option = selection.selected[0]
     const { id, profileId } = getChoiceCompanionIds(selection)
     const beastMaster =
@@ -56,6 +56,7 @@ export function getCompanionRows(
       profileId,
       beastMaster,
       label: selection.subclassName ?? selection.label,
+      featureName,
       baseName,
       name: details?.name ?? baseName,
       notes: details?.notes,
@@ -188,6 +189,7 @@ export function getCharacterCompanionRoster(
           target: `background|variant noble (retainers)|phb|${index + 1}`,
           name: `Retainer ${index + 1}`,
           source: 'PHB',
+          featureName: 'Retainers',
           className: 'Background',
           classSource: 'PHB',
           subclassName: 'Noble Retainers',
@@ -229,6 +231,7 @@ export function getCharacterCompanionRoster(
               target: 'infusion|artificer|tce|homunculus servant',
               name: infusion.name,
               source: 'TCE',
+              featureName: infusion.name,
               className: owner.name,
               classSource: owner.source,
               subclassName: 'Homunculus Servant Infusion',
@@ -251,6 +254,7 @@ export function getCharacterCompanionRoster(
       target,
       name: `Wild Companion (${reference?.name ?? defaultCreature.name})`,
       source: reference?.source ?? source,
+      featureName: 'Wild Companion',
       className: 'Druid',
       classSource,
       subclassName: 'Wild Companion',

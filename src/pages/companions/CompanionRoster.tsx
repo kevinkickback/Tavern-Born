@@ -11,10 +11,6 @@ import { RemoveCompanionCardButton } from './CustomCompanionForms'
 import { getDefaultCompanionCover, readCompanionCoverAssignment } from './companionCovers'
 import { WildCompanionForms } from './WildCompanionForm'
 
-function companionType(companion: RosterCompanion) {
-  return companion.kind === 'manual' ? companion.manualCompanionType : companion.label
-}
-
 export function CompanionRoster({
   character,
   calculation,
@@ -62,12 +58,11 @@ export function CompanionRoster({
           />
         </li>
         {results.map((companion) => {
-          const subtitle = [
-            companionType(companion),
-            companion.kind === 'manual' ? 'Manual' : companion.source,
-          ]
-            .filter(Boolean)
-            .join(' · ')
+          const manuallyAdded = companion.kind === 'manual' && !companion.custom.spellSetup
+          const subtitle =
+            companion.kind === 'manual'
+              ? (companion.custom.spellSetup?.spell.name ?? companion.manualCompanionType)
+              : companion.featureName
           const automatic = getDefaultCompanionCover(companion)
           const { cover, transform } = readCompanionCoverAssignment(
             getCompanionCoverAssignment(character, companion),
@@ -77,12 +72,20 @@ export function CompanionRoster({
               <button
                 type="button"
                 aria-pressed={companion.id === selectedId}
+                aria-description={
+                  manuallyAdded
+                    ? 'Manually added companion'
+                    : companion.kind === 'manual'
+                      ? 'Spell companion'
+                      : 'Feature-granted companion'
+                }
                 className="companion-roster-card"
                 onClick={(event) => onSelect(companion.id, event.currentTarget)}
               >
                 <CompanionCardFrame
                   name={companion.name}
                   subtitle={subtitle}
+                  manuallyAdded={manuallyAdded}
                   cover={cover ?? automatic}
                   automatic={automatic}
                   transform={transform}

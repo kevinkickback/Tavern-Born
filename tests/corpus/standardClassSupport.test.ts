@@ -511,6 +511,10 @@ test.skipIf(!hasCatalog).each(['2014', '2024'] as const)(
       )
       expect(projected.actions[0].damage).toMatch(/\+ 6/)
       if (name === 'Artificer') {
+        expect(roster.managed[0]).toMatchObject({
+          label: 'Battle Smith',
+          featureName: 'Steel Defender',
+        })
         const catalogs = primary.classChoiceFeatureCatalogs
         const defender = catalogs.creatures?.find(
           (row) => row.name === 'Steel Defender' && row.source === 'TCE',
@@ -529,7 +533,12 @@ test.skipIf(!hasCatalog).each(['2014', '2024'] as const)(
           duplicate,
         )
         expect(ambiguous.managed).toMatchObject([
-          { id: roster.managed[0].id, name: 'Steel Defender', creature: undefined },
+          {
+            id: roster.managed[0].id,
+            name: 'Steel Defender',
+            featureName: 'Steel Defender',
+            creature: undefined,
+          },
         ])
         expect(ambiguous.printable).toEqual([])
         expect(projected).toMatchObject({ maxHp: '107', armorClass: '17', hitDice: '20d8' })

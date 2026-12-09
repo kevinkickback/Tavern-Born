@@ -991,6 +991,7 @@ describe('characterSheetPdf', () => {
     }
     choose("Ranger's Companion", 'Wolf')
     const wolfChoice = getCompanionRows(character, data.classes, currentCatalogs)[0]!
+    expect(wolfChoice.featureName).toBe("Ranger's Companion")
     character = characterPersistenceSchema.parse({
       ...character,
       companionDetails: updateCompanionDetails(character.companionDetails, wolfChoice.id, {
@@ -1162,11 +1163,21 @@ describe('characterSheetPdf', () => {
       }),
     })
     const unavailableCatalog = { ...currentCatalogs, optionalClassFeatureSources: [] }
+    const earlierLabel = characterPersistenceSchema.parse({
+      ...named,
+      classChoiceSelections: named.classChoiceSelections?.map((selection) =>
+        selection.choiceId === landChoice.selection.choiceId
+          ? { ...selection, label: 'Beast Master · TCE' }
+          : selection,
+      ),
+    })
     expect(
-      getCompanionRows(named, data.classes, unavailableCatalog, {
+      getCompanionRows(earlierLabel, data.classes, unavailableCatalog, {
         includeUnavailableAdoptions: true,
       }),
-    ).toMatchObject([{ id: landChoice.id, name: 'Sable', creature: undefined }])
+    ).toMatchObject([
+      { id: landChoice.id, name: 'Sable', featureName: 'Primal Companion', creature: undefined },
+    ])
     expect(getCompanionRows(named, data.classes, currentCatalogs)[0]).toMatchObject({
       id: landChoice.id,
       name: 'Sable',

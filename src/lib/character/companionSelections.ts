@@ -56,6 +56,7 @@ const companionRules = (
   return {
     id: getNormalizedClassChoiceId(owner, label, gain),
     owner,
+    featureName: label,
     featureSource,
     target:
       `subclass-feature|${label}|${owner.name}|${subclassSource}|${owner.subclassName}|${subclassSource}|${gain}|${featureSource}`.toLowerCase(),
@@ -182,6 +183,7 @@ function getCurrentDeclaration(
 
 export interface CompanionSelectionState extends FeatureOptionSelectionState {
   companion: true
+  featureName: string
   creature?: Creature5e
   classicRangerLevel?: number
   family?: ReturnType<typeof getCompanionFamilyRules>
@@ -335,6 +337,12 @@ export function getCompanionSelectionStates(
         classData: cls,
         subclass,
         choice,
+        featureName:
+          declaration?.name ??
+          rule?.featureName ??
+          choice?.owner.featureName ??
+          choice?.label ??
+          (isRegisteredCompanionSelection(selection) ? 'Primal Companion' : selection.label),
         creature: familyCreature ?? (option ? exact[0] : undefined),
         family,
         classicRangerLevel:

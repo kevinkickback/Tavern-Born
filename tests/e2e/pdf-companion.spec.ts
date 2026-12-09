@@ -281,10 +281,15 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(rosterHeader.getByRole('button', { name: 'Add companion' })).toHaveCount(0)
   await expect(addCompanion).toBeVisible()
   await expect(roster.getByRole('button').first()).toHaveAccessibleName('Add companion')
-  const primalCard = roster.getByRole('button', { name: /Beast of the Land.*TCE/ })
+  const primalCard = roster.getByRole('button', {
+    name: 'Beast of the Land Primal Companion',
+    exact: true,
+  })
   await expect(primalCard.locator('img')).toHaveAttribute('src', /\/land\.webp$/)
   await page.getByRole('button', { name: 'Collapse details panel' }).click()
-  await expect(roster.getByRole('button', { name: /Beast of the Land.*TCE/ })).toBeVisible()
+  await expect(
+    roster.getByRole('button', { name: 'Beast of the Land Primal Companion', exact: true }),
+  ).toBeVisible()
   await page.getByRole('button', { name: 'Expand details panel' }).click()
   await addCompanion.click()
   const setup = page.getByRole('dialog', { name: 'Add companion' })
@@ -308,6 +313,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(companionType).toBeFocused()
   await expect(companionType).toHaveAttribute('aria-required', 'true')
   await expect(companionType).toHaveAccessibleDescription('Select a companion type.')
+  await expect(page.locator('[data-slot="tooltip-content"]')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await expect(addCompanion).toBeFocused()
   await addCompanion.press('Enter')
@@ -511,7 +517,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
       .locator(':scope > *')
       .evaluateAll((layers) => layers.map((layer) => getComputedStyle(layer).backgroundImage)),
   ).toEqual(characterGradients)
-  await expect(setup.getByText('Mount · Manual', { exact: true })).toBeVisible()
+  await expect(setup.locator('.companion-preview-card .companion-roster-card-source')).toHaveText(
+    'Mount',
+  )
   await zoom.press('ArrowRight')
   await expect(coverPreview).toHaveCSS('transform', 'matrix(1.05, 0, 0, 1.05, 0, 0)')
   await setup.getByRole('button', { name: 'Reset view' }).click()
@@ -796,16 +804,15 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(setup).toBeHidden()
   await expect(addCompanion).toBeFocused()
   await expect(roster).toBeVisible()
-  await expect(roster.getByRole('button', { name: /Sable.*Familiar.*Manual/ })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
+  const sableCard = roster.getByRole('button', { name: 'Sable Familiar', exact: true })
+  await expect(sableCard).toHaveAttribute('aria-pressed', 'true')
+  await expect(sableCard).toHaveAccessibleDescription('Manually added companion')
   await expect(sheet.getByText('Familiar', { exact: true })).toBeVisible()
   await expect(sheet.getByText('Dust Cloud', { exact: true })).toBeVisible()
   await expect(
     sheet.getByText('Armor class', { exact: true }).locator('..').locator('dd'),
   ).toHaveText('11')
-  const createdArt = roster.getByRole('button', { name: /Sable.*Familiar.*Manual/ }).locator('img')
+  const createdArt = sableCard.locator('img')
   await expect
     .poll(() => createdArt.evaluate((node) => node.style.transform))
     .toBe(previewTransform)
@@ -842,12 +849,12 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   })
   await page.keyboard.press('Escape')
   await manageCompanions.click()
-  await roster.getByRole('button', { name: /Sable.*Familiar.*Manual/ }).click()
+  await roster.getByRole('button', { name: 'Sable Familiar', exact: true }).click()
   await expect(sheet.getByText('Familiar', { exact: true })).toBeVisible()
   const editManualSable = roster
     .getByRole('listitem')
     .filter({
-      has: page.getByRole('button', { name: /^Sable.*Familiar.*Manual/ }),
+      has: page.getByRole('button', { name: 'Sable Familiar', exact: true }),
     })
     .getByRole('button', { name: 'Edit Sable', exact: true })
   await editManualSable.press('Enter')
@@ -1085,7 +1092,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   })
   await page.setViewportSize({ width: 1440, height: 1040 })
   await finishEdit('Pebble')
-  await expect(roster.getByRole('button', { name: /Pebble.*Pet.*Manual/ })).toBeVisible()
+  await expect(roster.getByRole('button', { name: 'Pebble Pet', exact: true })).toBeVisible()
   await expect(sheet.getByRole('heading', { name: 'Pebble', exact: true })).toBeVisible()
   await expect(sheet.getByText('Flyby', { exact: true })).toBeVisible()
   await expect(sheet.getByText('Watchful', { exact: true })).toBeVisible()
@@ -1169,7 +1176,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(roster.getByRole('searchbox')).toHaveCount(0)
   await expect(roster.getByRole('button', { name: 'List', exact: true })).toHaveCount(0)
   await expect(page.getByRole('combobox', { name: 'Sort companions' })).toHaveCount(0)
-  const pebbleCard = roster.getByRole('button', { name: /Pebble.*Pet.*Manual/ })
+  const pebbleCard = roster.getByRole('button', { name: 'Pebble Pet', exact: true })
   await expect(pebbleCard.locator('img')).toHaveAttribute('src', savedAssignment.cover)
   await expect
     .poll(() => pebbleCard.locator('img').evaluate((node) => node.style.transform))
@@ -1297,7 +1304,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await page.getByRole('tab', { name: 'Roster', exact: true }).click()
   await expect(roster).toBeVisible()
   await expect(addCompanion).toBeVisible()
-  await roster.getByRole('button', { name: /Pebble.*Pet.*Manual/ }).press('Enter')
+  await roster.getByRole('button', { name: 'Pebble Pet', exact: true }).press('Enter')
   await expect(sheet.getByRole('heading', { name: 'Pebble', exact: true })).toBeFocused()
   await page.getByRole('tab', { name: 'Roster', exact: true }).click()
   const deletePebble = roster.getByRole('button', { name: 'Delete Pebble', exact: true })
@@ -1308,7 +1315,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(deletePebble).toBeFocused()
   await deletePebble.press('Enter')
   await removeDialog.getByRole('button', { name: 'Remove companion' }).click()
-  await expect(roster.getByRole('button', { name: /^Sable.*Beast Master/ })).toBeVisible()
+  await expect(
+    roster.getByRole('button', { name: 'Sable Primal Companion', exact: true }),
+  ).toBeVisible()
   await expect(addCompanion).toBeFocused()
   await editCard('Sable').press('Enter')
   await editName.clear()
@@ -1343,9 +1352,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const removeEarned = page.getByRole('alertdialog', { name: 'Remove Beast of the Land?' })
   await expect(removeEarned).toContainText('dependent choices')
   await removeEarned.getByRole('button', { name: 'Remove companion', exact: true }).click()
-  await expect(roster.getByRole('button', { name: /Beast of the Land.*Beast Master/ })).toHaveCount(
-    0,
-  )
+  await expect(
+    roster.getByRole('button', { name: 'Beast of the Land Primal Companion', exact: true }),
+  ).toHaveCount(0)
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect
     .poll(async () => (await savedCharacter())?.classChoiceSelections ?? [])
@@ -1386,11 +1395,12 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await manageCompanions.click()
   const drakeHeading = sheet.getByRole('heading', { name: 'Drake Companion', exact: true })
   await expect(drakeHeading).toBeVisible()
-  const drakeCard = roster.getByRole('button', { name: /Drake Companion.*FTD/ })
-  const familiarCard = roster.getByRole('button', { name: /River Wren.*Familiar.*Manual/ })
+  const drakeCard = roster.getByRole('button', { name: 'Drake Companion', exact: true })
+  const familiarCard = roster.getByRole('button', { name: 'River Wren Familiar', exact: true })
+  await expect(drakeCard.locator('.companion-roster-card-source')).toHaveText('Drake Companion')
   await expect(drakeCard.locator('img')).toHaveAttribute('src', /\/drake\.webp$/)
   await expect(familiarCard.locator('img')).toHaveCount(0)
-  const legacyCard = roster.getByRole('button', { name: /Ash.*Companion.*Manual/ })
+  const legacyCard = roster.getByRole('button', { name: 'Ash Companion', exact: true })
   await expect(legacyCard.locator('img')).toHaveAttribute('src', /\/human\.webp$/)
   await expect(legacyCard.locator('[data-slot="card-artwork-fade"]')).toHaveCSS(
     'transform',
@@ -1543,7 +1553,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await nextStep('Actions & Traits')
   await finishEdit('Ash')
   await expect(sheet.getByText('Travels quietly.')).toBeVisible()
-  const npcCard = roster.getByRole('button', { name: /Ash.*NPC Companion.*Manual/ })
+  const npcCard = roster.getByRole('button', { name: 'Ash NPC Companion', exact: true })
   await expect(npcCard.locator('img')).toHaveAttribute('src', /\/human\.webp$/)
   await expect(npcCard.locator('img')).toHaveCSS('transform', 'matrix(1.25, 0, 0, 1.25, 0, 0)')
   await expect(sheet).toContainText('Spear')
@@ -1935,6 +1945,12 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   await expect(setup.getByLabel('Strength save', { exact: true })).toHaveText(/\+8$/)
   await setup.getByRole('button', { name: 'Next', exact: true }).click()
   await setup.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(
+    page.getByRole('list', { name: 'Companion roster' }).getByRole('button', {
+      name: 'Snow Cairn Simulacrum',
+      exact: true,
+    }),
+  ).toHaveAccessibleDescription('Spell companion')
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Save character', exact: true })).toBeDisabled()
   const rows = (await readPersistedCharacters(page)).map((row) =>

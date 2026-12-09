@@ -8,6 +8,7 @@ import { DEFAULT_COMPANION_COVER_TRANSFORM } from './companionCovers'
 export function CompanionCoverPreview({
   name,
   subtitle,
+  manuallyAdded,
   cover,
   automatic,
   transform,
@@ -16,6 +17,7 @@ export function CompanionCoverPreview({
 }: {
   name: string
   subtitle: string
+  manuallyAdded: boolean
   cover?: CompanionCover
   automatic?: CompanionCoverId
   transform: PortraitTransform
@@ -29,6 +31,7 @@ export function CompanionCoverPreview({
         <CompanionCardFrame
           name={name}
           subtitle={subtitle}
+          manuallyAdded={manuallyAdded}
           cover={effectiveCover}
           automatic={automatic}
           transform={transform}

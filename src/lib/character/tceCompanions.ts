@@ -178,6 +178,7 @@ export function getSubclassCompanions(
       target,
       name: creatureName,
       source: creatureSource,
+      featureName: grant.feature.name,
       featureSource: source,
       startingTemporaryHp:
         feature === 'Accursed Specter' || feature === 'Hound of Ill Omen'

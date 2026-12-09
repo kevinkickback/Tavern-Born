@@ -473,10 +473,8 @@ function CompanionSetupForm({
   const exampleRuleset = earnedRuleset || rulesBasis
   const subtitle =
     companion && companion.kind !== 'manual'
-      ? [companion.label, companion.source].filter(Boolean).join(' · ')
-      : type
-        ? `${MANUAL_COMPANION_TYPES[type]} · Manual`
-        : 'Manual'
+      ? companion.featureName
+      : (spellSetup?.spell.name ?? MANUAL_COMPANION_TYPES[type ?? 'custom'])
   const bannerCover = supportsEditor ? (selectedCover ?? automatic) : undefined
   const draftName = name.trim()
   const presetName = selectedPreset?.creature.name
@@ -1199,6 +1197,7 @@ function CompanionSetupForm({
                       <CompanionCoverPreview
                         name={previewName}
                         subtitle={subtitle}
+                        manuallyAdded={supportsManual && !fromSpell}
                         cover={selectedCover}
                         automatic={automatic}
                         transform={transform}
