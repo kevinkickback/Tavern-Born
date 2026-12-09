@@ -1,7 +1,7 @@
 import type { Ref } from 'react'
 import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
-import { useCompanionRuleLookup, useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { asObject } from '@/lib/5etools/parsers/shared'
 import type { RosterCompanion } from '@/lib/character/companionDetails'
 import {
@@ -58,7 +58,7 @@ function CompanionEquipment({ stats }: { stats: CompanionStats }) {
 }
 
 function CompanionRuleSections({ sections }: { sections: RuleSections }) {
-  const recursiveLookup = useCompanionRuleLookup()
+  const recursiveLookup = useRecursiveLookup()
   return sections.map((section) => (
     <section key={section.id} className="space-y-1.5 border-t border-border pt-3">
       <h3 className="text-lg font-semibold">{section.title}</h3>

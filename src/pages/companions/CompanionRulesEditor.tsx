@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
-import { useCompanionRuleLookup, useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
 import { scaleClassicCompanionEntries } from '@/lib/calculations/classicCompanion'
 import {
   type CompanionRuleSection,
@@ -147,7 +147,7 @@ function RuleTagHelp({
         <p>Click an example to insert it at the cursor and edit its value as needed.</p>
         <p>
           References use <code>name|source|display text</code>. Use <code>name||display text</code>{' '}
-          to keep the default source. Spell previews use the referenced printing when it is loaded.
+          to keep the default source. Previews use the referenced printing when it is loaded.
         </p>
         <ul>
           {examples.map(([label, syntax]) => (
@@ -172,7 +172,6 @@ function CompanionRulePreview({
   owner?: CompanionOwnerRules
   classic?: boolean
 }) {
-  const recursiveLookup = useCompanionRuleLookup()
   const paragraphs = entry?.description.split(/\n\s*\n/u) ?? []
   const raw = entry && {
     type: 'item',
@@ -189,10 +188,7 @@ function CompanionRulePreview({
     >
       <h5 className="companion-inspector-overline">Preview</h5>
       {entry?.description.trim() ? (
-        <GameContent
-          entry={owner ? resolveCompanionOwnerRule(raw, owner) : raw}
-          recursiveLookup={recursiveLookup}
-        />
+        <GameContent entry={owner ? resolveCompanionOwnerRule(raw, owner) : raw} />
       ) : (
         <p className="text-muted-foreground">The preview appears when you enter a description.</p>
       )}

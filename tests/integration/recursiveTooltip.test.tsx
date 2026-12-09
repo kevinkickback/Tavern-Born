@@ -4,12 +4,18 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { GameContent } from '@/components/editor/GameContent'
 import { RenderedEntryWithTooltip } from '@/components/editor/RenderedEntryWithTooltip'
 import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
+import { getRulesPreviewDescriptor } from '@/components/editor/rulesPreviewReferences'
 import { parseConditions, parseTrapHazards } from '@/lib/5etools/parsers'
 import { buildRecursiveLookup } from '@/lib/renderer/recursiveTooltip'
 import { SpellNameTooltip } from '@/pages/spells/components/SpellNameTooltip'
+import {
+  CharacterEditingContext,
+  createCharacterEditingDraft,
+} from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
 import type { Spell5e } from '@/types/5etools'
-import { makeGameDataFixture } from '../fixtures/gameDataFixtures'
+import { makeCharacterFixture } from '../fixtures/characterFixtures'
+import { makeGameDataFixture, makeSpellFixture } from '../fixtures/gameDataFixtures'
 
 function renderWithManager(ui: React.ReactNode) {
   return render(<RulesPreviewManager>{ui}</RulesPreviewManager>)
@@ -60,6 +66,80 @@ describe('rules previews', () => {
 
     expect(screen.getByRole('dialog', { name: 'Prone preview' }).textContent).toContain(
       'Canonical preview text.',
+    )
+  })
+
+  test('opens exact loaded feat and nested spell printings outside a revised character’s sources', async () => {
+    const character = createCharacterEditingDraft(
+      makeCharacterFixture({ originSystem: '2024', allowedSources: ['XPHB'] }),
+    )
+    useGameDataStore.setState({
+      gameData: makeGameDataFixture({
+        feats: [
+          { name: 'Alert', source: 'PHB', entries: ['Classic detail. See {@spell light}.'] },
+          { name: 'Alert', source: 'XPHB', entries: ['Revised detail.'] },
+        ],
+        spells: [
+          makeSpellFixture({ name: 'Light', source: 'PHB', entries: ['Classic light.'] }),
+          makeSpellFixture({ name: 'Light', source: 'XPHB', entries: ['Revised light.'] }),
+        ],
+      }),
+    })
+    renderWithManager(
+      <CharacterEditingContext.Provider value={character}>
+        <GameContent entry="Read {@feat Alert| |2014 Alert}." />
+      </CharacterEditingContext.Provider>,
+    )
+
+    fireEvent.mouseMove(screen.getByRole('button', { name: '2014 Alert' }))
+    const alert = await screen.findByRole('dialog', { name: 'Alert preview' })
+    expect(alert.textContent).toContain('Feat • PHB')
+    expect(alert.textContent).toContain('Classic detail.')
+    fireEvent.mouseMove(within(alert).getByRole('button', { name: 'light' }))
+    const light = await screen.findByRole('dialog', { name: 'Light preview' })
+    expect(light.textContent).toContain('Casting Time:')
+    expect(light.textContent).toContain('Classic light.')
+  })
+
+  test('keeps class feature level in the preview identity for explicit caller lookups', () => {
+    const extraAttack = {
+      name: 'Extra Attack',
+      source: 'PHB',
+      className: 'Fighter',
+      classSource: 'PHB',
+    }
+    const fifthLevel = { ...extraAttack, level: 5, entries: ['The fifth-level feature.'] }
+    const eleventhLevel = { ...extraAttack, level: 11, entries: ['The eleventh-level feature.'] }
+    useGameDataStore.setState({
+      gameData: makeGameDataFixture({
+        classFeatures: [fifthLevel, eleventhLevel],
+      }),
+    })
+    const scopedLookup = buildRecursiveLookup({ classFeatures: [fifthLevel] })
+    renderWithManager(
+      <GameContent
+        recursiveLookup={scopedLookup}
+        entry="{@classFeature Extra Attack|Fighter||5||Level 5}, {@classFeature Extra Attack|Fighter||11||Level 11}, or {@classFeature Extra Attack|Fighter||bad||Bad level}."
+      />,
+    )
+
+    const levelFiveTag = screen.getByRole('button', { name: 'Level 5' })
+    const levelElevenTag = screen.getByRole('button', { name: 'Level 11' })
+    const levelFivePreview = getRulesPreviewDescriptor(levelFiveTag, scopedLookup)
+    const levelElevenPreview = getRulesPreviewDescriptor(levelElevenTag, scopedLookup)
+    expect(levelFivePreview?.recursiveLookup).toBe(levelElevenPreview?.recursiveLookup)
+
+    fireEvent.mouseMove(levelFiveTag)
+    expect(screen.getByRole('dialog', { name: 'Extra Attack preview' }).textContent).toContain(
+      'The fifth-level feature.',
+    )
+    fireEvent.mouseMove(levelElevenTag)
+    expect(screen.getByRole('dialog', { name: 'Extra Attack preview' }).textContent).toContain(
+      'The eleventh-level feature.',
+    )
+    fireEvent.mouseMove(screen.getByRole('button', { name: 'Bad level' }))
+    expect(screen.getByRole('dialog', { name: 'Extra Attack preview' }).textContent).toContain(
+      'No description available.',
     )
   })
 
