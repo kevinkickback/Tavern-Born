@@ -78,7 +78,7 @@ export function getCompanionRows(
   })
 }
 
-export function getManualCompanionRuleset(origin: OriginSystem, override?: OriginSystem) {
+function getManualCompanionRuleset(origin: OriginSystem, override?: OriginSystem) {
   return origin === '2014' ? '2014' : (override ?? origin)
 }
 

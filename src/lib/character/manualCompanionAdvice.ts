@@ -1,4 +1,5 @@
 import { getCreatureChallengeRatingValue } from '@/lib/5etools/creatureStatBlock'
+import { buildSuppressedKeys } from '@/lib/5etools/reprints'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getItemTypeCodes } from '@/lib/calculations/itemClassification'
 import {
@@ -7,6 +8,7 @@ import {
   RACE_SIZE_LABELS,
 } from '@/lib/calculations/raceUtils'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
+import { getSourceCompatibility } from '@/lib/sourceCompatibility'
 import type { Creature5e } from '@/types/5etools'
 import type { CharacterCustomCompanion, OriginSystem, RaceSize } from '@/types/character'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
@@ -131,11 +133,31 @@ export function getAdvisedCompanionStatBlocks(
     }
   }
 
-  return options.map((option) => {
-    const creature = option.preset
+  const choices = options.map((option) => ({
+    option,
+    creature: option.preset
       ? getCompanionPreset(option.preset).creature
-      : resolveCompanionCreature(option.bestiary, catalogs?.creatures)
+      : resolveCompanionCreature(option.bestiary, catalogs?.creatures),
+  }))
+  const replacedByRevisedManual =
+    edition === '2024'
+      ? buildSuppressedKeys(
+          choices.flatMap(({ option, creature }) =>
+            creature && (!option.preset || !resolveCompanionCreature(creature, catalogs?.creatures))
+              ? [creature]
+              : [],
+          ),
+          new Set(['XMM']),
+        )
+      : undefined
+
+  return choices.map(({ option, creature }) => {
     if (!creature) return { ...option, recommended: true }
+    const matchesEdition = option.preset
+      ? option.preset.startsWith(`${edition}:`)
+      : edition === '2014'
+        ? getSourceCompatibility(creature.source, edition).compatible
+        : !replacedByRevisedManual?.has(`${creature.name.trim()}|${creature.source.trim()}`)
     if (type === 'mount') {
       const savedSize = sizeOverrides?.[option.value]?.size
       const fit = getMountSizeFit(rider, savedSize ? [savedSize] : (creature.size ?? []))
@@ -144,7 +166,7 @@ export function getAdvisedCompanionStatBlocks(
         steedSpells.some((spell) => isDeclaredCompanionForm(spell, creature))
       return {
         ...option,
-        recommended: conventional && fit !== 'too-small',
+        recommended: matchesEdition && conventional && fit !== 'too-small',
         hint:
           fit === 'size-choice'
             ? 'Choose a larger size'
@@ -167,6 +189,6 @@ export function getAdvisedCompanionStatBlocks(
           : type === 'follower' || type === 'hireling'
             ? creatureType === 'humanoid'
             : true
-    return { ...option, recommended: recommended === true }
+    return { ...option, recommended: matchesEdition && recommended === true }
   })
 }

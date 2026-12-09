@@ -43,7 +43,6 @@ import {
 import {
   getCompanionCoverAssignment,
   getManualCompanionRow,
-  getManualCompanionRuleset,
   type RosterCompanion,
 } from '@/lib/character/companionDetails'
 import { getCompanionPreset } from '@/lib/character/companionPresets'
@@ -102,7 +101,6 @@ import type {
   Character,
   CharacterCustomCompanion,
   CompanionRuleEntry,
-  OriginSystem,
   RaceSize,
 } from '@/types/character'
 import { CompanionCoverOptions } from './CompanionCoverPicker'
@@ -277,9 +275,6 @@ function CompanionSetupForm({
   const [type, setType] = useState(manual?.companionType)
   const [statBlockFilter, setStatBlockFilter] = useState('recommended')
   const [size, setSize] = useState(manual?.size ?? savedOverrides?.size)
-  const [basis, setBasis] = useState<OriginSystem | undefined>(
-    manual?.rulesBasis ?? manual?.statistics?.ruleset,
-  )
   const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
   const creatures = catalogs?.creatures
   const spellBestiaryOptions = useMemo(
@@ -373,10 +368,7 @@ function CompanionSetupForm({
   const selectedCover = cover ?? galleryDefault
   const steps = supportsEditor ? [typeStep, statsStep, rulesStep] : [typeStep]
   const active = steps[step - 1].id
-  const showRuleset = supportsManual && !fromSpell && character.originSystem === '2024'
-  const rulesBasis = fromSpell
-    ? (basis ?? character.originSystem)
-    : getManualCompanionRuleset(character.originSystem, basis)
+  const originSystem = character.originSystem
   const recommendationRole = getSelectableManualCompanionType(type)
   const statBlockKey = manualCompanionFormKey(presetId, bestiary)
   const statBlockOptions = useMemo(
@@ -385,14 +377,14 @@ function CompanionSetupForm({
         ? getAdvisedCompanionStatBlocks(
             getManualCompanionStatBlockOptions(
               creatures,
-              rulesBasis,
+              originSystem,
               [presetId, manual?.preset].filter((id) => id !== undefined),
               formEdits,
             ),
             {
               type: recommendationRole,
               rider: riderSize,
-              edition: rulesBasis,
+              edition: originSystem,
               catalogs,
               sizeOverrides:
                 size === undefined ? formEdits : { ...formEdits, [statBlockKey]: { size } },
@@ -403,7 +395,7 @@ function CompanionSetupForm({
       supportsManual,
       fromSpell,
       creatures,
-      rulesBasis,
+      originSystem,
       presetId,
       manual?.preset,
       formEdits,
@@ -415,7 +407,7 @@ function CompanionSetupForm({
     ],
   )
   const listedStatBlocks =
-    statBlockFilter === 'all'
+    !recommendationRole || statBlockFilter === 'all'
       ? statBlockOptions
       : statBlockOptions.filter((option) => option.recommended)
   const selectedPreset = presetId ? getCompanionPreset(presetId) : undefined
@@ -475,7 +467,9 @@ function CompanionSetupForm({
       : ['XPHB', 'EFA', 'AU', 'RHW'].includes(earnedProfile.featureSource ?? '')
         ? '2024'
         : character.originSystem)
-  const exampleRuleset = earnedRuleset || rulesBasis
+  const exampleRuleset =
+    earnedRuleset ||
+    (fromSpell ? (manual?.rulesBasis ?? manual?.statistics?.ruleset ?? originSystem) : originSystem)
   const subtitle =
     companion && companion.kind !== 'manual'
       ? companion.featureName
@@ -536,14 +530,9 @@ function CompanionSetupForm({
       spellSetup,
       snapshot: subjectSnapshot,
       snapshotCharacterId,
-      rulesBasis: basis,
+      rulesBasis: manual?.rulesBasis,
       formEdits: Object.keys(formEdits).length ? formEdits : undefined,
-      ...readManualStatDraft(
-        { ...statDraft, ruleset: undefined },
-        formSheet?.statistics,
-        saveTraining,
-        scaling,
-      ),
+      ...readManualStatDraft(statDraft, formSheet?.statistics, saveTraining, scaling),
       rules: readRuleEdits(),
     }
   }
@@ -821,42 +810,18 @@ function CompanionSetupForm({
               <div className="companion-add-main">
                 {supportsEditor && (
                   <div className="shrink-0 space-y-4">
-                    <div className={showRuleset ? 'grid grid-cols-2 gap-3' : undefined}>
-                      <div className="min-w-0 space-y-2">
-                        <Label htmlFor={`${id}-name`}>Name</Label>
-                        <Input
-                          data-active-step-heading
-                          id={`${id}-name`}
-                          required={supportsManual}
-                          maxLength={COMPANION_NAME_MAX_LENGTH}
-                          placeholder={earnedProfile?.baseName}
-                          value={name}
-                          onChange={(event) => setName(event.target.value)}
-                          {...fieldError(`${id}-name`)}
-                        />
-                      </div>
-                      {showRuleset && (
-                        <div className="min-w-0 space-y-2">
-                          <Label htmlFor={`${id}-ruleset`}>Ruleset</Label>
-                          <Select
-                            value={rulesBasis}
-                            onValueChange={(value) => {
-                              if (value === '2014' || value === '2024') setBasis(value)
-                            }}
-                          >
-                            <SelectTrigger
-                              id={`${id}-ruleset`}
-                              className="w-full *:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:truncate"
-                            >
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="2014">2014</SelectItem>
-                              <SelectItem value="2024">2024</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      )}
+                    <div className="min-w-0 space-y-2">
+                      <Label htmlFor={`${id}-name`}>Name</Label>
+                      <Input
+                        data-active-step-heading
+                        id={`${id}-name`}
+                        required={supportsManual}
+                        maxLength={COMPANION_NAME_MAX_LENGTH}
+                        placeholder={earnedProfile?.baseName}
+                        value={name}
+                        onChange={(event) => setName(event.target.value)}
+                        {...fieldError(`${id}-name`)}
+                      />
                     </div>
                     {supportsManual && fromSpell && (
                       <div className="grid grid-cols-2 gap-3">

@@ -1596,13 +1596,24 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(sheet.getByRole('heading', { name: 'River Wren', exact: true })).toHaveCount(0)
 })
 
-test('scrolls a long recommended preset list on first open and offers Ruleset for revised characters', async ({
+test('scrolls revised companion presets on first open and preserves a saved legacy printing', async ({
   page,
 }) => {
+  const previous = {
+    id: '255acb48-e1a2-4346-8e8b-81b56f6d5606',
+    name: 'Captain Finch',
+    companionType: 'follower',
+    size: 'M',
+    bestiary: { name: 'Pirate Captain', source: 'GoS' },
+    rulesBasis: '2014',
+    statistics: { ruleset: '2014', currentHp: 19 },
+    maxHp: 31,
+  } as const
   const character = makeCharacterFixture({
     name: 'Revised companion keeper',
     originSystem: '2024',
-    allowedSources: ['XPHB', 'XMM'],
+    allowedSources: ['XPHB', 'GoS', 'MPMM'],
+    customCompanions: [previous],
   })
   const sourcePath = 'e2e-companion-preset-scroll'
   await page.goto('/')
@@ -1610,13 +1621,18 @@ test('scrolls a long recommended preset list on first open and offers Ruleset fo
     sourcePath,
     characters: [character],
     gameData: makeGameDataFixture({
-      creatures: Array.from({ length: 220 }, (_, index) => ({
-        name: `Test Beast ${String(index).padStart(3, '0')}`,
-        source: 'XMM',
-        type: 'beast',
-        size: ['T'],
-        cr: '0',
-      })),
+      creatures: [
+        ...Array.from({ length: 220 }, (_, index) => ({
+          name: `Test Beast ${String(index).padStart(3, '0')}`,
+          source: 'XMM',
+          type: 'beast',
+          size: ['T'],
+          cr: '0',
+        })),
+        { ...previous.bestiary, type: 'humanoid', reprintedAs: ['Pirate Captain|XMM'] },
+        { name: 'Pirate Captain', source: 'XMM', type: 'humanoid' },
+        { name: 'Abjurer Wizard', source: 'MPMM', type: 'humanoid' },
+      ],
     }),
   })
   await page.reload()
@@ -1626,23 +1642,7 @@ test('scrolls a long recommended preset list on first open and offers Ruleset fo
   await page.getByRole('link', { name: 'Companions', exact: true }).click()
   await page.getByRole('button', { name: 'Add companion', exact: true }).click()
   const setup = page.getByRole('dialog', { name: 'Add companion' })
-  const ruleset = setup.getByRole('combobox', { name: 'Ruleset' })
-  await expect(ruleset).toHaveText('2024')
-  const nameBox = await setup.getByRole('textbox', { name: 'Name', exact: true }).boundingBox()
-  const rulesetBox = await ruleset.boundingBox()
-  expect(rulesetBox?.y).toBe(nameBox?.y)
-  expect(rulesetBox?.x).toBeGreaterThan(nameBox?.x ?? Infinity)
-  await page.setViewportSize({ width: 780, height: 900 })
-  await expect
-    .poll(() =>
-      ruleset.evaluate(
-        (node) =>
-          node.getBoundingClientRect().right <=
-          node.parentElement!.getBoundingClientRect().right + 1,
-      ),
-    )
-    .toBe(true)
-  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect(setup.getByRole('combobox', { name: 'Ruleset' })).toHaveCount(0)
 
   await setup.getByRole('button', { name: 'About companion type' }).hover()
   await expect(page.getByRole('tooltip')).toContainText('Steel Defender')
@@ -1651,9 +1651,6 @@ test('scrolls a long recommended preset list on first open and offers Ruleset fo
   await expect(presetHelp).toHaveAccessibleDescription(
     'Presets fill in a creature’s stats, traits, and actions.',
   )
-  await ruleset.click()
-  await expect(page.getByRole('option')).toHaveText(['2014', '2024'])
-  await page.getByRole('option', { name: '2014', exact: true }).click()
   await setup.getByRole('combobox', { name: 'Companion type' }).click()
   await page.getByRole('option', { name: 'Pet', exact: true }).click()
   const preset = setup.getByRole('button', { name: 'Preset', exact: true })
@@ -1681,18 +1678,50 @@ test('scrolls a long recommended preset list on first open and offers Ruleset fo
 
   const search = page.getByRole('combobox', { name: 'Search presets' })
   await search.press('ArrowUp')
-  await expect(list.getByRole('option', { name: 'Wolf · SRD 5.1', exact: true })).toBeInViewport()
+  await expect(list.getByRole('option', { name: 'Wolf · SRD 5.2.1', exact: true })).toBeInViewport()
   await search.press('Enter')
-  await expect(preset).toHaveText('Wolf · SRD 5.1')
-  await preset.click()
-  await search.fill('Cat')
-  await expect(list.getByRole('option', { name: 'Cat · SRD 5.1', exact: true })).toBeInViewport()
-  await search.press('Escape')
-  await ruleset.click()
-  await page.getByRole('option', { name: '2024', exact: true }).click()
+  await expect(preset).toHaveText('Wolf · SRD 5.2.1')
   await preset.click()
   await search.fill('Cat')
   await expect(list.getByRole('option', { name: 'Cat · SRD 5.2.1', exact: true })).toBeInViewport()
+  await search.press('Escape')
+  await setup.getByRole('button', { name: 'Cancel', exact: true }).click()
+
+  await page.getByRole('button', { name: 'Edit Captain Finch', exact: true }).press('Enter')
+  const edit = page.getByRole('dialog', { name: 'Edit Captain Finch' })
+  await expect(edit.getByRole('combobox', { name: 'Ruleset' })).toHaveCount(0)
+  const editPreset = edit.getByRole('button', { name: 'Preset', exact: true })
+  await expect(editPreset).toHaveText('Pirate Captain · GoS')
+  await editPreset.click()
+  await search.fill('Pirate Captain')
+  await expect(
+    list.getByRole('option', { name: 'Pirate Captain · XMM', exact: true }),
+  ).toBeInViewport()
+  await expect(list.getByRole('option', { name: 'Pirate Captain · GoS', exact: true })).toHaveCount(
+    0,
+  )
+  await page.getByRole('radio', { name: 'All creatures', exact: true }).click()
+  await expect(
+    list.getByRole('option', { name: 'Pirate Captain · GoS', exact: true }),
+  ).toBeInViewport()
+  await page.getByRole('radio', { name: 'Recommended', exact: true }).click()
+  await search.fill('Abjurer Wizard')
+  await expect(
+    list.getByRole('option', { name: 'Abjurer Wizard · MPMM', exact: true }),
+  ).toBeInViewport()
+  await search.press('Escape')
+  await expect(editPreset).toHaveText('Pirate Captain · GoS')
+  await edit.getByRole('textbox', { name: 'Name', exact: true }).fill('Captain Finch Jr.')
+  for (const name of ['Next', 'Next', 'Done']) {
+    await edit.getByRole('button', { name, exact: true }).click()
+  }
+  const save = page.getByRole('button', { name: 'Save character', exact: true })
+  await save.click()
+  await expect(save).toBeDisabled()
+  const persisted = (await readPersistedCharacters(page))
+    .map((row) => characterPersistenceSchema.parse(row))
+    .find(({ id }) => id === character.id)
+  expect(persisted?.customCompanions?.[0]).toMatchObject({ ...previous, name: 'Captain Finch Jr.' })
 })
 
 test('edits, removes, and restores the Abjurer Wizard spellcasting action', async ({ page }) => {

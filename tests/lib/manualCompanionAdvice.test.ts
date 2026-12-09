@@ -109,3 +109,52 @@ test('separates conventional mounts, objective size checks, and manual overrides
   expect(getManualMountWarning({ companionType: 'mount', size: 'M' }, 'S')).toBeUndefined()
   expect(getManualMountWarning({ companionType: 'pet', size: 'M' }, 'M')).toBeUndefined()
 })
+
+test('recommends available edition counterparts without changing exact Bestiary choices', () => {
+  const old = { name: 'Drow Elite Warrior', source: 'MM', reprintedAs: ['Gladiator|XMM'] }
+  const revised = { name: 'Gladiator', source: 'XMM' }
+  const oldSupplement = {
+    name: 'Pirate Captain',
+    source: 'GoS',
+    reprintedAs: ['Pirate Captain|XMM'],
+  }
+  const newSupplement = { name: 'Pirate Captain', source: 'XMM' }
+  const unreplaced = { name: 'Abjurer Wizard', source: 'MPMM' }
+  const unrelated = { name: 'Gladiator', source: 'HB' }
+  const advice = (edition: '2014' | '2024', creatures: Creature5e[]) =>
+    getAdvisedCompanionStatBlocks(
+      getManualCompanionStatBlockOptions(creatures, edition, ['2014:cat'], undefined),
+      {
+        type: undefined,
+        rider: undefined,
+        edition,
+        catalogs: { classFeatures: [], subclassFeatures: [], creatures },
+      },
+    )
+  const creatures = [old, revised, oldSupplement, newSupplement, unreplaced, unrelated]
+  const matches = (rows: ReturnType<typeof advice>, bestiary: Creature5e, recommended: boolean) => {
+    expect(rows).toContainEqual(
+      expect.objectContaining({
+        bestiary: { name: bestiary.name, source: bestiary.source },
+        recommended,
+      }),
+    )
+  }
+
+  const modern = advice('2024', creatures)
+  matches(modern, old, false)
+  matches(modern, revised, true)
+  matches(modern, oldSupplement, false)
+  matches(modern, newSupplement, true)
+  matches(modern, unreplaced, true)
+  expect(modern).toContainEqual(expect.objectContaining({ preset: '2014:cat', recommended: false }))
+  expect(modern).toContainEqual(expect.objectContaining({ preset: '2024:cat', recommended: true }))
+
+  const classic = advice('2014', creatures)
+  matches(classic, old, true)
+  matches(classic, revised, false)
+  matches(classic, unreplaced, true)
+
+  matches(advice('2024', [old, unrelated]), old, true)
+  matches(advice('2024', [old, { ...revised, sourceIdentityConflict: true }]), old, true)
+})
