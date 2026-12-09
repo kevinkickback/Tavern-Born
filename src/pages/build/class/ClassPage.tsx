@@ -40,6 +40,7 @@ import {
 import { EPIC_BOON_LEVEL } from '@/lib/character/epicBoonSlots'
 import { createOptionalClassFeatureActivity } from '@/lib/character/optionalClassFeatureActivity'
 import { optionalClassOwner } from '@/lib/character/optionalClassFeatureIdentity'
+import { isWildCompanionFeature } from '@/lib/character/wildCompanion'
 import { getCharacterClassEntries } from '@/lib/characterUtils'
 import { getReadinessFocus } from '@/lib/navigation/readinessFocus'
 import { NoCharCard } from '@/pages/_shared'
@@ -62,6 +63,7 @@ import {
   resolveSubclassDetailsSelection,
 } from '@/pages/build/class/model/pageUtils'
 import { useClassPageState } from '@/pages/build/class/useClassPageState'
+import { ClassWildCompanionForm } from '@/pages/companions/WildCompanionForm'
 import { useCharacterStore } from '@/store/characterStore'
 import type {
   Class5e,
@@ -663,6 +665,17 @@ export function BuildClassPage() {
               selectedFeature={selectedFeature}
               viewingClassData={viewingClassData}
               onClearSelection={handleShowClassDetails}
+              featureControl={
+                calculation &&
+                selectedFeature?.origin?.kind === 'declared' &&
+                isWildCompanionFeature(selectedFeature.origin.target) ? (
+                  <ClassWildCompanionForm
+                    character={character}
+                    calculation={calculation}
+                    target={selectedFeature.origin.target}
+                  />
+                ) : undefined
+              }
             />
           }
         />

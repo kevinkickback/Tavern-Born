@@ -4,13 +4,21 @@ import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { CompanionCreatureReference } from '@/lib/schema/customCompanionSchema'
 import type { Character } from '@/types/character'
 import type { ClassChoiceFeatureCatalogs } from './classChoiceFeatureCatalogs'
-import { getCompanionBestiaryOptions, resolveCompanionCreature } from './companionBestiary'
+import {
+  companionCreatureKey,
+  getCompanionBestiaryOptions,
+  resolveCompanionCreature,
+} from './companionBestiary'
 import { getCompanionPreset } from './companionPresets'
 import { isDeclaredCompanionForm, withoutFamiliarAttacks } from './companionSpellSheets'
 import { createOptionalClassFeatureActivity } from './optionalClassFeatureActivity'
 
 const revisedTarget = 'class-feature|wild companion|druid|xphb|2|xphb'
 const classicTarget = 'class-feature|wild companion|druid|phb|2|tce'
+
+export function isWildCompanionFeature(target: string) {
+  return target === revisedTarget || target === classicTarget
+}
 
 export function getWildCompanionReferences(
   character: Character,
@@ -63,6 +71,10 @@ export function getWildCompanionReferences(
       },
     ]
   })
+}
+
+export function getWildCompanionFormId(reference: CompanionCreatureReference | undefined) {
+  return reference ? companionCreatureKey(reference) : 'bundled-owl'
 }
 
 export function getWildCompanionFormOptions(

@@ -25,7 +25,7 @@ import type {
   CompanionMutations,
 } from '@/hooks/character/useCompanionMutations'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
-import type { RosterCompanion } from '@/lib/character/companionDetails'
+import type { RemovableCompanion } from '@/lib/character/commands/companionCommands'
 import {
   CUSTOM_COMPANION_SIZES,
   getSelectableManualCompanionType,
@@ -36,7 +36,6 @@ import {
 import type { Character, CharacterCustomCompanion } from '@/types/character'
 
 type ManualCompanion = CharacterCustomCompanion
-type RemovableCompanion = Extract<RosterCompanion, { kind: 'choice' | 'manual' }>
 
 export function CompanionFieldHelp({ label, text }: { label: string; text: string }) {
   return (
@@ -170,7 +169,7 @@ export function RemoveCompanionCardButton({
       return
     }
     setRemoval(undefined)
-    onRemoved(original.id)
+    if (original.kind !== 'reference') onRemoved(original.id)
   }
 
   return (
@@ -188,7 +187,11 @@ export function RemoveCompanionCardButton({
         type="button"
         variant="outline"
         size="icon"
-        aria-label={`Delete ${companion.name}`}
+        aria-label={
+          companion.kind === 'reference'
+            ? `Discard setup for ${companion.name}`
+            : `Delete ${companion.name}`
+        }
         aria-haspopup="dialog"
         className="companion-roster-tool companion-roster-delete"
         onClick={() =>
@@ -208,12 +211,15 @@ export function RemoveCompanionCardButton({
       >
         <AlertDialogHeader>
           <AlertDialogTitle className="wrap-anywhere">
-            Remove {removal?.companion.name}?
+            {companion.kind === 'reference' ? 'Discard setup for' : 'Remove'}{' '}
+            {removal?.companion.name}?
           </AlertDialogTitle>
           <AlertDialogDescription>
             {companion.kind === 'manual'
               ? 'This removes the custom companion from the character draft. Save changes to keep the removal.'
-              : 'This clears the companion choice and its dependent choices from the character draft. Choose a new companion in Class. Save changes to keep the removal.'}
+              : companion.kind === 'reference'
+                ? 'This clears your edits and artwork from the reference. The character keeps the feature and its selected form. Save the character to keep this change.'
+                : 'This clears the companion choice and its dependent choices from the character draft. Choose a new companion in Class. Save changes to keep the removal.'}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && (
@@ -230,7 +236,7 @@ export function RemoveCompanionCardButton({
               remove()
             }}
           >
-            Remove companion
+            {companion.kind === 'reference' ? 'Discard setup' : 'Remove companion'}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

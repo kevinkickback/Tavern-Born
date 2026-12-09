@@ -106,7 +106,10 @@ export function useCompanionMutations() {
     if (kind === 'choice') {
       current(opening, true)
       commitClassChoice(before, result)
-    } else state.updateCharacter(before.id, result.characterPatch)
+    } else {
+      if (kind === 'reference') current(opening, true)
+      state.updateCharacter(before.id, result.characterPatch)
+    }
     if (store.getState().activeCharacter === before)
       throw new Error('The companion changes couldn’t be applied.')
   }

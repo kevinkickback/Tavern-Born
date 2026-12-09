@@ -1,6 +1,6 @@
 import type { AbilityName } from '@/lib/calculations/abilityScores'
 import { getNormalizedItemTraits } from '@/lib/calculations/itemClassification'
-import { companionGearEntries, getCompanionHpDefaults } from '@/lib/character/manualCompanionStats'
+import { companionGearEntries } from '@/lib/character/manualCompanionStats'
 import { renderEntriesToText } from '@/lib/entryText'
 import { CHARACTER_SHEET_CAPACITIES } from '@/lib/pdf/characterSheetCapacities'
 import {
@@ -13,7 +13,7 @@ import {
   sheetResourceLabel,
   withClassResourceText,
 } from '@/lib/pdf/classResourceSheetRules'
-import { getCompanionSheetValues } from '@/lib/pdf/companionSheet'
+import { getCompanionReferenceLabel, getCompanionSheetValues } from '@/lib/pdf/companionSheet'
 import type { CharacterSheetFieldMap } from '@/lib/pdf/types'
 import type { CharacterAction } from '@/types/actions'
 
@@ -195,8 +195,9 @@ export function mapCompanionSheet2014(
     maxHp: companionMaxHp,
     speed: companionSpeed,
     hitDice: companionHitDice,
+    sheetHp,
   } = getCompanionSheetValues(viewModel, companion)
-  const hpDefaults = getCompanionHpDefaults(companionMaxHp)
+  const referenceLabel = getCompanionReferenceLabel(companion)
   const gear = companionGearEntries(companionCreature)
   const textFields: Record<string, string> = {
     'P4.AScomp.Comp.Desc.Name': companion?.name ?? '',
@@ -205,12 +206,8 @@ export function mapCompanionSheet2014(
     'P4.AScomp.Comp.Use.Speed': companionSpeed,
     'P4.AScomp.Comp.Use.AC': companionArmorClass,
     'P4.AScomp.Comp.Use.HP.Max': companionMaxHp,
-    'P4.AScomp.Comp.Use.HP.Current': companion
-      ? String(companion.currentHp ?? hpDefaults.currentHp)
-      : '',
-    'P4.AScomp.Comp.Use.HP.Temp': companion
-      ? String(companion.temporaryHp ?? hpDefaults.temporaryHp)
-      : '',
+    'P4.AScomp.Comp.Use.HP.Current': companion?.name ? String(sheetHp.currentHp) : '',
+    'P4.AScomp.Comp.Use.HP.Temp': companion?.name ? String(sheetHp.temporaryHp) : '',
     'P4.AScomp.Comp.Use.Proficiency Bonus':
       companionCreature?.pbNote === 'equals your bonus'
         ? formatViewModelModifier(viewModel.proficiencyBonus)
@@ -243,6 +240,7 @@ export function mapCompanionSheet2014(
           ...(companion?.manualCompanionType
             ? [`Companion type: ${companion.manualCompanionType}`]
             : []),
+          ...(referenceLabel ? [referenceLabel] : []),
           ...(companion?.notes ? [`Notes: ${companion.notes}`, ''] : []),
           ...companionStat.core
             .filter((line) => line.label === 'Hit Points' && companionCreature?.hp?.average == null)

@@ -5,6 +5,7 @@ import { resolve } from 'node:path'
 import { PDFDocument } from '@cantoo/pdf-lib'
 import { expect, test } from 'vitest'
 import { loadGameDataSourceStack } from '@/lib/5etools/contentLayers'
+import { resolveRecordVersions } from '@/lib/5etools/copyResolution'
 import { DataFilter } from '@/lib/5etools/filters'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { buildSuppressedKeys, collectReprintableEntities } from '@/lib/5etools/reprints'
@@ -14,11 +15,25 @@ import { createCharacterCalculationContext } from '@/lib/calculations/characterC
 import { getCharacterClassResources } from '@/lib/calculations/classResources'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { applyClassProgressionUpdate } from '@/lib/character/commands/classCommands'
-import { saveCompanionCommand } from '@/lib/character/commands/companionCommands'
+import {
+  removeCompanionCommand,
+  saveCompanionCommand,
+} from '@/lib/character/commands/companionCommands'
+import { confirmFeatOptionsCommand } from '@/lib/character/commands/confirmFeatOptions'
 import { setDailyClassSpellPreparedCommand } from '@/lib/character/commands/dailyClassSpellCommands'
+import { applyCharacterCommandResult } from '@/lib/character/commands/featCommandSupport'
+import { replaceBonusFeatSelectionsCommand } from '@/lib/character/commands/featCommands'
 import { setManagedClassSpellChoiceCommand } from '@/lib/character/commands/managedClassSpellCommands'
 import { setOptionalClassAdoptionCommand } from '@/lib/character/commands/optionalClassFeatureCommands'
-import { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
+import {
+  getCalculatedCompanionRoster,
+  getCharacterCompanionRoster,
+} from '@/lib/character/companionDetails'
+import {
+  getCompanionSpellSheetRoutes,
+  resolveSpellCompanionSheet,
+} from '@/lib/character/companionSpellSheets'
+import { preserveDailyClassSpellIntent } from '@/lib/character/dailyClassSpells'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import { getManagedClassSpellPool } from '@/lib/character/managedClassSpells'
 import { getWildCompanionReferences, setWildCompanionForm } from '@/lib/character/wildCompanion'
@@ -90,6 +105,311 @@ test.skipIf(!hasCatalog)(
     expect(roster.unavailable).toContain('Wild Companion (Octopus)')
     expect(roster.printable.some(({ name }) => name.startsWith('Wild Companion'))).toBe(false)
     expect(setWildCompanionForm(reopened.data, withoutForm, 'TCE', undefined)).toBeUndefined()
+
+    const context = createCharacterCalculationContext(reopened.data, primary)
+    const reference = getCharacterCompanionRoster(
+      reopened.data,
+      catalogs.classes ?? [],
+      catalogs,
+    ).managed.find(({ kind }) => kind === 'reference')!
+    const edited = saveCompanionCommand(reopened.data, context, {
+      id: reference.id,
+      draft: {
+        kind: 'earned',
+        details: {
+          name: 'Ink Spot',
+          notes: 'Companion notes',
+          overrides: { armorClass: 18, statistics: { currentHp: 0 } },
+        },
+      },
+      cover: { assignment: 'trail' },
+    })
+    const saved = characterPersistenceSchema.parse({ ...reopened.data, ...edited.characterPatch })
+    const makeRoster = (character: typeof saved) =>
+      getCharacterCompanionRoster(character, catalogs.classes ?? [], catalogs)
+    expect(makeRoster(saved).printable.find(({ id }) => id === reference.id)).toMatchObject({
+      name: 'Ink Spot',
+      notes: 'Companion notes',
+      overrides: { armorClass: 18, statistics: { currentHp: 0 } },
+    })
+    const owl = saveCompanionCommand(saved, context, {
+      id: reference.id,
+      draft: { kind: 'earned', wildForm: {}, details: { name: 'Ink Spot' } },
+    })
+    const changed = characterPersistenceSchema.parse({ ...saved, ...owl.characterPatch })
+    expect(makeRoster(changed).managed.find(({ id }) => id === reference.id)).toMatchObject({
+      name: 'Ink Spot',
+      creature: { name: 'Owl' },
+    })
+    expect(makeRoster(changed).managed.find(({ id }) => id === reference.id)).toMatchObject({
+      overrides: undefined,
+    })
+    const cleared = removeCompanionCommand(changed, context, reference.id)
+    expect(cleared.characterPatch.companionDetails).toBeUndefined()
+    expect(cleared.characterPatch.companionCovers).toBeUndefined()
+    expect(cleared.characterPatch).not.toHaveProperty('wildCompanionForms')
+  },
+  30_000,
+)
+
+test.skipIf(!hasCatalog)(
+  'qualifies special familiars from exact sources and prints one empowered familiar',
+  async () => {
+    const { data, primary, raw, sources } = await loadStandardCatalog('2024', ['AU', 'XMM'])
+    const unconfigured = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: sources,
+      classProgression: [
+        {
+          name: 'Wizard',
+          source: 'XPHB',
+          levels: 5,
+          subclass: 'Necromancer',
+          subclassSource: 'AU',
+        },
+      ],
+    })
+    const learnedBattle = authorManagedClassSpellFixture(
+      unconfigured,
+      {
+        data,
+        spells: data.spells,
+        lookups: primary,
+        context: { catalogs: primary.classChoiceFeatureCatalogs, spellsByKey: primary.spellsByKey },
+      },
+      [
+        {
+          owner: unconfigured.classProgression[0],
+          domain: 'class-spellbook',
+          gain: 3,
+          targets: [{ name: 'Battle Familiar', source: 'AU' }],
+        },
+      ],
+    )
+    const bookOnly = createCharacterCalculationContext(learnedBattle, primary, raw)
+    expect(
+      bookOnly.character.spells.spellProfiles.find(({ id }) => id === 'class:Wizard|XPHB')
+        ?.spellsKnown,
+    ).toEqual(expect.arrayContaining(['Battle Familiar|AU', 'find familiar|xphb']))
+    expect(
+      getCompanionSpellSheetRoutes(bookOnly).some(({ kind }) => kind === 'battleFamiliar'),
+    ).toBe(false)
+    const prepared = setDailyClassSpellPreparedCommand(
+      unconfigured,
+      unconfigured.provenance,
+      'class:Wizard|XPHB',
+      'Find Familiar|XPHB',
+      true,
+      { ...bookOnly.classChoices.spellContext, abilityScores: bookOnly.abilityScores.total },
+    )
+    const preparedActor = characterPersistenceSchema.parse({
+      ...unconfigured,
+      ...prepared.characterPatch,
+    })
+    const dormant = characterPersistenceSchema.parse(
+      preserveDailyClassSpellIntent(preparedActor, {
+        ...preparedActor,
+        allowedSources: ['XPHB', 'XMM'],
+        spells: {
+          ...preparedActor.spells,
+          spellProfiles: preparedActor.spells.spellProfiles.map((profile) => ({
+            ...profile,
+            preparedSpells: [],
+            fixedSpells: [],
+          })),
+        },
+      }),
+    )
+    expect(
+      dormant.spells.spellProfiles.find(({ id }) => id === 'class:Wizard|XPHB')?.preparedSpells,
+    ).toEqual(expect.arrayContaining([expect.stringMatching(/^find familiar\|xphb$/i)]))
+    const restored = createCharacterCalculationContext(
+      { ...dormant, allowedSources: sources },
+      primary,
+      raw,
+    )
+    expect(
+      restored.character.spells.spellProfiles.find(({ id }) => id === 'class:Wizard|XPHB')
+        ?.preparedSpells,
+    ).toEqual(expect.arrayContaining([expect.stringMatching(/^find familiar\|xphb$/i)]))
+    expect(
+      createCharacterCalculationContext(
+        preparedActor,
+        primary,
+        raw,
+      ).character.spells.spellProfiles.find(({ id }) => id === 'class:Wizard|XPHB')?.preparedSpells,
+    ).toEqual(expect.arrayContaining([expect.stringMatching(/^find familiar\|xphb$/i)]))
+    const feats = Object.values(primary.featsByKey ?? {}).filter(
+      ({ name, source }) =>
+        source === 'AU' &&
+        ['Familiar Friend', 'Warlike Familiar', 'Elemental Familiar'].includes(name),
+    )
+    const selected = applyCharacterCommandResult(
+      unconfigured,
+      replaceBonusFeatSelectionsCommand(unconfigured, unconfigured.provenance, feats),
+    )
+    const friend = feats.find(({ name }) => name === 'Familiar Friend')!
+    const actor = applyCharacterCommandResult(
+      selected,
+      confirmFeatOptionsCommand(
+        selected,
+        { ...friend, selectionKind: 'bonus' },
+        {},
+        { spellcastingAbility: 'int' },
+        {
+          effectiveCharacter: selected,
+          feats,
+          lookups: primary,
+        },
+      ),
+    )
+    const calculation = createCharacterCalculationContext(actor, primary, raw)
+    const routes = getCompanionSpellSheetRoutes(calculation)
+    expect(calculation.fixedClassSpellStatuses).toContainEqual(
+      expect.objectContaining({
+        reference: 'Find Familiar|XPHB',
+        featureName: 'Necromancy Spellbook',
+        prepared: false,
+        castOnly: { castingTime: 'Ritual only' },
+      }),
+    )
+    const ritual = routes.find(({ label }) => label === 'Necromancy Spellbook')!
+    const warlike = routes.find(({ label }) => label === 'Warlike Familiar')!
+    expect(ritual.levels).toEqual([1])
+    expect(warlike.battleModes).toEqual([
+      { mode: 'feature', levels: [2] },
+      { mode: 'shared', levels: [2, 3] },
+    ])
+    const skeleton = {
+      id: '84d5bd6f-a95a-4573-8db9-bc1371f2a0f2',
+      name: 'Bones',
+      size: 'M' as const,
+      companionType: 'familiar' as const,
+      bestiary: { name: 'Skeleton', source: 'XMM' },
+      spellSetup: {
+        spell: { name: 'Find Familiar', source: 'XPHB' },
+        profileId: ritual.profileId,
+        level: 1,
+        spirit: 'undead' as const,
+        familiarOptions: { elemental: 'fire' as const },
+      },
+      statistics: { currentHp: 0 },
+      battleFamiliar: {
+        spell: { name: 'Battle Familiar', source: 'AU' },
+        profileId: warlike.profileId,
+        level: 3,
+        castMode: 'shared' as const,
+        battleForm: 'Flyer' as const,
+        spirit: 'fey' as const,
+      },
+    }
+    const creatures = primary.classChoiceFeatureCatalogs?.creatures
+    const sourceBattle = creatures?.find(
+      ({ name, source }) => name === 'Battle Familiar' && source === 'AU',
+    )
+    expect(sourceBattle).toBeDefined()
+    expect(resolveRecordVersions({ ...sourceBattle! }, 'monster').diagnostics).toEqual([])
+    expect(resolveSpellCompanionSheet(skeleton, calculation, creatures)?.creature).toBeDefined()
+    expect(
+      resolveSpellCompanionSheet(
+        { ...skeleton, spellSetup: skeleton.battleFamiliar },
+        calculation,
+        creatures,
+      )?.creature,
+    ).toBeDefined()
+    const saved = saveCompanionCommand(actor, calculation, {
+      draft: { kind: 'manual', record: skeleton },
+    })
+    const reopened = characterPersistenceSchema.parse({ ...actor, ...saved.characterPatch })
+    const roster = getCalculatedCompanionRoster(
+      createCharacterCalculationContext(reopened, primary, raw),
+      reopened,
+    )
+    const base = roster.managed.find(({ name }) => name === 'Bones')!
+    expect(base.creature).toMatchObject({ type: 'undead', hp: { average: 23 }, resist: ['fire'] })
+    expect(base.creature?.action?.length).toBeGreaterThan(0)
+    const empowered = roster.printable.find((row) => 'referenceOf' in row)!
+    expect(empowered.creature).toMatchObject({
+      type: 'undead',
+      hp: { average: 23 },
+      ac: [14],
+      speed: { fly: { number: 30 } },
+    })
+    expect(empowered.creature?.action?.map(({ name }) => name)).toEqual(['Multiattack', 'Rend'])
+    expect(
+      resolveSpellCompanionSheet(
+        { ...skeleton, spellSetup: { ...skeleton.battleFamiliar, castMode: 'feature' } },
+        calculation,
+        primary.classChoiceFeatureCatalogs?.creatures,
+      ),
+    ).toBeUndefined()
+    const patch = saveCompanionCommand(
+      reopened,
+      createCharacterCalculationContext(reopened, primary, raw),
+      {
+        id: base.id,
+        draft: {
+          kind: 'battle',
+          overrides: {
+            armorClass: 17,
+            rules: {
+              traits: { added: [{ name: 'Moonlit', description: 'A printable house rule.' }] },
+            },
+          },
+        },
+      },
+    )
+    const edited = characterPersistenceSchema.parse({ ...reopened, ...patch.characterPatch })
+    const unavailable = {
+      ...primary,
+      classChoiceFeatureCatalogs: {
+        ...primary.classChoiceFeatureCatalogs!,
+        spells: primary.classChoiceFeatureCatalogs?.spells?.filter(
+          ({ name, source }) => name !== 'Battle Familiar' || source !== 'AU',
+        ),
+      },
+    }
+    const missing = createCharacterSheetViewModel(edited, raw, unavailable)
+    expect(missing.companions).toHaveLength(1)
+    expect(edited.customCompanions?.[0].battleFamiliar?.overrides?.armorClass).toBe(17)
+    const alternateSetup = edited.customCompanions?.[0].battleFamiliar
+    if (!alternateSetup) throw new Error('The empowered setup must survive persistence.')
+    const chosenBase = characterPersistenceSchema.parse({
+      ...edited,
+      customCompanions: edited.customCompanions?.map((companion) => ({
+        ...companion,
+        battleFamiliar: { ...alternateSetup, printInPdf: false },
+      })),
+    })
+    expect(createCharacterSheetViewModel(chosenBase, raw, primary).companions).toHaveLength(1)
+    expect(chosenBase.customCompanions?.[0].battleFamiliar?.overrides?.armorClass).toBe(17)
+    const view = createCharacterSheetViewModel(edited, raw, primary)
+    const baseOnly = await generateTestCharacterSheet(view, '2024-official', {
+      pages: { companion: true, companionReferences: false, spells: false, notes: false },
+    })
+    const alternate = await generateTestCharacterSheet(view, '2024-official', {
+      pages: { companion: true, companionReferences: true, spells: false, notes: false },
+    })
+    expect(view.companions[1].creature?.trait?.some(({ name }) => name === 'Moonlit')).toBe(false)
+    expect(JSON.stringify(buildCompanionSheetData(view, view.companions[1]))).toContain('Moonlit')
+    const basePdf = await PDFDocument.load(baseOnly)
+    const alternatePdf = await PDFDocument.load(alternate)
+    expect(alternatePdf.getPageCount()).toBe(basePdf.getPageCount())
+    expect(view.companions.map((sheet) => buildCompanionSheetData(view, sheet))).toEqual([
+      expect.objectContaining({
+        name: 'Bones',
+        currentHp: '0',
+        temporaryHp: '0',
+        armorClass: '14',
+      }),
+      expect.objectContaining({
+        name: 'Bones',
+        currentHp: '0',
+        temporaryHp: '25',
+        armorClass: '17',
+        defenses: expect.objectContaining({ resist: ['fire'] }),
+      }),
+    ])
   },
   30_000,
 )
@@ -289,7 +609,10 @@ test.skipIf(!hasCatalog)(
   30_000,
 )
 
-async function loadStandardCatalog(edition: '2014' | '2024' = '2024') {
+async function loadStandardCatalog(
+  edition: '2014' | '2024' = '2024',
+  additionalSources: string[] = [],
+) {
   const readJson = (root: string) => async (file: string) =>
     JSON.parse(await readFile(resolve(root, file), 'utf8'))
   const data = await loadGameDataSourceStack(
@@ -308,7 +631,11 @@ async function loadStandardCatalog(edition: '2014' | '2024' = '2024') {
       additionalReader: { type: 'local', readJson: readJson('data') },
     },
   )
-  const sources = getEffectiveSources(SOURCE_PRESETS[0].abbreviations, edition, data.sources)
+  const sources = getEffectiveSources(
+    [...SOURCE_PRESETS[0].abbreviations, ...additionalSources],
+    edition,
+    data.sources,
+  )
   const suppressedKeys =
     edition === '2024'
       ? buildSuppressedKeys(collectReprintableEntities(data), new Set(sources))
@@ -502,7 +829,9 @@ test.skipIf(!hasCatalog).each(['2014', '2024'] as const)(
         primary.classChoiceClasses,
         primary.classChoiceFeatureCatalogs,
       )
-      expect(roster.managed.map((row) => row.name)).toEqual(name === 'Artificer' ? [companion] : [])
+      expect(roster.managed.find((row) => row.name === companion)?.kind).toBe(
+        name === 'Artificer' ? 'feature' : 'reference',
+      )
       expect(buildCompanionSheetData(earned, earnedRow!).maxHp).toBe(String(hp))
       const max = sheet(20)
       const projected = buildCompanionSheetData(

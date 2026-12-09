@@ -97,7 +97,9 @@ import {
   COMPANION_NOTES_MAX_LENGTH,
 } from '@/lib/schema/companionTextLimits'
 import {
+  battleFamiliarSetupSchema,
   companionCreatureReferenceSchema,
+  companionSpellSetupSchema,
   customCompanionSchema,
   DRAKE_ESSENCES,
   earnedCompanionOverridesSchema,
@@ -2366,20 +2368,56 @@ export const characterSchema = z
             notes: z.string().trim().min(1).max(COMPANION_NOTES_MAX_LENGTH).optional(),
             overrides: earnedCompanionOverridesSchema.optional(),
             isProfile: z.literal(true).optional(),
+            referenceOptions: z
+              .array(z.string().trim().min(1).max(60))
+              .min(1)
+              .max(5)
+              .refine((values) => new Set(values).size === values.length)
+              .optional(),
             drakeEssence: z.enum(DRAKE_ESSENCES).optional(),
+            battleFamiliar: battleFamiliarSetupSchema.optional(),
+            familiarOptions: companionSpellSetupSchema.shape.familiarOptions,
           })
           .refine(
-            ({ name, notes, overrides, drakeEssence, isProfile }) =>
-              !!(name || notes || overrides || drakeEssence || isProfile),
+            ({
+              name,
+              notes,
+              overrides,
+              drakeEssence,
+              isProfile,
+              referenceOptions,
+              battleFamiliar,
+              familiarOptions,
+            }) =>
+              !!(
+                name ||
+                notes ||
+                overrides ||
+                drakeEssence ||
+                isProfile ||
+                referenceOptions ||
+                battleFamiliar ||
+                familiarOptions
+              ),
           ),
       )
       .refine(
         (details) =>
           Object.entries(details).every(([key, detail]) =>
             detail.isProfile
-              ? isCompanionProfileKey(key) && !detail.overrides && !detail.drakeEssence
+              ? isCompanionProfileKey(key) &&
+                !detail.overrides &&
+                !detail.drakeEssence &&
+                !detail.referenceOptions &&
+                !detail.battleFamiliar &&
+                !detail.familiarOptions
               : !isCompanionProfileKey(key) &&
-                ((!detail.overrides && !detail.drakeEssence) || isEarnedCompanionCoverKey(key)),
+                ((!detail.overrides &&
+                  !detail.drakeEssence &&
+                  !detail.referenceOptions &&
+                  !detail.battleFamiliar &&
+                  !detail.familiarOptions) ||
+                  isEarnedCompanionCoverKey(key)),
           ),
         { message: 'Companion overrides require an exact earned companion identity.' },
       )
@@ -2783,6 +2821,7 @@ export function readSavedCharacter(value: unknown) {
         !!(
           row.bestiary ||
           row.spellSetup ||
+          row.battleFamiliar ||
           row.snapshot ||
           row.rulesBasis ||
           row.formEdits ||
@@ -2793,6 +2832,9 @@ export function readSavedCharacter(value: unknown) {
       ([key, detail]) =>
         isCompanionProfileKey(key) ||
         detail.drakeEssence !== undefined ||
+        detail.referenceOptions !== undefined ||
+        detail.battleFamiliar !== undefined ||
+        detail.familiarOptions !== undefined ||
         hasNewStatistics(detail.overrides?.statistics) ||
         Object.values(detail.overrides?.rules ?? {}).some((group) =>
           group?.edits?.some(({ sourceKey }) => sourceKey !== undefined),

@@ -80,6 +80,7 @@ import {
 } from '@/lib/character/coreFeatCasting'
 import { getCurrentEldritchAdepts, getEldritchAdeptOptions } from '@/lib/character/eldritchAdept'
 import { getEpicBoonSlots, replaceEpicBoonSelection } from '@/lib/character/epicBoonSlots'
+import { getFamiliarBenefits } from '@/lib/character/familiarCompanionRules'
 import { getFeatProficiencyPickerPools } from '@/lib/character/featProficiencyChoices'
 import { getFeatSetupStatus } from '@/lib/character/featSetupProgress'
 import { getFightingInitiateOptions } from '@/lib/character/fightingInitiate'
@@ -7022,6 +7023,23 @@ describe.runIf(existsSync(DATA_ROOT))('configured 5etools corpus capabilities', 
       )
       expect(saved.fixedFeatOptions?.[`strixhaven initiate|scc|${variant}`]).toEqual(choices)
       expect(saved.provenance.feats['strixhaven initiate']).toEqual([grant])
+      const mascot = catalog.feats.find(
+        ({ name, source }) => name === 'Strixhaven Mascot' && source === 'SCC',
+      )!
+      const mascotOwner = applyCharacterCommandResult(
+        saved,
+        replaceBonusFeatSelectionsCommand(saved, saved.provenance, [mascot]),
+      )
+      const expectedMascot = {
+        lorehold: 'Spirit Statue Mascot',
+        prismari: 'Art Elemental Mascot',
+        quandrix: 'Fractal Mascot',
+        silverquill: 'Inkling Mascot',
+        witherbloom: 'Pest Mascot',
+      }[variant]!
+      expect(getFamiliarBenefits(mascotOwner, lookups).mascots[0].forms).toEqual([
+        { name: expectedMascot.toLowerCase(), source: 'SCC' },
+      ])
       expect(calculate(saved).featCastings[0]).toMatchObject({
         detail: { sourceName: `Strixhaven Initiate (${college})`, spellcastingAbility: 'wisdom' },
         spellUses: [{ reference: `${levelOne}|XPHB`, allowsSpellSlots: true }],

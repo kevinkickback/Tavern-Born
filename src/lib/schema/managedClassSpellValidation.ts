@@ -28,6 +28,7 @@ import {
   managedClassSpellUniquenessGroup,
   matchesManagedClassSpellTag,
 } from '@/lib/character/managedClassSpellIdentity'
+import { isNecromancerFamiliarPreparation } from '@/lib/character/necromancerFamiliarIdentity'
 import { hasSavedSelectedFeatureSpellOwner } from '@/lib/character/selectedFeatureSpellOwnership'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { SourceTag } from '@/lib/provenance/types'
@@ -264,7 +265,12 @@ export function getInvalidManagedClassSpellPaths(character: Character): Path[] {
         )
         if (
           !fixed &&
-          !(field === 'preparedSpells' && (mode === 'daily' || retainedDaily)) &&
+          !(
+            field === 'preparedSpells' &&
+            (mode === 'daily' ||
+              retainedDaily ||
+              isNecromancerFamiliarPreparation(character, profile.id, reference))
+          ) &&
           owned.length < 1
         )
           invalid.push([...path, field, member])

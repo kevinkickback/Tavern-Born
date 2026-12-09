@@ -17,12 +17,15 @@ import {
   sources,
 } from './classSpellAuthority'
 
+import { isNecromancerFamiliarPreparation } from './necromancerFamiliarIdentity'
+
 const norm = normalizeOwnerIdentity
 
 export function getDailyClassSpellEntry(
   character: Character,
   profile: SpellProfile,
   castingSources?: readonly ClassCastingSourceProof[],
+  includeSpellbook = false,
 ) {
   if (
     profile.type !== 'class' ||
@@ -41,7 +44,9 @@ export function getDailyClassSpellEntry(
     (profile.dailyCastingTarget
       ? isSavedDailyCastingTarget(entry, profile.dailyCastingTarget)
       : getClassSpellProfilePolicy(entry).mode === 'daily' ||
-        getClassSpellProfilePolicy(entry, castingSources).mode === 'daily')
+        getClassSpellProfilePolicy(entry, castingSources).mode === 'daily' ||
+        (includeSpellbook &&
+          getClassSpellProfilePolicy(entry, castingSources).mode === 'spellbook'))
     ? entry
     : undefined
 }
@@ -53,13 +58,26 @@ export function preserveDailyClassSpellIntent(saved: Character, next: Character)
     spells: {
       ...next.spells,
       spellProfiles: next.spells.spellProfiles.map((profile) => {
-        const previous = saved.spells.spellProfiles.find(
-          (row) => row.id === profile.id && getDailyClassSpellEntry(saved, row),
+        const previous = saved.spells.spellProfiles.find((row) => row.id === profile.id)
+        const priorInscription = previous?.preparedSpells.find(
+          (reference) =>
+            isNecromancerFamiliarPreparation(saved, profile.id, reference) &&
+            isNecromancerFamiliarPreparation(next, profile.id, reference),
         )
+        if (
+          priorInscription &&
+          !profile.preparedSpells.some(
+            (reference) =>
+              getSpellReferenceKey(reference) === getSpellReferenceKey(priorInscription),
+          )
+        )
+          return { ...profile, preparedSpells: [...profile.preparedSpells, priorInscription] }
         const retained = previous?.dailyCastingTarget
           ? { ...profile, dailyCastingTarget: previous.dailyCastingTarget }
           : profile
-        return previous && getDailyClassSpellEntry(next, retained)
+        return previous &&
+          getDailyClassSpellEntry(saved, previous) &&
+          getDailyClassSpellEntry(next, retained)
           ? { ...retained, preparedSpells: [...previous.preparedSpells] }
           : profile
       }),
@@ -71,9 +89,10 @@ export function getDailyClassSpellAccess(
   character: Character,
   profile: SpellProfile,
   context?: ManagedClassSpellContext,
+  includeSpellbook = false,
 ) {
   const castingSources = context?.catalogs?.classCastingSources
-  const entry = getDailyClassSpellEntry(character, profile, castingSources)
+  const entry = getDailyClassSpellEntry(character, profile, castingSources, includeSpellbook)
   if (!entry) return undefined
   const { rule, owner, mode } = getClassSpellProfilePolicy(entry, castingSources)
   const savedTarget =
@@ -81,7 +100,11 @@ export function getDailyClassSpellAccess(
     (profile.preparedSpells.length
       ? getClassSpellProfilePolicy(entry).rule?.declaration.target
       : undefined)
-  if (!rule || mode !== 'daily' || (savedTarget && savedTarget !== rule.declaration.target))
+  if (
+    !rule ||
+    (mode !== 'daily' && !(includeSpellbook && mode === 'spellbook')) ||
+    (savedTarget && savedTarget !== rule.declaration.target)
+  )
     return undefined
   const current =
     context?.catalogs &&

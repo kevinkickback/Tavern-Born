@@ -126,6 +126,7 @@ export function CompanionStatsFields({
   source,
   frozenSource,
   languageCatalog,
+  startingCurrentHp,
   startingTemporaryHp,
   skillBondProficiency = 0,
   saveTraining,
@@ -135,6 +136,7 @@ export function CompanionStatsFields({
   notes,
   earned,
   onReset,
+  resetLabel = 'Reset stats to source',
 }: {
   id: string
   size: CharacterCustomCompanion['size']
@@ -147,6 +149,7 @@ export function CompanionStatsFields({
   source?: Creature5e
   frozenSource?: boolean
   languageCatalog?: readonly Language5e[]
+  startingCurrentHp?: number
   startingTemporaryHp?: number
   skillBondProficiency?: number
   saveTraining: CompanionSaveTraining
@@ -156,6 +159,7 @@ export function CompanionStatsFields({
   notes: ReactNode
   earned?: { proficiency: number; bondProficiency: number }
   onReset?: () => void
+  resetLabel?: string
 }) {
   type Field = Exclude<keyof CompanionStatDraft, CompanionEntryField | 'skillTraining'>
   const hpDefaults = getCompanionHpDefaults(
@@ -163,6 +167,7 @@ export function CompanionStatsFields({
     startingTemporaryHp,
   )
   function defaultValue(field: Field) {
+    if (field === 'currentHp' && startingCurrentHp !== undefined) return String(startingCurrentHp)
     return field === 'currentHp' || field === 'temporaryHp' ? hpDefaults[field] : defaults[field]
   }
   function value(field: Field) {
@@ -300,7 +305,7 @@ export function CompanionStatsFields({
         ))}
         {onReset && (
           <button type="button" className="companion-inspector-nav" onClick={onReset}>
-            Reset stats to source
+            {resetLabel}
           </button>
         )}
       </nav>

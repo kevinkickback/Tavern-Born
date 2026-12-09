@@ -160,6 +160,9 @@ export interface CharacterCompanionDetails {
   notes?: string
   overrides?: EarnedCompanionOverrides
   isProfile?: true
+  referenceOptions?: string[]
+  familiarOptions?: import('@/lib/schema/customCompanionSchema').CompanionSpellSetup['familiarOptions']
+  battleFamiliar?: import('@/lib/schema/customCompanionSchema').BattleFamiliarSetup
   drakeEssence?: typeof import('@/lib/schema/customCompanionSchema').DRAKE_ESSENCES[number]
 }
 
@@ -174,6 +177,7 @@ export interface CharacterCustomCompanion {
   preset?: CompanionPresetId
   bestiary?: import('@/lib/schema/customCompanionSchema').CompanionCreatureReference
   spellSetup?: import('@/lib/schema/customCompanionSchema').CompanionSpellSetup
+  battleFamiliar?: import('@/lib/schema/customCompanionSchema').BattleFamiliarSetup
   snapshot?: import('@/lib/schema/customCompanionSchema').CompanionSnapshot
   snapshotCharacterId?: string
   rulesBasis?: OriginSystem

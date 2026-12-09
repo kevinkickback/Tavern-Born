@@ -5,7 +5,10 @@ export function getCompanionOrigin(companion: RosterCompanion) {
   if (companion.kind !== 'manual') {
     return {
       label: companion.featureName,
-      description: 'Feature-granted companion',
+      description:
+        companion.kind === 'reference'
+          ? 'Optional companion PDF reference'
+          : 'Feature-granted companion',
       manuallyAdded: false,
     }
   }

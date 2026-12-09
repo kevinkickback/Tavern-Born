@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react'
 import { SelectionModal } from '@/components/modals/SelectionModal'
 import { Button } from '@/components/ui/button'
-import type {
-  CompanionEditSession,
-  CompanionMutations,
+import {
+  type CompanionEditSession,
+  type CompanionMutations,
+  useCompanionMutations,
 } from '@/hooks/character/useCompanionMutations'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { companionCreatureKey } from '@/lib/character/companionBestiary'
@@ -18,15 +19,32 @@ export function WildCompanionForms({
   character,
   calculation,
   mutations,
+  target,
 }: {
   character: Character
   calculation: CharacterCalculationContext
   mutations: CompanionMutations
+  target?: string
 }) {
   const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
-  return getWildCompanionReferences(character, catalogs).map((row) => (
-    <WildCompanionForm key={row.source} {...{ character, calculation, mutations, row }} />
-  ))
+  return getWildCompanionReferences(character, catalogs)
+    .filter((row) => !target || row.target === target)
+    .map((row) => (
+      <WildCompanionForm key={row.source} {...{ character, calculation, mutations, row }} />
+    ))
+}
+
+export function ClassWildCompanionForm({
+  character,
+  calculation,
+  target,
+}: {
+  character: Character
+  calculation: CharacterCalculationContext
+  target: string
+}) {
+  const mutations = useCompanionMutations()
+  return <WildCompanionForms {...{ character, calculation, target, mutations }} />
 }
 
 function WildCompanionForm({

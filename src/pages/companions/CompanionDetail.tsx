@@ -70,14 +70,21 @@ function CompanionRuleSections({ sections }: { sections: RuleSections }) {
 function CompanionStatSummary({
   stats,
   showEmptyFields,
+  showSheetHp,
 }: {
   stats: CompanionStats
   showEmptyFields: boolean
+  showSheetHp: boolean
 }) {
   const recursiveLookup = useRecursiveLookup()
   const { stat } = stats
   if (!stat) return null
   const { core, details } = getCompanionStatFacts(stats)
+  if (showSheetHp)
+    details.push(
+      { label: 'Current HP', value: String(stats.sheetHp.currentHp) },
+      { label: 'Temporary HP', value: String(stats.sheetHp.temporaryHp) },
+    )
   const armor = asObject(stats.creature?.ac?.[0])
   const armorSources = Array.isArray(armor.from)
     ? armor.from.filter((source): source is string => typeof source === 'string')
@@ -216,7 +223,14 @@ export function CompanionDetail({
       <CompanionMountWarning message={mountWarning} />
       {stat ? (
         <>
-          <CompanionStatSummary stats={stats} showEmptyFields={showEmptyFields} />
+          <CompanionStatSummary
+            stats={stats}
+            showEmptyFields={showEmptyFields}
+            showSheetHp={
+              companion.kind === 'reference' ||
+              (companion.kind === 'manual' && !!companion.referenceOnly)
+            }
+          />
           <CompanionRuleSections
             sections={showEmptyFields ? completePreviewSections(stat.sections) : stat.sections}
           />

@@ -20,6 +20,7 @@ import {
 import {
   applyCompanionStatOverrides,
   getCompanionFixedSkillTotals,
+  getCompanionHpDefaults,
   getNumericCompanionMaxHp,
 } from './manualCompanionStats'
 
@@ -35,6 +36,9 @@ export interface CompanionStatsSource {
     spellSaveDC: number | null
   }
   spellLevelBond?: number
+  currentHp?: number
+  temporaryHp?: number
+  startingTemporaryHp?: number
   explicitSkillTotals?: Readonly<Record<string, number | null | undefined>>
 }
 
@@ -285,7 +289,7 @@ export function getCompanionStats(
       : defaultCreature
   const bondProficiency =
     ownerBond +
-    (edited?.trait?.some((trait) => trait.name === 'Magic Bond')
+    (edited?.trait?.some((trait) => trait.name === 'Magic Bond' || trait.name === 'Talented')
       ? (companion?.spellLevelBond ?? 0)
       : 0)
   const explicitSkills: Readonly<Record<string, number | null | undefined>> | undefined =
@@ -359,6 +363,17 @@ export function getCompanionStats(
     defaultCreature,
     ownerRules,
     bondProficiency,
+    sheetHp: {
+      currentHp:
+        overrides?.statistics?.currentHp ??
+        companion?.currentHp ??
+        getCompanionHpDefaults(maxHp || summary?.hitPoints || '').currentHp,
+      temporaryHp:
+        overrides?.statistics?.temporaryHp ??
+        companion?.temporaryHp ??
+        companion?.startingTemporaryHp ??
+        0,
+    },
   }
 }
 

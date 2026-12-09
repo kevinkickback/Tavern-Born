@@ -200,15 +200,44 @@ export const companionCreatureReferenceSchema = z.strictObject({
 })
 export type CompanionCreatureReference = z.infer<typeof companionCreatureReferenceSchema>
 export const COMPANION_SPIRIT_TYPES = ['celestial', 'fey', 'fiend'] as const
-const companionSpellSetupSchema = z.strictObject({
+export const companionSpellSetupSchema = z.strictObject({
   spell: companionCreatureReferenceSchema,
   profileId: z.string().trim().min(1).max(250),
   level: z.number().int().min(1).max(9),
-  spirit: z.enum(COMPANION_SPIRIT_TYPES).optional(),
+  castMode: z.enum(['feature', 'shared', 'pact']).optional(),
+  battleForm: z.enum(['Brute', 'Flyer', 'Stalker']).optional(),
+  spirit: z.enum([...COMPANION_SPIRIT_TYPES, 'undead']).optional(),
+  familiarOptions: z
+    .strictObject({
+      elemental: z.enum(['acid', 'cold', 'fire', 'lightning', 'thunder']).optional(),
+      otherworldly: z.enum(['necrotic', 'poison', 'psychic', 'radiant', 'thunder']).optional(),
+      chainMovement: z.enum(['fly', 'swim']).optional(),
+    })
+    .optional(),
   language: z.string().trim().min(1).max(80).optional(),
   quantity: z.number().int().min(1).max(13).optional(),
 })
 export type CompanionSpellSetup = z.infer<typeof companionSpellSetupSchema>
+export const battleFamiliarSetupSchema = companionSpellSetupSchema
+  .extend({
+    overrides: earnedCompanionOverridesSchema.optional(),
+    printInPdf: z.boolean().optional(),
+  })
+  .refine(
+    ({ spell, battleForm, castMode, level, spirit, familiarOptions, quantity, language }) =>
+      spell.name === 'Battle Familiar' &&
+      spell.source === 'AU' &&
+      !!battleForm &&
+      !!castMode &&
+      level >= 2 &&
+      !!spirit &&
+      spirit !== 'undead' &&
+      !familiarOptions &&
+      !quantity &&
+      !language,
+    'Choose a form and valid casting mode for Battle Familiar.',
+  )
+export type BattleFamiliarSetup = z.infer<typeof battleFamiliarSetupSchema>
 const snapshotEntries = z.array(z.json()).optional()
 const snapshotRules = z
   .array(
@@ -290,12 +319,20 @@ export const customCompanionSchema = z
       .optional(),
     bestiary: companionCreatureReferenceSchema.optional(),
     spellSetup: companionSpellSetupSchema.optional(),
+    battleFamiliar: battleFamiliarSetupSchema.optional(),
     snapshot: companionSnapshotSchema.optional(),
     snapshotCharacterId: z.string().min(1).max(180).optional(),
     rulesBasis: z.enum(['2014', '2024']).optional(),
     formEdits: z.record(z.string().min(1).max(500), manualCompanionSheet).optional(),
     ...manualCompanionSheet.shape,
   })
+  .refine(
+    ({ battleFamiliar, spellSetup }) =>
+      !battleFamiliar ||
+      (spellSetup?.spell.name === 'Find Familiar' &&
+        ['PHB', 'XPHB'].includes(spellSetup.spell.source)),
+    { message: 'An empowered familiar needs a Find Familiar setup.', path: ['battleFamiliar'] },
+  )
   .refine(({ preset, bestiary, snapshot }) => !preset || (!bestiary && !snapshot), {
     message: 'Choose one companion stat block.',
     path: ['bestiary'],

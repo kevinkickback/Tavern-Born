@@ -85,7 +85,7 @@ import {
   isSameFeatOptionSource,
   isSameGrantSource,
 } from '@/lib/character/commands/featCommandIdentity'
-import { getCalculatedCompanionRoster } from '@/lib/character/companionDetails'
+import { canEmpowerFamiliar, getCalculatedCompanionRoster } from '@/lib/character/companionDetails'
 import { isDeclaredRevisedInvocationOption } from '@/lib/character/declaredInvocationPrerequisites'
 import { getEffectiveClassChoiceFeatureRoutes } from '@/lib/character/effectiveClassChoiceFeatures'
 import { getCurrentEldritchAdepts } from '@/lib/character/eldritchAdept'
@@ -281,7 +281,11 @@ export interface CharacterSheetViewModel {
     flyMatchesWalk?: boolean
     manualCompanionType?: string
     currentHp?: number
+    id?: string
     referenceOnly?: boolean
+    referenceOf?: string
+    revisedFamiliar?: boolean
+    battleFamiliar?: boolean
     featureSource?: string
     casting?: { spellAttackBonus: number | null; spellSaveDC: number | null }
     spellLevelBond?: number
@@ -1505,7 +1509,15 @@ export function projectCharacterSheetViewModel(
       name,
       source,
       creature,
-      referenceOnly: row.kind === 'reference' || undefined,
+      id: row.id,
+      referenceOnly:
+        row.kind === 'reference' || (row.kind === 'manual' && row.referenceOnly) || undefined,
+      referenceOf: 'referenceOf' in row ? row.referenceOf : undefined,
+      revisedFamiliar: canEmpowerFamiliar(row),
+      battleFamiliar:
+        row.kind === 'manual' &&
+        row.custom.spellSetup?.spell.name === 'Battle Familiar' &&
+        row.custom.spellSetup.spell.source === 'AU',
       ...(row.kind === 'manual'
         ? {
             baseName: row.baseName,
@@ -1516,13 +1528,14 @@ export function projectCharacterSheetViewModel(
             spellLevelBond: row.spellLevelBond,
             explicitSkillTotals: row.explicitSkillTotals,
             temporaryHp: row.temporaryHp,
+            overrides: 'overrides' in row ? row.overrides : undefined,
           }
         : {
             className: row.className,
             classSource: row.classSource,
             featureSource: row.featureSource,
             baseName: row.baseName,
-            notes: row.kind === 'reference' ? 'Short-lived feature reference' : row.notes,
+            notes: row.notes,
             overrides: row.overrides,
             ...('flyMatchesWalk' in row && { flyMatchesWalk: row.flyMatchesWalk }),
             currentHp: row.overrides?.statistics?.currentHp,

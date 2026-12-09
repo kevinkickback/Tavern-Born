@@ -2174,8 +2174,10 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
     'class/class-wizard.json',
     'class/class-fighter.json',
     'spells/spells-xphb.json',
+    'spells/spells-au.json',
     'generated/gendata-spell-source-lookup.json',
     'bestiary/bestiary-xmm.json',
+    'bestiary/bestiary-au.json',
     'races.json',
   ]
   test.skip(
@@ -2196,7 +2198,14 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
     })
   const spellNames = ['Find Familiar', 'Simulacrum']
   const spells = parseSpells(
-    read('spells/spells-xphb.json').spell.filter(({ name }: Spell5e) => spellNames.includes(name)),
+    [
+      ...read('spells/spells-xphb.json').spell.filter(({ name }: Spell5e) =>
+        spellNames.includes(name),
+      ),
+      ...read('spells/spells-au.json').spell.filter(
+        ({ name }: Spell5e) => name === 'Battle Familiar',
+      ),
+    ],
     { sourceLookup: read('generated/gendata-spell-source-lookup.json') },
   ) as Spell5e[]
   const gameData = composeGameDataLayers([
@@ -2207,9 +2216,14 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
         ({ name, source }: Race5e) =>
           (name === 'Human' && source === 'XPHB') || (name === 'Fairy' && source === 'MPMM'),
       ),
-      creatures: read('bestiary/bestiary-xmm.json').monster.filter(
-        ({ name }: Creature5e) => name === 'Octopus',
-      ),
+      creatures: [
+        ...read('bestiary/bestiary-xmm.json').monster.filter(
+          ({ name }: Creature5e) => name === 'Octopus',
+        ),
+        ...read('bestiary/bestiary-au.json').monster.filter(
+          ({ name }: Creature5e) => name === 'Battle Familiar',
+        ),
+      ],
     }),
   ])
   const saved = makeCharacterFixture()
@@ -2221,7 +2235,7 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
       id: 'spell-companion-caster',
       name: 'Nature and Illusion',
       originSystem: '2024',
-      allowedSources: ['XPHB', 'XMM'],
+      allowedSources: ['XPHB', 'XMM', 'AU'],
       raceSource: 'XPHB',
       classProgression: [wizard, { name: 'Druid', source: 'XPHB', levels: 2 }],
     }),
@@ -2236,6 +2250,12 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
       },
     },
     [
+      {
+        owner: wizard,
+        domain: 'class-spellbook',
+        gain: 3,
+        targets: [{ name: 'Battle Familiar', source: 'AU', prepare: true }],
+      },
       {
         owner: wizard,
         domain: 'class-spellbook',
@@ -2300,9 +2320,41 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   await wildPicker.getByRole('button', { name: 'Octopus · XMM' }).click()
   await wildPicker.getByRole('button', { name: 'Confirm', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Wild Companion · Octopus' })).toBeFocused()
+  await page
+    .getByRole('button', { name: 'Edit Wild Companion (Octopus)', exact: true })
+    .press('Enter')
+  const wildEditor = page.getByRole('dialog')
+  await wildEditor.getByRole('textbox', { name: 'Name', exact: true }).fill('Ink Spot')
+  await wildEditor.getByText('Battle Familiar PDF presentation', { exact: true }).click()
+  await wildEditor.getByRole('combobox', { name: 'Battle Familiar source', exact: true }).click()
+  await page.getByRole('option', { name: /Wizard/ }).click()
+  await wildEditor.getByRole('combobox', { name: 'Battle Familiar form', exact: true }).click()
+  await page.getByRole('option', { name: 'Flyer', exact: true }).click()
   await expect(
-    page.getByRole('list', { name: 'Companion roster' }).getByText('Octopus'),
-  ).toHaveCount(0)
+    wildEditor.getByRole('region', { name: 'Details preview', exact: true }),
+  ).toContainText('Rend')
+  await wildEditor.getByRole('button', { name: 'Next', exact: true }).click()
+  await wildEditor.getByRole('spinbutton', { name: 'Current HP', exact: true }).fill('0')
+  await wildEditor.getByRole('button', { name: 'Defenses & notes', exact: true }).click()
+  await wildEditor
+    .getByRole('textbox', { name: 'Notes', exact: true })
+    .fill('Saved reference notes')
+  await wildEditor.getByRole('button', { name: 'Next', exact: true }).click()
+  await wildEditor.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(
+    page
+      .getByRole('list', { name: 'Companion roster' })
+      .getByRole('button', { name: 'Ink Spot Wild Companion', exact: true }),
+  ).toHaveAccessibleDescription('Optional companion PDF reference')
+
+  await page
+    .getByRole('button', { name: 'Edit Battle Familiar PDF for Ink Spot', exact: true })
+    .press('Enter')
+  const battleEditor = page.getByRole('dialog', { name: 'Edit Battle Familiar PDF for Ink Spot' })
+  await battleEditor.getByRole('button', { name: 'Next', exact: true }).click()
+  await battleEditor.getByRole('spinbutton', { name: 'Armor Class', exact: true }).fill('17')
+  await battleEditor.getByRole('button', { name: 'Next', exact: true }).click()
+  await battleEditor.getByRole('button', { name: 'Done', exact: true }).click()
 
   await page.getByRole('button', { name: 'Set up from a spell' }).click()
   const setup = page.getByRole('dialog', { name: 'Add companion' })
@@ -2362,6 +2414,7 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   await page.reload()
   await ensureStartupPromptResolved(page, sourcePath)
   await openRoster()
+  await page.getByRole('button', { name: 'Snow Cairn Simulacrum', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Snow Cairn', exact: true })).toBeVisible()
   await page
     .getByRole('complementary', { name: 'Editor navigation' })
@@ -2396,8 +2449,15 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   const output = testInfo.outputPath('frozen-companion-and-reference.pdf')
   await (await downloadPromise).saveAs(output)
   const form = (await PDFDocument.load(fs.readFileSync(output))).getForm()
-  expect(form.getTextField('P4.AScomp.Comp.Desc.Name').getText()).toBe('Wild Companion (Octopus)')
+  expect(form.getTextField('P4.AScomp.Comp.Desc.Name').getText()).toBe('Ink Spot')
   expect(form.getTextField('P4.AScomp.Comp.Use.Traits').getText()).toContain('Wild Companion')
+  expect(form.getTextField('P4.AScomp.Comp.Use.HP.Current').getText()).toBe('0')
+  expect(form.getTextField('P4.AScomp.Comp.Use.HP.Temp').getText()).toBe('20')
+  expect(form.getTextField('P4.AScomp.Comp.Use.AC').getText()).toBe('17')
+  expect(form.getTextField('P4.AScomp.Cnote.Left').getText()).toContain('Saved reference notes')
+  expect(form.getTextField('P4.AScomp.Cnote.Left').getText()).toContain(
+    'Short-lived spell reference',
+  )
   expect(form.getTextField('Companion2__P4.AScomp.Comp.Use.HP.Max').getText()).toBe('38')
   expect(form.getTextField('Companion2__P4.AScomp.Cnote.Left').getText()).toContain('Str +8')
 })

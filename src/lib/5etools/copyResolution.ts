@@ -448,8 +448,25 @@ function applyMod(target: Record5e, prop: string, raw: unknown): void {
     setAt(target, prop, mode === 'prependArr' ? [...added, ...current] : [...current, ...added])
     return
   }
-  if (mode === 'replaceArr' || mode === 'insertArr' || mode === 'removeArr') {
+  if (
+    mode === 'replaceArr' ||
+    mode === 'insertArr' ||
+    mode === 'removeArr' ||
+    mode === 'renameArr'
+  ) {
     if (!Array.isArray(existing)) throw new Error(`${prop} is not an array`)
+    if (mode === 'renameArr') {
+      // Follow the pinned upstream renameArr rule for named entries in copied stat blocks.
+      for (const rawRename of array(mod.renames)) {
+        const { rename, with: nextName } = directive(rawRename)
+        if (typeof rename !== 'string' || typeof nextName !== 'string')
+          throw new Error(`${prop} rename requires a source and replacement name`)
+        const entry = existing.find((value) => ownValue(object(value), 'name') === rename)
+        if (!entry) throw new Error(`${prop} entry ${rename} not found`)
+        object(entry).name = nextName
+      }
+      return
+    }
     if (mode === 'insertArr') {
       existing.splice(
         typeof mod.index === 'number' && mod.index !== -1 ? mod.index : existing.length,

@@ -3,8 +3,13 @@ import { getCompanionOrigin } from '@/components/character/companionOrigin'
 import { useCompanionMutations } from '@/hooks/character/useCompanionMutations'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { canRemoveCompanion } from '@/lib/character/commands/companionCommands'
-import { getCompanionCoverAssignment, type RosterCompanion } from '@/lib/character/companionDetails'
-import { getCompanionSpellSheetRoutes } from '@/lib/character/companionSpellSheets'
+import {
+  getBattleFamiliarSetup,
+  getCompanionCoverAssignment,
+  getEmpoweredFamiliarRow,
+  getNewCompanionSpellSheetRoutes,
+  type RosterCompanion,
+} from '@/lib/character/companionDetails'
 import type { Character } from '@/types/character'
 import { CompanionCardFrame } from './CompanionCardFrame'
 import { CompanionSetupDialog } from './CompanionSetupDialog'
@@ -38,7 +43,7 @@ export function CompanionRoster({
     <div className="@container p-4">
       <div className="flex flex-wrap justify-end gap-2 empty:hidden [&:not(:empty)]:mb-3">
         <WildCompanionForms {...{ character, calculation, mutations }} />
-        {getCompanionSpellSheetRoutes(calculation).length > 0 && (
+        {getNewCompanionSpellSheetRoutes(calculation, companions).length > 0 && (
           <CompanionSetupDialog
             character={character}
             calculation={calculation}
@@ -61,6 +66,8 @@ export function CompanionRoster({
         {results.map((companion) => {
           const origin = getCompanionOrigin(companion)
           const automatic = getDefaultCompanionCover(companion)
+          const battleSetup = getBattleFamiliarSetup(companion)
+          const battle = battleSetup && getEmpoweredFamiliarRow(companion, battleSetup, calculation)
           const { cover, transform } = readCompanionCoverAssignment(
             getCompanionCoverAssignment(character, companion),
           )
@@ -90,6 +97,15 @@ export function CompanionRoster({
                   calculation={calculation}
                   mutations={mutations}
                 />
+                {battle && (
+                  <CompanionSetupDialog
+                    character={character}
+                    companion={companion}
+                    calculation={calculation}
+                    mutations={mutations}
+                    battle={battle}
+                  />
+                )}
                 {canRemoveCompanion(companion) && (
                   <RemoveCompanionCardButton
                     character={character}

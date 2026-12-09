@@ -1,9 +1,10 @@
-import { PencilSimple, Plus } from '@phosphor-icons/react'
+import { PencilSimple, Plus, Sword } from '@phosphor-icons/react'
 import { type FormEvent, type Ref, type RefObject, useId, useMemo, useRef, useState } from 'react'
 import { WizardNavigation, WizardStepStatus } from '@/components/character/wizard/WizardNavigation'
 import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
 import { SelectionModal } from '@/components/modals/SelectionModal'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import {
   Dialog,
   DialogContent,
@@ -41,9 +42,16 @@ import {
   resolveCompanionCreature,
 } from '@/lib/character/companionBestiary'
 import {
+  canEmpowerFamiliar,
+  getBattleFamiliarSetup,
+  getCalculatedCompanionRoster,
   getCompanionCoverAssignment,
+  getEmpoweredFamiliarRow,
   getManualCompanionRow,
+  getNewCompanionSpellSheetRoutes,
+  getWildFamiliarSetup,
   type RosterCompanion,
+  updateCompanionDetails,
 } from '@/lib/character/companionDetails'
 import { getCompanionPreset } from '@/lib/character/companionPresets'
 import {
@@ -66,6 +74,11 @@ import {
   getCompanionBondProficiency,
 } from '@/lib/character/companionStats'
 import {
+  getFamiliarBenefits,
+  getFamiliarCastingChoices,
+  matchesFamiliarForm,
+} from '@/lib/character/familiarCompanionRules'
+import {
   getAdvisedCompanionStatBlocks,
   getManualCompanionRiderSize,
   getManualMountWarning,
@@ -76,6 +89,8 @@ import {
   readManualStatDraft,
 } from '@/lib/character/manualCompanionStats'
 import { applyDrakeSheetRules } from '@/lib/character/rangerCompanion'
+import { applyReanimatedCompanionRules } from '@/lib/character/reanimatedCompanion'
+import { getWildCompanionFormId, getWildCompanionFormOptions } from '@/lib/character/wildCompanion'
 import { COMPANION_COVER_IDS } from '@/lib/schema/companionCoverIds'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import {
@@ -112,6 +127,11 @@ import {
   createCompanionRuleDraft,
   serializeCompanionRules,
 } from './CompanionRulesEditor'
+import {
+  BattleFamiliarFields,
+  FamiliarBenefitFields,
+  SpellSetupSelect,
+} from './CompanionSpellSetupFields'
 import { type CompanionStatSection, CompanionStatsFields } from './CompanionStatsFields'
 import { CompanionFieldHelp, CompanionTypeField } from './CustomCompanionForms'
 import {
@@ -128,6 +148,7 @@ import { useCompanionCoverDraft } from './useCompanionCoverDraft'
 type EditSnapshot = CompanionEditSession & {
   companion?: RosterCompanion
   fromSpell?: boolean
+  battle?: NonNullable<ReturnType<typeof getEmpoweredFamiliarRow>>
 }
 
 const typeStep = { id: 'type', label: 'Type' }
@@ -149,12 +170,14 @@ export function CompanionSetupDialog({
   triggerRef,
   onCreated,
   fromSpell,
+  battle,
 }: {
   character: Character
   companion?: RosterCompanion
   calculation: CharacterCalculationContext
   mutations: CompanionMutations
   triggerRef?: Ref<HTMLButtonElement>
+  battle?: EditSnapshot['battle']
   onCreated?: (id: string) => void
   fromSpell?: boolean
 }) {
@@ -172,6 +195,7 @@ export function CompanionSetupDialog({
                 ...mutations.begin(character, calculation),
                 companion,
                 fromSpell,
+                battle,
               }
             : undefined,
         )
@@ -183,10 +207,12 @@ export function CompanionSetupDialog({
             type="button"
             size="icon"
             variant="outline"
-            aria-label={`Edit ${companion.name}`}
+            aria-label={
+              battle ? `Edit Battle Familiar PDF for ${companion.name}` : `Edit ${companion.name}`
+            }
             className="companion-roster-tool"
           >
-            <PencilSimple aria-hidden />
+            {battle ? <Sword aria-hidden /> : <PencilSimple aria-hidden />}
           </Button>
         ) : fromSpell ? (
           <Button type="button" variant="outline" size="sm">
@@ -234,39 +260,126 @@ function CompanionSetupForm({
   onClose: () => void
   onCreated?: (id: string) => void
 }) {
-  const { character, companion, calculation } = snapshot
+  const { character, companion, calculation, battle: editedBattle } = snapshot
   const id = useId()
   const creating = !companion
-  const manual = companion?.kind === 'manual' ? companion.custom : undefined
+  const manual = !editedBattle && companion?.kind === 'manual' ? companion.custom : undefined
+  const [battleSetup, setBattleSetup] = useState(
+    !editedBattle && companion ? getBattleFamiliarSetup(companion) : undefined,
+  )
+  const [previewBattle, setPreviewBattle] = useState(false)
   const fromSpell = !!(snapshot.fromSpell || manual?.spellSetup)
   const [spellSetup, setSpellSetup] = useState<CompanionSpellSetup | undefined>(manual?.spellSetup)
   const [subjectSnapshot, setSubjectSnapshot] = useState(manual?.snapshot)
   const [snapshotCharacterId, setSnapshotCharacterId] = useState(manual?.snapshotCharacterId)
   const routes = useMemo(
-    () => (fromSpell ? getCompanionSpellSheetRoutes(calculation) : []),
-    [calculation, fromSpell],
+    () =>
+      fromSpell || (!editedBattle && companion && canEmpowerFamiliar(companion))
+        ? getCompanionSpellSheetRoutes(calculation)
+        : [],
+    [calculation, companion, editedBattle, fromSpell],
   )
   const routeId = spellSetup && companionSpellRouteId(spellSetup.spell, spellSetup.profileId)
   const route = routes.find(({ id }) => id === routeId)
+  const battleRoutes = routes.filter(({ kind }) => kind === 'battleFamiliar')
+  const battleRouteId =
+    battleSetup && companionSpellRouteId(battleSetup.spell, battleSetup.profileId)
+  const battleRoute = battleRoutes.find(({ id }) => id === battleRouteId)
+  const existingFamiliar =
+    creating &&
+    character.customCompanions?.some(({ spellSetup }) => spellSetup?.spell.name === 'Find Familiar')
+  const spellRoutes = useMemo(
+    () => (fromSpell && creating ? getNewCompanionSpellSheetRoutes(calculation) : routes),
+    [calculation, creating, fromSpell, routes],
+  )
   const fixedForm = route && companionSpellFixedForm(route)
+  const familiarChoices =
+    route?.familiar && route.kind === 'familiar'
+      ? getFamiliarCastingChoices(route.familiar, route.spell)
+      : undefined
+  const spiritTypes = familiarChoices?.undead
+    ? [...COMPANION_SPIRIT_TYPES, 'undead' as const]
+    : COMPANION_SPIRIT_TYPES
   const supportsManual = creating || !!manual
+  const wildForm = !editedBattle && companion?.kind === 'reference' ? companion.wildForm : undefined
+  const [wildSelection, setWildSelection] = useState<{ reference?: CompanionCreatureReference }>()
+  const [wildFamiliarOptions, setWildFamiliarOptions] = useState(
+    companion?.kind === 'reference' ? companion.details?.familiarOptions : undefined,
+  )
+  const originalWildOptions =
+    companion?.kind === 'reference' ? companion.details?.familiarOptions : undefined
+  const familiarOptionsChanged =
+    JSON.stringify(originalWildOptions) !== JSON.stringify(wildFamiliarOptions)
+  const wildFamiliarChoices = useMemo(
+    () =>
+      wildForm?.source === 'XPHB' && wildForm.declaration
+        ? getFamiliarCastingChoices(
+            getFamiliarBenefits(character, calculation.lookups.primary),
+            getWildFamiliarSetup().spell,
+          )
+        : undefined,
+    [calculation.lookups.primary, character, wildForm],
+  )
+  const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
+  const displayedCompanion = useMemo(() => {
+    if ((!wildSelection && !familiarOptionsChanged) || !wildForm || !companion) return companion
+    const wildCompanionForms = {
+      ...character.wildCompanionForms,
+      [wildForm.source]: wildSelection ? wildSelection.reference : wildForm.reference,
+    }
+    return getCalculatedCompanionRoster(calculation, {
+      ...character,
+      wildCompanionForms,
+      companionDetails: updateCompanionDetails(character.companionDetails, companion.id, {
+        ...character.companionDetails?.[companion.id],
+        familiarOptions: wildFamiliarOptions,
+      }),
+    }).managed.find((row) => row.id === companion.id)
+  }, [
+    calculation,
+    character,
+    companion,
+    familiarOptionsChanged,
+    wildFamiliarOptions,
+    wildForm,
+    wildSelection,
+  ])
   const earnedProfile =
-    companion && companion.kind !== 'manual' && companion.creature ? companion : undefined
-  const supportsEditor = supportsManual || !!earnedProfile
+    !editedBattle &&
+    displayedCompanion &&
+    displayedCompanion.kind !== 'manual' &&
+    (displayedCompanion.creature || wildForm)
+      ? displayedCompanion
+      : undefined
+  const [resetReference, setResetReference] = useState(false)
+  const supportsEditor = supportsManual || !!earnedProfile || !!editedBattle
   const classicCompanion = earnedProfile?.kind === 'choice' && !!earnedProfile.classicRangerLevel
-  const savedOverrides = earnedProfile?.overrides
+  const savedOverrides = editedBattle?.overrides ?? earnedProfile?.overrides
   const drake = earnedProfile?.kind === 'feature' ? earnedProfile.drakeSheet : undefined
   const [essence, setEssence] = useState(earnedProfile?.details?.drakeEssence)
-  const earnedCreature = drake
-    ? applyDrakeSheetRules(drake.base, drake.rules, essence)
-    : earnedProfile?.creature
-  const earnedStats =
-    earnedProfile &&
-    getCharacterCompanionStats(
-      { ...earnedProfile, creature: earnedCreature, overrides: undefined },
-      calculation,
-    )
-  const initialName = manual?.name ?? earnedProfile?.details?.name ?? ''
+  const reanimation = earnedProfile?.kind === 'reference' ? earnedProfile.reanimation : undefined
+  const [referenceOptions, setReferenceOptions] = useState(
+    earnedProfile?.details?.referenceOptions ?? [],
+  )
+  const availableReferenceOptions = reanimation?.rules.options ?? []
+  const activeReferenceOptions = referenceOptions.filter((name) =>
+    availableReferenceOptions.some((option) => option.name === name),
+  )
+  const earnedCreature =
+    editedBattle?.creature ??
+    (drake
+      ? applyDrakeSheetRules(drake.base, drake.rules, essence)
+      : reanimation
+        ? applyReanimatedCompanionRules(reanimation.base, reanimation.rules, referenceOptions)
+        : earnedProfile?.creature)
+  const earnedStats = editedBattle
+    ? getCharacterCompanionStats({ ...editedBattle, overrides: undefined }, calculation)
+    : earnedProfile &&
+      getCharacterCompanionStats(
+        { ...earnedProfile, creature: earnedCreature, overrides: undefined },
+        calculation,
+      )
+  const initialName = editedBattle?.name ?? manual?.name ?? earnedProfile?.details?.name ?? ''
   const initialNotes = manual?.notes ?? earnedProfile?.details?.notes ?? ''
   const initialCover = companion && getCompanionCoverAssignment(character, companion)
   const [name, setName] = useState(initialName)
@@ -274,8 +387,25 @@ function CompanionSetupForm({
   const [type, setType] = useState(manual?.companionType)
   const [statBlockFilter, setStatBlockFilter] = useState('recommended')
   const [size, setSize] = useState(manual?.size ?? savedOverrides?.size)
-  const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
   const creatures = catalogs?.creatures
+  const wildOptions = useMemo(
+    () =>
+      wildForm
+        ? [
+            {
+              value: getWildCompanionFormId(undefined),
+              label: `${wildForm.defaultCreature.name} (bundled)`,
+              reference: undefined,
+            },
+            ...getWildCompanionFormOptions(wildForm, catalogs).map(({ name, source }) => ({
+              value: getWildCompanionFormId({ name, source }),
+              label: `${name} · ${source}`,
+              reference: { name, source },
+            })),
+          ]
+        : [],
+    [catalogs, wildForm],
+  )
   const spellBestiaryOptions = useMemo(
     () =>
       fromSpell && route
@@ -286,6 +416,10 @@ function CompanionSetupForm({
   const [bestiaryOpen, setBestiaryOpen] = useState(false)
   const bestiaryButton = useRef<HTMLButtonElement>(null)
   const [bestiary, setBestiary] = useState(manual?.bestiary)
+  const chosenCreature = familiarChoices?.undead && resolveCompanionCreature(bestiary, creatures)
+  const undeadForm =
+    !!chosenCreature &&
+    matchesFamiliarForm(chosenCreature, route?.familiar?.necromancer?.forms ?? [])
   const [formEdits, setFormEdits] = useState(manual?.formEdits ?? {})
   const [formStatistics, setFormStatistics] = useState(manual?.statistics)
   const [statDraft, setStatDraft] = useState(() => initialManualStatDraft(manual ?? savedOverrides))
@@ -412,7 +546,7 @@ function CompanionSetupForm({
     spellBase &&
     spellBase.spellLevelBond !== undefined &&
     (editablePresetRules(baseline, 'traits', earnedRuleEdits.traits).some(
-      ({ entry }) => entry.name === 'Magic Bond',
+      ({ entry }) => entry.name === 'Magic Bond' || entry.name === 'Talented',
     ) ||
       ruleDrafts.traits?.some(({ name }) => name === 'Magic Bond'))
       ? spellBase.spellLevelBond
@@ -452,7 +586,7 @@ function CompanionSetupForm({
         ? '2024'
         : character.originSystem)
   const exampleRuleset =
-    earnedRuleset ||
+    (editedBattle ? '2024' : earnedRuleset) ||
     (fromSpell ? (manual?.rulesBasis ?? manual?.statistics?.ruleset ?? originSystem) : originSystem)
   const subtitle =
     companion && companion.kind !== 'manual'
@@ -478,11 +612,15 @@ function CompanionSetupForm({
   ]
     .filter(Boolean)
     .join(' · ')
-  const previewName = draftName || companion?.baseName || 'Unnamed companion'
-  const previewCompanion = getDetailsPreview()
+  const previewName = draftName || displayedCompanion?.baseName || 'Unnamed companion'
+  const basePreview = getDetailsPreview()
+  const empoweredPreview =
+    basePreview && battleSetup && getEmpoweredFamiliarRow(basePreview, battleSetup, calculation)
+  const previewCompanion = previewBattle && empoweredPreview ? empoweredPreview : basePreview
 
   function getDetailsPreview() {
     if (active !== 'type') return
+    if (editedBattle) return { ...editedBattle, overrides: buildEarnedOverrides() }
     if (!supportsManual) {
       return earnedProfile
         ? {
@@ -512,6 +650,7 @@ function CompanionSetupForm({
       preset: presetId,
       bestiary,
       spellSetup,
+      battleFamiliar: battleSetup,
       snapshot: subjectSnapshot,
       snapshotCharacterId,
       rulesBasis: manual?.rulesBasis,
@@ -533,7 +672,11 @@ function CompanionSetupForm({
   }
 
   function buildEarnedOverrides(): EarnedCompanionOverrides | undefined {
-    const stats = readManualStatDraft(statDraft, savedOverrides?.statistics, saveTraining)
+    const stats = readManualStatDraft(
+      statDraft,
+      resetReference ? undefined : savedOverrides?.statistics,
+      saveTraining,
+    )
     const overrides = {
       ...stats,
       size,
@@ -542,7 +685,46 @@ function CompanionSetupForm({
     return Object.values(overrides).some((value) => value !== undefined) ? overrides : undefined
   }
 
+  function loadEarnedOverrides(overrides?: EarnedCompanionOverrides) {
+    setSize(overrides?.size)
+    setStatDraft(initialManualStatDraft(overrides))
+    setSaveTraining(overrides?.statistics?.saveTraining ?? {})
+    setEarnedRuleEdits(
+      Object.fromEntries(
+        allRuleSections.map((section) => [section, overrides?.rules?.[section]?.edits]),
+      ),
+    )
+    setRuleDrafts(
+      Object.fromEntries(
+        allRuleSections.map((section) => [
+          section,
+          (overrides?.rules?.[section]?.added ?? []).map(createCompanionRuleDraft),
+        ]),
+      ),
+    )
+    setSelectedRule(undefined)
+    setError(undefined)
+  }
+
+  function selectWildForm(reference?: CompanionCreatureReference) {
+    if (!wildForm) return
+    const wildCompanionForms = { ...character.wildCompanionForms, [wildForm.source]: reference }
+    const row = getCalculatedCompanionRoster(calculation, {
+      ...character,
+      wildCompanionForms,
+    }).managed.find((row) => row.id === companion?.id)
+    if (row?.kind !== 'reference' || !row.creature) return
+    setWildSelection({ reference })
+    setResetReference(false)
+    loadEarnedOverrides(row.overrides)
+  }
+
   function resetEarnedStats() {
+    if (editedBattle || earnedProfile?.kind === 'reference') {
+      setResetReference(true)
+      loadEarnedOverrides()
+      return
+    }
     setSize(undefined)
     setStatDraft({ currentHp: statDraft.currentHp, temporaryHp: statDraft.temporaryHp })
     setSaveTraining({})
@@ -685,6 +867,10 @@ function CompanionSetupForm({
       reportFieldError(`${id}-spell`, 'Choose an available creature form and spell source.')
       return
     }
+    if (active === 'type' && wildForm && !earnedCreature) {
+      reportFieldError(`${id}-wild-form`, 'Choose an available Wild Companion form.')
+      return
+    }
     if (step < steps.length) {
       goToStep(step + 1)
       return
@@ -700,20 +886,31 @@ function CompanionSetupForm({
     try {
       const newId = onSave(snapshot, {
         id: companion?.id,
-        draft: supportsManual
-          ? { kind: 'manual', record: buildManualDraft(manual?.id ?? crypto.randomUUID(), name) }
-          : {
-              kind: 'earned',
-              details: earnedProfile && {
-                name,
-                notes,
-                overrides: buildEarnedOverrides(),
-                drakeEssence: drake ? essence : undefined,
+        draft: editedBattle
+          ? { kind: 'battle', overrides: buildEarnedOverrides() }
+          : supportsManual
+            ? { kind: 'manual', record: buildManualDraft(manual?.id ?? crypto.randomUUID(), name) }
+            : {
+                kind: 'earned',
+                wildForm: wildSelection,
+                familiarOptionsChanged,
+                battleFamiliarChanged:
+                  JSON.stringify(battleSetup) !==
+                  JSON.stringify(companion && getBattleFamiliarSetup(companion)),
+                details: earnedProfile && {
+                  name,
+                  notes,
+                  overrides: buildEarnedOverrides(),
+                  drakeEssence: drake ? essence : undefined,
+                  referenceOptions: reanimation ? referenceOptions : undefined,
+                  familiarOptions: wildFamiliarOptions,
+                  battleFamiliar: battleSetup,
+                },
               },
-            },
-        cover: coverChanged
-          ? { assignment: createCompanionCoverAssignment(selectedCover, transform) }
-          : undefined,
+        cover:
+          !editedBattle && coverChanged
+            ? { assignment: createCompanionCoverAssignment(selectedCover, transform) }
+            : undefined,
       })
       onClose()
       if (newId) onCreated?.(newId)
@@ -759,9 +956,11 @@ function CompanionSetupForm({
         )}
         <div className="companion-dialog-title-row">
           <DialogTitle ref={titleRef} tabIndex={-1} className="wrap-anywhere outline-none">
-            {companion
-              ? `Edit ${(supportsEditor && draftName) || companion.name}`
-              : 'Add companion'}
+            {editedBattle
+              ? `Edit Battle Familiar PDF for ${editedBattle.name}`
+              : companion
+                ? `Edit ${(supportsEditor && draftName) || companion.name}`
+                : 'Add companion'}
           </DialogTitle>
           {(active === 'stats' || active === 'rules') && (
             <span aria-hidden="true">{steps[step - 1].label}</span>
@@ -798,6 +997,7 @@ function CompanionSetupForm({
                         data-active-step-heading
                         id={`${id}-name`}
                         required={supportsManual}
+                        readOnly={!!editedBattle}
                         maxLength={COMPANION_NAME_MAX_LENGTH}
                         placeholder={earnedProfile?.baseName}
                         value={name}
@@ -805,6 +1005,11 @@ function CompanionSetupForm({
                         {...fieldError(`${id}-name`)}
                       />
                     </div>
+                    {editedBattle && (
+                      <p className="text-sm text-muted-foreground">
+                        These edits apply to the Battle Familiar PDF presentation.
+                      </p>
+                    )}
                     {supportsManual && fromSpell && (
                       <div className="grid grid-cols-2 gap-3">
                         <div className="col-span-2 space-y-2">
@@ -815,7 +1020,7 @@ function CompanionSetupForm({
                               const next = routes.find(({ id }) => id === value)
                               if (!next) return
                               setType(
-                                next.kind === 'familiar'
+                                next.kind === 'familiar' || next.kind === 'battleFamiliar'
                                   ? 'familiar'
                                   : next.kind === 'servant' || next.kind === 'homunculus'
                                     ? 'pet'
@@ -829,8 +1034,12 @@ function CompanionSetupForm({
                                 {
                                   spell: { name: next.spell.name, source: next.spell.source },
                                   profileId: next.profileId,
-                                  level: next.spell.level,
+                                  level: next.battleModes?.[0]?.levels[0] ?? next.spell.level,
                                   spirit: companionSpellUsesSpirit(next) ? 'fey' : undefined,
+                                  ...(next.battleModes && {
+                                    castMode: next.battleModes[0].mode,
+                                    battleForm: 'Brute' as const,
+                                  }),
                                 },
                                 undefined,
                               )
@@ -845,70 +1054,111 @@ function CompanionSetupForm({
                                   {spellSetup.spell.name} · source unavailable
                                 </SelectItem>
                               )}
-                              {routes.map(({ id, spell, label }) => (
+                              {spellRoutes.map(({ id, spell, label }) => (
                                 <SelectItem key={id} value={id}>
                                   {spell.name} · {spell.source} · {label}
                                 </SelectItem>
                               ))}
                             </SelectContent>
                           </Select>
+                          {existingFamiliar && (
+                            <p className="text-sm text-muted-foreground">
+                              Open your saved familiar to change its casting source or form.
+                            </p>
+                          )}
                         </div>
                         {route && spellSetup && (
                           <>
-                            <div className="space-y-2">
-                              <Label htmlFor={`${id}-spell-level`}>Spell level for sheet</Label>
-                              <Select
-                                value={String(spellSetup.level)}
-                                onValueChange={(value) =>
-                                  setSpellSetup({
-                                    ...spellSetup,
-                                    level: Number(value),
-                                    quantity: undefined,
-                                  })
-                                }
-                              >
-                                <SelectTrigger id={`${id}-spell-level`}>
-                                  <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {route.levels.map((level) => (
-                                    <SelectItem key={level} value={String(level)}>
-                                      {level}
-                                    </SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
-                            </div>
-                            {companionSpellUsesSpirit(route) && (
+                            {route.mascot && !route.mascot.forms.length && (
+                              <p className="col-span-2 text-sm text-muted-foreground">
+                                Select a Strixhaven Initiate college to unlock its mascot form.
+                              </p>
+                            )}
+                            {!route.battleModes && (
                               <div className="space-y-2">
-                                <Label htmlFor={`${id}-spirit`}>Spirit type</Label>
+                                <Label htmlFor={`${id}-spell-level`}>Spell level for sheet</Label>
                                 <Select
-                                  value={spellSetup.spirit}
-                                  onValueChange={(value) => {
-                                    const spirit = COMPANION_SPIRIT_TYPES.find(
-                                      (option) => option === value,
-                                    )
-                                    if (spirit)
-                                      selectBase(presetId, bestiary, { ...spellSetup, spirit })
-                                  }}
+                                  value={String(spellSetup.level)}
+                                  onValueChange={(value) =>
+                                    setSpellSetup({
+                                      ...spellSetup,
+                                      level: Number(value),
+                                      quantity: undefined,
+                                    })
+                                  }
                                 >
-                                  <SelectTrigger id={`${id}-spirit`} className="capitalize">
+                                  <SelectTrigger id={`${id}-spell-level`}>
                                     <SelectValue />
                                   </SelectTrigger>
                                   <SelectContent>
-                                    {COMPANION_SPIRIT_TYPES.map((option) => (
-                                      <SelectItem
-                                        key={option}
-                                        value={option}
-                                        className="capitalize"
-                                      >
-                                        {option}
+                                    {route.levels.map((level) => (
+                                      <SelectItem key={level} value={String(level)}>
+                                        {level}
                                       </SelectItem>
                                     ))}
                                   </SelectContent>
                                 </Select>
                               </div>
                             )}
+                            {companionSpellUsesSpirit(route) &&
+                              (undeadForm ? (
+                                <div className="space-y-2 text-sm">
+                                  <p className="font-medium">Creature type</p>
+                                  <p>Undead</p>
+                                </div>
+                              ) : (
+                                <div className="space-y-2">
+                                  <Label htmlFor={`${id}-spirit`}>Spirit type</Label>
+                                  <Select
+                                    value={spellSetup.spirit}
+                                    onValueChange={(value) => {
+                                      const spirit = spiritTypes.find((option) => option === value)
+                                      if (spirit)
+                                        selectBase(presetId, bestiary, { ...spellSetup, spirit })
+                                    }}
+                                  >
+                                    <SelectTrigger id={`${id}-spirit`} className="capitalize">
+                                      <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {spiritTypes.map((option) => (
+                                        <SelectItem
+                                          key={option}
+                                          value={option}
+                                          className="capitalize"
+                                        >
+                                          {option}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                              ))}
+                            {route.battleModes && (
+                              <div className="col-span-2">
+                                <BattleFamiliarFields
+                                  id={`${id}-battle`}
+                                  setup={spellSetup}
+                                  modes={route.battleModes}
+                                  onChange={(next) => {
+                                    if (next.battleForm === spellSetup.battleForm)
+                                      setSpellSetup(next)
+                                    else selectBase(undefined, undefined, next)
+                                  }}
+                                />
+                              </div>
+                            )}
+                            <FamiliarBenefitFields
+                              id={`${id}-spell-benefits`}
+                              values={spellSetup.familiarOptions}
+                              available={{
+                                ...familiarChoices,
+                                ...(route.investment && { chainMovement: ['fly', 'swim'] }),
+                              }}
+                              onChange={(familiarOptions) =>
+                                setSpellSetup({ ...spellSetup, familiarOptions })
+                              }
+                            />
                             {route.kind === 'animateDead' && (
                               <div className="space-y-2">
                                 <Label htmlFor={`${id}-undead-quantity`}>
@@ -936,7 +1186,7 @@ function CompanionSetupForm({
                                 </Select>
                               </div>
                             )}
-                            {!fixedForm && (
+                            {!fixedForm && route.kind !== 'battleFamiliar' && (
                               <div className="space-y-2">
                                 <Button
                                   type="button"
@@ -1093,11 +1343,161 @@ function CompanionSetupForm({
                           selectBase(
                             undefined,
                             { name: item.name, source: item.source },
-                            spellSetup,
+                            spellSetup &&
+                              familiarChoices?.undead &&
+                              matchesFamiliarForm(item, route?.familiar?.necromancer?.forms ?? [])
+                              ? { ...spellSetup, spirit: 'undead' }
+                              : spellSetup,
                             snapshot,
                           )
                         }}
                       />
+                    )}
+                    {basePreview &&
+                      canEmpowerFamiliar(basePreview) &&
+                      (battleRoutes.length > 0 || battleSetup) && (
+                        <details
+                          className="space-y-2 text-sm"
+                          open={battleSetup ? true : undefined}
+                        >
+                          <summary>Battle Familiar PDF presentation</summary>
+                          <SpellSetupSelect
+                            id={`${id}-battle-source`}
+                            label="Battle Familiar source"
+                            value={battleRouteId ?? 'none'}
+                            options={[
+                              { value: 'none', label: 'Clear Battle Familiar setup' },
+                              ...battleRoutes.map(({ id, label }) => ({ value: id, label })),
+                              ...(battleSetup && !battleRoute && battleRouteId
+                                ? [{ value: battleRouteId, label: 'Saved source unavailable' }]
+                                : []),
+                            ]}
+                            onChange={(value) => {
+                              if (value === 'none') {
+                                setBattleSetup(undefined)
+                                setPreviewBattle(false)
+                                return
+                              }
+                              const selected = battleRoutes.find(({ id }) => id === value)
+                              const mode = selected?.battleModes?.[0]
+                              if (selected && mode) {
+                                setBattleSetup({
+                                  spell: {
+                                    name: selected.spell.name,
+                                    source: selected.spell.source,
+                                  },
+                                  profileId: selected.profileId,
+                                  castMode: mode.mode,
+                                  level: mode.levels[0],
+                                  battleForm: 'Brute',
+                                  spirit: 'fey',
+                                  printInPdf: battleSetup?.printInPdf,
+                                })
+                                setPreviewBattle(true)
+                              }
+                            }}
+                          />
+                          {battleSetup && battleRoute?.battleModes && (
+                            <BattleFamiliarFields
+                              id={`${id}-empowered`}
+                              setup={battleSetup}
+                              modes={battleRoute.battleModes}
+                              onChange={(next) => {
+                                setBattleSetup({
+                                  ...next,
+                                  printInPdf: battleSetup.printInPdf,
+                                  overrides:
+                                    next.battleForm === battleSetup.battleForm
+                                      ? battleSetup.overrides
+                                      : undefined,
+                                })
+                                setPreviewBattle(true)
+                              }}
+                            />
+                          )}
+                          {battleSetup && (
+                            <div className="flex items-center gap-2">
+                              <Checkbox
+                                id={`${id}-print-empowered`}
+                                checked={battleSetup.printInPdf !== false}
+                                onCheckedChange={(value) =>
+                                  setBattleSetup({
+                                    ...battleSetup,
+                                    printInPdf: value === true ? undefined : false,
+                                  })
+                                }
+                              />
+                              <Label htmlFor={`${id}-print-empowered`}>
+                                Print empowered version with companion references
+                              </Label>
+                            </div>
+                          )}
+                        </details>
+                      )}
+                    {wildForm && (
+                      <div className="space-y-2">
+                        <Label htmlFor={`${id}-wild-form`}>Wild Companion form</Label>
+                        <SearchableSelect
+                          id={`${id}-wild-form`}
+                          label="Wild Companion form"
+                          searchLabel="Search forms"
+                          value={getWildCompanionFormId(
+                            wildSelection ? wildSelection.reference : wildForm.reference,
+                          )}
+                          options={wildOptions}
+                          unavailableLabel={
+                            wildForm.reference &&
+                            `${wildForm.reference.name} · ${wildForm.reference.source} (source unavailable)`
+                          }
+                          onValueChange={(value) => {
+                            const option = wildOptions.find((entry) => entry.value === value)
+                            if (option) selectWildForm(option.reference)
+                          }}
+                        />
+                      </div>
+                    )}
+                    {wildFamiliarChoices && (
+                      <div className="grid grid-cols-2 gap-3">
+                        <FamiliarBenefitFields
+                          id={`${id}-wild-benefits`}
+                          values={wildFamiliarOptions}
+                          available={wildFamiliarChoices}
+                          onChange={setWildFamiliarOptions}
+                        />
+                      </div>
+                    )}
+                    {reanimation && availableReferenceOptions.length > 0 && (
+                      <fieldset className="space-y-2">
+                        <legend className="text-sm font-medium">
+                          Modifications ({activeReferenceOptions.length}/{reanimation.rules.max})
+                        </legend>
+                        <div className="flex flex-wrap gap-x-4 gap-y-2">
+                          {availableReferenceOptions.map(({ name }) => (
+                            <label
+                              key={name}
+                              htmlFor={`${id}-modification-${name.replace(/ /gu, '-')}`}
+                              className="flex items-center gap-2 text-sm"
+                            >
+                              <Checkbox
+                                id={`${id}-modification-${name.replace(/ /gu, '-')}`}
+                                checked={activeReferenceOptions.includes(name)}
+                                disabled={
+                                  !activeReferenceOptions.includes(name) &&
+                                  activeReferenceOptions.length >= reanimation.rules.max
+                                }
+                                onCheckedChange={(selected) =>
+                                  setReferenceOptions((previous) =>
+                                    selected === true
+                                      ? [...previous, name]
+                                      : previous.filter((option) => option !== name),
+                                  )
+                                }
+                              />
+                              {name}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
                     )}
                     {drake && (
                       <div className="space-y-2">
@@ -1126,47 +1526,54 @@ function CompanionSetupForm({
                       <p className="text-sm text-muted-foreground">
                         Granted by {earnedProfile.label}
                         {earnedProfile.featureSource ? ` · ${earnedProfile.featureSource}` : ''}.{' '}
-                        Any form choices are managed in the owning feature.
+                        {earnedProfile.kind === 'reference'
+                          ? 'Included when companion feature references are selected for PDF export.'
+                          : 'Any form choices are managed in the owning feature.'}
                       </p>
                     )}
                   </div>
                 )}
-                <section aria-label="Cover library" className="companion-add-library">
-                  <WorkspacePaneHeader title="Cover library" className="companion-add-pane-heading">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={uploading || !(selectedCover ?? automatic)}
-                      aria-expanded={framingOpen}
-                      aria-controls={`${id}-cover-controls`}
-                      onClick={() => setFramingOpen(!framingOpen)}
+                {!editedBattle && (
+                  <section aria-label="Cover library" className="companion-add-library">
+                    <WorkspacePaneHeader
+                      title="Cover library"
+                      className="companion-add-pane-heading"
                     >
-                      {framingOpen ? 'Back to images' : 'Adjust cover'}
-                    </Button>
-                  </WorkspacePaneHeader>
-                  <div id={`${id}-cover-controls`} className="flex min-h-0 flex-1 flex-col">
-                    {framingOpen ? (
-                      <CompanionCoverPreview
-                        name={previewName}
-                        subtitle={subtitle}
-                        manuallyAdded={supportsManual && !fromSpell}
-                        cover={selectedCover}
-                        automatic={automatic}
-                        transform={transform}
-                        uploading={uploading}
-                        onTransformChange={setTransform}
-                      />
-                    ) : (
-                      <CompanionCoverOptions
-                        automatic={automatic}
-                        selected={selectedCover}
-                        onChange={(next) => selectCover(next, automatic ?? galleryDefault)}
-                        onBusyChange={setUploading}
-                      />
-                    )}
-                  </div>
-                </section>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={uploading || !(selectedCover ?? automatic)}
+                        aria-expanded={framingOpen}
+                        aria-controls={`${id}-cover-controls`}
+                        onClick={() => setFramingOpen(!framingOpen)}
+                      >
+                        {framingOpen ? 'Back to images' : 'Adjust cover'}
+                      </Button>
+                    </WorkspacePaneHeader>
+                    <div id={`${id}-cover-controls`} className="flex min-h-0 flex-1 flex-col">
+                      {framingOpen ? (
+                        <CompanionCoverPreview
+                          name={previewName}
+                          subtitle={subtitle}
+                          manuallyAdded={supportsManual && !fromSpell}
+                          cover={selectedCover}
+                          automatic={automatic}
+                          transform={transform}
+                          uploading={uploading}
+                          onTransformChange={setTransform}
+                        />
+                      ) : (
+                        <CompanionCoverOptions
+                          automatic={automatic}
+                          selected={selectedCover}
+                          onChange={(next) => selectCover(next, automatic ?? galleryDefault)}
+                          onBusyChange={setUploading}
+                        />
+                      )}
+                    </div>
+                  </section>
+                )}
               </div>
               <div className="companion-add-preview">
                 <section
@@ -1178,7 +1585,19 @@ function CompanionSetupForm({
                   <WorkspacePaneHeader
                     title="Details preview"
                     className="companion-add-pane-heading"
-                  />
+                  >
+                    {empoweredPreview && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-pressed={previewBattle}
+                        onClick={() => setPreviewBattle(!previewBattle)}
+                      >
+                        {previewBattle ? 'Show base familiar' : 'Preview Battle Familiar'}
+                      </Button>
+                    )}
+                  </WorkspacePaneHeader>
                   {previewCompanion && (
                     <CompanionDetail
                       companion={previewCompanion}
@@ -1194,7 +1613,7 @@ function CompanionSetupForm({
               id={id}
               size={currentSize}
               onSizeChange={(next) =>
-                setSize(earnedProfile && next === baseSize ? undefined : next)
+                setSize((earnedProfile || editedBattle) && next === baseSize ? undefined : next)
               }
               draft={statDraft}
               defaults={{
@@ -1207,12 +1626,14 @@ function CompanionSetupForm({
               source={baseline}
               frozenSource={!!subjectSnapshot}
               languageCatalog={catalogs?.languages}
+              startingCurrentHp={editedBattle?.currentHp}
               startingTemporaryHp={
-                earnedProfile && 'startingTemporaryHp' in earnedProfile
+                editedBattle?.temporaryHp ??
+                (earnedProfile && 'startingTemporaryHp' in earnedProfile
                   ? earnedProfile.startingTemporaryHp
-                  : undefined
+                  : undefined)
               }
-              skillBondProficiency={spellSkillBond}
+              skillBondProficiency={editedBattle ? earnedStats?.bondProficiency : spellSkillBond}
               saveTraining={saveTraining}
               onSaveTrainingChange={setSaveTraining}
               section={statsSection}
@@ -1220,7 +1641,7 @@ function CompanionSetupForm({
                 setStatsSection(section)
                 setError(undefined)
               }}
-              notes={notesControl}
+              notes={editedBattle ? null : notesControl}
               earned={
                 earnedStats?.ownerRules && {
                   proficiency: earnedStats.ownerRules.proficiency,
@@ -1233,7 +1654,12 @@ function CompanionSetupForm({
                       ),
                 }
               }
-              onReset={earnedProfile ? resetEarnedStats : undefined}
+              onReset={earnedProfile || editedBattle ? resetEarnedStats : undefined}
+              resetLabel={
+                editedBattle || earnedProfile?.kind === 'reference'
+                  ? 'Reset stats and rules to source'
+                  : undefined
+              }
             />
           )}
           {active === 'rules' && (

@@ -4,7 +4,6 @@ import { formatCompanionCheckBonus, getCompanionStats } from '@/lib/character/co
 import {
   companionGearEntries,
   getCompanionFixedSkillTotals,
-  getCompanionHpDefaults,
 } from '@/lib/character/manualCompanionStats'
 import { renderEntriesToText } from '@/lib/entryText'
 import type { CharacterSheetViewModel } from './characterSheetViewModel'
@@ -19,6 +18,15 @@ export function getCompanionSheetValues(
     abilityModifiers: viewModel.abilityModifiers,
     spellcastingDetails: viewModel.spellcastingDetails,
   })
+}
+
+export function getCompanionReferenceLabel(
+  companion: CharacterSheetViewModel['companions'][number] | undefined,
+) {
+  if (companion?.referenceOnly)
+    return companion.battleFamiliar
+      ? 'Short-lived spell reference'
+      : 'Short-lived feature reference'
 }
 
 /** Template-independent facts: a replacement layout can consume the same companion projection. */
@@ -36,6 +44,7 @@ export function buildCompanionSheetData(
     spellAttackBonus,
     hitDice,
     bondProficiency,
+    sheetHp,
   } = getCompanionSheetValues(vm, companion)
   const bonus = (value: unknown) =>
     typeof value === 'number'
@@ -124,13 +133,13 @@ export function buildCompanionSheetData(
   })
   const sections = stat?.sections ?? []
   const effectiveMaxHp = maxHp || summary?.hitPoints || ''
-  const hpDefaults = getCompanionHpDefaults(effectiveMaxHp)
   const gear = companionGearEntries(creature)
   const renderSection = (section: (typeof sections)[number]) =>
     `${section.title.toUpperCase()}\n${renderEntriesToText([...section.intro, ...section.entries])}`
   return {
     name: companion.name,
     notes: [
+      getCompanionReferenceLabel(companion),
       companion.manualCompanionType && `Companion type: ${companion.manualCompanionType}`,
       companion.notes,
     ]
@@ -143,8 +152,8 @@ export function buildCompanionSheetData(
     alignment: summary?.alignment ?? '',
     armorClass: armorClass || summary?.armorClass || '',
     maxHp: effectiveMaxHp,
-    currentHp: String(companion.currentHp ?? hpDefaults.currentHp),
-    temporaryHp: String(companion.temporaryHp ?? hpDefaults.temporaryHp),
+    currentHp: String(sheetHp.currentHp),
+    temporaryHp: String(sheetHp.temporaryHp),
     hitDice,
     proficiency,
     passive: String(creature?.passive ?? ''),

@@ -1,7 +1,12 @@
 import { optionalDeclarationObject as record } from '@/lib/5etools/optionalClassDeclarationStructure'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import { toClassProfileId } from '@/lib/calculations/spellProfiles.constants'
 import type { CompanionCoverAssignment } from '@/lib/schema/companionCoverIds'
-import { MANUAL_COMPANION_TYPES } from '@/lib/schema/customCompanionSchema'
+import {
+  type BattleFamiliarSetup,
+  type CompanionSpellSetup,
+  MANUAL_COMPANION_TYPES,
+} from '@/lib/schema/customCompanionSchema'
 import type { Class5e, Creature5e } from '@/types/5etools'
 import type {
   Character,
@@ -20,12 +25,24 @@ import { getChoiceCompanionIds } from './companionIdentity'
 import { getCompanionPreset } from './companionPresets'
 import { applyManualCompanionRules } from './companionRules'
 import { getCompanionSelectionStates, isRegisteredCompanionSelection } from './companionSelections'
-import { resolveSpellCompanionSheet } from './companionSpellSheets'
+import {
+  companionSpellBondKind,
+  getCompanionSpellSheetRoutes,
+  resolveSpellCompanionSheet,
+} from './companionSpellSheets'
+import { getCharacterCompanionStats } from './companionStats'
+import {
+  applyFamiliarBenefits,
+  getFamiliarBenefits,
+  getFamiliarResistanceValues,
+  withFamiliarAttackRule,
+} from './familiarCompanionRules'
 import { getFeatureOptionSelectionStates } from './featureOptionSelections'
 import { applyManualCompanionStats, getCompanionFixedSkillTotals } from './manualCompanionStats'
 import { applyDrakeSheetRules, getRangerCompanion } from './rangerCompanion'
+import { applyReanimatedCompanionRules } from './reanimatedCompanion'
 import { getSubclassCompanions } from './tceCompanions'
-import { getWildCompanionReferences } from './wildCompanion'
+import { getWildCompanionFormId, getWildCompanionReferences } from './wildCompanion'
 
 export function getCompanionRows(
   character: Character,
@@ -111,6 +128,8 @@ export function getManualCompanionRow(
     creature,
     custom,
     casting: spellSheet?.casting,
+    referenceOnly:
+      custom.spellSetup && companionSpellBondKind(custom.spellSetup.spell) === 'battleFamiliar',
     spellLevelBond: spellSheet?.spellLevelBond,
     explicitSkillTotals: getCompanionFixedSkillTotals(custom.statistics),
     currentHp: custom.statistics?.currentHp,
@@ -123,7 +142,7 @@ export function getManualCompanionRow(
 }
 
 /** Project the current character once for management and for the printable supplements. */
-export function getCharacterCompanionRoster(
+function getRosterRows(
   character: Character,
   classes: readonly Class5e[],
   catalogs: ClassChoiceFeatureCatalogs | undefined,
@@ -204,20 +223,24 @@ export function getCharacterCompanionRoster(
         },
       )
     : []
-  const wildCompanions = getWildCompanionReferences(character, catalogs).map(
-    ({ target, source, classSource, reference, defaultCreature, creature }) => ({
-      kind: 'reference' as const,
-      target,
-      name: `Wild Companion (${reference?.name ?? defaultCreature.name})`,
-      source: reference?.source ?? source,
-      featureName: 'Wild Companion',
-      className: 'Druid',
-      classSource,
-      subclassName: 'Wild Companion',
-      subclassSource: source,
-      creature,
-    }),
-  )
+  const wildCompanions = getWildCompanionReferences(character, catalogs).map((wildForm) => ({
+    kind: 'reference' as const,
+    target: wildForm.target,
+    name: `Wild Companion (${wildForm.reference?.name ?? wildForm.defaultCreature.name})`,
+    source: wildForm.reference?.source ?? wildForm.defaultCreature.source,
+    featureName: 'Wild Companion',
+    className: 'Druid',
+    classSource: wildForm.classSource,
+    subclassName: 'Wild Companion',
+    subclassSource: wildForm.source,
+    creature: wildForm.creature,
+    wildForm,
+  }))
+  const familiar =
+    calculation &&
+    wildCompanions.some(({ wildForm }) => wildForm.source === 'XPHB' && wildForm.declaration)
+      ? getFamiliarBenefits(character, calculation.lookups.primary)
+      : undefined
   const grants = [
     ...(drake ? [drake] : []),
     ...getSubclassCompanions(character, catalogs),
@@ -225,25 +248,77 @@ export function getCharacterCompanionRoster(
     ...infusionGrants,
     ...wildCompanions,
   ].map(({ target, subclassName, subclassSource, ...row }) => {
-    const id = JSON.stringify([
+    const grantKey = [
       'grant',
       getFeatureOwnerKey(row.className, row.classSource, subclassName, subclassSource),
       target,
-      getClassChoiceOptionKey({ entityType: 'creature', name: row.name, source: row.source }),
+    ]
+    const wildForm = 'wildForm' in row ? row.wildForm : undefined
+    const id = JSON.stringify([
+      ...grantKey,
+      wildForm
+        ? 'wild-companion-profile'
+        : getClassChoiceOptionKey({ entityType: 'creature', name: row.name, source: row.source }),
     ])
-    const details = row.kind === 'feature' ? character.companionDetails?.[id] : undefined
+    const formId = wildForm
+      ? JSON.stringify([...grantKey, getWildCompanionFormId(wildForm.reference)])
+      : id
+    const profileDetails = character.companionDetails?.[id]
+    const formOverrides = character.companionDetails?.[formId]?.overrides
+    const details =
+      profileDetails || formOverrides ? { ...profileDetails, overrides: formOverrides } : undefined
+    const referenceDetailsPrefix = wildForm
+      ? `${JSON.stringify(grantKey).slice(0, -1)},`
+      : undefined
+    const hasReferenceSetup =
+      row.kind === 'reference' &&
+      (Boolean(character.companionCovers?.[id]) ||
+        Object.keys(character.companionDetails ?? {}).some(
+          (key) => key === id || (referenceDetailsPrefix && key.startsWith(referenceDetailsPrefix)),
+        ))
+    const reanimation =
+      'reanimation' in row && row.reanimation && row.creature
+        ? { base: row.creature, rules: row.reanimation }
+        : undefined
     const drakeSheet =
       row.creature && 'drakeRules' in row && row.drakeRules
         ? { base: row.creature, rules: row.drakeRules }
         : undefined
+    const wildSpell =
+      wildForm?.source === 'XPHB' && wildForm.declaration
+        ? getWildFamiliarSetup(details?.familiarOptions)
+        : undefined
+    const wildCasting = calculation?.classCasting.details.find(
+      ({ className, classSource }) =>
+        className === 'Druid' && classSource === wildForm?.classSource,
+    )
     return {
       ...row,
       creature: drakeSheet
         ? applyDrakeSheetRules(drakeSheet.base, drakeSheet.rules, details?.drakeEssence)
-        : row.creature,
+        : reanimation
+          ? applyReanimatedCompanionRules(
+              reanimation.base,
+              reanimation.rules,
+              details?.referenceOptions ?? [],
+            )
+          : wildSpell && row.creature && familiar
+            ? applyFamiliarBenefits(
+                row.creature,
+                wildSpell,
+                character,
+                familiar,
+                wildCasting?.spellSaveDC,
+              )
+            : row.creature,
       drakeSheet,
+      reanimation,
       flyMatchesWalk: 'flyMatchesWalk' in row ? row.flyMatchesWalk === true : undefined,
       id,
+      wildForm,
+      formId,
+      referenceDetailsPrefix,
+      hasReferenceSetup,
       label: subclassName,
       featureSource:
         'featureSource' in row && typeof row.featureSource === 'string'
@@ -263,14 +338,168 @@ export function getCharacterCompanionRoster(
       getManualCompanionRow(custom, character.originSystem, catalogs?.creatures, calculation),
     ),
   ]
+  return { managed: rows, unavailable: rows.filter((row) => !row.creature).map((row) => row.name) }
+}
+
+type CompanionRosterRows = ReturnType<typeof getRosterRows>
+
+export function getCharacterCompanionRoster(...args: Parameters<typeof getRosterRows>) {
+  const roster = getRosterRows(...args)
+  const calculation = args[3]
+  const printable = roster.managed.flatMap((row) => {
+    if (!row.creature) return []
+    const setup = getBattleFamiliarSetup(row)
+    const empowered =
+      calculation &&
+      setup &&
+      setup.printInPdf !== false &&
+      getEmpoweredFamiliarRow(row, setup, calculation)
+    return empowered ? [row, empowered] : [row]
+  })
+  return { ...roster, printable }
+}
+
+export type RosterCompanion = CompanionRosterRows['managed'][number]
+
+export function getWildFamiliarSetup(
+  familiarOptions?: CompanionSpellSetup['familiarOptions'],
+): CompanionSpellSetup {
   return {
-    managed: rows.filter((row) => row.kind !== 'reference'),
-    printable: rows.filter((row) => row.creature !== undefined),
-    unavailable: rows.filter((row) => !row.creature).map((row) => row.name),
+    spell: { name: 'Find Familiar', source: 'XPHB' },
+    profileId: toClassProfileId('Druid', 'XPHB'),
+    level: 1,
+    spirit: 'fey',
+    familiarOptions,
   }
 }
 
-export type RosterCompanion = ReturnType<typeof getCharacterCompanionRoster>['managed'][number]
+export function canEmpowerFamiliar(row: RosterCompanion) {
+  return row.kind === 'manual'
+    ? row.custom.spellSetup?.spell.name === 'Find Familiar' &&
+        row.custom.spellSetup.spell.source === 'XPHB'
+    : row.kind === 'reference' && row.wildForm?.source === 'XPHB' && !!row.wildForm.declaration
+}
+
+export function getNewCompanionSpellSheetRoutes(
+  calculation: CharacterCalculationContext,
+  companions: readonly RosterCompanion[] = getCalculatedCompanionRoster(calculation).managed,
+) {
+  const familiar = companions.some(
+    (companion) =>
+      companion.kind === 'manual' &&
+      companion.custom.spellSetup &&
+      companionSpellBondKind(companion.custom.spellSetup.spell) === 'familiar',
+  )
+  const empowered = companions.some(
+    (companion) =>
+      (companion.creature && canEmpowerFamiliar(companion)) ||
+      getBattleFamiliarSetup(companion) ||
+      (companion.kind === 'manual' && companion.referenceOnly),
+  )
+  return getCompanionSpellSheetRoutes(calculation).filter(
+    ({ kind }) => !(kind === 'familiar' && familiar) && !(kind === 'battleFamiliar' && empowered),
+  )
+}
+
+export function getBattleFamiliarSetup(row: RosterCompanion) {
+  return row.kind === 'manual' ? row.custom.battleFamiliar : row.details?.battleFamiliar
+}
+
+export function getEmpoweredFamiliarRow(
+  base: RosterCompanion,
+  setup: BattleFamiliarSetup,
+  calculation: CharacterCalculationContext,
+) {
+  if (!canEmpowerFamiliar(base) || !base.creature) return
+  const creatureCatalog = calculation.lookups.primary.classChoiceFeatureCatalogs?.creatures
+  const spell = {
+    id: 'empowered',
+    name: base.name,
+    notes: base.notes,
+    size: 'M' as const,
+    companionType: 'familiar' as const,
+    spellSetup: setup,
+  }
+  if (companionSpellBondKind(setup.spell) !== 'battleFamiliar') return
+  const battle = getManualCompanionRow(
+    spell,
+    calculation.character.originSystem,
+    creatureCatalog,
+    calculation,
+  )
+  const battleCreature = battle.creature
+  if (!battleCreature) return
+  const baseStats = getCharacterCompanionStats(base, calculation)
+  const baseCreature = baseStats.creature
+  if (!baseCreature) return
+  const retainedNames = new Set([
+    'Find Familiar · XPHB',
+    'Wild Companion',
+    'Undead Familiar',
+    'Pact of the Chain',
+    'Investment of the Chain Master',
+    'Fortified Familiar',
+    'Helpful Friend',
+    'Phase Walk',
+    'Energy Pulse',
+    'Elemental Resistance',
+    'Energy Resistance',
+    'Healing Beacon',
+    'Intercept Attack',
+  ])
+  const sourceFamiliar =
+    base.kind === 'manual'
+      ? resolveSpellCompanionSheet(base.custom, calculation, creatureCatalog)?.creature
+      : base.creature
+  const retained =
+    sourceFamiliar?.trait
+      ?.filter(({ name }) => !!name && retainedNames.has(name))
+      .map((rule) => ({
+        ...rule,
+        entries: rule.entries?.map((entry) => withFamiliarAttackRule(entry, true)),
+      })) ?? []
+  const baseSpell =
+    base.kind === 'manual'
+      ? base.custom.spellSetup
+      : getWildFamiliarSetup(base.details?.familiarOptions)
+  const resistance = baseSpell
+    ? getFamiliarResistanceValues(
+        baseSpell,
+        getFamiliarBenefits(calculation.character, calculation.lookups.primary),
+      )
+    : []
+  return {
+    ...battle,
+    id: `battle:${base.id}`,
+    referenceOf: base.id,
+    referenceOnly: true,
+    overrides: setup.overrides,
+    name: base.name,
+    currentHp:
+      typeof baseStats.sheetHp.currentHp === 'number'
+        ? baseStats.sheetHp.currentHp
+        : Number(baseStats.sheetHp.currentHp) || undefined,
+    temporaryHp: battleCreature.hp?.average,
+    creature: {
+      ...battleCreature,
+      type: baseCreature.type,
+      alignment: baseCreature.alignment,
+      ...(resistance.length && {
+        resist: [
+          ...(battleCreature.resist ?? []),
+          ...new Set(resistance.filter((damage) => !battleCreature.resist?.includes(damage))),
+        ],
+      }),
+      hp: { ...baseCreature.hp, formula: baseStats.hitDice || baseCreature.hp?.formula },
+      trait: [
+        ...retained.filter(
+          ({ name }) => !battleCreature.trait?.some((trait) => trait.name === name),
+        ),
+        ...(battleCreature.trait ?? []),
+      ],
+    },
+  }
+}
 
 export function getCompanionCoverAssignment(character: Character, companion: RosterCompanion) {
   if (companion.kind !== 'choice') return character.companionCovers?.[companion.id]
@@ -303,14 +532,27 @@ export function updateCompanionDetails(
   const name = input.name?.trim()
   const notes = input.notes?.trim()
   const next = { ...current }
-  const { overrides, drakeEssence, isProfile } = input
-  if (name || notes || overrides || drakeEssence || isProfile) {
+  const { overrides, drakeEssence, isProfile, referenceOptions, battleFamiliar, familiarOptions } =
+    input
+  if (
+    name ||
+    notes ||
+    overrides ||
+    drakeEssence ||
+    isProfile ||
+    referenceOptions?.length ||
+    battleFamiliar ||
+    familiarOptions
+  ) {
     next[id] = {
       ...(name && { name }),
       ...(notes && { notes }),
       ...(overrides && { overrides }),
       ...(drakeEssence && { drakeEssence }),
       ...(isProfile && { isProfile }),
+      ...(referenceOptions?.length && { referenceOptions }),
+      ...(battleFamiliar && { battleFamiliar }),
+      ...(familiarOptions && { familiarOptions }),
     }
   } else delete next[id]
   return Object.keys(next).length ? next : undefined

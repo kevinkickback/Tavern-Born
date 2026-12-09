@@ -17,6 +17,7 @@ import {
 } from './classChoiceFeatureCatalogs'
 import { getFeatureOwnerKey } from './classChoiceIdentity'
 import { resolveCompanionCreature } from './companionBestiary'
+import { getReanimatedCompanionRules } from './reanimatedCompanion'
 
 const companionRules = [
   [
@@ -189,6 +190,10 @@ export function getSubclassCompanions(
       subclassName: subclass.name,
       subclassSource: subclass.source,
       creature: exact,
+      reanimation:
+        creatureName === 'Reanimated Companion'
+          ? getReanimatedCompanionRules(cls, subclass, scoped, entry.levels)
+          : undefined,
     }
     const base = row.creature
     if (!base) return [row]
