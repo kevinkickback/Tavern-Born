@@ -1,5 +1,5 @@
 import { PencilSimple, Plus } from '@phosphor-icons/react'
-import { type FormEvent, type Ref, useId, useRef, useState } from 'react'
+import { type FormEvent, type Ref, type RefObject, useId, useRef, useState } from 'react'
 import { WizardNavigation } from '@/components/character/wizard/WizardNavigation'
 import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
 import { Button } from '@/components/ui/button'
@@ -62,7 +62,7 @@ import {
   createCompanionRuleDraft,
   serializeCompanionRules,
 } from './CompanionRulesEditor'
-import { CompanionStatsFields } from './CompanionStatsFields'
+import { type CompanionStatSection, CompanionStatsFields } from './CompanionStatsFields'
 import { CompanionTypeField } from './CustomCompanionForms'
 import {
   createCompanionCoverAssignment,
@@ -143,18 +143,9 @@ export function CompanionSetupDialog({
         initialFocusRef={title}
         viewportPortalHostRef={setPortalHost}
       >
-        <DialogHeader className="companion-add-header">
-          <DialogTitle ref={title} tabIndex={-1} className="wrap-anywhere outline-none">
-            {companion ? `Edit ${companion.name}` : 'Add companion'}
-          </DialogTitle>
-          <DialogDescription className="sr-only">
-            {companion
-              ? 'Edit the companion and apply changes to the character draft.'
-              : 'Create a manual companion for this character.'}
-          </DialogDescription>
-        </DialogHeader>
         {snapshot && (
           <CompanionSetupForm
+            titleRef={title}
             snapshot={snapshot}
             onClose={() => setSnapshot(undefined)}
             onCreated={onCreated}
@@ -166,10 +157,12 @@ export function CompanionSetupDialog({
 }
 
 function CompanionSetupForm({
+  titleRef,
   snapshot: { character, companion, session, calculation, sourceData },
   onClose,
   onCreated,
 }: {
+  titleRef: RefObject<HTMLHeadingElement | null>
   snapshot: EditSnapshot
   onClose: () => void
   onCreated?: (id: string) => void
@@ -202,8 +195,11 @@ function CompanionSetupForm({
     manual?.presetRuleEdits ? { [manual.presetRuleEdits.preset]: manual.presetRuleEdits } : {},
   )
   const [step, setStep] = useState(1)
+  const [statsSection, setStatsSection] = useState<CompanionStatSection>('core')
+  const [selectedRule, setSelectedRule] = useState<string>()
   const [error, setError] = useState('')
   const body = useRef<HTMLDivElement>(null)
+  const revealingInvalid = useRef(false)
   const { cover, transform, setTransform, selectCover, uploading, setUploading } =
     useCompanionCoverDraft(initialCover)
   const automatic = companion && getDefaultCompanionCover(companion)
@@ -215,7 +211,6 @@ function CompanionSetupForm({
       ? [typeStep, notesStep]
       : [typeStep]
   const active = steps[step - 1].id
-  const editingStatsOrNotes = active === 'stats' || active === 'notes'
   const selectableType = getSelectableManualCompanionType(type)
   const presets = getCompanionPresetOptions(character.originSystem, selectableType)
   const selectedPreset = presetId ? getCompanionPreset(presetId) : undefined
@@ -280,6 +275,25 @@ function CompanionSetupForm({
       body.current
         ?.querySelector<HTMLElement>('[data-active-step-heading]')
         ?.focus({ preventScroll: true })
+    })
+  }
+
+  function revealInvalidField(event: FormEvent<HTMLFormElement>) {
+    const input = event.target
+    if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement)) return
+    const panel = input.closest<HTMLElement>('[hidden][data-companion-panel]')?.dataset
+      .companionPanel
+    if (!panel) return
+    event.preventDefault()
+    if (revealingInvalid.current) return
+    revealingInvalid.current = true
+    if (active === 'stats') setStatsSection(panel as CompanionStatSection)
+    else if (active === 'rules') setSelectedRule(panel)
+    requestAnimationFrame(() => {
+      revealingInvalid.current = false
+      if (!input.isConnected || input.closest('[hidden]')) return
+      input.focus()
+      input.reportValidity()
     })
   }
 
@@ -394,193 +408,206 @@ function CompanionSetupForm({
     if (newId) onCreated?.(newId)
   }
 
+  const notesControl = (
+    <div className="space-y-2">
+      <Label htmlFor={`${id}-notes`}>Notes</Label>
+      <Textarea
+        id={`${id}-notes`}
+        className="companion-profile-notes"
+        maxLength={COMPANION_NOTES_MAX_LENGTH}
+        value={notes}
+        onChange={(event) => setNotes(event.target.value)}
+      />
+    </div>
+  )
+
   return (
-    <form className="companion-edit-form" onSubmit={submit}>
-      <div ref={body} className="companion-edit-body">
-        {active === 'type' && (
-          <div className="companion-add-layout">
-            <div className="companion-add-main">
-              {(supportsManual || earnedProfile) && (
-                <div className="shrink-0 space-y-4">
-                  <div className="space-y-2">
-                    <Label htmlFor={`${id}-name`}>Name</Label>
-                    <Input
-                      data-active-step-heading
-                      id={`${id}-name`}
-                      required={supportsManual}
-                      maxLength={COMPANION_NAME_MAX_LENGTH}
-                      placeholder={earnedProfile?.baseName}
-                      value={name}
-                      onChange={(event) => setName(event.target.value)}
-                    />
-                  </div>
-                  {supportsManual && (
-                    <>
-                      <div className="grid grid-cols-2 gap-3">
-                        <CompanionTypeField id={`${id}-type`} value={type} onChange={selectType} />
-                        <div className="min-w-0 space-y-2">
-                          <Label htmlFor={`${id}-preset`}>Preset</Label>
-                          <Select
-                            disabled={!presets.length}
-                            value={selectedPreset?.id ?? 'none'}
-                            onValueChange={(value) =>
-                              setPresetId(presets.find(({ id }) => id === value)?.id)
-                            }
-                          >
-                            <SelectTrigger id={`${id}-preset`} className="w-full">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="none">No preset</SelectItem>
-                              {presets.map(({ id, creature, sourceLabel }) => (
-                                <SelectItem key={id} value={id}>
-                                  {creature.name}
-                                  {presets.some(
-                                    (option) =>
-                                      option.id !== id && option.creature.name === creature.name,
-                                  ) && ` · ${sourceLabel}`}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                      </div>
-                      <CompanionPresetStatistics creature={selectedPreset?.creature} />
-                    </>
-                  )}
-                </div>
-              )}
-              <section aria-label="Cover library" className="companion-add-library">
-                <WorkspacePaneHeader title="Cover library" className="companion-add-pane-heading" />
-                <CompanionCoverOptions
-                  automatic={automatic}
-                  selected={selectedCover}
-                  onChange={(next) => selectCover(next, automatic ?? galleryDefault)}
-                  onBusyChange={setUploading}
-                />
-              </section>
-            </div>
-            <CompanionCoverPreview
-              name={name.trim() || companion?.baseName || 'Unnamed companion'}
-              subtitle={subtitle}
-              cover={selectedCover}
-              automatic={automatic}
-              transform={transform}
-              uploading={uploading}
-              onTransformChange={setTransform}
-            />
-          </div>
-        )}
-        {(supportsManual || earnedProfile) && (
-          <fieldset
-            hidden={!editingStatsOrNotes}
-            disabled={!editingStatsOrNotes}
-            className={
-              supportsManual
-                ? 'companion-edit-fields companion-edit-stats'
-                : 'companion-edit-fields'
-            }
-          >
-            <h3
-              data-active-step-heading={editingStatsOrNotes || undefined}
-              tabIndex={-1}
-              className="text-xl font-semibold outline-none"
-            >
-              {supportsManual ? 'Stats' : 'Notes'}
-            </h3>
-            {supportsManual && (
-              <CompanionStatsFields
-                id={id}
-                size={currentSize}
-                onSizeChange={setSize}
-                draft={statDraft}
-                defaults={manualStatDefaults(baseline, presetRuleset)}
-                onChange={setStatDraft}
-              />
-            )}
-            <div className="space-y-2">
-              <Label htmlFor={`${id}-notes`}>Notes</Label>
-              <Textarea
-                id={`${id}-notes`}
-                className="companion-profile-notes"
-                maxLength={COMPANION_NOTES_MAX_LENGTH}
-                value={notes}
-                onChange={(event) => setNotes(event.target.value)}
-              />
-            </div>
-          </fieldset>
-        )}
-        {active === 'rules' && (
-          <div className="companion-edit-fields companion-edit-stats">
-            <h3
-              data-active-step-heading
-              tabIndex={-1}
-              className="text-xl font-semibold outline-none"
-            >
-              Actions &amp; Traits
-            </h3>
-            <div className="companion-stat-pair">
-              <CompanionRulesEditor
-                section="actions"
-                edition={exampleRuleset}
-                creature={baseline}
-                changes={currentRuleEdits?.actions}
-                drafts={actions}
-                onChangeDrafts={setActions}
-                onChangePreset={(original, replacement) =>
-                  editPresetRule('actions', original, replacement)
-                }
-              />
-              <CompanionRulesEditor
-                section="traits"
-                edition={exampleRuleset}
-                creature={baseline}
-                changes={currentRuleEdits?.traits}
-                drafts={traits}
-                onChangeDrafts={setTraits}
-                onChangePreset={(original, replacement) =>
-                  editPresetRule('traits', original, replacement)
-                }
-              />
-            </div>
-          </div>
-        )}
-      </div>
-      {error && (
-        <p role="alert" className="companion-add-error">
-          {error}
-        </p>
-      )}
-      <DialogFooter className="companion-edit-footer">
-        {steps.length > 1 && (
-          <WizardNavigation
-            steps={steps}
-            label="Companion editing progress"
-            currentStep={step}
-            completedThrough={step - 1}
-            onRevisit={goToStep}
-            isPending={uploading}
-          />
-        )}
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" onClick={onClose}>
-            Cancel
-          </Button>
-          {step > 1 && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={uploading}
-              onClick={() => goToStep(step - 1)}
-            >
-              Back
-            </Button>
+    <>
+      <DialogHeader className="companion-add-header">
+        <div className="companion-dialog-title-row">
+          <DialogTitle ref={titleRef} tabIndex={-1} className="wrap-anywhere outline-none">
+            {companion ? `Edit ${companion.name}` : 'Add companion'}
+          </DialogTitle>
+          {(active === 'stats' || active === 'rules') && (
+            <span aria-hidden="true">{steps[step - 1].label}</span>
           )}
-          <Button type="submit" disabled={uploading}>
-            {step < steps.length ? 'Next' : creating ? 'Create' : 'Done'}
-          </Button>
         </div>
-      </DialogFooter>
-    </form>
+        <DialogDescription className="sr-only">
+          {companion
+            ? 'Edit the companion and apply changes to the character draft.'
+            : 'Create a manual companion for this character.'}
+        </DialogDescription>
+      </DialogHeader>
+      <form className="companion-edit-form" onSubmit={submit} onInvalidCapture={revealInvalidField}>
+        <div ref={body} className="companion-edit-body">
+          {active === 'type' && (
+            <div className="companion-add-layout">
+              <div className="companion-add-main">
+                {(supportsManual || earnedProfile) && (
+                  <div className="shrink-0 space-y-4">
+                    <div className="space-y-2">
+                      <Label htmlFor={`${id}-name`}>Name</Label>
+                      <Input
+                        data-active-step-heading
+                        id={`${id}-name`}
+                        required={supportsManual}
+                        maxLength={COMPANION_NAME_MAX_LENGTH}
+                        placeholder={earnedProfile?.baseName}
+                        value={name}
+                        onChange={(event) => setName(event.target.value)}
+                      />
+                    </div>
+                    {supportsManual && (
+                      <>
+                        <div className="grid grid-cols-2 gap-3">
+                          <CompanionTypeField
+                            id={`${id}-type`}
+                            value={type}
+                            onChange={selectType}
+                          />
+                          <div className="min-w-0 space-y-2">
+                            <Label htmlFor={`${id}-preset`}>Preset</Label>
+                            <Select
+                              disabled={!presets.length}
+                              value={selectedPreset?.id ?? 'none'}
+                              onValueChange={(value) =>
+                                setPresetId(presets.find(({ id }) => id === value)?.id)
+                              }
+                            >
+                              <SelectTrigger id={`${id}-preset`} className="w-full">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="none">No preset</SelectItem>
+                                {presets.map(({ id, creature, sourceLabel }) => (
+                                  <SelectItem key={id} value={id}>
+                                    {creature.name}
+                                    {presets.some(
+                                      (option) =>
+                                        option.id !== id && option.creature.name === creature.name,
+                                    ) && ` · ${sourceLabel}`}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </div>
+                        <CompanionPresetStatistics creature={selectedPreset?.creature} />
+                      </>
+                    )}
+                  </div>
+                )}
+                <section aria-label="Cover library" className="companion-add-library">
+                  <WorkspacePaneHeader
+                    title="Cover library"
+                    className="companion-add-pane-heading"
+                  />
+                  <CompanionCoverOptions
+                    automatic={automatic}
+                    selected={selectedCover}
+                    onChange={(next) => selectCover(next, automatic ?? galleryDefault)}
+                    onBusyChange={setUploading}
+                  />
+                </section>
+              </div>
+              <CompanionCoverPreview
+                name={name.trim() || companion?.baseName || 'Unnamed companion'}
+                subtitle={subtitle}
+                cover={selectedCover}
+                automatic={automatic}
+                transform={transform}
+                uploading={uploading}
+                onTransformChange={setTransform}
+              />
+            </div>
+          )}
+          {active === 'stats' && (
+            <CompanionStatsFields
+              id={id}
+              size={currentSize}
+              onSizeChange={setSize}
+              draft={statDraft}
+              defaults={manualStatDefaults(baseline, presetRuleset)}
+              onChange={setStatDraft}
+              section={statsSection}
+              onSectionChange={setStatsSection}
+              notes={notesControl}
+            />
+          )}
+          {active === 'notes' && (
+            <div className="companion-edit-fields">
+              <h3
+                data-active-step-heading
+                tabIndex={-1}
+                className="text-xl font-semibold outline-none"
+              >
+                Notes
+              </h3>
+              {notesControl}
+            </div>
+          )}
+          {active === 'rules' && (
+            <CompanionRulesEditor
+              edition={exampleRuleset}
+              creature={baseline}
+              presetId={presetId}
+              sourceLabel={selectedPreset?.sourceLabel}
+              selectedKey={selectedRule}
+              onSelect={setSelectedRule}
+              groups={[
+                {
+                  section: 'actions',
+                  changes: currentRuleEdits?.actions,
+                  drafts: actions,
+                  onChangeDrafts: setActions,
+                },
+                {
+                  section: 'traits',
+                  changes: currentRuleEdits?.traits,
+                  drafts: traits,
+                  onChangeDrafts: setTraits,
+                },
+              ]}
+              onChangePreset={editPresetRule}
+            />
+          )}
+        </div>
+        {error && (
+          <p role="alert" className="companion-add-error">
+            {error}
+          </p>
+        )}
+        <DialogFooter className="companion-edit-footer">
+          {steps.length > 1 && (
+            <WizardNavigation
+              steps={steps}
+              label="Companion editing progress"
+              currentStep={step}
+              completedThrough={step - 1}
+              onRevisit={goToStep}
+              isPending={uploading}
+            />
+          )}
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancel
+            </Button>
+            {step > 1 && (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={uploading}
+                onClick={() => goToStep(step - 1)}
+              >
+                Back
+              </Button>
+            )}
+            <Button type="submit" disabled={uploading}>
+              {step < steps.length ? 'Next' : creating ? 'Create' : 'Done'}
+            </Button>
+          </div>
+        </DialogFooter>
+      </form>
+    </>
   )
 }

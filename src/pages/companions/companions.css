@@ -141,48 +141,211 @@
     container-type: inline-size;
   }
 
-  .companion-edit-stats {
-    @apply max-w-5xl;
+  .companion-dialog-title-row {
+    @apply flex flex-wrap items-baseline gap-x-3;
+
+    > span {
+      @apply text-xs font-medium text-primary;
+    }
   }
 
-  .companion-stat-sections {
-    @apply grid gap-4;
+  .companion-inspector-layout {
+    @apply grid min-w-0;
+    min-block-size: 100%;
   }
 
-  .companion-stat-section {
-    @apply min-w-0 overflow-hidden rounded-lg border border-border bg-workspace-pane;
+  .companion-inspector-rail {
+    @apply min-w-0 border-b border-border bg-workspace-canvas p-3;
   }
 
-  .companion-stat-section-body {
-    @apply space-y-3 p-3 sm:p-4;
+  .companion-inspector-body {
+    @apply min-w-0 p-4 sm:p-6;
+    container-type: inline-size;
   }
 
-  .companion-rule-toolbar {
-    @apply flex flex-wrap items-center gap-2;
+  .companion-inspector-overline {
+    @apply text-xs font-semibold uppercase tracking-wide text-primary;
   }
 
-  .companion-rule-preset {
-    @apply min-w-0 grow;
+  .companion-stat-index {
+    @apply flex flex-wrap items-center gap-1;
+
+    > h4 {
+      @apply w-full px-2 pb-2;
+    }
   }
 
-  .companion-rule-entry {
-    @apply min-w-0 space-y-3 rounded-md border border-border bg-surface-raised px-3 pb-3;
+  .companion-inspector-nav {
+    @apply min-w-0 rounded-r-md border-s-2 border-transparent px-2.5 py-2 text-left text-sm text-muted-foreground;
+    @apply hover:bg-surface-raised hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring;
 
-    legend {
-      @apply max-w-full px-1 text-sm font-semibold text-muted-foreground;
+    &[aria-current="true"] {
+      @apply border-primary bg-primary/10 font-semibold text-foreground;
+    }
+  }
+
+  .companion-stat-block {
+    @apply space-y-3;
+
+    & + & {
+      @apply mt-6;
+    }
+
+    > h4 {
+      @apply flex flex-wrap items-baseline gap-x-3 border-b border-border pb-2 font-semibold;
+    }
+
+    small {
+      @apply text-xs font-normal text-muted-foreground;
+    }
+  }
+
+  .companion-stat-control {
+    @apply min-w-0 space-y-1.5;
+
+    > label {
+      @apply text-xs font-medium text-muted-foreground;
     }
   }
 
   .companion-stat-pair,
-  .companion-stat-inputs,
-  .companion-stat-movement,
-  .companion-stat-abilities,
+  .companion-stat-combat,
+  .companion-stat-creature,
+  .companion-stat-sheet,
   .companion-stat-skills {
-    @apply grid gap-3;
+    @apply grid grid-cols-2 gap-3;
+  }
+
+  .companion-stat-combat {
+    input {
+      @apply font-semibold tabular-nums;
+    }
+  }
+
+  .companion-stat-axis {
+    display: none;
   }
 
   .companion-stat-ability {
-    @apply min-w-0 space-y-3 rounded-md border border-border bg-surface-raised p-3;
+    @apply grid min-w-0 gap-1.5;
+    grid-template-rows: auto auto auto auto;
+
+    > h5 {
+      @apply text-center text-xs font-semibold;
+    }
+
+    > output {
+      @apply text-center text-sm tabular-nums text-primary;
+    }
+
+    input {
+      @apply text-center tabular-nums;
+    }
+  }
+
+  .companion-rule-group {
+    @apply mb-4 last:mb-0;
+
+    > h4 {
+      @apply border-b border-border px-2 py-2 text-sm font-semibold;
+    }
+
+    small {
+      @apply text-xs font-normal text-muted-foreground;
+    }
+
+    li {
+      @apply border-b border-border;
+    }
+  }
+
+  @media (max-width: 819px) {
+    .companion-rule-group > ul {
+      @apply overflow-y-auto;
+      max-block-size: 10.5rem;
+    }
+  }
+
+  @media (max-width: 620px) {
+    .companion-rule-layout > .companion-inspector-rail {
+      @apply grid grid-cols-2 items-start gap-2;
+    }
+
+    .companion-rule-group {
+      @apply m-0 min-w-0;
+    }
+  }
+
+  .companion-rule-nav {
+    @apply flex w-full items-center justify-between gap-2 wrap-anywhere;
+
+    small {
+      @apply mt-0.5 block;
+    }
+
+    svg {
+      @apply size-3 shrink-0 text-primary;
+    }
+  }
+
+  .companion-rule-toolbar {
+    @apply flex flex-wrap items-center gap-1 pt-2;
+  }
+
+  .companion-rule-preset {
+    @apply h-8 w-auto border-transparent bg-transparent text-xs;
+  }
+
+  .companion-rule-inspector {
+    @apply m-0 min-w-0 space-y-4 p-0;
+  }
+
+  .companion-rule-heading {
+    @apply flex items-start justify-between gap-3;
+
+    h4 {
+      @apply wrap-anywhere text-xl font-semibold outline-none;
+    }
+
+    p {
+      @apply text-sm text-muted-foreground;
+    }
+  }
+
+  .companion-rule-heading-tools {
+    @apply flex flex-wrap justify-end gap-1;
+  }
+
+  .companion-rule-preview {
+    @apply space-y-2 border-s-2 border-primary bg-primary/10 p-4 text-sm wrap-anywhere;
+  }
+
+  @media (min-width: 820px) {
+    .companion-inspector-layout {
+      block-size: 100%;
+      grid-template-columns: minmax(0, 13rem) minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+    }
+
+    .companion-rule-layout {
+      grid-template-columns: minmax(0, 17rem) minmax(0, 1fr);
+    }
+
+    .companion-inspector-rail {
+      @apply min-h-0 overflow-y-auto border-e border-b-0;
+    }
+
+    .companion-inspector-body {
+      @apply min-h-0 overflow-y-auto;
+    }
+
+    .companion-stat-index {
+      @apply block space-y-1;
+
+      > button {
+        @apply w-full;
+      }
+    }
   }
 
   .companion-runtime-stats {
@@ -346,27 +509,35 @@
     }
   }
 
-  @container (min-width: 365px) {
-    .companion-stat-inputs,
-    .companion-stat-abilities,
-    .companion-stat-skills,
-    .companion-stat-movement {
-      @apply grid-cols-2;
-    }
-  }
-
   @container (min-width: 600px) {
-    .companion-stat-pair {
-      @apply grid-cols-2;
+    .companion-stat-creature {
+      @apply grid-cols-4;
     }
 
-    .companion-stat-skills,
-    .companion-stat-abilities {
+    .companion-stat-skills {
       @apply grid-cols-3;
     }
 
-    .companion-stat-movement {
+    .companion-stat-combat {
       @apply grid-cols-5;
+    }
+
+    .companion-stat-sheet {
+      grid-template-columns: minmax(4.5rem, 0.7fr) repeat(6, minmax(0, 1fr));
+    }
+
+    .companion-stat-axis {
+      @apply grid gap-1.5 text-xs text-muted-foreground;
+      grid-template-rows: 1rem 2.25rem 1.25rem 2.25rem;
+      align-items: center;
+    }
+
+    .companion-stat-ability {
+      grid-template-rows: 1rem 2.25rem 1.25rem 2.25rem;
+
+      label {
+        @apply sr-only;
+      }
     }
   }
 

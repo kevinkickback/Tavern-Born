@@ -107,7 +107,15 @@ export function companionRuleInsertOptions(edition: OriginSystem, section: Compa
     const original = creature[creatureField[section]]?.find((rule) => rule.name === name)
     const entry = original && readPresetRule(original)
     return entry
-      ? [{ key: `${id}:${name}`, label: `${name} · ${creature.name} (${sourceLabel})`, entry }]
+      ? [
+          {
+            key: `${id}:${name}`,
+            label: `${name} · ${creature.name} (${sourceLabel})`,
+            creatureName: creature.name,
+            sourceLabel,
+            entry,
+          },
+        ]
       : []
   })
 }
