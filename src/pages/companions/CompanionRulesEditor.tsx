@@ -19,6 +19,7 @@ import {
   type CompanionRuleSection,
   companionRuleTemplates,
   editablePresetRules,
+  splitCompanionRuleName,
 } from '@/lib/character/companionRules'
 import { type CompanionOwnerRules, resolveCompanionOwnerRule } from '@/lib/character/companionStats'
 import { resolveRecursiveEntity } from '@/lib/renderer/recursiveTooltip'
@@ -396,7 +397,7 @@ export function CompanionRulesEditor({
                   onClick={() => selectRow(row.key, 'name')}
                 >
                   <span>
-                    {row.entry.name.trim() ||
+                    {splitCompanionRuleName(row.entry.name).label.trim() ||
                       `Untitled ${ruleLabel(activeGroup.section).toLowerCase()}`}
                     <small>{originLabel(row)}</small>
                   </span>
@@ -429,7 +430,7 @@ export function CompanionRulesEditor({
                       selectRow(ruleKey(activeGroup.section, original), 'name')
                     }}
                   >
-                    Restore {original.name}
+                    Restore {splitCompanionRuleName(original.name).label}
                   </Button>
                 ))}
             </details>
@@ -464,6 +465,7 @@ export function CompanionRulesEditor({
               const label = ruleLabel(group.section)
               const field = `${id}-${row.key}`
               const original = row.original
+              const { label: name, suffix: nameSuffix } = splitCompanionRuleName(row.entry.name)
               const description = row.entry.description.trim()
               const options =
                 active === row.key && (row.isNew || original)
@@ -482,7 +484,7 @@ export function CompanionRulesEditor({
                 >
                   <legend className="sr-only">
                     {original
-                      ? `Preset ${label.toLowerCase()}: ${original.name}`
+                      ? `Preset ${label.toLowerCase()}: ${splitCompanionRuleName(original.name).label}`
                       : `Custom ${label.toLowerCase()}`}
                   </legend>
                   {active === row.key && (
@@ -505,7 +507,7 @@ export function CompanionRulesEditor({
                         size="sm"
                         variant="ghost"
                         className="text-destructive"
-                        aria-label={`Remove ${row.entry.name || label.toLowerCase()}`}
+                        aria-label={`Remove ${name.trim() || label.toLowerCase()}`}
                         onClick={() => removeRule(group, row)}
                       >
                         <Trash aria-hidden /> Remove
@@ -519,18 +521,18 @@ export function CompanionRulesEditor({
                         id={`${field}-name`}
                         ref={(input) => {
                           input?.setCustomValidity(
-                            row.entry.name && !row.entry.name.trim()
-                              ? `Enter a ${label.toLowerCase()} name.`
-                              : '',
+                            name && !name.trim() ? `Enter a ${label.toLowerCase()} name.` : '',
                           )
                         }}
                         required
                         {...fieldError(`${field}-name`)}
-                        maxLength={COMPANION_RULE_NAME_MAX_LENGTH}
-                        value={row.entry.name}
-                        onChange={(event) =>
-                          changeRule(group, row, { ...row.entry, name: event.target.value })
-                        }
+                        maxLength={Math.max(0, COMPANION_RULE_NAME_MAX_LENGTH - nameSuffix.length)}
+                        value={name}
+                        onChange={(event) => {
+                          const next = splitCompanionRuleName(event.target.value).label
+                          if (next !== name)
+                            changeRule(group, row, { ...row.entry, name: next + nameSuffix })
+                        }}
                       />
                     </div>
                     {options.length > 0 && (

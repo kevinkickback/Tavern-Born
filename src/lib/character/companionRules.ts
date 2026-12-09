@@ -1,5 +1,6 @@
 import { getCreatureSpellcastingRules } from '@/lib/5etools/creatureStatBlock'
 import { getFeatureSourceDigest } from '@/lib/5etools/featureSourceAudit'
+import { splitInlineTagSegments } from '@/lib/5etools/inlineTagSegments'
 import { renderEntriesToText } from '@/lib/entryText'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import type { CompanionPresetKind } from '@/lib/schema/companionPresetIds'
@@ -14,6 +15,27 @@ import type { CharacterCustomCompanion, CompanionRuleEntry, OriginSystem } from 
 import { getCompanionPreset } from './companionPresets'
 
 export type { CompanionRuleSection } from '@/lib/schema/customCompanionSchema'
+
+export function splitCompanionRuleName(name: string) {
+  if (!name.includes('{@')) return { label: name, suffix: '' }
+  let label = ''
+  let suffix = ''
+  for (const { text, tag, end } of splitInlineTagSegments(name)) {
+    if (tag && tag.name !== 'recharge') {
+      const display = tag.fields[tag.name === 'quickref' ? 4 : 2] || tag.fields[0] || ''
+      const title = splitCompanionRuleName(display)
+      label += title.label
+      suffix += title.suffix
+    } else if (tag || /^\{@[^\s{}]+\}$/u.test(text)) {
+      suffix += ` ${text}`
+      label =
+        name[end] === ')' && label.endsWith('; ') ? label.slice(0, -2) : label.replace(/ $/u, '')
+    } else {
+      label += text
+    }
+  }
+  return { label, suffix }
+}
 
 function readPresetRule(rule: {
   name?: string
@@ -325,13 +347,14 @@ export function companionRuleTemplates(
 
   const usedNames = new Set(templates.map(({ entry }) => normalizeOwnerIdentity(entry.name)))
   const inherited = editablePresetRules(creature, section).flatMap(({ original, entry }) => {
+    const title = splitCompanionRuleName(entry.name).label.trim()
     const name = normalizeOwnerIdentity(entry.name)
-    if (usedNames.has(name)) return []
+    if (!title || usedNames.has(name)) return []
     usedNames.add(name)
     return [
       {
         key: JSON.stringify([creature.name, creature.source, original.name, original.sourceKey]),
-        label: `${entry.name} · ${creature.name}`,
+        label: `${title} · ${creature.name}`,
         creatureName: creature.name,
         entry,
       },

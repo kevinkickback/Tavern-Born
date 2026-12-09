@@ -7,6 +7,7 @@ import {
   changeEarnedCompanionRule,
   companionRuleTemplates,
   editablePresetRules,
+  splitCompanionRuleName,
 } from '@/lib/character/companionRules'
 import type { Creature5e } from '@/types/5etools'
 
@@ -62,6 +63,29 @@ describe('companion rule templates', () => {
       }),
     )
   })
+})
+
+test('keeps formatted heading words and separates recharge without merging source variants', () => {
+  const original = '{@b {@i Arcane Ward}} (When hit; {@recharge})'
+  expect(splitCompanionRuleName(original)).toEqual({
+    label: 'Arcane Ward (When hit)',
+    suffix: ' {@recharge}',
+  })
+  expect(splitCompanionRuleName('{@spell shield|PHB|Ward}')).toEqual({
+    label: 'Ward',
+    suffix: '',
+  })
+  const names = ['Arcane Ward {@recharge 4}', 'Arcane Ward {@recharge 5}']
+  const creature: Creature5e = {
+    name: 'Sentinel',
+    source: 'TEST',
+    reaction: names.map((name) => ({ name, entries: ['The sentinel blocks the attack.'] })),
+  }
+  const variants = companionRuleTemplates('2024', 'reactions', creature).filter(
+    ({ label }) => label === 'Arcane Ward · Sentinel',
+  )
+  expect(variants.map(({ entry }) => entry.name)).toEqual(names)
+  expect(new Set(variants.map(({ key }) => key)).size).toBe(2)
 })
 
 describe('buildCreatureStatBlock', () => {
