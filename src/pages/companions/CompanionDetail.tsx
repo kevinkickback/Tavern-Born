@@ -2,6 +2,7 @@ import type { Ref } from 'react'
 import { GameContent } from '@/components/editor/GameContent'
 import { Badge } from '@/components/ui/badge'
 import { useRecursiveLookup } from '@/hooks/data/useRecursiveLookup'
+import { asObject } from '@/lib/5etools/parsers/shared'
 import type { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
 import {
   formatCompanionRuleEntry,
@@ -18,10 +19,6 @@ type RuleSections = NonNullable<CompanionStats['stat']>['sections']
 const previewFactLabels = [
   'Saving Throws',
   'Skills',
-  'Damage Vulnerabilities',
-  'Damage Resistances',
-  'Damage Immunities',
-  'Condition Immunities',
   'Senses',
   'Languages',
   'Challenge',
@@ -97,6 +94,16 @@ function CompanionStatSummary({
   const { stat } = stats
   if (!stat) return null
   const { core, details } = getCompanionStatFacts(stats)
+  const armor = asObject(stats.creature?.ac?.[0])
+  const armorSources = Array.isArray(armor.from)
+    ? armor.from.filter((source): source is string => typeof source === 'string')
+    : []
+  const armorContext = [
+    armorSources.join(', '),
+    typeof armor.condition === 'string' ? armor.condition : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
   const visibleDetails = showEmptyFields
     ? [
         ...previewFactLabels.map(
@@ -121,6 +128,13 @@ function CompanionStatSummary({
               )}
             >
               {value || '—'}
+              {label === 'Armor class' && armorContext && (
+                <GameContent
+                  entry={armorContext}
+                  className="mt-1 text-xs leading-snug font-normal text-muted-foreground"
+                  recursiveLookup={recursiveLookup}
+                />
+              )}
             </dd>
           </div>
         ))}
@@ -162,15 +176,14 @@ export function CompanionDetail({
   companion,
   stats,
   headingRef,
-  showEmptyFields = false,
 }: {
   companion: CompanionRow
   stats: CompanionStats
   headingRef?: Ref<HTMLHeadingElement>
-  showEmptyFields?: boolean
 }) {
   const { stat, spellAttackBonus } = stats
   const formName = companion.creature?.name
+  const showEmptyFields = companion.kind === 'manual' && !companion.custom.preset
   const badge =
     companion.kind === 'manual'
       ? !showEmptyFields || companion.custom.companionType
@@ -206,22 +219,6 @@ export function CompanionDetail({
       {stat ? (
         <>
           <CompanionStatSummary stats={stats} showEmptyFields={showEmptyFields} />
-          {companion.kind === 'manual' && (
-            <dl className="companion-runtime-stats">
-              <div>
-                <dt>Current HP</dt>
-                <dd>{companion.currentHp ?? '—'}</dd>
-              </div>
-              <div>
-                <dt>Temporary HP</dt>
-                <dd>{companion.temporaryHp}</dd>
-              </div>
-              <div>
-                <dt>Ruleset</dt>
-                <dd>{companion.ruleset}</dd>
-              </div>
-            </dl>
-          )}
           <CompanionRuleSections
             sections={showEmptyFields ? completePreviewSections(stat.sections) : stat.sections}
             spellAttackBonus={spellAttackBonus}

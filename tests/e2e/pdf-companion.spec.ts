@@ -296,6 +296,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   expect(Math.abs(typeBounds.y - presetBounds.y)).toBeLessThan(2)
   expect(presetBounds.x).toBeGreaterThan(typeBounds.x)
   await expect(previewSheet).toBeVisible()
+  const displayOnlyRemovedFacts =
+    /^(Damage Vulnerabilities|Damage Resistances|Damage Immunities|Condition Immunities|Current HP|Temporary HP|Ruleset)$/
+  await expect(previewSheet.getByText(displayOnlyRemovedFacts)).toHaveCount(0)
   const abilitiesPreview = previewSheet.getByLabel('Ability scores')
   await expect(abilitiesPreview.locator('dt')).toHaveText([
     'STR',
@@ -346,6 +349,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(presetStats).toContainText('2d4 + 3')
   await expect(presetStats).not.toContainText('{@damage')
   await expect(challengeFact).toHaveText('1/4')
+  await expect(previewSheet.getByText(displayOnlyRemovedFacts)).toHaveCount(0)
   expect(await setup.boundingBox()).toEqual(initialSetupBounds)
   expect(await presetStats.boundingBox()).toEqual(initialStatsBounds)
   await expect(coverLibrary.getByRole('button', { name: 'Automatic' })).toHaveCount(0)
@@ -939,12 +943,10 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     '11',
   )
   await expect(movement).toContainText('fly 60 ft.')
+  await expect(sheet.getByText(/^(Current HP|Temporary HP|Ruleset)$/)).toHaveCount(0)
   await expect(
-    sheet.getByText('Current HP', { exact: true }).locator('..').locator('dd'),
-  ).toHaveText('7')
-  await expect(
-    sheet.getByText('Temporary HP', { exact: true }).locator('..').locator('dd'),
-  ).toHaveText('3')
+    sheet.getByText('Condition Immunities', { exact: true }).locator('..').locator('dd'),
+  ).toHaveText('Poisoned')
   await expect(sheet).toContainText('Perception +5')
   await expect(sheet).toContainText('darkvision 100 ft.')
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
@@ -1248,7 +1250,16 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   })
   await page.setViewportSize({ width: 1440, height: 1040 })
   await expect(page.getByRole('button', { name: 'Save character', exact: true })).toBeDisabled()
+  await familiarCard.click()
+  await expect(sheet.getByRole('heading', { name: 'River Wren', exact: true })).toBeVisible()
+  await expect(sheet.getByLabel('Ability scores')).toBeVisible()
+  const wrenDetails = (await sheet.textContent()) ?? ''
   await editCard('River Wren').press('Enter')
+  await expect(
+    coverPicker
+      .getByRole('region', { name: 'Details preview' })
+      .getByRole('article', { name: 'Companion sheet' }),
+  ).toHaveText(wrenDetails)
   await coverPicker.getByRole('button', { name: 'Adjust cover' }).click()
   await expect(coverPicker.getByRole('img', { name: 'Selected companion cover' })).toHaveAttribute(
     'src',
@@ -1314,6 +1325,10 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await page.getByRole('option', { name: 'Guard · 2014', exact: true }).click()
   const legacyCaption = coverPicker.locator('[data-slot="companion-header-caption"]')
   await expect(legacyCaption).toHaveText('NPC Companion · Guard · 2014')
+  const legacyPreview = coverPicker.getByRole('region', { name: 'Details preview' })
+  const guardArmor = legacyPreview.getByText('Armor class', { exact: true }).locator('..')
+  await expect(guardArmor.getByRole('button', { name: 'chain shirt', exact: true })).toBeVisible()
+  await expect(guardArmor.getByRole('button', { name: 'shield', exact: true })).toBeVisible()
   await editPreset.click()
   await page.getByRole('option', { name: 'Guard · 2024', exact: true }).click()
   await expect(legacyCaption).toHaveText('NPC Companion · Guard · 2024')

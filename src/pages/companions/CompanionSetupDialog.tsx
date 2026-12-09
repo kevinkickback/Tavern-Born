@@ -607,7 +607,6 @@ function CompanionSetupForm({
                     <CompanionDetail
                       companion={previewCompanion}
                       stats={getCharacterCompanionStats(previewCompanion, calculation)}
-                      showEmptyFields={supportsManual && !presetId}
                     />
                   )}
                 </div>
