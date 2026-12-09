@@ -3,7 +3,6 @@ import { type FormEvent, type Ref, type RefObject, useId, useMemo, useRef, useSt
 import { WizardNavigation, WizardStepStatus } from '@/components/character/wizard/WizardNavigation'
 import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
 import { SelectionModal } from '@/components/modals/SelectionModal'
-import { AutocompleteInput } from '@/components/ui/autocomplete-input'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -16,6 +15,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { SearchableSelect } from '@/components/ui/searchable-select'
 import {
   Select,
   SelectContent,
@@ -968,10 +968,10 @@ function CompanionSetupForm({
                           />
                           <div className="min-w-0 space-y-2">
                             <Label htmlFor={`${id}-stat-block`}>Stat block</Label>
-                            <AutocompleteInput
+                            <SearchableSelect
                               id={`${id}-stat-block`}
-                              selectionOnly
-                              suggestionsLabel="Bestiary stat blocks"
+                              label="Stat block"
+                              searchLabel="Search stat blocks"
                               value={manualCompanionFormKey(presetId, bestiary)}
                               unavailableLabel={
                                 bestiary &&
