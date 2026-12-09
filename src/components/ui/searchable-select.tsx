@@ -2,7 +2,7 @@ import * as Popover from '@radix-ui/react-popover'
 import { Slot } from '@radix-ui/react-slot'
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
 import ChevronDown from 'lucide-react/dist/esm/icons/chevron-down'
-import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { type KeyboardEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { RemoveScroll } from 'react-remove-scroll'
 import { cn } from '@/lib/utils'
 import { Button } from './button'
@@ -13,6 +13,7 @@ export function SearchableSelect({
   id,
   label,
   searchLabel,
+  disabled,
   options,
   listedOptions = options,
   filter,
@@ -24,6 +25,7 @@ export function SearchableSelect({
   id: string
   label: string
   searchLabel: string
+  disabled?: boolean
   options: readonly { value: string; label: string; hint?: string }[]
   listedOptions?: readonly { value: string; label: string; hint?: string }[]
   filter?: {
@@ -55,7 +57,9 @@ export function SearchableSelect({
   const active = activeIndex >= 0 && activeIndex < visible.length
   const virtualized = visible.length > 80
   const virtualizer = useVirtualizer({
-    count: open && virtualized ? visible.length : 0,
+    count: visible.length,
+    enabled: open && virtualized,
+    getItemKey: useCallback((index: number) => visible[index].value, [visible]),
     getScrollElement: () => list.current,
     estimateSize: () => 32,
     initialRect: { width: 0, height: 256 },
@@ -132,6 +136,7 @@ export function SearchableSelect({
           ref={trigger}
           id={id}
           type="button"
+          disabled={disabled}
           variant="outline"
           aria-label={label}
           aria-describedby={`${id}-value`}
@@ -161,6 +166,7 @@ export function SearchableSelect({
             )}
             onOpenAutoFocus={(event) => {
               event.preventDefault()
+              list.current?.scrollTo({ top: 0 })
               searchInput.current?.focus()
             }}
             onCloseAutoFocus={(event) => {

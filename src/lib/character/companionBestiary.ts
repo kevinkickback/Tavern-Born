@@ -110,7 +110,7 @@ export function getManualCompanionStatBlockOptions(
     })
   }
   options.sort((left, right) => left.label.localeCompare(right.label))
-  return [{ value: manualCompanionFormKey(), label: 'No stat block' }, ...options]
+  return [{ value: manualCompanionFormKey(), label: 'No preset' }, ...options]
 }
 
 export function getManualCompanionSheet(companion: CharacterCustomCompanion): ManualCompanionSheet {

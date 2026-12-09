@@ -86,23 +86,22 @@ test('separates conventional mounts, objective size checks, and manual overrides
   const advised = getAdvisedCompanionStatBlocks(options, config)
   expect(advised.find(({ label }) => label === 'Camel · MM')).toMatchObject({
     recommended: true,
-    compatible: true,
   })
   expect(advised.find(({ label }) => label === 'Griffon · MM')).toMatchObject({
     recommended: true,
-    compatible: true,
   })
   const construct = advised.find(({ label }) => label === 'Aquatic Construct · MM')
   expect(construct).toMatchObject({
     recommended: false,
-    compatible: true,
     hint: 'Choose a larger size',
   })
   const archived = getAdvisedCompanionStatBlocks(options, {
     ...config,
     sizeOverrides: { [construct!.value]: { size: 'M' } },
   })
-  expect(archived.find(({ value }) => value === construct!.value)?.compatible).toBe(false)
+  expect(archived.find(({ value }) => value === construct!.value)).toMatchObject({
+    hint: 'Too small for this rider',
+  })
   expect(getMountSizeFit(undefined, ['L'])).toBe('unknown')
   expect(getManualMountWarning({ companionType: 'mount', size: 'M' }, 'M')).toContain(
     'This mount is Medium',

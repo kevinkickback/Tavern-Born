@@ -708,7 +708,11 @@ export function GuidedLevelChoices({
       )}
       {choices.activeChoice && (
         <ClassChoiceSelectionModal
-          key={`${choices.activeChoice.id}:${choices.activeGainLevel ?? ''}`}
+          key={JSON.stringify([
+            choices.activeChoice.id,
+            choices.activeRemovalOnly,
+            choices.activeGainLevel,
+          ])}
           choice={choices.activeChoice}
           removalOnly={choices.activeRemovalOnly}
           options={choices.activeOptionViews}

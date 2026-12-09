@@ -67,7 +67,6 @@ import {
   getAdvisedCompanionStatBlocks,
   getManualCompanionRiderSize,
   getManualMountWarning,
-  type ManualCompanionFilter,
 } from '@/lib/character/manualCompanionAdvice'
 import {
   initialManualStatDraft,
@@ -137,14 +136,9 @@ const statsStep = { id: 'stats', label: 'Stats' }
 const rulesStep = { id: 'rules', label: 'Actions & Traits' }
 const basicSections = ['actions', 'traits'] as const
 const mainEarnedSections = [...basicSections, 'bonusActions', 'reactions'] as const
-const roleFilters = [
+const presetFilters = [
   { value: 'recommended', label: 'Recommended' },
   { value: 'all', label: 'All creatures' },
-] as const
-const mountFilters = [
-  roleFilters[0],
-  { value: 'compatible', label: 'Compatible' },
-  roleFilters[1],
 ] as const
 
 export function CompanionSetupDialog({
@@ -278,7 +272,7 @@ function CompanionSetupForm({
   const [name, setName] = useState(initialName)
   const [notes, setNotes] = useState(initialNotes)
   const [type, setType] = useState(manual?.companionType)
-  const [statBlockFilter, setStatBlockFilter] = useState<ManualCompanionFilter>('recommended')
+  const [statBlockFilter, setStatBlockFilter] = useState('recommended')
   const [size, setSize] = useState(manual?.size ?? savedOverrides?.size)
   const [basis, setBasis] = useState<OriginSystem | undefined>(
     manual?.rulesBasis ?? manual?.statistics?.ruleset,
@@ -427,7 +421,7 @@ function CompanionSetupForm({
   const listedStatBlocks =
     statBlockFilter === 'all'
       ? statBlockOptions
-      : statBlockOptions.filter((option) => option[statBlockFilter])
+      : statBlockOptions.filter((option) => option.recommended)
   const selectedPreset = presetId ? getCompanionPreset(presetId) : undefined
   const spellBase =
     fromSpell &&
@@ -1025,11 +1019,13 @@ function CompanionSetupForm({
                             errorId={fieldError(`${id}-type`)['aria-describedby']}
                           />
                           <div className="min-w-0 space-y-2">
-                            <Label htmlFor={`${id}-stat-block`}>Stat block</Label>
+                            <Label htmlFor={`${id}-preset`}>Preset</Label>
                             <SearchableSelect
-                              id={`${id}-stat-block`}
-                              label="Stat block"
-                              searchLabel="Search stat blocks"
+                              key={type ?? 'unselected'}
+                              id={`${id}-preset`}
+                              label="Preset"
+                              searchLabel="Search presets"
+                              disabled={!type}
                               value={statBlockKey}
                               unavailableLabel={
                                 bestiary &&
@@ -1039,22 +1035,17 @@ function CompanionSetupForm({
                               listedOptions={listedStatBlocks}
                               filter={
                                 recommendationRole && {
-                                  label: 'Show stat blocks',
+                                  label: 'Show presets',
                                   value: statBlockFilter,
-                                  options: type === 'mount' ? mountFilters : roleFilters,
-                                  onValueChange: (value) => {
-                                    const option = (
-                                      type === 'mount' ? mountFilters : roleFilters
-                                    ).find((item) => item.value === value)
-                                    if (option) setStatBlockFilter(option.value)
-                                  },
+                                  options: presetFilters,
+                                  onValueChange: setStatBlockFilter,
                                 }
                               }
                               guidance={
                                 type === 'mount'
                                   ? riderSize
-                                    ? `${RACE_SIZE_LABELS[riderSize]} rider. Compatibility checks size. Suitability and willingness are table decisions.`
-                                    : 'Character size is unavailable for compatibility checks.'
+                                    ? `${RACE_SIZE_LABELS[riderSize]} rider`
+                                    : 'Rider size is unavailable.'
                                   : undefined
                               }
                               onValueChange={(value) => {

@@ -107,7 +107,7 @@ test('Overview chooses ancestry through the real shared selector and strictly re
   view.unmount()
 })
 
-test('strictly reopened ancestry preserves unchanged confirmation and immediately reopens the saved selection', async () => {
+test('strictly reopened ancestry preserves unchanged confirmation and starts a fresh replacement', async () => {
   const fixture = makeFeatureOptionFixture()
   const reopened = characterPersistenceSchema.parse(
     JSON.parse(JSON.stringify(selectFeatureOption(fixture))),
@@ -116,17 +116,18 @@ test('strictly reopened ancestry preserves unchanged confirmation and immediatel
   mount(fixture, reopened)
   const bytes = JSON.stringify(active())
   await open()
+  fireEvent.click(await row('Red'))
   await confirm()
   expect(JSON.stringify(active())).toBe(bytes)
   expect(useCharacterStore.getState().isActiveCharacterDirty).toBe(false)
   await open()
   expect(dialog().getByRole('heading', { name: 'Choose Dragon Ancestor' })).toBeTruthy()
-  expect(dialog().getByText(/^1\/1 /)).toBeTruthy()
+  expect(dialog().getByText(/^0\/1 /)).toBeTruthy()
   expect(JSON.stringify(active())).toBe(bytes)
   expect(useCharacterStore.getState().isActiveCharacterDirty).toBe(false)
 })
 
-test('strictly reopened ancestry cancels a draft removal without changing saved state', async () => {
+test('strictly reopened ancestry cancels a replacement without changing saved state', async () => {
   const fixture = makeFeatureOptionFixture()
   const reopened = characterPersistenceSchema.parse(
     JSON.parse(JSON.stringify(selectFeatureOption(fixture))),
@@ -134,8 +135,8 @@ test('strictly reopened ancestry cancels a draft removal without changing saved 
   mount(fixture, reopened)
   const bytes = JSON.stringify(active())
   await open()
-  fireEvent.click(await row('Red'))
-  expect(dialog().getByText(/^0\/1 /)).toBeTruthy()
+  fireEvent.click(await row('Blue'))
+  expect(dialog().getByText(/^1\/1 /)).toBeTruthy()
   fireEvent.click(dialog().getByRole('button', { name: 'Cancel' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(JSON.stringify(active())).toBe(bytes)
@@ -150,13 +151,12 @@ test('strictly reopened ancestry supports replacement and Clear while preserving
   )
   mount(fixture, reopened)
   await open()
-  fireEvent.click(await row('Red'))
   fireEvent.click(await row('Blue'))
   await confirm()
   expect(active().classChoiceSelections?.[0].selected.map((value) => value.name)).toEqual(['Blue'])
   await open()
-  fireEvent.click(await row('Blue'))
-  await confirm()
+  fireEvent.click(dialog().getByRole('button', { name: 'Clear saved choice' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(active().classChoiceSelections ?? []).toEqual([])
   expect(active().features).toEqual(fixture.character.features)
 })

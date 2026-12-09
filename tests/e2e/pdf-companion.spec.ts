@@ -316,11 +316,11 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(setup.getByRole('spinbutton')).toHaveCount(0)
   await expect(setup.getByRole('combobox', { name: 'Class feature' })).toHaveCount(0)
   await expect(setup.getByRole('link', { name: 'Open Class setup' })).toHaveCount(0)
-  const statBlock = setup.getByRole('button', { name: 'Stat block', exact: true })
-  const statBlockSearch = page.getByRole('combobox', { name: 'Search stat blocks' })
-  const statBlockList = page.getByRole('listbox', { name: 'Available stat blocks' })
+  const statBlock = setup.getByRole('button', { name: 'Preset', exact: true })
+  const statBlockSearch = page.getByRole('combobox', { name: 'Search presets' })
+  const statBlockList = page.getByRole('listbox', { name: 'Available presets' })
   const recommendedStatBlocks = page
-    .getByRole('radiogroup', { name: 'Show stat blocks' })
+    .getByRole('radiogroup', { name: 'Show presets' })
     .getByRole('radio', { name: 'Recommended', exact: true })
   const allStatBlocks = page.getByRole('radio', { name: 'All creatures', exact: true })
   const chooseStatBlock = async (field: Locator, search: string, label: string) => {
@@ -329,7 +329,8 @@ test('keeps companion rosters character-specific and prints saved edits in both 
     await statBlockSearch.fill(search)
     await statBlockList.getByRole('option', { name: label, exact: true }).click()
   }
-  await expect(statBlock).toHaveText('No stat block')
+  await expect(statBlock).toHaveText('No preset')
+  await expect(statBlock).toBeDisabled()
   await expect(setup.getByRole('button', { name: 'Choose from Bestiary' })).toHaveCount(0)
   await expect(setup.getByRole('combobox', { name: 'Companion type' })).toHaveText('Select a type')
   const presetStats = setup.getByRole('region', { name: 'Details preview' })
@@ -382,10 +383,10 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(statBlockSearch).toBeFocused()
   await expect(statBlockSearch).toHaveValue('')
   await expect(
-    statBlockList.getByRole('option', { name: 'No stat block', exact: true }),
+    statBlockList.getByRole('option', { name: 'No preset', exact: true }),
   ).toBeInViewport()
   await expect(
-    page.getByRole('dialog', { name: 'Choose stat block' }).getByRole('checkbox'),
+    page.getByRole('dialog', { name: 'Choose preset' }).getByRole('checkbox'),
   ).toHaveCount(0)
   await statBlockSearch.press('Tab')
   await expect(setup.getByRole('combobox', { name: 'Rules basis' })).toBeFocused()
@@ -405,7 +406,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(lastStatBlock).toHaveAttribute('aria-posinset', completeStatBlockCount!)
   await expect(statBlockSearch).toBeInViewport()
   await statBlockSearch.fill('Blood Hawk')
-  await expect(statBlock).toHaveText('No stat block')
+  await expect(statBlock).toHaveText('No preset')
   await expect(statBlockList.getByRole('option')).toHaveCount(1)
   await statBlockSearch.press('ArrowDown')
   await statBlockSearch.press('Enter')
@@ -538,11 +539,20 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(
     presetStats.getByText('Armor class', { exact: true }).locator('..').locator('dd'),
   ).toHaveText('13')
+  await statBlock.click()
+  await allStatBlocks.click()
+  await statBlockSearch.press('ArrowUp')
+  await expect(lastStatBlock).toBeInViewport()
+  await statBlockSearch.press('Escape')
   await setup.getByRole('combobox', { name: 'Companion type' }).click()
   await page.getByRole('option', { name: 'Familiar', exact: true }).click()
   await expect(setupCaption).toHaveText('Cinder · Familiar · Riding Horse')
   await expect(statBlock).toHaveText('Riding Horse · SRD 5.1')
   await statBlock.click()
+  await expect(recommendedStatBlocks).toBeChecked()
+  await expect(
+    statBlockList.getByRole('option', { name: 'No preset', exact: true }),
+  ).toBeInViewport()
   await statBlockSearch.fill('arbitrary text')
   await statBlockSearch.press('Enter')
   await expect(presetStats).toBeVisible()
@@ -557,7 +567,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(statBlock).toHaveText('Riding Horse · SRD 5.1')
   await statBlockSearch.press('Escape')
   await chooseStatBlock(statBlock, 'Cat', 'Cat · SRD 5.1')
-  await chooseStatBlock(statBlock, 'No stat block', 'No stat block')
+  await chooseStatBlock(statBlock, 'No preset', 'No preset')
   await expect(presetStats.getByRole('heading', { name: 'Cinder', exact: true })).toBeVisible()
   await expect(
     presetStats.getByText('Armor class', { exact: true }).locator('..').locator('dd'),
@@ -848,9 +858,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(coverPicker.locator('[data-slot="companion-header-caption"]')).toHaveText(
     'Pet · Owl',
   )
-  const editStatBlock = coverPicker.getByRole('button', { name: 'Stat block', exact: true })
+  const editStatBlock = coverPicker.getByRole('button', { name: 'Preset', exact: true })
   await expect(editStatBlock).toHaveText('Owl · SRD 5.1')
-  await chooseStatBlock(editStatBlock, 'No stat block', 'No stat block')
+  await chooseStatBlock(editStatBlock, 'No preset', 'No preset')
   await chooseStatBlock(editStatBlock, 'Owl', 'Owl · SRD 5.1')
   await page.screenshot({
     path: testInfo.outputPath('companion-edit-profile.png'),
@@ -1509,6 +1519,12 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(coverPicker.getByRole('combobox', { name: 'Companion type' })).toHaveText(
     'Select a type',
   )
+  await expect(editStatBlock).toHaveText('Guard · SRD 5.2.1')
+  await editStatBlock.click()
+  await statBlockList.getByRole('option', { name: 'No preset', exact: true }).click()
+  await expect(editStatBlock).toHaveText('No preset')
+  await coverPicker.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await editCard('Ash').press('Enter')
   await editRole('NPC Companion')
   await expect(editStatBlock).toHaveText('Guard · SRD 5.2.1')
   await chooseStatBlock(editStatBlock, 'Guard', 'Guard · SRD 5.1')
@@ -1580,19 +1596,19 @@ test('checks mount size without blocking save and archives only actual size edit
     await page.getByRole('link', { name: 'Companions', exact: true }).click()
   }
   const editor = page.getByRole('dialog', { name: 'Edit Scout' })
-  const field = editor.getByRole('button', { name: 'Stat block', exact: true })
+  const field = editor.getByRole('button', { name: 'Preset', exact: true })
   const choose = async (name: string, source = 'SRD 5.1') => {
     await page.getByRole('button', { name: 'Edit Scout', exact: true }).press('Enter')
     await field.click()
     await expect(page.getByRole('radio', { name: 'Recommended', exact: true })).toBeChecked()
-    await page.getByRole('radio', { name: 'Compatible', exact: true }).click()
+    await expect(page.getByRole('radio', { name: 'Compatible', exact: true })).toHaveCount(0)
     if (source === 'MM') {
       await expect(
         page.getByRole('option', { name: `${name} · ${source}`, exact: true }),
       ).toHaveCount(0)
     }
     await page.getByRole('radio', { name: 'All creatures', exact: true }).click()
-    await page.getByRole('combobox', { name: 'Search stat blocks' }).fill(name)
+    await page.getByRole('combobox', { name: 'Search presets' }).fill(name)
     await page.getByRole('option', { name: `${name} · ${source}`, exact: true }).click()
     await editor.getByRole('button', { name: 'Next', exact: true }).click()
   }

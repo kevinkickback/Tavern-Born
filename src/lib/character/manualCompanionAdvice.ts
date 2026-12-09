@@ -18,7 +18,6 @@ import {
 import { getCompanionPreset } from './companionPresets'
 import { isDeclaredCompanionForm, isPactOfTheChainFamiliarForm } from './companionSpellSheets'
 
-export type ManualCompanionFilter = 'recommended' | 'compatible' | 'all'
 type StatBlockOption = ReturnType<typeof getManualCompanionStatBlockOptions>[number]
 const sizes: readonly RaceSize[] = ['T', 'S', 'M', 'L', 'H', 'G']
 const coreMountSources = new Map([
@@ -136,18 +135,16 @@ export function getAdvisedCompanionStatBlocks(
     const creature = option.preset
       ? getCompanionPreset(option.preset).creature
       : resolveCompanionCreature(option.bestiary, catalogs?.creatures)
-    if (!creature) return { ...option, recommended: true, compatible: true }
+    if (!creature) return { ...option, recommended: true }
     if (type === 'mount') {
       const savedSize = sizeOverrides?.[option.value]?.size
       const fit = getMountSizeFit(rider, savedSize ? [savedSize] : (creature.size ?? []))
-      const compatible = fit === 'fits' || fit === 'size-choice'
       const conventional =
         mountKeys.has(companionCreatureKey(creature)) ||
         steedSpells.some((spell) => isDeclaredCompanionForm(spell, creature))
       return {
         ...option,
-        compatible,
-        recommended: conventional && (compatible || fit === 'unknown'),
+        recommended: conventional && fit !== 'too-small',
         hint:
           fit === 'size-choice'
             ? 'Choose a larger size'
@@ -170,6 +167,6 @@ export function getAdvisedCompanionStatBlocks(
           : type === 'follower' || type === 'hireling'
             ? creatureType === 'humanoid'
             : true
-    return { ...option, recommended: recommended === true, compatible: true }
+    return { ...option, recommended: recommended === true }
   })
 }
