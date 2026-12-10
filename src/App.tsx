@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { HashRouter, Link, Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import { preloadCharacterCreator } from '@/components/character/CharacterCreatorProvider'
 import { reportCharacterSaveError } from '@/components/character/characterSaveFeedback'
 import { RulesPreviewManager } from '@/components/editor/RulesPreviewManager'
 import { AppLayout } from '@/components/layout/AppLayout'
@@ -234,6 +235,12 @@ function App() {
   }, [progressOpen])
   const [initialRouteReady, setInitialRouteReady] = useState(false)
   const [startupComplete, setStartupComplete] = useState(false)
+  const [creatorPrepared, setCreatorPrepared] = useState(false)
+  useEffect(() => {
+    // Load the Creator alongside the initial route so New Character can open directly to Basics.
+    const finish = () => setCreatorPrepared(true)
+    void preloadCharacterCreator().then(finish, finish)
+  }, [])
   const workspaceRoute = (
     <Suspense fallback={initialRouteReady ? <RouteLoadingFallback /> : null}>
       <WorkspaceRoute onReady={setInitialRouteReady} />
@@ -447,7 +454,7 @@ function App() {
           <AppToaster />
           {(canOpenStartupDialogs || choosingRecoverySource) && <DataSourceStartupModal />}
           <AppLoadingOverlay
-            initialRoutePending={!initialRouteReady}
+            initialRoutePending={!initialRouteReady || !creatorPrepared}
             onStartupComplete={startupComplete ? undefined : finishStartup}
           />
           <CloseConfirmDialog />

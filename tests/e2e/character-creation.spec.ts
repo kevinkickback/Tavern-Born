@@ -574,12 +574,32 @@ test('wizard exit confirmation keeps focus and input until discard is confirmed'
 }) => {
   await page.goto('/')
   await ensureStartupPromptResolved(page, 'e2e-wizard-discard', CHARACTER_CREATION_GAME_DATA)
+  const intermediateDialog = await page.evaluateHandle(() => {
+    const result = { shown: false }
+    const observer = new MutationObserver(() => {
+      if (
+        Array.from(document.querySelectorAll('[role="dialog"]')).some((dialog) =>
+          dialog.textContent?.includes('Opening Character Creator…'),
+        )
+      ) {
+        result.shown = true
+      }
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+    return { result, stop: () => observer.disconnect() }
+  })
   const newCharacter = page.getByRole('button', { name: 'Create character' }).first()
   await newCharacter.click()
   const wizard = page.getByRole('dialog', { name: 'Create new character' })
   const title = wizard.getByRole('heading', { name: 'Create new character' })
   const name = wizard.getByLabel('Character Name')
   await expect(title).toBeFocused()
+  expect(
+    await intermediateDialog.evaluate(({ result, stop }) => {
+      stop()
+      return result.shown
+    }),
+  ).toBe(false)
   await page.keyboard.press('Tab')
   await expect(name).toBeFocused()
   await name.fill('Temporary name')

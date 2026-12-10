@@ -264,10 +264,6 @@
     grid-template-columns: repeat(2, minmax(0, 21rem));
   }
 
-  .companion-stat-layout .companion-profile-notes {
-    @apply max-w-2xl;
-  }
-
   .companion-stat-combat {
     grid-template-columns: repeat(2, minmax(0, 8rem));
 

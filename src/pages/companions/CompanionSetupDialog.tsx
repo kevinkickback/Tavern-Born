@@ -1,4 +1,4 @@
-import { PencilSimple, Plus, Sword } from '@phosphor-icons/react'
+import { Info, PencilSimple, Plus, Sword } from '@phosphor-icons/react'
 import {
   type FormEvent,
   type Ref,
@@ -13,6 +13,7 @@ import { Link } from 'react-router-dom'
 import { WizardNavigation, WizardStepStatus } from '@/components/character/wizard/WizardNavigation'
 import { useRulesPreview } from '@/components/editor/RulesPreviewManager'
 import { SelectionModal } from '@/components/modals/SelectionModal'
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -1841,13 +1842,25 @@ function CompanionSetupForm({
                       />
                     )}
                     {earnedProfile && (
-                      <p className="text-sm text-muted-foreground">
-                        Granted by {earnedProfile.label}
-                        {earnedProfile.featureSource ? ` · ${earnedProfile.featureSource}` : ''}.{' '}
-                        {earnedProfile.kind === 'reference'
-                          ? 'Included when companion feature references are selected for PDF export.'
-                          : 'Any form choices are managed in the owning feature.'}
-                      </p>
+                      <Alert role="note" className="border-primary/30 bg-primary/5">
+                        <Info aria-hidden="true" className="text-primary" />
+                        <AlertTitle>
+                          Granted by {earnedProfile.label}
+                          {earnedProfile.featureSource ? ` · ${earnedProfile.featureSource}` : ''}
+                        </AlertTitle>
+                        <AlertDescription>
+                          <p>
+                            You can override the default stats, actions, and traits in the next
+                            steps.
+                          </p>
+                          {earnedProfile.kind === 'reference' && (
+                            <p>
+                              Print this sheet by enabling Companion feature references in PDF
+                              export.
+                            </p>
+                          )}
+                        </AlertDescription>
+                      </Alert>
                     )}
                   </div>
                 )}

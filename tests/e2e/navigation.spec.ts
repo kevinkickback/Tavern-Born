@@ -685,33 +685,29 @@ test('New Character opens over Settings and returns to the same focused control'
     })
   })
   await page.goto('/#/settings?section=shortcuts')
-  await page.reload()
-
   const wizardModule = await holdWorkspaceModule(
     page,
     /\/src\/components\/character\/wizard\/CharacterCreationWizard\.tsx(?:\?|$)/,
   )
+  const startup = page.getByTestId('app-loading-overlay')
+  try {
+    await page.reload({ waitUntil: 'domcontentloaded' })
+    await expect.poll(wizardModule.requested).toBe(true)
+    await expect(page.getByText('From any page in the desktop app')).toBeVisible()
+    await expect(startup.getByRole('status')).toHaveText('Opening your workspace…')
+  } finally {
+    wizardModule.release()
+  }
+
   const guide = page.getByRole('region', { name: 'Keyboard Shortcuts', exact: true })
-  await expect(page.getByTestId('app-loading-overlay')).toBeHidden()
+  await expect(startup).toBeHidden()
   await expect(guide.getByText('From any page in the desktop app')).toBeVisible()
   await guide.focus()
   const settingsUrl = page.url()
   await page.keyboard.press('Control+p')
   await expect(page).toHaveURL(settingsUrl)
   await expect(guide).toBeFocused()
-  const loading = page.getByRole('dialog', { name: 'Opening Character Creator…' })
-  try {
-    await page.keyboard.press('Control+n')
-    await expect.poll(wizardModule.requested).toBe(true)
-    await expect(loading.getByRole('heading')).toBeFocused()
-    await page.keyboard.press('Escape')
-    await expect(loading).toBeHidden()
-    await expect(guide).toBeFocused()
-    await page.keyboard.press('Control+n')
-    await expect(loading).toBeVisible()
-  } finally {
-    wizardModule.release()
-  }
+  await page.keyboard.press('Control+n')
 
   const creator = page.getByRole('dialog', { name: 'Create new character' })
   await expect(creator.getByRole('heading', { name: 'Create new character' })).toBeFocused()
