@@ -82,9 +82,10 @@ describe('PortraitPicker transform controls', () => {
     act(() => onValueChange([40]))
 
     expect(onTransformChange).not.toHaveBeenCalled()
-    expect(screen.getByAltText('Character portrait card preview').getAttribute('style')).toContain(
-      'translate(calc(-50% - 14.444444%)',
-    )
+    const artwork = screen
+      .getByAltText('Character portrait card preview')
+      .closest('[data-slot="character-card-artwork"]')
+    expect(artwork?.getAttribute('style')).toContain('translate(calc(-50% - 14.444444%)')
 
     act(() => onValueCommit([40]))
 

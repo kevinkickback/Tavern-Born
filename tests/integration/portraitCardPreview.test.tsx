@@ -88,7 +88,7 @@ describe('PortraitCardPreview', () => {
     expect(onWidthChange).toHaveBeenCalledWith(450)
   })
 
-  test('applies portrait transform values to image style', () => {
+  test('applies portrait transform values to the card-sized artwork layer', () => {
     render(
       <PortraitCardPreview
         image="/portrait.png"
@@ -97,7 +97,7 @@ describe('PortraitCardPreview', () => {
     )
 
     const image = screen.getByAltText('Character portrait card preview')
-    const style = image.getAttribute('style') ?? ''
+    const style = image.closest('[data-slot="character-card-artwork"]')?.getAttribute('style')
 
     expect(style).toContain('translate(calc(-50% - 20%), calc(-50% - 4.166667%))')
     expect(style).toContain('scale(1.5)')
