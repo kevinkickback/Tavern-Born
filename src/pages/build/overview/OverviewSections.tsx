@@ -9,6 +9,8 @@ import {
   characterUsesContentOutsideCatalog,
   getCachedGameDataAvailabilityIndex,
 } from '@/lib/character/additionalContentAvailability'
+import { getCalculatedCompanionRoster } from '@/lib/character/companionDetails'
+import { recommendCompanionSetup } from '@/lib/readiness/companionReadiness'
 import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import { getImplicitSource } from '@/lib/sourcePresets'
 import { useGameDataStore } from '@/store/gameDataStore'
@@ -28,6 +30,11 @@ export function OverviewSections({
   skillChecks: SkillsState
 }) {
   const readiness = useCharacterReadiness(character, true)
+  const companions = useMemo(() => getCalculatedCompanionRoster(calculation).managed, [calculation])
+  const companionSuggestions = useMemo(
+    () => recommendCompanionSetup(calculation, companions),
+    [calculation, companions],
+  )
   const gameData = useGameDataStore((state) => state.gameData)
   const usingIncludedSrd = useGameDataStore(
     (state) => !!state.sessionBundledSource || state.dataSourceConfig?.type === 'bundled',
@@ -71,11 +78,20 @@ export function OverviewSections({
         </aside>
       )}
       <div className="overview-panels overview-section-surface rounded-xl border border-border">
-        {readiness && <OverviewAttention readiness={readiness} />}
+        {readiness && (
+          <OverviewAttention
+            readiness={{
+              ...readiness,
+              issues: [...readiness.issues, ...companionSuggestions],
+              recommendations: [...readiness.recommendations, ...companionSuggestions],
+            }}
+          />
+        )}
         <ManualAdjustments />
       </div>
       <CharacterOverviewDetails
         calculation={calculation}
+        companions={companions}
         hitDicePools={hitDicePools}
         skillChecks={skillChecks}
         sources={sources}

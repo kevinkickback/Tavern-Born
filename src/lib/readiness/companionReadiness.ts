@@ -1,8 +1,57 @@
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import { getSpellNameKey } from '@/lib/calculations/spellIdentity'
 import { buildClassChoiceOwner, type CollectBuildChoice } from '@/lib/character/buildChoices'
+import { resolveCompanionCreature } from '@/lib/character/companionBestiary'
+import {
+  getNewCompanionSpellSheetRoutes,
+  type RosterCompanion,
+} from '@/lib/character/companionDetails'
+import {
+  captureCompanionSnapshot,
+  isCompanionSpellForm,
+  uniqueCompanionSpellBond,
+} from '@/lib/character/companionSpellSheets'
 import { getReanimatedCompanionChoices } from '@/lib/character/tceCompanions'
 import { companionSetupPath } from '@/lib/navigation/companionNavigation'
 import { readinessIssue } from './readinessIssue'
+
+export function recommendCompanionSetup(
+  calculation: CharacterCalculationContext,
+  companions: readonly RosterCompanion[],
+) {
+  const creatures = calculation.lookups.primary.classChoiceFeatureCatalogs?.creatures
+  const suggestions = new Map<string, ReturnType<typeof readinessIssue>>()
+  for (const route of getNewCompanionSpellSheetRoutes(calculation, companions)) {
+    const { spell, kind, mascot } = route
+    if (!uniqueCompanionSpellBond(spell) || mascot?.forms.length === 0) {
+      continue
+    }
+    const id = `companion:spell:${getSpellNameKey(spell.name)}`
+    if (suggestions.has(id)) continue
+    if (
+      kind !== 'battleFamiliar' &&
+      !creatures?.some(
+        (creature) =>
+          isCompanionSpellForm(route, creature) &&
+          resolveCompanionCreature(creature, creatures) === creature &&
+          (kind !== 'simulacrum' || captureCompanionSnapshot(creature) !== undefined),
+      )
+    ) {
+      continue
+    }
+    suggestions.set(
+      id,
+      readinessIssue(
+        id,
+        'recommendation',
+        'companions',
+        `Add a companion from ${spell.name}`,
+        'Set up an optional companion sheet for this spell.',
+      ),
+    )
+  }
+  return [...suggestions.values()]
+}
 
 export function validateCompanionSetup(
   calculation: CharacterCalculationContext,

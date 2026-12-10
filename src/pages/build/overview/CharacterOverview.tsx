@@ -60,10 +60,7 @@ import { getInvocationCantripLabel } from '@/lib/character/classChoiceIdentity'
 import { effectiveDeclaredEntries } from '@/lib/character/classFeatureActivityView'
 import { removeManualExpertiseCommand } from '@/lib/character/commands/expertiseCommands'
 import { projectProficiencyCommandResult } from '@/lib/character/commands/proficiencyProjection'
-import {
-  getCalculatedCompanionRoster,
-  type RosterCompanion,
-} from '@/lib/character/companionDetails'
+import type { RosterCompanion } from '@/lib/character/companionDetails'
 import { getCharacterCompanionStats, getCompanionStatFacts } from '@/lib/character/companionStats'
 import { hasManualExpertise } from '@/lib/character/expertiseOwnership'
 import {
@@ -1313,6 +1310,7 @@ function OverviewCompanionsPanel({
 
 export function CharacterOverviewDetails({
   calculation,
+  companions,
   hitDicePools,
   skillChecks,
   sources,
@@ -1321,8 +1319,8 @@ export function CharacterOverviewDetails({
   hitDicePools: HitPointsState['hitDicePools']
   skillChecks: SkillsState
   sources: readonly { id: string; name: string; unavailable: boolean }[]
+  companions: readonly RosterCompanion[]
 }) {
-  const companions = useMemo(() => getCalculatedCompanionRoster(calculation).managed, [calculation])
   const sourcesSection = (
     <>
       <h3 className="mb-2 overview-detail-heading">Content</h3>

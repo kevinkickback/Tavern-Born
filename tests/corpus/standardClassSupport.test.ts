@@ -48,6 +48,7 @@ import { getWildCompanionReferences, setWildCompanionForm } from '@/lib/characte
 import { captureSavedCompanionSubject } from '@/lib/pdf/characterCompanionSnapshot'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { buildCompanionSheetData } from '@/lib/pdf/companionSheet'
+import { recommendCompanionSetup } from '@/lib/readiness/companionReadiness'
 import { COMPANION_COVER_IDS, COMPANION_PLACEHOLDER_COVER } from '@/lib/schema/companionCoverIds'
 import type { CompanionSpellSetup } from '@/lib/schema/customCompanionSchema'
 import { getEffectiveSources } from '@/lib/sourceCompatibility'
@@ -388,6 +389,21 @@ test.skipIf(!hasCatalog)(
     const ritual = routes.find(({ label }) => label === 'Necromancy Spellbook')!
     const warlike = routes.find(({ label }) => label === 'Warlike Familiar')!
     expect(ritual.levels).toEqual([1])
+    expect(recommendCompanionSetup(calculation, []).map(({ title }) => title)).toContain(
+      'Add a companion from Find Familiar',
+    )
+    const withoutCreatures = createCharacterCalculationContext(
+      actor,
+      {
+        ...primary,
+        classChoiceFeatureCatalogs: { ...primary.classChoiceFeatureCatalogs, creatures: [] },
+      },
+      raw,
+    )
+    expect(getCompanionSpellSheetRoutes(withoutCreatures)).toContainEqual(
+      expect.objectContaining({ id: ritual.id }),
+    )
+    expect(recommendCompanionSetup(withoutCreatures, [])).toEqual([])
     expect(warlike.castModes).toEqual([
       { mode: 'feature', levels: [2] },
       { mode: 'shared', levels: [2, 3] },

@@ -17,7 +17,7 @@ import {
 } from '../fixtures/managedClassSpellFixtures'
 
 describe('getCharacterReadiness', () => {
-  test('treats a selected subclass companion as a required class-page choice', () => {
+  test('treats an unfinished subclass companion as a required class-page choice', () => {
     const companionChoice = {
       id: 'class:ranger|phb|subclass:beast-master|phb|choice:companion|3',
       label: 'Companion',
@@ -83,9 +83,13 @@ describe('getCharacterReadiness', () => {
       classesByKey: { 'Ranger|PHB': ranger },
     })
 
-    expect(validateClassChoices(character, calculation).map((issue) => issue.id)).toContain(
-      `class-choice:${companionChoice.id}`,
-    )
+    const issueId = `class-choice:${companionChoice.id}`
+    const readiness = getCharacterReadiness(character, { calculation })
+    expect(readiness.blockingIssues.find(({ id }) => id === issueId)).toMatchObject({
+      section: 'class',
+      navigationTarget: expect.stringMatching(/^\/build\/class\?/),
+    })
+    expect(readiness.recommendations.some(({ id }) => id === issueId)).toBe(false)
   })
 
   test('does not count an unresolved explicit class option as eligible', () => {

@@ -2368,7 +2368,22 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   })
   await page.reload()
   await ensureStartupPromptResolved(page, sourcePath)
-  await openRoster()
+  await openCharacterFromHome(page, caster.name)
+  await page.getByRole('button', { name: 'Editor', exact: true }).click()
+  await page.getByRole('link', { name: /^Overview\b/ }).click()
+  const attention = page.getByTestId('overview-attention')
+  await attention.getByRole('button', { name: /^View all / }).click()
+  const setupActions = page.getByRole('dialog', { name: 'Character setup' })
+  const suggestion = setupActions.getByRole('link', { name: /^Add a companion from Find Familiar/ })
+  await expect(suggestion).toContainText('Suggestion')
+  await expect(suggestion.locator('..')).not.toHaveAttribute('data-required', 'true')
+  await expect(
+    setupActions.getByRole('link', { name: /^Add a companion from Simulacrum/ }),
+  ).toContainText('Suggestion')
+  await expect(page.getByRole('link', { name: /^Add a companion from Summon Beast/ })).toHaveCount(
+    0,
+  )
+  await suggestion.click()
   const spellRoster = page.getByRole('list', { name: 'Companion roster' })
   const familiarCard = spellRoster.getByRole('button', {
     name: 'Add companion from Find Familiar',
@@ -2966,6 +2981,17 @@ test('sets up earned modifications and links familiar source rules outside trait
   await expect(page.getByRole('button', { name: 'Save character', exact: true })).toBeDisabled()
   await page.goto('/')
   await openRoster(chainKeeper.name)
+  await overviewLink.click()
+  await expect(attention).toBeVisible()
+  const allChainActions = attention.getByRole('button', { name: /^View all / })
+  if (await allChainActions.isVisible()) await allChainActions.click()
+  await expect(page.getByRole('link', { name: /^Add a companion from Find Familiar/ })).toHaveCount(
+    0,
+  )
+  if (await page.getByRole('dialog', { name: 'Character setup' }).isVisible()) {
+    await page.keyboard.press('Escape')
+  }
+  await page.getByRole('link', { name: 'Companions', exact: true }).click()
   const ink = roster.getByRole('button', { name: 'Ink Find Familiar', exact: true })
   await expect(ink.locator('img')).toHaveAttribute('src', /octopus\.webp$/)
   await ink.click()
