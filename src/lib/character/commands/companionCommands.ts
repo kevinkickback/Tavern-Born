@@ -22,6 +22,7 @@ import {
   getCalculatedCompanionRoster,
   getEmpoweredFamiliarRow,
   getManualCompanionRow,
+  getVestigeSemblanceRow,
   getWildFamiliarSetup,
   type RosterCompanion,
   updateCompanionCover,
@@ -77,7 +78,10 @@ export function saveCompanionCommand(
   function isOtherBattleFamiliar(row: RosterCompanion, currentId: string | undefined) {
     return (
       row.id !== currentId &&
-      (getBattleFamiliarSetup(row) || (row.kind === 'manual' && row.referenceOnly))
+      (getBattleFamiliarSetup(row) ||
+        (row.kind === 'manual' &&
+          row.custom.spellSetup &&
+          companionSpellBondKind(row.custom.spellSetup.spell) === 'battleFamiliar'))
     )
   }
   function validateEmpowered(row: RosterCompanion, setup: CompanionSpellSetup) {
@@ -191,7 +195,7 @@ export function saveCompanionCommand(
         throw new RangeError('Choose a legal form for the companion spell and its source.')
       }
       if (
-        companionSpellBondKind(spell.spell) !== 'animateDead' &&
+        !['animateDead', 'summon'].includes(companionSpellBondKind(spell.spell) ?? '') &&
         records.some(
           (record, i) =>
             i !== index &&
@@ -272,7 +276,12 @@ export function saveCompanionCommand(
       throw new RangeError('The companion’s source changed. Reopen this dialog and try again.')
     profileId = row.kind === 'choice' ? row.profileId : undefined
     if (draft.details) {
-      const { overrides, referenceOptions } = draft.details
+      const { overrides, referenceOptions, semblanceForm } = draft.details
+      if (semblanceForm && semblanceForm !== row.details?.semblanceForm) {
+        if (!getVestigeSemblanceRow(row, semblanceForm, calculation))
+          throw new RangeError('Choose a Semblance of Life form granted by this Vestige.')
+        revalidatesSource = true
+      }
       const battleFamiliar = draft.battleFamiliarChanged
         ? draft.details.battleFamiliar
         : getBattleFamiliarSetup(target)

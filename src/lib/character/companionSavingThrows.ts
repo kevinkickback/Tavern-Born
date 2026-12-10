@@ -84,12 +84,22 @@ export function getManualCompanionSave(
   const choice = training[ability]
   const proficient = choice?.proficient ?? inheritsSaveProficiency(source, ability)
   const adjustment = choice?.adjustment
+  const authored = source?.save?.[ability]
+  const scoreAtSource = source?.[ability]
+  // Some stat blocks print a bonus on an explicitly untrained save.
+  const sourceBonus =
+    Array.isArray(source?.saveProficiencies) &&
+    !inheritsSaveProficiency(source, ability) &&
+    typeof scoreAtSource === 'number' &&
+    (typeof authored === 'number' || (typeof authored === 'string' && /^[+-]?\d+$/u.test(authored)))
+      ? Number(authored) - getAbilityModifier(scoreAtSource)
+      : 0
   const modifier = score === undefined ? undefined : getAbilityModifier(score)
   const total =
     modifier === undefined && adjustment === undefined
       ? undefined
-      : (modifier ?? 0) + (proficient ? bonus : 0) + (adjustment ?? 0)
-  return { proficient, modifier, total, adjustment }
+      : (modifier ?? 0) + (proficient ? bonus : 0) + (adjustment ?? 0) + sourceBonus
+  return { proficient, modifier, total, adjustment, sourceBonus }
 }
 
 export function getEarnedCompanionSave(
@@ -130,11 +140,15 @@ export function applyEarnedCompanionSaveOverrides(
 ) {
   if (!stats?.abilities && !stats?.saveTraining) return creature
   const save = { ...creature.save }
+  const proficiencies = Array.isArray(creature.saveProficiencies)
+    ? new Set(creature.saveProficiencies)
+    : undefined
   for (const { abbreviation } of ABILITY_CATALOG_FALLBACK) {
     const explicit = stats.saveTraining?.[abbreviation]
     if (!explicit && (stats.abilities?.[abbreviation] === undefined || save[abbreviation] == null))
       continue
     if (explicit?.proficient === false) {
+      proficiencies?.delete(abbreviation)
       delete save[abbreviation]
       continue
     }
@@ -146,8 +160,13 @@ export function applyEarnedCompanionSaveOverrides(
       source,
     )
     if (result.total !== undefined) save[abbreviation] = formatModifier(result.total)
+    if (explicit?.proficient) proficiencies?.add(abbreviation)
   }
-  return { ...creature, save: Object.keys(save).length ? save : undefined }
+  return {
+    ...creature,
+    save: Object.keys(save).length ? save : undefined,
+    ...(proficiencies && { saveProficiencies: [...proficiencies] }),
+  }
 }
 
 export function applyManualCompanionSaves(
@@ -158,7 +177,7 @@ export function applyManualCompanionSaves(
   const { bonus, hasRating } = getManualCompanionProficiency(creature.cr)
   const training = getManualCompanionSaveTraining(source, stats)
   const save = { ...source.save }
-  let hasProficientSave = false
+  const proficiencies: string[] = []
   for (const { abbreviation } of ABILITY_CATALOG_FALLBACK) {
     const result = getManualCompanionSave(
       abbreviation,
@@ -167,14 +186,15 @@ export function applyManualCompanionSaves(
       training,
       source,
     )
-    if (result.proficient) {
-      hasProficientSave = true
+    if (result.proficient) proficiencies.push(abbreviation)
+    if (result.proficient || result.sourceBonus) {
       save[abbreviation] = result.total === undefined ? '' : formatModifier(result.total)
     } else delete save[abbreviation]
   }
   return {
     ...creature,
-    ...(hasRating || hasProficientSave ? { pb: bonus } : {}),
+    ...(hasRating || proficiencies.length ? { pb: bonus } : {}),
+    ...(Array.isArray(source.saveProficiencies) && { saveProficiencies: proficiencies }),
     save: Object.keys(save).length ? save : undefined,
   }
 }

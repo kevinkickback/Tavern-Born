@@ -49,6 +49,7 @@ import {
   getEmpoweredFamiliarRow,
   getManualCompanionRow,
   getNewCompanionSpellSheetRoutes,
+  getVestigeSemblanceRow,
   getWildFamiliarSetup,
   type RosterCompanion,
   updateCompanionDetails,
@@ -131,6 +132,7 @@ import {
   BattleFamiliarFields,
   FamiliarBenefitFields,
   SpellSetupSelect,
+  SummonFields,
 } from './CompanionSpellSetupFields'
 import { type CompanionStatSection, CompanionStatsFields } from './CompanionStatsFields'
 import { CompanionFieldHelp, CompanionTypeField } from './CustomCompanionForms'
@@ -268,6 +270,9 @@ function CompanionSetupForm({
     !editedBattle && companion ? getBattleFamiliarSetup(companion) : undefined,
   )
   const [previewBattle, setPreviewBattle] = useState(false)
+  const [semblanceForm, setSemblanceForm] = useState(
+    companion && companion.kind !== 'manual' ? companion.details?.semblanceForm : undefined,
+  )
   const fromSpell = !!(snapshot.fromSpell || manual?.spellSetup)
   const [spellSetup, setSpellSetup] = useState<CompanionSpellSetup | undefined>(manual?.spellSetup)
   const [subjectSnapshot, setSubjectSnapshot] = useState(manual?.snapshot)
@@ -616,7 +621,14 @@ function CompanionSetupForm({
   const basePreview = getDetailsPreview()
   const empoweredPreview =
     basePreview && battleSetup && getEmpoweredFamiliarRow(basePreview, battleSetup, calculation)
-  const previewCompanion = previewBattle && empoweredPreview ? empoweredPreview : basePreview
+  const semblanceOptions =
+    companion?.kind === 'feature' && 'semblance' in companion
+      ? companion.semblance?.forms
+      : undefined
+  const alternatePreview =
+    empoweredPreview ||
+    (basePreview && getVestigeSemblanceRow(basePreview, semblanceForm, calculation))
+  const previewCompanion = previewBattle && alternatePreview ? alternatePreview : basePreview
 
   function getDetailsPreview() {
     if (active !== 'type') return
@@ -902,6 +914,7 @@ function CompanionSetupForm({
                   notes,
                   overrides: buildEarnedOverrides(),
                   drakeEssence: drake ? essence : undefined,
+                  semblanceForm,
                   referenceOptions: reanimation ? referenceOptions : undefined,
                   familiarOptions: wildFamiliarOptions,
                   battleFamiliar: battleSetup,
@@ -1024,7 +1037,9 @@ function CompanionSetupForm({
                                   ? 'familiar'
                                   : next.kind === 'servant' || next.kind === 'homunculus'
                                     ? 'pet'
-                                    : next.kind === 'animateDead' || next.kind === 'simulacrum'
+                                    : next.kind === 'animateDead' ||
+                                        next.kind === 'simulacrum' ||
+                                        next.kind === 'summon'
                                       ? 'follower'
                                       : 'mount',
                               )
@@ -1034,11 +1049,14 @@ function CompanionSetupForm({
                                 {
                                   spell: { name: next.spell.name, source: next.spell.source },
                                   profileId: next.profileId,
-                                  level: next.battleModes?.[0]?.levels[0] ?? next.spell.level,
+                                  level: next.castModes?.[0]?.levels[0] ?? next.spell.level,
                                   spirit: companionSpellUsesSpirit(next) ? 'fey' : undefined,
-                                  ...(next.battleModes && {
-                                    castMode: next.battleModes[0].mode,
+                                  castMode: next.castModes?.[0].mode,
+                                  ...(next.kind === 'battleFamiliar' && {
                                     battleForm: 'Brute' as const,
+                                  }),
+                                  ...(next.kind === 'summon' && {
+                                    summonForm: next.templateForms?.[0]?.label,
                                   }),
                                 },
                                 undefined,
@@ -1074,7 +1092,7 @@ function CompanionSetupForm({
                                 Select a Strixhaven Initiate college to unlock its mascot form.
                               </p>
                             )}
-                            {!route.battleModes && (
+                            {!route.castModes && (
                               <div className="space-y-2">
                                 <Label htmlFor={`${id}-spell-level`}>Spell level for sheet</Label>
                                 <Select
@@ -1134,12 +1152,27 @@ function CompanionSetupForm({
                                   </Select>
                                 </div>
                               ))}
-                            {route.battleModes && (
+                            {route.kind === 'summon' && route.castModes && (
+                              <div className="col-span-2">
+                                <SummonFields
+                                  id={`${id}-summon`}
+                                  setup={spellSetup}
+                                  modes={route.castModes}
+                                  route={route}
+                                  onChange={(next) => {
+                                    if (next.summonForm === spellSetup.summonForm)
+                                      setSpellSetup(next)
+                                    else selectBase(undefined, undefined, next)
+                                  }}
+                                />
+                              </div>
+                            )}
+                            {route.kind === 'battleFamiliar' && route.castModes && (
                               <div className="col-span-2">
                                 <BattleFamiliarFields
                                   id={`${id}-battle`}
                                   setup={spellSetup}
-                                  modes={route.battleModes}
+                                  modes={route.castModes}
                                   onChange={(next) => {
                                     if (next.battleForm === spellSetup.battleForm)
                                       setSpellSetup(next)
@@ -1186,7 +1219,7 @@ function CompanionSetupForm({
                                 </Select>
                               </div>
                             )}
-                            {!fixedForm && route.kind !== 'battleFamiliar' && (
+                            {!fixedForm && !route.castModes && (
                               <div className="space-y-2">
                                 <Button
                                   type="button"
@@ -1353,6 +1386,30 @@ function CompanionSetupForm({
                         }}
                       />
                     )}
+                    {(!!semblanceOptions?.length || semblanceForm) && (
+                      <SpellSetupSelect
+                        id={`${id}-semblance`}
+                        label="Semblance of Life PDF form"
+                        value={semblanceForm ?? 'none'}
+                        options={[
+                          { value: 'none', label: 'Print base form' },
+                          ...(semblanceOptions ?? []).map(({ label }) => ({ label, value: label })),
+                          ...(semblanceForm &&
+                          !semblanceOptions?.some(({ label }) => label === semblanceForm)
+                            ? [
+                                {
+                                  value: semblanceForm,
+                                  label: `${semblanceForm} · source unavailable`,
+                                },
+                              ]
+                            : []),
+                        ]}
+                        onChange={(value) => {
+                          setSemblanceForm(value === 'none' ? undefined : value)
+                          setPreviewBattle(value !== 'none')
+                        }}
+                      />
+                    )}
                     {basePreview &&
                       canEmpowerFamiliar(basePreview) &&
                       (battleRoutes.length > 0 || battleSetup) && (
@@ -1379,7 +1436,7 @@ function CompanionSetupForm({
                                 return
                               }
                               const selected = battleRoutes.find(({ id }) => id === value)
-                              const mode = selected?.battleModes?.[0]
+                              const mode = selected?.castModes?.[0]
                               if (selected && mode) {
                                 setBattleSetup({
                                   spell: {
@@ -1397,11 +1454,11 @@ function CompanionSetupForm({
                               }
                             }}
                           />
-                          {battleSetup && battleRoute?.battleModes && (
+                          {battleSetup && battleRoute?.castModes && (
                             <BattleFamiliarFields
                               id={`${id}-empowered`}
                               setup={battleSetup}
-                              modes={battleRoute.battleModes}
+                              modes={battleRoute.castModes}
                               onChange={(next) => {
                                 setBattleSetup({
                                   ...next,
@@ -1586,7 +1643,7 @@ function CompanionSetupForm({
                     title="Details preview"
                     className="companion-add-pane-heading"
                   >
-                    {empoweredPreview && (
+                    {alternatePreview && (
                       <Button
                         type="button"
                         variant="outline"
@@ -1594,7 +1651,13 @@ function CompanionSetupForm({
                         aria-pressed={previewBattle}
                         onClick={() => setPreviewBattle(!previewBattle)}
                       >
-                        {previewBattle ? 'Show base familiar' : 'Preview Battle Familiar'}
+                        {previewBattle
+                          ? empoweredPreview
+                            ? 'Show base familiar'
+                            : 'Show base Vestige'
+                          : empoweredPreview
+                            ? 'Preview Battle Familiar'
+                            : 'Preview Semblance of Life'}
                       </Button>
                     )}
                   </WorkspacePaneHeader>
@@ -1629,6 +1692,7 @@ function CompanionSetupForm({
               startingCurrentHp={editedBattle?.currentHp}
               startingTemporaryHp={
                 editedBattle?.temporaryHp ??
+                (spellBase || undefined)?.startingTemporaryHp ??
                 (earnedProfile && 'startingTemporaryHp' in earnedProfile
                   ? earnedProfile.startingTemporaryHp
                   : undefined)

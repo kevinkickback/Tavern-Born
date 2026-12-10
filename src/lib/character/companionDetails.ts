@@ -41,6 +41,7 @@ import { getFeatureOptionSelectionStates } from './featureOptionSelections'
 import { applyManualCompanionStats, getCompanionFixedSkillTotals } from './manualCompanionStats'
 import { applyDrakeSheetRules, getRangerCompanion } from './rangerCompanion'
 import { applyReanimatedCompanionRules } from './reanimatedCompanion'
+import { projectCompanionSummon } from './summonCompanionForms'
 import { getSubclassCompanions } from './tceCompanions'
 import { getWildCompanionFormId, getWildCompanionReferences } from './wildCompanion'
 
@@ -129,7 +130,9 @@ export function getManualCompanionRow(
     custom,
     casting: spellSheet?.casting,
     referenceOnly:
-      custom.spellSetup && companionSpellBondKind(custom.spellSetup.spell) === 'battleFamiliar',
+      custom.spellSetup &&
+      ['battleFamiliar', 'summon'].includes(companionSpellBondKind(custom.spellSetup.spell) ?? ''),
+    startingTemporaryHp: spellSheet?.startingTemporaryHp,
     spellLevelBond: spellSheet?.spellLevelBond,
     explicitSkillTotals: getCompanionFixedSkillTotals(custom.statistics),
     currentHp: custom.statistics?.currentHp,
@@ -354,7 +357,12 @@ export function getCharacterCompanionRoster(...args: Parameters<typeof getRoster
       setup &&
       setup.printInPdf !== false &&
       getEmpoweredFamiliarRow(row, setup, calculation)
-    return empowered ? [row, empowered] : [row]
+    const semblance =
+      calculation &&
+      row.kind !== 'manual' &&
+      getVestigeSemblanceRow(row, row.details?.semblanceForm, calculation)
+    const alternate = empowered || semblance
+    return alternate ? [row, alternate] : [row]
   })
   return { ...roster, printable }
 }
@@ -394,7 +402,9 @@ export function getNewCompanionSpellSheetRoutes(
     (companion) =>
       (companion.creature && canEmpowerFamiliar(companion)) ||
       getBattleFamiliarSetup(companion) ||
-      (companion.kind === 'manual' && companion.referenceOnly),
+      (companion.kind === 'manual' &&
+        companion.custom.spellSetup &&
+        companionSpellBondKind(companion.custom.spellSetup.spell) === 'battleFamiliar'),
   )
   return getCompanionSpellSheetRoutes(calculation).filter(
     ({ kind }) => !(kind === 'familiar' && familiar) && !(kind === 'battleFamiliar' && empowered),
@@ -501,6 +511,42 @@ export function getEmpoweredFamiliarRow(
   }
 }
 
+export function getVestigeSemblanceRow(
+  base: RosterCompanion,
+  selection: string | undefined,
+  calculation: CharacterCalculationContext,
+) {
+  if (base.kind !== 'feature' || !base.creature || !('semblance' in base) || !base.semblance) return
+  const form = base.semblance.forms.find(({ label }) => label === selection)
+  if (!form) return
+  const baseStats = getCharacterCompanionStats(base, calculation)
+  const source = baseStats.creature
+  if (!source) return
+  const spirit = projectCompanionSummon(form, base.semblance.level)
+  const divinePower = source.bonus?.filter(({ name }) => name?.startsWith('Divine Power'))
+  return {
+    ...base,
+    kind: 'reference' as const,
+    id: `semblance:${base.id}`,
+    referenceOf: base.id,
+    featureName: 'Semblance of Life',
+    overrides: undefined,
+    startingTemporaryHp: spirit.hp?.average,
+    currentHp:
+      typeof baseStats.sheetHp.currentHp === 'number' ? baseStats.sheetHp.currentHp : undefined,
+    creature: {
+      ...spirit,
+      hp: {
+        ...source.hp,
+        average: Number(baseStats.maxHp) || source.hp?.average,
+        formula: baseStats.hitDice || source.hp?.formula,
+      },
+      bonus: [...(spirit.bonus ?? []), ...(divinePower ?? [])],
+      trait: [...(spirit.trait ?? []), ...base.semblance.rules],
+    },
+  }
+}
+
 export function getCompanionCoverAssignment(character: Character, companion: RosterCompanion) {
   if (companion.kind !== 'choice') return character.companionCovers?.[companion.id]
   return (
@@ -532,8 +578,15 @@ export function updateCompanionDetails(
   const name = input.name?.trim()
   const notes = input.notes?.trim()
   const next = { ...current }
-  const { overrides, drakeEssence, isProfile, referenceOptions, battleFamiliar, familiarOptions } =
-    input
+  const {
+    overrides,
+    drakeEssence,
+    isProfile,
+    referenceOptions,
+    battleFamiliar,
+    familiarOptions,
+    semblanceForm,
+  } = input
   if (
     name ||
     notes ||
@@ -542,7 +595,8 @@ export function updateCompanionDetails(
     isProfile ||
     referenceOptions?.length ||
     battleFamiliar ||
-    familiarOptions
+    familiarOptions ||
+    semblanceForm
   ) {
     next[id] = {
       ...(name && { name }),
@@ -553,6 +607,7 @@ export function updateCompanionDetails(
       ...(referenceOptions?.length && { referenceOptions }),
       ...(battleFamiliar && { battleFamiliar }),
       ...(familiarOptions && { familiarOptions }),
+      ...(semblanceForm && { semblanceForm }),
     }
   } else delete next[id]
   return Object.keys(next).length ? next : undefined

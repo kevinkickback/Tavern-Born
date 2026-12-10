@@ -200,12 +200,16 @@ export const companionCreatureReferenceSchema = z.strictObject({
 })
 export type CompanionCreatureReference = z.infer<typeof companionCreatureReferenceSchema>
 export const COMPANION_SPIRIT_TYPES = ['celestial', 'fey', 'fiend'] as const
+export const BATTLE_FAMILIAR_FORMS = ['Brute', 'Flyer', 'Stalker'] as const
 export const companionSpellSetupSchema = z.strictObject({
   spell: companionCreatureReferenceSchema,
   profileId: z.string().trim().min(1).max(250),
   level: z.number().int().min(1).max(9),
   castMode: z.enum(['feature', 'shared', 'pact']).optional(),
-  battleForm: z.enum(['Brute', 'Flyer', 'Stalker']).optional(),
+  battleForm: z.enum(BATTLE_FAMILIAR_FORMS).optional(),
+  summonForm: z.string().trim().min(1).max(160).optional(),
+  summonVariant: z.literal(true).optional(),
+  summonResistance: z.string().trim().min(1).max(30).optional(),
   spirit: z.enum([...COMPANION_SPIRIT_TYPES, 'undead']).optional(),
   familiarOptions: z
     .strictObject({
@@ -224,7 +228,19 @@ export const battleFamiliarSetupSchema = companionSpellSetupSchema
     printInPdf: z.boolean().optional(),
   })
   .refine(
-    ({ spell, battleForm, castMode, level, spirit, familiarOptions, quantity, language }) =>
+    ({
+      spell,
+      battleForm,
+      castMode,
+      level,
+      spirit,
+      familiarOptions,
+      quantity,
+      language,
+      summonForm,
+      summonVariant,
+      summonResistance,
+    }) =>
       spell.name === 'Battle Familiar' &&
       spell.source === 'AU' &&
       !!battleForm &&
@@ -234,7 +250,10 @@ export const battleFamiliarSetupSchema = companionSpellSetupSchema
       spirit !== 'undead' &&
       !familiarOptions &&
       !quantity &&
-      !language,
+      !language &&
+      !summonForm &&
+      !summonVariant &&
+      !summonResistance,
     'Choose a form and valid casting mode for Battle Familiar.',
   )
 export type BattleFamiliarSetup = z.infer<typeof battleFamiliarSetupSchema>

@@ -89,8 +89,9 @@ export function resolveCompanionOwnerRule(entry: unknown, owner: CompanionOwnerR
         (_, tag: string, roll: string) =>
           `{@${tag} ${roll.replace(/\bPB\b/gu, String(owner.proficiency))}}`,
       )
-      .replace(/\{@hitYourSpellAttack(?: [^}]+)?\}/gu, (tag) =>
-        owner.spellAttackBonus == null ? tag : `{@hit ${owner.spellAttackBonus}}`,
+      .replace(
+        /\{@hitYourSpellAttack(?: [^}]+)?\}|your spell attack modifier(?= to hit)/giu,
+        (tag) => (owner.spellAttackBonus == null ? tag : `{@hit ${owner.spellAttackBonus}}`),
       )
       .replace(
         /\{@dcYourSpellSave(?: [^}]+)?\}|\b(?:DC (?:equals|equal to) )?your (?:spell|spellcasting) save DC\b/giu,

@@ -14,8 +14,8 @@ export const BUNDLE_BUDGETS = Object.freeze({
   bundledSrdPack: 5.25 * MIB,
   applicationBundle: 37 * MIB,
   staticAssets: 32 * MIB,
-  // Editable companion references and special familiar setup measured 6956.3 KiB on Node 24.
-  rendererCode: 6958 * KIB,
+  // Source-defined summon forms and casting choices measured about 6969 KiB on Node 24.
+  rendererCode: 6970 * KIB,
   initialRendererScript: 1688 * KIB,
   initialStylesheet: 185 * KIB,
   largestLazyScript: 620 * KIB,

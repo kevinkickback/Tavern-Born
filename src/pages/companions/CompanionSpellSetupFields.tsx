@@ -1,3 +1,4 @@
+import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import {
   Select,
@@ -6,8 +7,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { battleFamiliarForms } from '@/lib/character/battleFamiliar'
-import type { CompanionSpellSetup } from '@/lib/schema/customCompanionSchema'
+import type { getCompanionSpellSheetRoutes } from '@/lib/character/companionSpellSheets'
+import { BATTLE_FAMILIAR_FORMS, type CompanionSpellSetup } from '@/lib/schema/customCompanionSchema'
 
 const castModeLabels = {
   feature: 'Feature (no spell slot)',
@@ -87,7 +88,9 @@ export function FamiliarBenefitFields({
   })
 }
 
-export function BattleFamiliarFields({
+type SpellRoute = ReturnType<typeof getCompanionSpellSheetRoutes>[number]
+
+function CastingFields({
   id,
   setup,
   modes,
@@ -95,12 +98,12 @@ export function BattleFamiliarFields({
 }: {
   id: string
   setup: CompanionSpellSetup
-  modes: readonly { mode: NonNullable<CompanionSpellSetup['castMode']>; levels: number[] }[]
+  modes: NonNullable<SpellRoute['castModes']>
   onChange: (setup: CompanionSpellSetup) => void
 }) {
   const levels = modes.find(({ mode }) => mode === setup.castMode)?.levels ?? []
   return (
-    <div className="grid grid-cols-2 gap-3">
+    <>
       <SpellSetupSelect
         id={`${id}-cast-mode`}
         label="Casting mode"
@@ -118,16 +121,80 @@ export function BattleFamiliarFields({
         options={levels.map((level) => ({ value: String(level), label: String(level) }))}
         onChange={(level) => onChange({ ...setup, level: Number(level) })}
       />
+    </>
+  )
+}
+
+type CastingProps = Parameters<typeof CastingFields>[0]
+
+export function BattleFamiliarFields(props: CastingProps) {
+  const { id, setup, onChange } = props
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <CastingFields {...props} />
       <SpellSetupSelect
         id={`${id}-form`}
         label="Battle Familiar form"
         value={setup.battleForm}
-        options={battleFamiliarForms.map((form) => ({ value: form, label: form }))}
+        options={BATTLE_FAMILIAR_FORMS.map((form) => ({ value: form, label: form }))}
         onChange={(name) => {
-          const battleForm = battleFamiliarForms.find((form) => form === name)
+          const battleForm = BATTLE_FAMILIAR_FORMS.find((form) => form === name)
           if (battleForm) onChange({ ...setup, battleForm })
         }}
       />
+    </div>
+  )
+}
+
+export function SummonFields({ route, ...props }: CastingProps & { route: SpellRoute }) {
+  const { id, setup, onChange } = props
+  const benefit = route.summonBenefit
+  const form = route.templateForms?.find(({ label }) => label === setup.summonForm)
+  const dragon = route.spell.name === 'Summon Dragon'
+  const spectral = benefit?.spectral && setup.castMode === 'feature'
+  return (
+    <div className="grid grid-cols-2 gap-3">
+      <CastingFields {...props} />
+      <SpellSetupSelect
+        id={`${id}-form`}
+        label={dragon ? 'Breath damage' : 'Summon form'}
+        value={setup.summonForm}
+        options={(route.templateForms ?? []).map(({ label }) => ({ value: label, label }))}
+        onChange={(summonForm) => onChange({ ...setup, summonForm, summonResistance: undefined })}
+      />
+      {!!form?.damageTypes?.length && (
+        <SpellSetupSelect
+          id={`${id}-resistance`}
+          label="Shared resistance"
+          value={setup.summonResistance ?? (dragon ? form.label.toLowerCase() : 'none')}
+          options={[
+            ...(!dragon ? [{ value: 'none', label: 'Choose when cast' }] : []),
+            ...form.damageTypes.map((value) => ({ value, label: value })),
+          ]}
+          onChange={(value) =>
+            onChange({ ...setup, summonResistance: value === 'none' ? undefined : value })
+          }
+        />
+      )}
+      {(benefit?.spectral || benefit?.withoutConcentration) && (
+        <div className="col-span-2 flex items-center gap-2">
+          <Checkbox
+            id={`${id}-variant`}
+            checked={spectral || !!setup.summonVariant}
+            disabled={spectral}
+            onCheckedChange={(checked) =>
+              onChange({ ...setup, summonVariant: checked === true ? true : undefined })
+            }
+          />
+          <Label htmlFor={`${id}-variant`}>
+            {benefit.spectral
+              ? spectral
+                ? 'Spectral Illusion · half HP'
+                : 'Cast as a spectral Illusion'
+              : 'Cast without concentration · 1 minute'}
+          </Label>
+        </div>
+      )}
     </div>
   )
 }

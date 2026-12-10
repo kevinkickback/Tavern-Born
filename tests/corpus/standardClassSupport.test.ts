@@ -10,10 +10,12 @@ import { DataFilter } from '@/lib/5etools/filters'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
 import { buildSuppressedKeys, collectReprintableEntities } from '@/lib/5etools/reprints'
 import { XPHB_LEGACY_SUBCLASS_KEYS } from '@/lib/5etools/rulesetMetadata'
+import { getWarlockPatronConfigurations } from '@/lib/5etools/warlockPatronConfigurations'
 import { deriveWeaponActions } from '@/lib/calculations/actions'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getCharacterClassResources } from '@/lib/calculations/classResources'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
+import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
 import { applyClassProgressionUpdate } from '@/lib/character/commands/classCommands'
 import {
   removeCompanionCommand,
@@ -36,12 +38,18 @@ import {
 import { preserveDailyClassSpellIntent } from '@/lib/character/dailyClassSpells'
 import { getManagedClassSpellSlots } from '@/lib/character/managedClassSpellSlots'
 import { getManagedClassSpellPool } from '@/lib/character/managedClassSpells'
+import {
+  getCompanionSummonForms,
+  projectCompanionSummon,
+} from '@/lib/character/summonCompanionForms'
 import { getWildCompanionReferences, setWildCompanionForm } from '@/lib/character/wildCompanion'
 import { captureSavedCompanionSubject } from '@/lib/pdf/characterCompanionSnapshot'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { buildCompanionSheetData } from '@/lib/pdf/companionSheet'
+import type { CompanionSpellSetup } from '@/lib/schema/customCompanionSchema'
 import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import { SOURCE_PRESETS } from '@/lib/sourcePresets'
+import type { CharacterCustomCompanion } from '@/types/character'
 import { characterPersistenceSchema, readSavedCharacter } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { authorManagedClassSpellFixture } from '../fixtures/managedClassSpellFixtures'
@@ -276,7 +284,7 @@ test.skipIf(!hasCatalog)(
     const ritual = routes.find(({ label }) => label === 'Necromancy Spellbook')!
     const warlike = routes.find(({ label }) => label === 'Warlike Familiar')!
     expect(ritual.levels).toEqual([1])
-    expect(warlike.battleModes).toEqual([
+    expect(warlike.castModes).toEqual([
       { mode: 'feature', levels: [2] },
       { mode: 'shared', levels: [2, 3] },
     ])
@@ -422,6 +430,10 @@ test.skipIf(!hasCatalog)(
     const actor = authorManagedClassSpellFixture(
       makeCharacterFixture({
         name: 'Orin',
+        proficiencies: {
+          ...makeCharacterFixture().proficiencies,
+          savingThrows: ['intelligence', 'wisdom'],
+        },
         originSystem: '2024',
         allowedSources: sources,
         raceSource: 'XPHB',
@@ -485,6 +497,30 @@ test.skipIf(!hasCatalog)(
         resolveCharacterSubject: () => undefined,
       }).characterPatch.customCompanions?.[0].snapshot,
     ).toEqual(copied)
+    expect(copied?.saveProficiencies).toContain('int')
+    expect(copied?.saveProficiencies).not.toContain('str')
+    const recalculated = createCharacterCalculationContext(reopened, primary, raw)
+    const edited = saveCompanionCommand(reopened, recalculated, {
+      id: saved.createdId,
+      draft: {
+        kind: 'manual',
+        record: {
+          ...record,
+          statistics: {
+            saveTraining: { str: { proficient: true }, int: { proficient: false } },
+          },
+        },
+      },
+    })
+    const view = createCharacterSheetViewModel(
+      { ...reopened, ...edited.characterPatch },
+      raw,
+      primary,
+    )
+    const copy = buildCompanionSheetData(view, view.companions[0])
+    expect(copy.abilities.find(({ key }) => key === 'str')).toMatchObject({ trained: true })
+    expect(copy.abilities.find(({ key }) => key === 'int')).toMatchObject({ trained: false })
+    expect(edited.characterPatch.customCompanions?.[0].snapshot).toEqual(copied)
   },
   30_000,
 )
@@ -658,6 +694,371 @@ async function loadStandardCatalog(
   const raw = buildGameDataLookups(data)
   return { data, sources, primary, raw }
 }
+
+test.skipIf(!hasCatalog)(
+  'source-exact summon forms support spell and feature casting without creating companions automatically',
+  async () => {
+    const { data, primary, raw, sources } = await loadStandardCatalog('2024', [
+      'AU',
+      'RHW',
+      'BMT',
+      'WoW',
+    ])
+    const catalogs = primary.classChoiceFeatureCatalogs
+    for (const spell of data.spells.filter(
+      ({ name, source }) =>
+        ['TCE', 'XPHB', 'FTD', 'BMT', 'AU'].includes(source) &&
+        (/^Summon (Beast|Fey|Aberration|Celestial|Construct|Dragon|Draconic Spirit|Elemental|Fiend|Undead|Shadowspawn|Dinosaur|Plant)$/u.test(
+          name,
+        ) ||
+          (name === 'Giant Insect' && source === 'XPHB') ||
+          name === 'Spirit of Death'),
+    )) {
+      expect(
+        getCompanionSummonForms(spell, data.creatures).length,
+        `${spell.name}|${spell.source}`,
+      ).toBeGreaterThan(0)
+    }
+    const deathSpell = data.spells.find(
+      ({ name, source }) => name === 'Spirit of Death' && source === 'BMT',
+    )!
+    const [reaper] = getCompanionSummonForms(deathSpell, data.creatures)
+    for (const [level, attacks] of [
+      [4, 2],
+      [6, 3],
+    ]) {
+      expect(
+        projectCompanionSummon(reaper, level).action?.find(({ name }) => name === 'Multiattack')
+          ?.entries,
+      ).toEqual([`The spirit makes ${attacks} Reaping Scythe attacks.`])
+    }
+    const actor = (
+      name: string,
+      subclass: string,
+      subclassSource: string,
+      levels: number,
+      source = 'XPHB',
+    ) =>
+      makeCharacterFixture({
+        originSystem: '2024',
+        allowedSources: sources,
+        classProgression: [{ name, source, subclass, subclassSource, levels }],
+      })
+    const context = (character: ReturnType<typeof actor>, lookups = primary) =>
+      createCharacterCalculationContext(character, lookups, raw)
+    const routes = (character: ReturnType<typeof actor>) =>
+      getCompanionSpellSheetRoutes(context(character)).filter(({ kind }) => kind === 'summon')
+    const setup = (
+      route: ReturnType<typeof routes>[number],
+      summonForm: string,
+      castMode: CompanionSpellSetup['castMode'],
+      level: number,
+      options?: Partial<CompanionSpellSetup>,
+    ): CharacterCustomCompanion => ({
+      id: '84d5bd6f-a95a-4573-8db9-bc1371f2a0f2',
+      name: 'Trial spirit',
+      size: 'M',
+      companionType: 'follower',
+      spellSetup: {
+        spell: { name: route.spell.name, source: route.spell.source },
+        profileId: route.profileId,
+        summonForm,
+        castMode,
+        level,
+        ...options,
+      },
+    })
+    const resolveSheet = (custom: CharacterCustomCompanion, character: ReturnType<typeof actor>) =>
+      resolveSpellCompanionSheet(custom, context(character), catalogs.creatures)
+    const draconic = actor('Sorcerer', 'Draconic Sorcery', 'XPHB', 18)
+    const [dragon] = routes(draconic)
+    expect(dragon.spell.name).toBe('Summon Dragon')
+    expect(dragon.castModes).toContainEqual({ mode: 'feature', levels: [5] })
+    expect(getCalculatedCompanionRoster(context(draconic)).managed).toEqual([])
+    const dragonSetup = setup(dragon, 'Cold', 'feature', 5, {
+      summonResistance: 'fire',
+      summonVariant: true,
+    })
+    const summoned = resolveSheet(dragonSetup, draconic)
+    expect(summoned?.creature).toMatchObject({ ac: [19], hp: { average: 50 } })
+    expect(
+      summoned?.creature.action?.find(({ name }) => name === 'Breath Weapon')?.entries?.[0],
+    ).toContain('Cold damage')
+    expect(
+      summoned?.creature.trait?.find(({ name }) => name === 'Shared Resistances')?.entries?.[0],
+    ).toContain('fire damage')
+    expect(resolveSheet(setup(dragon, 'Cold', 'feature', 6), draconic)).toBeUndefined()
+    expect(
+      resolveSheet(dragonSetup, {
+        ...draconic,
+        classProgression: [{ ...draconic.classProgression[0], levels: 17 }],
+      }),
+    ).toBeUndefined()
+    const evoker = actor('Evoker', 'Draconic Sorcery', 'WoW', 18, 'WoW')
+    expect(
+      routes(evoker).find(({ spell }) => spell.name === 'Summon Dragon')?.castModes,
+    ).toContainEqual({
+      mode: 'feature',
+      levels: [5],
+    })
+    const classicData = await loadStandardCatalog('2014', ['TCE'])
+    const feyWanderer = makeCharacterFixture({
+      originSystem: '2014',
+      allowedSources: classicData.sources,
+      classProgression: [
+        {
+          name: 'Ranger',
+          source: 'PHB',
+          subclass: 'Fey Wanderer',
+          subclassSource: 'TCE',
+          levels: 11,
+        },
+      ],
+    })
+    const classicRoute = getCompanionSpellSheetRoutes(
+      createCharacterCalculationContext(feyWanderer, classicData.primary, classicData.raw),
+    ).find(({ kind }) => kind === 'summon')
+    expect(classicRoute?.spell).toMatchObject({ name: 'Summon Fey', source: 'TCE' })
+    expect(classicRoute?.castModes).toContainEqual({ mode: 'feature', levels: [3] })
+
+    const ranger = actor('Ranger', 'Fey Wanderer', 'XPHB', 11)
+    const [fey] = routes(ranger)
+    expect(fey.spell).toMatchObject({ name: 'Summon Fey', source: 'XPHB' })
+    expect(fey.castModes).toContainEqual({ mode: 'feature', levels: [3] })
+    const wizardOwner = { name: 'Wizard', source: 'XPHB', levels: 6 }
+    const wizardWithFey = (prepare?: true) =>
+      authorManagedClassSpellFixture(
+        makeCharacterFixture({
+          originSystem: '2024',
+          allowedSources: sources,
+          classProgression: [wizardOwner],
+        }),
+        {
+          data,
+          spells: data.spells,
+          context: { catalogs, spellsByKey: primary.spellsByKey },
+          lookups: primary,
+        },
+        [
+          {
+            owner: wizardOwner,
+            domain: 'class-spellbook',
+            gain: 5,
+            targets: [{ name: 'Summon Fey', source: 'XPHB', prepare }],
+          },
+        ],
+      )
+    expect(routes(wizardWithFey())).toEqual([])
+    expect(routes(wizardWithFey(true))[0].castModes).toEqual([{ mode: 'shared', levels: [3] }])
+    const valor = actor('Bard', 'College of Valor', 'XPHB', 10)
+    const secrets = authorManagedClassSpellFixture(
+      valor,
+      {
+        data,
+        spells: data.spells,
+        context: { catalogs, spellsByKey: primary.spellsByKey },
+        lookups: primary,
+      },
+      [
+        {
+          owner: valor.classProgression[0],
+          domain: 'class-known',
+          gain: 10,
+          targets: [{ name: 'Summon Beast', source: 'XPHB' }],
+        },
+      ],
+    )
+    expect(routes(secrets).find(({ spell }) => spell.name === 'Summon Beast')?.castModes).toEqual([
+      { mode: 'shared', levels: [2, 3, 4, 5] },
+    ])
+    const dinoCaster = authorManagedClassSpellFixture(
+      makeCharacterFixture({
+        originSystem: '2024',
+        allowedSources: sources,
+        classProgression: [{ name: 'Druid', source: 'XPHB', levels: 13 }],
+      }),
+      {
+        data,
+        spells: data.spells,
+        context: { catalogs, spellsByKey: primary.spellsByKey },
+        lookups: primary,
+      },
+      [],
+      [{ profileId: 'class:Druid|XPHB', reference: 'Summon Dinosaur|AU' }],
+    )
+    const dinosaur = routes(dinoCaster).find(({ spell }) => spell.name === 'Summon Dinosaur')!
+    const dinoView = createCharacterSheetViewModel(
+      {
+        ...dinoCaster,
+        customCompanions: [setup(dinosaur, 'Ankylosaur', 'shared', 7)],
+      },
+      raw,
+      primary,
+    )
+    const dinoSheet = dinoView.companions.find(({ name }) => name === 'Trial spirit')!
+    const dino = buildCompanionSheetData(dinoView, dinoSheet)
+    expect(dino.abilities.filter(({ key }) => ['str', 'con'].includes(key))).toMatchObject([
+      { key: 'str', save: '+8', trained: false },
+      { key: 'con', save: '+5', trained: false },
+    ])
+    const ill = actor('Wizard', 'Illusionist', 'XPHB', 6)
+    const beast = routes(ill).find(({ spell }) => spell.name === 'Summon Beast')!
+    const spectral = resolveSheet(setup(beast, 'Air', 'feature', 2), ill)
+    expect(spectral?.creature).toMatchObject({
+      name: 'Spectral Bestial Spirit (Air)',
+      hp: { average: 10 },
+    })
+    expect(JSON.stringify(spectral?.creature.trait)).toMatch(/Improved Illusions: Range 150 feet/)
+    expect(
+      resolveSheet(setup(beast, 'Air', 'shared', 3, { summonVariant: true }), ill)?.creature.hp
+        ?.average,
+    ).toBe(25)
+    const shadow = actor('Sorcerer', 'Shadow Sorcery', 'RHW', 6)
+    const [shadowBeast] = routes(shadow)
+    expect(shadowBeast.castModes).toEqual([{ mode: 'feature', levels: [2] }])
+    expect(
+      JSON.stringify(
+        resolveSheet(setup(shadowBeast, 'Land', 'feature', 2), shadow)?.creature.trait,
+      ),
+    ).toMatch(/3 Sorcery Points/)
+    const goo = actor('Warlock', 'Great Old One Patron', 'XPHB', 14)
+    const arcanumOwner = goo.classProgression[0]
+    const withArcanum = authorManagedClassSpellFixture(
+      goo,
+      {
+        data,
+        spells: data.spells,
+        context: { catalogs, spellsByKey: primary.spellsByKey },
+        lookups: primary,
+      },
+      [
+        {
+          owner: arcanumOwner,
+          domain: 'class-arcanum',
+          gain: 11,
+          targets: [{ name: 'Summon Fiend', source: 'XPHB' }],
+        },
+      ],
+    )
+    const fiend = routes(withArcanum).find(({ spell }) => spell.name === 'Summon Fiend')
+    expect(fiend?.castModes).toEqual([{ mode: 'feature', levels: [6] }])
+    const [aberration] = routes(goo)
+    expect(aberration.castModes).toEqual([{ mode: 'pact', levels: [5] }])
+    const thrall = resolveSheet(setup(aberration, 'Slaad', 'pact', 5, { summonVariant: true }), goo)
+    expect(thrall?.startingTemporaryHp).toBe(14 + context(goo).abilityScores.modifiers.charisma)
+    expect(
+      resolveSheet(setup(aberration, 'Slaad', 'pact', 5), goo)?.startingTemporaryHp,
+    ).toBeUndefined()
+
+    const saved = saveCompanionCommand(draconic, context(draconic), {
+      draft: { kind: 'manual', record: dragonSetup },
+    })
+    const reopened = characterPersistenceSchema.parse(
+      JSON.parse(JSON.stringify({ ...draconic, ...saved.characterPatch })),
+    )
+    expect(reopened.spells).toEqual(draconic.spells)
+    const view = createCharacterSheetViewModel(reopened, raw, primary)
+    expect(view.companions[0]).toMatchObject({ name: 'Trial spirit', referenceOnly: true })
+    const normal = await PDFDocument.load(
+      await generateTestCharacterSheet(view, '2024-official', {
+        pages: { spells: false, notes: false },
+      }),
+    )
+    const withReference = await PDFDocument.load(
+      await generateTestCharacterSheet(view, '2024-official', {
+        pages: { companionReferences: true, spells: false, notes: false },
+      }),
+    )
+    expect(withReference.getPageCount()).toBe(normal.getPageCount() + 1)
+    const withoutBestiary = {
+      ...primary,
+      classChoiceFeatureCatalogs: { ...catalogs, creatures: [] },
+    }
+    expect(getCompanionSpellSheetRoutes(context(reopened, withoutBestiary))).not.toContainEqual(
+      expect.objectContaining({ kind: 'summon' }),
+    )
+    expect(getCalculatedCompanionRoster(context(reopened, withoutBestiary)).unavailable).toContain(
+      'Trial spirit',
+    )
+  },
+  60_000,
+)
+
+test.skipIf(!hasCatalog)(
+  'Vestige Semblance of Life keeps the base setup and lends the spirit HP to the optional reference',
+  async () => {
+    const { primary, raw, sources } = await loadStandardCatalog('2024', ['AU'])
+    const catalogs = primary.classChoiceFeatureCatalogs
+    const actor = makeCharacterFixture({
+      originSystem: '2024',
+      allowedSources: sources,
+      classProgression: [
+        {
+          name: 'Warlock',
+          source: 'XPHB',
+          subclass: 'Vestige Patron',
+          subclassSource: 'AU',
+          levels: 14,
+        },
+      ],
+    })
+    const context = (character: typeof actor) =>
+      createCharacterCalculationContext(character, primary, raw)
+    const [choice] = getWarlockPatronConfigurations(
+      actor.classProgression[0],
+      { name: 'Vestige Patron', source: 'AU' },
+      catalogs.classes,
+    ).filter(({ label }) => label === 'Vestige Companion Type')
+    const fiend = choice.options.find(({ name }) => name === 'Fiend')!
+    const selected = applyCharacterCommandResult(
+      actor,
+      applyClassChoiceSelectionWithGrantsCommand(
+        actor,
+        actor.provenance,
+        choice,
+        [fiend],
+        context(actor).classChoices,
+      ),
+    )
+    const [base] = getCalculatedCompanionRoster(context(selected)).managed
+    expect(base).toMatchObject({ kind: 'feature', featureName: 'Vestige Companion' })
+    const saved = saveCompanionCommand(selected, context(selected), {
+      id: base.id,
+      draft: {
+        kind: 'earned',
+        details: {
+          name: 'Ember',
+          semblanceForm: 'Demon',
+          overrides: { statistics: { currentHp: 0 } },
+        },
+      },
+    })
+    const reopened = characterPersistenceSchema.parse(
+      JSON.parse(JSON.stringify({ ...selected, ...saved.characterPatch })),
+    )
+    expect(getCalculatedCompanionRoster(context(reopened)).managed).toHaveLength(1)
+    const view = createCharacterSheetViewModel(reopened, raw, primary)
+    const alternate = view.companions.find(({ referenceOf }) => referenceOf === base.id)!
+    expect(buildCompanionSheetData(view, alternate)).toMatchObject({
+      name: 'Ember',
+      armorClass: '19',
+      maxHp: '60',
+      currentHp: '0',
+      temporaryHp: '65',
+      hitDice: '14d6',
+    })
+    expect(JSON.stringify(alternate.creature?.trait)).toContain('{@damage 2d10 + 7}')
+    expect(JSON.stringify(alternate.creature?.bonus)).toContain('Fiendish Swap')
+    expect(JSON.stringify(alternate.creature?.bonus)).not.toMatch(/Healing Touch|Cursed Invocation/)
+    const lowered = {
+      ...reopened,
+      classProgression: [{ ...reopened.classProgression[0], levels: 13 }],
+    }
+    expect(getCalculatedCompanionRoster(context(lowered)).printable).toHaveLength(1)
+    expect(lowered.companionDetails?.[base.id]?.semblanceForm).toBe('Demon')
+  },
+  60_000,
+)
 
 test.skipIf(!hasCatalog)(
   'Standard retains the 2024 College of Spirits and Shadow Magic spells',

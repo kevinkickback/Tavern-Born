@@ -1,6 +1,11 @@
 import { getClassSpellProfilePolicy } from '@/lib/5etools/classCastingRules'
 import { permitsClassRuleSource } from '@/lib/5etools/earnedClassFeatureSource'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import {
+  getActiveManagedClassSpellStatuses,
+  getManagedSpellCastingNotes,
+  hasActiveMysticArcanum,
+} from '@/lib/calculations/managedSpellCasting'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import {
@@ -10,8 +15,7 @@ import {
   companionSnapshotSchema,
 } from '@/lib/schema/customCompanionSchema'
 import type { Creature5e, Spell5e } from '@/types/5etools'
-import type { CharacterCustomCompanion } from '@/types/character'
-import { projectBattleFamiliar } from './battleFamiliar'
+import type { CharacterClassEntry, CharacterCustomCompanion } from '@/types/character'
 import { getClassChoiceFeatureId } from './classChoiceIdentity'
 import { hasCurrentClassSpellListRoute } from './classSpellAuthority'
 import { resolveCompanionCreature } from './companionBestiary'
@@ -24,6 +28,13 @@ import {
   withFamiliarAttackRule,
 } from './familiarCompanionRules'
 import { getFeatureOptionSelectionStates } from './featureOptionSelections'
+import type { ClassFixedSpellStatus } from './optionalClassFixedSpells'
+import { getSummonCastingAssumptions, getSummonCastingBenefit } from './summonCompanionCasting'
+import {
+  getCompanionSummonForms,
+  isCompanionSummon,
+  projectCompanionSummon,
+} from './summonCompanionForms'
 
 type RouteKind =
   | 'familiar'
@@ -35,6 +46,7 @@ type RouteKind =
   | 'homunculus'
   | 'animateDead'
   | 'simulacrum'
+  | 'summon'
 
 const routeKinds: Readonly<Record<string, RouteKind | undefined>> = {
   'battle familiar|au': 'battleFamiliar',
@@ -64,7 +76,10 @@ interface SpellSheetRoute {
   investment?: boolean
   familiar?: ReturnType<typeof getFamiliarBenefits>
   mascot?: ReturnType<typeof getFamiliarBenefits>['mascots'][number]
-  battleModes?: { mode: NonNullable<CompanionSpellSetup['castMode']>; levels: number[] }[]
+  castModes?: { mode: NonNullable<CompanionSpellSetup['castMode']>; levels: number[] }[]
+  templateForms?: ReturnType<typeof getCompanionSummonForms>
+  summonBenefit?: ReturnType<typeof getSummonCastingBenefit>
+  featureCastNote?: string
 }
 
 export function companionSpellRouteId(spell: CompanionCreatureReference, profileId: string) {
@@ -110,10 +125,17 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
     maximum: number,
     casting?: SpellSheetRoute['casting'],
     mayUseSlots = true,
-    authority?: { chain?: boolean; featCast?: boolean; mascot?: SpellSheetRoute['mascot'] },
+    authority?: {
+      chain?: boolean
+      featCast?: boolean
+      mascot?: SpellSheetRoute['mascot']
+      owner?: CharacterClassEntry
+      fixed?: ClassFixedSpellStatus
+      featureCastNote?: string
+    },
   ) {
     const key = getSpellReferenceKey(reference)
-    const kind = routeKinds[key]
+    const kind = routeKinds[key] ?? (isCompanionSummon(key) ? 'summon' : undefined)
     if (!kind) return
     const currentSpells = catalogs?.spells?.filter(
       (spell) => getSpellReferenceKey(spell.name, spell.source) === key,
@@ -159,10 +181,21 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
         )
       : []
     const investment = investments.length === 1 ? investments[0] : undefined
-    const battleModes =
-      kind === 'battleFamiliar'
+    const templateForms =
+      kind === 'summon' || kind === 'battleFamiliar'
+        ? getCompanionSummonForms(spell, catalogs?.creatures)
+        : undefined
+    if ((kind === 'summon' || kind === 'battleFamiliar') && !templateForms?.length) return
+    const summonBenefit =
+      kind === 'summon' && authority?.owner
+        ? getSummonCastingBenefit(spell, authority.owner, calculation, authority.fixed)
+        : undefined
+    const castModes =
+      kind === 'battleFamiliar' || kind === 'summon'
         ? [
-            ...(authority?.featCast ? [{ mode: 'feature' as const, levels: [spell.level] }] : []),
+            ...(authority?.featCast || summonBenefit?.free || authority?.featureCastNote
+              ? [{ mode: 'feature' as const, levels: [spell.level] }]
+              : []),
             ...(mayUseSlots
               ? pools
                   .map(({ mode, levels }) => ({
@@ -173,7 +206,7 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
               : []),
           ]
         : undefined
-    if (kind === 'battleFamiliar' && !battleModes?.length) return
+    if ((kind === 'battleFamiliar' || kind === 'summon') && !castModes?.length) return
     const invocationRules = chain
       ? [
           ...(chainDeclarations?.length === 1 && chainDeclarations[0].entries?.length
@@ -188,11 +221,11 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
         spell,
         kind,
         profileId,
-        label,
+        label: summonBenefit?.name ?? label,
         levels: [
           ...new Set(
-            battleModes
-              ? battleModes.flatMap(({ levels }) => levels)
+            castModes
+              ? castModes.flatMap(({ levels }) => levels)
               : [
                   spell.level,
                   ...(mayUseSlots ? slotLevels.filter((level) => level >= spell.level) : []),
@@ -205,12 +238,18 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
         investment: !!investment,
         familiar: kind === 'familiar' || kind === 'battleFamiliar' ? familiar : undefined,
         mascot: authority?.mascot,
-        battleModes,
+        castModes,
+        templateForms,
+        summonBenefit,
+        featureCastNote: authority?.featureCastNote,
       })
   }
   for (const detail of calculation.classCasting.details) {
     const profile = calculation.character.spells.spellProfiles.find(
       ({ id }) => id === detail.profileId,
+    )
+    const entry = calculation.character.classProgression.find(
+      ({ name, source }) => name === detail.className && source === detail.classSource,
     )
     const ownFixed = calculation.fixedClassSpellStatuses.filter(
       ({ owner, active }) =>
@@ -227,17 +266,16 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
         detail.maxSpellLevel,
         detail,
         !status.castOnly,
-        { chain },
+        { chain, owner: entry, fixed: status },
       )
     }
     if (!profile) continue
-    const entry = calculation.character.classProgression.find(
-      ({ name, source }) => name === detail.className && source === detail.classSource,
-    )
     const spellContext = calculation.classChoices.spellContext
     if (!entry || !spellContext) continue
     const bookCaster =
       getClassSpellProfilePolicy(entry, catalogs?.classCastingSources).mode === 'spellbook'
+    const requiresSummonPreparation =
+      detail.isPreparedCaster && !detail.isLevelOnlyPreparedCaster && !profile.alwaysPrepared
     const prepared = new Set(
       [...profile.preparedSpells, ...(profile.alwaysPreparedSpells ?? [])].map((reference) =>
         getSpellReferenceKey(reference),
@@ -252,24 +290,61 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
         ({ name, source }) =>
           getSpellReferenceKey(name, source) === getSpellReferenceKey(reference),
       )
+      const key = getSpellReferenceKey(reference)
+      const summon = isCompanionSummon(key)
+      const requiresPreparation = summon
+        ? requiresSummonPreparation
+        : key === 'battle familiar|au' && bookCaster
+      if (
+        summon &&
+        hasActiveMysticArcanum(calculation.managedClassSpellStatuses, reference, profile)
+      ) {
+        const [arcanumNote] = getManagedSpellCastingNotes(
+          calculation.managedClassSpellStatuses,
+          reference,
+          profile,
+        )
+        if (arcanumNote)
+          add(reference, detail.profileId, 'Mystic Arcanum', 9, detail, false, {
+            featureCastNote: arcanumNote,
+          })
+        continue
+      }
       // A known ritual remains a valid sheet source when switched out of daily preparation.
       if (
         spell &&
-        (getSpellReferenceKey(reference) !== 'battle familiar|au' ||
-          !bookCaster ||
-          prepared.has(getSpellReferenceKey(reference))) &&
-        hasCurrentClassSpellListRoute(calculation.character, entry, spell, spellContext)
+        (!requiresPreparation || prepared.has(key)) &&
+        ((summon &&
+          getActiveManagedClassSpellStatuses(
+            calculation.managedClassSpellStatuses,
+            reference,
+            profile,
+          ).length > 0) ||
+          hasCurrentClassSpellListRoute(calculation.character, entry, spell, spellContext))
       ) {
-        add(reference, detail.profileId, profile.label, detail.maxSpellLevel, detail)
+        add(reference, detail.profileId, profile.label, detail.maxSpellLevel, detail, true, {
+          owner: entry,
+        })
       }
     }
   }
   for (const { profile, detail, spellUses } of calculation.featCastings) {
-    for (const use of spellUses)
-      if (!use.conditional)
-        add(use.reference, profile.id, profile.label, 2, detail, !!use.allowsSpellSlots, {
-          featCast: true,
-        })
+    for (const use of spellUses) {
+      const summon = isCompanionSummon(getSpellReferenceKey(use.reference))
+      if (!use.conditional && !(summon && use.ritualOnly))
+        add(
+          use.reference,
+          profile.id,
+          profile.label,
+          summon ? 9 : 2,
+          detail,
+          !!use.allowsSpellSlots,
+          {
+            featCast: true,
+            featureCastNote: summon ? use.note : undefined,
+          },
+        )
+    }
   }
   for (const mascot of familiar.mascots)
     add('Find Familiar|PHB', mascot.profileId, 'Strixhaven Mascot (ritual)', 1, undefined, false, {
@@ -279,7 +354,8 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
 }
 
 export function companionSpellBondKind(spell: CompanionCreatureReference) {
-  const kind = routeKinds[getSpellReferenceKey(spell.name, spell.source)]
+  const key = getSpellReferenceKey(spell.name, spell.source)
+  const kind = isCompanionSummon(key) ? 'summon' : routeKinds[key]
   return kind === 'legacySteed' || kind === 'greaterSteed' ? 'legacySteed' : kind
 }
 
@@ -292,7 +368,7 @@ export function companionSpellFixedForm(
 }
 
 export function companionSpellUsesSpirit(route: SpellSheetRoute) {
-  return !['servant', 'homunculus', 'animateDead', 'simulacrum'].includes(route.kind)
+  return !['servant', 'homunculus', 'animateDead', 'simulacrum', 'summon'].includes(route.kind)
 }
 
 export function isCompanionSpellForm(route: SpellSheetRoute, creature: Creature5e) {
@@ -372,14 +448,27 @@ function getCompanionSpellSetup(
   )
   if (!route?.levels.includes(setup.level)) return
   if (
-    route.battleModes &&
-    (!setup.battleForm ||
-      !route.battleModes.some(
-        ({ mode, levels }) => mode === setup.castMode && levels.includes(setup.level),
-      ))
+    route.castModes &&
+    !route.castModes.some(
+      ({ mode, levels }) => mode === setup.castMode && levels.includes(setup.level),
+    )
   )
     return
-  if (!route.battleModes && (setup.battleForm || setup.castMode)) return
+  if (!route.castModes && setup.castMode) return
+  if ((route.kind === 'battleFamiliar') !== !!setup.battleForm) return
+  if ((route.kind === 'summon') !== !!setup.summonForm) return
+  if (
+    setup.summonVariant &&
+    !(route.summonBenefit?.spectral || route.summonBenefit?.withoutConcentration)
+  )
+    return
+  if (
+    setup.summonResistance &&
+    !route.templateForms
+      ?.find(({ label }) => label === setup.summonForm)
+      ?.damageTypes?.includes(setup.summonResistance)
+  )
+    return
   if (companionSpellUsesSpirit(route) !== !!setup.spirit) return
   if (
     setup.spirit === 'undead' &&
@@ -414,12 +503,42 @@ export function resolveSpellCompanionSheet(
   const setup = companion.spellSetup
   const route = getCompanionSpellSetup(setup, calculation)
   if (!setup || !route || !calculation) return
+  if (route.kind === 'summon') {
+    if (companion.bestiary || setup.familiarOptions || setup.language) return
+    const form = route.templateForms?.find(({ label }) => label === setup.summonForm)
+    if (!form) return
+    const assumptions = getSummonCastingAssumptions(
+      route.spell,
+      setup,
+      route.summonBenefit,
+      route.featureCastNote,
+    )
+    const creature = projectCompanionSummon(form, setup.level, {
+      ...assumptions,
+      resistance: setup.summonResistance,
+    })
+    return {
+      creature: {
+        ...creature,
+        trait: [
+          ...(creature.trait ?? []),
+          ...assumptions.rules,
+          { name: `${route.spell.name} · ${route.spell.source}`, entries: route.spell.entries },
+        ],
+      },
+      casting: route.casting,
+      startingTemporaryHp: assumptions.temporaryHp,
+    }
+  }
   const battle = route.kind === 'battleFamiliar'
+  const battleForm = battle && route.templateForms?.find(({ label }) => label === setup.battleForm)
   const base =
     route.kind === 'simulacrum'
       ? companion.snapshot
-      : battle && setup.battleForm
-        ? projectBattleFamiliar(creatures, setup.battleForm, setup.level)
+      : battle
+        ? battleForm
+          ? projectCompanionSummon(battleForm, setup.level)
+          : undefined
         : resolveCompanionCreature(companionSpellFixedForm(route) ?? companion.bestiary, creatures)
   if (!base || (!battle && !isCompanionSpellForm(route, base))) return
   const { level, spirit } = setup

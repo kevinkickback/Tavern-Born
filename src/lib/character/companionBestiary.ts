@@ -68,6 +68,7 @@ export function manualCompanionFormKey(
         spellSetup.spirit ?? '',
         base,
         ...(spellSetup.battleForm ? [spellSetup.battleForm] : []),
+        ...(spellSetup.summonForm ? [spellSetup.summonForm] : []),
       ])
     : base
 }

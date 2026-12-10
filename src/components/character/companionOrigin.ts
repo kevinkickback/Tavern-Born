@@ -15,7 +15,11 @@ export function getCompanionOrigin(companion: RosterCompanion) {
   const spell = companion.custom.spellSetup?.spell.name
   return {
     label: spell ?? companion.manualCompanionType,
-    description: spell ? 'Spell companion' : 'Manually added companion',
+    description: companion.custom.spellSetup?.summonForm
+      ? 'Optional companion PDF reference'
+      : spell
+        ? 'Spell companion'
+        : 'Manually added companion',
     manuallyAdded: !spell,
   }
 }

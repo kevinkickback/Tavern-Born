@@ -164,6 +164,7 @@ export interface CharacterCompanionDetails {
   familiarOptions?: import('@/lib/schema/customCompanionSchema').CompanionSpellSetup['familiarOptions']
   battleFamiliar?: import('@/lib/schema/customCompanionSchema').BattleFamiliarSetup
   drakeEssence?: typeof import('@/lib/schema/customCompanionSchema').DRAKE_ESSENCES[number]
+  semblanceForm?: string
 }
 
 /** Manually authored creature. Its statistics and identity are independent of PC rules. */

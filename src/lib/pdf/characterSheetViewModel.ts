@@ -286,6 +286,8 @@ export interface CharacterSheetViewModel {
     referenceOf?: string
     revisedFamiliar?: boolean
     battleFamiliar?: boolean
+    summonReference?: boolean
+    startingTemporaryHp?: number
     featureSource?: string
     casting?: { spellAttackBonus: number | null; spellSaveDC: number | null }
     spellLevelBond?: number
@@ -1528,6 +1530,8 @@ export function projectCharacterSheetViewModel(
             spellLevelBond: row.spellLevelBond,
             explicitSkillTotals: row.explicitSkillTotals,
             temporaryHp: row.temporaryHp,
+            startingTemporaryHp: 'startingTemporaryHp' in row ? row.startingTemporaryHp : undefined,
+            summonReference: !!row.custom.spellSetup?.summonForm,
             overrides: 'overrides' in row ? row.overrides : undefined,
           }
         : {
@@ -1538,7 +1542,9 @@ export function projectCharacterSheetViewModel(
             notes: row.notes,
             overrides: row.overrides,
             ...('flyMatchesWalk' in row && { flyMatchesWalk: row.flyMatchesWalk }),
-            currentHp: row.overrides?.statistics?.currentHp,
+            currentHp:
+              row.overrides?.statistics?.currentHp ??
+              ('currentHp' in row && typeof row.currentHp === 'number' ? row.currentHp : undefined),
             temporaryHp:
               row.overrides?.statistics?.temporaryHp ??
               ('startingTemporaryHp' in row && typeof row.startingTemporaryHp === 'number'

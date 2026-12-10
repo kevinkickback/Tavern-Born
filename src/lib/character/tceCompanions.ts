@@ -1,3 +1,4 @@
+import { resolveRecordVersions } from '@/lib/5etools/copyResolution'
 import {
   getCurrentSelectedClass,
   permitsClassRuleSource,
@@ -10,6 +11,7 @@ import {
   isValidWarlockPatronConfiguration,
 } from '@/lib/5etools/warlockPatronConfigurations'
 import { normalizeOwnerIdentity as norm } from '@/lib/provenance/normalization'
+import type { Creature5e } from '@/types/5etools'
 import type { Character } from '@/types/character'
 import {
   type ClassChoiceFeatureCatalogs,
@@ -18,6 +20,7 @@ import {
 import { getFeatureOwnerKey } from './classChoiceIdentity'
 import { resolveCompanionCreature } from './companionBestiary'
 import { getReanimatedCompanionRules } from './reanimatedCompanion'
+import { getCompanionSummonForms } from './summonCompanionForms'
 
 const companionRules = [
   [
@@ -174,6 +177,49 @@ export function getSubclassCompanions(
     )
       return []
     const vestigeType = vestigeSelection && norm(vestigeSelection[0]?.selected[0]?.name)
+    const vestigeVersions = exact && vestigeType && resolveRecordVersions({ ...exact }, 'monster')
+    const vestigeForm =
+      vestigeVersions && !vestigeVersions.diagnostics.length
+        ? (vestigeVersions.records.find(
+            ({ type, source }) => type === vestigeType && source === 'AU',
+          ) as Creature5e | undefined)
+        : undefined
+    const vestigePower =
+      vestigeType && entry.levels >= 6
+        ? getOwnedSubclassFeature(
+            cls,
+            subclass,
+            'subclass-feature|vestige power|warlock|xphb|vestige|au|6|au',
+            scoped,
+          )?.feature
+        : undefined
+    const semblance =
+      vestigeForm && entry.levels >= 14
+        ? getOwnedSubclassFeature(
+            cls,
+            subclass,
+            'subclass-feature|semblance of life|warlock|xphb|vestige|au|14|au',
+            scoped,
+          )?.feature
+        : undefined
+    const spiritSpell =
+      vestigeType === 'celestial'
+        ? 'Summon Celestial'
+        : vestigeType === 'fiend'
+          ? 'Summon Fiend'
+          : 'Summon Undead'
+    const spells =
+      semblance?.entries?.some(
+        (value) => typeof value === 'string' && value.includes(`{@spell ${spiritSpell}|XPHB}`),
+      ) && permitsClassRuleSource(character, 'XPHB')
+        ? catalogs.spells?.filter(
+            (spell) =>
+              spell.name === spiritSpell &&
+              spell.source === 'XPHB' &&
+              !spell.sourceIdentityConflict &&
+              !('_copy' in spell),
+          )
+        : undefined
     const row = {
       kind,
       target,
@@ -189,7 +235,20 @@ export function getSubclassCompanions(
       classSource: entry.source,
       subclassName: subclass.name,
       subclassSource: subclass.source,
-      creature: exact,
+      creature: vestigeForm ?? exact,
+      semblance:
+        semblance?.entries && spells?.length === 1
+          ? {
+              level: Math.min(9, Math.floor(entry.levels / 2)),
+              rules: [
+                { name: semblance.name, entries: semblance.entries },
+                ...(vestigePower?.entries
+                  ? [{ name: vestigePower.name, entries: vestigePower.entries }]
+                  : []),
+              ],
+              forms: getCompanionSummonForms(spells[0], catalogs.creatures),
+            }
+          : undefined,
       reanimation:
         creatureName === 'Reanimated Companion'
           ? getReanimatedCompanionRules(cls, subclass, scoped, entry.levels)
@@ -216,6 +275,9 @@ export function getSubclassCompanions(
     const creature = {
       ...base,
       ...(vestigeType && { type: vestigeType }),
+      ...(vestigePower?.entries && {
+        trait: [...(base.trait ?? []), { name: vestigePower.name, entries: vestigePower.entries }],
+      }),
       ...(feature === 'Accursed Specter' && {
         action: base.action?.map((action) => ({
           ...action,

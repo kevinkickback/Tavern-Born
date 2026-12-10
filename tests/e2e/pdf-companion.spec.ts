@@ -2177,6 +2177,7 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
     'spells/spells-au.json',
     'generated/gendata-spell-source-lookup.json',
     'bestiary/bestiary-xmm.json',
+    'bestiary/bestiary-xphb.json',
     'bestiary/bestiary-au.json',
     'races.json',
   ]
@@ -2196,7 +2197,7 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
         classCastingSources: parsed.classCastingSources,
       })
     })
-  const spellNames = ['Find Familiar', 'Simulacrum']
+  const spellNames = ['Find Familiar', 'Simulacrum', 'Summon Beast', 'Summon Fey']
   const spells = parseSpells(
     [
       ...read('spells/spells-xphb.json').spell.filter(({ name }: Spell5e) =>
@@ -2220,6 +2221,9 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
         ...read('bestiary/bestiary-xmm.json').monster.filter(
           ({ name }: Creature5e) => name === 'Octopus',
         ),
+        ...read('bestiary/bestiary-xphb.json').monster.filter(
+          ({ name }: Creature5e) => name === 'Bestial Spirit',
+        ),
         ...read('bestiary/bestiary-au.json').monster.filter(
           ({ name }: Creature5e) => name === 'Battle Familiar',
         ),
@@ -2227,7 +2231,13 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
     }),
   ])
   const saved = makeCharacterFixture()
-  const wizard = { name: 'Wizard', source: 'XPHB', levels: 13 }
+  const wizard = {
+    name: 'Wizard',
+    source: 'XPHB',
+    levels: 13,
+    subclass: 'Illusionist',
+    subclassSource: 'XPHB',
+  }
   const lookups = buildGameDataLookups(gameData)
   const catalogs = buildClassChoiceFeatureCatalogs(gameData)
   const caster = authorManagedClassSpellFixture(
@@ -2378,6 +2388,28 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
       exact: true,
     }),
   ).toHaveAccessibleDescription('Spell companion')
+
+  await page.getByRole('button', { name: 'Set up from a spell' }).press('Enter')
+  await setup.getByRole('textbox', { name: 'Name', exact: true }).fill('Moon Owl')
+  await setup.getByRole('combobox', { name: 'Companion spell' }).press('Enter')
+  await page.getByRole('option', { name: /Summon Beast · XPHB/ }).click()
+  const summonPreview = setup.getByRole('region', { name: 'Details preview', exact: true })
+  await expect(setup.getByRole('checkbox', { name: 'Spectral Illusion · half HP' })).toBeDisabled()
+  await expect(summonPreview).toContainText('half its normal hit points')
+  await setup.getByRole('combobox', { name: 'Casting mode' }).press('Enter')
+  await page.getByRole('option', { name: 'Spellcasting slot', exact: true }).click()
+  await setup.getByRole('combobox', { name: 'Spell level for sheet' }).press('Enter')
+  await page.getByRole('option', { name: '4', exact: true }).click()
+  await setup.getByRole('checkbox', { name: 'Cast as a spectral Illusion' }).press('Space')
+  await expect(summonPreview).toContainText('Level 4 with a Spellcasting slot')
+  await expect(summonPreview).not.toContainText('half its normal hit points')
+  await setup.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(setup.getByRole('spinbutton', { name: 'Max HP', exact: true })).toHaveValue('30')
+  await setup.getByRole('button', { name: 'Next', exact: true }).click()
+  await setup.getByRole('button', { name: 'Create', exact: true }).click()
+  await expect(
+    page.getByRole('button', { name: 'Moon Owl Summon Beast', exact: true }),
+  ).toHaveAccessibleDescription('Optional companion PDF reference')
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Save character', exact: true })).toBeDisabled()
   const rows = (await readPersistedCharacters(page)).map((row) =>
@@ -2404,6 +2436,12 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
     },
   })
   expect(savedCaster.spells.spellSlots).toEqual(caster.spells.spellSlots)
+  expect(savedCaster.customCompanions?.[1]?.spellSetup).toMatchObject({
+    summonForm: 'Air',
+    summonVariant: true,
+    level: 4,
+    castMode: 'shared',
+  })
 
   // Reopen without the subject to verify the saved capture remains authoritative.
   await seedAppState(page, {
@@ -2460,4 +2498,6 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   )
   expect(form.getTextField('Companion2__P4.AScomp.Comp.Use.HP.Max').getText()).toBe('38')
   expect(form.getTextField('Companion2__P4.AScomp.Cnote.Left').getText()).toContain('Str +8')
+  expect(form.getTextField('Companion3__P4.AScomp.Comp.Desc.Name').getText()).toBe('Moon Owl')
+  expect(form.getTextField('Companion3__P4.AScomp.Comp.Use.HP.Max').getText()).toBe('30')
 })

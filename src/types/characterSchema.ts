@@ -2375,6 +2375,7 @@ export const characterSchema = z
               .refine((values) => new Set(values).size === values.length)
               .optional(),
             drakeEssence: z.enum(DRAKE_ESSENCES).optional(),
+            semblanceForm: companionSpellSetupSchema.shape.summonForm,
             battleFamiliar: battleFamiliarSetupSchema.optional(),
             familiarOptions: companionSpellSetupSchema.shape.familiarOptions,
           })
@@ -2384,6 +2385,7 @@ export const characterSchema = z
               notes,
               overrides,
               drakeEssence,
+              semblanceForm,
               isProfile,
               referenceOptions,
               battleFamiliar,
@@ -2394,6 +2396,7 @@ export const characterSchema = z
                 notes ||
                 overrides ||
                 drakeEssence ||
+                semblanceForm ||
                 isProfile ||
                 referenceOptions ||
                 battleFamiliar ||
@@ -2408,12 +2411,14 @@ export const characterSchema = z
               ? isCompanionProfileKey(key) &&
                 !detail.overrides &&
                 !detail.drakeEssence &&
+                !detail.semblanceForm &&
                 !detail.referenceOptions &&
                 !detail.battleFamiliar &&
                 !detail.familiarOptions
               : !isCompanionProfileKey(key) &&
                 ((!detail.overrides &&
                   !detail.drakeEssence &&
+                  !detail.semblanceForm &&
                   !detail.referenceOptions &&
                   !detail.battleFamiliar &&
                   !detail.familiarOptions) ||
@@ -2832,6 +2837,7 @@ export function readSavedCharacter(value: unknown) {
       ([key, detail]) =>
         isCompanionProfileKey(key) ||
         detail.drakeEssence !== undefined ||
+        detail.semblanceForm !== undefined ||
         detail.referenceOptions !== undefined ||
         detail.battleFamiliar !== undefined ||
         detail.familiarOptions !== undefined ||

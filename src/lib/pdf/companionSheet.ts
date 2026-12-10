@@ -24,7 +24,7 @@ export function getCompanionReferenceLabel(
   companion: CharacterSheetViewModel['companions'][number] | undefined,
 ) {
   if (companion?.referenceOnly)
-    return companion.battleFamiliar
+    return companion.battleFamiliar || companion.summonReference
       ? 'Short-lived spell reference'
       : 'Short-lived feature reference'
 }
@@ -59,7 +59,9 @@ export function buildCompanionSheetData(
     save: checkBonus(
       bonus(creature?.save?.[ability.key]) || (ability.score == null ? '' : ability.modifier),
     ),
-    trained: creature?.save?.[ability.key] != null,
+    trained: Array.isArray(creature?.saveProficiencies)
+      ? creature.saveProficiencies.includes(ability.key)
+      : creature?.save?.[ability.key] != null,
   }))
   const explicitSkills: Readonly<Record<string, number | null | undefined>> | undefined =
     getCompanionFixedSkillTotals(companion.overrides?.statistics) ?? companion.explicitSkillTotals
