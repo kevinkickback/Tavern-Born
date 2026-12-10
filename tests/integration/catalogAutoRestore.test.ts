@@ -23,6 +23,7 @@ import {
 import {
   clearGameDataCache,
   computeGameDataFingerprint,
+  GAME_DATA_CACHE_SCHEMA_VERSION,
   GAME_DATA_SETTINGS_KEY,
   readGameDataCachePair,
   writeGameDataCache,
@@ -67,7 +68,15 @@ async function setUpObsoleteCache(origin: Exclude<DataSourceConfig, { type: 'bun
     readBundledJson: async (path: string) => {
       if (path === 'skills.json' || path === 'items-base.json')
         return JSON.parse(await readFile(resolve('resources/srd/data', path), 'utf8'))
-      if (path === 'feats.json') return { feat: [{ name: 'Built-in feat', source: 'PHB' }] }
+      if (path === 'feats.json')
+        return {
+          feat: [
+            { name: 'Built-in feat', source: 'PHB' },
+            ...(installed.packVersion === '2'
+              ? [{ name: 'New built-in feat', source: 'PHB' }]
+              : []),
+          ],
+        }
       if (path === 'items.json')
         return {
           item: [
@@ -547,6 +556,59 @@ test.each([
   expect((await readGameDataCachePair()).expectedCache?.generation).toBe(
     condition === 'missing cache' ? undefined : accepted.generation,
   )
+})
+
+test.each([
+  'automatic checks off',
+  'same inputs',
+  'changed inputs',
+  'changed bytes',
+] as const)('keeps the accepted composite across an Included SRD update with %s', async (condition) => {
+  const { accepted, fetch, changeContent, changeUpstreamMetadata } = await setUpObsoleteCache()
+  await set('tb:game-data-cache', {
+    ...accepted,
+    cacheSchemaVersion: GAME_DATA_CACHE_SCHEMA_VERSION,
+  })
+  installed.packVersion = '2'
+  if (condition === 'changed inputs') changeContent()
+  if (condition === 'changed bytes') changeUpstreamMetadata()
+  fetch.mockClear()
+
+  const { backgroundRefresh } = await useGameDataStore.getState().loadFromCache({
+    checkForUpdates: condition !== 'automatic checks off',
+  })
+  const initialState = useGameDataStore.getState()
+  expect(initialState.sessionBundledSource).toBeNull()
+  expect(initialState.gameData?.feats.map(({ name }) => name)).toContain('Original feat')
+  if (condition === 'automatic checks off') {
+    expect(fetch).not.toHaveBeenCalled()
+    expect(backgroundRefresh).toBeUndefined()
+    expect((await readGameDataCachePair()).cache?.generation).toBe(accepted.generation)
+    return
+  }
+
+  await expect(backgroundRefresh).resolves.toBe(condition === 'same inputs')
+  const current = useGameDataStore.getState()
+  const { cache } = await readGameDataCachePair()
+  expect(current.gameData?.feats.map(({ name }) => name)).toContain('Original feat')
+  if (condition === 'same inputs') {
+    expect(current.pendingCatalog).toBeNull()
+    expect(current.gameData?.feats.map(({ name }) => name)).toContain('New built-in feat')
+    expect(cache?.sourceSnapshot.layers?.[0]?.packVersion).toBe('2')
+    expect(cache?.generation).not.toBe(accepted.generation)
+    useGameDataStore.setState(initial)
+    fetch.mockClear()
+    await useGameDataStore.getState().loadFromCache({ checkForUpdates: false })
+    expect(useGameDataStore.getState().gameData?.feats.map(({ name }) => name)).toEqual(
+      expect.arrayContaining(['Original feat', 'New built-in feat']),
+    )
+    expect(fetch).not.toHaveBeenCalled()
+  } else {
+    expect(current.pendingCatalog?.removals).toEqual(
+      condition === 'changed inputs' ? ['feats: entity:original feat|phb|'] : [],
+    )
+    expect(cache?.generation).toBe(accepted.generation)
+  }
 })
 
 test('waits for the workflow and draft to clear, then restores without checking again', async () => {

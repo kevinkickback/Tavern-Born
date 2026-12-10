@@ -554,6 +554,21 @@ export async function clearGameDataCache(clearSettings = false): Promise<void> {
   ])
 }
 
+/** The previously accepted composite is still usable while its new base is checked. */
+export function isCacheForPreviousBundledVersion(
+  entry: GameDataCacheMetadata,
+  identity: GameDataCacheIdentity,
+): boolean {
+  if (!isSourceStack(identity) || !identity.additional || !entry.generation) return false
+  const previous = entry.sourceSnapshot?.layers?.[0]?.packVersion
+  return (
+    typeof previous === 'string' &&
+    previous.length > 0 &&
+    previous !== identity.base.packVersion &&
+    isCacheForSource(entry, { ...identity, base: { ...identity.base, packVersion: previous } })
+  )
+}
+
 export function isCacheForSource(
   entry: Pick<GameDataCacheEntry, 'sourceSnapshot'>,
   identity: GameDataCacheIdentity,
