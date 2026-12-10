@@ -75,6 +75,9 @@ for (const edition of ['2014', '2024'] as const)
         .poll(async () => (await saved()).classChoiceSelections?.length)
         .toBe(family === 'Bard' ? 1 : 3)
       const before = await saved()
+      expect(
+        before.classChoiceSelections?.find((row) => row.label === label)?.selected,
+      ).toMatchObject([{ name, source: 'PHB' }])
       expect(before.equipment).toEqual(character.equipment)
       if (family === 'Monk') {
         expect(before.proficiencies.weapons).toEqual(
@@ -106,8 +109,9 @@ for (const edition of ['2014', '2024'] as const)
       let dialog = await open(page, label)
       await dialog.getByRole('textbox', { name: /Search/ }).fill(name)
       await expect(
-        dialog.locator('button[aria-pressed=true]').filter({ hasText: name }),
-      ).toHaveCount(1)
+        dialog.locator('button[aria-pressed=false]').filter({ hasText: name }),
+      ).toBeEnabled()
+      await expect(dialog.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled()
       await page.screenshot({ path: info.outputPath('legacy-exact-picker.png') })
       await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
       expect(await saved()).toEqual(before)
@@ -156,15 +160,14 @@ for (const edition of ['2014', '2024'] as const)
       await selectCharacterFromHome(page, character.name)
       dialog = await open(page, label)
       await dialog.getByRole('textbox', { name: /Search/ }).fill(name)
-      await dialog
-        .locator('button[aria-pressed=true]')
-        .filter({ hasText: name })
-        .click({ position: { x: 8, y: 8 } })
-      await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+      await expect(
+        dialog.locator('button[aria-pressed=false]').filter({ hasText: name }),
+      ).toBeEnabled()
+      await dialog.getByRole('button', { name: 'Clear saved choice', exact: true }).click()
       await page.getByRole('button', { name: 'Save character', exact: true }).click()
       await expect
-        .poll(async () => (await saved()).classChoiceSelections?.some((row) => row.label === label))
-        .toBe(false)
+        .poll(async () => (await saved()).classChoiceSelections ?? [])
+        .toEqual(before.classChoiceSelections?.filter((row) => row.label !== label))
       if (family === 'Monk') {
         expect((await saved()).proficiencies.weapons).not.toContain('longbow')
         expect((await saved()).proficiencies.weapons).toContain('longsword')
