@@ -17,7 +17,10 @@ import {
   sources,
 } from './classSpellAuthority'
 
-import { canRetainSpellbookInscription } from './necromancerFamiliarIdentity'
+import {
+  canRetainSpellbookInscription,
+  getSavedSpellbookInscriptionPreparation,
+} from './necromancerFamiliarIdentity'
 
 const norm = normalizeOwnerIdentity
 
@@ -59,13 +62,11 @@ export function preserveDailyClassSpellIntent(saved: Character, next: Character)
       ...next.spells,
       spellProfiles: next.spells.spellProfiles.map((profile) => {
         const previous = saved.spells.spellProfiles.find((row) => row.id === profile.id)
-        const priorInscription = previous?.preparedSpells.find(
-          (reference) =>
-            canRetainSpellbookInscription(saved, profile.id, reference) &&
-            canRetainSpellbookInscription(next, profile.id, reference),
-        )
+        const priorInscription =
+          previous && getSavedSpellbookInscriptionPreparation(saved, previous)
         if (
           priorInscription &&
+          canRetainSpellbookInscription(next, profile.id, priorInscription) &&
           !profile.preparedSpells.some(
             (reference) =>
               getSpellReferenceKey(reference) === getSpellReferenceKey(priorInscription),

@@ -31,6 +31,7 @@ import {
   isManagedClassSpellProfile,
   managedClassSpellId,
 } from '@/lib/character/managedClassSpellIdentity'
+import { getSavedSpellbookInscriptionPreparation } from '@/lib/character/necromancerFamiliarIdentity'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useGameDataStore } from '@/store/gameDataStore'
 import { toast } from '@/store/notificationToast'
@@ -152,8 +153,13 @@ export function useSpellProfileMutations(spellProfiles: SpellProfile[]) {
       )
     )
       return
+    const raw = character?.spells.spellProfiles.find((row) => row.id === profileId)
     const choice = choiceFor(profileId, reference)
-    if (choice) {
+    const inscription = character && raw && getSavedSpellbookInscriptionPreparation(character, raw)
+    if (
+      choice &&
+      (!inscription || getSpellReferenceKey(inscription) !== getSpellReferenceKey(reference))
+    ) {
       try {
         finishClassSpellChoices([
           {
@@ -172,7 +178,6 @@ export function useSpellProfileMutations(spellProfiles: SpellProfile[]) {
       }
       return
     }
-    const raw = character?.spells.spellProfiles.find((row) => row.id === profileId)
     const prepared = !raw?.preparedSpells.some(
       (row) => getSpellReferenceKey(row) === getSpellReferenceKey(reference),
     )

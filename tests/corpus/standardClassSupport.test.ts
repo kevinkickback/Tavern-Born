@@ -59,7 +59,7 @@ import type { CompanionSpellSetup } from '@/lib/schema/customCompanionSchema'
 import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import { SOURCE_PRESETS } from '@/lib/sourcePresets'
 import { getDefaultCompanionCover, getDefaultSpellCover } from '@/pages/companions/companionCovers'
-import type { CharacterCustomCompanion } from '@/types/character'
+import type { Character, CharacterCustomCompanion } from '@/types/character'
 import { characterPersistenceSchema, readSavedCharacter } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
 import { authorManagedClassSpellFixture } from '../fixtures/managedClassSpellFixtures'
@@ -367,6 +367,35 @@ test.skipIf(!hasCatalog)(
         raw,
       ).character.spells.spellProfiles.find(({ id }) => id === 'class:Wizard|XPHB')?.preparedSpells,
     ).toEqual(expect.arrayContaining([expect.stringMatching(/^find familiar\|xphb$/i)]))
+    const learnedFamiliar = authorManagedClassSpellFixture(
+      unconfigured,
+      {
+        data,
+        spells: data.spells,
+        lookups: primary,
+        context: { catalogs: primary.classChoiceFeatureCatalogs, spellsByKey: primary.spellsByKey },
+      },
+      [
+        {
+          owner: unconfigured.classProgression[0],
+          domain: 'class-spellbook',
+          gain: 1,
+          targets: [{ name: 'Find Familiar', source: 'XPHB', prepare: true }],
+        },
+      ],
+    )
+    const learnedFamiliarContext = createCharacterCalculationContext(learnedFamiliar, primary, raw)
+    const familiarInscription = learnedFamiliarContext.fixedClassSpellStatuses.find(
+      ({ featureName }) => featureName === 'Necromancy Spellbook',
+    )
+    expect(familiarInscription?.prepared).toBe(true)
+    expect(familiarInscription?.castOnly).toBeUndefined()
+    expect(
+      getCompanionSpellSheetRoutes(learnedFamiliarContext).find(
+        ({ label }) => label === 'Necromancy Spellbook',
+      )?.levels,
+    ).toEqual([1, 2, 3])
+
     const feats = Object.values(primary.featsByKey ?? {}).filter(
       ({ name, source }) =>
         source === 'AU' &&
@@ -1027,12 +1056,13 @@ test.skipIf(!hasCatalog)(
       subclass: 'School of Necromancy',
       subclassSource: 'PHB',
     }
+    const unconfigured = makeCharacterFixture({
+      originSystem: '2014',
+      allowedSources: sources,
+      classProgression: [{ name: 'Fighter', source: 'PHB', levels: 4 }, owner],
+    })
     const actor = authorManagedClassSpellFixture(
-      makeCharacterFixture({
-        originSystem: '2014',
-        allowedSources: sources,
-        classProgression: [{ name: 'Fighter', source: 'PHB', levels: 4 }, owner],
-      }),
+      unconfigured,
       {
         data,
         spells: data.spells,
@@ -1069,6 +1099,193 @@ test.skipIf(!hasCatalog)(
     )
     const saved = characterPersistenceSchema.parse(applyCharacterCommandResult(actor, preparation))
     const after = createCharacterCalculationContext(saved, primary, raw)
+    const hasAnimateDeadRoute = (candidate: typeof after) =>
+      getCompanionSpellSheetRoutes(candidate).some(({ kind }) => kind === 'animateDead')
+    const lacksFeature = {
+      ...primary,
+      classChoiceFeatureCatalogs: {
+        ...primary.classChoiceFeatureCatalogs,
+        subclassTargets: undefined,
+      },
+    }
+    const withoutFeature = createCharacterCalculationContext(saved, lacksFeature, raw)
+    const shieldSlot = getManagedClassSpellSlots(owner).find(
+      ([, domain, , gain]) => domain === 'class-spellbook' && gain === 1,
+    )
+    if (!shieldSlot) throw Error('Expected a Wizard spellbook slot.')
+    const unrelated = setManagedClassSpellChoiceCommand(
+      saved,
+      saved.provenance,
+      {
+        slot: shieldSlot,
+        expected: null,
+        expectedEmptyRevision: saved.managedClassSpellRevision,
+        target: { name: 'Shield', source: 'PHB' },
+        policy: 'default',
+      },
+      withoutFeature.classChoices.spellContext,
+    )
+    const duringOutage = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(saved, unrelated),
+    )
+    expect(
+      hasAnimateDeadRoute(createCharacterCalculationContext(duringOutage, lacksFeature, raw)),
+    ).toBe(false)
+    expect(hasAnimateDeadRoute(createCharacterCalculationContext(duringOutage, primary, raw))).toBe(
+      true,
+    )
+
+    const changeOwner = (character: Character, wizard: typeof owner) =>
+      characterPersistenceSchema.parse(
+        applyCharacterCommandResult(
+          character,
+          applyClassProgressionUpdate(character, character.provenance, [
+            character.classProgression[0],
+            wizard,
+          ]),
+        ),
+      )
+    for (const changedOwner of [
+      { ...owner, subclass: 'School of Evocation' },
+      { ...owner, levels: 5 },
+    ]) {
+      const changed = changeOwner(saved, changedOwner)
+      expect(
+        changed.spells.spellProfiles.find(({ id }) => id === profile.id)?.preparedSpells,
+      ).not.toContain('Animate Dead|PHB')
+      const regained = createCharacterCalculationContext(changeOwner(changed, owner), primary, raw)
+      expect(hasAnimateDeadRoute(regained)).toBe(false)
+    }
+
+    const learned = authorManagedClassSpellFixture(
+      unconfigured,
+      {
+        data,
+        spells: data.spells,
+        lookups: primary,
+        context: { catalogs: primary.classChoiceFeatureCatalogs, spellsByKey: primary.spellsByKey },
+      },
+      [
+        {
+          owner,
+          domain: 'class-spellbook',
+          gain: 5,
+          targets: [{ name: 'Animate Dead', source: 'PHB', prepare: true }],
+        },
+      ],
+    )
+    const earlierChoice = learned.managedClassSpellChoices?.find(
+      ({ target }) => target.name === 'Animate Dead',
+    )
+    if (!earlierChoice) throw Error('Expected the independently learned Animate Dead spell.')
+    const learnedContext = createCharacterCalculationContext(learned, primary, raw)
+    expect(hasAnimateDeadRoute(learnedContext)).toBe(true)
+    const evocation = createCharacterCalculationContext(
+      changeOwner(learned, { ...owner, subclass: 'School of Evocation' }),
+      primary,
+      raw,
+    )
+    expect(hasAnimateDeadRoute(evocation)).toBe(true)
+
+    const unprepared = setManagedClassSpellChoiceCommand(
+      learned,
+      learned.provenance,
+      {
+        slot: earlierChoice.slot,
+        expected: earlierChoice,
+        target: earlierChoice.target,
+        policy: earlierChoice.policy,
+        prepare: false,
+      },
+      {
+        ...learnedContext.classChoices.spellContext,
+        abilityScores: learnedContext.abilityScores.total,
+      },
+    )
+    const unpreparedSave = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(learned, unprepared),
+    )
+    const afterUnprepare = createCharacterCalculationContext(unpreparedSave, primary, raw)
+    expect(
+      afterUnprepare.character.spells.spellProfiles.find(({ id }) => id === profile.id)
+        ?.spellsKnown,
+    ).toContain('Animate Dead|PHB')
+    expect(hasAnimateDeadRoute(afterUnprepare)).toBe(false)
+
+    const cleared = setManagedClassSpellChoiceCommand(
+      learned,
+      learned.provenance,
+      { slot: earlierChoice.slot, expected: earlierChoice },
+      learnedContext.classChoices.spellContext,
+    )
+    const afterClear = createCharacterCalculationContext(
+      characterPersistenceSchema.parse(applyCharacterCommandResult(learned, cleared)),
+      primary,
+      raw,
+    )
+    expect(
+      afterClear.character.spells.spellProfiles.find(({ id }) => id === profile.id)?.spellsKnown,
+    ).toContain('Animate Dead|PHB')
+    expect(hasAnimateDeadRoute(afterClear)).toBe(false)
+
+    const unpreparedChoice = unpreparedSave.managedClassSpellChoices?.find(
+      ({ target }) => target.name === 'Animate Dead',
+    )
+    if (!unpreparedChoice) throw Error('Expected the unprepared spellbook choice.')
+    const preparedFromFeature = setDailyClassSpellPreparedCommand(
+      unpreparedSave,
+      unpreparedSave.provenance,
+      profile.id,
+      'Animate Dead|PHB',
+      true,
+      {
+        ...afterUnprepare.classChoices.spellContext,
+        abilityScores: afterUnprepare.abilityScores.total,
+      },
+    )
+    const coOwned = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(unpreparedSave, preparedFromFeature),
+    )
+    const removeLearning = setManagedClassSpellChoiceCommand(
+      coOwned,
+      coOwned.provenance,
+      { slot: unpreparedChoice.slot, expected: unpreparedChoice },
+      learnedContext.classChoices.spellContext,
+    )
+    const fromFeatureOnly = characterPersistenceSchema.parse(
+      applyCharacterCommandResult(coOwned, removeLearning),
+    )
+    expect(
+      hasAnimateDeadRoute(createCharacterCalculationContext(fromFeatureOnly, primary, raw)),
+    ).toBe(true)
+
+    const higherGain = { ...owner, levels: 7, subclass: 'School of Evocation' }
+    const higherLearning = authorManagedClassSpellFixture(
+      changeOwner(unconfigured, higherGain),
+      {
+        data,
+        spells: data.spells,
+        lookups: primary,
+        context: { catalogs: primary.classChoiceFeatureCatalogs, spellsByKey: primary.spellsByKey },
+      },
+      [
+        {
+          owner: higherGain,
+          domain: 'class-spellbook',
+          gain: 7,
+          targets: [{ name: 'Animate Dead', source: 'PHB', prepare: true }],
+        },
+      ],
+    )
+    const beforeRetirement = changeOwner(higherLearning, { ...owner, levels: 7 })
+    expect(
+      hasAnimateDeadRoute(createCharacterCalculationContext(beforeRetirement, primary, raw)),
+    ).toBe(true)
+    const afterRetirement = changeOwner(beforeRetirement, { ...owner, levels: 6 })
+    expect(
+      hasAnimateDeadRoute(createCharacterCalculationContext(afterRetirement, primary, raw)),
+    ).toBe(false)
+
     const skeleton = { name: 'Skeleton', source: 'MM' }
     const base = creatures?.find(
       ({ name, source }) => name === skeleton.name && source === skeleton.source,

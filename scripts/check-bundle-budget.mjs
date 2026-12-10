@@ -14,8 +14,8 @@ export const BUNDLE_BUDGETS = Object.freeze({
   bundledSrdPack: 5.25 * MIB,
   applicationBundle: 37 * MIB,
   staticAssets: 32 * MIB,
-  // Companion source recovery and PDF selection measured 6989.0 KiB on Node 24.
-  rendererCode: 6990 * KIB,
+  // Companion spellbook ownership and casting measured 6990.2 KiB on Node 24.
+  rendererCode: 6991 * KIB,
   initialRendererScript: 1688 * KIB,
   initialStylesheet: 185 * KIB,
   largestLazyScript: 620 * KIB,

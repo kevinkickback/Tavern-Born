@@ -128,6 +128,7 @@ import {
   managedClassSpellUniquenessGroup,
 } from './managedClassSpellIdentity'
 import { stripManagedClassSpellState } from './managedClassSpellState'
+import { getSavedSpellbookInscriptionPreparation } from './necromancerFamiliarIdentity'
 import { createOptionalClassFeatureActivity } from './optionalClassFeatureActivity'
 import {
   type ClassFixedSpellGrant,
@@ -1584,9 +1585,11 @@ export function projectManagedClassSpellState(
     ...(pactRitual ? [pactRitual] : []),
     ...inscriptions.map(({ inscribedSpellRank, inscribedProfileId, ...grant }) => {
       const key = getSpellReferenceKey(grant.reference)
-      const prepareInscribed = dailyIntentSource.spells.spellProfiles
-        .find(({ id }) => id === inscribedProfileId)
-        ?.preparedSpells.some((reference) => getSpellReferenceKey(reference) === key)
+      const savedProfile = dailyIntentSource.spells.spellProfiles.find(
+        ({ id }) => id === inscribedProfileId,
+      )
+      const prepareInscribed =
+        !!savedProfile && !!getSavedSpellbookInscriptionPreparation(dailyIntentSource, savedProfile)
       return {
         grant,
         castOnly: prepareInscribed ? undefined : grant.castOnly,
@@ -1880,6 +1883,23 @@ export function projectManagedClassSpellState(
           ? { ...row, preparedSpells: [...row.preparedSpells, reference] }
           : row,
       )
+    }
+  }
+  for (const inscription of inscriptions) {
+    if (!inscription.castOnly) continue
+    const status = fixedClassSpellStatuses.find(
+      (row) => row.active && row.target === inscription.target,
+    )
+    const profile = profiles.find(({ id }) => id === inscription.inscribedProfileId)
+    if (
+      status?.castOnly &&
+      profile?.preparedSpells.some(
+        (reference) =>
+          getSpellReferenceKey(reference) === getSpellReferenceKey(inscription.reference),
+      )
+    ) {
+      status.prepared = true
+      delete status.castOnly
     }
   }
   const daily = projectDailyClassSpellIntent(
