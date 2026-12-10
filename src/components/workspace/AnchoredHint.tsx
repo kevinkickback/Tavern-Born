@@ -107,7 +107,7 @@ function AnchoredHintContent({
     >
       <div
         className={cn(
-          'pointer-events-none relative rounded-lg border border-border-strong bg-surface-raised px-3 py-2 text-sm text-foreground shadow-2xl',
+          'pointer-events-none relative rounded-lg border border-primary bg-surface-raised px-3 py-2 text-sm text-foreground shadow-2xl',
           animate && 'motion-safe:animate-hint-bounce',
           className,
         )}
@@ -115,7 +115,7 @@ function AnchoredHintContent({
         <div
           ref={arrowRef}
           className={cn(
-            'absolute size-3.5 rotate-45 border-border-strong bg-surface-raised',
+            'absolute size-3.5 rotate-45 border-primary bg-surface-raised',
             placeAbove ? '-bottom-[7px] border-r border-b' : '-top-[7px] border-l border-t',
           )}
           style={{ left: arrowX ?? 18 }}
