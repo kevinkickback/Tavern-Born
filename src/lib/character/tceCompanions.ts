@@ -19,6 +19,7 @@ import {
 } from './classChoiceFeatureCatalogs'
 import { getFeatureOwnerKey } from './classChoiceIdentity'
 import { resolveCompanionCreature } from './companionBestiary'
+import { companionSourceRule } from './companionRules'
 import { getReanimatedCompanionRules } from './reanimatedCompanion'
 import { getCompanionSummonForms } from './summonCompanionForms'
 
@@ -314,7 +315,7 @@ export function getSubclassCompanions(
         ...row,
         creature: {
           ...creature,
-          trait: [...(creature.trait ?? []), { name: feature, entries: instructions }],
+          trait: [...(creature.trait ?? []), companionSourceRule(feature, instructions)],
         },
       },
     ]

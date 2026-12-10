@@ -114,6 +114,7 @@ interface CompanionStatsContext {
   proficiencyBonus: number
   abilityModifiers: Readonly<Record<AbilityName, number>>
   spellcastingDetails: readonly SpellcastingClassDetail[]
+  hideSourceRules?: boolean
 }
 
 export function getCompanionBondProficiency(
@@ -337,11 +338,15 @@ export function getCompanionStats(
       ]),
     )
   const stat = creature
-    ? buildCreatureStatBlock(
-        bondProficiency
-          ? { ...creature, save: withBond(creature.save), skill: withBond(creature.skill) }
-          : creature,
-      )
+    ? buildCreatureStatBlock({
+        ...creature,
+        ...(bondProficiency && { save: withBond(creature.save), skill: withBond(creature.skill) }),
+        ...(context.hideSourceRules && {
+          trait: creature.trait?.filter(
+            (rule) => !('companionSource' in rule) || 'companionSourceEdited' in rule,
+          ),
+        }),
+      })
     : undefined
   const summary = creature ? buildCreatureChoiceSummary(creature) : undefined
   const armorClass =
@@ -381,8 +386,10 @@ export function getCompanionStats(
 export function getCharacterCompanionStats(
   companion: CompanionStatsSource,
   calculation: CharacterCalculationContext,
+  { hideSourceRules }: { hideSourceRules?: boolean } = {},
 ) {
   return getCompanionStats(companion, {
+    hideSourceRules,
     classProgression: calculation.character.classProgression,
     proficiencyBonus: getProficiencyBonus(getTotalCharacterLevel(calculation.character) || 1),
     abilityModifiers: calculation.abilityScores.modifiers,

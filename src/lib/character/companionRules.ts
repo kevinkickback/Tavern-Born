@@ -16,6 +16,14 @@ import { getCompanionPreset } from './companionPresets'
 
 export type { CompanionRuleSection } from '@/lib/schema/customCompanionSchema'
 
+export function companionSourceRule(
+  name: string,
+  entries?: unknown[],
+  companionSource: true | string = true,
+) {
+  return { name, entries, companionSource }
+}
+
 export function splitCompanionRuleName(name: string) {
   if (!name.includes('{@')) return { label: name, suffix: '' }
   let label = ''
@@ -192,6 +200,8 @@ export function applyCompanionRuleOverrides(
       return [
         {
           ...rule,
+          ...('companionSource' in rule &&
+            entries !== rule.entries && { companionSourceEdited: true }),
           name: name ?? rule.name,
           entries:
             entries && entries !== rule.entries && projectInheritedEntries

@@ -10,6 +10,7 @@ import {
   resolveCompanionCreature,
 } from './companionBestiary'
 import { getCompanionPreset } from './companionPresets'
+import { companionSourceRule } from './companionRules'
 import { isDeclaredCompanionForm, withoutFamiliarAttacks } from './companionSpellSheets'
 import { createOptionalClassFeatureActivity } from './optionalClassFeatureActivity'
 
@@ -66,7 +67,7 @@ export function getWildCompanionReferences(
           action: withoutFamiliarAttacks(base.action),
           bonus: withoutFamiliarAttacks(base.bonus),
           reaction: withoutFamiliarAttacks(base.reaction),
-          trait: [...(base.trait ?? []), { name: 'Wild Companion', entries: feature.entries }],
+          trait: [...(base.trait ?? []), companionSourceRule('Wild Companion', feature.entries)],
         },
       },
     ]

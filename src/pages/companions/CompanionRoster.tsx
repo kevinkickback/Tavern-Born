@@ -9,6 +9,7 @@ import {
   getCompanionCoverAssignment,
   getEmpoweredFamiliarRow,
   getNewCompanionSpellSheetRoutes,
+  needsCompanionSetup,
   type RosterCompanion,
 } from '@/lib/character/companionDetails'
 import type { Character } from '@/types/character'
@@ -75,6 +76,7 @@ export function CompanionRoster({
         ))}
         {results.map((companion) => {
           const origin = getCompanionOrigin(companion)
+          const pending = needsCompanionSetup(companion)
           const automatic = getDefaultCompanionCover(companion)
           const battleSetup = getBattleFamiliarSetup(companion)
           const battle = battleSetup && getEmpoweredFamiliarRow(companion, battleSetup, calculation)
@@ -83,30 +85,35 @@ export function CompanionRoster({
           )
           return (
             <li key={companion.id} className="companion-roster-item">
-              <button
-                type="button"
-                aria-pressed={companion.id === selectedId}
-                aria-description={origin.description}
-                className="companion-roster-card"
-                onClick={(event) => onSelect(companion.id, event.currentTarget)}
-              >
-                <CompanionCardFrame
-                  name={companion.name}
-                  subtitle={origin.label}
-                  manuallyAdded={origin.manuallyAdded}
-                  cover={cover ?? automatic}
-                  automatic={automatic}
-                  transform={transform}
-                  sourceUnavailable={!companion.creature}
-                />
-              </button>
-              <div className="companion-roster-tools">
+              {pending ? (
                 <CompanionSetupDialog
-                  character={character}
-                  companion={companion}
-                  calculation={calculation}
-                  mutations={mutations}
+                  {...{ character, companion, calculation, mutations, onCreated }}
                 />
+              ) : (
+                <button
+                  type="button"
+                  aria-pressed={companion.id === selectedId}
+                  aria-description={origin.description}
+                  className="companion-roster-card"
+                  onClick={(event) => onSelect(companion.id, event.currentTarget)}
+                >
+                  <CompanionCardFrame
+                    name={companion.name}
+                    subtitle={origin.label}
+                    manuallyAdded={origin.manuallyAdded}
+                    cover={cover ?? automatic}
+                    automatic={automatic}
+                    transform={transform}
+                    sourceUnavailable={!companion.creature}
+                  />
+                </button>
+              )}
+              <div className="companion-roster-tools">
+                {!pending && (
+                  <CompanionSetupDialog
+                    {...{ character, companion, calculation, mutations, onCreated }}
+                  />
+                )}
                 {battle && (
                   <CompanionSetupDialog
                     character={character}

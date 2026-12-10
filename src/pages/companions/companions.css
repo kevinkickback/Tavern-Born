@@ -53,7 +53,7 @@
     }
   }
 
-  .companion-spell-card {
+  .companion-setup-card {
     @apply border-dashed;
 
     img {

@@ -9,7 +9,7 @@ import {
 } from '@/components/workspace'
 import { useCharacterCalculationContext } from '@/hooks/character/useCharacterCalculationContext'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
-import { getCalculatedCompanionRoster } from '@/lib/character/companionDetails'
+import { getCalculatedCompanionRoster, needsCompanionSetup } from '@/lib/character/companionDetails'
 import { getCharacterCompanionStats } from '@/lib/character/companionStats'
 import {
   getManualCompanionRiderSize,
@@ -77,8 +77,9 @@ function CompanionWorkspace({
     if (!selection.trigger.getClientRects().length) heading.current?.focus()
   }, [requestId, location, compactPane])
 
-  const companion = requested ?? rows[0]
-  const stats = companion && getCharacterCompanionStats(companion, calculation)
+  const companion = requested ?? rows.find((row) => !needsCompanionSetup(row))
+  const stats =
+    companion && getCharacterCompanionStats(companion, calculation, { hideSourceRules: true })
 
   function selectCompanion(id: string) {
     navigate(companionDetailsPath(character.id, id), {
@@ -158,6 +159,7 @@ function CompanionWorkspace({
                           : undefined
                       }
                       headingRef={heading}
+                      linkSources
                     />
                   ) : (
                     <p className="text-muted-foreground">No companion selected.</p>

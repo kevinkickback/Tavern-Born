@@ -8,6 +8,7 @@ import {
 } from '@/lib/5etools/classFeatureIdentity'
 import { composeGameDataLayers } from '@/lib/5etools/contentLayers'
 import { buildGameDataLookups } from '@/lib/5etools/lookups'
+import { parseOptionalFeatures } from '@/lib/5etools/parsers/basic'
 import { parseClassDocument } from '@/lib/5etools/parsers/classes'
 import { parseSpells } from '@/lib/5etools/parsers/spells'
 import { decodeCharacterImport, prepareCharacterDownload } from '@/lib/character/characterTransfer'
@@ -2392,8 +2393,9 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   await expect(mysteryArt).toHaveCSS('filter', 'none')
   await familiarCard.press('Enter')
   const familiarWizard = page.getByRole('dialog', { name: 'Add companion' })
-  await expect(familiarWizard.getByRole('combobox', { name: 'Companion spell' })).toContainText(
-    'Find Familiar',
+  await expect(familiarWizard.getByRole('combobox', { name: 'Casting source' })).toHaveCount(0)
+  await expect(familiarWizard.locator('[data-slot="companion-header-caption"]')).toContainText(
+    'Find Familiar · XPHB',
   )
   await expect(familiarWizard.getByRole('combobox', { name: 'Spell level for sheet' })).toHaveCount(
     0,
@@ -2493,7 +2495,8 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   const simulacrumCard = spellRoster.getByRole('button', { name: 'Set up Simulacrum', exact: true })
   await simulacrumCard.click()
   const setup = page.getByRole('dialog', { name: 'Add companion' })
-  await expect(setup.getByRole('combobox', { name: 'Companion spell' })).toContainText(
+  await expect(setup.getByRole('combobox', { name: 'Casting source' })).toHaveCount(0)
+  await expect(setup.locator('[data-slot="companion-header-caption"]')).toContainText(
     'Simulacrum · XPHB',
   )
   await setup.getByRole('textbox', { name: 'Name', exact: true }).fill('Snow Cairn')
@@ -2523,7 +2526,7 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   await expect(summonCard).toHaveCount(1)
   await summonCard.press('Enter')
   await setup.getByRole('textbox', { name: 'Name', exact: true }).fill('Moon Owl')
-  const castingSource = setup.getByRole('combobox', { name: 'Companion spell' })
+  const castingSource = setup.getByRole('combobox', { name: 'Casting source' })
   await expect(castingSource).toContainText('Summon Beast · XPHB')
   await castingSource.press('Enter')
   await expect(page.getByRole('option')).toHaveText([
@@ -2672,5 +2675,189 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   await expect(repair.getByRole('combobox', { name: 'Casting mode' })).toBeFocused()
   await expect(repair.getByRole('region', { name: 'Details preview' })).toContainText(
     'half its normal hit points',
+  )
+})
+
+test('sets up earned modifications and links familiar source rules outside traits', async ({
+  page,
+}) => {
+  test.setTimeout(60_000)
+  const files = [
+    'class/class-artificer.json',
+    'class/class-warlock.json',
+    'optionalfeatures.json',
+    'spells/spells-xphb.json',
+    'generated/gendata-spell-source-lookup.json',
+    'bestiary/bestiary-rhw.json',
+    'bestiary/bestiary-xmm.json',
+  ]
+  test.skip(
+    !files.every((file) => fs.existsSync(`data/${file}`)),
+    'Requires 5etools source declarations',
+  )
+  const read = (file: string) => JSON.parse(fs.readFileSync(`data/${file}`, 'utf8'))
+  const classLayers = files
+    .filter((file) => file.startsWith('class/'))
+    .map((file) => {
+      const parsed = parseClassDocument(read(file), file)
+      return makeGameDataFixture({
+        classes: parsed.classes as Class5e[],
+        classFeatures: parsed.classFeatures as ClassFeature[],
+        optionalClassFeatureSources: parsed.optionalClassFeatureSources,
+        classCastingSources: parsed.classCastingSources,
+      })
+    })
+  const spells = parseSpells(
+    {
+      spell: read('spells/spells-xphb.json').spell.filter(
+        ({ name }: Spell5e) => name === 'Find Familiar',
+      ),
+    },
+    { sourceLookup: read('generated/gendata-spell-source-lookup.json') },
+  ) as Spell5e[]
+  const gameData = composeGameDataLayers([
+    ...classLayers,
+    makeGameDataFixture({
+      spells,
+      optionalfeatures: parseOptionalFeatures(read('optionalfeatures.json')).filter(
+        (row) => (row as { name?: string }).name === 'Pact of the Chain',
+      ),
+      creatures: [
+        ...read('bestiary/bestiary-rhw.json').monster.filter(
+          ({ name }: Creature5e) => name === 'Reanimated Companion',
+        ),
+        ...read('bestiary/bestiary-xmm.json').monster.filter(
+          ({ name }: Creature5e) => name === 'Octopus',
+        ),
+      ],
+    }),
+  ])
+  const artificer = makeCharacterFixture({
+    id: crypto.randomUUID(),
+    name: 'Reanimator',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'EFA', 'RHW'],
+    classProgression: [
+      {
+        name: 'Artificer',
+        source: 'EFA',
+        levels: 9,
+        subclass: 'Reanimator',
+        subclassSource: 'RHW',
+      },
+    ],
+  })
+  const warlock = makeCharacterFixture({
+    id: crypto.randomUUID(),
+    name: 'Chain Warlock',
+    originSystem: '2024',
+    allowedSources: ['XPHB', 'XMM'],
+    classProgression: [{ name: 'Warlock', source: 'XPHB', levels: 1 }],
+    customCompanions: [
+      {
+        id: crypto.randomUUID(),
+        name: 'Ink',
+        size: 'S',
+        companionType: 'familiar',
+        bestiary: { name: 'Octopus', source: 'XMM' },
+        traits: [{ name: 'Pact of the Chain', description: 'Ink tracks messages in a shell.' }],
+        spellSetup: {
+          spell: { name: 'Find Familiar', source: 'XPHB' },
+          profileId: 'class:Warlock|XPHB',
+          level: 1,
+          spirit: 'fey',
+        },
+      },
+    ],
+  })
+  const catalogs = buildClassChoiceFeatureCatalogs(gameData)
+  const warlockClass = gameData.classes.find(
+    ({ name, source }) => name === 'Warlock' && source === 'XPHB',
+  )!
+  const invocation = getCharacterClassChoices(
+    warlockClass,
+    undefined,
+    createOptionalClassFeatureActivity(warlock, catalogs),
+    catalogs,
+  ).find(({ label }) => label === 'Eldritch Invocations')!
+  const chainKeeper = characterPersistenceSchema.parse({
+    ...warlock,
+    classChoiceSelections: [
+      {
+        choiceId: invocation.id,
+        label: invocation.label,
+        kind: invocation.kind,
+        className: 'Warlock',
+        classSource: 'XPHB',
+        classLevel: 1,
+        selected: [
+          {
+            entityType: 'optionalFeature',
+            name: 'Pact of the Chain',
+            source: 'XPHB',
+            slotLevel: 1,
+          },
+        ],
+      },
+    ],
+  })
+  const sourcePath = 'e2e-pdf-companion-setup-and-sources'
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath,
+    characters: [artificer, chainKeeper],
+    gameData: { ...gameData, lookups: undefined },
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, sourcePath)
+  const openRoster = async (name: string) => {
+    await openCharacterFromHome(page, name)
+    await page.getByRole('button', { name: 'Editor', exact: true }).click()
+    await page.getByRole('link', { name: 'Companions', exact: true }).click()
+  }
+  await openRoster(artificer.name)
+  const roster = page.getByRole('list', { name: 'Companion roster' })
+  const pending = roster.getByRole('button', { name: 'Set up Reanimated Companion', exact: true })
+  await pending.press('Enter')
+  const wizard = page.getByRole('dialog', { name: 'Set up Reanimated Companion', exact: true })
+  await wizard.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(wizard.getByRole('group', { name: 'Modifications (0/2)' })).toBeFocused()
+  await wizard.getByRole('checkbox', { name: 'Gaunt', exact: true }).check()
+  await wizard.getByRole('checkbox', { name: 'Ferocity', exact: true }).check()
+  await expect(wizard.getByRole('region', { name: 'Details preview' })).toContainText(
+    /climb 45 ft\./i,
+  )
+  await wizard.getByRole('button', { name: 'Next', exact: true }).click()
+  await wizard.getByRole('button', { name: 'Next', exact: true }).click()
+  await wizard.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(pending).toHaveCount(0)
+  const configured = roster.getByRole('button', { name: 'Reanimated Companion', exact: true })
+  await expect(configured).toBeFocused()
+  await expect(configured).toHaveAttribute('aria-pressed', 'true')
+
+  await roster
+    .getByRole('button', { name: 'Edit Reanimated Companion', exact: true })
+    .press('Enter')
+  const edit = page.getByRole('dialog', { name: 'Edit Reanimated Companion', exact: true })
+  await edit.getByRole('checkbox', { name: 'Gaunt', exact: true }).uncheck()
+  await edit.getByRole('button', { name: 'Next', exact: true }).click()
+  await edit.getByRole('button', { name: 'Next', exact: true }).click()
+  await edit.getByRole('button', { name: 'Done', exact: true }).click()
+  await expect(pending).toBeFocused()
+  await page.getByRole('button', { name: 'Save character', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Save character', exact: true })).toBeDisabled()
+  await page.goto('/')
+  await openRoster(chainKeeper.name)
+  await roster.getByRole('button', { name: 'Ink Find Familiar', exact: true }).click()
+  const sheet = page.getByRole('article', { name: 'Companion sheet' })
+  await expect(sheet).toContainText('Water Breathing')
+  await expect(sheet).toContainText('Ink tracks messages in a shell.')
+  await expect(sheet).not.toContainText('You gain the service of a familiar')
+  await expect(sheet).not.toContainText('without expending a spell slot')
+  const featureSource = sheet.getByRole('button', { name: 'Pact of the Chain', exact: true })
+  await expect(featureSource).toBeVisible()
+  await sheet.getByRole('button', { name: 'Find Familiar', exact: true }).hover()
+  await expect(page.locator('[data-rules-preview-layer]')).toContainText(
+    'You gain the service of a familiar',
   )
 })

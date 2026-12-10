@@ -23,7 +23,7 @@ import {
 import { resolveCompanionCreature } from './companionBestiary'
 import { getChoiceCompanionIds } from './companionIdentity'
 import { getCompanionPreset } from './companionPresets'
-import { applyManualCompanionRules } from './companionRules'
+import { applyManualCompanionRules, companionSourceRule } from './companionRules'
 import { getCompanionSelectionStates, isRegisteredCompanionSelection } from './companionSelections'
 import {
   companionSpellBondKind,
@@ -130,6 +130,12 @@ export function getManualCompanionRow(
     creature,
     custom,
     casting: spellSheet?.casting,
+    sourceLinks: spellSheet?.creature.trait?.flatMap((rule) =>
+      'companionSource' in rule && typeof rule.companionSource === 'string'
+        ? [rule.companionSource]
+        : [],
+    ),
+    representedCreatures: spellSheet?.representedCreatures,
     referenceOnly:
       custom.spellSetup &&
       ['battleFamiliar', 'summon'].includes(companionSpellBondKind(custom.spellSetup.spell) ?? ''),
@@ -178,7 +184,7 @@ function getRosterRows(
             action: undefined,
             trait: [
               ...(base.trait ?? []),
-              { name: 'Retainers', entries: retainers.entries as unknown[] },
+              companionSourceRule('Retainers', retainers.entries as unknown[]),
             ],
           },
         }
@@ -219,7 +225,7 @@ function getRosterRows(
                 ...base,
                 trait: [
                   ...(base.trait ?? []),
-                  { name: 'Infusion requirements', entries: infusion.entries },
+                  companionSourceRule('Infusion requirements', infusion.entries),
                 ],
               },
             },
@@ -370,6 +376,13 @@ export function getCharacterCompanionRoster(...args: Parameters<typeof getRoster
 
 export type RosterCompanion = CompanionRosterRows['managed'][number]
 
+export function needsCompanionSetup(companion: RosterCompanion) {
+  if (companion.kind !== 'reference' || !companion.reanimation) return false
+  const { options, max } = companion.reanimation.rules
+  const selected = options.filter(({ name }) => companion.details?.referenceOptions?.includes(name))
+  return selected.length < Math.min(options.length, max)
+}
+
 export function getWildFamiliarSetup(
   familiarOptions?: CompanionSpellSetup['familiarOptions'],
 ): CompanionSpellSetup {
@@ -392,6 +405,9 @@ export function canEmpowerFamiliar(row: RosterCompanion) {
 export function getNewCompanionSpellSheetRoutes(
   calculation: CharacterCalculationContext,
   companions: readonly RosterCompanion[] = getCalculatedCompanionRoster(calculation).managed,
+  routes: Readonly<ReturnType<typeof getCompanionSpellSheetRoutes>> = getCompanionSpellSheetRoutes(
+    calculation,
+  ),
 ) {
   const configured = new Set<string>()
   for (const row of companions) {
@@ -402,7 +418,7 @@ export function getNewCompanionSpellSheetRoutes(
     if ((row.creature && canEmpowerFamiliar(row)) || getBattleFamiliarSetup(row))
       configured.add('battleFamiliar')
   }
-  return getCompanionSpellSheetRoutes(calculation).filter(({ spell }) => {
+  return routes.filter(({ spell }) => {
     const bond = uniqueCompanionSpellBond(spell)
     return !bond || !configured.has(bond)
   })

@@ -19,6 +19,7 @@ import type { CharacterClassEntry, CharacterCustomCompanion } from '@/types/char
 import { getClassChoiceFeatureId } from './classChoiceIdentity'
 import { hasCurrentClassSpellListRoute } from './classSpellAuthority'
 import { resolveCompanionCreature } from './companionBestiary'
+import { companionSourceRule } from './companionRules'
 import { getEffectiveClassChoiceFeatureRoutes } from './effectiveClassChoiceFeatures'
 import {
   applyFamiliarBenefits,
@@ -210,9 +211,23 @@ export function getCompanionSpellSheetRoutes(calculation: CharacterCalculationCo
     const invocationRules = chain
       ? [
           ...(chainDeclarations?.length === 1 && chainDeclarations[0].entries?.length
-            ? [{ name: 'Pact of the Chain', entries: chainDeclarations[0].entries }]
+            ? [
+                companionSourceRule(
+                  'Pact of the Chain',
+                  chainDeclarations[0].entries,
+                  `{@optfeature Pact of the Chain|${chainDeclarations[0].source}}`,
+                ),
+              ]
             : []),
-          ...(investment ? [{ name: investment.name, entries: investment.entries }] : []),
+          ...(investment
+            ? [
+                companionSourceRule(
+                  investment.name,
+                  investment.entries,
+                  `{@optfeature ${investment.name}|${investment.source}}`,
+                ),
+              ]
+            : []),
         ]
       : undefined
     if (!routes.has(id) || (chain && !routes.get(id)?.chain))
@@ -528,7 +543,7 @@ export function resolveSpellCompanionSheet(
         trait: [
           ...(creature.trait ?? []),
           ...assumptions.rules,
-          { name: `${route.spell.name} · ${route.spell.source}`, entries: route.spell.entries },
+          companionSourceRule(`${route.spell.name} · ${route.spell.source}`, route.spell.entries),
         ],
       },
       casting: route.casting,
@@ -616,21 +631,28 @@ export function resolveSpellCompanionSheet(
     reaction: copy(restrictAttacks ? withoutFamiliarAttacks(base.reaction) : base.reaction),
     trait: [
       ...(base.trait ?? []),
-      {
-        name: `${route.spell.name} · ${route.spell.source}`,
-        entries: [
-          ...(route.kind === 'animateDead'
-            ? [`This sheet represents ${setup.quantity ?? 1} creatures of this form.`]
-            : []),
-          ...(route.kind === 'familiar' && !restrictAttacks
-            ? (route.spell.entries?.map((entry) => withFamiliarAttackRule(entry)) ?? [])
-            : (route.spell.entries ?? [])),
-          ...(route.spell.entriesHigherLevel ?? []),
-        ],
-      },
+      companionSourceRule(`${route.spell.name} · ${route.spell.source}`, [
+        ...(route.kind === 'animateDead'
+          ? [`This sheet represents ${setup.quantity ?? 1} creatures of this form.`]
+          : []),
+        ...(route.kind === 'familiar' && !restrictAttacks
+          ? (route.spell.entries?.map((entry) => withFamiliarAttackRule(entry)) ?? [])
+          : (route.spell.entries ?? [])),
+        ...(route.spell.entriesHigherLevel ?? []),
+      ]),
       ...(route.invocationRules ?? []),
-      ...(mascotForm && route.mascot ? [route.mascot.rule] : []),
-      ...(necromancer ? [necromancer.rule] : []),
+      ...(mascotForm && route.mascot
+        ? [
+            companionSourceRule(
+              route.mascot.rule.name,
+              route.mascot.rule.entries,
+              '{@feat Strixhaven Mascot|SCC}',
+            ),
+          ]
+        : []),
+      ...(necromancer
+        ? [companionSourceRule(necromancer.rule.name, necromancer.rule.entries)]
+        : []),
     ],
   }
   const projected = route.investment
@@ -655,6 +677,7 @@ export function resolveSpellCompanionSheet(
       : projected,
     casting: route.casting,
     spellLevelBond: servant ? level : battle ? Math.floor(level / 2) : undefined,
+    representedCreatures: route.kind === 'animateDead' ? (setup.quantity ?? 1) : undefined,
   }
 }
 

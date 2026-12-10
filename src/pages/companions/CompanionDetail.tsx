@@ -165,15 +165,33 @@ export function CompanionDetail({
   stats,
   headingRef,
   mountWarning,
+  linkSources,
 }: {
   companion: RosterCompanion
   stats: CompanionStats
   headingRef?: Ref<HTMLHeadingElement>
   mountWarning?: string
+  linkSources?: boolean
 }) {
   const { stat } = stats
   const formName = companion.creature?.name
   const showEmptyFields = companion.kind === 'manual'
+  const spellCompanion = companion.kind === 'manual' ? companion : undefined
+  const spellSetup = spellCompanion?.custom.spellSetup
+  const wildSpell = linkSources && companion.kind === 'reference' && companion.wildForm?.declaration
+  const sourceLinks =
+    linkSources && spellCompanion && spellSetup
+      ? [
+          `{@spell ${spellSetup.spell.name}|${spellSetup.spell.source}}`,
+          spellSetup.spell.source,
+          `Level ${spellSetup.level}`,
+          ...(spellCompanion.sourceLinks ?? []),
+          spellCompanion.representedCreatures &&
+            `Creatures represented ${spellCompanion.representedCreatures}`,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : undefined
   const badge =
     companion.kind === 'manual'
       ? companion.custom.companionType
@@ -208,16 +226,27 @@ export function CompanionDetail({
               .join(' · ')}
           </p>
         )}
-        {companion.kind === 'manual' && companion.custom.spellSetup && (
-          <p className="text-sm text-muted-foreground">
-            {companion.custom.spellSetup.spell.name} · {companion.custom.spellSetup.spell.source} ·
-            Level {companion.custom.spellSetup.level}
-          </p>
+        {sourceLinks ? (
+          <GameContent entry={sourceLinks} className="text-sm text-muted-foreground" />
+        ) : (
+          spellSetup && (
+            <p className="text-sm text-muted-foreground">
+              {spellSetup.spell.name} · {spellSetup.spell.source} · Level {spellSetup.level}
+            </p>
+          )
         )}
-        {companion.kind !== 'manual' && companion.featureSource && (
-          <p className="text-sm text-muted-foreground">
-            {companion.label} rules · {companion.featureSource}
-          </p>
+        {wildSpell ? (
+          <GameContent
+            entry={`${companion.label} rules · ${companion.featureSource} · {@spell ${wildSpell.name}|${wildSpell.source}}`}
+            className="text-sm text-muted-foreground"
+          />
+        ) : (
+          companion.kind !== 'manual' &&
+          companion.featureSource && (
+            <p className="text-sm text-muted-foreground">
+              {companion.label} rules · {companion.featureSource}
+            </p>
+          )
         )}
       </header>
       <CompanionMountWarning message={mountWarning} />

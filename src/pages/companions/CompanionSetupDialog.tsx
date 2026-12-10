@@ -17,13 +17,6 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { SearchableSelect } from '@/components/ui/searchable-select'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import type {
   CompanionEditSession,
@@ -47,8 +40,10 @@ import {
   getCompanionCoverAssignment,
   getEmpoweredFamiliarRow,
   getManualCompanionRow,
+  getNewCompanionSpellSheetRoutes,
   getVestigeSemblanceRow,
   getWildFamiliarSetup,
+  needsCompanionSetup,
   type RosterCompanion,
   updateCompanionDetails,
 } from '@/lib/character/companionDetails'
@@ -187,7 +182,9 @@ export function CompanionSetupDialog({
 }) {
   const title = useRef<HTMLHeadingElement>(null)
   const { setPortalHost } = useRulesPreview()
-  const spellName = spellOptions?.[0]?.spell.name
+  const rosterTrigger = useRef<HTMLButtonElement>(null)
+  const pending = companion && needsCompanionSetup(companion)
+  const setupName = pending ? companion?.name : spellOptions?.[0]?.spell.name
   const [snapshot, setSnapshot] = useState<EditSnapshot>()
 
   return (
@@ -207,8 +204,23 @@ export function CompanionSetupDialog({
       }
     >
       <DialogTrigger asChild>
-        {companion ? (
+        {setupName ? (
+          <button
+            ref={rosterTrigger}
+            type="button"
+            aria-label={`Set up ${setupName}`}
+            className="companion-roster-card companion-setup-card"
+          >
+            <CompanionCardFrame
+              name={setupName}
+              subtitle={companion ? 'Set up companion' : 'Set up spell'}
+              manuallyAdded={false}
+              cover={COMPANION_PLACEHOLDER_COVER}
+            />
+          </button>
+        ) : companion ? (
           <Button
+            ref={rosterTrigger}
             type="button"
             size="icon"
             variant="outline"
@@ -219,19 +231,6 @@ export function CompanionSetupDialog({
           >
             {battle ? <Sword aria-hidden /> : <PencilSimple aria-hidden />}
           </Button>
-        ) : spellName ? (
-          <button
-            type="button"
-            aria-label={`Set up ${spellName}`}
-            className="companion-roster-card companion-spell-card"
-          >
-            <CompanionCardFrame
-              name={spellName}
-              subtitle="Set up spell"
-              manuallyAdded={false}
-              cover={COMPANION_PLACEHOLDER_COVER}
-            />
-          </button>
         ) : (
           <button ref={triggerRef} type="button" className="companion-roster-add-card">
             <Plus aria-hidden />
@@ -251,7 +250,15 @@ export function CompanionSetupDialog({
             riderSize={getManualCompanionRiderSize(calculation)}
             onSave={mutations.save}
             onClose={() => setSnapshot(undefined)}
-            onCreated={onCreated}
+            onCreated={(id, focusAdd) => {
+              const row = companion && rosterTrigger.current?.closest('li')
+              onCreated?.(id, focusAdd)
+              if (row) {
+                requestAnimationFrame(() =>
+                  row.querySelector<HTMLButtonElement>('.companion-roster-card')?.focus(),
+                )
+              }
+            }}
           />
         )}
       </DialogContent>
@@ -304,6 +311,7 @@ function CompanionSetupForm({
   const { character, companion, calculation, battle: editedBattle, spellOptions } = snapshot
   const id = useId()
   const creating = !companion
+  const pending = companion && needsCompanionSetup(companion)
   const manual = !editedBattle && companion?.kind === 'manual' ? companion.custom : undefined
   const [battleSetup, setBattleSetup] = useState(
     !editedBattle && companion ? getBattleFamiliarSetup(companion) : undefined,
@@ -329,6 +337,20 @@ function CompanionSetupForm({
   const [snapshotCharacterId, setSnapshotCharacterId] = useState(manual?.snapshotCharacterId)
   const routeId = spellSetup && companionSpellRouteId(spellSetup.spell, spellSetup.profileId)
   const route = routes.find(({ id }) => id === routeId)
+  const eligibleSpellRoutes = useMemo(
+    () =>
+      fromSpell && companion
+        ? getNewCompanionSpellSheetRoutes(
+            calculation,
+            getCalculatedCompanionRoster(calculation).managed.filter(
+              ({ id }) => id !== companion.id,
+            ),
+            routes,
+          )
+        : routes,
+    [calculation, companion, fromSpell, routes],
+  )
+  const chooseSpellSource = eligibleSpellRoutes.some(({ id }) => id !== routeId)
   const battleRoutes = routes.filter(({ kind }) => kind === 'battleFamiliar')
   const battleRouteId =
     battleSetup && companionSpellRouteId(battleSetup.spell, battleSetup.profileId)
@@ -407,6 +429,11 @@ function CompanionSetupForm({
   const activeReferenceOptions = referenceOptions.filter((name) =>
     availableReferenceOptions.some((option) => option.name === name),
   )
+  const requiredReferenceOptions = Math.min(
+    availableReferenceOptions.length,
+    reanimation?.rules.max ?? 0,
+  )
+  const modificationsReady = activeReferenceOptions.length >= requiredReferenceOptions
   const earnedCreature =
     editedBattle?.creature ??
     (drake
@@ -661,6 +688,7 @@ function CompanionSetupForm({
   const headerDetails = [
     companion ? undefined : draftName,
     earnedProfile?.label ?? (type && MANUAL_COMPANION_TYPES[type]),
+    spellSetup && !chooseSpellSource && `${spellSetup.spell.name} · ${spellSetup.spell.source}`,
     hasOtherBundledPrinting ? `${presetName} · ${selectedPreset.id.split(':')[0]}` : presetName,
     bestiary?.name,
     snapshotCharacterId && subjectSnapshot?.name,
@@ -928,9 +956,18 @@ function CompanionSetupForm({
     if (active === 'type' && creating && fromSpell && !spellBase) {
       if (route?.kind === 'familiar') {
         reportFieldError(`${id}-familiar-form`, 'Choose an available familiar form.')
+      } else if (route && !fixedForm && !route.castModes) {
+        reportFieldError(`${id}-spell-form`, 'Choose an available creature form.')
       } else {
-        reportFieldError(`${id}-spell`, 'Choose an available creature form and spell source.')
+        setError({ message: 'The companion stat block is unavailable.' })
       }
+      return
+    }
+    if (active === 'type' && pending && !modificationsReady) {
+      reportFieldError(
+        `${id}-modifications`,
+        `Choose ${requiredReferenceOptions} ${requiredReferenceOptions === 1 ? 'modification' : 'modifications'}.`,
+      )
       return
     }
     if (active === 'type' && wildForm && !earnedCreature) {
@@ -981,6 +1018,7 @@ function CompanionSetupForm({
       })
       onClose()
       if (newId) onCreated?.(newId, !!(spellSetup && uniqueCompanionSpellBond(spellSetup.spell)))
+      else if (companion && reanimation && pending === modificationsReady) onCreated?.(companion.id)
     } catch (failure) {
       setError({
         message:
@@ -1042,9 +1080,11 @@ function CompanionSetupForm({
         <DialogTitle ref={titleRef} tabIndex={-1} className="wrap-anywhere outline-none">
           {editedBattle
             ? `Edit Battle Familiar PDF for ${editedBattle.name}`
-            : companion
-              ? `Edit ${(supportsEditor && draftName) || companion.name}`
-              : 'Add companion'}
+            : pending
+              ? `Set up ${companion?.name}`
+              : companion
+                ? `Edit ${(supportsEditor && draftName) || companion.name}`
+                : 'Add companion'}
         </DialogTitle>
         {supportsEditor && (
           <p className="companion-dialog-banner-caption" data-slot="companion-header-caption">
@@ -1092,36 +1132,47 @@ function CompanionSetupForm({
                     )}
                     {supportsManual && fromSpell && (
                       <div className="grid grid-cols-2 gap-3">
-                        <div className="col-span-2">
-                          <SpellSetupSelect
-                            id={`${id}-spell`}
-                            label="Companion spell"
-                            placeholder="Choose a spell"
-                            errorId={fieldError(`${id}-spell`)['aria-describedby']}
-                            value={routeId ?? ''}
-                            options={[
-                              ...(spellSetup && !route && routeId
-                                ? [
-                                    {
-                                      value: routeId,
-                                      label: `${spellSetup.spell.name} · source unavailable`,
-                                    },
-                                  ]
-                                : []),
-                              ...routes.map(({ id, spell, label }) => ({
-                                value: id,
-                                label: `${spell.name} · ${spell.source} · ${label}`,
-                              })),
-                            ]}
-                            onChange={(value) => {
-                              const next = routes.find(({ id }) => id === value)
-                              if (!next) return
-                              setError(undefined)
-                              setType(companionSpellTypes[next.kind] ?? 'mount')
-                              selectBase(undefined, undefined, initialCompanionSpellSetup(next))
-                            }}
-                          />
-                        </div>
+                        {chooseSpellSource ? (
+                          <div className="col-span-2">
+                            <SpellSetupSelect
+                              id={`${id}-spell`}
+                              label="Casting source"
+                              placeholder="Choose a casting source"
+                              errorId={fieldError(`${id}-spell`)['aria-describedby']}
+                              value={routeId ?? ''}
+                              options={[
+                                ...(spellSetup && !route && routeId
+                                  ? [
+                                      {
+                                        value: routeId,
+                                        label: `${spellSetup.spell.name} · source unavailable`,
+                                      },
+                                    ]
+                                  : []),
+                                ...(route && !eligibleSpellRoutes.includes(route)
+                                  ? [route, ...eligibleSpellRoutes]
+                                  : eligibleSpellRoutes
+                                ).map(({ id, spell, label }) => ({
+                                  value: id,
+                                  label: `${spell.name} · ${spell.source} · ${label}`,
+                                })),
+                              ]}
+                              onChange={(value) => {
+                                const next = routes.find(({ id }) => id === value)
+                                if (!next) return
+                                setError(undefined)
+                                setType(companionSpellTypes[next.kind] ?? 'mount')
+                                selectBase(undefined, undefined, initialCompanionSpellSetup(next))
+                              }}
+                            />
+                          </div>
+                        ) : (
+                          !route && (
+                            <p className="col-span-2 text-sm text-muted-foreground">
+                              The saved casting source is unavailable.
+                            </p>
+                          )
+                        )}
                         {route && spellSetup && (
                           <>
                             {route.mascot && !route.mascot.forms.length && (
@@ -1172,7 +1223,7 @@ function CompanionSetupForm({
                                   route.kind === 'servant' ||
                                   route.kind === 'animateDead'
                                 }
-                                returnFocusId={`${id}-spell`}
+                                returnFocusId={`${id}-${chooseSpellSource ? 'spell' : 'name'}`}
                                 onChange={(level) =>
                                   setSpellSetup({ ...spellSetup, level, quantity: undefined })
                                 }
@@ -1262,6 +1313,8 @@ function CompanionSetupForm({
                                 <Button
                                   type="button"
                                   variant="outline"
+                                  id={`${id}-spell-form`}
+                                  {...fieldError(`${id}-spell-form`)}
                                   ref={bestiaryButton}
                                   onClick={() => setBestiaryOpen(true)}
                                 >
@@ -1411,6 +1464,7 @@ function CompanionSetupForm({
                             })
                             return
                           }
+                          clearFieldError(`${id}-spell-form`)
                           selectBase(
                             undefined,
                             { name: item.name, source: item.source },
@@ -1558,7 +1612,12 @@ function CompanionSetupForm({
                       </div>
                     )}
                     {reanimation && availableReferenceOptions.length > 0 && (
-                      <fieldset className="space-y-2">
+                      <fieldset
+                        className="space-y-2"
+                        tabIndex={-1}
+                        id={`${id}-modifications`}
+                        {...fieldError(`${id}-modifications`)}
+                      >
                         <legend className="text-sm font-medium">
                           Modifications ({activeReferenceOptions.length}/{reanimation.rules.max})
                         </legend>
@@ -1576,13 +1635,14 @@ function CompanionSetupForm({
                                   !activeReferenceOptions.includes(name) &&
                                   activeReferenceOptions.length >= reanimation.rules.max
                                 }
-                                onCheckedChange={(selected) =>
+                                onCheckedChange={(selected) => {
+                                  clearFieldError(`${id}-modifications`)
                                   setReferenceOptions((previous) =>
                                     selected === true
                                       ? [...previous, name]
                                       : previous.filter((option) => option !== name),
                                   )
-                                }
+                                }}
                               />
                               {name}
                             </label>
@@ -1591,27 +1651,18 @@ function CompanionSetupForm({
                       </fieldset>
                     )}
                     {drake && (
-                      <div className="space-y-2">
-                        <Label htmlFor={`${id}-essence`}>Draconic Essence</Label>
-                        <Select
-                          value={essence ?? 'unspecified'}
-                          onValueChange={(value) =>
-                            setEssence(DRAKE_ESSENCES.find((option) => option === value))
-                          }
-                        >
-                          <SelectTrigger id={`${id}-essence`}>
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="unspecified">Choose at the table</SelectItem>
-                            {DRAKE_ESSENCES.map((option) => (
-                              <SelectItem key={option} value={option} className="capitalize">
-                                {option}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
+                      <SpellSetupSelect
+                        id={`${id}-essence`}
+                        label="Draconic Essence"
+                        value={essence ?? 'unspecified'}
+                        options={[
+                          { value: 'unspecified', label: 'Choose at the table' },
+                          ...DRAKE_ESSENCES.map((option) => ({ value: option, label: option })),
+                        ]}
+                        onChange={(value) =>
+                          setEssence(DRAKE_ESSENCES.find((option) => option === value))
+                        }
+                      />
                     )}
                     {earnedProfile && (
                       <p className="text-sm text-muted-foreground">
