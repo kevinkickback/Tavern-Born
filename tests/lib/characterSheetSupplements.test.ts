@@ -23,28 +23,33 @@ import {
 const blank = () =>
   createCurrentCharacterSheetViewModel(createEmptyCharacter({ name: 'Supplement test' }), {})
 
+function manualCompanionSheet() {
+  const character = createEmptyCharacter({ name: 'Manual companions' })
+  const companion = {
+    id: 'd2324256-3fac-4a65-a471-264906049fb5',
+    name: 'Stillwater',
+    size: 'T' as const,
+    creatureType: 'Construct, spirit-touched',
+    companionType: 'sidekick' as const,
+    walkingSpeed: 0,
+  }
+  character.customCompanions = [
+    companion,
+    {
+      ...companion,
+      id: '848ed24f-d4c9-4c52-bfb7-b6218868f79d',
+      name: 'Cinder',
+      companionType: 'hireling',
+    },
+  ]
+  return createCurrentCharacterSheetViewModel(character, {})
+}
+
 describe('Tavern Born PDF supplements', () => {
-  test('automatically prints a custom-only roster with no owner-derived or invented values', async () => {
-    const character = createEmptyCharacter({ name: 'Manual companions' })
-    const companion = {
-      id: 'd2324256-3fac-4a65-a471-264906049fb5',
-      name: 'Stillwater',
-      size: 'T' as const,
-      creatureType: 'Construct, spirit-touched',
-      companionType: 'sidekick' as const,
-      walkingSpeed: 0,
-    }
-    character.customCompanions = [
-      companion,
-      {
-        ...companion,
-        id: '848ed24f-d4c9-4c52-bfb7-b6218868f79d',
-        name: 'Cinder',
-        companionType: 'hireling',
-      },
-    ]
-    const vm = createCurrentCharacterSheetViewModel(character, {})
-    const official = await PDFDocument.load(await generateTestCharacterSheet(vm, '2014-official'))
+  test('prints the custom-only roster without owner-derived stats in Official 2014', async () => {
+    const official = await PDFDocument.load(
+      await generateTestCharacterSheet(manualCompanionSheet(), '2014-official'),
+    )
     const officialForm = official.getForm()
     expect(officialForm.getTextField('Companion1__companion name').getText()).toBe('Stillwater')
     expect(officialForm.getTextField('Companion2__companion name').getText()).toBe('Cinder')
@@ -61,8 +66,12 @@ describe('Tavern Born PDF supplements', () => {
     expect(officialForm.getTextField('Companion1__companion.1.2').getText()).toContain(
       'spirit-touched',
     )
+  })
 
-    const mpmb = await PDFDocument.load(await generateTestCharacterSheet(vm, '2014-custom'))
+  test('prints the custom-only roster without owner-derived stats in MorePurpleMoreBetter', async () => {
+    const mpmb = await PDFDocument.load(
+      await generateTestCharacterSheet(manualCompanionSheet(), '2014-custom'),
+    )
     const mpmbForm = mpmb.getForm()
     expect(mpmbForm.getTextField('P4.AScomp.Comp.Desc.Name').getText()).toBe('Stillwater')
     expect(mpmbForm.getTextField('Companion2__P4.AScomp.Comp.Desc.Name').getText()).toBe('Cinder')
