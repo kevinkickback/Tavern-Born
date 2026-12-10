@@ -74,6 +74,12 @@ test('the curated gallery supplies common familiar defaults and a fallback', () 
   expect(getDefaultSpellCover(findFamiliar, { name: 'Space Guppy', source: 'BAM' })).toBe(
     COMPANION_PLACEHOLDER_COVER,
   )
+  expect(getDefaultSpellCover(findFamiliar, { name: 'Quipper', source: 'XMM' })).toBe(
+    COMPANION_PLACEHOLDER_COVER,
+  )
+  expect(getDefaultSpellCover(findFamiliar, { name: 'Weasel', source: 'XMM' })).toBe(
+    COMPANION_PLACEHOLDER_COVER,
+  )
   for (const cover of COMPANION_COVER_IDS) {
     expect(existsSync(`public/assets/images/companions/${cover}.webp`), cover).toBe(true)
   }
@@ -238,7 +244,7 @@ test.skipIf(!hasCatalog)(
           overrides: { armorClass: 18, statistics: { currentHp: 0 } },
         },
       },
-      cover: { assignment: 'trail' },
+      cover: { assignment: 'raven' },
     })
     const saved = characterPersistenceSchema.parse({ ...reopened.data, ...edited.characterPatch })
     const makeRoster = (character: typeof saved) =>

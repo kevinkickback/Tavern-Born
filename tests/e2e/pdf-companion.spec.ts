@@ -606,7 +606,10 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const compactGallery = await measureGallery()
   expect(compactGallery.height).toBeGreaterThanOrEqual(compactGallery.tileHeight)
   expect(compactGallery.rowGap).toBeGreaterThanOrEqual(0)
-  const lastCover = coverLibrary.getByRole('button', { name: 'Travel camp', exact: true })
+  await expect(coverLibrary.getByRole('button', { name: 'Travel camp', exact: true })).toHaveCount(
+    0,
+  )
+  const lastCover = coverLibrary.getByRole('button', { name: 'Specter', exact: true })
   await lastCover.scrollIntoViewIfNeeded()
   await expect(lastCover).toBeInViewport()
   await coverLibrary.getByRole('button', { name: 'Adjust cover' }).click()

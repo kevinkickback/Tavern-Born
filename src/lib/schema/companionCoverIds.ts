@@ -6,11 +6,9 @@ export const COMPANION_PLACEHOLDER_COVER = 'placeholder'
 export const COMPANION_COVER_IDS = [
   COMPANION_PLACEHOLDER_COVER,
   'cat',
-  'sphinx-of-wonder',
 
   'dog',
   'land',
-  'hound-of-ill-omen',
 
   'drake',
   'pseudodragon',
@@ -24,9 +22,7 @@ export const COMPANION_COVER_IDS = [
   'bear',
   'boar',
   'rat',
-  'weasel',
 
-  'crab',
   'frog',
   'lizard',
   'snake',
@@ -35,8 +31,6 @@ export const COMPANION_COVER_IDS = [
 
   'sea',
   'octopus',
-  'piranha',
-  'seahorse',
 
   'human',
   'guard',
@@ -44,20 +38,15 @@ export const COMPANION_COVER_IDS = [
   'defender',
   'homunculus',
   'reanimated-companion',
-  'dancing-item',
 
   'sprite',
-  'wildfire-spirit',
   'imp',
   'quasit',
   'vestige-celestial',
-  'vestige-fiend',
   'vestige-undead',
   'skeleton',
   'zombie',
   'specter',
-
-  'trail',
 ] as const
 
 export type CompanionCoverId = (typeof COMPANION_COVER_IDS)[number]

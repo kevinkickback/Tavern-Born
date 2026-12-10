@@ -15,10 +15,8 @@ import type { PortraitTransform } from '@/types/character'
 export const COMPANION_COVER_LABELS: Record<CompanionCoverId, string> = {
   placeholder: 'Mystery companion',
   cat: 'Cat',
-  'sphinx-of-wonder': 'Sphinx of wonder',
   dog: 'Dog',
   land: 'Primal wolf',
-  'hound-of-ill-omen': 'Hound of ill omen',
   drake: 'Drake',
   pseudodragon: 'Pseudodragon',
   air: 'Primal hawk',
@@ -29,8 +27,6 @@ export const COMPANION_COVER_LABELS: Record<CompanionCoverId, string> = {
   bear: 'Bear',
   boar: 'Boar',
   rat: 'Rat',
-  weasel: 'Weasel',
-  crab: 'Crab',
   frog: 'Frog',
   lizard: 'Lizard',
   snake: 'Venomous snake',
@@ -38,25 +34,19 @@ export const COMPANION_COVER_LABELS: Record<CompanionCoverId, string> = {
   'slaad-tadpole': 'Slaad tadpole',
   sea: 'Primal otter',
   octopus: 'Octopus',
-  piranha: 'Piranha',
-  seahorse: 'Seahorse',
   human: 'Traveler',
   guard: 'Armored guard',
   defender: 'Steel defender',
   homunculus: 'Homunculus servant',
   'reanimated-companion': 'Reanimated companion',
-  'dancing-item': 'Dancing item',
   sprite: 'Sprite',
-  'wildfire-spirit': 'Wildfire spirit',
   imp: 'Imp',
   quasit: 'Quasit',
   'vestige-celestial': 'Celestial vestige',
-  'vestige-fiend': 'Fiend vestige',
   'vestige-undead': 'Undead vestige',
   skeleton: 'Skeleton',
   zombie: 'Zombie',
   specter: 'Specter',
-  trail: 'Travel camp',
 }
 
 export const DEFAULT_COMPANION_COVER_TRANSFORM: PortraitTransform = {
@@ -87,10 +77,8 @@ const creatureCovers: Partial<Record<string, CompanionCoverId>> = {
   'blood-hawk': 'air',
   'chimeric-cat': 'cat',
   'chimeric-rat': 'rat',
-  'chimeric-weasel': 'weasel',
   courser: 'horse',
   crow: 'raven',
-  frenzy: 'piranha',
   hawk: 'air',
   mastiff: 'dog',
   onyx: 'cat',
@@ -98,9 +86,7 @@ const creatureCovers: Partial<Record<string, CompanionCoverId>> = {
   owl: 'familiar',
   'poisonous-snake': 'snake',
   pony: 'horse',
-  quipper: 'piranha',
   'riding-horse': 'horse',
-  'sea-horse': 'seahorse',
   'sea-otter': 'sea',
   toad: 'frog',
   'venomous-snake': 'snake',
@@ -109,20 +95,16 @@ const creatureCovers: Partial<Record<string, CompanionCoverId>> = {
 }
 
 const grantedCovers: Partial<Record<string, CompanionCoverId>> = {
-  'Dancing Item|TCE': 'dancing-item',
   'Drake Companion|FTD': 'drake',
   'Homunculus Servant|TCE': 'homunculus',
-  'Hound of Ill Omen|XGE': 'hound-of-ill-omen',
   'Reanimated Companion|RHW': 'reanimated-companion',
   'Specter|MM': 'specter',
   'Steel Defender|EFA': 'defender',
   'Steel Defender|TCE': 'defender',
-  'Wildfire Spirit|TCE': 'wildfire-spirit',
 }
 
 const vestigeCovers = new Map<string, CompanionCoverId>([
   ['celestial', 'vestige-celestial'],
-  ['fiend', 'vestige-fiend'],
   ['undead', 'vestige-undead'],
 ])
 
