@@ -259,20 +259,25 @@ for (const edition of ['2014', '2024'] as const)
       )
       .toEqual(['Adaptive Body', 'Beacon'])
     const before = await saved()
+    const savedTalent = before.classChoiceSelections?.find((row) => row.label === 'Psionic Talents')
+    expect(savedTalent?.selected).toMatchObject([{ name: 'Beacon', source: 'UATheMysticClass' }])
     expect(before.features.every((row) => row.description === '')).toBe(true)
     await page.reload()
     await selectCharacterFromHome(page, fixture.character.name)
     dialog = await open(page, 'Psionic Talents')
     await dialog.getByRole('textbox', { name: /Search/ }).fill('Beacon')
-    await dialog
-      .locator('button[aria-pressed]')
-      .filter({ hasText: 'Beacon' })
-      .click({ position: { x: 8, y: 8 } })
+    await expect(
+      dialog.locator('button[aria-pressed=false]').filter({ hasText: 'Beacon' }),
+    ).toBeEnabled()
+    await expect(dialog.getByRole('button', { name: 'Confirm', exact: true })).toBeDisabled()
     await dialog.getByRole('textbox', { name: /Search/ }).fill('Mind Thrust')
     await dialog
       .locator('button[aria-pressed]')
       .filter({ hasText: 'Mind Thrust' })
       .click({ position: { x: 8, y: 8 } })
+    await expect(
+      dialog.locator('button[aria-pressed=true]').filter({ hasText: 'Mind Thrust' }),
+    ).toBeVisible()
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
     expect(await saved()).toEqual(before)
     const absent = { ...fixture.data, psionics: [] }
@@ -299,15 +304,14 @@ for (const edition of ['2014', '2024'] as const)
     await selectCharacterFromHome(page, fixture.character.name)
     dialog = await open(page, 'Psionic Talents')
     await dialog.getByRole('textbox', { name: /Search/ }).fill('Beacon')
-    await dialog
-      .locator('button[aria-pressed]')
-      .filter({ hasText: 'Beacon' })
-      .click({ position: { x: 8, y: 8 } })
-    await dialog.getByRole('button', { name: 'Confirm', exact: true }).click()
+    await expect(
+      dialog.locator('button[aria-pressed=false]').filter({ hasText: 'Beacon' }),
+    ).toBeEnabled()
+    await dialog.getByRole('button', { name: 'Clear saved choice', exact: true }).click()
     await page.getByRole('button', { name: 'Save character', exact: true }).click()
     await expect
-      .poll(async () => (await saved()).classChoiceSelections?.map((row) => row.label))
-      .toEqual(['Psionic Disciplines'])
+      .poll(async () => (await saved()).classChoiceSelections ?? [])
+      .toEqual(before.classChoiceSelections?.filter((row) => row.label !== 'Psionic Talents'))
     expect((await saved()).features.map((row) => row.name)).toEqual(['Adaptive Body'])
   })
 
