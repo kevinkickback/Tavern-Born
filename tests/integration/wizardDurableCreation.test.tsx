@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { CharacterCreationWizard } from '@/components/character/wizard/CharacterCreationWizard'
 import type { CharacterWizardData } from '@/components/character/wizard/types'
+import { DEFAULT_PORTRAIT_TRANSFORM } from '@/lib/portraitConstants'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'
 import {
@@ -83,9 +84,9 @@ vi.mock('@/components/character/wizard/steps', () => ({
         onClick={() =>
           onChange({
             portraitTransform:
-              data.portraitTransform.zoom === 150
-                ? { ...data.portraitTransform, zoom: 160 }
-                : { rotation: 0, panY: 25, panX: 25, zoom: 150 },
+              data.portraitTransform.zoom === DEFAULT_PORTRAIT_TRANSFORM.zoom
+                ? { ...data.portraitTransform, zoom: DEFAULT_PORTRAIT_TRANSFORM.zoom + 10 }
+                : { ...DEFAULT_PORTRAIT_TRANSFORM },
           })
         }
       >

@@ -72,6 +72,58 @@ const CHARACTER_CREATION_GAME_DATA: GameData = {
 
 test.use({ viewport: { width: 1280, height: 720 } })
 
+test('Ruleset artwork keeps its size through a modest vertical resize', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1000 })
+  await page.goto('/')
+  await ensureStartupPromptResolved(
+    page,
+    'e2e-creator-ruleset-resize',
+    CHARACTER_CREATION_GAME_DATA,
+  )
+  await page.getByRole('button', { name: 'Create character' }).first().click()
+  const creator = page.getByRole('dialog', { name: 'Create new character' })
+  const next = creator.getByRole('button', { name: 'Next', exact: true })
+  const legacy = creator.getByRole('button', { name: /5e Legacy/ })
+  const revised = creator.getByRole('button', { name: /5.5e Revised/ })
+  const artwork = creator.locator('img[src$="/wizard-rules-art.webp"]')
+  await creator.getByLabel('Character Name').fill('Resize Preview')
+  await next.click()
+
+  await expect(artwork).toBeInViewport({ ratio: 1 })
+  const fullSize = (await artwork.boundingBox())!
+
+  // The exact window height for gutter overlap depends on the height of the controls above it.
+  let gutterOverlap = 0
+  for (let height = 992; height >= 800; height -= 8) {
+    await page.setViewportSize({ width: 1280, height })
+    gutterOverlap = await artwork.evaluate((image) => {
+      const art = image.getBoundingClientRect()
+      return art.height ? art.bottom - image.parentElement!.getBoundingClientRect().bottom : 0
+    })
+    if (gutterOverlap > 0) break
+  }
+  expect(gutterOverlap).toBeGreaterThan(0)
+  await expect(artwork).toBeInViewport({ ratio: 1 })
+  const compactArt = (await artwork.boundingBox())!
+  expect(compactArt.width).toBeCloseTo(fullSize.width)
+  expect(compactArt.height).toBeCloseTo(fullSize.height)
+  await expect
+    .poll(() => artwork.evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBeGreaterThan(0)
+
+  await page.setViewportSize({ width: 1280, height: 500 })
+  await expect(artwork).toBeHidden()
+  await legacy.click()
+  await expect(legacy).toHaveAttribute('aria-pressed', 'true')
+  await revised.click()
+  await expect(revised).toHaveAttribute('aria-pressed', 'true')
+  await expect(next).toBeInViewport()
+
+  await page.setViewportSize({ width: 1280, height: 1000 })
+  await expect(artwork).toBeInViewport({ ratio: 1 })
+  await expect(revised).toHaveAttribute('aria-pressed', 'true')
+})
+
 test('an exact Skilled origin feat survives Creator, Editor, Save retry and official PDF', async ({
   page,
 }) => {
@@ -774,13 +826,11 @@ test('Source guidance stays reachable while browsing and changing rule options',
   await expect(preview.getByRole('button')).toHaveCount(0)
   const zoom = dialog.getByRole('slider', { name: 'Zoom' })
   await expect(zoom).toBeInViewport()
-  const initialZoom = await zoom.getAttribute('aria-valuenow')
+  await expect(zoom).toHaveAttribute('aria-valuenow', '130')
   await zoom.press('ArrowRight')
-  await expect
-    .poll(async () => Number(await zoom.getAttribute('aria-valuenow')))
-    .toBeGreaterThan(Number(initialZoom))
+  await expect(zoom).toHaveAttribute('aria-valuenow', '135')
   await dialog.getByRole('button', { name: 'Reset view' }).click()
-  await expect(zoom).toHaveAttribute('aria-valuenow', initialZoom!)
+  await expect(zoom).toHaveAttribute('aria-valuenow', '130')
   await dialog.getByRole('button', { name: 'Next' }).click()
 
   await dialog.getByRole('button', { name: /5\.5e Revised/ }).click()

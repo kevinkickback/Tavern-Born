@@ -8,6 +8,38 @@ const image = Buffer.from(
   'base64',
 )
 
+test('the bundled portrait library loads and can assign the newest entry', async ({ page }) => {
+  const character = makeCharacterFixture({ id: 'bundled-portraits', name: 'Bundled Portraits' })
+  await page.goto('/')
+  await seedAppState(page, {
+    sourcePath: 'e2e-bundled-portraits',
+    gameData: MINIMAL_GAME_DATA,
+    characters: [character],
+  })
+  await page.reload()
+  await selectCharacterFromHome(page, character.name)
+  await page.goto('/#/details/portrait')
+
+  const portraits = page.getByRole('img', { name: /^Placeholder \d+$/ })
+  await expect(portraits).toHaveCount(15)
+  await expect
+    .poll(() =>
+      portraits.evaluateAll((tiles) =>
+        tiles.every((tile) => (tile as HTMLImageElement).naturalWidth > 0),
+      ),
+    )
+    .toBe(true)
+
+  const newest = page.getByRole('button', { name: 'Placeholder 15', exact: true })
+  const source = await newest.getByRole('img').getAttribute('src')
+  await newest.click()
+  await expect(newest).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('img', { name: 'Character portrait card preview' })).toHaveAttribute(
+    'src',
+    source!,
+  )
+})
+
 test('uploaded portraits survive reload, can be reused, and remain assigned after gallery deletion', async ({
   page,
 }) => {

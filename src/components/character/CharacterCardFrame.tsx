@@ -56,15 +56,21 @@ export function CharacterCardFrame({
   return (
     <>
       {image ? (
-        <img
-          src={resolvePortraitSrc(image)}
-          alt={imageAlt}
-          className="pointer-events-none absolute left-1/2 top-1/2 h-full w-full max-w-none select-none object-contain"
+        <div
+          data-slot="character-card-artwork"
+          className="pointer-events-none absolute top-1/2 left-1/2 flex size-full items-center justify-center"
           style={{
             transform: getPortraitCssTransform(transform),
             ...(portraitTransition ? { transition: 'transform 0.2s ease-out' } : {}),
           }}
-        />
+        >
+          {/* The card-sized layer anchors the transform. The fitted image owns the fade. */}
+          <img
+            src={resolvePortraitSrc(image)}
+            alt={imageAlt}
+            className="h-full w-auto max-w-full select-none object-contain mask-r-from-78%"
+          />
+        </div>
       ) : (
         <div className="absolute inset-0 bg-gradient-to-br from-muted to-background" />
       )}

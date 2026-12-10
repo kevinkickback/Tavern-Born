@@ -117,6 +117,7 @@ export function RulesStep({
           })}
         </div>
         <div className="relative hidden min-h-0 flex-1 md:block">
+          {/* The faded edges can extend into the gutters around the full-width art. */}
           <div className="absolute inset-x-0 inset-y-4 [container-type:size]">
             <img
               src={getBundledFileUrl('assets/images/ui/wizard-rules-art.webp')}
@@ -125,7 +126,7 @@ export function RulesStep({
               height={748}
               loading="lazy"
               decoding="async"
-              className="absolute inset-0 m-auto hidden h-auto w-full mask-x-from-88% mask-y-from-80% opacity-60 [@container_(max-aspect-ratio:2103/748)]:block"
+              className="absolute inset-x-0 top-1/2 hidden h-auto w-full -translate-y-1/2 mask-x-from-88% mask-y-from-80% opacity-60 [@container_(max-aspect-ratio:2103/664)]:block"
             />
           </div>
         </div>

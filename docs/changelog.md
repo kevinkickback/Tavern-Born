@@ -1,4 +1,20 @@
 <details>
+<summary><strong>v1.1.0</strong></summary>
+
+## ✨ Changes
+
+* Added 4 new character portrait images and updated the 11 previous ones
+* Added a Notification Center to the status bar and updated toast notifications
+* Added a Companion Manager with full support for stats, traits, actions, and more
+* Improved desktop accessibility in alignment with WCAG 2.2 standards, including keyboard navigation, screen reader support, and interface scaling
+
+## 🐛 Fixes
+
+* Fixed some tooltips rendering with no descriptions
+
+</details>
+
+<details>
 <summary><strong>v1.0.0</strong></summary>
 
 ## ✨ Changes
