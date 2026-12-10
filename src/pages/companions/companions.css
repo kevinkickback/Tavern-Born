@@ -140,14 +140,6 @@
     @apply overflow-y-auto;
   }
 
-  .companion-dialog-title-row {
-    @apply flex flex-wrap items-baseline gap-x-3;
-
-    > span {
-      @apply text-xs font-medium text-primary;
-    }
-  }
-
   .companion-dialog-banner {
     display: none;
   }
@@ -159,16 +151,8 @@
   .companion-add-header[data-manual-wizard="true"] {
     min-block-size: 4.25rem;
 
-    .companion-dialog-title-row {
-      @apply flex-nowrap;
-
-      h2 {
-        @apply min-w-0 truncate;
-      }
-
-      > span {
-        @apply shrink-0;
-      }
+    > h2 {
+      @apply min-w-0 truncate;
     }
   }
 
@@ -207,15 +191,11 @@
     @apply mx-auto max-w-[44rem];
   }
 
-  .companion-inspector-overline {
-    @apply text-xs font-semibold uppercase tracking-wide text-primary;
-  }
-
   .companion-stat-index {
     @apply flex flex-wrap items-center gap-1;
 
-    > h4 {
-      @apply w-full px-2 pb-2;
+    > h3 {
+      @apply w-full flex-none px-2 pb-2;
     }
   }
 
@@ -226,6 +206,10 @@
     &[aria-current="true"] {
       @apply border-primary bg-primary/10 font-semibold text-foreground;
     }
+  }
+
+  .companion-stat-reset {
+    @apply mt-2 w-full border-t border-border pt-2;
   }
 
   .companion-stat-index button {
@@ -241,14 +225,6 @@
 
     & + & {
       @apply mt-6;
-    }
-
-    > h4 {
-      @apply flex flex-wrap items-center gap-x-2 border-b border-border pb-2 font-semibold;
-
-      svg {
-        @apply size-4 shrink-0 text-primary;
-      }
     }
 
     small {
@@ -272,6 +248,7 @@
   }
 
   .companion-stat-skills {
+    @apply gap-y-4;
     grid-template-columns: repeat(2, minmax(0, 21rem));
   }
 
@@ -301,6 +278,10 @@
 
   .companion-stat-creature-section {
     @apply flex flex-1 flex-col;
+
+    > .companion-section-heading {
+      margin-block-end: 0.5rem;
+    }
   }
 
   .companion-stat-gear {
@@ -313,11 +294,7 @@
   }
 
   .companion-stat-choices {
-    @apply grid gap-4;
-
-    > section + section {
-      @apply border-t border-border pt-4;
-    }
+    @apply grid gap-x-6 gap-y-5;
   }
 
   .companion-stat-entries {
@@ -380,7 +357,7 @@
 
   .companion-rule-layout {
     > .companion-inspector-rail {
-      @apply flex flex-col gap-3;
+      @apply flex flex-col p-0;
     }
   }
 
@@ -408,7 +385,7 @@
   }
 
   .companion-rule-group {
-    @apply flex min-h-0 flex-col;
+    @apply flex min-h-0 flex-col p-3;
 
     > ul {
       @apply min-h-0 overflow-y-auto;
@@ -418,8 +395,8 @@
       @apply text-xs font-normal text-muted-foreground;
     }
 
-    li {
-      @apply border-b border-border;
+    li:not(:last-child)::after {
+      @apply my-0.5 me-3 block border-b border-border/60 content-[''];
     }
   }
 
@@ -482,14 +459,10 @@
     }
   }
 
-  .companion-rule-tools {
-    @apply flex flex-wrap justify-end gap-1;
-  }
-
   .companion-rule-preview {
     @apply mx-4 mb-4 shrink-0 space-y-2 overflow-y-auto border-s-2 border-primary bg-primary/10 p-4 text-sm wrap-anywhere sm:mx-6;
     /* The rule name takes one line above the three description lines. */
-    block-size: calc(4lh + 3.5rem);
+    block-size: calc(4lh + 3.75rem);
   }
 
   .companion-rule-tag-help {
@@ -568,20 +541,32 @@
     @apply flex min-h-0 flex-1 flex-col gap-3 rounded-lg border border-border bg-workspace-pane p-3;
   }
 
-  .companion-add-pane-heading {
-    @apply h-auto gap-2 border-0 bg-transparent p-0;
+  .companion-section-heading {
+    @apply flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold text-foreground;
 
     &::after {
-      @apply order-1 h-px flex-1 bg-border-strong content-[''];
+      @apply h-px min-w-4 flex-1 bg-border-strong content-[''];
     }
 
-    > button {
-      @apply order-2 shrink-0;
+    svg {
+      @apply size-4 shrink-0 text-primary;
+    }
+
+    > label {
+      @apply font-semibold;
     }
   }
 
-  .companion-add-pane-heading h2 {
-    @apply text-sm font-semibold normal-case tracking-normal text-foreground;
+  .companion-section-toolbar {
+    @apply flex flex-wrap items-center gap-2;
+
+    > .companion-section-heading {
+      @apply flex-1;
+    }
+
+    > button {
+      @apply shrink-0;
+    }
   }
 
   .companion-add-preview {
@@ -690,14 +675,6 @@
 
     .companion-stat-choices {
       @apply grid-cols-2;
-
-      > section:nth-child(even) {
-        @apply border-s border-border ps-4;
-      }
-
-      > section:nth-child(2) {
-        @apply border-t-0 pt-0;
-      }
     }
 
     .companion-stat-combat {

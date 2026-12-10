@@ -744,6 +744,16 @@ test('keeps companion rosters character-specific and prints saved edits in both 
       .getByRole('textbox', { name: 'Description' }),
   ).toHaveValue(talonsTag)
   await setup.getByRole('button', { name: 'Add action' }).click()
+  const firstRule = setup
+    .getByRole('navigation', { name: 'Companion rules' })
+    .getByRole('listitem')
+    .first()
+  expect(
+    await firstRule.evaluate((row) => {
+      const divider = getComputedStyle(row, '::after')
+      return [divider.marginInlineEnd, divider.marginBlockStart, divider.borderBottomWidth]
+    }),
+  ).toEqual(['12px', '2px', '1px'])
   const dustCloud = setup.getByRole('group', { name: /^Custom action/ })
   const dustName = dustCloud.getByRole('textbox', { name: 'Action name' })
   await expect(dustName).toBeFocused()
@@ -1096,10 +1106,11 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await statSection('Defenses & notes').click()
   await expect(defenses).toBeVisible()
   expect(await defenses.evaluate((panel) => panel.scrollWidth <= panel.clientWidth)).toBe(true)
-  await expect(defenses.getByRole('region', { name: 'Damage resistances' })).toHaveCSS(
-    'border-top-width',
-    '1px',
-  )
+  const resistancePicker = defenses.getByRole('region', { name: 'Damage resistances' })
+  await expect(resistancePicker).toHaveCSS('border-top-width', '0px')
+  await expect(
+    resistancePicker.getByRole('heading', { name: 'Damage resistances', level: 4 }),
+  ).toHaveClass('companion-section-heading')
   await statSection('Movement').press('Enter')
   await expect(walkInput).toHaveValue('0')
   const movementGrid = coverPicker.getByRole('region', { name: 'Movement', exact: true })
@@ -1942,6 +1953,20 @@ test('edits, removes, and restores the Abjurer Wizard spellcasting action', asyn
   await expect(categories).toHaveCSS('padding-top', '0px')
   await expect(categories).toHaveCSS('gap', '1px')
   await expect(categories).toHaveCSS('overflow', 'hidden')
+  const ruleRail = setup.getByRole('navigation', { name: 'Companion rules' })
+  const tabBox = await categories.boundingBox()
+  const railBox = await ruleRail.boundingBox()
+  if (!tabBox || !railBox) throw new Error('Missing companion rule navigation')
+  expect(tabBox.y).toBe(railBox.y)
+  const railWidth = await ruleRail.evaluate((rail) => rail.clientWidth)
+  expect(await categories.evaluate((tabs) => tabs.getBoundingClientRect().width)).toBeCloseTo(
+    railWidth,
+    0,
+  )
+  const addWidth = await ruleRail
+    .getByRole('button', { name: /^Add / })
+    .evaluate((add) => add.getBoundingClientRect().width)
+  expect(addWidth).toBeLessThan(railWidth)
   await categories.getByRole('tab', { name: 'Reactions', exact: true }).click()
   const ward = setup.getByRole('button', { name: /^Arcane Ward/ })
   const reactionName = setup.getByRole('textbox', { name: 'Reaction name', exact: true })
@@ -2344,7 +2369,23 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
     wildEditor.getByRole('region', { name: 'Details preview', exact: true }),
   ).toContainText('Rend')
   await wildEditor.getByRole('button', { name: 'Next', exact: true }).click()
-  await wildEditor.getByRole('spinbutton', { name: 'Current HP', exact: true }).fill('0')
+  const resetLabel = 'Reset stats and rules to source'
+  const wildReset = wildEditor.getByRole('button', { name: resetLabel, exact: true })
+  const resetPrompt = page.getByRole('alertdialog', { name: `${resetLabel}?`, exact: true })
+  const skipResetPrompt = resetPrompt.getByRole('checkbox', { name: 'Do not ask again' })
+  const wildHp = wildEditor.getByRole('spinbutton', { name: 'Current HP', exact: true })
+  await expect(wildReset).toHaveCount(0)
+  await wildHp.fill('0')
+  await wildReset.press('Enter')
+  await expect(resetPrompt.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await skipResetPrompt.check()
+  await resetPrompt.getByRole('button', { name: 'Cancel' }).click()
+  await expect(wildReset).toBeFocused()
+  await expect(wildHp).toHaveValue('0')
+  await wildReset.press('Enter')
+  await expect(skipResetPrompt).not.toBeChecked()
+  await page.keyboard.press('Escape')
+  await expect(resetPrompt).toBeHidden()
   await wildEditor.getByRole('button', { name: 'Defenses & notes', exact: true }).click()
   await wildEditor
     .getByRole('textbox', { name: 'Notes', exact: true })
@@ -2363,6 +2404,28 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   const battleEditor = page.getByRole('dialog', { name: 'Edit Battle Familiar PDF for Ink Spot' })
   await battleEditor.getByRole('button', { name: 'Next', exact: true }).click()
   await battleEditor.getByRole('spinbutton', { name: 'Armor Class', exact: true }).fill('17')
+  await battleEditor.getByRole('button', { name: 'Next', exact: true }).click()
+  await battleEditor.getByRole('button', { name: 'Done', exact: true }).click()
+
+  // A saved override can be reset, and the confirmed preference applies to the next draft reset.
+  await page
+    .getByRole('button', { name: 'Edit Battle Familiar PDF for Ink Spot', exact: true })
+    .press('Enter')
+  await battleEditor.getByRole('button', { name: 'Next', exact: true }).click()
+  const battleAc = battleEditor.getByRole('spinbutton', { name: 'Armor Class', exact: true })
+  const battleReset = battleEditor.getByRole('button', { name: resetLabel, exact: true })
+  await expect(battleAc).toHaveValue('17')
+  await battleReset.press('Enter')
+  await skipResetPrompt.check()
+  await resetPrompt.getByRole('button', { name: 'Reset', exact: true }).click()
+  await expect(battleEditor.getByRole('button', { name: 'Core stats' })).toBeFocused()
+  await expect(battleAc).toHaveValue('13')
+  await expect(battleReset).toHaveCount(0)
+  await battleAc.fill('18')
+  await battleReset.press('Enter')
+  await expect(resetPrompt).toBeHidden()
+  await expect(battleAc).toHaveValue('13')
+  await battleAc.fill('17')
   await battleEditor.getByRole('button', { name: 'Next', exact: true }).click()
   await battleEditor.getByRole('button', { name: 'Done', exact: true }).click()
 

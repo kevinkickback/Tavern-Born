@@ -6,6 +6,7 @@ const CONFIRMATION_IDS = [
   'delete-character',
   'remove-feat',
   'change-class-improvement',
+  'reset-companion-stats',
 ] as const
 type ConfirmationId = (typeof CONFIRMATION_IDS)[number]
 

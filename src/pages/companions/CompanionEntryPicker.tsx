@@ -9,6 +9,7 @@ import {
   COMPANION_STAT_ENTRY_MAX_LENGTH,
   MAX_COMPANION_STAT_ENTRIES,
 } from '@/lib/schema/customCompanionSchema'
+import { CompanionSectionHeading } from './CompanionSectionHeading'
 
 export function CompanionEntryPicker({
   id,
@@ -57,24 +58,26 @@ export function CompanionEntryPicker({
   }
 
   return (
-    <section className="min-w-0 space-y-2" aria-labelledby={`${id}-label`}>
-      <div className="flex flex-wrap gap-2">
-        <div className="min-w-32 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center justify-between gap-x-1">
-            <Label id={`${id}-label`} htmlFor={id}>
-              {label}
-            </Label>
-            {onReset && (
-              <button
-                type="button"
-                className="text-xs text-primary"
-                aria-label={`Reset ${label}`}
-                onClick={onReset}
-              >
-                Reset
-              </button>
-            )}
-          </div>
+    <section className="min-w-0 space-y-3" aria-labelledby={`${id}-label`}>
+      <div className="companion-section-toolbar">
+        <CompanionSectionHeading>
+          <Label id={`${id}-label`} htmlFor={id}>
+            {label}
+          </Label>
+        </CompanionSectionHeading>
+        {onReset && (
+          <button
+            type="button"
+            className="text-xs text-primary"
+            aria-label={`Reset ${label}`}
+            onClick={onReset}
+          >
+            Reset
+          </button>
+        )}
+      </div>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-32 flex-1">
           <AutocompleteInput
             id={id}
             placeholder="Choose or type"

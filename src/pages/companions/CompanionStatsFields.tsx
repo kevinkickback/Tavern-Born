@@ -1,4 +1,5 @@
 import {
+  ArrowCounterClockwise,
   Binoculars,
   Crosshair,
   Footprints,
@@ -6,7 +7,17 @@ import {
   ShieldCheck,
   Sword,
 } from '@phosphor-icons/react'
-import type { AriaAttributes, ReactNode } from 'react'
+import { type AriaAttributes, type ReactNode, useId, useRef, useState } from 'react'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { AutocompleteInput } from '@/components/ui/autocomplete-input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
@@ -43,10 +54,14 @@ import {
   COMPANION_STAT_ENTRY_MAX_LENGTH,
   MAX_COMPANION_STAT_ENTRIES,
 } from '@/lib/schema/customCompanionSchema'
+import { dismissConfirmation, isConfirmationDismissed } from '@/lib/storage/hints'
 import type { Creature5e, Language5e } from '@/types/5etools'
 import type { CharacterCustomCompanion } from '@/types/character'
 import { CompanionEntryPicker } from './CompanionEntryPicker'
+import { CompanionSectionHeading } from './CompanionSectionHeading'
 import { CompanionSizeField } from './CustomCompanionForms'
+
+const RESET_COMPANION_STATS = 'reset-companion-stats'
 
 const statSections = [
   ['core', 'Core stats', Crosshair],
@@ -136,7 +151,7 @@ export function CompanionStatsFields({
   notes,
   earned,
   onReset,
-  resetLabel = 'Reset stats to source',
+  resetIncludesRules,
 }: {
   id: string
   size: CharacterCustomCompanion['size']
@@ -159,8 +174,18 @@ export function CompanionStatsFields({
   notes: ReactNode
   earned?: { proficiency: number; bondProficiency: number }
   onReset?: () => void
-  resetLabel?: string
+  resetIncludesRules: boolean
 }) {
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [skipConfirmation, setSkipConfirmation] = useState(false)
+  const skipId = useId()
+  const rail = useRef<HTMLElement>(null)
+  const resetButton = useRef<HTMLButtonElement>(null)
+  const resetLabel = resetIncludesRules
+    ? 'Reset stats and rules to source'
+    : 'Reset stats to source'
+  const focusCurrentSection = () =>
+    rail.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus()
   type Field = Exclude<keyof CompanionStatDraft, CompanionEntryField | 'skillTraining'>
   const hpDefaults = getCompanionHpDefaults(
     draft.maxHp ?? defaults.maxHp ?? '',
@@ -282,11 +307,14 @@ export function CompanionStatsFields({
 
   return (
     <div className="companion-inspector-layout companion-stat-layout">
-      <h3 data-active-step-heading tabIndex={-1} className="sr-only">
-        Stats
-      </h3>
-      <nav aria-label="Stat sections" className="companion-inspector-rail companion-stat-index">
-        <h4 className="companion-inspector-overline">Stat sections</h4>
+      <nav
+        ref={rail}
+        aria-label="Stat sections"
+        className="companion-inspector-rail companion-stat-index"
+      >
+        <CompanionSectionHeading as="h3" step>
+          Stats
+        </CompanionSectionHeading>
         {statSections.map(([key, title, Icon]) => (
           <button
             key={key}
@@ -304,11 +332,66 @@ export function CompanionStatsFields({
           </button>
         ))}
         {onReset && (
-          <button type="button" className="companion-inspector-nav" onClick={onReset}>
-            {resetLabel}
-          </button>
+          <div className="companion-stat-reset">
+            <button
+              ref={resetButton}
+              type="button"
+              className="companion-inspector-nav w-full"
+              onClick={() => {
+                if (isConfirmationDismissed(RESET_COMPANION_STATS)) {
+                  focusCurrentSection()
+                  onReset()
+                } else {
+                  setSkipConfirmation(false)
+                  setConfirmReset(true)
+                }
+              }}
+            >
+              <ArrowCounterClockwise aria-hidden />
+              {resetLabel}
+            </button>
+          </div>
         )}
       </nav>
+      <AlertDialog open={confirmReset} onOpenChange={setConfirmReset}>
+        <AlertDialogContent
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+            if (resetButton.current) resetButton.current.focus()
+            else focusCurrentSection()
+          }}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>{resetLabel}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {resetIncludesRules
+                ? 'This restores the source stats and rules and clears your changes to them.'
+                : 'This restores the source stats and clears your changes to them.'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id={skipId}
+              checked={skipConfirmation}
+              onCheckedChange={(checked) => setSkipConfirmation(checked === true)}
+            />
+            <Label htmlFor={skipId}>Do not ask again</Label>
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel type="button">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              type="button"
+              onClick={() => {
+                if (skipConfirmation) dismissConfirmation(RESET_COMPANION_STATS)
+                onReset?.()
+              }}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Reset
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <div id={`${id}-stats-content`} className="companion-inspector-body">
         <div
           id={`${id}-panel-core`}
@@ -317,9 +400,9 @@ export function CompanionStatsFields({
           className="companion-stat-core"
         >
           <section className="companion-stat-block" aria-label="Combat">
-            <h4>
+            <CompanionSectionHeading>
               <Sword aria-hidden /> Combat
-            </h4>
+            </CompanionSectionHeading>
             <div className="companion-stat-combat">
               {input('armorClass', 'Armor Class', nonnegative)}
               {input('maxHp', 'Max HP', nonnegative)}
@@ -336,7 +419,7 @@ export function CompanionStatsFields({
               )}
           </section>
           <section className="companion-stat-block" aria-label="Ability scores and saves">
-            <h4>
+            <CompanionSectionHeading>
               <ShieldCheck aria-hidden /> Ability scores &amp; saves
               <small>
                 Proficient saves add {formatModifier(proficiencyBonus)}
@@ -349,7 +432,7 @@ export function CompanionStatsFields({
                       : ' by default'}
                 .
               </small>
-            </h4>
+            </CompanionSectionHeading>
             <div className="companion-stat-sheet">
               <div className="companion-stat-axis" aria-hidden="true">
                 <span />
@@ -427,9 +510,9 @@ export function CompanionStatsFields({
             className="companion-stat-block companion-stat-creature-section"
             aria-label="Creature"
           >
-            <h4>
+            <CompanionSectionHeading>
               <PawPrint aria-hidden /> Creature
-            </h4>
+            </CompanionSectionHeading>
             <div className="companion-stat-creature">
               {input('creatureType', 'Creature type')}
               <CompanionSizeField id={`${id}-size`} value={size} onChange={onSizeChange} />
@@ -477,7 +560,7 @@ export function CompanionStatsFields({
           data-companion-panel="movement"
         >
           <section className="companion-stat-block" aria-label="Movement">
-            <h4>Movement</h4>
+            <CompanionSectionHeading>Movement</CompanionSectionHeading>
             <div className="companion-stat-combat">
               {COMPANION_MOVEMENT_MODES.map((mode) =>
                 input(`movement.${mode}`, `${titleCase(mode)} (ft.)`, nonnegative),
@@ -487,7 +570,6 @@ export function CompanionStatsFields({
         </div>
         <div id={`${id}-panel-skills`} hidden={section !== 'skills'} data-companion-panel="skills">
           <section className="companion-stat-block" aria-label="Senses and languages">
-            <h4>Senses &amp; languages</h4>
             <div className="companion-stat-choices">
               <CompanionEntryPicker
                 id={`${id}-senses`}
@@ -507,10 +589,10 @@ export function CompanionStatsFields({
             </div>
           </section>
           <section className="companion-stat-block" aria-label="Skills">
-            <h4>
+            <CompanionSectionHeading>
               Skill proficiencies{' '}
               <small>Training adds {formatModifier(proficiencyBonus)} proficiency.</small>
-            </h4>
+            </CompanionSectionHeading>
             <div className="companion-stat-skills">
               {SKILL_CATALOG_FALLBACK.map(({ name }) => {
                 const ability = getCompanionSkillAbility(name)
@@ -556,7 +638,6 @@ export function CompanionStatsFields({
           data-companion-panel="defenses"
         >
           <section className="companion-stat-block" aria-label="Defenses">
-            <h4>Defenses</h4>
             <div className="companion-stat-choices">
               {COMPANION_DEFENSE_FIELDS.map((field) => (
                 <CompanionEntryPicker
@@ -576,9 +657,11 @@ export function CompanionStatsFields({
               ))}
             </div>
           </section>
-          <section className="companion-stat-block" aria-label="Companion notes">
-            {notes}
-          </section>
+          {notes && (
+            <section className="companion-stat-block" aria-label="Companion notes">
+              {notes}
+            </section>
+          )}
         </div>
       </div>
     </div>

@@ -25,7 +25,6 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { WorkspacePaneHeader } from '@/components/workspace/WorkspacePaneHeader'
 import type {
   CompanionEditSession,
   CompanionMutations,
@@ -128,6 +127,7 @@ import {
   createCompanionRuleDraft,
   serializeCompanionRules,
 } from './CompanionRulesEditor'
+import { CompanionSectionHeading } from './CompanionSectionHeading'
 import {
   BattleFamiliarFields,
   FamiliarBenefitFields,
@@ -360,6 +360,7 @@ function CompanionSetupForm({
   const supportsEditor = supportsManual || !!earnedProfile || !!editedBattle
   const classicCompanion = earnedProfile?.kind === 'choice' && !!earnedProfile.classicRangerLevel
   const savedOverrides = editedBattle?.overrides ?? earnedProfile?.overrides
+  const resetIncludesRules = !!editedBattle || earnedProfile?.kind === 'reference'
   const drake = earnedProfile?.kind === 'feature' ? earnedProfile.drakeSheet : undefined
   const [essence, setEssence] = useState(earnedProfile?.details?.drakeEssence)
   const reanimation = earnedProfile?.kind === 'reference' ? earnedProfile.reanimation : undefined
@@ -732,7 +733,7 @@ function CompanionSetupForm({
   }
 
   function resetEarnedStats() {
-    if (editedBattle || earnedProfile?.kind === 'reference') {
+    if (resetIncludesRules) {
       setResetReference(true)
       loadEarnedOverrides()
       return
@@ -935,9 +936,27 @@ function CompanionSetupForm({
     }
   }
 
+  const hasResettableEdits =
+    size !== undefined ||
+    Object.keys(saveTraining).length > 0 ||
+    Object.entries(statDraft).some(
+      ([field, value]) =>
+        value !== undefined &&
+        (resetIncludesRules || (field !== 'currentHp' && field !== 'temporaryHp')),
+    ) ||
+    (resetIncludesRules &&
+      (allRuleSections.some(
+        (section) => ruleDrafts[section]?.length || earnedRuleEdits[section]?.length,
+      ) ||
+        (!resetReference &&
+          (savedOverrides?.statistics?.spellcastingText ||
+            savedOverrides?.statistics?.ownerScaling))))
+
   const notesControl = (
     <div className="space-y-2">
-      <Label htmlFor={`${id}-notes`}>Notes</Label>
+      <CompanionSectionHeading>
+        <Label htmlFor={`${id}-notes`}>Notes</Label>
+      </CompanionSectionHeading>
       <Textarea
         id={`${id}-notes`}
         className="companion-profile-notes"
@@ -967,18 +986,13 @@ function CompanionSetupForm({
             />
           </span>
         )}
-        <div className="companion-dialog-title-row">
-          <DialogTitle ref={titleRef} tabIndex={-1} className="wrap-anywhere outline-none">
-            {editedBattle
-              ? `Edit Battle Familiar PDF for ${editedBattle.name}`
-              : companion
-                ? `Edit ${(supportsEditor && draftName) || companion.name}`
-                : 'Add companion'}
-          </DialogTitle>
-          {(active === 'stats' || active === 'rules') && (
-            <span aria-hidden="true">{steps[step - 1].label}</span>
-          )}
-        </div>
+        <DialogTitle ref={titleRef} tabIndex={-1} className="wrap-anywhere outline-none">
+          {editedBattle
+            ? `Edit Battle Familiar PDF for ${editedBattle.name}`
+            : companion
+              ? `Edit ${(supportsEditor && draftName) || companion.name}`
+              : 'Add companion'}
+        </DialogTitle>
         {supportsEditor && (
           <p className="companion-dialog-banner-caption" data-slot="companion-header-caption">
             {headerDetails}
@@ -1592,10 +1606,8 @@ function CompanionSetupForm({
                 )}
                 {!editedBattle && (
                   <section aria-label="Cover library" className="companion-add-library">
-                    <WorkspacePaneHeader
-                      title="Cover library"
-                      className="companion-add-pane-heading"
-                    >
+                    <header className="companion-section-toolbar">
+                      <CompanionSectionHeading as="h2">Cover library</CompanionSectionHeading>
                       <Button
                         type="button"
                         size="sm"
@@ -1607,7 +1619,7 @@ function CompanionSetupForm({
                       >
                         {framingOpen ? 'Back to images' : 'Adjust cover'}
                       </Button>
-                    </WorkspacePaneHeader>
+                    </header>
                     <div id={`${id}-cover-controls`} className="flex min-h-0 flex-1 flex-col">
                       {framingOpen ? (
                         <CompanionCoverPreview
@@ -1639,10 +1651,8 @@ function CompanionSetupForm({
                   tabIndex={0}
                   className="companion-add-preview-body companion-preview-focus"
                 >
-                  <WorkspacePaneHeader
-                    title="Details preview"
-                    className="companion-add-pane-heading"
-                  >
+                  <header className="companion-section-toolbar">
+                    <CompanionSectionHeading as="h2">Details preview</CompanionSectionHeading>
                     {alternatePreview && (
                       <Button
                         type="button"
@@ -1660,7 +1670,7 @@ function CompanionSetupForm({
                             : 'Preview Semblance of Life'}
                       </Button>
                     )}
-                  </WorkspacePaneHeader>
+                  </header>
                   {previewCompanion && (
                     <CompanionDetail
                       companion={previewCompanion}
@@ -1718,12 +1728,10 @@ function CompanionSetupForm({
                       ),
                 }
               }
-              onReset={earnedProfile || editedBattle ? resetEarnedStats : undefined}
-              resetLabel={
-                editedBattle || earnedProfile?.kind === 'reference'
-                  ? 'Reset stats and rules to source'
-                  : undefined
+              onReset={
+                (earnedProfile || editedBattle) && hasResettableEdits ? resetEarnedStats : undefined
               }
+              resetIncludesRules={resetIncludesRules}
             />
           )}
           {active === 'rules' && (

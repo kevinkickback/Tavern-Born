@@ -33,6 +33,7 @@ import {
 import { toast } from '@/store/notificationToast'
 import type { Creature5e } from '@/types/5etools'
 import type { CompanionRuleEntry, OriginSystem } from '@/types/character'
+import { CompanionSectionHeading } from './CompanionSectionHeading'
 
 type CopiedRuleSource = { key: string; creatureName?: string }
 
@@ -187,7 +188,7 @@ function CompanionRulePreview({
       // biome-ignore lint/a11y/noNoninteractiveTabindex: The scrollable rule preview needs keyboard access.
       tabIndex={0}
     >
-      <h5 className="companion-inspector-overline">Preview</h5>
+      <CompanionSectionHeading as="h5">Preview</CompanionSectionHeading>
       {entry?.description.trim() ? (
         <GameContent entry={owner ? resolveCompanionOwnerRule(raw, owner) : raw} />
       ) : (
@@ -361,11 +362,9 @@ export function CompanionRulesEditor({
       <nav className="companion-inspector-rail" aria-label="Companion rules">
         <TabsList
           aria-label="Rule categories"
-          className={
-            dividedTabs
-              ? 'grid h-auto w-full shrink-0 grid-cols-2 gap-px overflow-hidden border-border bg-border p-0'
-              : 'w-full shrink-0'
-          }
+          className={`h-auto w-full shrink-0 rounded-none border-x-0 ${
+            dividedTabs ? 'grid grid-cols-2 gap-px overflow-hidden border-border bg-border p-0' : ''
+          }`}
         >
           {sections.map(({ section }) => {
             const Icon = section === 'actions' ? Sword : Sparkle
@@ -375,8 +374,8 @@ export function CompanionRulesEditor({
                 value={section}
                 className={
                   dividedTabs
-                    ? 'rounded-none focus-visible:outline-offset-[-2px] focus-visible:ring-inset data-[state=active]:border-transparent data-[state=active]:shadow-none data-[state=inactive]:bg-surface-raised'
-                    : undefined
+                    ? 'min-h-9 rounded-none focus-visible:outline-offset-[-2px] focus-visible:ring-inset data-[state=active]:border-transparent data-[state=active]:shadow-none data-[state=inactive]:bg-surface-raised'
+                    : 'min-h-9'
                 }
               >
                 <Icon aria-hidden /> {groupTitle(section)}
@@ -488,7 +487,8 @@ export function CompanionRulesEditor({
                       : `Custom ${label.toLowerCase()}`}
                   </legend>
                   {active === row.key && (
-                    <div className="companion-rule-tools">
+                    <div className="companion-section-toolbar">
+                      <CompanionSectionHeading>Details</CompanionSectionHeading>
                       {original && isEditedPresetRule(row) && (
                         <Button
                           type="button"
