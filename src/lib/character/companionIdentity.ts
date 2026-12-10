@@ -60,6 +60,9 @@ export function clearChoiceCompanionFields(
 
 /** Only the exact saved selection can supply the new profile's initial cosmetics. */
 export function migrateChoiceCompanionProfiles(character: Character) {
+  // Released format 17 had no companion personalization to move.
+  if (!character.companionDetails && !character.companionCovers) return character
+
   const companionDetails = { ...character.companionDetails }
   const companionCovers = { ...character.companionCovers }
   for (const selection of character.classChoiceSelections ?? []) {

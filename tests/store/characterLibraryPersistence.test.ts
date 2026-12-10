@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { del } from 'idb-keyval'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 import { composeGameDataLayers } from '@/lib/5etools/contentLayers'
@@ -993,6 +994,55 @@ describe('acknowledged character library in IndexedDB', () => {
     const reopenedEntries = useCharacterStore.getState().characters[0].history?.entries
     expect(reopenedEntries).toHaveLength(entries.length)
     expect(reopenedEntries?.[entries.length - 1]).toEqual(entries[entries.length - 1])
+  })
+
+  test('opens and imports a v1.0 companion choice save at the character size limit', async () => {
+    const fixture = JSON.parse(
+      readFileSync('tests/fixtures/companion-choice-character-2024.tbc', 'utf8'),
+    )
+    // The released fixture differs from this copy only in its schema version.
+    const character = characterPersistenceSchema.parse({
+      ...fixture,
+      details: { ...fixture.details, backstory: '' },
+    })
+    const original = { ...character, schemaVersion: V1_0_CHARACTER_SCHEMA_VERSION }
+    const paddingSize = MAX_CHARACTER_SIZE - new Blob([JSON.stringify(original)]).size
+    original.details = { ...original.details, backstory: 'A'.repeat(paddingSize) }
+    const { filename, text } = prepareCharacterDownload(original)
+    expect(new Blob([text]).size).toBe(MAX_CHARACTER_SIZE)
+
+    await reader.setItem('character-storage', {
+      state: { characters: [original], unsupportedCharacters: [] },
+    })
+    await useCharacterStore.persist.rehydrate()
+    const { characters, unsupportedCharacters, setCharacters, importCharacters } =
+      useCharacterStore.getState()
+    expect(unsupportedCharacters).toHaveLength(0)
+    expect(characters.map(({ schemaVersion }) => schemaVersion)).toEqual([
+      CURRENT_CHARACTER_SCHEMA_VERSION,
+    ])
+    expect((await readCharacters())?.[0].schemaVersion).toBe(V1_0_CHARACTER_SCHEMA_VERSION)
+
+    await setCharacters([])
+    const prepared = prepareCharacterImport(text, filename, validateCharacterData)
+    expect(prepared.failures).toEqual([])
+    await importCharacters(prepared.characters.map(({ character }) => character))
+    await useCharacterStore.persist.rehydrate()
+    const [reopened] = useCharacterStore.getState().characters
+    expect(reopened).toMatchObject({
+      schemaVersion: CURRENT_CHARACTER_SCHEMA_VERSION,
+      classChoiceSelections: original.classChoiceSelections,
+    })
+    expect(reopened.details.backstory === original.details.backstory).toBe(true)
+    expect((await readCharacters())?.[0].schemaVersion).toBe(CURRENT_CHARACTER_SCHEMA_VERSION)
+    await expect(
+      importCharacters([
+        {
+          ...original,
+          details: { ...original.details, backstory: `${original.details.backstory}A` },
+        },
+      ]),
+    ).rejects.toThrow('exceeds maximum allowed')
   })
 
   test('acknowledges overlapping managed spell history and preserves it on reopen and both transfer formats', async () => {
