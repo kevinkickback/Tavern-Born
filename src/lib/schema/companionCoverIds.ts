@@ -1,7 +1,10 @@
 import type { PortraitTransform } from '@/types/character'
 
+export const COMPANION_PLACEHOLDER_COVER = 'placeholder'
+
 /** Stable identifiers for built-in companion art in saved characters. */
 export const COMPANION_COVER_IDS = [
+  COMPANION_PLACEHOLDER_COVER,
   'horse',
   'familiar',
   'dog',

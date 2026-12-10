@@ -29,6 +29,7 @@ import {
   companionSpellBondKind,
   getCompanionSpellSheetRoutes,
   resolveSpellCompanionSheet,
+  uniqueCompanionSpellBond,
 } from './companionSpellSheets'
 import { getCharacterCompanionStats } from './companionStats'
 import {
@@ -392,23 +393,19 @@ export function getNewCompanionSpellSheetRoutes(
   calculation: CharacterCalculationContext,
   companions: readonly RosterCompanion[] = getCalculatedCompanionRoster(calculation).managed,
 ) {
-  const familiar = companions.some(
-    (companion) =>
-      companion.kind === 'manual' &&
-      companion.custom.spellSetup &&
-      companionSpellBondKind(companion.custom.spellSetup.spell) === 'familiar',
-  )
-  const empowered = companions.some(
-    (companion) =>
-      (companion.creature && canEmpowerFamiliar(companion)) ||
-      getBattleFamiliarSetup(companion) ||
-      (companion.kind === 'manual' &&
-        companion.custom.spellSetup &&
-        companionSpellBondKind(companion.custom.spellSetup.spell) === 'battleFamiliar'),
-  )
-  return getCompanionSpellSheetRoutes(calculation).filter(
-    ({ kind }) => !(kind === 'familiar' && familiar) && !(kind === 'battleFamiliar' && empowered),
-  )
+  const configured = new Set<string>()
+  for (const row of companions) {
+    if (row.kind === 'manual' && row.custom.spellSetup) {
+      const bond = uniqueCompanionSpellBond(row.custom.spellSetup.spell)
+      if (bond) configured.add(bond)
+    }
+    if ((row.creature && canEmpowerFamiliar(row)) || getBattleFamiliarSetup(row))
+      configured.add('battleFamiliar')
+  }
+  return getCompanionSpellSheetRoutes(calculation).filter(({ spell }) => {
+    const bond = uniqueCompanionSpellBond(spell)
+    return !bond || !configured.has(bond)
+  })
 }
 
 export function getBattleFamiliarSetup(row: RosterCompanion) {

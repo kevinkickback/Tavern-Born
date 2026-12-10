@@ -352,7 +352,14 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const previewFade = setup.locator('[data-slot="card-artwork-fade"]')
   const zoom = setup.getByRole('slider', { name: 'Zoom' })
   const horseThumbnail = coverLibrary.getByRole('button', { name: 'Horse', exact: true })
-  await expect(horseThumbnail).toHaveAttribute('aria-pressed', 'true')
+  const placeholderCover = coverLibrary.getByRole('button', {
+    name: 'Mystery companion',
+    exact: true,
+  })
+  await expect(placeholderCover).toHaveAttribute('aria-pressed', 'true')
+  const coverTiles = coverLibrary.locator('.companion-cover-options > button')
+  await expect(coverTiles.nth(0)).toHaveAccessibleName('Upload image')
+  await expect(coverTiles.nth(1)).toHaveAccessibleName('Mystery companion')
   await expect(coverPreview).toHaveCount(0)
   await expect(setup.getByRole('button', { name: /Remove cover|Use default cover/ })).toHaveCount(0)
   const typeBounds = await setup.getByRole('combobox', { name: 'Companion type' }).boundingBox()
@@ -439,7 +446,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await expect(setupCaption).toHaveText('Cinder · Mount · Riding Horse')
   const setupBanner = setupHeader.locator('[data-slot="companion-header-banner"]')
   await expect(setupBanner).toBeVisible()
-  await expect(setupBanner.locator('img')).toHaveAttribute('src', /\/horse\.webp$/)
+  await expect(setupBanner.locator('img')).toHaveAttribute('src', /\/placeholder\.webp$/)
   await expect(
     presetStats.getByRole('heading', { name: 'Details preview', exact: true }),
   ).toBeVisible()
@@ -500,17 +507,14 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   if (!shortPreviewPane || !shortWizardFooter) throw new Error('Expected the shorter modal panes')
   expect(shortPreviewPane.y + shortPreviewPane.height).toBeCloseTo(shortWizardFooter.y, 0)
   await page.setViewportSize({ width: 1440, height: 1040 })
-  await expect(coverLibrary.getByRole('button', { name: 'Horse', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
+  await expect(placeholderCover).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(() => setup.boundingBox()).toEqual(initialSetupBounds)
   await page.screenshot({
     path: testInfo.outputPath('companion-setup.png'),
     animations: 'disabled',
   })
   await coverLibrary.getByRole('button', { name: 'Adjust cover' }).click()
-  await expect(coverPreview).toHaveAttribute('src', /\/horse\.webp$/)
+  await expect(coverPreview).toHaveAttribute('src', /\/placeholder\.webp$/)
   await expect(previewFade).toHaveCSS('transform', 'matrix(-1, 0, 0, 1, 0, 0)')
   expect(
     await previewFade
@@ -599,7 +603,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   await lastCover.scrollIntoViewIfNeeded()
   await expect(lastCover).toBeInViewport()
   await coverLibrary.getByRole('button', { name: 'Adjust cover' }).click()
-  await expect(coverPreview).toHaveAttribute('src', /\/horse\.webp$/)
+  await expect(coverPreview).toHaveAttribute('src', /\/placeholder\.webp$/)
   await expect(zoom).toHaveAttribute('aria-valuenow', '105')
   await coverPreview.scrollIntoViewIfNeeded()
   await expect(coverPreview).toBeInViewport()
@@ -1585,7 +1589,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const familiarCard = roster.getByRole('button', { name: 'River Wren Familiar', exact: true })
   await expect(drakeCard.locator('.companion-roster-card-source')).toHaveText('Drake Companion')
   await expect(drakeCard.locator('img')).toHaveAttribute('src', /\/drake\.webp$/)
-  await expect(familiarCard.locator('img')).toHaveCount(0)
+  await expect(familiarCard.locator('img')).toHaveAttribute('src', /\/placeholder\.webp$/)
   const legacyCard = roster.getByRole('button', { name: 'Ash Companion', exact: true })
   await expect(legacyCard.locator('img')).toHaveAttribute('src', /\/human\.webp$/)
   await expect(legacyCard.locator('[data-slot="card-artwork-fade"]')).toHaveCSS(
@@ -1626,6 +1630,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
       .getByRole('region', { name: 'Details preview' })
       .getByRole('article', { name: 'Companion sheet' }),
   ).toHaveText(wrenDetails)
+  await coverPicker.getByRole('button', { name: 'Horse', exact: true }).click()
   await coverPicker.getByRole('button', { name: 'Adjust cover' }).click()
   await expect(coverPicker.getByRole('img', { name: 'Selected companion cover' })).toHaveAttribute(
     'src',
@@ -2272,7 +2277,7 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
       originSystem: '2024',
       allowedSources: ['XPHB', 'XMM', 'AU'],
       raceSource: 'XPHB',
-      classProgression: [wizard, { name: 'Druid', source: 'XPHB', levels: 2 }],
+      classProgression: [wizard, { name: 'Druid', source: 'XPHB', levels: 3 }],
     }),
     {
       data: gameData,
@@ -2288,6 +2293,12 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
       {
         owner: wizard,
         domain: 'class-spellbook',
+        gain: 1,
+        targets: [{ name: 'Find Familiar', source: 'XPHB' }],
+      },
+      {
+        owner: wizard,
+        domain: 'class-spellbook',
         gain: 3,
         targets: [{ name: 'Battle Familiar', source: 'AU', prepare: true }],
       },
@@ -2298,6 +2309,7 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
         targets: [{ name: 'Simulacrum', source: 'XPHB', prepare: true }],
       },
     ],
+    [{ profileId: 'class:Druid|XPHB', reference: 'Summon Beast|XPHB' }],
   )
   const subject = characterPersistenceSchema.parse(
     makeCharacterFixture({
@@ -2350,6 +2362,55 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   await page.reload()
   await ensureStartupPromptResolved(page, sourcePath)
   await openRoster()
+  const spellRoster = page.getByRole('list', { name: 'Companion roster' })
+  const familiarCard = spellRoster.getByRole('button', {
+    name: 'Set up Find Familiar',
+    exact: true,
+  })
+  const firstRosterActions = spellRoster.getByRole('listitem')
+  await expect(
+    firstRosterActions.nth(0).getByRole('button', { name: 'Add companion', exact: true }),
+  ).toBeVisible()
+  await expect(
+    firstRosterActions.nth(1).getByRole('button', { name: 'Set up Find Familiar', exact: true }),
+  ).toBeVisible()
+  await expect(familiarCard).toHaveCSS('border-top-style', 'dashed')
+  await expect(familiarCard.locator('img')).toHaveAttribute('src', /placeholder\.webp$/)
+  await expect
+    .poll(() =>
+      familiarCard.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth),
+    )
+    .toBeGreaterThan(0)
+  const mysteryArt = familiarCard.locator('img')
+  await page.mouse.move(0, 0)
+  await expect(mysteryArt).toHaveCSS('filter', 'grayscale(0.8)')
+  await familiarCard.screenshot({
+    path: testInfo.outputPath('companion-spell-card.png'),
+    animations: 'disabled',
+  })
+  await familiarCard.hover()
+  await expect(mysteryArt).toHaveCSS('filter', 'none')
+  await familiarCard.press('Enter')
+  const familiarWizard = page.getByRole('dialog', { name: 'Add companion' })
+  await expect(familiarWizard.getByRole('combobox', { name: 'Companion spell' })).toContainText(
+    'Find Familiar',
+  )
+  await expect(familiarWizard.getByRole('combobox', { name: 'Spell level for sheet' })).toHaveCount(
+    0,
+  )
+  const familiarPreview = familiarWizard.getByRole('region', { name: 'Details preview' })
+  const familiarForm = familiarWizard.getByRole('combobox', { name: 'Familiar form' })
+  await familiarWizard.getByRole('textbox', { name: 'Name', exact: true }).fill('Ink')
+  await familiarWizard.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(familiarForm).toBeFocused()
+  await expect(familiarForm).toHaveAttribute('aria-invalid', 'true')
+  await familiarForm.press('Enter')
+  await page.getByRole('option', { name: 'Octopus · XMM', exact: true }).click()
+  await expect(familiarForm).not.toHaveAttribute('aria-invalid', 'true')
+  await expect(familiarPreview).toContainText('Water Breathing')
+  await expect(familiarPreview).toContainText(/swim 30 ft\./i)
+  await familiarWizard.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(familiarCard).toBeFocused()
   await page.getByRole('button', { name: 'Wild Companion · Owl' }).click()
   const wildPicker = page.getByRole('dialog', { name: 'Choose Wild Companion form' })
   await wildPicker.getByRole('button', { name: 'Octopus · XMM' }).click()
@@ -2429,11 +2490,13 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   await battleEditor.getByRole('button', { name: 'Next', exact: true }).click()
   await battleEditor.getByRole('button', { name: 'Done', exact: true }).click()
 
-  await page.getByRole('button', { name: 'Set up from a spell' }).click()
+  const simulacrumCard = spellRoster.getByRole('button', { name: 'Set up Simulacrum', exact: true })
+  await simulacrumCard.click()
   const setup = page.getByRole('dialog', { name: 'Add companion' })
+  await expect(setup.getByRole('combobox', { name: 'Companion spell' })).toContainText(
+    'Simulacrum · XPHB',
+  )
   await setup.getByRole('textbox', { name: 'Name', exact: true }).fill('Snow Cairn')
-  await setup.getByRole('combobox', { name: 'Companion spell' }).click()
-  await page.getByRole('option', { name: /^Simulacrum · XPHB/ }).click()
   await setup.getByRole('button', { name: 'Choose saved character' }).click()
   const subjectPicker = page.getByRole('dialog', { name: 'Choose a saved character' })
   await expect(subjectPicker.getByText('Rejected Fairy')).toHaveCount(0)
@@ -2452,13 +2515,26 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
     }),
   ).toHaveAccessibleDescription('Spell companion')
 
-  await page.getByRole('button', { name: 'Set up from a spell' }).press('Enter')
+  await expect(simulacrumCard).toHaveCount(0)
+  await expect(
+    spellRoster.getByRole('button', { name: 'Add companion', exact: true }),
+  ).toBeFocused()
+  const summonCard = spellRoster.getByRole('button', { name: 'Set up Summon Beast', exact: true })
+  await expect(summonCard).toHaveCount(1)
+  await summonCard.press('Enter')
   await setup.getByRole('textbox', { name: 'Name', exact: true }).fill('Moon Owl')
-  await setup.getByRole('combobox', { name: 'Companion spell' }).press('Enter')
-  await page.getByRole('option', { name: /Summon Beast · XPHB/ }).click()
+  const castingSource = setup.getByRole('combobox', { name: 'Companion spell' })
+  await expect(castingSource).toContainText('Summon Beast · XPHB')
+  await castingSource.press('Enter')
+  await expect(page.getByRole('option')).toHaveText([
+    /Summon Beast · XPHB · Phantasmal Creatures/,
+    /Summon Beast · XPHB · .*Druid/,
+  ])
+  await page.getByRole('option', { name: /Phantasmal Creatures/ }).click()
   const summonPreview = setup.getByRole('region', { name: 'Details preview', exact: true })
   await expect(setup.getByRole('checkbox', { name: 'Spectral Illusion · half HP' })).toBeDisabled()
   await expect(summonPreview).toContainText('half its normal hit points')
+  await expect(setup.getByRole('combobox', { name: 'Spell level for sheet' })).toHaveCount(0)
   await setup.getByRole('combobox', { name: 'Casting mode' }).press('Enter')
   await page.getByRole('option', { name: 'Spellcasting slot', exact: true }).click()
   await setup.getByRole('combobox', { name: 'Spell level for sheet' }).press('Enter')
@@ -2473,6 +2549,10 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   await expect(
     page.getByRole('button', { name: 'Moon Owl Summon Beast', exact: true }),
   ).toHaveAccessibleDescription('Optional companion PDF reference')
+  await expect(summonCard).toBeVisible()
+  await expect(
+    spellRoster.getByRole('button', { name: 'Moon Owl Summon Beast', exact: true }).locator('img'),
+  ).toHaveAttribute('src', /placeholder\.webp$/)
   await page.getByRole('button', { name: 'Save character', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Save character', exact: true })).toBeDisabled()
   const rows = (await readPersistedCharacters(page)).map((row) =>
@@ -2499,6 +2579,9 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
     },
   })
   expect(savedCaster.spells.spellSlots).toEqual(caster.spells.spellSlots)
+  expect(
+    savedCaster.companionCovers?.[`custom:${savedCaster.customCompanions?.[1]?.id}`],
+  ).toBeUndefined()
   expect(savedCaster.customCompanions?.[1]?.spellSetup).toMatchObject({
     summonForm: 'Air',
     summonVariant: true,
@@ -2563,4 +2646,31 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   expect(form.getTextField('Companion2__P4.AScomp.Cnote.Left').getText()).toContain('Str +8')
   expect(form.getTextField('Companion3__P4.AScomp.Comp.Desc.Name').getText()).toBe('Moon Owl')
   expect(form.getTextField('Companion3__P4.AScomp.Comp.Use.HP.Max').getText()).toBe('30')
+
+  // A saved slot level can become invalid when only a feature cast is available.
+  const savedSummon = savedCaster.customCompanions?.[1]
+  if (!savedSummon?.spellSetup) throw new Error('Expected a saved summon setup')
+  const staleSummon = {
+    ...savedSummon,
+    spellSetup: { ...savedSummon.spellSetup, castMode: 'feature' as const },
+  }
+  await seedAppState(page, {
+    sourcePath,
+    characters: [{ ...savedCaster, customCompanions: [staleSummon] }],
+    gameData: { ...gameData, lookups: undefined },
+  })
+  await page.reload()
+  await ensureStartupPromptResolved(page, sourcePath)
+  await openRoster()
+  await page.getByRole('button', { name: 'Edit Moon Owl', exact: true }).press('Enter')
+  const repair = page.getByRole('dialog', { name: 'Edit Moon Owl', exact: true })
+  const repairLevel = repair.getByRole('combobox', { name: 'Spell level for sheet' })
+  await repairLevel.press('Enter')
+  await expect(page.getByRole('option')).toHaveText(['2'])
+  await page.getByRole('option', { name: '2', exact: true }).click()
+  await expect(repairLevel).toHaveCount(0)
+  await expect(repair.getByRole('combobox', { name: 'Casting mode' })).toBeFocused()
+  await expect(repair.getByRole('region', { name: 'Details preview' })).toContainText(
+    'half its normal hit points',
+  )
 })

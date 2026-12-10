@@ -53,6 +53,18 @@
     }
   }
 
+  .companion-spell-card {
+    @apply border-dashed;
+
+    img {
+      filter: grayscale(0.8);
+    }
+
+    &:is(:hover, :focus-visible) img {
+      filter: none;
+    }
+  }
+
   .companion-roster-add-card {
     @apply flex h-full w-full cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border bg-muted/10 p-4 text-center text-sm font-semibold hover:border-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-safe:transition-colors;
     min-height: var(--companion-card-height);

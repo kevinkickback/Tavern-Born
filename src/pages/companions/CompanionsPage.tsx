@@ -94,9 +94,10 @@ function CompanionWorkspace({
     setCollapsedPane((pane) => (pane === 'right' ? undefined : pane))
   }
 
-  function selectNewCompanion(id: string) {
+  function selectNewCompanion(id: string, focusAdd = false) {
     selectCompanion(id)
     setCompactPane('left')
+    if (focusAdd) requestAnimationFrame(() => addButton.current?.focus())
   }
 
   function onCompanionRemoved(id: string) {

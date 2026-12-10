@@ -2,6 +2,7 @@ import type { Ref } from 'react'
 import { getCompanionOrigin } from '@/components/character/companionOrigin'
 import { useCompanionMutations } from '@/hooks/character/useCompanionMutations'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import { getSpellNameKey } from '@/lib/calculations/spellIdentity'
 import { canRemoveCompanion } from '@/lib/character/commands/companionCommands'
 import {
   getBattleFamiliarSetup,
@@ -33,25 +34,23 @@ export function CompanionRoster({
   selectedId?: string
   addButton: Ref<HTMLButtonElement>
   onSelect: (id: string, trigger: HTMLButtonElement) => void
-  onCreated: (id: string) => void
+  onCreated: (id: string, focusAdd?: boolean) => void
   onRemoved: (id: string) => void
 }) {
   const mutations = useCompanionMutations()
   const results = [...companions].sort((left, right) => left.name.localeCompare(right.name))
+  const spellCards = new Map<string, ReturnType<typeof getNewCompanionSpellSheetRoutes>>()
+  for (const route of getNewCompanionSpellSheetRoutes(calculation, companions)) {
+    const key = getSpellNameKey(route.spell.name)
+    const routes = spellCards.get(key)
+    if (routes) routes.push(route)
+    else spellCards.set(key, [route])
+  }
 
   return (
     <div className="@container p-4">
       <div className="flex flex-wrap justify-end gap-2 empty:hidden [&:not(:empty)]:mb-3">
         <WildCompanionForms {...{ character, calculation, mutations }} />
-        {getNewCompanionSpellSheetRoutes(calculation, companions).length > 0 && (
-          <CompanionSetupDialog
-            character={character}
-            calculation={calculation}
-            mutations={mutations}
-            onCreated={onCreated}
-            fromSpell
-          />
-        )}
       </div>
       <ul aria-label="Companion roster" className="companion-roster-grid">
         <li className="companion-roster-item">
@@ -63,6 +62,17 @@ export function CompanionRoster({
             onCreated={onCreated}
           />
         </li>
+        {[...spellCards.keys()].sort().map((key) => (
+          <li key={key} className="companion-roster-item">
+            <CompanionSetupDialog
+              character={character}
+              calculation={calculation}
+              mutations={mutations}
+              spellOptions={spellCards.get(key)}
+              onCreated={onCreated}
+            />
+          </li>
+        ))}
         {results.map((companion) => {
           const origin = getCompanionOrigin(companion)
           const automatic = getDefaultCompanionCover(companion)

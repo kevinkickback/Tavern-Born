@@ -47,7 +47,6 @@ import {
   getCompanionCoverAssignment,
   getEmpoweredFamiliarRow,
   getManualCompanionRow,
-  getNewCompanionSpellSheetRoutes,
   getVestigeSemblanceRow,
   getWildFamiliarSetup,
   type RosterCompanion,
@@ -68,6 +67,7 @@ import {
   getCompanionSpellSheetRoutes,
   isCompanionSpellForm,
   resolveSpellCompanionSheet,
+  uniqueCompanionSpellBond,
 } from '@/lib/character/companionSpellSheets'
 import {
   getCharacterCompanionStats,
@@ -91,7 +91,7 @@ import {
 import { applyDrakeSheetRules } from '@/lib/character/rangerCompanion'
 import { applyReanimatedCompanionRules } from '@/lib/character/reanimatedCompanion'
 import { getWildCompanionFormId, getWildCompanionFormOptions } from '@/lib/character/wildCompanion'
-import { COMPANION_COVER_IDS } from '@/lib/schema/companionCoverIds'
+import { COMPANION_PLACEHOLDER_COVER } from '@/lib/schema/companionCoverIds'
 import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import {
   COMPANION_NAME_MAX_LENGTH,
@@ -117,6 +117,7 @@ import type {
   CompanionRuleEntry,
   RaceSize,
 } from '@/types/character'
+import { CompanionCardFrame } from './CompanionCardFrame'
 import { CompanionCoverOptions } from './CompanionCoverPicker'
 import { CompanionCoverPreview } from './CompanionCoverPreview'
 import { CompanionDetail } from './CompanionDetail'
@@ -131,6 +132,7 @@ import { CompanionSectionHeading } from './CompanionSectionHeading'
 import {
   BattleFamiliarFields,
   FamiliarBenefitFields,
+  SpellLevelField,
   SpellSetupSelect,
   SummonFields,
 } from './CompanionSpellSetupFields'
@@ -149,7 +151,7 @@ import { useCompanionCoverDraft } from './useCompanionCoverDraft'
 
 type EditSnapshot = CompanionEditSession & {
   companion?: RosterCompanion
-  fromSpell?: boolean
+  spellOptions?: readonly CompanionSpellRoute[]
   battle?: NonNullable<ReturnType<typeof getEmpoweredFamiliarRow>>
 }
 
@@ -171,7 +173,7 @@ export function CompanionSetupDialog({
   mutations,
   triggerRef,
   onCreated,
-  fromSpell,
+  spellOptions,
   battle,
 }: {
   character: Character
@@ -180,11 +182,12 @@ export function CompanionSetupDialog({
   mutations: CompanionMutations
   triggerRef?: Ref<HTMLButtonElement>
   battle?: EditSnapshot['battle']
-  onCreated?: (id: string) => void
-  fromSpell?: boolean
+  onCreated?: (id: string, focusAdd?: boolean) => void
+  spellOptions?: readonly CompanionSpellRoute[]
 }) {
   const title = useRef<HTMLHeadingElement>(null)
   const { setPortalHost } = useRulesPreview()
+  const spellName = spellOptions?.[0]?.spell.name
   const [snapshot, setSnapshot] = useState<EditSnapshot>()
 
   return (
@@ -196,7 +199,7 @@ export function CompanionSetupDialog({
             ? {
                 ...mutations.begin(character, calculation),
                 companion,
-                fromSpell,
+                spellOptions,
                 battle,
               }
             : undefined,
@@ -216,10 +219,19 @@ export function CompanionSetupDialog({
           >
             {battle ? <Sword aria-hidden /> : <PencilSimple aria-hidden />}
           </Button>
-        ) : fromSpell ? (
-          <Button type="button" variant="outline" size="sm">
-            Set up from a spell
-          </Button>
+        ) : spellName ? (
+          <button
+            type="button"
+            aria-label={`Set up ${spellName}`}
+            className="companion-roster-card companion-spell-card"
+          >
+            <CompanionCardFrame
+              name={spellName}
+              subtitle="Set up spell"
+              manuallyAdded={false}
+              cover={COMPANION_PLACEHOLDER_COVER}
+            />
+          </button>
         ) : (
           <button ref={triggerRef} type="button" className="companion-roster-add-card">
             <Plus aria-hidden />
@@ -247,6 +259,33 @@ export function CompanionSetupDialog({
   )
 }
 
+type CompanionSpellRoute = ReturnType<typeof getCompanionSpellSheetRoutes>[number]
+
+const companionSpellTypes: Partial<
+  Record<CompanionSpellRoute['kind'], SelectableManualCompanionType>
+> = {
+  familiar: 'familiar',
+  battleFamiliar: 'familiar',
+  servant: 'pet',
+  homunculus: 'pet',
+  animateDead: 'follower',
+  simulacrum: 'follower',
+  summon: 'follower',
+}
+
+function initialCompanionSpellSetup(route: CompanionSpellRoute): CompanionSpellSetup {
+  const { spell, profileId, kind, castModes, templateForms } = route
+  return {
+    spell: { name: spell.name, source: spell.source },
+    profileId,
+    level: castModes?.[0]?.levels[0] ?? spell.level,
+    spirit: companionSpellUsesSpirit(route) ? 'fey' : undefined,
+    castMode: castModes?.[0]?.mode,
+    battleForm: kind === 'battleFamiliar' ? 'Brute' : undefined,
+    summonForm: kind === 'summon' ? templateForms?.[0]?.label : undefined,
+  }
+}
+
 function CompanionSetupForm({
   titleRef,
   snapshot,
@@ -260,9 +299,9 @@ function CompanionSetupForm({
   riderSize?: RaceSize
   onSave: CompanionMutations['save']
   onClose: () => void
-  onCreated?: (id: string) => void
+  onCreated?: (id: string, focusAdd?: boolean) => void
 }) {
-  const { character, companion, calculation, battle: editedBattle } = snapshot
+  const { character, companion, calculation, battle: editedBattle, spellOptions } = snapshot
   const id = useId()
   const creating = !companion
   const manual = !editedBattle && companion?.kind === 'manual' ? companion.custom : undefined
@@ -273,30 +312,27 @@ function CompanionSetupForm({
   const [semblanceForm, setSemblanceForm] = useState(
     companion && companion.kind !== 'manual' ? companion.details?.semblanceForm : undefined,
   )
-  const fromSpell = !!(snapshot.fromSpell || manual?.spellSetup)
-  const [spellSetup, setSpellSetup] = useState<CompanionSpellSetup | undefined>(manual?.spellSetup)
-  const [subjectSnapshot, setSubjectSnapshot] = useState(manual?.snapshot)
-  const [snapshotCharacterId, setSnapshotCharacterId] = useState(manual?.snapshotCharacterId)
+  const fromSpell = !!(spellOptions || manual?.spellSetup)
   const routes = useMemo(
     () =>
-      fromSpell || (!editedBattle && companion && canEmpowerFamiliar(companion))
+      spellOptions ??
+      (fromSpell || (!editedBattle && companion && canEmpowerFamiliar(companion))
         ? getCompanionSpellSheetRoutes(calculation)
-        : [],
-    [calculation, companion, editedBattle, fromSpell],
+        : []),
+    [calculation, companion, editedBattle, fromSpell, spellOptions],
   )
+  const initialRoute = spellOptions?.[0]
+  const [spellSetup, setSpellSetup] = useState(
+    () => manual?.spellSetup ?? (initialRoute && initialCompanionSpellSetup(initialRoute)),
+  )
+  const [subjectSnapshot, setSubjectSnapshot] = useState(manual?.snapshot)
+  const [snapshotCharacterId, setSnapshotCharacterId] = useState(manual?.snapshotCharacterId)
   const routeId = spellSetup && companionSpellRouteId(spellSetup.spell, spellSetup.profileId)
   const route = routes.find(({ id }) => id === routeId)
   const battleRoutes = routes.filter(({ kind }) => kind === 'battleFamiliar')
   const battleRouteId =
     battleSetup && companionSpellRouteId(battleSetup.spell, battleSetup.profileId)
   const battleRoute = battleRoutes.find(({ id }) => id === battleRouteId)
-  const existingFamiliar =
-    creating &&
-    character.customCompanions?.some(({ spellSetup }) => spellSetup?.spell.name === 'Find Familiar')
-  const spellRoutes = useMemo(
-    () => (fromSpell && creating ? getNewCompanionSpellSheetRoutes(calculation) : routes),
-    [calculation, creating, fromSpell, routes],
-  )
   const fixedForm = route && companionSpellFixedForm(route)
   const familiarChoices =
     route?.familiar && route.kind === 'familiar'
@@ -390,7 +426,9 @@ function CompanionSetupForm({
   const initialCover = companion && getCompanionCoverAssignment(character, companion)
   const [name, setName] = useState(initialName)
   const [notes, setNotes] = useState(initialNotes)
-  const [type, setType] = useState(manual?.companionType)
+  const [type, setType] = useState(
+    manual?.companionType ?? (initialRoute && (companionSpellTypes[initialRoute.kind] ?? 'mount')),
+  )
   const [statBlockFilter, setStatBlockFilter] = useState('recommended')
   const [size, setSize] = useState(manual?.size ?? savedOverrides?.size)
   const creatures = catalogs?.creatures
@@ -422,6 +460,19 @@ function CompanionSetupForm({
   const [bestiaryOpen, setBestiaryOpen] = useState(false)
   const bestiaryButton = useRef<HTMLButtonElement>(null)
   const [bestiary, setBestiary] = useState(manual?.bestiary)
+  const familiarFormOptions =
+    route?.kind === 'familiar'
+      ? spellBestiaryOptions.map((item) => ({
+          value: companionCreatureKey(item),
+          label: `${item.name} · ${item.source}`,
+        }))
+      : []
+  if (route?.kind === 'familiar' && bestiary) {
+    const value = companionCreatureKey(bestiary)
+    if (!familiarFormOptions.some((option) => option.value === value)) {
+      familiarFormOptions.unshift({ value, label: `${bestiary.name} · source unavailable` })
+    }
+  }
   const chosenCreature = familiarChoices?.undead && resolveCompanionCreature(bestiary, creatures)
   const undeadForm =
     !!chosenCreature &&
@@ -478,9 +529,7 @@ function CompanionSetupForm({
   const { cover, transform, setTransform, selectCover, uploading, setUploading } =
     useCompanionCoverDraft(initialCover)
   const [framingOpen, setFramingOpen] = useState(false)
-  const automatic = companion && getDefaultCompanionCover(companion)
-  const galleryDefault = automatic ? undefined : COMPANION_COVER_IDS[0]
-  const selectedCover = cover ?? galleryDefault
+  const automatic = getDefaultCompanionCover(companion)
   const steps = supportsEditor ? [typeStep, statsStep, rulesStep] : [typeStep]
   const active = steps[step - 1].id
   const originSystem = character.originSystem
@@ -598,7 +647,7 @@ function CompanionSetupForm({
     companion && companion.kind !== 'manual'
       ? companion.featureName
       : (spellSetup?.spell.name ?? MANUAL_COMPANION_TYPES[type ?? 'custom'])
-  const bannerCover = supportsEditor ? (selectedCover ?? automatic) : undefined
+  const bannerCover = supportsEditor ? (cover ?? automatic) : undefined
   const draftName = name.trim()
   const presetName = selectedPreset?.creature.name
   const hasOtherBundledPrinting =
@@ -877,7 +926,11 @@ function CompanionSetupForm({
       return
     }
     if (active === 'type' && creating && fromSpell && !spellBase) {
-      reportFieldError(`${id}-spell`, 'Choose an available creature form and spell source.')
+      if (route?.kind === 'familiar') {
+        reportFieldError(`${id}-familiar-form`, 'Choose an available familiar form.')
+      } else {
+        reportFieldError(`${id}-spell`, 'Choose an available creature form and spell source.')
+      }
       return
     }
     if (active === 'type' && wildForm && !earnedCreature) {
@@ -891,7 +944,7 @@ function CompanionSetupForm({
     const { cover: originalArt, transform: originalFrame = DEFAULT_COMPANION_COVER_TRANSFORM } =
       readCompanionCoverAssignment(initialCover)
     const coverChanged =
-      selectedCover !== originalArt ||
+      cover !== originalArt ||
       transform.zoom !== originalFrame.zoom ||
       transform.panX !== originalFrame.panX ||
       transform.panY !== originalFrame.panY ||
@@ -923,11 +976,11 @@ function CompanionSetupForm({
               },
         cover:
           !editedBattle && coverChanged
-            ? { assignment: createCompanionCoverAssignment(selectedCover, transform) }
+            ? { assignment: createCompanionCoverAssignment(cover, transform) }
             : undefined,
       })
       onClose()
-      if (newId) onCreated?.(newId)
+      if (newId) onCreated?.(newId, !!(spellSetup && uniqueCompanionSpellBond(spellSetup.spell)))
     } catch (failure) {
       setError({
         message:
@@ -1039,65 +1092,35 @@ function CompanionSetupForm({
                     )}
                     {supportsManual && fromSpell && (
                       <div className="grid grid-cols-2 gap-3">
-                        <div className="col-span-2 space-y-2">
-                          <Label htmlFor={`${id}-spell`}>Companion spell</Label>
-                          <Select
+                        <div className="col-span-2">
+                          <SpellSetupSelect
+                            id={`${id}-spell`}
+                            label="Companion spell"
+                            placeholder="Choose a spell"
+                            errorId={fieldError(`${id}-spell`)['aria-describedby']}
                             value={routeId ?? ''}
-                            onValueChange={(value) => {
+                            options={[
+                              ...(spellSetup && !route && routeId
+                                ? [
+                                    {
+                                      value: routeId,
+                                      label: `${spellSetup.spell.name} · source unavailable`,
+                                    },
+                                  ]
+                                : []),
+                              ...routes.map(({ id, spell, label }) => ({
+                                value: id,
+                                label: `${spell.name} · ${spell.source} · ${label}`,
+                              })),
+                            ]}
+                            onChange={(value) => {
                               const next = routes.find(({ id }) => id === value)
                               if (!next) return
-                              setType(
-                                next.kind === 'familiar' || next.kind === 'battleFamiliar'
-                                  ? 'familiar'
-                                  : next.kind === 'servant' || next.kind === 'homunculus'
-                                    ? 'pet'
-                                    : next.kind === 'animateDead' ||
-                                        next.kind === 'simulacrum' ||
-                                        next.kind === 'summon'
-                                      ? 'follower'
-                                      : 'mount',
-                              )
-                              selectBase(
-                                undefined,
-                                undefined,
-                                {
-                                  spell: { name: next.spell.name, source: next.spell.source },
-                                  profileId: next.profileId,
-                                  level: next.castModes?.[0]?.levels[0] ?? next.spell.level,
-                                  spirit: companionSpellUsesSpirit(next) ? 'fey' : undefined,
-                                  castMode: next.castModes?.[0].mode,
-                                  ...(next.kind === 'battleFamiliar' && {
-                                    battleForm: 'Brute' as const,
-                                  }),
-                                  ...(next.kind === 'summon' && {
-                                    summonForm: next.templateForms?.[0]?.label,
-                                  }),
-                                },
-                                undefined,
-                              )
+                              setError(undefined)
+                              setType(companionSpellTypes[next.kind] ?? 'mount')
+                              selectBase(undefined, undefined, initialCompanionSpellSetup(next))
                             }}
-                          >
-                            <SelectTrigger id={`${id}-spell`} {...fieldError(`${id}-spell`)}>
-                              <SelectValue placeholder="Choose a spell" />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {spellSetup && !route && routeId && (
-                                <SelectItem value={routeId}>
-                                  {spellSetup.spell.name} · source unavailable
-                                </SelectItem>
-                              )}
-                              {spellRoutes.map(({ id, spell, label }) => (
-                                <SelectItem key={id} value={id}>
-                                  {spell.name} · {spell.source} · {label}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                          {existingFamiliar && (
-                            <p className="text-sm text-muted-foreground">
-                              Open your saved familiar to change its casting source or form.
-                            </p>
-                          )}
+                          />
                         </div>
                         {route && spellSetup && (
                           <>
@@ -1106,31 +1129,54 @@ function CompanionSetupForm({
                                 Select a Strixhaven Initiate college to unlock its mascot form.
                               </p>
                             )}
+                            {route.kind === 'familiar' && (
+                              <SpellSetupSelect
+                                id={`${id}-familiar-form`}
+                                label="Familiar form"
+                                placeholder="Choose a familiar"
+                                errorId={fieldError(`${id}-familiar-form`)['aria-describedby']}
+                                value={bestiary ? companionCreatureKey(bestiary) : ''}
+                                options={familiarFormOptions}
+                                onChange={(key) => {
+                                  const form = spellBestiaryOptions.find(
+                                    (item) => companionCreatureKey(item) === key,
+                                  )
+                                  if (!form) return
+                                  clearFieldError(`${id}-familiar-form`)
+                                  const specialForm =
+                                    familiarChoices?.undead &&
+                                    matchesFamiliarForm(
+                                      form,
+                                      route.familiar?.necromancer?.forms ?? [],
+                                    )
+                                  const spirit = specialForm
+                                    ? 'undead'
+                                    : undeadForm
+                                      ? 'fey'
+                                      : spellSetup.spirit
+                                  selectBase(
+                                    undefined,
+                                    { name: form.name, source: form.source },
+                                    { ...spellSetup, spirit },
+                                  )
+                                }}
+                              />
+                            )}
                             {!route.castModes && (
-                              <div className="space-y-2">
-                                <Label htmlFor={`${id}-spell-level`}>Spell level for sheet</Label>
-                                <Select
-                                  value={String(spellSetup.level)}
-                                  onValueChange={(value) =>
-                                    setSpellSetup({
-                                      ...spellSetup,
-                                      level: Number(value),
-                                      quantity: undefined,
-                                    })
-                                  }
-                                >
-                                  <SelectTrigger id={`${id}-spell-level`}>
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {route.levels.map((level) => (
-                                      <SelectItem key={level} value={String(level)}>
-                                        {level}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                              </div>
+                              <SpellLevelField
+                                id={`${id}-spell-level`}
+                                level={spellSetup.level}
+                                levels={route.levels}
+                                scales={
+                                  route.kind === 'revisedSteed' ||
+                                  route.kind === 'servant' ||
+                                  route.kind === 'animateDead'
+                                }
+                                returnFocusId={`${id}-spell`}
+                                onChange={(level) =>
+                                  setSpellSetup({ ...spellSetup, level, quantity: undefined })
+                                }
+                              />
                             )}
                             {companionSpellUsesSpirit(route) &&
                               (undeadForm ? (
@@ -1139,32 +1185,20 @@ function CompanionSetupForm({
                                   <p>Undead</p>
                                 </div>
                               ) : (
-                                <div className="space-y-2">
-                                  <Label htmlFor={`${id}-spirit`}>Spirit type</Label>
-                                  <Select
-                                    value={spellSetup.spirit}
-                                    onValueChange={(value) => {
-                                      const spirit = spiritTypes.find((option) => option === value)
-                                      if (spirit)
-                                        selectBase(presetId, bestiary, { ...spellSetup, spirit })
-                                    }}
-                                  >
-                                    <SelectTrigger id={`${id}-spirit`} className="capitalize">
-                                      <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      {spiritTypes.map((option) => (
-                                        <SelectItem
-                                          key={option}
-                                          value={option}
-                                          className="capitalize"
-                                        >
-                                          {option}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectContent>
-                                  </Select>
-                                </div>
+                                <SpellSetupSelect
+                                  id={`${id}-spirit`}
+                                  label="Spirit type"
+                                  value={spellSetup.spirit}
+                                  options={spiritTypes.map((spirit) => ({
+                                    value: spirit,
+                                    label: spirit,
+                                  }))}
+                                  onChange={(value) => {
+                                    const spirit = spiritTypes.find((option) => option === value)
+                                    if (spirit)
+                                      selectBase(presetId, bestiary, { ...spellSetup, spirit })
+                                  }}
+                                />
                               ))}
                             {route.kind === 'summon' && route.castModes && (
                               <div className="col-span-2">
@@ -1207,33 +1241,23 @@ function CompanionSetupForm({
                               }
                             />
                             {route.kind === 'animateDead' && (
-                              <div className="space-y-2">
-                                <Label htmlFor={`${id}-undead-quantity`}>
-                                  Creatures represented
-                                </Label>
-                                <Select
-                                  value={String(spellSetup.quantity ?? 1)}
-                                  onValueChange={(value) =>
-                                    setSpellSetup({ ...spellSetup, quantity: Number(value) })
-                                  }
-                                >
-                                  <SelectTrigger id={`${id}-undead-quantity`}>
-                                    <SelectValue />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    {Array.from(
-                                      { length: 1 + (spellSetup.level - route.spell.level) * 2 },
-                                      (_, index) => index + 1,
-                                    ).map((quantity) => (
-                                      <SelectItem key={quantity} value={String(quantity)}>
-                                        {quantity}
-                                      </SelectItem>
-                                    ))}
-                                  </SelectContent>
-                                </Select>
-                              </div>
+                              <SpellSetupSelect
+                                id={`${id}-undead-quantity`}
+                                label="Creatures represented"
+                                value={String(spellSetup.quantity ?? 1)}
+                                options={Array.from(
+                                  { length: 1 + (spellSetup.level - route.spell.level) * 2 },
+                                  (_, index) => {
+                                    const quantity = String(index + 1)
+                                    return { value: quantity, label: quantity }
+                                  },
+                                )}
+                                onChange={(value) =>
+                                  setSpellSetup({ ...spellSetup, quantity: Number(value) })
+                                }
+                              />
                             )}
-                            {!fixedForm && !route.castModes && (
+                            {route.kind !== 'familiar' && !fixedForm && !route.castModes && (
                               <div className="space-y-2">
                                 <Button
                                   type="button"
@@ -1333,7 +1357,7 @@ function CompanionSetupForm({
                         </div>
                       </div>
                     )}
-                    {supportsManual && fromSpell && bestiaryOpen && (
+                    {supportsManual && fromSpell && route?.kind !== 'familiar' && bestiaryOpen && (
                       <SelectionModal
                         open
                         onOpenChange={setBestiaryOpen}
@@ -1390,11 +1414,7 @@ function CompanionSetupForm({
                           selectBase(
                             undefined,
                             { name: item.name, source: item.source },
-                            spellSetup &&
-                              familiarChoices?.undead &&
-                              matchesFamiliarForm(item, route?.familiar?.necromancer?.forms ?? [])
-                              ? { ...spellSetup, spirit: 'undead' }
-                              : spellSetup,
+                            spellSetup,
                             snapshot,
                           )
                         }}
@@ -1612,7 +1632,7 @@ function CompanionSetupForm({
                         type="button"
                         size="sm"
                         variant="outline"
-                        disabled={uploading || !(selectedCover ?? automatic)}
+                        disabled={uploading}
                         aria-expanded={framingOpen}
                         aria-controls={`${id}-cover-controls`}
                         onClick={() => setFramingOpen(!framingOpen)}
@@ -1626,7 +1646,7 @@ function CompanionSetupForm({
                           name={previewName}
                           subtitle={subtitle}
                           manuallyAdded={supportsManual && !fromSpell}
-                          cover={selectedCover}
+                          cover={cover}
                           automatic={automatic}
                           transform={transform}
                           uploading={uploading}
@@ -1635,8 +1655,8 @@ function CompanionSetupForm({
                       ) : (
                         <CompanionCoverOptions
                           automatic={automatic}
-                          selected={selectedCover}
-                          onChange={(next) => selectCover(next, automatic ?? galleryDefault)}
+                          selected={cover}
+                          onChange={(next) => selectCover(next, automatic)}
                           onBusyChange={setUploading}
                         />
                       )}

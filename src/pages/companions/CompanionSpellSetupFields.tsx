@@ -19,12 +19,16 @@ const castModeLabels = {
 export function SpellSetupSelect({
   id,
   label,
+  placeholder,
+  errorId,
   value,
   options,
   onChange,
 }: {
   id: string
   label: string
+  placeholder?: string
+  errorId?: string
   value?: string
   options: readonly { value: string; label: string }[]
   onChange: (value: string) => void
@@ -33,8 +37,13 @@ export function SpellSetupSelect({
     <div className="min-w-0 space-y-2">
       <Label htmlFor={id}>{label}</Label>
       <Select value={value} onValueChange={onChange}>
-        <SelectTrigger id={id} className="capitalize">
-          <SelectValue />
+        <SelectTrigger
+          id={id}
+          className="capitalize"
+          aria-invalid={errorId ? true : undefined}
+          aria-describedby={errorId}
+        >
+          <SelectValue placeholder={placeholder} />
         </SelectTrigger>
         <SelectContent>
           {options.map((option) => (
@@ -45,6 +54,42 @@ export function SpellSetupSelect({
         </SelectContent>
       </Select>
     </div>
+  )
+}
+
+export function SpellLevelField({
+  id,
+  level,
+  levels,
+  scales = true,
+  returnFocusId,
+  onChange,
+}: {
+  id: string
+  level: number
+  levels: readonly number[]
+  scales?: boolean
+  returnFocusId: string
+  onChange: (level: number) => void
+}) {
+  const canChange = scales && levels.length > 1
+  const valid = levels.includes(level)
+  if (!levels.length || (valid && !canChange)) return null
+
+  return (
+    <SpellSetupSelect
+      id={id}
+      label="Spell level for sheet"
+      placeholder="Choose a level"
+      value={valid ? String(level) : ''}
+      options={levels.map((option) => ({ value: String(option), label: String(option) }))}
+      onChange={(value) => {
+        onChange(Number(value))
+        if (!canChange) {
+          requestAnimationFrame(() => document.getElementById(returnFocusId)?.focus())
+        }
+      }}
+    />
   )
 }
 
@@ -114,12 +159,12 @@ function CastingFields({
           if (selected) onChange({ ...setup, castMode: selected.mode, level: selected.levels[0] })
         }}
       />
-      <SpellSetupSelect
+      <SpellLevelField
         id={`${id}-cast-level`}
-        label="Spell level for sheet"
-        value={String(setup.level)}
-        options={levels.map((level) => ({ value: String(level), label: String(level) }))}
-        onChange={(level) => onChange({ ...setup, level: Number(level) })}
+        level={setup.level}
+        levels={levels}
+        returnFocusId={`${id}-cast-mode`}
+        onChange={(level) => onChange({ ...setup, level })}
       />
     </>
   )

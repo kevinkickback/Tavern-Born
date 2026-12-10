@@ -35,6 +35,7 @@ import {
   companionSpellBondKind,
   getCompanionFamiliarOptions,
   resolveSpellCompanionSheet,
+  uniqueCompanionSpellBond,
 } from '../companionSpellSheets'
 import { getFamiliarBenefits, getFamiliarCastingChoices } from '../familiarCompanionRules'
 import { getOptionalPoolSelectionHandle } from '../optionalClassPoolSelections'
@@ -194,13 +195,14 @@ export function saveCompanionCommand(
       ) {
         throw new RangeError('Choose a legal form for the companion spell and its source.')
       }
+      const bond = uniqueCompanionSpellBond(spell.spell)
       if (
-        !['animateDead', 'summon'].includes(companionSpellBondKind(spell.spell) ?? '') &&
+        bond &&
         records.some(
           (record, i) =>
             i !== index &&
             record.spellSetup &&
-            companionSpellBondKind(record.spellSetup.spell) === companionSpellBondKind(spell.spell),
+            uniqueCompanionSpellBond(record.spellSetup.spell) === bond,
         )
       ) {
         throw new RangeError('Edit the existing companion from this spell instead.')

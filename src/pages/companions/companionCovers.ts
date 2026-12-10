@@ -2,6 +2,7 @@ import { getBundledFileUrl } from '@/lib/assetUrls'
 import type { RosterCompanion } from '@/lib/character/companionDetails'
 import {
   COMPANION_COVER_IMAGE_PREFIX,
+  COMPANION_PLACEHOLDER_COVER,
   type CompanionCover,
   type CompanionCoverAssignment,
   type CompanionCoverId,
@@ -9,6 +10,7 @@ import {
 import type { PortraitTransform } from '@/types/character'
 
 export const COMPANION_COVER_LABELS: Record<CompanionCoverId, string> = {
+  placeholder: 'Mystery companion',
   horse: 'Horse',
   familiar: 'Magical owl',
   dog: 'Dog',
@@ -49,8 +51,8 @@ const primalCovers = new Map<string, CompanionCoverId>([
   ['Beast of the Sea', 'sea'],
 ])
 
-export function getDefaultCompanionCover(companion: RosterCompanion): CompanionCoverId | undefined {
-  if (companion.kind === 'manual') return undefined
+export function getDefaultCompanionCover(companion?: RosterCompanion): CompanionCoverId {
+  if (!companion || companion.kind === 'manual') return COMPANION_PLACEHOLDER_COVER
 
   const { baseName, source } = companion
   if (companion.kind === 'feature') {
@@ -75,7 +77,7 @@ export function getDefaultCompanionCover(companion: RosterCompanion): CompanionC
   if (/\bcat\b/i.test(baseName)) return 'cat'
   if (/\braven\b/i.test(baseName)) return 'raven'
   if (/\botter\b/i.test(baseName)) return 'sea'
-  return 'trail'
+  return COMPANION_PLACEHOLDER_COVER
 }
 
 export function getCompanionCoverUrl(cover: CompanionCover) {

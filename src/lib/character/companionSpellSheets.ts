@@ -359,6 +359,11 @@ export function companionSpellBondKind(spell: CompanionCreatureReference) {
   return kind === 'legacySteed' || kind === 'greaterSteed' ? 'legacySteed' : kind
 }
 
+export function uniqueCompanionSpellBond(spell: CompanionCreatureReference) {
+  const bond = companionSpellBondKind(spell)
+  return bond === 'animateDead' || bond === 'summon' ? undefined : bond
+}
+
 export function companionSpellFixedForm(
   route: SpellSheetRoute,
 ): CompanionCreatureReference | undefined {
