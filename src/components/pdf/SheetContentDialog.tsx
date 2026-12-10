@@ -22,7 +22,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { ABILITY_ABBREV_TO_TITLE, ABILITY_FULL_TO_ABBREV } from '@/lib/calculations/abilityNames'
-import { COMPANION_CONTENT_GROUP } from '@/lib/pdf/companionExportSelection'
+import {
+  COMPANION_CONTENT_GROUP,
+  editCompanionSheetSelection,
+} from '@/lib/pdf/companionExportSelection'
 import type { SheetContentGroup } from '@/lib/pdf/sheetContent'
 import {
   type CharacterSheetPageOptions,
@@ -305,16 +308,21 @@ export function SheetContentDialog({
                                 entry.disabled ||
                                 (!selected && group.selected.length >= group.capacity)
                               }
-                              onCheckedChange={(checked) =>
-                                onChange({
-                                  ...choices,
-                                  [group.id]: checked
-                                    ? [...(choices[group.id] ?? group.selected), entry.id]
-                                    : (choices[group.id] ?? group.selected).filter(
-                                        (id) => id !== entry.id,
-                                      ),
-                                })
-                              }
+                              onCheckedChange={(checked) => {
+                                const current = choices[group.id] ?? group.selected
+                                const selected =
+                                  group.id === COMPANION_CONTENT_GROUP
+                                    ? editCompanionSheetSelection(
+                                        current,
+                                        group.entries,
+                                        entry.id,
+                                        checked === true,
+                                      )
+                                    : checked
+                                      ? [...current, entry.id]
+                                      : current.filter((id) => id !== entry.id)
+                                onChange({ ...choices, [group.id]: selected })
+                              }}
                             />
                             <span className="min-w-0 flex-1">
                               <span className="block">{entry.name}</span>

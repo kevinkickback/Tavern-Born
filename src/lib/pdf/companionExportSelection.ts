@@ -36,3 +36,14 @@ export function selectCompanionSheets(
       !(row.battleFamiliar && !row.referenceOf && hasRevisedFamiliar),
   )
 }
+
+export function editCompanionSheetSelection(
+  selected: readonly string[],
+  candidates: readonly { id: string }[],
+  id: string,
+  checked: boolean,
+) {
+  const ids = new Set(candidates.map((candidate) => candidate.id))
+  const current = selected.filter((value) => ids.has(value) && value !== id)
+  return checked && ids.has(id) ? [...current, id] : current
+}

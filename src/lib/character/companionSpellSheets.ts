@@ -1,6 +1,7 @@
 import { getClassSpellProfilePolicy } from '@/lib/5etools/classCastingRules'
 import { getCreatureChallengeRatingValue } from '@/lib/5etools/creatureStatBlock'
 import { permitsClassRuleSource } from '@/lib/5etools/earnedClassFeatureSource'
+import { splitInlineTagSegments } from '@/lib/5etools/inlineTagSegments'
 import { classicUndeadThrallsTarget, revisedUndeadThrallsTarget } from '@/lib/5etools/undeadThralls'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import {
@@ -9,6 +10,7 @@ import {
   hasActiveMysticArcanum,
 } from '@/lib/calculations/managedSpellCasting'
 import { getSpellReferenceKey } from '@/lib/calculations/spellIdentity'
+import { isRitualSpell } from '@/lib/calculations/spellUtils'
 import { normalizeOwnerIdentity } from '@/lib/provenance/normalization'
 import {
   type CompanionCreatureReference,
@@ -95,7 +97,20 @@ export function companionSpellRouteId(spell: CompanionCreatureReference, profile
   return JSON.stringify([getSpellReferenceKey(spell.name, spell.source), profileId])
 }
 
+const opportunitiesByCalculation = new WeakMap<
+  CharacterCalculationContext,
+  readonly SpellSheetRoute[]
+>()
+
 export function getCompanionSpellSheetOpportunities(calculation: CharacterCalculationContext) {
+  const previous = opportunitiesByCalculation.get(calculation)
+  if (previous) return previous
+  const opportunities = resolveCompanionSpellSheetOpportunities(calculation)
+  opportunitiesByCalculation.set(calculation, opportunities)
+  return opportunities
+}
+
+function resolveCompanionSpellSheetOpportunities(calculation: CharacterCalculationContext) {
   const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
   const routes = new Map<string, SpellSheetRoute>()
   const earnedThralls = getUndeadThralls(calculation)
@@ -314,7 +329,7 @@ export function getCompanionSpellSheetOpportunities(calculation: CharacterCalcul
     if (!entry || !spellContext) continue
     const bookCaster =
       getClassSpellProfilePolicy(entry, catalogs?.classCastingSources).mode === 'spellbook'
-    const requiresSummonPreparation =
+    const requiresPreparation =
       detail.isPreparedCaster && !detail.isLevelOnlyPreparedCaster && !profile.alwaysPrepared
     const prepared = new Set(
       [...profile.preparedSpells, ...(profile.alwaysPreparedSpells ?? [])].map((reference) =>
@@ -334,9 +349,6 @@ export function getCompanionSpellSheetOpportunities(calculation: CharacterCalcul
       const summon = isCompanionSummon(key)
       const creation = getCreatedCompanionKind(key)
       const managed = summon || creation === 'createUndead' || creation === 'createMagen'
-      const requiresPreparation = managed
-        ? requiresSummonPreparation
-        : bookCaster && (key === 'battle familiar|au' || creation === 'animateDead')
       if (
         managed &&
         hasActiveMysticArcanum(calculation.managedClassSpellStatuses, reference, profile)
@@ -352,10 +364,11 @@ export function getCompanionSpellSheetOpportunities(calculation: CharacterCalcul
           })
         continue
       }
-      // A known ritual remains a valid sheet source when switched out of daily preparation.
+      const slotCast = !requiresPreparation || prepared.has(key)
+      const bookRitual = !!spell && bookCaster && isRitualSpell(spell)
       if (
         spell &&
-        (!requiresPreparation || prepared.has(key)) &&
+        (slotCast || bookRitual) &&
         ((managed &&
           getActiveManagedClassSpellStatuses(
             calculation.managedClassSpellStatuses,
@@ -364,7 +377,7 @@ export function getCompanionSpellSheetOpportunities(calculation: CharacterCalcul
           ).length > 0) ||
           hasCurrentClassSpellListRoute(calculation.character, entry, spell, spellContext))
       ) {
-        add(reference, detail.profileId, profile.label, detail.maxSpellLevel, detail, true, {
+        add(reference, detail.profileId, profile.label, detail.maxSpellLevel, detail, slotCast, {
           owner: entry,
         })
       }
@@ -623,6 +636,37 @@ export function getCompanionFamiliarOptions(
   }
 }
 
+export function withoutInheritedSimulacrum(spellcasting: Creature5e['spellcasting']) {
+  function filterLists(value: unknown): unknown {
+    if (Array.isArray(value))
+      return value.filter((entry) => {
+        const reference = typeof entry === 'string' ? entry : entry?.entry
+        if (typeof reference !== 'string') return true
+        const firstTag = splitInlineTagSegments(reference.trim())[0]?.tag
+        return !(
+          firstTag?.name === 'spell' && normalizeOwnerIdentity(firstTag.fields[0]) === 'simulacrum'
+        )
+      })
+    if (value && typeof value === 'object')
+      return Object.fromEntries(
+        Object.entries(value).map(([key, entry]) => [key, filterLists(entry)]),
+      )
+    return value
+  }
+  return spellcasting?.map((rule) =>
+    rule && typeof rule === 'object'
+      ? Object.fromEntries(
+          Object.entries(rule).map(([key, value]) => [
+            key,
+            /^(?:constant|will|ritual|daily|rest|weekly|yearly|spells)$/u.test(key)
+              ? filterLists(value)
+              : value,
+          ]),
+        )
+      : rule,
+  )
+}
+
 export function resolveSpellCompanionSheet(
   companion: CharacterCustomCompanion,
   calculation: CharacterCalculationContext | undefined,
@@ -740,6 +784,9 @@ export function resolveSpellCompanionSheet(
       base.hp?.average !== undefined && {
         hp: { average: Math.floor(base.hp.average / 2) },
         type: 'construct',
+        ...(route.spell.source === 'XPHB' && {
+          spellcasting: withoutInheritedSimulacrum(base.spellcasting),
+        }),
       }),
     action: copy(restrictAttacks ? withoutFamiliarAttacks(base.action) : base.action),
     ...(restrictAttacks && { bonus: copy(withoutFamiliarAttacks(base.bonus)) }),

@@ -18,7 +18,10 @@ import { getEffectiveOwnerProficiencyChoices } from '@/lib/character/classProfic
 import { refreshClassProficiencyState } from '@/lib/character/classProficiencySelections'
 import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
 import { setHistoricalProficiencySetupCommand } from '@/lib/character/commands/historicalProficiencyCommands'
-import { getCharacterCompanionRoster } from '@/lib/character/companionDetails'
+import {
+  getCharacterCompanionRoster,
+  getCompanionExportCandidates,
+} from '@/lib/character/companionDetails'
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { buildCompanionSheetData } from '@/lib/pdf/companionSheet'
@@ -245,7 +248,7 @@ test.skipIf(!existsSync(file))(
         expect(unavailable.managed).toMatchObject([
           { id: restored.managed[0].id, source: 'FTD', creature: undefined },
         ])
-        expect(unavailable.printable).toEqual([])
+        expect(getCompanionExportCandidates(unavailable)).toEqual([])
         expect(
           createCharacterSheetViewModel(actor, lookups, {
             ...inputs,

@@ -56,6 +56,7 @@ import {
   getWildFamiliarSetup,
   needsCompanionSetup,
   type RosterCompanion,
+  resolveWildCompanionChange,
   updateCompanionDetails,
 } from '@/lib/character/companionDetails'
 import { getCompanionPreset } from '@/lib/character/companionPresets'
@@ -413,6 +414,9 @@ function CompanionSetupForm({
   const supportsManual = creating || !!manual
   const wildForm = !editedBattle && companion?.kind === 'reference' ? companion.wildForm : undefined
   const [wildSelection, setWildSelection] = useState<{ reference?: CompanionCreatureReference }>()
+  const wildDrafts = useRef(
+    new Map<string, { overrides?: EarnedCompanionOverrides; reset: boolean }>(),
+  )
   const [wildFamiliarOptions, setWildFamiliarOptions] = useState(
     companion?.kind === 'reference' ? companion.details?.familiarOptions : undefined,
   )
@@ -433,18 +437,24 @@ function CompanionSetupForm({
   const catalogs = calculation.lookups.primary.classChoiceFeatureCatalogs
   const displayedCompanion = useMemo(() => {
     if ((!wildSelection && !familiarOptionsChanged) || !wildForm || !companion) return companion
-    const wildCompanionForms = {
-      ...character.wildCompanionForms,
-      [wildForm.source]: wildSelection ? wildSelection.reference : wildForm.reference,
-    }
-    return getCalculatedCompanionRoster(calculation, {
+    const staged = {
       ...character,
-      wildCompanionForms,
       companionDetails: updateCompanionDetails(character.companionDetails, companion.id, {
         ...character.companionDetails?.[companion.id],
         familiarOptions: wildFamiliarOptions,
       }),
-    }).managed.find((row) => row.id === companion.id)
+    }
+    try {
+      return resolveWildCompanionChange(
+        calculation,
+        staged,
+        companion.id,
+        wildForm.source,
+        wildSelection ? wildSelection.reference : wildForm.reference,
+      ).row
+    } catch {
+      return companion
+    }
   }, [
     calculation,
     character,
@@ -823,38 +833,55 @@ function CompanionSetupForm({
     return Object.values(overrides).some((value) => value !== undefined) ? overrides : undefined
   }
 
-  function loadEarnedOverrides(overrides?: EarnedCompanionOverrides) {
-    setSize(overrides?.size)
-    setStatDraft(initialManualStatDraft(overrides))
-    setSaveTraining(overrides?.statistics?.saveTraining ?? {})
+  function loadRuleDrafts(rules: EarnedCompanionOverrides['rules']) {
     setEarnedRuleEdits(
-      Object.fromEntries(
-        allRuleSections.map((section) => [section, overrides?.rules?.[section]?.edits]),
-      ),
+      Object.fromEntries(allRuleSections.map((section) => [section, rules?.[section]?.edits])),
     )
     setRuleDrafts(
       Object.fromEntries(
         allRuleSections.map((section) => [
           section,
-          (overrides?.rules?.[section]?.added ?? []).map(createCompanionRuleDraft),
+          (rules?.[section]?.added ?? []).map(createCompanionRuleDraft),
         ]),
       ),
     )
+  }
+
+  function loadEarnedOverrides(overrides?: EarnedCompanionOverrides) {
+    setSize(overrides?.size)
+    setStatDraft(initialManualStatDraft(overrides))
+    setSaveTraining(overrides?.statistics?.saveTraining ?? {})
+    loadRuleDrafts(overrides?.rules)
     setSelectedRule(undefined)
     setError(undefined)
   }
 
   function selectWildForm(reference?: CompanionCreatureReference) {
-    if (!wildForm) return
-    const wildCompanionForms = { ...character.wildCompanionForms, [wildForm.source]: reference }
-    const row = getCalculatedCompanionRoster(calculation, {
-      ...character,
-      wildCompanionForms,
-    }).managed.find((row) => row.id === companion?.id)
-    if (row?.kind !== 'reference' || !row.creature) return
-    setWildSelection({ reference })
-    setResetReference(false)
-    loadEarnedOverrides(row.overrides)
+    if (!wildForm || !companion) return
+    const original = getWildCompanionFormId(wildForm.reference)
+    const current = getWildCompanionFormId(
+      wildSelection ? wildSelection.reference : wildForm.reference,
+    )
+    const next = getWildCompanionFormId(reference)
+    if (current === next) return
+    try {
+      const { row } = resolveWildCompanionChange(
+        calculation,
+        character,
+        companion.id,
+        wildForm.source,
+        reference,
+      )
+      wildDrafts.current.set(current, { overrides: buildEarnedOverrides(), reset: resetReference })
+      const draft = wildDrafts.current.get(next)
+      setWildSelection(next === original ? undefined : { reference })
+      setResetReference(draft?.reset ?? false)
+      loadEarnedOverrides(draft ? draft.overrides : row.overrides)
+    } catch (failure) {
+      setError({
+        message: failure instanceof Error ? failure.message : 'This form is unavailable.',
+      })
+    }
   }
 
   function resetEarnedStats() {
@@ -920,19 +947,7 @@ function CompanionSetupForm({
         next?.statistics,
       ),
     )
-    setEarnedRuleEdits(
-      Object.fromEntries(
-        allRuleSections.map((section) => [section, next?.rules?.[section]?.edits]),
-      ),
-    )
-    setRuleDrafts(
-      Object.fromEntries(
-        allRuleSections.map((section) => [
-          section,
-          (next?.rules?.[section]?.added ?? []).map(createCompanionRuleDraft),
-        ]),
-      ),
-    )
+    loadRuleDrafts(next?.rules)
   }
 
   function editPresetRule(
@@ -1639,10 +1654,21 @@ function CompanionSetupForm({
                             return
                           }
                           clearFieldError(`${id}-spell-form`)
+                          const quantity = spellSetup?.quantity
+                          const nextSetup =
+                            route?.kind === 'createUndead' && spellSetup && quantity !== undefined
+                              ? {
+                                  ...spellSetup,
+                                  quantity: Math.min(
+                                    quantity,
+                                    getCompanionFormLimit(route, spellSetup, item),
+                                  ),
+                                }
+                              : spellSetup
                           selectBase(
                             undefined,
                             { name: item.name, source: item.source },
-                            spellSetup,
+                            nextSetup,
                             snapshot,
                           )
                         }}

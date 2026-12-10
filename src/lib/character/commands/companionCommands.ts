@@ -25,10 +25,10 @@ import {
   getVestigeSemblanceRow,
   getWildFamiliarSetup,
   type RosterCompanion,
+  resolveWildCompanionChange,
   updateCompanionCover,
   updateCompanionDetails,
 } from '../companionDetails'
-import { clearChoiceCompanionFields } from '../companionIdentity'
 import { isRegisteredCompanionSelection } from '../companionSelections'
 import {
   captureCompanionSnapshot,
@@ -39,7 +39,6 @@ import {
 } from '../companionSpellSheets'
 import { getFamiliarBenefits, getFamiliarCastingChoices } from '../familiarCompanionRules'
 import { getOptionalPoolSelectionHandle } from '../optionalClassPoolSelections'
-import { setWildCompanionForm } from '../wildCompanion'
 import {
   applyClassChoiceSelectionWithGrantsCommand,
   retainSavedFeatureOptionsCommand,
@@ -258,18 +257,13 @@ export function saveCompanionCommand(
     if (draft.wildForm) {
       if (row.kind !== 'reference' || !row.wildForm)
         throw new RangeError('This companion does not have a Wild Companion form.')
-      const wildCompanionForms = setWildCompanionForm(
+      const { row: candidate, wildCompanionForms } = resolveWildCompanionChange(
+        calculation,
         character,
-        calculation.lookups.primary.classChoiceFeatureCatalogs,
+        row.id,
         row.wildForm.source,
         draft.wildForm.reference,
       )
-      const candidate = getCalculatedCompanionRoster(calculation, {
-        ...character,
-        wildCompanionForms,
-      }).managed.find((item) => item.id === row.id && item.kind === 'reference')
-      if (!candidate || candidate.kind !== 'reference')
-        throw new RangeError('The Wild Companion form is unavailable.')
       target = candidate
       if (JSON.stringify(wildCompanionForms) !== JSON.stringify(character.wildCompanionForms))
         characterPatch.wildCompanionForms = wildCompanionForms
@@ -440,12 +434,5 @@ export function removeCompanionCommand(
     )
   )
     throw new RangeError('This class companion selection could not be cleared.')
-  return {
-    ...result,
-    kind: 'choice',
-    characterPatch: {
-      ...result.characterPatch,
-      ...clearChoiceCompanionFields(character, original.selection),
-    },
-  }
+  return { ...result, kind: 'choice' }
 }

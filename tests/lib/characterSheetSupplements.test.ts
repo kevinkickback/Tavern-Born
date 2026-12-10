@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
-import { decodePDFRawStream, PDFArray, PDFDocument, PDFName, PDFRawStream } from '@cantoo/pdf-lib'
+import {
+  decodePDFRawStream,
+  PDFArray,
+  PDFDocument,
+  PDFName,
+  PDFRawStream,
+  PDFTextField,
+} from '@cantoo/pdf-lib'
 import { describe, expect, test } from 'vitest'
 import { createEmptyCharacter } from '@/lib/character/createCharacter'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
@@ -107,6 +114,62 @@ describe('Tavern Born PDF supplements', () => {
     }
   })
 
+  test('prints trait and action spellcasting without replacing an attack slot', async () => {
+    const vm = blank()
+    vm.companions = [
+      {
+        name: 'Abjurer',
+        currentHp: 0,
+        creature: {
+          name: 'Abjurer Wizard',
+          source: 'MPMM',
+          hp: { average: 30 },
+          traitHeader: ['The abjurer begins with a ward.'],
+          actionHeader: ['The ward can be used once per turn.'],
+          action: [{ name: 'Staff', entries: ['The staff deals bludgeoning damage.'] }],
+          spellcasting: [
+            { name: 'Cantrips', will: ['{@spell mage hand|PHB}'] },
+            {
+              name: 'Battle Magic',
+              displayAs: 'action',
+              daily: { '1': ['{@spell banishment|PHB}'] },
+              footerEntries: [`${'Arcane note. '.repeat(250)}WARD ENDS`],
+            },
+          ],
+        },
+      },
+    ]
+    for (const template of ['2014-custom', '2024-official'] as const) {
+      const pdf = await PDFDocument.load(
+        await generateTestCharacterSheet(vm, template, { text: { overflow: 'notes' } }),
+      )
+      const form = pdf.getForm()
+      const fields = form
+        .getFields()
+        .filter((field): field is PDFTextField => field instanceof PDFTextField)
+      const isNotes = (field: PDFTextField) => field.getName().includes('ASnotes.Notes.')
+      const notes = fields.filter(isNotes)
+      const sheet = fields.filter((field) => !isNotes(field))
+      const content = (group: readonly PDFTextField[]) =>
+        group
+          .map((field) => field.getText())
+          .join(' ')
+          .replace(/\s+/g, ' ')
+      expect(content(sheet).match(/Mage Hand/gi)).toHaveLength(1)
+      expect(content(sheet)).toContain('The ward can be used once per turn.')
+      expect(content(notes).match(/Banishment/gi)).toHaveLength(1)
+      expect(content(notes)).toContain('WARD ENDS')
+      if (template === '2014-custom') {
+        expect(
+          form.getDropdown('P4.AScomp.Comp.Use.Attack.1.Weapon Selection').getSelected(),
+        ).toEqual(['Staff'])
+        expect(form.getTextField('P4.AScomp.Comp.Use.HP.Current').getText()).toBe('0')
+      } else {
+        expect(form.getTextField('Companion1__current hit points').getText()).toBe('0')
+      }
+    }
+  }, 30_000)
+
   test('fills every companion and preserves long descriptions on shared notes', async () => {
     const vm = blank()
     vm.companions = [
@@ -170,7 +233,7 @@ describe('Tavern Born PDF supplements', () => {
     expect(form.getCheckBox('Companion1__irv.2.7.1').isChecked()).toBe(true)
     expect(form.getCheckBox('Companion1__Check Box2').isChecked()).toBe(true)
     expect(form.getTextField('Companion1__Attacks.0.2.1.2.0').getText()).toBe('+4')
-    expect(form.getTextField('Companion1__current hit points').getText()).toBeUndefined()
+    expect(form.getTextField('Companion1__current hit points').getText()).toBe('11')
     expect(form.getTextField('Companion2__stat.0').getText()).toBeUndefined()
     // Positional contracts: score circle, large modifier box, header and damage cell.
     for (const [name, x, y] of [

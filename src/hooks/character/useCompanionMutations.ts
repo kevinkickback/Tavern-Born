@@ -1,12 +1,12 @@
 import { useCommitClassChoice } from '@/hooks/character/useCommitClassChoice'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
+import { captureSavedCompanionSubject } from '@/lib/character/characterCompanionSnapshot'
 import { hasCurrentCharacterSourceContext } from '@/lib/character/characterSourceContext'
 import {
   removeCompanionCommand,
   saveCompanionCommand,
 } from '@/lib/character/commands/companionCommands'
 import { setWildCompanionForm } from '@/lib/character/wildCompanion'
-import { captureSavedCompanionSubject } from '@/lib/pdf/characterCompanionSnapshot'
 import type { CompanionCreatureReference } from '@/lib/schema/customCompanionSchema'
 import { useCharacterEditingStore } from '@/store/characterEditingContext'
 import { useCharacterStore, validateCharacterData } from '@/store/characterStore'

@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react'
 import { SelectionModal } from '@/components/modals/SelectionModal'
 import { Button } from '@/components/ui/button'
-import { getTotalCharacterLevel } from '@/lib/characterUtils'
 import {
   canCaptureSavedCompanionSubject,
   captureSavedCompanionSubject,
-} from '@/lib/pdf/characterCompanionSnapshot'
+} from '@/lib/character/characterCompanionSnapshot'
+import { getTotalCharacterLevel } from '@/lib/characterUtils'
 import type { CompanionSnapshot } from '@/lib/schema/customCompanionSchema'
 import { useCharacterStore } from '@/store/characterStore'
 import { toast } from '@/store/notificationToast'

@@ -2,7 +2,7 @@ import type { CompanionPresetId } from '@/lib/schema/companionPresetIds'
 import { CUSTOM_COMPANION_SIZES } from '@/lib/schema/customCompanionSchema'
 import type { Creature5e } from '@/types/5etools'
 import type { CharacterCustomCompanion, OriginSystem } from '@/types/character'
-import presetData from './companionPresetCreatures.json'
+import presetData from './companionPresetData'
 
 // Tavern Born adapts the Wizards of the Coast SRD 5.1 and 5.2.1 stat blocks
 // under CC BY 4.0. See resources/srd/THIRD_PARTY_NOTICES.md for the original sources.
@@ -23,8 +23,8 @@ export function getCompanionPreset(id: CompanionPresetId) {
   }
 }
 
-export function getCompanionPresetOptions(edition: OriginSystem) {
-  return (Object.keys(creatures) as CompanionPresetId[])
-    .filter((id) => id.startsWith(`${edition}:`))
-    .map(getCompanionPreset)
+export function getCompanionPresetIds(edition: OriginSystem) {
+  return (Object.keys(creatures) as CompanionPresetId[]).filter((id) =>
+    id.startsWith(`${edition}:`),
+  )
 }

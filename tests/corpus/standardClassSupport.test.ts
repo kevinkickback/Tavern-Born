@@ -14,6 +14,7 @@ import { getWarlockPatronConfigurations } from '@/lib/5etools/warlockPatronConfi
 import { deriveWeaponActions } from '@/lib/calculations/actions'
 import { createCharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getCharacterClassResources } from '@/lib/calculations/classResources'
+import { captureSavedCompanionSubject } from '@/lib/character/characterCompanionSnapshot'
 import { buildClassChoiceFeatureCatalogs } from '@/lib/character/classChoiceFeatureCatalogs'
 import { applyClassChoiceSelectionWithGrantsCommand } from '@/lib/character/commands/classChoiceCommands'
 import { applyClassProgressionUpdate } from '@/lib/character/commands/classCommands'
@@ -30,8 +31,10 @@ import { setOptionalClassAdoptionCommand } from '@/lib/character/commands/option
 import {
   getCalculatedCompanionRoster,
   getCharacterCompanionRoster,
+  getCompanionExportCandidates,
 } from '@/lib/character/companionDetails'
 import {
+  captureCompanionSnapshot,
   getCompanionFormLimit,
   getCompanionSpellSheetRoutes,
   resolveSpellCompanionSheet,
@@ -46,7 +49,6 @@ import {
 } from '@/lib/character/summonCompanionForms'
 import { getReanimatedCompanionChoices } from '@/lib/character/tceCompanions'
 import { getWildCompanionReferences, setWildCompanionForm } from '@/lib/character/wildCompanion'
-import { captureSavedCompanionSubject } from '@/lib/pdf/characterCompanionSnapshot'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { buildCompanionSheetData } from '@/lib/pdf/companionSheet'
 import { getOfficial2014SectionText } from '@/lib/pdf/official2014Text'
@@ -225,7 +227,9 @@ test.skipIf(!hasCatalog)(
         roster.managed.find(({ name }) => name === 'Wild Companion (Octopus)'),
       ),
     ).toBe('octopus')
-    expect(roster.printable.some(({ name }) => name.startsWith('Wild Companion'))).toBe(false)
+    expect(
+      getCompanionExportCandidates(roster).some(({ name }) => name.startsWith('Wild Companion')),
+    ).toBe(false)
     expect(setWildCompanionForm(reopened.data, withoutForm, 'TCE', undefined)).toBeUndefined()
 
     const context = createCharacterCalculationContext(reopened.data, primary)
@@ -249,7 +253,9 @@ test.skipIf(!hasCatalog)(
     const saved = characterPersistenceSchema.parse({ ...reopened.data, ...edited.characterPatch })
     const makeRoster = (character: typeof saved) =>
       getCharacterCompanionRoster(character, catalogs.classes ?? [], catalogs)
-    expect(makeRoster(saved).printable.find(({ id }) => id === reference.id)).toMatchObject({
+    expect(
+      getCompanionExportCandidates(makeRoster(saved)).find(({ id }) => id === reference.id),
+    ).toMatchObject({
       name: 'Ink Spot',
       notes: 'Companion notes',
       overrides: { armorClass: 18, statistics: { currentHp: 0 } },
@@ -458,14 +464,14 @@ test.skipIf(!hasCatalog)(
       draft: { kind: 'manual', record: skeleton },
     })
     const reopened = characterPersistenceSchema.parse({ ...actor, ...saved.characterPatch })
-    const roster = getCalculatedCompanionRoster(
-      createCharacterCalculationContext(reopened, primary, raw),
-      reopened,
-    )
+    const alternateContext = createCharacterCalculationContext(reopened, primary, raw)
+    const roster = getCalculatedCompanionRoster(alternateContext)
     const base = roster.managed.find(({ name }) => name === 'Bones')!
     expect(base.creature).toMatchObject({ type: 'undead', hp: { average: 23 }, resist: ['fire'] })
     expect(base.creature?.action?.length).toBeGreaterThan(0)
-    const empowered = roster.printable.find((row) => 'referenceOf' in row)!
+    const empowered = getCompanionExportCandidates(roster, alternateContext).find(
+      (row) => 'referenceOf' in row,
+    )!
     expect(empowered.creature).toMatchObject({
       type: 'undead',
       hp: { average: 23 },
@@ -567,6 +573,118 @@ test.skipIf(!hasCatalog)(
         defenses: expect.objectContaining({ resist: ['fire'] }),
       }),
     ])
+  },
+  30_000,
+)
+
+test.skipIf(!hasCatalog).each(['2014', '2024'] as const)(
+  '%s Wizard retains ritual setup and suspends unprepared non-ritual companions',
+  async (edition) => {
+    const { data, primary, raw, sources } = await loadStandardCatalog(edition, ['FRAiF'])
+    const source = edition === '2014' ? 'PHB' : 'XPHB'
+    const wizard = { name: 'Wizard', source, levels: 13 }
+    const spell = { name: 'Simulacrum', source }
+    const profileId = `class:Wizard|${source}`
+    const actor = authorManagedClassSpellFixture(
+      makeCharacterFixture({
+        originSystem: edition,
+        allowedSources: sources,
+        raceSource: source,
+        classProgression: [wizard],
+      }),
+      {
+        data,
+        spells: data.spells,
+        context: { catalogs: primary.classChoiceFeatureCatalogs, spellsByKey: primary.spellsByKey },
+        lookups: primary,
+      },
+      [
+        {
+          owner: wizard,
+          domain: 'class-spellbook',
+          gain: 1,
+          targets: [{ name: 'Find Familiar', source }],
+        },
+        ...(edition === '2014'
+          ? [
+              {
+                owner: wizard,
+                domain: 'class-spellbook' as const,
+                gain: 11,
+                targets: [{ name: 'Create Homunculus', source: 'XGE' }],
+              },
+            ]
+          : []),
+        { owner: wizard, domain: 'class-spellbook', gain: 13, targets: [spell] },
+      ],
+    )
+    const calculate = (current: typeof actor) =>
+      createCharacterCalculationContext(current, primary, raw)
+    const names = (current: typeof actor) =>
+      getCompanionSpellSheetRoutes(calculate(current)).map(({ kind }) => kind)
+    const setPrepared = (current: typeof actor, prepare: boolean) => {
+      const choice = current.managedClassSpellChoices?.find(
+        ({ target }) => target.name === spell.name && target.source === spell.source,
+      )
+      if (!choice) throw new Error('Expected the learned spell choice.')
+      const calculation = calculate(current)
+      const result = setManagedClassSpellChoiceCommand(
+        current,
+        current.provenance,
+        {
+          slot: choice.slot,
+          expected: choice,
+          target: spell,
+          policy: choice.policy,
+          prepare,
+        },
+        {
+          ...calculation.classChoices.spellContext,
+          abilityScores: calculation.abilityScores.total,
+        },
+      )
+      return characterPersistenceSchema.parse(applyCharacterCommandResult(current, result))
+    }
+    expect(names(actor)).toContain('familiar')
+    expect(names(actor)).not.toContain('simulacrum')
+    expect(names(actor)).not.toContain('homunculus')
+    const prepared = setPrepared(actor, true)
+    const subject =
+      edition === '2024' ? { name: 'Manshoon', source: 'FRAiF' } : { name: 'Owl', source: 'MM' }
+    const creature = primary.classChoiceFeatureCatalogs.creatures?.find(
+      (entry) => entry.name === subject.name && entry.source === subject.source,
+    )
+    if (!creature) throw new Error(`Expected exact Simulacrum subject ${subject.name}`)
+    const snapshot = captureCompanionSnapshot(creature)
+    if (edition === '2024')
+      expect(JSON.stringify(snapshot?.spellcasting)).toMatch(/\{@spell simulacrum\|XPHB}/i)
+    const record: CharacterCustomCompanion = {
+      id: 'af4d1eec-9445-43ca-8235-8379a54a0d9e',
+      name: 'Frost',
+      companionType: 'follower',
+      size: 'M',
+      bestiary: subject,
+      snapshot,
+      spellSetup: { spell, profileId, level: 7 },
+    }
+    const saved = saveCompanionCommand(prepared, calculate(prepared), {
+      draft: { kind: 'manual', record },
+    })
+    const reopened = characterPersistenceSchema.parse({ ...prepared, ...saved.characterPatch })
+    const view = (current: typeof actor) => createCharacterSheetViewModel(current, raw, primary)
+    expect(view(reopened).companions[0].creature?.type).toBe('construct')
+    if (edition === '2024') {
+      const casting = JSON.stringify(view(reopened).companions[0].creature?.spellcasting)
+      expect(casting).not.toMatch(/\{@spell simulacrum\b/i)
+      expect(casting).toMatch(/\{@spell /i)
+    }
+    const unprepared = characterPersistenceSchema.parse(setPrepared(reopened, false))
+    expect(unprepared.customCompanions?.[0].snapshot).toEqual(snapshot)
+    expect(view(unprepared).unavailableCompanions).toContain('Frost')
+    expect(view(unprepared).companions).toEqual([])
+    expect(view(setPrepared(unprepared, true)).companions.map(({ name }) => name)).toContain(
+      'Frost',
+    )
   },
   30_000,
 )
@@ -1423,7 +1541,10 @@ test.skipIf(!hasCatalog)(
       ...reopened,
       classProgression: [{ ...reopened.classProgression[0], levels: 13 }],
     }
-    expect(getCalculatedCompanionRoster(context(lowered)).printable).toHaveLength(1)
+    const loweredContext = context(lowered)
+    expect(
+      getCompanionExportCandidates(getCalculatedCompanionRoster(loweredContext), loweredContext),
+    ).toHaveLength(1)
     expect(lowered.companionDetails?.[base.id]?.semblanceForm).toBe('Demon')
   },
   60_000,
@@ -1639,7 +1760,7 @@ test.skipIf(!hasCatalog).each(['2014', '2024'] as const)(
             creature: undefined,
           },
         ])
-        expect(ambiguous.printable).toEqual([])
+        expect(getCompanionExportCandidates(ambiguous)).toEqual([])
         expect(projected).toMatchObject({ maxHp: '107', armorClass: '17', hitDice: '20d8' })
         const veteran = actor(name, subclass, 15)
         veteran.companionDetails = {

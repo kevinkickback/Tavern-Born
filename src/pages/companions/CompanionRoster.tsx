@@ -4,6 +4,7 @@ import { getCompanionOrigin } from '@/components/character/companionOrigin'
 import { useCompanionMutations } from '@/hooks/character/useCompanionMutations'
 import type { CharacterCalculationContext } from '@/lib/calculations/characterCalculationContext'
 import { getSpellNameKey } from '@/lib/calculations/spellIdentity'
+import { canCaptureSavedCompanionSubject } from '@/lib/character/characterCompanionSnapshot'
 import { canRemoveCompanion } from '@/lib/character/commands/companionCommands'
 import {
   canEmpowerFamiliar,
@@ -19,7 +20,6 @@ import {
   hasCompanionSpellForm,
 } from '@/lib/character/companionSpellSheets'
 import { COMPANION_CONTENT_SETTINGS_PATH } from '@/lib/navigation/companionNavigation'
-import { canCaptureSavedCompanionSubject } from '@/lib/pdf/characterCompanionSnapshot'
 import { COMPANION_PLACEHOLDER_COVER } from '@/lib/schema/companionCoverIds'
 import { useCharacterStore } from '@/store/characterStore'
 import { useGameDataStore } from '@/store/gameDataStore'

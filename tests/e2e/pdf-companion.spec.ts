@@ -2259,7 +2259,7 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
         classCastingSources: parsed.classCastingSources,
       })
     })
-  const spellNames = ['Find Familiar', 'Simulacrum', 'Summon Beast', 'Summon Fey']
+  const spellNames = ['Find Familiar', 'Simulacrum', 'Summon Beast', 'Summon Fey', 'Create Undead']
   const spells = parseSpells(
     [
       ...read('spells/spells-xphb.json').spell.filter(({ name }: Spell5e) =>
@@ -2281,7 +2281,7 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
       ),
       creatures: [
         ...read('bestiary/bestiary-xmm.json').monster.filter(({ name }: Creature5e) =>
-          ['Octopus', 'Owl'].includes(name),
+          ['Octopus', 'Owl', 'Ghoul', 'Wight'].includes(name),
         ),
         ...read('bestiary/bestiary-xphb.json').monster.filter(
           ({ name }: Creature5e) => name === 'Bestial Spirit',
@@ -2339,6 +2339,12 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
         domain: 'class-spellbook',
         gain: 13,
         targets: [{ name: 'Simulacrum', source: 'XPHB', prepare: true }],
+      },
+      {
+        owner: wizard,
+        domain: 'class-spellbook',
+        gain: 11,
+        targets: [{ name: 'Create Undead', source: 'XPHB', prepare: true }],
       },
     ],
     [{ profileId: 'class:Druid|XPHB', reference: 'Summon Beast|XPHB' }],
@@ -2421,7 +2427,7 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   await expect(
     firstRosterActions
       .nth(1)
-      .getByRole('button', { name: 'Add companion from Find Familiar', exact: true }),
+      .getByRole('button', { name: 'Add companion from Create Undead', exact: true }),
   ).toBeVisible()
   await expect(familiarCard).toHaveCSS('border-top-style', 'dashed')
   await expect(familiarCard.locator('img')).toHaveAttribute('src', /placeholder\.webp$/)
@@ -2495,6 +2501,32 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   )
   await familiarWizard.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(familiarCard).toBeFocused()
+  await spellRoster
+    .getByRole('button', { name: 'Add companion from Create Undead', exact: true })
+    .click()
+  const creationWizard = page.getByRole('dialog', { name: 'Add companion', exact: true })
+  await creationWizard.getByRole('combobox', { name: 'Spell level for sheet' }).click()
+  await page.getByRole('option', { name: '8', exact: true }).click()
+  const bestiary = page.getByRole('dialog', { name: 'Choose from Bestiary' })
+  await creationWizard.getByRole('button', { name: 'Choose creature form' }).click()
+  await bestiary.getByRole('button', { name: 'Ghoul XMM', exact: true }).click()
+  await bestiary.getByRole('button', { name: 'Confirm', exact: true }).click()
+  const quantity = creationWizard.getByRole('combobox', { name: 'Creatures represented' })
+  await quantity.click()
+  await page.getByRole('option', { name: '5', exact: true }).click()
+  await creationWizard.getByRole('button', { name: 'Ghoul · XMM' }).click()
+  await bestiary.getByRole('button', { name: 'Wight XMM', exact: true }).click()
+  await bestiary.getByRole('button', { name: 'Confirm', exact: true }).click()
+  await expect(quantity).toHaveText('2')
+  await expect(
+    creationWizard.getByRole('region', { name: 'Details preview', exact: true }),
+  ).toContainText(/Wight/i)
+  await creationWizard
+    .getByRole('textbox', { name: 'Name', exact: true })
+    .fill('Undead detail check')
+  await creationWizard.getByRole('button', { name: 'Next', exact: true }).click()
+  await expect(creationWizard.getByRole('spinbutton', { name: 'Armor Class' })).toBeVisible()
+  await creationWizard.getByRole('button', { name: 'Cancel', exact: true }).click()
   await page.getByRole('button', { name: 'Wild Companion · Owl' }).click()
   const wildPicker = page.getByRole('dialog', { name: 'Choose Wild Companion form' })
   await wildPicker.getByRole('button', { name: 'Octopus · XMM' }).click()
@@ -2504,6 +2536,29 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
     .getByRole('button', { name: 'Edit Wild Companion (Octopus)', exact: true })
     .press('Enter')
   const wildEditor = page.getByRole('dialog')
+  const wildNext = wildEditor.getByRole('button', { name: 'Next', exact: true })
+  const wildBack = wildEditor.getByRole('button', { name: 'Back', exact: true })
+  const wildArmor = wildEditor.getByRole('spinbutton', { name: 'Armor Class', exact: true })
+  const chooseWild = async (name: string) => {
+    await wildEditor.getByRole('button', { name: 'Wild Companion form', exact: true }).click()
+    await page.getByRole('option', { name, exact: true }).click()
+  }
+  await wildNext.click()
+  await wildArmor.fill('19')
+  await wildBack.click()
+  await chooseWild('Octopus · XMM')
+  await wildNext.click()
+  await expect(wildArmor).toHaveValue('19')
+  await wildBack.click()
+  await chooseWild('Owl (bundled)')
+  await chooseWild('Octopus · XMM')
+  await wildNext.click()
+  await expect(wildArmor).toHaveValue('19')
+  await wildEditor.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.getByRole('button', { name: 'Edit Wild Companion (Octopus)', exact: true }).click()
+  await wildNext.click()
+  await expect(wildArmor).not.toHaveValue('19')
+  await wildBack.click()
   await wildEditor.getByRole('textbox', { name: 'Name', exact: true }).fill('Ink Spot')
   await wildEditor.getByText('Battle Familiar PDF presentation', { exact: true }).click()
   await wildEditor.getByRole('combobox', { name: 'Battle Familiar source', exact: true }).click()

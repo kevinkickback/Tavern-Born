@@ -1,5 +1,10 @@
+import { getCreatureSpellcastingRules } from '@/lib/5etools/creatureStatBlock'
 import type { AbilityName } from '@/lib/calculations/abilityScores'
 import { getNormalizedItemTraits } from '@/lib/calculations/itemClassification'
+import {
+  describeActionMechanics,
+  withoutTerminalPunctuation,
+} from '@/lib/character/characterCombatProjection'
 import { companionGearEntries } from '@/lib/character/manualCompanionStats'
 import { renderEntriesToText } from '@/lib/entryText'
 import { CHARACTER_SHEET_CAPACITIES } from '@/lib/pdf/characterSheetCapacities'
@@ -79,62 +84,13 @@ function limitMpmbCardDescription(description: string): string {
   return `${description.slice(0, MPMB_CARD_DESCRIPTION_LIMIT - 1).trimEnd()}…`
 }
 
-function titleCase(value: string): string {
-  return value.replace(/^\p{L}/u, (letter) => letter.toUpperCase())
-}
-
-function formatActionDamage(action: CharacterAction): string {
-  return (action.damage ?? [])
-    .map((damage) => {
-      const amount = [
-        damage.dice,
-        damage.bonus === 0
-          ? undefined
-          : damage.dice
-            ? formatViewModelModifier(damage.bonus)
-            : String(damage.bonus),
-      ]
-        .filter(Boolean)
-        .join(' ')
-      return [amount, damage.damageType].filter(Boolean).join(' ')
-    })
-    .filter(Boolean)
-    .join(', ')
-}
-
-function withoutTerminalPunctuation(value: string): string {
-  return value.trim().replace(/[.,;:]+$/u, '')
-}
-
 function truncateActionEntry(value: string): string {
   if (value.length <= ACTION_FIELD_MAX_LENGTH) return value
   return `${value.slice(0, ACTION_FIELD_MAX_LENGTH - 3).trimEnd()}...`
 }
 
-export function getSheetActionDetails(
-  action: CharacterAction,
-  formatAttack = formatViewModelModifier,
-) {
-  return [
-    action.attackBonus != null ? `${formatAttack(action.attackBonus)} to hit` : undefined,
-    action.attackDisadvantage,
-    action.save
-      ? `DC ${action.save.dc}${action.save.ability ? ` ${titleCase(action.save.ability)}` : ''}`
-      : undefined,
-    action.range,
-    formatActionDamage(action) || undefined,
-    action.resourceCost
-      ? `${action.resourceCost.amount} ${action.resourceCost.resourceId}`
-      : undefined,
-    action.recharge?.rest ? `${titleCase(action.recharge.rest)} rest` : undefined,
-    action.recharge?.note,
-  ]
-    .filter((detail): detail is string => Boolean(detail))
-    .map(withoutTerminalPunctuation)
-}
-
 export function formatActionEntry(action: CharacterAction, fullText = false): string {
-  const mechanics = getSheetActionDetails(action)
+  const mechanics = describeActionMechanics(action)
   const description = action.description ? withoutTerminalPunctuation(action.description) : ''
   const core = mechanics.length > 0 ? `${action.name}: ${mechanics.join('; ')}` : action.name
   if (fullText) return description ? `${core}: ${description}` : core
@@ -199,6 +155,11 @@ export function mapCompanionSheet2014(
   } = getCompanionSheetValues(viewModel, companion)
   const referenceLabel = getCompanionReferenceLabel(companion)
   const gear = companionGearEntries(companionCreature)
+  const actionIntro = companionStat?.sections.find(({ id }) => id === 'actions')?.intro ?? []
+  const extraActionRules = getCreatureSpellcastingRules(companionCreature?.spellcasting)
+    .filter(({ field }) => field === 'action')
+    .map(({ name, entries }) => ({ type: 'item', name, entries }))
+  const actionRules = renderEntriesToText([...actionIntro, ...extraActionRules])
   const textFields: Record<string, string> = {
     'P4.AScomp.Comp.Desc.Name': companion?.name ?? '',
     'P4.AScomp.Comp.Desc.Size': companionSummary?.sizes[0] ?? '',
@@ -214,14 +175,20 @@ export function mapCompanionSheet2014(
         : (companionStat?.proficiencyBonus ?? ''),
     'P4.AScomp.Comp.Use.Senses':
       companionStat?.details.find((line) => line.label === 'Senses')?.value ?? '',
-    'P4.AScomp.Comp.Use.Features':
-      companionStat?.sections
+    'P4.AScomp.Comp.Use.Features': [
+      ...(actionRules ? [`Actions\n${actionRules}`] : []),
+      ...(companionStat?.sections
         .filter((section) => section.id !== 'traits' && section.id !== 'actions')
-        .map((section) => `${section.title}\n${renderEntriesToText(section.entries)}`)
+        .map(
+          (section) =>
+            `${section.title}\n${renderEntriesToText([...section.intro, ...section.entries])}`,
+        ) ?? []),
+    ].join('\n\n'),
+    'P4.AScomp.Comp.Use.Traits':
+      companionStat?.sections
+        .filter(({ id }) => id === 'traits')
+        .map(({ intro, entries }) => renderEntriesToText([...intro, ...entries]))
         .join('\n\n') ?? '',
-    'P4.AScomp.Comp.Use.Traits': (companionCreature?.trait ?? [])
-      .map((trait) => [trait.name, renderEntriesToText(trait.entries)].filter(Boolean).join(': '))
-      .join('\n\n'),
     'P4.AScomp.Cnote.Left': companionStat
       ? [
           `${companion?.baseName ?? companion?.name} (${companion?.source ?? 'unknown source'})`,

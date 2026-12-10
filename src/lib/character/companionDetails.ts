@@ -43,7 +43,11 @@ import {
 } from './reanimatedCompanion'
 import { projectCompanionSummon } from './summonCompanionForms'
 import { getSubclassCompanions } from './tceCompanions'
-import { getWildCompanionFormId, getWildCompanionReferences } from './wildCompanion'
+import {
+  getWildCompanionFormId,
+  getWildCompanionReferences,
+  setWildCompanionForm,
+} from './wildCompanion'
 
 export function getCompanionRows(
   character: Character,
@@ -346,10 +350,13 @@ function getRosterRows(
 
 type CompanionRosterRows = ReturnType<typeof getRosterRows>
 
-export function getCharacterCompanionRoster(...args: Parameters<typeof getRosterRows>) {
-  const roster = getRosterRows(...args)
-  const calculation = args[3]
-  const exportCandidates = roster.managed.flatMap((row) => {
+export const getCharacterCompanionRoster = getRosterRows
+
+export function getCompanionExportCandidates(
+  roster: CompanionRosterRows,
+  calculation?: CharacterCalculationContext,
+) {
+  return roster.managed.flatMap((row) => {
     if (!row.creature) return []
     const setup = getBattleFamiliarSetup(row)
     const empowered = calculation && setup && getEmpoweredFamiliarRow(row, setup, calculation)
@@ -362,10 +369,6 @@ export function getCharacterCompanionRoster(...args: Parameters<typeof getRoster
       : semblance
     return alternate ? [row, alternate] : [row]
   })
-  const printable = exportCandidates.filter(
-    (row) => !('excludedFromAutomaticPdf' in row && row.excludedFromAutomaticPdf),
-  )
-  return { ...roster, printable, exportCandidates }
 }
 
 export type RosterCompanion = CompanionRosterRows['managed'][number]
@@ -577,6 +580,28 @@ export function getCalculatedCompanionRoster(
     catalogs,
     calculation,
   )
+}
+
+export function resolveWildCompanionChange(
+  calculation: CharacterCalculationContext,
+  character: Character,
+  id: string,
+  source: 'TCE' | 'XPHB',
+  reference: Parameters<typeof setWildCompanionForm>[3],
+) {
+  const wildCompanionForms = setWildCompanionForm(
+    character,
+    calculation.lookups.primary.classChoiceFeatureCatalogs,
+    source,
+    reference,
+  )
+  const row = getCalculatedCompanionRoster(calculation, {
+    ...character,
+    wildCompanionForms,
+  }).managed.find((item) => item.id === id && item.kind === 'reference')
+  if (row?.kind !== 'reference' || !row.creature)
+    throw new RangeError('The Wild Companion form is unavailable.')
+  return { row, wildCompanionForms }
 }
 
 export function updateCompanionDetails(

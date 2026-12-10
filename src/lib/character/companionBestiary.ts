@@ -7,7 +7,7 @@ import type {
 } from '@/lib/schema/customCompanionSchema'
 import type { Creature5e } from '@/types/5etools'
 import type { CharacterCustomCompanion, OriginSystem } from '@/types/character'
-import { getCompanionPreset, getCompanionPresetOptions } from './companionPresets'
+import { getCompanionPreset, getCompanionPresetIds } from './companionPresets'
 
 export function companionCreatureKey({ name, source }: CompanionCreatureReference) {
   return JSON.stringify([normalizeOwnerIdentity(name), normalizeOwnerIdentity(source)])
@@ -98,10 +98,7 @@ export function getManualCompanionStatBlockOptions(
     const id = key.slice('preset:'.length)
     if (isCompanionPresetId(id)) savedPresets.add(id)
   }
-  const bundled = new Set([
-    ...getCompanionPresetOptions(rulesBasis).map(({ id }) => id),
-    ...savedPresets,
-  ])
+  const bundled = new Set([...getCompanionPresetIds(rulesBasis), ...savedPresets])
   for (const id of bundled) {
     const { creature, sourceLabel } = getCompanionPreset(id)
     if (!savedPresets.has(id) && resolveCompanionCreature(creature, creatures)) continue
