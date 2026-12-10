@@ -48,9 +48,11 @@ import { getWildCompanionReferences, setWildCompanionForm } from '@/lib/characte
 import { captureSavedCompanionSubject } from '@/lib/pdf/characterCompanionSnapshot'
 import { createCharacterSheetViewModel } from '@/lib/pdf/characterSheetViewModel'
 import { buildCompanionSheetData } from '@/lib/pdf/companionSheet'
+import { COMPANION_COVER_IDS, COMPANION_PLACEHOLDER_COVER } from '@/lib/schema/companionCoverIds'
 import type { CompanionSpellSetup } from '@/lib/schema/customCompanionSchema'
 import { getEffectiveSources } from '@/lib/sourceCompatibility'
 import { SOURCE_PRESETS } from '@/lib/sourcePresets'
+import { getDefaultCompanionCover, getDefaultSpellCover } from '@/pages/companions/companionCovers'
 import type { CharacterCustomCompanion } from '@/types/character'
 import { characterPersistenceSchema, readSavedCharacter } from '@/types/characterSchema'
 import { makeCharacterFixture } from '../fixtures/characterFixtures'
@@ -58,6 +60,20 @@ import { authorManagedClassSpellFixture } from '../fixtures/managedClassSpellFix
 import { generateTestCharacterSheet } from '../fixtures/pdfTemplates'
 
 const hasCatalog = existsSync('data/class/class-bard.json')
+
+test('the curated gallery supplies common familiar defaults and a fallback', () => {
+  const findFamiliar = { name: 'Find Familiar', source: 'XPHB' }
+  expect(getDefaultSpellCover(findFamiliar, { name: 'Owl', source: 'XMM' })).toBe('familiar')
+  expect(getDefaultSpellCover(findFamiliar, { name: 'Pseudodragon', source: 'XMM' })).toBe(
+    'pseudodragon',
+  )
+  expect(getDefaultSpellCover(findFamiliar, { name: 'Space Guppy', source: 'BAM' })).toBe(
+    COMPANION_PLACEHOLDER_COVER,
+  )
+  for (const cover of COMPANION_COVER_IDS) {
+    expect(existsSync(`public/assets/images/companions/${cover}.webp`), cover).toBe(true)
+  }
+})
 
 test.skipIf(!hasCatalog)(
   'Reanimated Companion keeps dormant modifications through level and source recovery',
@@ -194,6 +210,11 @@ test.skipIf(!hasCatalog)(
     }
     const roster = getCharacterCompanionRoster(reopened.data, catalogs.classes ?? [], withoutForm)
     expect(roster.unavailable).toContain('Wild Companion (Octopus)')
+    expect(
+      getDefaultCompanionCover(
+        roster.managed.find(({ name }) => name === 'Wild Companion (Octopus)'),
+      ),
+    ).toBe('octopus')
     expect(roster.printable.some(({ name }) => name.startsWith('Wild Companion'))).toBe(false)
     expect(setWildCompanionForm(reopened.data, withoutForm, 'TCE', undefined)).toBeUndefined()
 

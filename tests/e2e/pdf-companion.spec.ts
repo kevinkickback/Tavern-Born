@@ -361,6 +361,10 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const coverTiles = coverLibrary.locator('.companion-cover-options > button')
   await expect(coverTiles.nth(0)).toHaveAccessibleName('Upload image')
   await expect(coverTiles.nth(1)).toHaveAccessibleName('Mystery companion')
+  const galleryNames = await coverTiles.evaluateAll((tiles) =>
+    tiles.map((tile) => tile.getAttribute('aria-label')),
+  )
+  expect(galleryNames.indexOf('Pseudodragon')).toBe(galleryNames.indexOf('Drake') + 1)
   await expect(coverPreview).toHaveCount(0)
   await expect(setup.getByRole('button', { name: /Remove cover|Use default cover/ })).toHaveCount(0)
   const typeBounds = await setup.getByRole('combobox', { name: 'Companion type' }).boundingBox()
@@ -483,7 +487,9 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const gallery = coverLibrary.locator('.companion-cover-options')
   const measureGallery = () =>
     gallery.evaluate((grid) => {
-      const tiles = [...grid.children].map((tile) => tile.getBoundingClientRect())
+      const tiles = [...grid.querySelectorAll(':scope > button')].map((tile) =>
+        tile.getBoundingClientRect(),
+      )
       const first = tiles[0]
       const nextRow = tiles.find((tile) => tile.top > first.top + 1)
       return {
@@ -600,7 +606,7 @@ test('keeps companion rosters character-specific and prints saved edits in both 
   const compactGallery = await measureGallery()
   expect(compactGallery.height).toBeGreaterThanOrEqual(compactGallery.tileHeight)
   expect(compactGallery.rowGap).toBeGreaterThanOrEqual(0)
-  const lastCover = coverLibrary.getByRole('button', { name: 'Armored guard', exact: true })
+  const lastCover = coverLibrary.getByRole('button', { name: 'Travel camp', exact: true })
   await lastCover.scrollIntoViewIfNeeded()
   await expect(lastCover).toBeInViewport()
   await coverLibrary.getByRole('button', { name: 'Adjust cover' }).click()
@@ -2249,8 +2255,8 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
           (name === 'Human' && source === 'XPHB') || (name === 'Fairy' && source === 'MPMM'),
       ),
       creatures: [
-        ...read('bestiary/bestiary-xmm.json').monster.filter(
-          ({ name }: Creature5e) => name === 'Octopus',
+        ...read('bestiary/bestiary-xmm.json').monster.filter(({ name }: Creature5e) =>
+          ['Octopus', 'Owl'].includes(name),
         ),
         ...read('bestiary/bestiary-xphb.json').monster.filter(
           ({ name }: Creature5e) => name === 'Bestial Spirit',
@@ -2413,6 +2419,40 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   await expect(familiarForm).not.toHaveAttribute('aria-invalid', 'true')
   await expect(familiarPreview).toContainText('Water Breathing')
   await expect(familiarPreview).toContainText(/swim 30 ft\./i)
+  const spiritField = familiarWizard.getByRole('combobox', { name: 'Spirit type' })
+  const [formBox, spiritBox] = await Promise.all([
+    familiarForm.boundingBox(),
+    spiritField.boundingBox(),
+  ])
+  expect(formBox?.y).toBe(spiritBox?.y)
+  expect(formBox?.width ?? 0).toBeGreaterThan(190)
+  expect(spiritBox?.width ?? 0).toBeGreaterThan(190)
+  const library = familiarWizard.getByRole('region', { name: 'Cover library' })
+  await expect(library.getByRole('button', { name: 'Octopus', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(familiarWizard.locator('[data-slot="companion-header-banner"] img')).toHaveAttribute(
+    'src',
+    /octopus\.webp$/,
+  )
+  await library.getByRole('button', { name: 'Octopus', exact: true }).click()
+  await familiarForm.press('Enter')
+  await page.getByRole('option', { name: 'Owl · XMM', exact: true }).click()
+  await expect(library.getByRole('button', { name: 'Octopus', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await library.getByRole('button', { name: 'Use default cover', exact: true }).click()
+  await expect(library.getByRole('button', { name: 'Adjust cover', exact: true })).toBeFocused()
+  await expect(library.getByRole('button', { name: 'Magical owl', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(familiarWizard.locator('[data-slot="companion-header-banner"] img')).toHaveAttribute(
+    'src',
+    /familiar\.webp$/,
+  )
   await familiarWizard.getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(familiarCard).toBeFocused()
   await page.getByRole('button', { name: 'Wild Companion · Owl' }).click()
@@ -2536,6 +2576,12 @@ test('saves a Wild Companion form and prints a frozen saved-character Simulacrum
   await setup.getByRole('textbox', { name: 'Name', exact: true }).fill('Moon Owl')
   const castingSource = setup.getByRole('combobox', { name: 'Casting source' })
   await expect(castingSource).toContainText('Summon Beast · XPHB')
+  const [nameBox, castingBox] = await Promise.all([
+    setup.getByRole('textbox', { name: 'Name', exact: true }).boundingBox(),
+    castingSource.boundingBox(),
+  ])
+  expect(nameBox?.y).toBe(castingBox?.y)
+  expect(castingBox?.width ?? 0).toBeGreaterThan(250)
   await castingSource.press('Enter')
   await expect(page.getByRole('option')).toHaveText([
     /Summon Beast · XPHB · Phantasmal Creatures/,
@@ -2920,7 +2966,9 @@ test('sets up earned modifications and links familiar source rules outside trait
   await expect(page.getByRole('button', { name: 'Save character', exact: true })).toBeDisabled()
   await page.goto('/')
   await openRoster(chainKeeper.name)
-  await roster.getByRole('button', { name: 'Ink Find Familiar', exact: true }).click()
+  const ink = roster.getByRole('button', { name: 'Ink Find Familiar', exact: true })
+  await expect(ink.locator('img')).toHaveAttribute('src', /octopus\.webp$/)
+  await ink.click()
   const sheet = page.getByRole('article', { name: 'Companion sheet' })
   await expect(sheet).toContainText('Water Breathing')
   await expect(sheet).toContainText('Ink tracks messages in a shell.')

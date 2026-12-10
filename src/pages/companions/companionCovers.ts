@@ -1,29 +1,62 @@
 import { getBundledFileUrl } from '@/lib/assetUrls'
 import type { RosterCompanion } from '@/lib/character/companionDetails'
+import { companionSpellBondKind } from '@/lib/character/companionSpellSheets'
 import {
+  COMPANION_COVER_IDS,
   COMPANION_COVER_IMAGE_PREFIX,
   COMPANION_PLACEHOLDER_COVER,
   type CompanionCover,
   type CompanionCoverAssignment,
   type CompanionCoverId,
 } from '@/lib/schema/companionCoverIds'
+import type { CompanionCreatureReference } from '@/lib/schema/customCompanionSchema'
 import type { PortraitTransform } from '@/types/character'
 
 export const COMPANION_COVER_LABELS: Record<CompanionCoverId, string> = {
   placeholder: 'Mystery companion',
-  horse: 'Horse',
-  familiar: 'Magical owl',
-  dog: 'Dog',
-  human: 'Traveler',
-  land: 'Primal wolf',
-  air: 'Primal hawk',
-  sea: 'Primal otter',
-  drake: 'Drake',
-  defender: 'Steel defender',
-  trail: 'Travel camp',
   cat: 'Cat',
+  'sphinx-of-wonder': 'Sphinx of wonder',
+  dog: 'Dog',
+  land: 'Primal wolf',
+  'hound-of-ill-omen': 'Hound of ill omen',
+  drake: 'Drake',
+  pseudodragon: 'Pseudodragon',
+  air: 'Primal hawk',
+  familiar: 'Magical owl',
   raven: 'Raven',
+  bat: 'Bat',
+  horse: 'Horse',
+  bear: 'Bear',
+  boar: 'Boar',
+  rat: 'Rat',
+  weasel: 'Weasel',
+  crab: 'Crab',
+  frog: 'Frog',
+  lizard: 'Lizard',
+  snake: 'Venomous snake',
+  spider: 'Spider',
+  'slaad-tadpole': 'Slaad tadpole',
+  sea: 'Primal otter',
+  octopus: 'Octopus',
+  piranha: 'Piranha',
+  seahorse: 'Seahorse',
+  human: 'Traveler',
   guard: 'Armored guard',
+  defender: 'Steel defender',
+  homunculus: 'Homunculus servant',
+  'reanimated-companion': 'Reanimated companion',
+  'dancing-item': 'Dancing item',
+  sprite: 'Sprite',
+  'wildfire-spirit': 'Wildfire spirit',
+  imp: 'Imp',
+  quasit: 'Quasit',
+  'vestige-celestial': 'Celestial vestige',
+  'vestige-fiend': 'Fiend vestige',
+  'vestige-undead': 'Undead vestige',
+  skeleton: 'Skeleton',
+  zombie: 'Zombie',
+  specter: 'Specter',
+  trail: 'Travel camp',
 }
 
 export const DEFAULT_COMPANION_COVER_TRANSFORM: PortraitTransform = {
@@ -45,39 +78,102 @@ export function readCompanionCoverAssignment(assignment?: CompanionCoverAssignme
   return typeof assignment === 'object' ? assignment : { cover: assignment, transform: undefined }
 }
 
-const primalCovers = new Map<string, CompanionCoverId>([
-  ['Beast of the Land', 'land'],
-  ['Beast of the Sky', 'air'],
-  ['Beast of the Sea', 'sea'],
+const creatureCovers: Partial<Record<string, CompanionCoverId>> = {
+  'beast-of-the-land': 'land',
+  'beast-of-the-sea': 'sea',
+  'beast-of-the-sky': 'air',
+  'awakened-rat': 'rat',
+  'bird-of-prey': 'air',
+  'blood-hawk': 'air',
+  'chimeric-cat': 'cat',
+  'chimeric-rat': 'rat',
+  'chimeric-weasel': 'weasel',
+  courser: 'horse',
+  crow: 'raven',
+  frenzy: 'piranha',
+  hawk: 'air',
+  mastiff: 'dog',
+  onyx: 'cat',
+  otter: 'sea',
+  owl: 'familiar',
+  'poisonous-snake': 'snake',
+  pony: 'horse',
+  quipper: 'piranha',
+  'riding-horse': 'horse',
+  'sea-horse': 'seahorse',
+  'sea-otter': 'sea',
+  toad: 'frog',
+  'venomous-snake': 'snake',
+  'wild-dog': 'dog',
+  wolf: 'land',
+}
+
+const grantedCovers: Partial<Record<string, CompanionCoverId>> = {
+  'Dancing Item|TCE': 'dancing-item',
+  'Drake Companion|FTD': 'drake',
+  'Homunculus Servant|TCE': 'homunculus',
+  'Hound of Ill Omen|XGE': 'hound-of-ill-omen',
+  'Reanimated Companion|RHW': 'reanimated-companion',
+  'Specter|MM': 'specter',
+  'Steel Defender|EFA': 'defender',
+  'Steel Defender|TCE': 'defender',
+  'Wildfire Spirit|TCE': 'wildfire-spirit',
+}
+
+const vestigeCovers = new Map<string, CompanionCoverId>([
+  ['celestial', 'vestige-celestial'],
+  ['fiend', 'vestige-fiend'],
+  ['undead', 'vestige-undead'],
 ])
 
-export function getDefaultCompanionCover(companion?: RosterCompanion): CompanionCoverId {
-  if (!companion || companion.kind === 'manual') return COMPANION_PLACEHOLDER_COVER
+const knownCovers = new Set<string>(COMPANION_COVER_IDS)
 
-  const { baseName, source } = companion
-  if (companion.kind === 'feature') {
-    if (baseName === 'Drake Companion' && source === 'FTD') return 'drake'
-    if (baseName === 'Steel Defender' && (source === 'TCE' || source === 'EFA')) return 'defender'
-  }
-  if (
-    companion.kind === 'choice' &&
-    companion.beastMaster &&
-    (source === 'TCE' || source === 'XPHB')
-  ) {
-    const primalCover = primalCovers.get(baseName)
-    if (primalCover) return primalCover
-  }
+function getCreatureCover(name?: string): CompanionCoverId | undefined {
+  if (!name) return undefined
+  const key = name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+  const cover = creatureCovers[key]
+  if (typeof cover === 'string') return cover
+  return knownCovers.has(key) ? (key as CompanionCoverId) : undefined
+}
 
-  // Classic Beast Masters can choose many species. Reuse recognizably related art when available.
-  if (/\b(?:horse|pony)\b/i.test(baseName)) return 'horse'
-  if (/\b(?:dog|mastiff)\b/i.test(baseName)) return 'dog'
-  if (/\bwolf\b/i.test(baseName)) return 'land'
-  if (/\b(?:hawk|eagle|falcon)\b/i.test(baseName)) return 'air'
-  if (/\bowl\b/i.test(baseName)) return 'familiar'
-  if (/\bcat\b/i.test(baseName)) return 'cat'
-  if (/\braven\b/i.test(baseName)) return 'raven'
-  if (/\botter\b/i.test(baseName)) return 'sea'
+export function getDefaultSpellCover(
+  spell?: CompanionCreatureReference,
+  form?: CompanionCreatureReference,
+) {
+  const kind = spell && companionSpellBondKind(spell)
+  if (kind === 'servant' || kind === 'homunculus') return 'homunculus'
+  if (kind === 'familiar') {
+    return getCreatureCover(form?.name) ?? COMPANION_PLACEHOLDER_COVER
+  }
   return COMPANION_PLACEHOLDER_COVER
+}
+
+export function getDefaultCompanionCover(companion?: RosterCompanion): CompanionCoverId {
+  if (!companion) return COMPANION_PLACEHOLDER_COVER
+  if (companion.kind === 'manual') {
+    return getDefaultSpellCover(companion.custom.spellSetup?.spell, companion.custom.bestiary)
+  }
+
+  const { baseName, source, creature } = companion
+  const granted = grantedCovers[`${baseName}|${source}`]
+  if (granted) return granted
+  if (companion.featureName === 'Retainers' && source === 'PHB') return 'human'
+  if (baseName === 'Vestige Companion' && source === 'AU') {
+    const type = typeof creature?.type === 'string' ? creature.type : creature?.type?.type
+    const vestige = type && vestigeCovers.get(type)
+    if (vestige) return vestige
+  }
+
+  const form = companion.kind === 'reference' ? companion.wildForm : undefined
+  const formName = form?.reference?.name ?? form?.defaultCreature.name
+  return (
+    getCreatureCover(formName ?? baseName) ??
+    getCreatureCover(creature?.name) ??
+    COMPANION_PLACEHOLDER_COVER
+  )
 }
 
 export function getCompanionCoverUrl(cover: CompanionCover) {

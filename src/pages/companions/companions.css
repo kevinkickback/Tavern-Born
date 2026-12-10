@@ -547,6 +547,19 @@
 
   .companion-add-main {
     @apply flex min-h-0 min-w-0 flex-col gap-4 p-4 sm:p-6;
+    container-type: inline-size;
+  }
+
+  .companion-identity-pair,
+  .companion-spell-fields {
+    @apply grid grid-cols-1 gap-3;
+  }
+
+  @container (min-width: 28rem) {
+    .companion-identity-pair,
+    .companion-spell-fields {
+      grid-template-columns: minmax(0, 9fr) minmax(0, 11fr);
+    }
   }
 
   .companion-add-library {

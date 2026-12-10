@@ -77,7 +77,7 @@ export function CompanionCoverOptions({
             aria-label={COMPANION_COVER_LABELS[cover]}
             aria-pressed={(selected ?? automatic) === cover}
             className="companion-cover-option"
-            onClick={() => choose(cover === automatic && selected !== cover ? undefined : cover)}
+            onClick={() => choose(cover)}
           />
         ))}
       </div>

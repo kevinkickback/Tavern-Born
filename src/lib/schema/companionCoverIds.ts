@@ -2,22 +2,62 @@ import type { PortraitTransform } from '@/types/character'
 
 export const COMPANION_PLACEHOLDER_COVER = 'placeholder'
 
-/** Stable identifiers for built-in companion art in saved characters. */
+/** Stable saved identifiers, ordered by creature family for the cover gallery. */
 export const COMPANION_COVER_IDS = [
   COMPANION_PLACEHOLDER_COVER,
-  'horse',
-  'familiar',
-  'dog',
-  'human',
-  'land',
-  'air',
-  'sea',
-  'drake',
-  'defender',
-  'trail',
   'cat',
+  'sphinx-of-wonder',
+
+  'dog',
+  'land',
+  'hound-of-ill-omen',
+
+  'drake',
+  'pseudodragon',
+
+  'air',
+  'familiar',
   'raven',
+  'bat',
+
+  'horse',
+  'bear',
+  'boar',
+  'rat',
+  'weasel',
+
+  'crab',
+  'frog',
+  'lizard',
+  'snake',
+  'spider',
+  'slaad-tadpole',
+
+  'sea',
+  'octopus',
+  'piranha',
+  'seahorse',
+
+  'human',
   'guard',
+
+  'defender',
+  'homunculus',
+  'reanimated-companion',
+  'dancing-item',
+
+  'sprite',
+  'wildfire-spirit',
+  'imp',
+  'quasit',
+  'vestige-celestial',
+  'vestige-fiend',
+  'vestige-undead',
+  'skeleton',
+  'zombie',
+  'specter',
+
+  'trail',
 ] as const
 
 export type CompanionCoverId = (typeof COMPANION_COVER_IDS)[number]

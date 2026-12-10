@@ -151,6 +151,7 @@ import {
   DEFAULT_COMPANION_COVER_TRANSFORM,
   getCompanionCoverUrl,
   getDefaultCompanionCover,
+  getDefaultSpellCover,
   readCompanionCoverAssignment,
   showAutomaticCoverOnError,
 } from './companionCovers'
@@ -200,6 +201,10 @@ export function CompanionSetupDialog({
   const rosterTrigger = useRef<HTMLButtonElement>(null)
   const pending = companion && needsCompanionSetup(companion)
   const setupName = pending ? companion?.name : spellOptions?.[0]?.spell.name
+  const setupAutomatic = pending ? getDefaultCompanionCover(companion) : COMPANION_PLACEHOLDER_COVER
+  const pendingCover = readCompanionCoverAssignment(
+    pending && companion ? getCompanionCoverAssignment(character, companion) : undefined,
+  )
   const [snapshot, setSnapshot] = useState<EditSnapshot>()
 
   useLayoutEffect(() => {
@@ -231,7 +236,9 @@ export function CompanionSetupDialog({
               name={setupName}
               subtitle={companion ? 'Set up companion' : 'Add from spell'}
               manuallyAdded={false}
-              cover={COMPANION_PLACEHOLDER_COVER}
+              cover={pendingCover.cover ?? setupAutomatic}
+              automatic={setupAutomatic}
+              transform={pendingCover.transform}
             />
           </button>
         ) : companion ? (
@@ -568,7 +575,10 @@ function CompanionSetupForm({
   const { cover, transform, setTransform, selectCover, uploading, setUploading } =
     useCompanionCoverDraft(initialCover)
   const [framingOpen, setFramingOpen] = useState(false)
-  const automatic = getDefaultCompanionCover(companion)
+  const adjustCover = useRef<HTMLButtonElement>(null)
+  const automatic = fromSpell
+    ? getDefaultSpellCover(spellSetup?.spell, bestiary)
+    : getDefaultCompanionCover(displayedCompanion)
   const steps = supportsEditor ? [typeStep, statsStep, rulesStep] : [typeStep]
   const active = steps[step - 1].id
   const originSystem = character.originSystem
@@ -1123,19 +1133,60 @@ function CompanionSetupForm({
               <div className="companion-add-main">
                 {supportsEditor && (
                   <div className="shrink-0 space-y-4">
-                    <div className="min-w-0 space-y-2">
-                      <Label htmlFor={`${id}-name`}>Name</Label>
-                      <Input
-                        data-active-step-heading
-                        id={`${id}-name`}
-                        required={supportsManual}
-                        readOnly={!!editedBattle}
-                        maxLength={COMPANION_NAME_MAX_LENGTH}
-                        placeholder={earnedProfile?.baseName}
-                        value={name}
-                        onChange={(event) => setName(event.target.value)}
-                        {...fieldError(`${id}-name`)}
-                      />
+                    <div
+                      className={
+                        supportsManual && fromSpell && chooseSpellSource
+                          ? 'companion-identity-pair'
+                          : undefined
+                      }
+                    >
+                      <div className="min-w-0 space-y-2">
+                        <Label htmlFor={`${id}-name`}>Name</Label>
+                        <Input
+                          data-active-step-heading
+                          id={`${id}-name`}
+                          required={supportsManual}
+                          readOnly={!!editedBattle}
+                          maxLength={COMPANION_NAME_MAX_LENGTH}
+                          placeholder={earnedProfile?.baseName}
+                          value={name}
+                          onChange={(event) => setName(event.target.value)}
+                          {...fieldError(`${id}-name`)}
+                        />
+                      </div>
+                      {supportsManual && fromSpell && chooseSpellSource && (
+                        <SpellSetupSelect
+                          id={`${id}-spell`}
+                          label="Casting source"
+                          placeholder="Choose a casting source"
+                          errorId={fieldError(`${id}-spell`)['aria-describedby']}
+                          value={routeId ?? ''}
+                          options={[
+                            ...(spellSetup && !route && routeId
+                              ? [
+                                  {
+                                    value: routeId,
+                                    label: `${spellSetup.spell.name} · source unavailable`,
+                                  },
+                                ]
+                              : []),
+                            ...(route && !eligibleSpellRoutes.includes(route)
+                              ? [route, ...eligibleSpellRoutes]
+                              : eligibleSpellRoutes
+                            ).map(({ id, spell, label }) => ({
+                              value: id,
+                              label: `${spell.name} · ${spell.source} · ${label}`,
+                            })),
+                          ]}
+                          onChange={(value) => {
+                            const next = routes.find(({ id }) => id === value)
+                            if (!next) return
+                            setError(undefined)
+                            setType(companionSpellTypes[next.kind] ?? 'mount')
+                            selectBase(undefined, undefined, initialCompanionSpellSetup(next))
+                          }}
+                        />
+                      )}
                     </div>
                     {editedBattle && (
                       <p className="text-sm text-muted-foreground">
@@ -1143,52 +1194,16 @@ function CompanionSetupForm({
                       </p>
                     )}
                     {supportsManual && fromSpell && (
-                      <div className="grid grid-cols-2 gap-3">
-                        {chooseSpellSource ? (
-                          <div className="col-span-2">
-                            <SpellSetupSelect
-                              id={`${id}-spell`}
-                              label="Casting source"
-                              placeholder="Choose a casting source"
-                              errorId={fieldError(`${id}-spell`)['aria-describedby']}
-                              value={routeId ?? ''}
-                              options={[
-                                ...(spellSetup && !route && routeId
-                                  ? [
-                                      {
-                                        value: routeId,
-                                        label: `${spellSetup.spell.name} · source unavailable`,
-                                      },
-                                    ]
-                                  : []),
-                                ...(route && !eligibleSpellRoutes.includes(route)
-                                  ? [route, ...eligibleSpellRoutes]
-                                  : eligibleSpellRoutes
-                                ).map(({ id, spell, label }) => ({
-                                  value: id,
-                                  label: `${spell.name} · ${spell.source} · ${label}`,
-                                })),
-                              ]}
-                              onChange={(value) => {
-                                const next = routes.find(({ id }) => id === value)
-                                if (!next) return
-                                setError(undefined)
-                                setType(companionSpellTypes[next.kind] ?? 'mount')
-                                selectBase(undefined, undefined, initialCompanionSpellSetup(next))
-                              }}
-                            />
-                          </div>
-                        ) : (
-                          !route && (
-                            <p className="col-span-2 text-sm text-muted-foreground">
-                              The saved casting source is unavailable.
-                            </p>
-                          )
+                      <div className="companion-spell-fields">
+                        {!chooseSpellSource && !route && (
+                          <p className="col-span-full text-sm text-muted-foreground">
+                            The saved casting source is unavailable.
+                          </p>
                         )}
                         {route && spellSetup && (
                           <>
                             {route.mascot && !route.mascot.forms.length && (
-                              <p className="col-span-2 text-sm text-muted-foreground">
+                              <p className="col-span-full text-sm text-muted-foreground">
                                 Select a Strixhaven Initiate college to unlock its mascot form.
                               </p>
                             )}
@@ -1243,9 +1258,9 @@ function CompanionSetupForm({
                             )}
                             {companionSpellUsesSpirit(route) &&
                               (undeadForm ? (
-                                <div className="space-y-2 text-sm">
-                                  <p className="font-medium">Creature type</p>
-                                  <p>Undead</p>
+                                <div className="min-w-0 space-y-2">
+                                  <Label htmlFor={`${id}-spirit`}>Creature type</Label>
+                                  <Input id={`${id}-spirit`} readOnly value="Undead" />
                                 </div>
                               ) : (
                                 <SpellSetupSelect
@@ -1264,7 +1279,7 @@ function CompanionSetupForm({
                                 />
                               ))}
                             {route.kind === 'summon' && route.castModes && (
-                              <div className="col-span-2">
+                              <div className="col-span-full">
                                 <SummonFields
                                   id={`${id}-summon`}
                                   setup={spellSetup}
@@ -1279,7 +1294,7 @@ function CompanionSetupForm({
                               </div>
                             )}
                             {route.kind === 'battleFamiliar' && route.castModes && (
-                              <div className="col-span-2">
+                              <div className="col-span-full">
                                 <BattleFamiliarFields
                                   id={`${id}-battle`}
                                   setup={spellSetup}
@@ -1694,10 +1709,25 @@ function CompanionSetupForm({
                   <section aria-label="Cover library" className="companion-add-library">
                     <header className="companion-section-toolbar">
                       <CompanionSectionHeading as="h2">Cover library</CompanionSectionHeading>
+                      {cover && !framingOpen && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={uploading}
+                          onClick={() => {
+                            adjustCover.current?.focus()
+                            selectCover(undefined, automatic)
+                          }}
+                        >
+                          Use default cover
+                        </Button>
+                      )}
                       <Button
                         type="button"
                         size="sm"
                         variant="outline"
+                        ref={adjustCover}
                         disabled={uploading}
                         aria-expanded={framingOpen}
                         aria-controls={`${id}-cover-controls`}

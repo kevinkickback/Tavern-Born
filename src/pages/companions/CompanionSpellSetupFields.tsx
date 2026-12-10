@@ -39,7 +39,7 @@ export function SpellSetupSelect({
       <Select value={value} onValueChange={onChange}>
         <SelectTrigger
           id={id}
-          className="capitalize"
+          className="min-h-9 w-full min-w-0 wrap-anywhere text-left whitespace-normal capitalize data-[placeholder]:normal-case data-[size=default]:h-auto"
           aria-invalid={errorId ? true : undefined}
           aria-describedby={errorId}
         >
